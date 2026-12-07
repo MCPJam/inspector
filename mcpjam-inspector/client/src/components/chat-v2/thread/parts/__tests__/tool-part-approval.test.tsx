@@ -56,6 +56,7 @@ vi.mock("../../thread-helpers", async (importOriginal) => ({
   getToolStateMeta: () => ({
     Icon: (props: any) => <div data-testid="status-icon" {...props} />,
     className: "",
+    label: "Denied",
   }),
   safeStringify: (v: any) => JSON.stringify(v),
   isDynamicTool: () => false,
@@ -110,6 +111,46 @@ describe("ToolPart approval expansion", () => {
     localStorage.clear();
     sessionStorage.clear();
     window.location.hash = "";
+  });
+
+  it.each([
+    ["Stopped by user.", "Stopped", "Denied"],
+    [undefined, "Denied", "Stopped"],
+  ])("labels a closed approval with reason %s as %s", (reason, label, absent) => {
+    render(<ToolPart
+      part={{
+        ...basePart,
+        type: "tool-test",
+        state: "output-denied",
+        approval: { id: "approval", approved: false, reason },
+      }}
+    />);
+
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText(absent)).not.toBeInTheDocument();
+  });
+
+  it("announces Stop in the same status region when a pending approval closes", () => {
+    const { rerender } = render(
+      <ToolPart
+        part={{ ...basePart, type: "tool-test", state: "approval-requested", approval: { id: "approval" } }}
+        approvalId="approval"
+      />,
+    );
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+
+    rerender(
+      <ToolPart part={{
+        ...basePart,
+        type: "tool-test",
+        state: "output-denied",
+        approval: { id: "approval", approved: false, reason: "Stopped by user." },
+      }} />,
+    );
+
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent("Tool approval stopped");
   });
 
   it("shows a local error for a failed recovery instead of a loading tool", async () => {

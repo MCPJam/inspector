@@ -4,6 +4,7 @@ import {
   createStrictElicitationContentValidator,
   redactSensitiveValue,
   type ElicitationCallback,
+  type MCPClientManager,
   type MrtrInputCollector,
   type TaskInputHandlers,
 } from "@mcpjam/sdk";
@@ -14,7 +15,9 @@ import {
 } from "@mcpjam/sdk/contract";
 import { z } from "zod";
 import type { ToolSet } from "ai";
+import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 
 type InputReply = ReturnType<typeof inputAnswerResult>;
 export type PersonaClientRequest =
@@ -63,12 +66,20 @@ export function withPersonaToolApprovals(
   const selected = new Set(selectedServerIds);
   return Object.fromEntries(
     Object.entries(tools).map(([name, tool]) => {
-      const { _serverId: serverId, _mcpToolName: toolName = name } = tool as {
-        _serverId?: string;
-        _mcpToolName?: string;
-      };
+      const serverId = "_serverId" in tool ? tool._serverId : undefined;
+      const metadataToolName =
+        "_mcpToolName" in tool ? tool._mcpToolName : undefined;
       const execute = tool.execute;
-      if (!serverId || !selected.has(serverId) || !execute) return [name, tool];
+      if (
+        typeof serverId !== "string" ||
+        !serverId ||
+        !selected.has(serverId) ||
+        !execute
+      ) {
+        return [name, tool];
+      }
+      const toolName =
+        typeof metadataToolName === "string" ? metadataToolName : name;
       const ask = requireToolApproval && tool.needsApproval === true;
       return [
         name,
@@ -105,6 +116,75 @@ export function withPersonaToolApprovals(
       ];
     }),
   );
+}
+
+export function createPersonaWidgetToolCallPolicy(options: {
+  manager: Pick<MCPClientManager, "listTools">;
+  selectedServerIds: readonly string[];
+  driver?: PersonaClientDriver;
+  requireToolApproval: boolean;
+  turnSignal?: () => AbortSignal | undefined;
+}) {
+  const selected = new Set(options.selectedServerIds);
+
+  return async (
+    serverId: string,
+    toolName: string,
+    input: Record<string, unknown>,
+    dispatch: (
+      serverId: string,
+      toolName: string,
+      input: Record<string, unknown>,
+    ) => Promise<unknown>,
+    isCurrentView?: () => boolean,
+  ): Promise<unknown> => {
+    const signal = options.turnSignal?.();
+    if (!selected.has(serverId)) return widgetToolApprovalDenied();
+    signal?.throwIfAborted();
+    const tool = await findCurrentTool(options.manager, serverId, toolName, {
+      cacheMode: "bypass",
+      signal,
+    });
+    if (!tool || isVisibleToModelOnly(tool._meta)) return widgetToolApprovalDenied();
+
+    const invocationId = crypto.randomUUID();
+    if (
+      options.requireToolApproval &&
+      (!options.driver ||
+        !(await options.driver.approve(
+          toolName,
+          serverId,
+          invocationId,
+          signal,
+          input,
+        )))
+    ) {
+      return widgetToolApprovalDenied();
+    }
+    signal?.throwIfAborted();
+    if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
+    const execute = () => dispatch(serverId, toolName, input);
+    return options.driver
+      ? options.driver.withInvocation(
+          { serverId, toolName, id: invocationId },
+          execute,
+        )
+      : execute();
+  };
+}
+
+export function widgetToolApprovalDenied() {
+  return {
+    isError: true,
+    content: [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }],
+  };
+}
+
+function inactiveWidgetAction() {
+  return {
+    isError: true,
+    content: [{ type: "text", text: "Couldn't run this App action because its view is no longer active. Select the App again and retry." }],
+  };
 }
 
 export function createPersonaClientDriver(options: {
@@ -299,6 +379,7 @@ export function createPersonaClientDriver(options: {
 
   return {
     withInvocation,
+    answer,
     elicitationCallback,
     taskHandlers,
     collectorFor(serverId: string): MrtrInputCollector {

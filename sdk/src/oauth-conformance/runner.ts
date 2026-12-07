@@ -41,6 +41,7 @@ import {
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import { runInsufficientScopeCheck } from "./checks/oauth-insufficient-scope.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { oauthReadiness } from "./readiness.js";
 import {
@@ -340,6 +341,14 @@ async function probeAuthorizationRequirement(
   }
 }
 
+/** The `scope` the sign-in's token response granted, when it named one. */
+function readGrantedScope(tokenRequestStep: StepResult | undefined) {
+  const body = tokenRequestStep?.http?.response?.body;
+  if (typeof body !== "object" || body === null) return undefined;
+  const scope = (body as { scope?: unknown }).scope;
+  return typeof scope === "string" ? scope : undefined;
+}
+
 function buildSkippedStepResult(
   step: StepResult["step"],
   skipReason: OAuthSkipReason,
@@ -532,6 +541,7 @@ export class OAuthConformanceTest {
       execute: () => Promise<{
         step: StepResult["step"];
         status: StepResult["status"];
+        skipReason?: StepResult["skipReason"];
         durationMs: number;
         error?: StepResult["error"];
         warnings?: StepResult["warnings"];
@@ -544,17 +554,17 @@ export class OAuthConformanceTest {
       try {
         const outcome = await execute();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
-        steps.push(
-          buildStepResult(
-            outcome.step,
-            outcome.status,
-            outcome.durationMs,
-            [],
-            attempts,
-            outcome.error,
-            outcome.warnings,
-          ),
+        const step = buildStepResult(
+          outcome.step,
+          outcome.status,
+          outcome.durationMs,
+          [],
+          attempts,
+          outcome.error,
+          outcome.warnings,
         );
+        if (outcome.skipReason) step.skipReason = outcome.skipReason;
+        steps.push(step);
       } catch (error) {
         this.config.signal?.throwIfAborted();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
@@ -1250,9 +1260,45 @@ export class OAuthConformanceTest {
             tokenFormatOutcome.error,
           ),
         );
+
+        // Last of the checks: it refreshes the token, and a server that
+        // rotates refresh tokens spends the run's old one on that refresh.
+        let rotatedRefreshToken: string | undefined;
+        await recordOAuthCheck("oauth_insufficient_scope_403", async () => {
+          const outcome = await runInsufficientScopeCheck({
+            config: gradingConfig,
+            state,
+            grantedScope: readGrantedScope(tokenRequestStep),
+          });
+          rotatedRefreshToken = outcome.rotatedRefreshToken;
+          return outcome;
+        });
+        if (rotatedRefreshToken) {
+          updateState({ refreshToken: rotatedRefreshToken });
+        }
       }
     } finally {
       await interactiveSession?.stop().catch(() => undefined);
+    }
+
+    // The checks above run only when every step of the flow passed. When the
+    // user asked for this one (a tool and a scope are set) and a step failed,
+    // report that it could not run instead of leaving no row at all.
+    const scopeProbe = this.config.insufficientScopeProbe;
+    if (
+      this.config.oauthConformanceChecks &&
+      !notApplicableReason &&
+      scopeProbe?.toolName &&
+      scopeProbe.scope &&
+      !steps.some((step) => step.step === "oauth_insufficient_scope_403")
+    ) {
+      steps.push(
+        buildSkippedStepResult(
+          "oauth_insufficient_scope_403",
+          "could-not-run",
+          "An earlier step failed, so this check did not run. Fix that step and run again.",
+        ),
+      );
     }
 
     if (versionVerificationGap) {

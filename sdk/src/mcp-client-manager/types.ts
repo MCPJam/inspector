@@ -243,6 +243,12 @@ export type BaseServerConfig = {
    */
   clientCapabilities?: ClientCapabilityOptions;
   /**
+   * Exact client capability set for a connection after it negotiates modern.
+   * The connect-time `clientCapabilities` remains the legacy-safe set; this
+   * override is used only when a registered MRTR collector can fulfill it.
+   */
+  modernClientCapabilities?: ClientCapabilityOptions;
+  /**
    * Era-conditional capability overlays, applied once the connection's era is
    * actually KNOWN — the post-negotiation re-resolution seam.
    *
@@ -282,6 +288,13 @@ export type BaseServerConfig = {
   };
   /** Request timeout in milliseconds */
   timeout?: number;
+  /**
+   * Extra time, in milliseconds, a request may spend in a client-side
+   * admission queue before it is sent. It raises the hard request timeout
+   * only, so a queued request keeps all of `timeout` for the server, and
+   * `timeout` itself still reports the server's budget.
+   */
+  admissionWaitMs?: number;
   /** Client version to report */
   version?: string;
   /**
@@ -797,11 +810,11 @@ export interface MCPClientManagerOptions {
    * an embedder whose tracer changes spans per operation gets the current one
    * without reconnecting.
    *
-   * Propagation only. Returning `undefined` — the default, since MCPJam runs
-   * no OpenTelemetry tracer — means the keys are ABSENT on the wire; the
-   * manager never mints a trace or span id to fill them. Injection happens on
-   * the modern era only, and a malformed value is dropped rather than
-   * forwarded. See `trace-context.ts`.
+   * Propagation only. Returning `undefined` (the default) adds no key; the
+   * manager derives no ids for this provider. Injection happens on the
+   * modern era only, and a malformed value is dropped rather than
+   * forwarded. See `trace-context.ts`. A per-call value goes in
+   * `ExecuteToolRequest.metadata` instead, on every revision.
    */
   traceContextProvider?: TraceContextProvider;
   /** Default retry policy for retryable manager operations */
@@ -852,6 +865,8 @@ export interface ExecuteToolRequest {
   metadata?: Record<string, unknown>;
   /** Request options for the tool call */
   request?: ClientRequestOptions;
+  /** Honor the connection's saved tool cancellation policy and await the wire result. */
+  respectCancellationPolicy?: boolean;
   /** Task options for task-augmented tool calls (2025-11-25 legacy wire only) */
   task?: TaskOptions;
   /**
@@ -863,6 +878,8 @@ export interface ExecuteToolRequest {
   allowTaskResult?: boolean;
   /** Explicit retry policy for tool execution */
   retry?: RetryPolicy;
+  /** Counts this call's requests and user wait; set by the tool closure. */
+  meter?: import("./tool-call-summary.js").ToolCallMeter;
 }
 
 // ============================================================================
@@ -873,7 +890,8 @@ export interface ExecuteToolRequest {
  * Handler for server-specific elicitation requests
  */
 export type ElicitationHandler = (
-  params: ElicitRequest["params"]
+  params: ElicitRequest["params"],
+  signal?: AbortSignal
 ) => Promise<ElicitResult> | ElicitResult;
 
 /**
@@ -915,7 +933,8 @@ export type ElicitationCallbackRequest = {
  * Global callback for handling elicitation requests
  */
 export type ElicitationCallback = (
-  request: ElicitationCallbackRequest
+  request: ElicitationCallbackRequest,
+  signal?: AbortSignal
 ) => Promise<ElicitResult> | ElicitResult;
 
 // ============================================================================
@@ -1012,6 +1031,8 @@ export interface Tool extends BaseTool {
     _serverId: string;
     [key: string]: unknown;
   };
+  /** The call's connection and wire facts, read by `describeMcpCall`. */
+  _mcpCallFacts?: import("./mcp-call-target.js").McpCallFactsReader;
 }
 
 // Re-export base type for users who need it

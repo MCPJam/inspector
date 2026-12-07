@@ -5,7 +5,12 @@ import { HostRunner } from "../../HostRunner.js";
 import type { MCPClientManager } from "../../mcp-client-manager/MCPClientManager.js";
 import type { Tool } from "../../mcp-client-manager/types.js";
 import { PromptResult } from "../../PromptResult.js";
-import type { DriverContext, MethodHandlers } from "../context.js";
+import type { EvalResultInput } from "../../eval-reporting-types.js";
+import type {
+  DriverContext,
+  MethodHandlers,
+  MethodParams,
+} from "../context.js";
 import type { HandleRef } from "../protocol/common.js";
 import type { hostRunnerMethods } from "../protocol/host-runner.js";
 import { promptResultData } from "../wire.js";
@@ -22,6 +27,23 @@ function runnerObjects<T extends { mcpClientManager?: HandleRef }>(
         mcpClientManager,
         "MCPClientManager"
       ),
+    }),
+  };
+}
+
+type WireOverrides = MethodParams<"PromptResult.toEvalResult">["options"];
+
+/**
+ * Prompt overrides as `toEvalResult` and the reporter's prompt calls take
+ * them; only the open widget-snapshot objects are narrowed.
+ */
+export function promptOverrides(values: WireOverrides) {
+  if (!values) return undefined;
+  const { widgetSnapshots, ...rest } = values;
+  return {
+    ...rest,
+    ...(widgetSnapshots && {
+      widgetSnapshots: widgetSnapshots as EvalResultInput["widgetSnapshots"],
     }),
   };
 }
@@ -83,6 +105,6 @@ export const hostRunnerHandlers: MethodHandlers<
   async "PromptResult.toEvalResult"({ self, options }, ctx) {
     return ctx
       .get<PromptResult>(self, "PromptResult")
-      .toEvalResult(options as Parameters<PromptResult["toEvalResult"]>[0]);
+      .toEvalResult(promptOverrides(options));
   },
 };

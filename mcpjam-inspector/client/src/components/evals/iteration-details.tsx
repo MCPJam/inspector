@@ -1,5 +1,6 @@
 import { describeEvalIterationError } from "@/lib/eval-iteration-error";
 import { IterationErrorCards } from "./code-grading/script-failure-cards";
+import { IterationRecordingSummary } from "./iteration-recording-summary";
 import { parseCodeEvaluatorLogs } from "./code-grading/code-evaluator-score-logs";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import { useAction, useQuery } from "convex/react";
@@ -49,9 +50,13 @@ import {
 } from "@/lib/client-config-v2";
 import {
   TraceViewModeTabs,
+  type TraceViewModeTabsAppearance,
   type TraceViewMode,
 } from "./trace-view-mode-tabs";
-import { PreviewHeaderSlot } from "./preview/preview-header-slot";
+import {
+  PreviewHeaderSlot,
+  usePreviewHeaderHoisted,
+} from "./preview/preview-header-slot";
 import { BrowserArtifactsView } from "./browser-artifacts-view";
 import {
   MessageSquare,
@@ -278,6 +283,7 @@ export function IterationDetails({
   executionEngine,
   onEditScripts,
   codeEvaluators,
+  traceTabAppearance = "segment",
 }: {
   iteration: EvalIteration;
   /** undefined preserves ambient styling for existing chat callers. */
@@ -346,6 +352,7 @@ export function IterationDetails({
   onEditScripts?: () => void;
   /** The run's frozen code evaluators, when the host has the run: logs name each file. */
   codeEvaluators?: ReadonlyArray<{ id: string; fileName: string }>;
+  traceTabAppearance?: Exclude<TraceViewModeTabsAppearance, "default">;
 }) {
   const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   // The Scores list prints the same judge number the review panel hides.
@@ -802,6 +809,7 @@ export function IterationDetails({
     : tabShown[activeTab]
       ? activeTab
       : defaultTraceMode;
+  const traceTabsHoisted = usePreviewHeaderHoisted();
   const previewTraceToolbar =
     layoutMode === "full" &&
     (scorecard || (hasTrace && !loading && !error)) ? (
@@ -825,8 +833,14 @@ export function IterationDetails({
           showScorecardTab={Boolean(scorecard)}
           scorecardActive={previewTraceMode === "scorecard"}
           onSelectScorecard={() => setPreviewTraceMode("scorecard")}
-          appearance="segment"
-          className="w-full"
+          appearance={traceTabAppearance}
+          className={cn(
+            "w-full",
+            !traceTabsHoisted && "rounded-none border-x-0",
+            !traceTabsHoisted &&
+              previewTraceMode === "timeline" &&
+              "trace-tabs-flush relative z-10",
+          )}
         />
       </PreviewHeaderSlot>
     ) : null;
@@ -850,13 +864,18 @@ export function IterationDetails({
           actualToolCalls,
           extractToolErrors(blob ?? undefined),
         ),
-        { isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest },
+        {
+          argumentMatching:
+            iteration.testCaseSnapshot?.matchOptions?.argumentMatching,
+          isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest,
+        },
       ),
     [
       expectedToolCalls,
       actualToolCalls,
       blob,
       iteration.testCaseSnapshot?.isNegativeTest,
+      iteration.testCaseSnapshot?.matchOptions?.argumentMatching,
     ],
   );
 
@@ -1094,6 +1113,10 @@ export function IterationDetails({
       ),
     [snapshotSteps, iteration.metadata, blobEnvelope],
   );
+  const persistedStepResults =
+    (iteration.metadata as StepReplayMetadata | undefined)?.stepResults;
+  const hasPersistedStepResults =
+    Array.isArray(persistedStepResults) && persistedStepResults.length > 0;
 
   const predicatesSection =
     gateRows && gateRows.length > 0 ? (
@@ -1194,6 +1217,8 @@ export function IterationDetails({
         "flex flex-col",
         layoutMode === "full" && "min-h-0 flex-1",
         layoutMode === "full" ? "gap-1" : "gap-1.5",
+        // Directly under the tabs, the tab strip's bottom border is the trace's top divider.
+        "[.trace-tabs-flush+&]:-mt-[13px]",
       )}
       data-testid="iteration-trace-section"
     >
@@ -1253,8 +1278,10 @@ export function IterationDetails({
                   : undefined
               }
               steps={snapshotSteps}
+              evaluateIterationEvidence
               stepPresentation={scorecard ? "scorecard" : "legacy"}
-              stepResults={scorecard ? stepReplayRows : undefined}
+              stepResults={stepReplayRows}
+              stepResultsAuthoritative={hasPersistedStepResults}
               verdictWord={scorecard ? trialVerdictWord : undefined}
               stepStatusById={
                 stepStatusById.size > 0 ? stepStatusById : undefined
@@ -1264,6 +1291,9 @@ export function IterationDetails({
               iterationResult={iteration.result}
               expectedToolCalls={expectedToolCalls}
               actualToolCalls={actualToolCalls}
+              argumentCheckPassed={
+                expectedToolCalls.length > 0 ? toolCallDiffResult.passed : null
+              }
               iterationCost={iterationCostContext(iteration, executionEngine)}
             />
         )}
@@ -1322,6 +1352,11 @@ export function IterationDetails({
         iteration={iteration}
         fallback={iterationError}
         onEditScripts={onEditScripts}
+      />
+      <IterationRecordingSummary
+        iteration={iteration}
+        steps={snapshotSteps}
+        className={layoutMode === "full" ? "shrink-0 px-3" : undefined}
       />
 
       {!hasTrace && !scorecard && !isProbe && (

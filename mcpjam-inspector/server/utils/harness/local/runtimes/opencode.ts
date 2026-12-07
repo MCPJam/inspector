@@ -9,6 +9,7 @@
  * Approval, and MCPJam's tools reach it through the bridge's relay, gated by
  * MCPJam, as on hosted OpenCode.
  */
+import { OPENCODE_EVAL_BRIDGE, REQUIRED_OPENCODE_SESSION } from "../../opencode-resume.js";
 import { VERSION as OPENCODE_ADAPTER_VERSION } from "@ai-sdk/harness-opencode";
 import type { HarnessAuth } from "../../registry.js";
 import type { LocalHarnessCompatibility } from "../compatibility.js";
@@ -119,7 +120,7 @@ export const opencodeLocalRuntime: LocalRuntime<"opencode"> = {
   reservedSecretEnv: /^(ANTHROPIC_|OPENAI_|OPENCODE_|AI_GATEWAY_|AI_SDK_|BRIDGE_)/i,
   // The Anthropic pair the bridge configures OpenCode's provider from, and
   // the setting that keeps OpenCode to the skills folder the adapter writes.
-  bridgeEnv: ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "OPENCODE_DISABLE_EXTERNAL_SKILLS"],
+  bridgeEnv: ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "OPENCODE_DISABLE_EXTERNAL_SKILLS", OPENCODE_EVAL_BRIDGE, REQUIRED_OPENCODE_SESSION],
   // OpenCode's Anthropic provider, exactly where the hosted broker puts its
   // URL and placeholder: the capability as the bearer token, and the
   // gateway's origin with `/v1`, which OpenCode appends `/messages` to.

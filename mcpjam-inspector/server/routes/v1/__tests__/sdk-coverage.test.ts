@@ -146,6 +146,18 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy": "getMockForwardingPolicy",
   "get /projects/{projectId}/mock-forwarding-policy": "getMockForwardingPolicy",
   "put /projects/{projectId}/mock-forwarding-policy": "setMockForwardingPolicy",
+  "get /projects/{projectId}/eval-runs/{runId}/review-queue": "getReviewQueue",
+  "get /projects/{projectId}/session-notes": "listSessionNotes",
+  "post /projects/{projectId}/session-notes": "addSessionNote",
+  "patch /projects/{projectId}/session-notes/{noteId}": "updateSessionNote",
+  "delete /projects/{projectId}/session-notes/{noteId}": "removeSessionNote",
+  "post /projects/{projectId}/eval-runs/{runId}/review-findings": "proposeReviewFindings",
+  "get /projects/{projectId}/review-findings": "listReviewFindings",
+  "post /projects/{projectId}/climbs": "startClimb",
+  "get /projects/{projectId}/climbs": "listClimbs",
+  "get /projects/{projectId}/climbs/{climbId}": "getClimb",
+  "post /projects/{projectId}/climbs/{climbId}/stop": "stopClimb",
+  "post /projects/{projectId}/climbs/{climbId}/rounds": "submitClimbRound",
   "get /projects/{projectId}/servers/{serverId}/revisions":
     "listServerRevisions",
   "get /projects/{projectId}/servers/{serverId}/revisions/{revisionNumber}":
@@ -256,6 +268,23 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "importDirectorySubmissionTestCases",
   "get /projects/{projectId}/directory-submissions/{submissionId}/evals/export":
     "exportDirectorySubmissionTestCases",
+
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs":
+    "getPublishingPack",
+  "post /projects/{projectId}/directory-submissions/{submissionId}/packs/generate":
+    "generatePublishingPack",
+  "patch /projects/{projectId}/directory-submissions/{submissionId}/packs":
+    "updatePublishingPack",
+  "post /projects/{projectId}/directory-submissions/{submissionId}/packs/verify-video":
+    "verifyPublishingPackVideo",
+  "post /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions":
+    "savePublishingPackRevision",
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions":
+    "listPublishingPackRevisions",
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs/compare":
+    "comparePublishingPack",
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions/{number}/download":
+    "downloadPublishingPack",
 
   // Persisted conformance runs
   "post /projects/{projectId}/servers/{serverId}/conformance-runs":
@@ -599,6 +628,10 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
 
   // Agent Playground
   "post /chat-sessions/messages": "sendChatMessage",
+  "get /chat-sessions/turns/{turnId}/approvals": "getChatTurnApprovals",
+  "post /chat-sessions/turns/{turnId}/approvals": "respondToChatTurnApproval",
+  "get /chat-sessions/turns/{turnId}/inputs": "getChatTurnInputs",
+  "post /chat-sessions/turns/{turnId}/inputs": "respondToChatTurnInput",
   "get /chat-sessions/{sessionId}": "getChatSession",
   "get /chat-sessions/{sessionId}/trace": "getChatSessionTrace",
   // Session exports

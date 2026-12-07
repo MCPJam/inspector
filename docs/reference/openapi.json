@@ -103,6 +103,317 @@
     }
   ],
   "paths": {
+    "/chat-sessions/turns/{turnId}/inputs": {
+      "get": {
+        "operationId": "getChatTurnInputs",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Read API turn inputs",
+        "description": "Read the current form round and its requested schemas using the project API key that started the turn. Use the turn ID returned by the opted-in chat message, not the chat session ID. Form input is available for a saved hosted Codex client using the MCPJam-managed relay and an MCP 2026-07-28 server that requests form input.",
+        "parameters": [
+          {
+            "name": "turnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The operation is resuming or has reached a terminal state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnInputState"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The turn has a pending form or a saved result awaiting delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnInputState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The turn has no form checkpoint available to this key. A different key from the same owner also receives 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "operationId": "respondToChatTurnInput",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Respond to an API turn input",
+        "description": "Use the initiating project API key. Send the current round and an answer object for every form key returned by the read operation. An invalid answer leaves the form pending so you can correct it. After acceptance, repeat the same round, response key, and answers when retrying the response. If the MCP server requests another round, read that round before answering. An indeterminate outcome means the operation may have run. Verify its outcome before attempting a new turn.",
+        "parameters": [
+          {
+            "name": "turnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatTurnInputResponse"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The completed turn or the current form state, including expiry and indeterminate outcomes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatTurn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatTurnInputState"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The next form, a delivery still pending, or a subsequent tool approval.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatTurnInputState"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatTurnApprovalState"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The turn has no form checkpoint available to this key. A different key from the same owner also receives 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The saved form rejected the answers (`details.reason: FORM_RESPONSE_INVALID`), the round or idempotent retry conflicts, or the continuation is unavailable. Read the inputs for the current state, then correct an invalid answer and resubmit the same round.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/FeatureNotSupported"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/ServerUnreachable"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/chat-sessions/turns/{turnId}/approvals": {
+      "get": {
+        "operationId": "getChatTurnApprovals",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Read API turn approvals",
+        "description": "Read the current state and sanitized arguments using the initiating project API key.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turnId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The approval state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnApprovalState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`details.reason` is one of `TURN_IN_PROGRESS` (another turn holds this session's lease; retry after `details.retryAfterMs`), `CONTINUATION_NOT_ALLOWED`, or `SESSION_VERSION_CONFLICT`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "operationId": "respondToChatTurnApproval",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Respond to an API turn approval",
+        "description": "Use the initiating project API key. A duplicate response returns the recorded state. A conflicting answer receives HTTP 409.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turnId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatTurnApprovalDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The current approval state or completed turn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatTurnApprovalState"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatTurn"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The turn is waiting for decisions or for supported form input, or is continuing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/ChatTurnApprovalState" },
+                    { "$ref": "#/components/schemas/ChatTurnInputState" }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`details.reason` is one of `TURN_IN_PROGRESS` (another turn holds this session's lease; retry after `details.retryAfterMs`), `CONTINUATION_NOT_ALLOWED`, or `SESSION_VERSION_CONFLICT`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
       "/projects/{projectId}/eval-ingest/pay-iteration": {
         "post": {
           "operationId": "payEvalIteration",
@@ -11912,6 +12223,19 @@
           }
         },
         "responses": {
+          "202": {
+            "description": "An opted-in turn is waiting for a tool approval or form input, or is continuing. Use the initiating project API key to respond to the pending state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/ChatTurnApprovalState" },
+                    { "$ref": "#/components/schemas/ChatTurnInputState" }
+                  ]
+                }
+              }
+            }
+          },
           "200": {
             "description": "The turn ran. `persisted.outcome` reports whether the transcript landed: a turn that ran but failed to persist still spent, so this is a 200 with an honest `persisted` block rather than an error.",
             "content": {
@@ -13501,6 +13825,220 @@
       }
     },
     "schemas": {
+      "ChatTurnInputResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "round",
+          "responseKey",
+          "responses"
+        ],
+        "properties": {
+          "round": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "responseKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Stable key for retries of an accepted answer in this round."
+          },
+          "responses": {
+            "type": "object",
+            "description": "An answer object for each key in the pending forms. Each object must match its requested schema.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "ChatTurnInputState": {
+        "type": "object",
+        "required": [
+          "turnId",
+          "status"
+        ],
+        "description": "Pending form details are present while the turn is ready for answers. A form state can also contain only the turn ID and status, such as while delivering the saved result or after terminal settlement.",
+        "properties": {
+          "turnId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "resuming",
+              "completed",
+              "failed",
+              "cancelled",
+              "expired",
+              "indeterminate"
+            ]
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostConfigId": {
+            "type": "string"
+          },
+          "continuationId": {
+            "type": "string"
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "Expiry time in Unix milliseconds."
+          },
+          "toolCallId": {
+            "type": "string"
+          },
+          "toolName": {
+            "type": "string"
+          },
+          "responseSubmitted": {
+            "type": "boolean"
+          },
+          "forms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "message",
+                "requestedSchema"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "requestedSchema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "ChatTurnApprovalDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "approvalId",
+          "argumentsDigest",
+          "responseKey",
+          "decision"
+        ],
+        "properties": {
+          "approvalId": {
+            "type": "string"
+          },
+          "argumentsDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "responseKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ]
+          }
+        }
+      },
+      "ChatTurnApprovalState": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "turnId",
+          "sessionId",
+          "status",
+          "expiresAt",
+          "calls"
+        ],
+        "properties": {
+          "projectId": { "type": "string" },
+          "turnId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "paused",
+              "active",
+              "completed",
+              "failed",
+              "unknown",
+              "expired"
+            ]
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "Expiry time in Unix milliseconds."
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "approvalId",
+                "toolCallId",
+                "toolName",
+                "argumentsDigest",
+                "argumentsPreview",
+                "decision"
+              ],
+              "properties": {
+                "approvalId": {
+                  "type": "string"
+                },
+                "toolCallId": {
+                  "type": "string"
+                },
+                "toolName": {
+                  "type": "string"
+                },
+                "argumentsDigest": {
+                  "type": "string"
+                },
+                "argumentsPreview": {
+                  "type": "string"
+                },
+                "decision": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "allow",
+                    "deny",
+                    null
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "required": ["code", "message"],
@@ -14825,6 +15363,14 @@
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
           },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
+          },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
@@ -15022,6 +15568,14 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
           },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
@@ -15239,6 +15793,14 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "Replaces the case's replies. Omitted leaves them unchanged; `null` clears them."
+          },
+          "toolApprovals": {
+            "type": ["array", "null"],
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "Replaces the case's approval rules. Omitted leaves them unchanged; `null` clears them."
           },
           "import": {
             "oneOf": [
@@ -15886,6 +16448,14 @@
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
           },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
+          },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
@@ -16011,6 +16581,47 @@
           }
         },
         "description": "One reply to a question a server asks mid-run (a mock's step, or a real server that elicits). A field left out matches anything; a reply that lists none answers anything."
+      },
+      "EvalToolApproval": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tool",
+          "action"
+        ],
+        "properties": {
+          "server": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The server's name, as the suite names it. Exact. Left out, any server."
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "The tool the model called. Exact."
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Arguments the call must include, compared as a partial deep match. At most 4000 characters as JSON."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "deny"
+            ]
+          },
+          "times": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How many calls this rule decides in one iteration. Once they are used up, a later call goes to the next rule that fits; a call that no rule with calls left fits is denied. Left out, the rule decides every call that fits."
+          }
+        },
+        "description": "One rule for a tool call that needs approval. A field left out matches anything."
       },
       "EvalCaseImportClaim": {
         "type": "object",
@@ -16280,6 +16891,14 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
           },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
@@ -16915,6 +17534,14 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "Replaces the case's replies. Omitted leaves them unchanged; `null` clears them."
+          },
+          "toolApprovals": {
+            "type": ["array", "null"],
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "Replaces the case's approval rules. Omitted leaves them unchanged; `null` clears them."
           },
           "import": {
             "oneOf": [
@@ -17830,6 +18457,11 @@
                   "type": "array",
                   "maxItems": 20,
                   "items": { "$ref": "#/components/schemas/EvalInputAnswer" }
+                },
+                "toolApprovals": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": { "$ref": "#/components/schemas/EvalToolApproval" }
                 },
                 "runs": {
                   "type": "integer",
@@ -18913,6 +19545,11 @@
             "pattern": "^[a-f0-9]{64}$",
             "description": "SHA-256 hex of the suite-file bytes that launched this run. Lowercase, 64 characters. Set by `eval run --file`; a UI or API launch that did not come from a file omits it."
           },
+          "mode": {
+            "type": "string",
+            "enum": ["live", "frozen"],
+            "description": "How the run executes its cases, stored on the run. `live` (the default) sends each prompt to the model. `frozen` replays the tool calls each prompt recorded instead, with no model: checks on the model's reply or its choice of tools are skipped, and a case with an agent step or with nothing recorded is refused."
+          },
           "importApprovals": {
             "type": "array",
             "minItems": 1,
@@ -19070,6 +19707,11 @@
           "ephemeralEnvironment": {
             "type": "boolean",
             "description": "When true, each environment target may be a project-scoped, non-archived environment that is NOT attached to the suite. The launch never mutates the suite. Absent / false keeps the membership check. Probe `GET /environments/capabilities` (`ephemeralEnvironmentLaunch`) before sending: older servers reject the unknown field."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["live", "frozen"],
+            "description": "Every target runs in this mode. Same values as `POST /eval-runs`."
           },
           "importApprovals": {
             "type": "array",
@@ -21614,6 +22256,11 @@
           "setupFailed": { "type": "integer", "minimum": 0 },
           "timedOut": { "type": "integer", "minimum": 0 },
           "executionFailed": { "type": "integer", "minimum": 0 },
+          "leftRecording": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Failed after the run met a server question or tool approval its recording had no reply or rule for: the journey changed, so update the recording. Absent on rows written before this key."
+          },
           "evaluatorError": { "type": "integer", "minimum": 0 },
           "chainMissing": { "type": "integer", "minimum": 0 },
           "chainUnverified": { "type": "integer", "minimum": 0 },
@@ -27747,6 +28394,55 @@
           }
         }
       },
+      "SwarmMcpTrafficInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional MCP request settings for Swarm launches with Streamable HTTP servers and without vendor web clients.",
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "Request starts per minute, shared by all goals using the same MCP server account in this launch."
+          },
+          "backoff": {
+            "type": "boolean",
+            "description": "Pause new requests after HTTP 429 or HTTP 503 with a valid Retry-After. Defaults to true when a request rate is supplied and false otherwise."
+          }
+        }
+      },
+      "SwarmMcpTraffic": {
+        "type": "object",
+        "description": "The effective MCP request settings for this launch.",
+        "required": ["backoff"],
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "backoff": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SwarmMcpTrafficServer": {
+        "type": "object",
+        "description": "An MCP server that returned a cooldown or payment refusal during the launch.",
+        "required": ["serverId", "serverName", "resumeAt", "paymentRequired"],
+        "properties": {
+          "serverId": { "type": "string" },
+          "serverName": { "type": "string" },
+          "resumeAt": {
+            "type": "number",
+            "description": "Cooldown deadline in epoch milliseconds. Zero means no cooldown was recorded."
+          },
+          "paymentRequired": {
+            "type": "boolean",
+            "description": "Whether this MCP server returned HTTP 402 during the launch."
+          }
+        }
+      },
       "SwarmRunLaunch": {
         "type": "object",
         "description": "The launch that started a swarm run, goal by goal.",
@@ -27794,6 +28490,15 @@
           "retryAfterAt": {
             "type": "number",
             "description": "Epoch milliseconds."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTraffic"
+          },
+          "mcpTrafficServers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmMcpTrafficServer"
+            }
           },
           "goals": {
             "type": "array",
@@ -27952,6 +28657,9 @@
             "type": "integer",
             "minimum": 0,
             "description": "How many conversations you expect to be sponsored (paid from MCPJam's allowance instead of your organization's credits). The launch answers 409 with `details.code: \"swarm_funding_changed\"`, starting nothing, when fewer would be."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTrafficInput"
           }
         }
       },
@@ -28004,6 +28712,9 @@
             "type": "integer",
             "minimum": 0,
             "description": "How many conversations you expect to be sponsored (paid from MCPJam's allowance instead of your organization's credits). The launch answers 409 with `details.code: \"swarm_funding_changed\"`, starting nothing, when fewer would be."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTrafficInput"
           },
           "idempotencyKey": {
             "type": "string",
@@ -28115,6 +28826,7 @@
               "not_found",
               "environment",
               "model_policy",
+              "mcp_traffic",
               "bounds",
               "empty"
             ]
@@ -28212,6 +28924,9 @@
           },
           "sessionTotal": {
             "type": "integer"
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTraffic"
           },
           "funding": {
             "$ref": "#/components/schemas/SwarmRunFunding"
@@ -30183,6 +30898,13 @@
         ],
         "additionalProperties": false,
         "properties": {
+          "interactionMode": {
+            "type": "string",
+            "enum": [
+              "durable"
+            ],
+            "description": "Pause for tool approvals or supported form input. Requires a project API key and a supported saved client on a public HTTPS Inspector with a matching backend session-grant origin. Claude Code and GitHub Copilot CLI support approvals for configured MCP endpoints. Hosted Codex supports approvals and form input for tools executed by MCPJam. OpenCode supports approvals for tools executed by MCPJam. Forms require an MCP 2026-07-28 server that requests form-mode input. Read and answer pending forms at /chat-sessions/turns/{turnId}/inputs with the key that initiated the turn."
+          },
           "idempotencyKey": {
             "type": "string",
             "minLength": 1,
@@ -33706,6 +34428,7 @@
                     "noRepeatedIdenticalCall",
                     "toolInputMatches",
                     "noToolErrors",
+                    "serverAsked",
                     "toolLatencyUnder",
                     "toolResultContains",
                     "toolResultMatches",
@@ -33722,7 +34445,8 @@
                     "widgetRendered",
                     "widgetRenderLatencyUnder",
                     "widgetNoConsoleErrors",
-                    "noEndingQuestion"
+                    "noEndingQuestion",
+                    "approvalDecided"
                   ]
                 },
                 "role": {
@@ -33994,6 +34718,11 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "additionalProperties": false
@@ -34070,6 +34799,11 @@
                             "maximum": 9007199254740991
                           },
                           "evaluatorError": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -34152,6 +34886,11 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "additionalProperties": false
@@ -34228,6 +34967,11 @@
                             "maximum": 9007199254740991
                           },
                           "evaluatorError": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -34389,6 +35133,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
                             }
                           },
                           "additionalProperties": false
@@ -34465,6 +35214,11 @@
                               "maximum": 9007199254740991
                             },
                             "evaluatorError": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
@@ -34547,6 +35301,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
                             }
                           },
                           "additionalProperties": false
@@ -34623,6 +35382,11 @@
                               "maximum": 9007199254740991
                             },
                             "evaluatorError": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
@@ -34705,6 +35469,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
                             }
                           },
                           "additionalProperties": false
@@ -34781,6 +35550,11 @@
                               "maximum": 9007199254740991
                             },
                             "evaluatorError": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991

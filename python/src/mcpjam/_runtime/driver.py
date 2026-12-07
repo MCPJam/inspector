@@ -17,7 +17,7 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from concurrent.futures import Future
 from importlib import metadata
 from typing import Any, TypeVar, cast
@@ -29,10 +29,11 @@ from .errors import (
     DriverExitedError,
     DriverProtocolError,
     DriverTimeoutError,
+    NodeStartError,
     SyncCallInLoopError,
     error_from_rpc,
 )
-from .locate import driver_path, node_path
+from .locate import driver_path, node_floor, node_path, required_node_major, uses_bundled_node
 from .redaction import redact
 
 _T = TypeVar("_T")
@@ -68,6 +69,19 @@ def _package_version() -> str:
         return metadata.version("mcpjam")
     except metadata.PackageNotFoundError:
         return "0.0.0"
+
+
+def _start_failure(error: Exception, detail: str) -> Exception:
+    """The error for a Node that couldn't start: on a system below the bundled
+    Node's floor, one that names the floor; otherwise ``error`` itself."""
+    floor = node_floor() if uses_bundled_node() else None
+    if floor is None:
+        return error
+    output = f" Node said:\n{detail}" if detail else ""
+    return NodeStartError(
+        f"{floor} Upgrade the system, or install Node {required_node_major()} or newer and set "
+        f"MCPJAM_NODE_PATH to it.{output}"
+    )
 
 
 def refuse_running_loop() -> None:
@@ -133,28 +147,34 @@ class Driver:
 
     async def _spawn(self) -> None:
         node, bundle = node_path(), driver_path()
-        self._process = await asyncio.create_subprocess_exec(
-            str(node),
-            str(bundle),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=os.environ.copy(),
-            limit=_LINE_LIMIT,
-        )
+        try:
+            self._process = await asyncio.create_subprocess_exec(
+                str(node),
+                str(bundle),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=os.environ.copy(),
+                limit=_LINE_LIMIT,
+            )
+        except OSError as error:
+            raise _start_failure(error, str(error)) from error
         self._readers = [
             self._loop.create_task(self._read_stdout()),
             self._loop.create_task(self._drain_stderr()),
         ]
-        self.hello = await asyncio.wait_for(
-            self._request(
-                "driver.hello",
-                {"protocolVersion": PROTOCOL_VERSION, "client": {"name": "python", "version": _package_version()}},
-                Origin(None),
-                self.call_timeout,
-            ),
-            _START_TIMEOUT,
-        )
+        try:
+            self.hello = await asyncio.wait_for(
+                self._request(
+                    "driver.hello",
+                    {"protocolVersion": PROTOCOL_VERSION, "client": {"name": "python", "version": _package_version()}},
+                    Origin(None),
+                    self.call_timeout,
+                ),
+                _START_TIMEOUT,
+            )
+        except DriverExitedError as error:
+            raise _start_failure(error, error.stderr_tail) from error
 
     def run_coroutine(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
         """Runs ``coroutine`` on the driver's loop; the sync API blocks on the result."""
@@ -346,7 +366,7 @@ class Driver:
             cause = self._origins.get(caused_by) if isinstance(caused_by, int) else None
             args: list[Any] = params.get("args") or []
             result = await self.callbacks.invoke(str(params["callbackId"]), args, cause)
-            reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "result": result}
+            reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "result": await self._refs(result)}
         except asyncio.CancelledError:
             # The driver still waits for an answer; without one its call never ends.
             cancelled = {"code": -32012, "message": "The callback was cancelled.", "data": {"name": "CancelledError"}}
@@ -362,6 +382,23 @@ class Driver:
             }
         with contextlib.suppress(ConnectionClosedError, OSError, RuntimeError):
             self._send(reply)
+
+    async def _refs(self, value: Any) -> Any:
+        """A callback's answer, with any function in it registered as a
+        callback (as ``resolve_mcpjam`` answers with ``get_auth``) and any
+        engine object turned into its handle (as an events coordinator's
+        ``inbox`` answers with a ``MemoryEventInbox``)."""
+        value = getattr(value, "_mcpjam_async", value)
+        wire_ref: Callable[[Driver], Awaitable[dict[str, str]]] | None = getattr(value, "wire_ref", None)
+        if wire_ref is not None:
+            return await wire_ref(self)
+        if isinstance(value, Mapping):
+            return {str(key): await self._refs(item) for key, item in cast(Mapping[Any, Any], value).items()}
+        if isinstance(value, (list, tuple)):
+            return [await self._refs(item) for item in cast(Sequence[Any], value)]
+        if callable(value):
+            return self.callbacks.register(value)
+        return value
 
     def stderr_tail(self) -> str:
         """The last stderr output, redacted. A cut first line goes too: redaction
