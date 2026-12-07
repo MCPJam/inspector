@@ -209,7 +209,7 @@ interface EmbeddedResourceRule {
     | "missingMimeType"
     | "invalidResources"
     | "invalidImages"
-    | "invalidAudio";
+    | "invalidAudio"
     | "invalidImageMimeTypes";
   failMessage: string;
   notApplicableMessage: string;

@@ -103,6 +103,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "prompt-audio-data-base64": {
     title: "Prompt Audio Data Base64",
     description: "Prompt audio data uses standard Base64 encoding.",
+  },
   "prompt-image-mime-type-valid": {
     title: "Prompt Image MIME Type Valid",
     description: "Each prompt image has a valid MIME type.",
