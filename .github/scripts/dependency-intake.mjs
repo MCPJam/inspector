@@ -39,11 +39,16 @@ export function addedDependencies(base, head) {
 }
 
 // An `npm:` alias installs its target, so `"@mcpjam/x": "npm:gray-matter@4"`
-// is third-party code under our scope.
+// is third-party code under our scope. Git, URL, `file:` and `link:` specs can
+// install anything too, so under our scope only a registry range or tag (no
+// `:` or `/`) or a `workspace:` link counts as ours.
 function isOwn(name, spec) {
-  const source =
-    typeof spec === "string" && spec.startsWith("npm:") ? spec.slice(4) : name;
-  return source.startsWith(OWN_SCOPE);
+  if (typeof spec !== "string") return false;
+  if (spec.startsWith("npm:")) return spec.slice(4).startsWith(OWN_SCOPE);
+  return (
+    name.startsWith(OWN_SCOPE) &&
+    (spec.startsWith("workspace:") || !/[:/]/.test(spec))
+  );
 }
 
 // A whole package name, optionally followed by `@version`: `react` is not named
@@ -93,10 +98,14 @@ function git(args) {
   return execFileSync("git", args, { encoding: "utf8" });
 }
 
+const isManifest = (path) =>
+  path === "package.json" || path.endsWith("/package.json");
+
 /**
  * Changed package.json files in `git diff --name-status -z --find-renames`
  * output. `-z` leaves unusual paths unquoted; a rename lists its old path
- * first, which is where its base version lives.
+ * first, which is where its base version lives. A file renamed to package.json
+ * from any other name counts as added, so its old contents can't hide names.
  */
 export function manifestChanges(output) {
   const fields = output.split("\0");
@@ -105,11 +114,8 @@ export function manifestChanges(output) {
     const status = fields[i++];
     const from = fields[i++];
     const path = status.startsWith("R") ? fields[i++] : from;
-    if (
-      status !== "D" &&
-      (path === "package.json" || path.endsWith("/package.json"))
-    )
-      changes.push({ status, from, path });
+    if (status !== "D" && isManifest(path))
+      changes.push({ status: isManifest(from) ? status : "A", from, path });
   }
   return changes;
 }

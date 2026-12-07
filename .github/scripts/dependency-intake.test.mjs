@@ -109,6 +109,35 @@ test("an @mcpjam name aliased to a third-party package is intake", () => {
   );
 });
 
+test("an @mcpjam name with a git, URL, file or link spec is intake", () => {
+  assert.deepEqual(
+    addedDependencies(
+      {},
+      {
+        dependencies: {
+          "@mcpjam/a": "github:someone/pkg",
+          "@mcpjam/b": "someone/pkg",
+          "@mcpjam/c": "git+https://example.com/pkg.git",
+          "@mcpjam/d": "https://example.com/pkg.tgz",
+          "@mcpjam/e": "file:../pkg",
+          "@mcpjam/f": "link:../pkg",
+          "@mcpjam/g": "workspace:*",
+          "@mcpjam/h": "latest",
+          "@mcpjam/i": "^1.2.3 || 2.x",
+        },
+      },
+    ),
+    [
+      "@mcpjam/a",
+      "@mcpjam/b",
+      "@mcpjam/c",
+      "@mcpjam/d",
+      "@mcpjam/e",
+      "@mcpjam/f",
+    ],
+  );
+});
+
 test("the block must name each package whole, not inside a longer word", () => {
   const missing = (added, body) =>
     problems({ added, body, author: "a", headSha: HEAD, reviews: [] })[0];
@@ -150,6 +179,9 @@ test("manifests are read from NUL-separated output, renames from their old path"
         "R100",
         "old/package.json",
         "new/package.json",
+        "R090",
+        "notes.json",
+        "pkg/package.json",
         "A",
         "added/package.json",
         "D",
@@ -166,6 +198,7 @@ test("manifests are read from NUL-separated output, renames from their old path"
         path: "packages/café/package.json",
       },
       { status: "R100", from: "old/package.json", path: "new/package.json" },
+      { status: "A", from: "notes.json", path: "pkg/package.json" },
       { status: "A", from: "added/package.json", path: "added/package.json" },
     ],
   );
