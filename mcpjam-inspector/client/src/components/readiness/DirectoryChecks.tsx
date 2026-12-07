@@ -355,29 +355,15 @@ export function DirectoryChecks({
                     : "No blockers found"}
                 </Badge>
                 {[
-                  [totals.fields, "fields to fill"],
-                  [totals.flags, "likely flags"],
-                ].map(([count, label]) => (
-                  <Badge
-                    key={label}
-                    variant="outline"
-                    className="border-warning/55 bg-warning/10"
-                  >
-                    {count} {label}
+                  [`${totals.fields} fields to fill`, "border-warning/55 bg-warning/10"],
+                  [`${totals.flags} likely flags`, "border-warning/55 bg-warning/10"],
+                  [`${totals.unchecked} not checked`, "border-dashed text-muted-foreground"],
+                  [`${totals.passed} passed`, "border-success/40 bg-success/10"],
+                ].map(([label, className]) => (
+                  <Badge key={label} variant="outline" className={className}>
+                    {label}
                   </Badge>
                 ))}
-                <Badge
-                  variant="outline"
-                  className="border-dashed text-muted-foreground"
-                >
-                  {totals.unchecked} not checked
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className="border-success/40 bg-success/10"
-                >
-                  {totals.passed} passed
-                </Badge>
               </div>
               {progress && (
                 <p className="text-sm text-muted-foreground">

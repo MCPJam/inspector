@@ -78,7 +78,7 @@ const LISTING_FIELDS: OpenAICheckDefinition = {
 
 const LISTING_URLS: OpenAICheckDefinition = {
   id: "openai.submission.urls",
-  title: "Privacy policy and support URLs are HTTPS",
+  title: "Required listing links use HTTPS",
   lane: "submission-artifacts",
   class: "required",
   source: openaiPolicySource("deploy/submission", "§Listing details → Links"),

@@ -25,8 +25,10 @@ export function openAIPackageSubmissionAnswers(
     ["listing.shortDescription", presentation?.shortDescription],
     ["listing.description", presentation?.longDescription],
     ["listing.category", presentation?.category],
+    ["listing.website", presentation?.websiteURL],
     ["listing.privacyPolicy", presentation?.privacyPolicyURL],
     ["listing.support", presentation?.supportURL],
+    ["listing.terms", presentation?.termsOfServiceURL],
     ["reviewer.demoRecordingUrl", review?.demo_recording_url],
     ["reviewer.releaseNotes", publication?.release_notes],
   ];

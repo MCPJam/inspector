@@ -36,8 +36,10 @@ const presentation = {
   shortDescription: "Find sample notes",
   longDescription: "Search a sample workspace.",
   category: "Developer Tools",
+  websiteURL: "https://example.com",
   privacyPolicyURL: "https://example.com/privacy",
   supportURL: "https://example.com/help",
+  termsOfServiceURL: "https://example.com/terms",
 };
 
 describe("package evidence in a saved ChatGPT rehearsal", () => {
@@ -112,6 +114,24 @@ describe("package evidence in a saved ChatGPT rehearsal", () => {
     expect(
       result.findings.find((f) => f.id === "openai.submission.urls")?.status
     ).toBe("violated");
+  });
+  it("reports website and terms links missing from a package it read", async () => {
+    const result = await grade({
+      interface: {
+        ...presentation,
+        websiteURL: undefined,
+        termsOfServiceURL: undefined,
+      },
+    });
+    expect(result.findings.find((f) => f.id === "openai.submission.urls")).toMatchObject({
+      status: "violated",
+      details: {
+        issues: [
+          expect.objectContaining({ key: "listing.website" }),
+          expect.objectContaining({ key: "listing.terms" }),
+        ],
+      },
+    });
   });
   it("does not confuse a publisher name with verified publishing permission", async () => {
     const result = await grade({ interface: presentation });
