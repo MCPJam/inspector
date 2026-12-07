@@ -155,8 +155,8 @@ const PLACEHOLDER_PASSWORD =
 
 /**
  * A documentation placeholder has the shape of a key and none of its
- * meaning. Two tells: low entropy (`sk_test_xxxxxxxxxxxxxxxx` — real keys of
- * every format above use well over ten distinct characters), and the word
+ * meaning. Two tells: a repeated character after the key prefix (real keys
+ * of these formats use well over ten distinct characters), and the word
  * vendors put in their own published examples (`AKIAIOSFODNN7EXAMPLE`).
  */
 const PLACEHOLDER_WORD = /example|sample|dummy|placeholder|redacted/i;
