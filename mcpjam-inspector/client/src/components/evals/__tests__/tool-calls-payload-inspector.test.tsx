@@ -49,10 +49,12 @@ describe("ToolCallsPayloadInspector", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "1 read" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /2 read Expected call was not recorded/ }),
+      screen.getByRole("button", {
+        name: /2 read Expected call was not recorded/,
+      }),
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "1 read" }));
     expect(
       screen.getByRole("region", { name: "Observed arguments" }),
     ).toHaveTextContent(JSON.stringify(argumentsCopy));
