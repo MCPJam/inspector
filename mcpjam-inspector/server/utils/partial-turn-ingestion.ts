@@ -96,16 +96,15 @@ async function attempt(
         status: response.status,
       };
     }
-    if (!response.ok) {
-      return {
-        kind: "settled",
-        result: {
-          outcome: "failed",
-          failureKind: "http_error",
-          status: response.status,
-        },
-      };
-    }
+    const rejected: Attempt = {
+      kind: "settled",
+      result: {
+        outcome: "failed",
+        failureKind: "http_error",
+        status: response.status,
+      },
+    };
+    if (!response.ok) return rejected;
     let json: { saved?: unknown; reason?: unknown } | undefined;
     try {
       json = (await response.json()) as typeof json;
@@ -125,14 +124,7 @@ async function attempt(
         },
       };
     }
-    return {
-      kind: "settled",
-      result: {
-        outcome: "failed",
-        failureKind: "http_error",
-        status: response.status,
-      },
-    };
+    return rejected;
   } catch (error) {
     return {
       kind: "transient",
@@ -152,7 +144,8 @@ export async function persistPartialTurnToConvex(
   }
   const deadline = options.deadline ?? Date.now() + PARTIAL_TURN_BUDGET_MS;
   // The caller's authorization may have used the whole budget.
-  if (Date.now() >= deadline) return { outcome: "failed", failureKind: "timeout" };
+  if (Date.now() >= deadline)
+    return { outcome: "failed", failureKind: "timeout" };
   if (!options.authHeader)
     return { outcome: "not-attempted", reason: "no-auth" };
 

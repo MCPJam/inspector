@@ -70,13 +70,18 @@ export function savedTurnLabels(
   if (!failure) return { outcome: "failed" };
   return {
     outcome: "failed",
-    spans: stampFailedSpans({
-      spans,
-      failMs: failure.atMs,
-      errorType: failure.errorType ?? "_OTHER",
-      stripMessageRanges: false,
-    }),
+    spans: stampFailure(spans, failure),
   };
+}
+
+/** `spans` with the ones `failure` closed given its cause. */
+function stampFailure(spans: readonly EvalTraceSpan[], failure: TurnFailure) {
+  return stampFailedSpans({
+    spans,
+    failMs: failure.atMs,
+    errorType: failure.errorType ?? "_OTHER",
+    stripMessageRanges: false,
+  });
 }
 
 /**
@@ -109,7 +114,6 @@ export function partialTurnTrace(input: {
   const retried =
     failure !== undefined &&
     (input.openSteps ?? []).some((step) => step.startMs > failure.atMs);
-  const earlier = retried ? failure : undefined;
   const ending = retried ? undefined : failure;
   const failMs = ending?.atMs ?? endedAt - trace.startedAt;
   const spans =
@@ -122,14 +126,7 @@ export function partialTurnTrace(input: {
         })
       : stampFailedSpans({
           spans: withOpenSpans({
-            spans: earlier
-              ? stampFailedSpans({
-                  spans: trace.spans,
-                  failMs: earlier.atMs,
-                  errorType: earlier.errorType ?? "_OTHER",
-                  stripMessageRanges: false,
-                })
-              : trace.spans,
+            spans: retried ? stampFailure(trace.spans, failure) : trace.spans,
             atMs: failMs,
             failed: true,
             openSteps: input.openSteps,

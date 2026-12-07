@@ -187,9 +187,8 @@ export function withOpenSpans(input: {
     ...(input.openSteps ?? []).flatMap((step) => stepSpans(step, atMs, failed)),
   ];
   for (const span of opened) {
-    if (recorded.has(span.id)) continue;
+    if (!recorded.has(span.id)) all.push(span);
     recorded.add(span.id);
-    all.push(span);
   }
   return all;
 }
@@ -235,12 +234,8 @@ export function settleSpansForStop(input: {
       });
     }
   }
-  return withOpenSpans({
-    ...input,
-    spans: settled,
-    atMs: stopMs,
-    failed: false,
-  }).map(withoutMessageRange);
+  const open = { ...input, spans: settled, atMs: stopMs, failed: false };
+  return withOpenSpans(open).map(withoutMessageRange);
 }
 
 /**
