@@ -209,8 +209,8 @@ export async function planSwarmRun(
   const { plan, goals } = planning;
   const [pricing, judgeSpendEstimate] = await Promise.all([
     price(input.projectId, goals, deps.bearerToken, ports),
-    estimateJudgeSpend(goals, (args) =>
-      ports.estimateGoal(deps.bearerToken, args),
+    estimateJudgeSpend(goals, (args, signal) =>
+      ports.estimateGoal(deps.bearerToken, args, signal),
     ),
   ]);
   const funding = fundingSummary(pricing, plan.sessionTotal);

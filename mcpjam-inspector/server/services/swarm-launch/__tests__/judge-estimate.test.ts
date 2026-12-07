@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { createConvexClient } from "../../evals/route-helpers.js";
 import {
+  estimateGoalCost,
   estimateJudgeSpend,
   type GoalCostEstimate,
 } from "../judge-estimate.js";
+
+vi.mock("../../evals/route-helpers.js", () => ({
+  createConvexClient: vi.fn(() => ({
+    query: vi.fn(async () => ({ lines: [] })),
+  })),
+}));
 
 /** A goal's estimate: one model line, and a judge line unless it is off. */
 function estimateOf(judge?: { units: number; credits: number | null }) {
@@ -38,13 +46,19 @@ describe("estimateJudgeSpend", () => {
       unpricedGoals: 0,
     });
     // Each goal is priced with what this launch gives it.
-    expect(estimate).toHaveBeenCalledWith({
-      journeyId: "g1",
-      kind: "swarm",
-      sessionsPerTarget: 3,
-      environmentIds: ["env_1"],
-    });
-    expect(estimate).toHaveBeenCalledWith({ journeyId: "g2", kind: "swarm" });
+    expect(estimate).toHaveBeenCalledWith(
+      {
+        journeyId: "g1",
+        kind: "swarm",
+        sessionsPerTarget: 3,
+        environmentIds: ["env_1"],
+      },
+      expect.any(AbortSignal),
+    );
+    expect(estimate).toHaveBeenCalledWith(
+      { journeyId: "g2", kind: "swarm" },
+      expect.any(AbortSignal),
+    );
   });
 
   it("counts a failed estimate and an unpriced judge line as unpriced goals", async () => {
@@ -88,6 +102,37 @@ describe("estimateJudgeSpend", () => {
     });
   });
 
+  it("aborts a stalled estimate's request at the deadline", async () => {
+    const signals: AbortSignal[] = [];
+    const estimate = vi.fn(
+      (_args: { journeyId: string }, signal: AbortSignal) => {
+        signals.push(signal);
+        return new Promise<never>(() => {});
+      },
+    );
+
+    const spend = await estimateJudgeSpend([{ goalId: "g1" }], estimate, 20);
+
+    expect(spend).toMatchObject({ credits: null, unpricedGoals: 1 });
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(true);
+  });
+
+  it("leaves an answered estimate's signal unaborted", async () => {
+    const signals: AbortSignal[] = [];
+    const estimate = vi.fn(
+      async (_args: { journeyId: string }, signal: AbortSignal) => {
+        signals.push(signal);
+        return estimateOf({ units: 2, credits: 5 });
+      },
+    );
+
+    await estimateJudgeSpend([{ goalId: "g1" }], estimate, 20);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(signals[0].aborted).toBe(false);
+  });
+
   it("prices at most four goals at a time", async () => {
     let inFlight = 0;
     let most = 0;
@@ -109,5 +154,19 @@ describe("estimateJudgeSpend", () => {
 
   it("answers nothing for a plan with no goals", async () => {
     expect(await estimateJudgeSpend([], vi.fn())).toBeUndefined();
+  });
+});
+
+describe("estimateGoalCost", () => {
+  it("hands its signal to the Convex client, which aborts the request", async () => {
+    const signal = new AbortController().signal;
+
+    await estimateGoalCost(
+      "bearer-1",
+      { journeyId: "g1", kind: "swarm" },
+      signal,
+    );
+
+    expect(createConvexClient).toHaveBeenCalledWith("bearer-1", signal);
   });
 });

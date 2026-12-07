@@ -515,6 +515,7 @@ describe("planSwarmRun", () => {
       expect(fakes.ports.estimateGoal).toHaveBeenCalledWith(
         fakes.deps.bearerToken,
         expect.objectContaining({ journeyId: goalId, kind: "swarm" }),
+        expect.any(AbortSignal),
       );
     }
   });
