@@ -432,6 +432,10 @@ const HARNESS_RESET_MESSAGES: Record<HarnessResetReason, string | null> = {
   "sandbox-restored":
     "This conversation's computer was replaced. The agent still has the conversation, but files from earlier turns are gone.",
   "legacy-cold-resume": null,
+  "web-chat-gone":
+    "Started a new chat on the client's site because the earlier one couldn't be reopened, so earlier messages aren't in its context.",
+  "web-chat-not-continued":
+    "Started a new chat on the client's site because this Inspector doesn't have the earlier one, so earlier messages aren't in its context.",
 };
 
 // User-facing copy for a scenario ephemeral-sandbox notice, keyed by reason.

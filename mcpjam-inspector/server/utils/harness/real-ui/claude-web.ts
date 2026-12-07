@@ -23,6 +23,7 @@ import {
   isClaudeWebModelId,
 } from "@/shared/claude-web-models";
 import { nodeWords, type A11yNode } from "./a11y-tree.js";
+import { claudeTurnOfConversation, shownCount } from "./claude-web-chat.js";
 import { PageDriverError, type PageDriver } from "./page-driver.js";
 import {
   RealUiError,
@@ -36,7 +37,6 @@ import {
   siteNoticeSays,
   waitUnlessBlocked,
   waitVisibleUnlessBlocked,
-  type ConversationToolCall,
   type RealUiPageModule,
   type VendorApp,
   type RealUiStep,
@@ -204,18 +204,6 @@ async function selectClaudeEffort(driver: PageDriver, name: string, ctx: StepCon
   }
   // The effort menu can stay open after the pick; close it before the composer.
   if ((await driver.readText(MENU)) !== undefined) await driver.press("Escape");
-}
-
-/**
- * claude.ai saves a connector's tool use as `mcp__<connector name, spaces as
- * underscores>__<tool>`, and its own tools (`ToolSearch`) by their bare name.
- */
-const MCPJAM_TOOL_USE = /^mcp__MCPJam_(?:.+?_)?[0-9a-f]{8}__(.+)$/;
-
-/** The server's own tool name for one of MCPJam's connectors; any other is the client's. */
-function toolOfUse(name: string): Pick<ConversationToolCall, "toolName" | "clientTool"> {
-  const own = MCPJAM_TOOL_USE.exec(name)?.[1];
-  return own ? { toolName: own } : { toolName: name, clientTool: true };
 }
 
 /** Playwright's own role engine, not CSS: scope one with `>>`, never a space. */
@@ -604,6 +592,42 @@ export const claudeWebPageModule: RealUiPageModule = {
     }
   },
 
+  async openConversation(driver, conversationUrl, ctx) {
+    const url = new URL(conversationUrl);
+    const id = CHAT_PATH.exec(url.pathname)?.[1];
+    if (url.origin !== ORIGIN || !id) return false;
+    // Asked of this one chat only: the account's others are never listed. A
+    // browser that can't ask finds out by opening it.
+    if (driver.canEvaluate) {
+      try {
+        await readVendorJson(driver, `${ORIGIN}/api/organizations/${await organizationId(driver)}/chat_conversations/${id}`);
+      } catch (error) {
+        if (error instanceof VendorStatusError && (error.status === 404 || error.status === 403)) return false;
+        throw error;
+      }
+    }
+    await driver.navigate(`${ORIGIN}/chat/${id}`);
+    // The site sends a chat it can't show elsewhere, or shows no messages.
+    let open = false;
+    try {
+      await driver.waitFor(
+        async () => {
+          const blocked = await commonBlocker(driver, { ...CHECKS, step: "new_chat" });
+          if (blocked) throw new RealUiError(blocked);
+          if (CHAT_PATH.exec((await onSite(driver)).pathname)?.[1] !== id) return true;
+          open =
+            (await driver.readText(COMPOSER)) !== undefined &&
+            (await driver.readText(USER_MESSAGE)) !== undefined;
+          return open;
+        },
+        { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the chat to reopen" },
+      );
+    } catch (error) {
+      if (!(error instanceof PageDriverError && error.code === "timeout")) throw error;
+    }
+    return open;
+  },
+
   modelNameFor: claudeWebModelName,
   unknownModelReason: claudeWebUnknownModelReason,
   currentModel: pickedModel,
@@ -639,6 +663,10 @@ export const claudeWebPageModule: RealUiPageModule = {
   },
 
   async send(driver, prompt, ctx) {
+    // A continued chat already shows earlier turns: the prompt is the next
+    // message, and the reply the next one after those.
+    const promptsBefore = await shownCount(driver, USER_MESSAGE);
+    const repliesBefore = await shownCount(driver, ASSISTANT);
     await driver.type(COMPOSER, prompt);
     if ((await driver.readText(COMPOSER)) !== prompt) {
       throw pageChanged("send", "The composer did not take the exact prompt; nothing was sent.");
@@ -649,13 +677,13 @@ export const claudeWebPageModule: RealUiPageModule = {
       async () => {
         const url = await onSite(driver);
         if (!CHAT_PATH.test(url.pathname)) return false;
-        if ((await driver.readText(USER_MESSAGE)) !== prompt) return false;
+        if ((await driver.readText(`${USER_MESSAGE} >> nth=${promptsBefore}`)) !== prompt) return false;
         conversationUrl = `${url.origin}${url.pathname}`;
         return true;
       },
       { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "claude.ai to open the chat" },
     );
-    return { conversationUrl };
+    return { conversationUrl, repliesBefore };
   },
 
   async findSent(driver, prompt, _ctx, since) {
@@ -688,11 +716,12 @@ export const claudeWebPageModule: RealUiPageModule = {
     });
   },
 
-  async replySignals(driver) {
+  async replySignals(driver, since) {
     const signals: string[] = [];
+    const reply = since ? `${ASSISTANT} >> nth=${since.repliesBefore}` : ASSISTANT;
     if ((await driver.readText(STOP)) === undefined) signals.push("no stop button");
     if ((await driver.readText(STREAMING)) === undefined) signals.push("nothing streaming");
-    if ((await driver.readText(ASSISTANT)) !== undefined) signals.push("an assistant message");
+    if ((await driver.readText(reply)) !== undefined) signals.push("an assistant message");
     if ((await driver.readText(COMPOSER)) !== undefined) signals.push("the composer is back");
     return { finished: signals.length === 4, signals };
   },
@@ -719,34 +748,6 @@ export const claudeWebPageModule: RealUiPageModule = {
         `${ORIGIN}/api/organizations/${org}/chat_conversations/${id}?tree=True&rendering_mode=messages&render_all_tools=true`,
       ),
     );
-    const messages = list(saved.chat_messages).map(record);
-    const textOf = (message: Record<string, unknown>) =>
-      list(message.content)
-        .map(record)
-        .filter((part) => part.type === "text")
-        .map((part) => text(part.text) ?? "")
-        .join("\n")
-        .trim() || (text(message.text) ?? "");
-    const toolCalls: ConversationToolCall[] = messages.flatMap((message) =>
-      list(message.content)
-        .map(record)
-        .filter((part) => part.type === "tool_use")
-        .map((part) => ({
-          ...toolOfUse(text(part.name) ?? "unknown"),
-          ...(text(part.id) ? { toolUseId: text(part.id) } : {}),
-          ...(text(part.start_timestamp) ?? text(message.created_at)
-            ? { at: text(part.start_timestamp) ?? text(message.created_at) }
-            : {}),
-        })),
-    );
-    const human = messages.find((message) => message.sender === "human");
-    const assistant = [...messages].reverse().find((m) => m.sender === "assistant");
-    return {
-      conversationId: id,
-      url: `${ORIGIN}/chat/${id}`,
-      ...(human ? { userPrompt: textOf(human) } : {}),
-      replyText: assistant ? textOf(assistant) : "",
-      toolCalls,
-    };
+    return claudeTurnOfConversation(saved, { id, url: `${ORIGIN}/chat/${id}` });
   },
 };

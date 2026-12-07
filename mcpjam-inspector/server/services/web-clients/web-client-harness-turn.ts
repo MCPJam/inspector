@@ -58,6 +58,7 @@ import { runWebClientTurn, type HeldWebTurn, type WebTurnReply } from "./run-web
 import { watchTurnCalls } from "./turn-calls.js";
 import { createWebTurnStream } from "./web-client-turn-stream.js";
 import { webClientEnvironmentFor } from "./web-client-environment.js";
+import type { WebChatStart } from "./web-chat-threads.js";
 import { WebAccountUnavailableError, rotateRunAccounts } from "./web-client-run.js";
 import { webTurnMessages, webTurnSpans, withTurnCalls } from "./web-client-trace.js";
 import {
@@ -211,6 +212,11 @@ export async function runWebClientHarnessTurn(
   // before its first window opens (`turn-calls.ts`). A retry keeps it.
   const turnId = randomUUID();
   const serverIds = options.selectedServers ?? [];
+  const threadId = options.evalIterationId
+    ? `iteration:${options.evalIterationId}`
+    : options.chatSessionId
+      ? `chat:${options.chatSessionId}`
+      : undefined;
   // The turn's effort, else its saved selection's; the adapter's table has
   // already refused one the site can't be set to.
   const reasoningEffort = turnReasoningEffortOf(options);
@@ -267,6 +273,13 @@ export async function runWebClientHarnessTurn(
       // Only an eval records the vendor's window, from the send until it closes.
       video: Boolean(options.evalIterationId && options.onWebTurnVideo),
       onVideo: (video: ScreenRecordingResult) => options.onWebTurnVideo?.({ ...video, turnId, promptIndex }),
+      // A Playground chat, or an eval iteration's turns, go on in one vendor chat.
+      ...(threadId ? { thread: { key: `${runtimeId}:${options.projectId}:${threadId}`, promptIndex } } : {}),
+      onChatStart: (start: WebChatStart) => {
+        if (start !== "reopen_failed" && start !== "not_continued") return;
+        logger.info("[web-clients] the turn started a new chat in place of the conversation's own", { runtimeId, start, promptIndex });
+        stream.chatReset(start === "reopen_failed" ? "web-chat-gone" : "web-chat-not-continued");
+      },
       onReply: (reply: WebTurnReply) => {
         stream.calls(withTurnCalls(reply.toolCalls, watch.calls()));
         stream.reply(reply.replyText);

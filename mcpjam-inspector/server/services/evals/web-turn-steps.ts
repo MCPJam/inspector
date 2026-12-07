@@ -65,7 +65,7 @@ export function webTurnStepsFor(
   return isWebClientRuntimeId(harness) && onVendorPage ? createWebTurnSteps(signal ? { signal } : {}) : undefined;
 }
 
-export function createWebTurnSteps(options: { settleMs?: number; signal?: AbortSignal } = {}) {
+export function createWebTurnSteps(options: { settleMs?: number; appWaitMs?: number; signal?: AbortSignal } = {}) {
   let held: HeldWebTurn | undefined;
   let runner: VendorSteps | undefined;
   let calls: ReturnType<typeof stepCalls> | undefined;
@@ -91,10 +91,12 @@ export function createWebTurnSteps(options: { settleMs?: number; signal?: AbortS
         module: next.module,
         turnId: next.turnId,
         promptIndex: next.promptIndex,
+        ...(next.appsBefore !== undefined ? { appsBefore: next.appsBefore } : {}),
         callsBetween: turnCalls.between,
         record: (step) =>
           browser.browserInteractionSteps.push(browser.secrets.keep({ ...step, ...(authoredStepId ? { authoredStepId } : {}) })),
         ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
+        ...(options.appWaitMs !== undefined ? { appWaitMs: options.appWaitMs } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
       });
     },

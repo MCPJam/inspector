@@ -10,8 +10,10 @@
  *
  * A page that cannot be driven is a failure of the RUN, typed by the page
  * module, and never a verdict on the project's server, which was not
- * measured. Each turn opens a new chat, so an eval iteration never inherits
- * the last one's conversation.
+ * measured. A turn opens a new chat unless it names its conversation's
+ * `thread` and an earlier turn of it here sent to a chat the site still has:
+ * then it goes on there (`web-chat-threads.ts`). A new Playground chat or
+ * eval iteration is a new thread, so it never inherits another's chat.
  */
 import type { ModelReasoningEffort } from "@mcpjam/sdk/host-config/internal";
 import { createHash, randomUUID } from "node:crypto";
@@ -45,6 +47,7 @@ import {
 } from "../../utils/harness/real-ui/drive-turn.js";
 import {
   RealUiError,
+  SENT_STEPS,
   type PendingStep,
   type RealUiFailure,
   type RealUiPageModule,
@@ -65,7 +68,13 @@ import {
 import type { WebClientEnvironment, WebTurnOutcome } from "./web-client-environment.js";
 import { matchWebToolCalls, type WebToolCall } from "./web-client-trace.js";
 import { captureReplyEvidence, type WebTurnEvidence } from "./evidence/capture.js";
-import { waitForNewestApp } from "./vendor-app-wait.js";
+import { appsShown, waitForNewestApp } from "./vendor-app-wait.js";
+import {
+  webChatThreads,
+  type WebChatStart,
+  type WebChatThread,
+  type WebChatThreads,
+} from "./web-chat-threads.js";
 import { watchTurnCalls, type TurnCall } from "./turn-calls.js";
 import type { ScreenRecording, ScreenRecordingResult } from "../../utils/harness/real-ui/screen-recording.js";
 
@@ -132,6 +141,12 @@ export type WebClientTurnInput = {
    */
   video?: boolean;
   onVideo?: (result: ScreenRecordingResult) => void;
+  /** The conversation this turn belongs to, to go on in its vendor chat. */
+  thread?: WebChatThread;
+  /** The process's threads unless a test supplies its own. */
+  threads?: WebChatThreads;
+  /** How the turn's vendor chat began, once its reply is read. */
+  onChatStart?: (start: WebChatStart) => void;
 };
 
 /** A finished turn whose browser and windows stay open for an eval's steps. */
@@ -139,6 +154,8 @@ export type HeldWebTurn = {
   turnId: string;
   driver: PageDriver;
   module: RealUiPageModule;
+  /** In a continued chat, the Apps earlier turns drew: the steps act only on later ones. */
+  appsBefore?: number;
   /** Calls MCPJam forwarded for the turn since it was held. */
   calls(): TurnCall[];
   /** Closes the turn's browser and windows. Never throws; later calls do nothing. */
@@ -302,6 +319,12 @@ export async function runWebClientTurn(
   const ledger = input.ledger ?? webClientToolCallLedger;
   const env = input.environment;
   const module = input.pageModule ?? env.pageModule ?? PAGE_MODULES[input.runtimeId];
+  const threads = input.threads ?? webChatThreads;
+  // Only a site whose chats can be reopened goes on in one; elsewhere every
+  // turn opens a new chat, as it always has, and says nothing about it.
+  const thread = module.openConversation ? input.thread : undefined;
+  // From when the page turn returns, its prompt is in the vendor's chat.
+  let sentToChat = false;
   const turnId = input.turnId ?? randomUUID();
   const startedAt = Date.now();
   const serverOfConnector = new Map<string, string>();
@@ -321,6 +344,8 @@ export async function runWebClientTurn(
   try {
     const account = await env.resolveAccount({ projectId: input.projectId, vendor });
     webAccountId = account.webAccountId;
+    const recalled = thread && threads.recall(thread, account.webAccountId);
+    const continueUrl = recalled && "conversationUrl" in recalled ? recalled.conversationUrl : undefined;
     const connectors: Array<{ name: string; url: string }> = [];
     for (const serverId of input.serverIds) {
       const { connectorId } = await env.ensureConnector({
@@ -359,6 +384,10 @@ export async function runWebClientTurn(
       waitUntil,
     });
     const turnDriver = browser.driver;
+    // A continued chat already shows earlier turns' Apps; the waits below
+    // are for this turn's.
+    let appsBefore: number | undefined;
+    const countApps = Boolean(continueUrl && (input.evidence || input.holdForSteps || input.expectsApp));
     const page = await driveRealUiTurn({
       module,
       driver: browser.driver,
@@ -372,8 +401,37 @@ export async function runWebClientTurn(
       ...(input.stepTimeoutMs ? { stepTimeoutMs: input.stepTimeoutMs } : {}),
       ...(input.replyTimeoutMs ? { replyTimeoutMs: input.replyTimeoutMs } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
-      ...(input.video ? { beforeSend: () => startVideo(turnDriver) } : {}),
+      ...(continueUrl ? { continueConversationUrl: continueUrl } : {}),
+      ...(input.video || countApps
+        ? {
+            beforeSend: async () => {
+              if (input.video) startVideo(turnDriver);
+              if (countApps) appsBefore = await appsShown(turnDriver, module);
+            },
+          }
+        : {}),
     });
+    sentToChat = true;
+    if (thread) {
+      threads.remember(thread, { webAccountId: account.webAccountId, conversationUrl: page.conversation.url });
+      // A resumed turn reports how its earlier attempt's chat began.
+      const start: WebChatStart =
+        page.chatStart && page.chatStart !== "new"
+          ? page.chatStart
+          : recalled && "start" in recalled
+            ? recalled.start
+            : continueUrl
+              ? "continued"
+              : "new";
+      try {
+        input.onChatStart?.(start);
+      } catch (error) {
+        logger.warn("[web-clients] how the turn's chat began could not be reported", {
+          runtimeId: input.runtimeId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     try {
       input.onReply?.({ replyText: page.conversation.replyText, toolCalls: wireCalls(page.conversation.toolCalls) });
     } catch (error) {
@@ -391,6 +449,7 @@ export async function runWebClientTurn(
           module,
           ...(input.signal ? { signal: input.signal } : {}),
           ...(input.expectsApp ? { expectApp: input.expectsApp } : {}),
+          ...(appsBefore !== undefined ? { appsBefore } : {}),
         })
       : undefined;
     // Without a capture, still wait for the vendor's App: claude.ai loads it
@@ -398,7 +457,10 @@ export async function runWebClientTurn(
     // the server only while this turn's windows are open.
     if (!input.evidence && input.expectsApp?.()) {
       try {
-        await waitForNewestApp(browser.driver, module, input.signal ? { signal: input.signal } : {});
+        await waitForNewestApp(browser.driver, module, {
+          ...(input.signal ? { signal: input.signal } : {}),
+          ...(appsBefore !== undefined ? { appsBefore } : {}),
+        });
       } catch (error) {
         // The reply and its calls are already out, so like the capture above
         // a Stop or a page that can't be read here keeps the turn's result.
@@ -410,7 +472,7 @@ export async function runWebClientTurn(
       }
     }
     // An App's calls during the steps still reach this turn while its windows stay open.
-    if (input.holdForSteps) held = holdTurn(browser.driver);
+    if (input.holdForSteps) held = holdTurn(browser.driver, appsBefore);
     else await closeAll();
     await report({ ok: true, webAccountId: account.webAccountId, account: page.account });
     return {
@@ -424,6 +486,11 @@ export async function runWebClientTurn(
       ...(held ? { held } : {}),
     };
   } catch (error) {
+    // Once the prompt may be in a chat, however the turn then failed, that
+    // chat is ahead of the conversation, so its next turn starts a new one.
+    if (thread && (sentToChat || (error instanceof RealUiError && SENT_STEPS.has(error.failure.step)))) {
+      threads.forget(thread);
+    }
     // A Stop goes up as the run's own cancellation: no page failed, and an
     // abort's message is read-only, so redacting it would throw instead.
     if (input.signal?.aborted && error === input.signal.reason) throw error;
@@ -463,13 +530,14 @@ export async function runWebClientTurn(
     if (!held) await closeAll();
   }
 
-  function holdTurn(driver: PageDriver): HeldWebTurn {
+  function holdTurn(driver: PageDriver, appsBefore: number | undefined): HeldWebTurn {
     const watch = watchTurnCalls({ turnId, serverIds: input.serverIds });
     let released: Promise<void> | undefined;
     return {
       turnId,
       driver,
       module,
+      ...(appsBefore !== undefined ? { appsBefore } : {}),
       calls: () => watch.calls(),
       release: () =>
         (released ??= (async () => {

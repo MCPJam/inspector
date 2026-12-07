@@ -1,7 +1,7 @@
 /**
  * One turn on a vendor's website, in the same order for every site: check the
- * account, make sure the connector is there, open a new chat, enable the
- * connector, send the prompt exactly once, answer the app's own approval
+ * account, make sure the connector is there, open a new chat (or reopen the
+ * one the conversation's earlier turns went to), enable the connector, send the prompt exactly once, answer the app's own approval
  * prompts until the reply has finished, then read the saved conversation.
  *
  * EXACTLY ONCE. The journal records the send before the click, and only when
@@ -26,10 +26,21 @@ import {
 } from "./page-module.js";
 
 /**
- * The chat's model and effort as the turn set or read them before the send,
- * kept with it so a resumed turn, which reads neither, reports what ran.
+ * The chat as the turn set it up for the send: its model and effort, how it
+ * began, and the replies it already showed. Kept with the send, so a resumed
+ * turn, which reads none of them, reports what ran and waits for its own
+ * reply rather than an earlier turn's.
  */
-export type JournaledChat = { model?: string; modelPinned?: true; effort?: string };
+export type JournaledChat = {
+  model?: string;
+  modelPinned?: true;
+  effort?: string;
+  chatStart?: ChatStart;
+  repliesBefore?: number;
+};
+
+/** How a turn's chat began: a new chat, the conversation's own continued, or a new one because that one was gone. */
+type ChatStart = "new" | "continued" | "reopen_failed";
 
 /** `at` is when the send began, just before the click, in both states. */
 export type SendJournalEntry =
@@ -93,8 +104,14 @@ export type RealUiTurnInput = {
    * harness's effort table refuses one earlier for a module that can't.
    */
   reasoningEffort?: ModelReasoningEffort;
-  /** Called the moment the prompt is about to be sent. */
-  beforeSend?: () => void;
+  /**
+   * A chat an earlier turn of this conversation sent to, to go on in rather
+   * than open a new one. When the site no longer has it, the turn opens a
+   * new chat and says so (`chatStart`).
+   */
+  continueConversationUrl?: string;
+  /** Called, and awaited, the moment the prompt is about to be sent. */
+  beforeSend?: () => void | Promise<void>;
 };
 
 export type RealUiTurnResult = {
@@ -110,6 +127,12 @@ export type RealUiTurnResult = {
   modelPinned?: true;
   /** The effort the chat used, as the site names it, where the module reads one. */
   effort?: string;
+  /**
+   * How the turn's chat began: a new chat, the conversation's own continued,
+   * or a new one because that one was gone. A resumed turn reports its
+   * earlier attempt's.
+   */
+  chatStart?: ChatStart;
 };
 
 const STEP_TIMEOUT_MS = 60_000;
@@ -155,6 +178,10 @@ export async function driveRealUiTurn(
     let model: string | undefined;
     let modelPinned = false;
     let effort: string | undefined;
+    let chatStart: RealUiTurnResult["chatStart"];
+    // Replies the chat showed before the send, so an earlier turn's reply
+    // never reads as this one's finishing.
+    let repliesBefore: number | undefined;
     // When the send began, for a send journaled before its chat was known.
     let sentWithoutChatAt: string | undefined;
     const journaled = await input.journal.read(input.turnKey);
@@ -177,7 +204,7 @@ export async function driveRealUiTurn(
       }
       conversationUrl = found.conversationUrl;
       resumed = true;
-      ({ model, effort } = journaled);
+      ({ model, effort, chatStart, repliesBefore } = journaled);
       modelPinned = journaled.modelPinned === true;
       // Recorded with its chat, so a later restart comes straight back here
       // rather than search again and take a newer chat with the same prompt.
@@ -185,12 +212,12 @@ export async function driveRealUiTurn(
         state: "sent",
         at: journaled.at,
         conversationUrl,
-        ...journaledChat(model, modelPinned, effort),
+        ...journaledChat({ model, modelPinned, effort, chatStart, repliesBefore }),
       });
       await driver.navigate(conversationUrl);
     } else {
       enter("new_chat");
-      await module.openNewChat(driver, ctx);
+      chatStart = await openChat(module, driver, input.continueConversationUrl, ctx);
       ({ model, pinned: modelPinned } = await chatModel(module, driver, input.modelId, ctx));
       effort = await chatEffort(module, driver, input.reasoningEffort, ctx);
       enter("enable_connector");
@@ -207,7 +234,7 @@ export async function driveRealUiTurn(
       const claimed = await input.journal.claim(input.turnKey, {
         state: "sending",
         at: sendingAt,
-        ...journaledChat(model, modelPinned, effort),
+        ...journaledChat({ model, modelPinned, effort, chatStart }),
       });
       if (!claimed) {
         throw new RealUiError({
@@ -217,18 +244,19 @@ export async function driveRealUiTurn(
             "Another attempt at this turn already sent the prompt or is sending it, so it was not sent again.",
         });
       }
-      input.beforeSend?.();
+      await input.beforeSend?.();
       // A stop that came while the send was recorded still comes before the
       // click. The record stays, so no later attempt sends it either.
       signal?.throwIfAborted();
       sendUnconfirmed = true;
       const sent = await module.send(driver, input.prompt, ctx);
       conversationUrl = sent.conversationUrl;
+      repliesBefore = sent.repliesBefore;
       await input.journal.write(input.turnKey, {
         state: "sent",
         at: sendingAt,
         ...(conversationUrl ? { conversationUrl } : {}),
-        ...journaledChat(model, modelPinned, effort),
+        ...journaledChat({ model, modelPinned, effort, chatStart, repliesBefore }),
       });
       sendUnconfirmed = false;
       if (!conversationUrl) sentWithoutChatAt = sendingAt;
@@ -249,7 +277,10 @@ export async function driveRealUiTurn(
               personHasBrowser = false;
               return false;
             }
-            const state = await module.replySignals(driver);
+            const state = await module.replySignals(
+              driver,
+              repliesBefore === undefined ? undefined : { repliesBefore },
+            );
             finishedSignals = state.signals;
             personHasBrowser = false;
             return state.finished;
@@ -289,7 +320,7 @@ export async function driveRealUiTurn(
         state: "sent",
         at: sentWithoutChatAt,
         conversationUrl,
-        ...journaledChat(model, modelPinned, effort),
+        ...journaledChat({ model, modelPinned, effort, chatStart, repliesBefore }),
       });
     }
 
@@ -308,6 +339,7 @@ export async function driveRealUiTurn(
       ...(model ? { model } : {}),
       ...(modelPinned ? { modelPinned: true as const } : {}),
       ...(effort ? { effort } : {}),
+      ...(chatStart ? { chatStart } : {}),
     };
   } catch (error) {
     const typed = asRealUiError(error, step);
@@ -322,6 +354,26 @@ export async function driveRealUiTurn(
         : typed.failure;
     throw new RealUiError(failure, typed.pendingStep ?? pending);
   }
+}
+
+/**
+ * Reopens the conversation's own chat when there is one and the site still
+ * has it, and otherwise opens a new chat. A module that can't reopen a chat
+ * always opens a new one, which is no sign the earlier chat was gone.
+ */
+async function openChat(
+  module: RealUiPageModule,
+  driver: PageDriver,
+  conversationUrl: string | undefined,
+  ctx: { signal?: AbortSignal; timeoutMs: number },
+): Promise<ChatStart> {
+  if (conversationUrl && module.openConversation) {
+    if (await module.openConversation(driver, conversationUrl, ctx)) return "continued";
+    await module.openNewChat(driver, ctx);
+    return "reopen_failed";
+  }
+  await module.openNewChat(driver, ctx);
+  return "new";
 }
 
 /**
@@ -348,8 +400,14 @@ async function chatModel(
   return { ...(shown ? { model: shown } : {}), pinned: false };
 }
 
-function journaledChat(model: string | undefined, pinned: boolean, effort: string | undefined): JournaledChat {
-  return { ...(model ? { model } : {}), ...(pinned ? { modelPinned: true as const } : {}), ...(effort ? { effort } : {}) };
+function journaledChat(chat: Omit<JournaledChat, "modelPinned"> & { modelPinned: boolean }): JournaledChat {
+  return {
+    ...(chat.model ? { model: chat.model } : {}),
+    ...(chat.modelPinned ? { modelPinned: true as const } : {}),
+    ...(chat.effort ? { effort: chat.effort } : {}),
+    ...(chat.chatStart ? { chatStart: chat.chatStart } : {}),
+    ...(chat.repliesBefore !== undefined ? { repliesBefore: chat.repliesBefore } : {}),
+  };
 }
 
 /**

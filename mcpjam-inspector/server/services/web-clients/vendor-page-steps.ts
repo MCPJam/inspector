@@ -48,6 +48,8 @@ export type VendorPageStepsInput = {
   appWaitMs?: number;
   /** The run's stop: it ends a wait on the page, the App's draw above all, at once. */
   signal?: AbortSignal;
+  /** In a chat that went on from earlier prompts, the Apps those drew: only later ones are this prompt's. */
+  appsBefore?: number;
 };
 
 type Unsupported = { ok: false; code: "unsupported_on_vendor_page"; reason: string };
@@ -64,10 +66,16 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
 
   const findApp = async (toolName: string): Promise<Found> => {
     // Not drawn in time: the step fails below on what the page shows.
-    const shown = await waitForNewestApp(driver, module, { timeoutMs: input.appWaitMs ?? APP_WAIT_MS });
+    const shown = await waitForNewestApp(driver, module, {
+      timeoutMs: input.appWaitMs ?? APP_WAIT_MS,
+      ...(input.appsBefore !== undefined ? { appsBefore: input.appsBefore } : {}),
+    });
     if (!shown) return unsupported("Steps can't run on this vendor's page yet.");
     const app = shown.apps[shown.apps.length - 1];
-    if (!app) return { ok: false, reason: `no App for tool "${toolName}" on the vendor's page` };
+    if (!app) {
+      const since = input.appsBefore ? " from the prompt before this step" : "";
+      return { ok: false, reason: `no App for tool "${toolName}" on the vendor's page${since}` };
+    }
     // The newest App, as a step on MCPJam's own render targets the mounted one.
     // One whose card names no tool could be any tool's, so it fails closed too.
     if (app.toolName !== toolName) {
