@@ -12,7 +12,10 @@ import {
 } from "../../src/oauth-conformance/checks/oauth-refresh-rotation.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import { normalizeOAuthConformanceConfig } from "../../src/oauth-conformance/validation.js";
-import type { OAuthFlowState } from "../../src/oauth/state-machines/types.js";
+import type {
+  OAuthFlowState,
+  TrackedRequestFn,
+} from "../../src/oauth/state-machines/types.js";
 import {
   startLazyAuthServer,
   type LazyAuthServer,
@@ -103,11 +106,7 @@ async function signIn(server: LazyAuthServer): Promise<OAuthFlowState> {
 function configFor(
   server: LazyAuthServer,
   protocolVersion: Version,
-  overrides: {
-    fetchFn?: typeof fetch;
-    stepTimeout?: number;
-    signal?: AbortSignal;
-  } = {}
+  overrides: { signal?: AbortSignal } = {}
 ) {
   return normalizeOAuthConformanceConfig({
     serverUrl: server.url,
@@ -118,12 +117,38 @@ function configFor(
   });
 }
 
-/** The real fetch, except that the token endpoint answers `respond()`. */
-function withTokenAnswer(respond: () => Response | Promise<Response>) {
-  return ((input, init) =>
-    String(input instanceof Request ? input.url : input).endsWith("/token")
-      ? Promise.resolve(respond())
-      : fetch(input, init)) as typeof fetch;
+/** A request function like the runner's: real HTTP, JSON body parsed. */
+const tracked: TrackedRequestFn = async (request) => {
+  const response = await fetch(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: new URLSearchParams(request.body as Record<string, string>),
+  });
+  const text = await response.text();
+  let body: unknown = text;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not JSON: keep the text.
+  }
+  return {
+    status: response.status,
+    statusText: response.statusText,
+    headers: Object.fromEntries(response.headers),
+    body,
+    ok: response.ok,
+  };
+};
+
+/** A request function whose token endpoint answers 200 with `body`. */
+function answering(body: Record<string, unknown>): TrackedRequestFn {
+  return async () => ({
+    status: 200,
+    statusText: "OK",
+    headers: {},
+    body,
+    ok: true,
+  });
 }
 
 function refreshRequests(server: LazyAuthServer) {
@@ -141,6 +166,7 @@ describe("runRefreshTokenRotationCheck", () => {
       const outcome = await runRefreshTokenRotationCheck({
         config: configFor(server, version),
         state,
+        trackedRequest: tracked,
       });
       expect(outcome).toMatchObject({ status: "passed" });
       expect(outcome.error).toBeUndefined();
@@ -162,6 +188,7 @@ describe("runRefreshTokenRotationCheck", () => {
       const outcome = await runRefreshTokenRotationCheck({
         config: configFor(server, version),
         state,
+        trackedRequest: tracked,
       });
       expect(outcome.status).toBe("failed");
       expect(outcome.skipReason).toBeUndefined();
@@ -177,24 +204,46 @@ describe("runRefreshTokenRotationCheck", () => {
       const server = await start();
       const state = await signIn(server);
       const outcome = await runRefreshTokenRotationCheck({
-        config: configFor(server, version, {
-          fetchFn: withTokenAnswer(() =>
-            Response.json({
-              access_token: "new-access",
-              token_type: "Bearer",
-            })
-          ),
-        }),
+        config: configFor(server, version),
         state,
+        trackedRequest: answering({
+          access_token: "new-access",
+          token_type: "Bearer",
+        }),
       });
       expect(outcome.status).toBe("failed");
       expect(outcome.error?.message).toBe(
         "The refresh answer had no new refresh token. For a public client, the server must send a new refresh token with every refresh."
       );
       // The new access token is still handed back; the refresh token is kept.
-      expect(outcome.refreshedTokens).toEqual({ accessToken: "new-access" });
+      expect(outcome.refreshedTokens).toEqual({
+        accessToken: "new-access",
+        tokenType: "Bearer",
+      });
     }
   );
+
+  it("hands back the refreshed access token with its own type and lifetime", async () => {
+    const server = await start();
+    const state = await signIn(server);
+    const outcome = await runRefreshTokenRotationCheck({
+      config: configFor(server, "2025-11-25"),
+      state,
+      trackedRequest: answering({
+        access_token: "a2",
+        token_type: "Bearer",
+        expires_in: 60,
+        refresh_token: "r2",
+      }),
+    });
+    expect(outcome.status).toBe("passed");
+    expect(outcome.refreshedTokens).toEqual({
+      accessToken: "a2",
+      tokenType: "Bearer",
+      expiresIn: 60,
+      refreshToken: "r2",
+    });
+  });
 
   it.each(GRADED)(
     "S1: not applicable when sign-in gave no refresh token (%s)",
@@ -205,6 +254,7 @@ describe("runRefreshTokenRotationCheck", () => {
       const outcome = await runRefreshTokenRotationCheck({
         config: configFor(server, version),
         state,
+        trackedRequest: tracked,
       });
       expect(outcome).toMatchObject({
         status: "skipped",
@@ -224,6 +274,7 @@ describe("runRefreshTokenRotationCheck", () => {
         clientSecret: "secret",
         tokenEndpointAuthMethod: "client_secret_post",
       },
+      trackedRequest: tracked,
     });
     expect(outcome).toMatchObject({
       status: "skipped",
@@ -238,6 +289,7 @@ describe("runRefreshTokenRotationCheck", () => {
     const outcome = await runRefreshTokenRotationCheck({
       config: configFor(server, "2025-11-25"),
       state: { ...state, clientSecret: "unused" },
+      trackedRequest: tracked,
     });
     expect(outcome.status).toBe("passed");
   });
@@ -248,6 +300,7 @@ describe("runRefreshTokenRotationCheck", () => {
     const outcome = await runRefreshTokenRotationCheck({
       config: configFor(server, "2025-03-26"),
       state,
+      trackedRequest: tracked,
     });
     expect(outcome).toMatchObject({
       status: "skipped",
@@ -264,14 +317,16 @@ describe("runRefreshTokenRotationCheck", () => {
       config: configFor(server, "2025-11-25"),
       // Already spent: the server answers 400 invalid_grant.
       state: { ...state, refreshToken: "lrt_unknown" },
+      trackedRequest: tracked,
     });
     expect(outcome).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
+      error: {
+        message:
+          "The token endpoint refused to refresh the token (HTTP 400, invalid_grant).",
+      },
     });
-    expect(outcome.error?.message).toMatch(
-      /^The token endpoint refused to refresh the token: /
-    );
     expect(outcome.refreshedTokens).toBeUndefined();
   });
 
@@ -279,17 +334,20 @@ describe("runRefreshTokenRotationCheck", () => {
     const server = await start();
     const state = await signIn(server);
     const outcome = await runRefreshTokenRotationCheck({
-      config: configFor(server, "2025-11-25", {
-        stepTimeout: 50,
-        fetchFn: withTokenAnswer(() => new Promise<Response>(() => {})),
-      }),
+      config: configFor(server, "2025-11-25"),
       state,
+      // What the runner's request function throws at the step timeout.
+      trackedRequest: async () => {
+        throw new Error("Step timed out after 50ms");
+      },
     });
     expect(outcome).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
+      error: {
+        message: "The refresh request got no answer: Step timed out after 50ms",
+      },
     });
-    expect(outcome.error?.message).toMatch(/did not answer the refresh/);
   });
 
   it("stops at once when the run is cancelled during the refresh", async () => {
@@ -297,14 +355,14 @@ describe("runRefreshTokenRotationCheck", () => {
     const state = await signIn(server);
     const controller = new AbortController();
     const pending = runRefreshTokenRotationCheck({
-      config: configFor(server, "2025-11-25", {
-        signal: controller.signal,
-        fetchFn: withTokenAnswer(() => new Promise<Response>(() => {})),
-      }),
+      config: configFor(server, "2025-11-25", { signal: controller.signal }),
       state,
+      trackedRequest: async () => {
+        controller.abort(new Error("cancelled"));
+        throw new Error("aborted");
+      },
     });
-    controller.abort(new Error("cancelled"));
-    await expect(pending).rejects.toThrow();
+    await expect(pending).rejects.toThrow("cancelled");
   });
 });
 
@@ -333,7 +391,12 @@ describe("OAuthConformanceTest with refresh token rotation", () => {
   // 2025-03-26 predates RFC 9728's https rule, so plain HTTP carries a run.
   it("reports not-applicable after a full 2025-03-26 sign-in", async () => {
     const server = await start();
-    const { step } = await run(server, "2025-03-26");
+    const { result, step } = await run(server, "2025-03-26");
+    // Sign-in finished and the checks ran: the row is the check's own.
+    expect(result.credentials?.refreshToken).toBeDefined();
+    expect(result.steps.some((s) => s.step === "oauth_token_format")).toBe(
+      true
+    );
     expect(step).toMatchObject({
       status: "skipped",
       skipReason: "not-applicable",
@@ -343,9 +406,14 @@ describe("OAuthConformanceTest with refresh token rotation", () => {
 
   it("reports not-applicable on 2025-03-26 even when an earlier step fails", async () => {
     const server = await start();
-    const { step } = await run(server, "2025-03-26", {
+    const { result, step } = await run(server, "2025-03-26", {
       scopes: "no_such_scope",
     });
+    // An earlier step failed, so the checks never ran.
+    expect(result.steps.some((s) => s.status === "failed")).toBe(true);
+    expect(result.steps.some((s) => s.step === "oauth_token_format")).toBe(
+      false
+    );
     expect(step).toMatchObject({
       status: "skipped",
       skipReason: "not-applicable",
@@ -365,6 +433,12 @@ describe("OAuthConformanceTest with refresh token rotation", () => {
         const { server, fetchFn } = await startHttps();
         const { result, step } = await run(server, version, { fetchFn });
         expect(step).toMatchObject({ status: "passed" });
+        // The row carries its refresh exchange.
+        expect(step?.httpAttempts).toHaveLength(1);
+        expect(step?.http?.request.body).toMatchObject({
+          grant_type: "refresh_token",
+        });
+        expect(step?.http?.response?.status).toBe(200);
         // The rotated refresh token is the one the run hands back, and it
         // still works: the old one is spent.
         const kept = result.credentials?.refreshToken;
@@ -383,6 +457,33 @@ describe("OAuthConformanceTest with refresh token rotation", () => {
         expect(again.status).toBe(200);
       }
     );
+
+    it("keeps the refreshed access token's own type and lifetime", async () => {
+      const { server, fetchFn } = await startHttps();
+      let refreshedAccessToken: string | undefined;
+      // The refresh answer has a shorter lifetime and no token_type.
+      const shortening: typeof fetch = async (input, init) => {
+        const response = await fetchFn(input, init);
+        if (!String(init?.body ?? "").includes("grant_type=refresh_token")) {
+          return response;
+        }
+        const body = await response.json();
+        refreshedAccessToken = body.access_token;
+        delete body.token_type;
+        return Response.json(
+          { ...body, expires_in: 60 },
+          { status: response.status }
+        );
+      };
+      const { result, step } = await run(server, "2025-11-25", {
+        fetchFn: shortening,
+      });
+      expect(step?.status).toBe("passed");
+      expect(refreshedAccessToken).toBeTruthy();
+      expect(result.credentials?.accessToken).toBe(refreshedAccessToken);
+      expect(result.credentials?.expiresIn).toBe(60);
+      expect(result.credentials?.tokenType).toBeUndefined();
+    });
 
     it("fails after a full sign-in when the server does not rotate", async () => {
       const { server, fetchFn } = await startHttps({

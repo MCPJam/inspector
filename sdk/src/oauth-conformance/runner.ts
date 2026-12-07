@@ -44,6 +44,7 @@ import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
 import {
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
   runRefreshTokenRotationCheck,
+  type RefreshedTokens,
 } from "./checks/oauth-refresh-rotation.js";
 import { runInsufficientScopeCheck } from "./checks/oauth-insufficient-scope.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
@@ -1267,19 +1268,28 @@ export class OAuthConformanceTest {
 
         // Refreshes the token. A server that rotates spends the run's old
         // refresh token, so the run keeps the new tokens for what follows.
-        let refreshedTokens:
-          | { accessToken?: string; refreshToken?: string }
-          | undefined;
+        // With no new refresh token the old one stays, as OAuth 2.1 §4.3.2
+        // has a client do.
+        let refreshedTokens: RefreshedTokens | undefined;
         await recordOAuthCheck("oauth_refresh_token_rotation", async () => {
           const outcome = await runRefreshTokenRotationCheck({
             config: gradingConfig,
             state,
+            trackedRequest,
           });
           refreshedTokens = outcome.refreshedTokens;
           return outcome;
         });
-        if (refreshedTokens) {
-          updateState(refreshedTokens);
+        if (refreshedTokens?.accessToken) {
+          // The new access token's own type and lifetime replace sign-in's.
+          updateState({
+            accessToken: refreshedTokens.accessToken,
+            tokenType: refreshedTokens.tokenType,
+            expiresIn: refreshedTokens.expiresIn,
+          });
+        }
+        if (refreshedTokens?.refreshToken) {
+          updateState({ refreshToken: refreshedTokens.refreshToken });
         }
 
         // Last of the checks: it refreshes the token, and a server that

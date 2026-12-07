@@ -1,13 +1,9 @@
-import { awaitWithSignal } from "../../abort-signal.js";
-import { executeTokenRequest } from "../../oauth/browser-auth.js";
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
-import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
+import type {
+  OAuthFlowState,
+  TrackedRequestFn,
+} from "../../oauth/state-machines/types.js";
 import type { NormalizedOAuthConformanceConfig, StepResult } from "../types.js";
-import {
-  errorMessage,
-  readTokenResponse,
-  withCustomHeaders,
-} from "./oauth-insufficient-scope.js";
 
 // ── Refresh token rotation for public clients ─────────────────────────
 //
@@ -29,6 +25,19 @@ const STEP = "oauth_refresh_token_rotation" as const;
 export interface RefreshTokenRotationCheckInput {
   config: NormalizedOAuthConformanceConfig;
   state: OAuthFlowState;
+  /** The runner's request function, so the refresh lands in the row's HTTP history. */
+  trackedRequest: TrackedRequestFn;
+}
+
+/**
+ * What the refresh issued, for the run to keep. `tokenType` and `expiresIn`
+ * belong to `accessToken`: they are unset when the answer left them out.
+ */
+export interface RefreshedTokens {
+  accessToken?: string;
+  tokenType?: string;
+  expiresIn?: number;
+  refreshToken?: string;
 }
 
 export interface RefreshTokenRotationCheckOutcome {
@@ -37,8 +46,7 @@ export interface RefreshTokenRotationCheckOutcome {
   skipReason?: StepResult["skipReason"];
   durationMs: number;
   error?: StepResult["error"];
-  /** The tokens the refresh issued, for the run to keep. */
-  refreshedTokens?: { accessToken?: string; refreshToken?: string };
+  refreshedTokens?: RefreshedTokens;
 }
 
 export const REFRESH_ROTATION_NOT_REQUIRED_2025_03_26 =
@@ -54,7 +62,7 @@ export async function runRefreshTokenRotationCheck(
     status: StepResult["status"],
     skipReason?: StepResult["skipReason"],
     message?: string,
-    refreshedTokens?: RefreshTokenRotationCheckOutcome["refreshedTokens"]
+    refreshedTokens?: RefreshedTokens
   ): RefreshTokenRotationCheckOutcome => ({
     step: STEP,
     status,
@@ -99,57 +107,73 @@ export async function runRefreshTokenRotationCheck(
   }
 
   const oldRefreshToken = state.refreshToken;
-  // The step's own deadline: the request and its body read stop there even
-  // when the run's fetch ignores its signal.
-  const deadline = AbortSignal.timeout(config.stepTimeout);
-  let tokenResponse: unknown;
+  const resource = resolveResourceIndicatorValue({
+    serverUrl: config.serverUrl,
+    prmResource: state.resourceMetadata?.resource,
+    resolved: state.resourceIndicator,
+  });
+  // A public client authenticates with its client_id alone (auth method
+  // "none"). `Authorization` is left out, as the profile refresh leaves it.
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    Accept: "application/json",
+  };
+  for (const [name, value] of Object.entries(config.customHeaders ?? {})) {
+    if (name.toLowerCase() !== "authorization") headers[name] = value;
+  }
+
+  let response: Awaited<ReturnType<TrackedRequestFn>>;
   try {
-    tokenResponse = await awaitWithSignal(
-      executeTokenRequest(state.authorizationServerUrl, {
-        metadata: state.authorizationServerMetadata,
-        tokenRequestParams: new URLSearchParams({
-          grant_type: "refresh_token",
-          refresh_token: oldRefreshToken,
-        }),
-        clientInformation: {
-          client_id: state.clientId,
-          ...(state.tokenEndpointAuthMethod
-            ? { token_endpoint_auth_method: state.tokenEndpointAuthMethod }
-            : {}),
-        },
-        resource: resolveResourceIndicatorValue({
-          serverUrl: config.serverUrl,
-          prmResource: state.resourceMetadata?.resource,
-          resolved: state.resourceIndicator,
-        }),
-        fetchFn: withCustomHeaders(config, deadline),
-      }),
-      // A cancelled run stops waiting at once, not at the deadline.
-      config.signal ? AbortSignal.any([deadline, config.signal]) : deadline
-    );
+    response = await input.trackedRequest({
+      method: "POST",
+      url:
+        state.authorizationServerMetadata?.token_endpoint ??
+        new URL("/token", state.authorizationServerUrl).toString(),
+      headers,
+      body: {
+        grant_type: "refresh_token",
+        refresh_token: oldRefreshToken,
+        client_id: state.clientId,
+        ...(resource ? { resource } : {}),
+      },
+    });
   } catch (error) {
     config.signal?.throwIfAborted();
     return result(
       "skipped",
       "could-not-run",
-      deadline.aborted
-        ? `The token endpoint did not answer the refresh in ${Math.round(config.stepTimeout / 1000)} seconds.`
-        : `The token endpoint refused to refresh the token: ${errorMessage(error)}`
+      `The refresh request got no answer: ${error instanceof Error ? error.message : String(error)}`
     );
   }
 
-  const refreshed = readTokenResponse(tokenResponse);
+  const body =
+    typeof response.body === "object" && response.body !== null
+      ? (response.body as Record<string, unknown>)
+      : {};
+  if (!response.ok) {
+    const code = typeof body.error === "string" ? `, ${body.error}` : "";
+    return result(
+      "skipped",
+      "could-not-run",
+      `The token endpoint refused to refresh the token (HTTP ${response.status}${code}).`
+    );
+  }
+
+  const refreshed: RefreshedTokens = {};
+  if (typeof body.access_token === "string" && body.access_token) {
+    refreshed.accessToken = body.access_token;
+    if (typeof body.token_type === "string") {
+      refreshed.tokenType = body.token_type;
+    }
+    if (typeof body.expires_in === "number") {
+      refreshed.expiresIn = body.expires_in;
+    }
+  }
+  if (typeof body.refresh_token === "string" && body.refresh_token) {
+    refreshed.refreshToken = body.refresh_token;
+  }
   const refreshedTokens =
-    refreshed.accessToken || refreshed.refreshToken
-      ? {
-          ...(refreshed.accessToken
-            ? { accessToken: refreshed.accessToken }
-            : {}),
-          ...(refreshed.refreshToken
-            ? { refreshToken: refreshed.refreshToken }
-            : {}),
-        }
-      : undefined;
+    refreshed.accessToken || refreshed.refreshToken ? refreshed : undefined;
 
   if (!refreshed.refreshToken) {
     return result(
