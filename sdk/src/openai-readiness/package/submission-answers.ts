@@ -74,7 +74,8 @@ export function openAIPackageSubmissionAnswers(
 export function openAIPackageCountries(
   evidence: OpenAIPluginPackageEvidence | undefined
 ): unknown {
-  const manifest = evidence?.manifest?.resolvedManifest ?? evidence?.manifest?.raw;
-  const extension = record(record(manifest?.extensions)?.["com.openai"]);
+  const extension = record(
+    record(evidence?.manifest?.raw?.extensions)?.["com.openai"]
+  );
   return record(extension?.publication)?.countries;
 }
