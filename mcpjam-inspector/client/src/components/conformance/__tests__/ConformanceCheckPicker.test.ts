@@ -18,6 +18,18 @@ const modernOnly = MCP_CHECK_IDS.filter(
   (id) => !(CHECK_ERAS[id] as readonly string[]).includes("legacy"),
 );
 
+it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
+  "shows the embedded resource MIME check in the protocol picker for %s",
+  (version) => {
+    expect(checkCatalogs(version).protocol).toContainEqual(
+      expect.objectContaining({
+        id: "prompt-embedded-resource-mime-type",
+        title: "Prompt Embedded Resource MIME Type Present",
+      }),
+    );
+  },
+);
+
 describe("withPicked", () => {
   it("keeps the checks a version pin hides", () => {
     const pinned = checkCatalogs("2025-11-25").protocol;

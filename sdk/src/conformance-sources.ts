@@ -75,6 +75,12 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/server/tools#x-mcp-header`,
   },
   "prompts-list": bothEras("/server/prompts#listing-prompts"),
+  "prompt-embedded-resource-uri-valid": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-embedded-resource-mime-type": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
   "resources-list": bothEras("/server/resources#listing-resources"),
   "resource-custom-uri-scheme-rfc3986": bothEras(
     "/server/resources#custom-uri-schemes",

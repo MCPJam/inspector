@@ -121,6 +121,8 @@ export interface ConformanceProfile {
  * v2026-12-03.1 adds the logging capability declaration check.
  * v2026-12-03.2 adds the S007 declared list answered check.
  * v2026-12-04.1 adds the S041 known result types check.
+ * v2026-12-04.2 adds the embedded prompt resource URI check.
+ * v2026-12-04.3 adds the embedded prompt resource MIME type check.
  * v2026-12-06.1 adds the RFC 3986 resource URI scheme check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
@@ -137,6 +139,8 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "tools-input-schemas-valid",
     "tools-x-mcp-header-declarations-valid",
     "prompts-list",
+    "prompt-embedded-resource-uri-valid",
+    "prompt-embedded-resource-mime-type",
     "resources-list",
     "resource-custom-uri-scheme-rfc3986",
     "protocol-invalid-method-error",

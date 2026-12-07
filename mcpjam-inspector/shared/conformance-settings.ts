@@ -38,6 +38,14 @@ import {
   type MCPTasksToolCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
+import {
+  mergePromptOverridesAfterRun,
+  promptOverridesForRun,
+  type ConformancePromptOverrides,
+} from "./conformance-prompt-overrides";
+
+export { promptSelectionInputStatus } from "./conformance-prompt-overrides";
+export type { ConformancePromptOverride } from "./conformance-prompt-overrides";
 
 /** "auto" ⇒ no pin: the run adopts whatever version the server negotiates. */
 export type ProtocolVersionPin = "auto" | McpProtocolVersion;
@@ -79,6 +87,11 @@ export interface ConformanceProbes {
   logLevelOverride?: ConformanceProbe;
   /** The logging-capability check's tool, used instead of `logProbe`. */
   loggingCapabilityProbe?: ConformanceProbe;
+  /**
+   * The prompt each prompt check renders, keyed by check id. Saved with the
+   * server in Convex, never in browser storage.
+   */
+  promptOverrides?: ConformancePromptOverrides;
   /**
    * The OAuth check `oauth_insufficient_scope_403`: a tool that needs
    * `scope`, which the check leaves out of the token. Saved with the server,
@@ -175,6 +188,7 @@ export type ConformanceProbeKey = Exclude<
   | "tasksOverrides"
   | "logLevelOverride"
   | "loggingCapabilityProbe"
+  | "promptOverrides"
   | "insufficientScopeProbe"
 >;
 
@@ -183,11 +197,6 @@ export const PROBE_KEYS = [
   "inputRequiredProbe",
   "toolCallProbe",
   "tasksProbe",
-] as const;
-const STORED_PROBE_KEYS = [
-  ...PROBE_KEYS,
-  "loggingCapabilityProbe",
-  "insufficientScopeProbe",
 ] as const;
 
 type ProtocolProbeKey = Exclude<ConformanceProbeKey, "tasksProbe">;
@@ -477,11 +486,13 @@ export function protocolRunOptions(
         )
       : picked?.protocolAdvice;
   const sent = probesForRun(probes, checkIds, pin, readinessIds);
+  const promptOverrides = promptOverridesForRun(probes.promptOverrides, checkIds);
   return {
     protocolVersion: pin === "auto" ? undefined : pin,
     ...(checkIds ? { checkIds } : {}),
     ...(readinessIds ? { readinessIds } : {}),
     ...(Object.keys(sent).length > 0 ? { probes: sent } : {}),
+    ...(Object.keys(promptOverrides).length > 0 ? { promptOverrides } : {}),
   };
 }
 
@@ -540,6 +551,11 @@ export function probesAfterRun(
   picked: ConformanceSelection | undefined,
   pin: ProtocolVersionPin,
 ): ConformanceProbes {
+  const promptOverrides = mergePromptOverridesAfterRun(
+    saved.promptOverrides,
+    draft.promptOverrides,
+    (checkId) => runsWithPin(checkId, pin, picked?.protocol),
+  );
   const capabilityProbeRan = runsWithPin(
     LOGGING_CAPABILITY_CHECK,
     pin,
@@ -566,12 +582,11 @@ export function probesAfterRun(
       ? { logLevelOverride: draft.logLevelOverride }
       : {}),
     ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
+    ...(Object.keys(promptOverrides).length > 0
+      ? { promptOverrides }
+      : {}),
     ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
   } as ConformanceProbes;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The saved checks and advice of one server, as the backend returns them. */
@@ -627,6 +642,7 @@ export type ProtocolSuiteRequest = Pick<
   | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
 
 /**
@@ -644,6 +660,7 @@ export function protocolSdkFields(
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "fixtures"
+  | "promptOverrides"
 > {
   return {
     ...(request.checkIds ? { checkIds: request.checkIds } : {}),
@@ -657,6 +674,9 @@ export function protocolSdkFields(
       : {}),
     ...(request.inputRequiredProbe
       ? { inputRequiredProbe: request.inputRequiredProbe }
+      : {}),
+    ...(request.promptOverrides
+      ? { promptOverrides: request.promptOverrides }
       : {}),
     ...(request.toolCallProbe
       ? { fixtures: { toolCalls: [request.toolCallProbe] } }
@@ -704,7 +724,7 @@ export function conformanceSuiteConfigs(
     withoutTaskAnswersCheck(settings.selection),
     pin,
   );
-  const { checkIds, readinessIds, probes } = protocolRunOptions(
+  const { checkIds, readinessIds, probes, promptOverrides } = protocolRunOptions(
     settings.probes,
     selection,
     pin,
@@ -714,71 +734,10 @@ export function conformanceSuiteConfigs(
     protocol: protocolSdkFields({
       checkIds,
       readinessIds,
+      promptOverrides,
       ...protocolProbeFields(probes),
     }),
     apps: selection?.apps ? { checkIds: selection.apps } : {},
     tasks: tasksSdkFields(tasksRunOptions(settings.probes, selection)),
   };
-}
-
-export type StoredConformanceProbe = Omit<
-  ConformanceProbe,
-  "arguments" | "inputResponses"
-> & {
-  arguments?: string;
-  inputResponses?: string;
-  scope?: string;
-};
-export type StoredConformanceProbes = Partial<
-  Record<keyof ConformanceProbes, StoredConformanceProbe>
->;
-
-// JSON strings preserve tool-defined keys that Convex object fields cannot hold.
-export function encodeStoredProbes(
-  inputs: ConformanceProbes,
-): StoredConformanceProbes {
-  const stored: StoredConformanceProbes = {};
-  for (const key of STORED_PROBE_KEYS) {
-    const probe = inputs[key];
-    if (!probe) continue;
-    // The backend refuses a blank tool: a scope typed alone stays unsaved.
-    if (key === "insufficientScopeProbe" && !probe.toolName.trim()) continue;
-    const { arguments: args, inputResponses, ...fields } = probe;
-    stored[key] = {
-      ...fields,
-      ...(args !== undefined ? { arguments: JSON.stringify(args) } : {}),
-      ...(inputResponses !== undefined
-        ? { inputResponses: JSON.stringify(inputResponses) }
-        : {}),
-    };
-  }
-  return stored;
-}
-export function decodeStoredProbes(
-  stored: StoredConformanceProbes = {},
-): ConformanceProbes | Error {
-  const inputs: ConformanceProbes = {};
-  const parseObject = (text: string): Record<string, unknown> => {
-    const value: unknown = JSON.parse(text);
-    if (!isRecord(value)) throw new Error();
-    return value;
-  };
-  try {
-    for (const key of STORED_PROBE_KEYS) {
-      const probe = stored[key];
-      if (!probe) continue;
-      const { arguments: args, inputResponses, ...fields } = probe;
-      inputs[key] = {
-        ...fields,
-        ...(args !== undefined ? { arguments: parseObject(args) } : {}),
-        ...(inputResponses !== undefined
-          ? { inputResponses: parseObject(inputResponses) }
-          : {}),
-      };
-    }
-    return inputs;
-  } catch {
-    // Report a failed read without exposing input contents or using partial inputs.
-    return new Error("Could not load your saved inputs. Try again.");
-  }
 }

@@ -465,6 +465,14 @@ async function runClientChecks(
               (prompt.arguments ?? []).map((argument) => argument.name),
             ])
           ),
+          requiredPromptArguments: Object.fromEntries(
+            prompts.map((prompt) => [
+              prompt.name,
+              (prompt.arguments ?? [])
+                .filter((argument) => argument.required === true)
+                .map((argument) => argument.name),
+            ])
+          ),
           availableResources: surface.resourceUris,
           availableResourceTemplates,
           unlisted,
