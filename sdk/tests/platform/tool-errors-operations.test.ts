@@ -104,7 +104,7 @@ describe("get_tool_errors", () => {
     ]);
     expect(result.toolErrors.nextCursor).toBe("c2");
     expect(result.pageNote).toBe(
-      "These groups and counts cover the 2 sessions this page read of the run's 4. Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client, server, tool, stoppedAt and cause."
+      "These groups and counts cover the 2 sessions this page read of the run's 4. Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client (id, model and harness), server, tool, stoppedAt and cause."
     );
   });
 
@@ -187,5 +187,25 @@ describe("mergeToolErrorPages", () => {
     const merged = mergeToolErrorPages([first, page([other])]);
     expect(merged.groups).toHaveLength(2);
     expect(first.groups[0]?.calls).toBe(2);
+  });
+
+  it("says the counts are exact when no page left groups out", () => {
+    expect(
+      mergeToolErrorPages([page([group()]), page([group()])]).countsExact
+    ).toBe(true);
+  });
+
+  it("marks the counts as lower bounds when a group past one page's cap shows up on another", () => {
+    // Page 1 left this group's 2 calls out past its 200; page 2 lists it.
+    const first = { ...page([]), groupsOmitted: 1 };
+    const merged = mergeToolErrorPages([first, page([group()])]);
+    expect(merged.groups[0]?.calls).toBe(2);
+    expect(merged.groupsOmitted).toBe(1);
+    expect(merged.countsExact).toBe(false);
+  });
+
+  it("keeps one page's counts exact even when it left groups out", () => {
+    const only = { ...page([group()]), groupsOmitted: 3 };
+    expect(mergeToolErrorPages([only]).countsExact).toBe(true);
   });
 });

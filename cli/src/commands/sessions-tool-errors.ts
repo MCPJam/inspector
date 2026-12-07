@@ -73,6 +73,9 @@ export function registerSessionsToolErrorsCommand(sessions: Command): void {
     const pages: PlatformToolErrors[] = [];
     let project: { id: string } | undefined;
     let cursor = options.cursor;
+    // Later pages read the project page 1 resolved, so a name or a default
+    // that changes mid-read cannot point them at another project's run.
+    let projectRef = resolved.project;
     do {
       const result = await runPlatformOperation(
         platformOptions,
@@ -80,7 +83,7 @@ export function registerSessionsToolErrorsCommand(sessions: Command): void {
         ({ client, signal }) =>
           getToolErrorsOperation.execute(
             {
-              project: resolved.project,
+              project: projectRef,
               swarmRun: options.swarmRun,
               evalRun: options.evalRun,
               cursor,
@@ -96,6 +99,7 @@ export function registerSessionsToolErrorsCommand(sessions: Command): void {
         },
       );
       project = result.project;
+      projectRef = result.project.id;
       pages.push(result.toolErrors);
       cursor = result.toolErrors.nextCursor;
       if (cursor !== undefined && !options.singlePage && !globalOptions.quiet) {
@@ -107,8 +111,14 @@ export function registerSessionsToolErrorsCommand(sessions: Command): void {
       }
     } while (cursor !== undefined && !options.singlePage);
 
+    const merged = mergeToolErrorPages(pages);
+    if (!merged.countsExact && !globalOptions.quiet) {
+      process.stderr.write(
+        `A page left ${merged.groupsOmitted} groups out past its 200, so the merged counts are lower bounds.\n`,
+      );
+    }
     writeResult(
-      { project, pages: pages.length, ...mergeToolErrorPages(pages) },
+      { project, pages: pages.length, ...merged },
       globalOptions.format,
     );
   });

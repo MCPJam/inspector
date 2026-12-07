@@ -3,7 +3,9 @@
  *
  * What these pin: the command reads every page of the run and prints the
  * merged groups; `--single-page` reads one page and prints its `nextCursor`;
- * and naming both runs or neither is refused before any request.
+ * naming both runs or neither is refused before any request; later pages
+ * read the project page 1 resolved; and merged counts say when a page left
+ * groups out, which makes them lower bounds.
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -176,4 +178,48 @@ test("naming both runs or neither is refused before any request", async () => {
     );
     assert.deepEqual(requests, []);
   }
+});
+
+test("later pages read the project page 1 resolved", async () => {
+  // With no --project the default is the most recently updated project, and
+  // here another project becomes it between the two pages.
+  const newer = { ...PROJECT, id: "project-2", name: "Billing", updatedAt: 9 };
+  const listings = [[PROJECT], [newer, PROJECT]];
+  const pages = [page(2, "s1", "c2"), page(3, "s2")];
+  const paths: string[] = [];
+  globalThis.fetch = (async (target: unknown) => {
+    const url = new URL(String(target));
+    if (url.pathname.endsWith("/projects")) {
+      return Response.json({ items: listings.shift() ?? [newer, PROJECT] });
+    }
+    paths.push(url.pathname);
+    return Response.json(pages.shift());
+  }) as typeof fetch;
+
+  await captureProcessOutput(() =>
+    buildProgram().parseAsync(
+      [
+        "cloud",
+        "sessions",
+        "tool-errors",
+        "--swarm-run",
+        "sr-1",
+        "--api-key",
+        "sk_test",
+      ],
+      { from: "user" },
+    ),
+  );
+
+  assert.deepEqual(paths, [PATH, PATH]);
+});
+
+test("says when the merged counts are lower bounds", async () => {
+  const first = { ...page(2, "s1", "c2"), groupsOmitted: 1 };
+  stubFetch([first, page(3, "s2")]);
+
+  const printed = await run(["--swarm-run", "sr-1"]);
+
+  assert.equal(printed.countsExact, false);
+  assert.equal(printed.groupsOmitted, 1);
 });

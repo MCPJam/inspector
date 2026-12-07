@@ -170,6 +170,14 @@ describe("GET /projects/:projectId/tool-errors", () => {
     expect(body.details).toEqual({ code: "INVALID_CURSOR" });
   });
 
+  it("answers 400 for an empty cursor instead of restarting at page 1", async () => {
+    const response = await get("?swarmRunId=sr_1&cursor=");
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.details).toEqual({ code: "INVALID_CURSOR" });
+    expect(actionMock).not.toHaveBeenCalled();
+  });
+
   it("does not answer 404 when the read itself breaks", async () => {
     actionMock.mockRejectedValue(new Error("Server Error"));
     const response = await get("?swarmRunId=sr_1");

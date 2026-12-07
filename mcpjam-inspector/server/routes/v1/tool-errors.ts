@@ -114,10 +114,20 @@ async function checkProject(c: Context, projectId: string) {
 /** The action's refusals of a cursor or limit it did not accept. */
 const CALLER_CODES = new Set(["INVALID_CURSOR", "INVALID_ARGUMENT"]);
 
+const CURSOR_FIX =
+  "cursor: Send the nextCursor of the page before, unchanged, or leave it out to start again.";
+
 // GET /v1/projects/:projectId/tool-errors
 toolErrors.get("/projects/:projectId/tool-errors", async (c) => {
   const projectId = requireProjectIdArg(c.req.param("projectId"), SCOPE);
   const query = parseWithSchema(toolErrorsQuery, c.req.query());
+  // An empty cursor is no page's nextCursor; read as absent it would restart
+  // the run at page 1 and repeat sessions the caller already counted.
+  if (query.cursor === "") {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, CURSOR_FIX, {
+      code: "INVALID_CURSOR",
+    });
+  }
   const client = await checkProject(c, projectId);
 
   let row: ToolErrorsRow | null;
@@ -132,7 +142,7 @@ toolErrors.get("/projects/:projectId/tool-errors", async (c) => {
         ...(query.evalRunId !== undefined
           ? { evalRunId: query.evalRunId }
           : {}),
-        ...(query.cursor ? { cursor: query.cursor } : {}),
+        ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
         ...(query.sessionLimit !== undefined
           ? { sessionLimit: query.sessionLimit }
           : {}),
@@ -147,7 +157,7 @@ toolErrors.get("/projects/:projectId/tool-errors", async (c) => {
         typeof data.message === "string" && data.message.trim()
           ? data.message
           : data.code === "INVALID_CURSOR"
-            ? "cursor: Send the nextCursor of the page before, unchanged, or leave it out to start again."
+            ? CURSOR_FIX
             : "sessionLimit: Send a whole number from 1 to 200, or leave it out to read 200 sessions.",
         { code: data.code },
       );

@@ -10,7 +10,11 @@
 
 /** Who produced the failure. */
 export type PlatformToolErrorStoppedAt =
-  "client" | "transport" | "server" | "tool" | "unknown";
+  | "client"
+  | "transport"
+  | "server"
+  | "tool"
+  | "unknown";
 
 /** What caused the failure. */
 export type PlatformToolErrorCause =
@@ -24,7 +28,11 @@ export type PlatformToolErrorCause =
 
 /** How the cause was decided. */
 export type PlatformToolErrorBasis =
-  "recorded_check" | "stored_schema" | "error_code" | "error_text" | "none";
+  | "recorded_check"
+  | "stored_schema"
+  | "error_code"
+  | "error_text"
+  | "none";
 
 /** The client that made the calls: a swarm run's host or an eval run's client. */
 export interface PlatformToolErrorClient {
@@ -117,16 +125,28 @@ const groupKey = (group: PlatformToolErrorGroup) =>
     group.cause,
   ]);
 
+/** Pages of one run added together; see {@link mergeToolErrorPages}. */
+export interface MergedPlatformToolErrors extends PlatformToolErrors {
+  /**
+   * False when the counts may be lower bounds: a page left groups out past its
+   * 200 (`groupsOmitted`), and a group it left out can appear on another page
+   * without that page's calls.
+   */
+  countsExact: boolean;
+}
+
 /**
- * Pages of one run added together. Groups with the same client, server, tool,
- * `stoppedAt` and cause add their `calls`, `sessions` and `recovered`, keep
- * the first example and gain the argument paths they lack. A session is on
- * one page only, so the sums are exact. Coverage counts add; `complete` and
- * `nextCursor` come from the last page.
+ * Pages of one run added together. Groups with the same client (id, model and
+ * harness), server, tool, `stoppedAt` and cause add their `calls`, `sessions`
+ * and `recovered`, keep the first example and gain the argument paths they
+ * lack. A session is on one page only, so the sums are exact unless a page of
+ * several left groups out (`countsExact` is then false and every count is a
+ * lower bound). Coverage counts add; `complete` and `nextCursor` come from the
+ * last page.
  */
 export function mergeToolErrorPages(
   pages: readonly PlatformToolErrors[]
-): PlatformToolErrors {
+): MergedPlatformToolErrors {
   if (pages.length === 0) {
     throw new Error("mergeToolErrorPages needs at least one page.");
   }
@@ -164,6 +184,8 @@ export function mergeToolErrorPages(
     run: pages[0].run,
     groups: [...byKey.values()].sort((a, b) => b.calls - a.calls),
     groupsOmitted,
+    countsExact:
+      pages.length === 1 || pages.every((page) => page.groupsOmitted === 0),
     coverage,
     ...(last.nextCursor !== undefined ? { nextCursor: last.nextCursor } : {}),
   };

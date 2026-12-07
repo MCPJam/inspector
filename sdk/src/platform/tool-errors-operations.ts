@@ -59,7 +59,7 @@ function toolErrorsPageNote(page: PlatformToolErrors): string {
   const covered = `These groups and counts cover the ${sessionsRead} sessions this page read${of}.`;
   return complete
     ? `${covered} No sessions remain after it.`
-    : `${covered} Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client, server, tool, stoppedAt and cause.`;
+    : `${covered} Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client (id, model and harness), server, tool, stoppedAt and cause.`;
 }
 
 export const getToolErrorsOperation: PlatformOperation<
