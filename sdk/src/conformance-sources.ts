@@ -85,6 +85,8 @@ export const PROTOCOL_CHECK_SOURCES = {
     "/server/prompts#embedded-resources"
   ),
   "prompt-image-data-base64": bothEras("/server/prompts#image-content"),
+  "prompt-audio-data-base64": bothEras("/server/prompts#audio-content"),
+  "prompt-image-mime-type-valid": bothEras("/server/prompts#image-content"),
   "resources-list": bothEras("/server/resources#listing-resources"),
   "resource-uri-valid": bothEras("/server/resources#security-considerations"),
   "resource-custom-uri-scheme-rfc3986": bothEras(
@@ -297,6 +299,10 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_insufficient_scope_403: {
     legacy: `${LEGACY_AUTHORIZATION}#error-handling`,
     modern: `${MODERN_AUTHORIZATION}#error-handling`,
+  },
+  oauth_refresh_token_rotation: {
+    legacy: `${LEGACY_AUTHORIZATION}#token-theft`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#token-theft`,
   },
 } as const satisfies Record<
   OAuthConformanceCheckId,

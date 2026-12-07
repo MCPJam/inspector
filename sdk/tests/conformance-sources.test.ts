@@ -87,11 +87,32 @@ describe("conformanceCheckSourceUrl", () => {
     }
   );
 
-  it("links prompt-image-data-base64 to image content on every rubric revision", () => {
-    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]) {
-      expect(
-        conformanceCheckSourceUrl("prompt-image-data-base64", version)
-      ).toContain("/server/prompts#image-content");
+  it.each(["prompt-image-data-base64", "prompt-image-mime-type-valid"])(
+    "links %s to image content on every rubric revision",
+    (checkId) => {
+      for (const version of [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ]) {
+        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+          "/server/prompts#image-content"
+        );
+      }
+    }
+  );
+
+  it("links prompt-audio-data-base64 to audio content on every rubric revision", () => {
+    for (const version of [
+      "2025-03-26",
+      "2025-06-18",
+      "2025-11-25",
+      "2026-07-28",
+    ]) {
+      expect(conformanceCheckSourceUrl("prompt-audio-data-base64", version)).toContain(
+        "/server/prompts#audio-content"
+      );
     }
   });
 
