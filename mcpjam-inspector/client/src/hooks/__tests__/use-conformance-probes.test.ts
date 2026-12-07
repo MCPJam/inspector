@@ -147,6 +147,55 @@ describe("probesAfterRun", () => {
     expect(probesAfterRun(saved, {}, {}, "2026-07-28")).toEqual({});
   });
 
+  it("updates only a prompt override whose check ran and preserves siblings", () => {
+    const savedPrompts = {
+      "prompt-embedded-resource-uri-valid": { promptName: "saved-prompt" },
+      "future-prompt-check": { promptName: "sibling-prompt" },
+      "another-saved-sibling": { promptName: "other-prompt" },
+    };
+    const draftPrompts = {
+      "prompt-embedded-resource-uri-valid": {
+        promptName: "draft-prompt",
+        arguments: { name: "Ada" },
+      },
+    };
+    const expectedAfterPromptRun = {
+      promptOverrides: {
+        ...savedPrompts,
+        "prompt-embedded-resource-uri-valid": draftPrompts["prompt-embedded-resource-uri-valid"],
+      },
+    };
+    expect(
+      probesAfterRun(
+        { promptOverrides: savedPrompts },
+        { promptOverrides: draftPrompts },
+        { protocol: ["prompt-embedded-resource-uri-valid"] },
+        "auto",
+      ),
+    ).toEqual(expectedAfterPromptRun);
+    expect(
+      probesAfterRun(
+        { promptOverrides: savedPrompts },
+        { promptOverrides: draftPrompts },
+        { protocol: ["prompts-list"] },
+        "auto",
+      ),
+    ).toEqual({ promptOverrides: savedPrompts });
+    expect(
+      probesAfterRun(
+        { promptOverrides: savedPrompts },
+        {},
+        { protocol: ["prompt-embedded-resource-uri-valid"] },
+        "auto",
+      ),
+    ).toEqual({
+      promptOverrides: {
+        "future-prompt-check": savedPrompts["future-prompt-check"],
+        "another-saved-sibling": savedPrompts["another-saved-sibling"],
+      },
+    });
+  });
+
   it("keeps the Tasks tool by the Tasks picks, on any pin", () => {
     const other = { toolName: "other-job" };
     // Tasks left out: the saved tool stays, the draft's is not saved.
@@ -218,6 +267,56 @@ describe("useConformanceProbeStore", () => {
     expect(next.result.current.probesFor("alpha")).toEqual({
       loggingCapabilityProbe,
     });
+  });
+  it("keeps the OAuth insufficient-scope tool and scope out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const insufficientScopeProbe = {
+      toolName: "cancel_order",
+      arguments: { order_id: "ord_1" },
+      scope: "orders:write",
+    };
+    const { result, unmount } = renderHook(() => useConformanceProbeStore());
+    act(() => result.current.setProbes("alpha", { insufficientScopeProbe }));
+    expect(result.current.probesFor("alpha")).toEqual({
+      insufficientScopeProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
+    unmount();
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:alpha",
+      JSON.stringify({ insufficientScopeProbe }),
+    );
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({});
+  });
+  it("keeps prompt picks out of browser storage", () => {
+    // Convex holds the only saved copy; the browser keeps picks in memory.
+    const promptOverrides = {
+      "prompt-embedded-resource-uri-valid": {
+        promptName: "hello-prompt",
+        arguments: { name: "Ada" },
+      },
+    };
+    const { result, unmount } = renderHook(() => useConformanceProbeStore());
+    act(() => result.current.setProbes("alpha", { promptOverrides }));
+    expect(result.current.probesFor("alpha")).toEqual({ promptOverrides });
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    unmount();
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:alpha",
+      JSON.stringify({ promptOverrides }),
+    );
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({});
+  });
+  it("keeps the insufficient-scope probe after a run", () => {
+    const insufficientScopeProbe = { toolName: "cancel_order", scope: "x" };
+    expect(
+      probesAfterRun({}, { insufficientScopeProbe }, undefined, "2025-11-25"),
+    ).toEqual({ insufficientScopeProbe });
   });
   it("isolates names inherited from Object", () => {
     const { result } = renderHook(() => useConformanceProbeStore());

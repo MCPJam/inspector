@@ -17,6 +17,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // Sends ref/prompt when the server has prompts, else ref/resource, and only
   // grades the values array, so a pass says nothing about which reference.
   "completion-complete": ["completion.result-shape"],
+  "completions-capability-declared": ["completion.capability"],
   // Grades the advertised capability set against the lists; the handshake
   // that carries the capabilities is the row it reflects on.
   "capabilities-consistent": [
@@ -27,7 +28,13 @@ export const PROTOCOL_CHECK_FEATURES = {
   "tools-input-schemas-valid": ["tools.input-schema"],
   "tools-x-mcp-header-declarations-valid": ["transport-behavior.x-mcp-header"],
   "prompts-list": ["prompts.list"],
+  "prompt-embedded-resource-uri-valid": ["prompts.message-content"],
+  "prompt-embedded-resource-mime-type": ["prompts.message-content"],
+  "prompt-embedded-resource-text-or-blob": ["prompts.message-content"],
+  "prompt-image-data-base64": ["prompts.message-content"],
   "resources-list": ["resources.list"],
+  "resource-uri-valid": ["resources.list"],
+  "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
@@ -51,6 +58,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // reflects on the discovery that carries the declaration.
   "modern-declared-list-answered": ["lifecycle.server-discover"],
   "modern-result-type-present": ["tool-results.result-type"],
+  "modern-result-type-known": ["tool-results.result-type"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-values-valid": ["caching.ttl-ms", "caching.cache-scope"],
@@ -71,6 +79,7 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.missing-client-capability-error",
     "mrtr.declared-capabilities-only",
   ],
+  "modern-input-requests-known-kinds": ["mrtr.input-request-types"],
   // A pass means several removed methods are gone; no single row owns that,
   // and mapping it to a removed feature would mark the feature supported.
   "modern-removed-methods-not-found": "excluded",
