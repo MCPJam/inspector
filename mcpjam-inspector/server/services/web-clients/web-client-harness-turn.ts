@@ -48,6 +48,7 @@ import type {
   MCPJamHandlerOptions,
 } from "../../utils/mcpjam-stream-handler.js";
 import { logger } from "../../utils/logger.js";
+import type { ScreenRecordingResult } from "../../utils/harness/real-ui/screen-recording.js";
 import type { ChunkWriter } from "../../utils/stream-turn-driver.js";
 import { webClientScope } from "./forwarding-recorder.js";
 import { runWebClientTurn, type HeldWebTurn, type WebTurnReply } from "./run-web-client-turn.js";
@@ -253,6 +254,9 @@ export async function runWebClientHarnessTurn(
       evidence: Boolean(options.evalIterationId && options.onWebTurnEvidence),
       // Only an eval with steps on the vendor's App keeps the window open after the reply.
       holdForSteps: Boolean(options.evalIterationId && options.onWebTurnHeld),
+      // Only an eval records the vendor's window, from the send until it closes.
+      video: Boolean(options.evalIterationId && options.onWebTurnVideo),
+      onVideo: (video: ScreenRecordingResult) => options.onWebTurnVideo?.({ ...video, turnId, promptIndex }),
       onReply: (reply: WebTurnReply) => {
         stream.calls(withTurnCalls(reply.toolCalls, watch.calls()));
         stream.reply(reply.replyText);

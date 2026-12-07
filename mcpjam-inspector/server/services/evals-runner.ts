@@ -92,6 +92,8 @@ import {
 } from "./evals/needs-ephemeral-sandbox";
 import { createStepExecutionState, executeSteps } from "./evals/step-executor";
 import { webTurnStepsFor } from "./evals/web-turn-steps";
+import { createWebTurnVideos } from "./evals/web-turn-video";
+import type { ScreenVideo } from "../utils/harness/real-ui/screen-recording";
 import { caseConcurrencyForRun } from "./evals/run-sandbox-slots";
 import { classifyEvalInfraError } from "./evals/infra-error-classification";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
@@ -2305,10 +2307,16 @@ async function finalizeIterationWithBrowserArtifacts(args: {
    * which, on a hosted iteration, is always.
    */
   hostedRecording?: HostedRecording | null;
+  /** A web client iteration's video of the vendor's window (`web-turn-video.ts`). */
+  vendorVideo?: ScreenVideo | null;
 }): Promise<void> {
   await finalizeWithBrowserArtifacts({
     browser: args.browser,
     logScope: "evals",
+    // No meta: the backend's video meta has no source for a vendor's window yet.
+    ...(args.vendorVideo && !args.hostedRecording
+      ? { fallbackVideo: { bytes: args.vendorVideo.bytes, mime: args.vendorVideo.mime } }
+      : {}),
     ...(args.hostedRecording
       ? {
           fallbackVideo: {
@@ -7832,9 +7840,12 @@ const runHostedIterationWithBrowser = async (
       : extraBodyFields;
   // Claude web and ChatGPT web: steps run on the vendor's App, on each prompt's still-open page.
   const webTurnSteps = webTurnStepsFor(resolvedExecution.harness, steps, abortSignal);
+  // and each turn records the vendor's window, joined into the iteration's video.
+  const webTurnVideos = isWebClientRuntimeId(resolvedExecution.harness) ? createWebTurnVideos() : undefined;
   const hostedHandlers = buildHostedStepHandlers({
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),
     ...(webTurnSteps ? { webTurnSteps } : {}),
+    ...(webTurnVideos ? { webTurnVideos } : {}),
     // See the local path: one turn's slice of the run's frozen budget.
     turnTimeoutMs: budgets.turnTimeoutMs,
     iterationDeadlineAt,
@@ -8413,6 +8424,7 @@ const runHostedIterationWithBrowser = async (
     // file only ever existed there, so it had to come off ahead of the
     // release, several hundred lines above this line.
     hostedRecording,
+    vendorVideo: await webTurnVideos?.take(browser.secrets),
   });
 
   return {

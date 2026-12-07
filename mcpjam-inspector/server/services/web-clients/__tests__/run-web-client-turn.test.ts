@@ -165,6 +165,81 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(windows.active("conn-orders")).toBeUndefined();
   });
 
+  it("records its window only from the send, and encodes it once the window and browser are released", async () => {
+    const env = environment();
+    const startedAt: string[] = [];
+    const videos: unknown[] = [];
+    const order: string[] = [];
+    const window = () => (windows.active("conn-orders") ? "window open" : "window closed");
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      turnId: "turn-video",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          const record = opened.driver.recordScreen!.bind(opened.driver);
+          opened.driver.recordScreen = (options) => {
+            void env.journal.read("turn-video").then((entry) => startedAt.push(entry?.state ?? "none"));
+            const real = record(options);
+            return {
+              end: async () => (await real.end(), order.push(`capture ended, ${window()}`), undefined),
+              stop: async () => {
+                order.push(`encoding, ${window()}`);
+                await real.stop();
+                return { ok: false, reason: "stopped in a test" };
+              },
+            };
+          };
+          return { driver: opened.driver, close: () => (order.push("browser closed"), opened.close()) };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      video: true,
+      onVideo: (video) => videos.push(video),
+    });
+    expect(result.ok).toBe(true);
+    expect(startedAt).toEqual(["sending"]);
+    expect(order).toEqual(["capture ended, window open", "browser closed", "encoding, window closed"]);
+    expect(videos).toEqual([{ ok: false, reason: "stopped in a test" }]);
+  });
+
+  it("runs the turn when its browser can't record, and says why there is no video", async () => {
+    const env = environment();
+    const videos: unknown[] = [];
+    const result = await runWebClientTurn({
+      runtimeId: "claude-web",
+      projectId: "project-1",
+      serverIds: ["orders"],
+      prompt: "say hello",
+      runId: "run-1",
+      approval: ALLOW,
+      environment: {
+        ...env,
+        async openBrowser(args) {
+          const opened = await env.openBrowser(args);
+          return { driver: { ...opened.driver, recordScreen: undefined }, close: opened.close };
+        },
+      },
+      turnWindows: windows,
+      ledger,
+      stepTimeoutMs: 10_000,
+      replyTimeoutMs: 20_000,
+      video: true,
+      onVideo: (video) => videos.push(video),
+    });
+    expect(result.ok).toBe(true);
+    expect(videos).toEqual([{ ok: false, reason: "This browser can't record the vendor's page." }]);
+  });
+
   it("waits for another run's turn on the same connector, then runs", async () => {
     // Two compared runs, or two Playground panes, on one account and server.
     windows.open({ connectorId: "conn-orders", runId: "run-0", turnId: "other-turn", approve: async () => ({ allow: true }) });

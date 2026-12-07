@@ -103,6 +103,7 @@ import { WebClientRunError, webClientFailureEvidenceOf } from "../web-clients/we
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { webTurnEvidenceSteps } from "./web-turn-evidence.js";
 import type { WebTurnSteps } from "./web-turn-steps.js";
+import type { WebTurnVideos } from "./web-turn-video.js";
 
 type ToolCall = {
   toolName: string;
@@ -195,6 +196,8 @@ export interface HostedEvalTurnSinkContext {
 export interface DriveHostedEvalTurnParams {
   /** A web client case's steps on the vendor's App: holds each turn's page for them. */
   webTurnSteps?: WebTurnSteps;
+  /** A web client iteration's video: collects each turn's. */
+  webTurnVideos?: WebTurnVideos;
   harnessExecutionTarget?: RunAssistantTurnOptions["harnessExecutionTarget"];
   promptIndex: number;
   prompt: string;
@@ -888,6 +891,7 @@ export async function driveHostedEvalTurn(
   const vendorDrawsApps = isWebClientRuntimeId(params.harness);
   // The last prompt's page closes first: its windows would hold this turn's connector.
   const webTurnSteps = vendorDrawsApps ? params.webTurnSteps : undefined;
+  const webTurnVideos = vendorDrawsApps ? params.webTurnVideos : undefined;
   await webTurnSteps?.release();
   /**
    * What the run FROZE about evidence, as the mint reported it on this turn.
@@ -1128,6 +1132,8 @@ export async function driveHostedEvalTurn(
       onWebTurnEvidence: (event) =>
         browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event).map((step) => browser.secrets.keep(step))),
       ...(webTurnSteps ? { onWebTurnHeld: (held) => webTurnSteps.hold(held, browser) } : {}),
+      // A turn whose window wasn't recorded adds a note that says why.
+      ...(webTurnVideos ? { onWebTurnVideo: (video) => browser.browserInteractionSteps.push(...webTurnVideos.add(video)) } : {}),
       onHarnessEvidenceDecision: (decision) => {
         harnessEvidence = decision;
         params.onHarnessEvidenceDecision?.(decision);

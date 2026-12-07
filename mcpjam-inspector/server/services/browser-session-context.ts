@@ -428,7 +428,7 @@ export interface BrowserSessionContext {
   /** `text` with every protected value so far in `{{secret:NAME}}` form, as the records keep it. */
   scrubSecrets(text: string): string;
   /** The same guard, for what a web client's steps and pictures record on the vendor's page. */
-  readonly secrets: Pick<SessionSecrets, "noteTyped" | "keep" | "scrub">;
+  readonly secrets: Pick<SessionSecrets, "noteTyped" | "typed" | "keep" | "scrub">;
   /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
   runAppToolCallsIn(context: (<R>(call: () => R) => R) | null): void;
   /**

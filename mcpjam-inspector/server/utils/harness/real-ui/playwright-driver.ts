@@ -27,6 +27,7 @@ import {
   type PageDriver,
 } from "./page-driver.js";
 import { logger } from "../../logger.js";
+import { startScreenRecording } from "./screen-recording.js";
 
 const ACTION_TIMEOUT_MS = 15_000;
 /** How long a control may take to render after the action that opens it. */
@@ -300,6 +301,10 @@ export async function createPlaywrightDriver(
     async fillRef(ref, text) {
       stayOnSites();
       await locateRef(ref).fill(text, { timeout: ACTION_TIMEOUT_MS });
+    },
+    recordScreen(options) {
+      // Never a frame of a page off the vendor's sites, whatever the caller allows.
+      return startScreenRecording(page, { ...options, keepFrame: async () => !leftFor && (await options.keepFrame()) });
     },
   };
 }
