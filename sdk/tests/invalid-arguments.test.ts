@@ -132,6 +132,62 @@ describe("invalidArgumentPaths", () => {
       })
     ).toEqual(["link_id"]);
   });
+
+  it("skips a schema with a regex keyword, so a server's pattern cannot stall the check", () => {
+    const pathological = { type: "string", pattern: "^(a+)+$" };
+    const started = performance.now();
+    for (const inputSchema of [
+      { type: "object", properties: { q: pathological } },
+      { type: "object", patternProperties: { "^(a+)+$": {} } },
+      {
+        type: "object",
+        $defs: { q: pathological },
+        properties: { q: { $ref: "#/$defs/q" } },
+      },
+      { type: "object", properties: { q: { type: "string", format: "url" } } },
+    ]) {
+      expect(
+        invalidArgumentPaths({
+          arguments: { q: `${"a".repeat(40)}!`, ["a".repeat(40) + "!"]: 1 },
+          inputSchema,
+        })
+      ).toBeUndefined();
+    }
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("checks an argument named pattern or format", () => {
+    expect(
+      invalidArgumentPaths({
+        arguments: { pattern: 1, format: "a" },
+        inputSchema: {
+          type: "object",
+          properties: {
+            pattern: { type: "string" },
+            format: { type: "string" },
+          },
+        },
+      })
+    ).toEqual(["pattern"]);
+  });
+
+  it("skips a schema or arguments too large to check in bounded time", () => {
+    const wide = Object.fromEntries(
+      Array.from({ length: 2_001 }, (_, i) => [`p${i}`, { type: "string" }])
+    );
+    expect(
+      invalidArgumentPaths({
+        arguments: { p0: 1 },
+        inputSchema: { type: "object", properties: wide },
+      })
+    ).toBeUndefined();
+    expect(
+      invalidArgumentPaths({
+        arguments: { query: "a".repeat(40_000), limit: 500 },
+        inputSchema: schema,
+      })
+    ).toBeUndefined();
+  });
 });
 
 describe("describeMcpCall argument check", () => {
@@ -235,5 +291,21 @@ describe("describeMcpCall argument check", () => {
         result: failed,
       }).invalidArguments
     ).toEqual(["limit"]);
+  });
+
+  it("records no check for a failed call whose schema has a pathological pattern", () => {
+    const started = performance.now();
+    const fields = describeMcpCall({
+      tool: {
+        inputSchema: jsonSchema({
+          type: "object",
+          properties: { q: { type: "string", pattern: "^(a+)+$" } },
+        }),
+      },
+      arguments: { q: `${"a".repeat(40)}!` },
+      result: failed,
+    });
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(fields).toEqual({ errorType: "tool_error", errorSource: "tool" });
   });
 });

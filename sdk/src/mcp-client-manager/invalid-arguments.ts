@@ -12,6 +12,12 @@ const LINK_ID = "link_id";
 /** The backend keeps a list of at most 8 paths of 1-128 characters. */
 const MAX_PATHS = 8;
 const MAX_PATH_CHARS = 128;
+/**
+ * The check runs on the server's event loop with a schema the MCP server
+ * wrote, so it skips any call whose work it cannot bound.
+ */
+const MAX_SCHEMA_NODES = 2_000;
+const MAX_ARGUMENT_CHARS = 32_768;
 
 // The engine names the property in its message when the failure sits on the
 // arguments object itself rather than under one argument.
@@ -52,6 +58,36 @@ function declaresLinkId(schema: unknown, depth = 0): boolean {
   );
 }
 
+/**
+ * Whether the schema can be checked in bounded time: no regex keyword
+ * (`pattern`, `patternProperties`, `format`), since the engine runs regexes
+ * on the event loop and a server-written one such as `^(a+)+$` can take
+ * seconds, and at most `MAX_SCHEMA_NODES` objects and arrays.
+ */
+function boundedSchema(schema: Record<string, unknown>): boolean {
+  const pending: unknown[] = [schema];
+  let nodes = 0;
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node || typeof node !== "object") continue;
+    if (++nodes > MAX_SCHEMA_NODES) return false;
+    if (Array.isArray(node)) {
+      pending.push(...node);
+      continue;
+    }
+    const record = node as Record<string, unknown>;
+    if (
+      typeof record.pattern === "string" ||
+      typeof record.format === "string" ||
+      isRecord(record.patternProperties)
+    ) {
+      return false;
+    }
+    pending.push(...Object.values(record));
+  }
+  return true;
+}
+
 function withoutLinkId(
   schema: Record<string, unknown>
 ): Record<string, unknown> {
@@ -79,14 +115,21 @@ export type InvalidArgumentsInput = {
 
 /**
  * Sorted paths, `[]` when the arguments pass, or `undefined` when they could
- * not be checked: no usable schema, a dialect the engine cannot read, or a
- * failure that names no argument. Never throws.
+ * not be checked: no usable schema, a schema or arguments too large or with a
+ * regex keyword to check in bounded time, a dialect the engine cannot read, or
+ * a failure that names no argument. Never throws.
  */
 export function invalidArgumentPaths(
   input: InvalidArgumentsInput
 ): string[] | undefined {
   try {
     if (!isRecord(input.inputSchema) || !isRecord(input.arguments)) {
+      return undefined;
+    }
+    if (
+      !boundedSchema(input.inputSchema) ||
+      JSON.stringify(input.arguments).length > MAX_ARGUMENT_CHARS
+    ) {
       return undefined;
     }
     let schema = input.inputSchema;
