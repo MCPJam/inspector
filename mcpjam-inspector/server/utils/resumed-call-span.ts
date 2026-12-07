@@ -22,11 +22,15 @@ import type { ModelMessage, ToolSet } from "ai";
 import { isCallToolResultError } from "@mcpjam/sdk";
 import { createOffsetInterval, type EvalTraceSpan } from "@/shared/eval-trace";
 import {
+  formatAiSdkStepSpanId,
   formatBackendStepSpanId,
   wrapBackendToolsForTrace,
+  wrapToolSetForEvalTrace,
 } from "../services/evals/eval-trace-capture.js";
+import { withEngineToolStep } from "../services/evals/engine-tool-step.js";
 import { toolSpanFields } from "../services/evals/tool-span-fields.js";
 import type { TraceparentFor } from "../services/trace-context/tool-trace-context.js";
+import type { DirectChatTurnTrace } from "./direct-chat-turn.js";
 import { logger } from "./logger.js";
 import type {
   MrtrChatResumeResolution,
@@ -109,6 +113,72 @@ export function hostedResumedCallSink(input: {
     stepIndex,
     call: pausedCall(input.history, input.tools, input.toolCallId),
   };
+}
+
+/**
+ * The own-key engine's sink: spans named `tool-<id>` in the turn's trace,
+ * built before the turn so the repeat lands in it, under its first step.
+ */
+export function directResumedCallSink(input: {
+  trace: DirectChatTurnTrace;
+  tools: ToolSet;
+  history: readonly ModelMessage[];
+  toolCallId: string;
+}): ResumedCallSink {
+  const { traceContext, traceTurn } = input.trace;
+  const { promptIndex } = traceTurn;
+  return {
+    spans: traceContext.recordedSpans,
+    // The repeat runs before any step opens; name it a call of step 0.
+    traceTools: (tools) =>
+      Object.fromEntries(
+        Object.entries(
+          wrapToolSetForEvalTrace(tools, traceContext, promptIndex),
+        ).map(([name, tool]) => {
+          const execute = tool.execute?.bind(tool);
+          return [
+            name,
+            execute
+              ? {
+                  ...tool,
+                  execute: (...args: Parameters<typeof execute>) =>
+                    withEngineToolStep(0, () => execute(...args)),
+                }
+              : tool,
+          ];
+        }),
+      ),
+    spanIdFor: (toolCallId) => `tool-${toolCallId}`,
+    parentId: formatAiSdkStepSpanId(promptIndex, 0),
+    runStartedAt: traceContext.runStartedAt,
+    promptIndex,
+    stepIndex: 0,
+    call: pausedCall(input.history, input.tools, input.toolCallId),
+  };
+}
+
+/**
+ * Point the own-key repeat's span at the result spliced into `history`; the
+ * step it sits under would otherwise lend it the model's reply.
+ */
+export function linkRepeatToResult(
+  spans: EvalTraceSpan[],
+  history: readonly ModelMessage[],
+  toolCallId: string,
+): void {
+  const at = history.findIndex(
+    (message) =>
+      message.role === "tool" &&
+      message.content.some(
+        (part) => part.type === "tool-result" && part.toolCallId === toolCallId,
+      ),
+  );
+  if (at < 0) return;
+  for (const span of spans) {
+    if (span.category !== "tool" || span.toolCallId !== toolCallId) continue;
+    span.messageStartIndex = at;
+    span.messageEndIndex = at;
+  }
 }
 
 /** A pause longer than the backend keeps is left without its wait. */
