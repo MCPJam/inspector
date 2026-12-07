@@ -155,9 +155,10 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_refresh_token_rotation: {
     title: "OAuth Check: Refresh Token Rotation",
     summary:
-      "Each time your server renews a sign-in, it gives a new refresh token, so an old one can't be used again.",
+      "Each time your server renews a sign-in, it gives a new refresh token.",
     teachableMoments: [
       "For public clients, authorization servers must rotate refresh tokens (OAuth 2.1 §4.3.1): every refresh returns a new refresh token, so a stolen one stops working once either side uses it.",
+      "MCPJam checks that a new refresh token comes back. It doesn't test that the old one stops working, because reusing it can make the server cancel the new one too.",
     ],
   },
 };

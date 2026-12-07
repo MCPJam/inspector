@@ -54,6 +54,9 @@ export interface RefreshTokenRotationCheckOutcome {
 export const REFRESH_ROTATION_NOT_REQUIRED_2025_03_26 =
   "In 2025-03-26 rotating refresh tokens is only a SHOULD. The MUST starts in 2025-06-18.";
 
+export const REFRESH_ROTATION_CONFIDENTIAL_CLIENT =
+  "MCPJam signed in with a client secret. This rule is only for public clients, which have no secret.";
+
 export async function runRefreshTokenRotationCheck(
   input: RefreshTokenRotationCheckInput
 ): Promise<RefreshTokenRotationCheckOutcome> {
@@ -90,7 +93,7 @@ export async function runRefreshTokenRotationCheck(
     return result(
       "skipped",
       "not-applicable",
-      "MCPJam signed in with a client secret. This rule is only for public clients, which have no secret."
+      REFRESH_ROTATION_CONFIDENTIAL_CLIENT
     );
   }
   if (!state.refreshToken) {
@@ -160,23 +163,29 @@ export async function runRefreshTokenRotationCheck(
     );
   }
 
-  const refreshed: RefreshedTokens = {};
-  if (typeof body.access_token === "string" && body.access_token) {
-    refreshed.accessToken = body.access_token;
-    if (typeof body.token_type === "string") {
-      refreshed.tokenType = body.token_type;
-    }
-    if (typeof body.expires_in === "number") {
-      refreshed.expiresIn = body.expires_in;
-    }
+  // A successful refresh is a token response, and its access_token is
+  // REQUIRED (OAuth 2.1 §4.3.2, §3.2.3). A 200 without one, such as a sign-in
+  // page after a redirect or `{}`, says nothing about rotation.
+  if (typeof body.access_token !== "string" || !body.access_token) {
+    return result(
+      "skipped",
+      "could-not-run",
+      "The refresh answer had no access token, so MCPJam can't tell if the server rotates refresh tokens."
+    );
+  }
+
+  const refreshedTokens: RefreshedTokens = { accessToken: body.access_token };
+  if (typeof body.token_type === "string") {
+    refreshedTokens.tokenType = body.token_type;
+  }
+  if (typeof body.expires_in === "number") {
+    refreshedTokens.expiresIn = body.expires_in;
   }
   if (typeof body.refresh_token === "string" && body.refresh_token) {
-    refreshed.refreshToken = body.refresh_token;
+    refreshedTokens.refreshToken = body.refresh_token;
   }
-  const refreshedTokens =
-    refreshed.accessToken || refreshed.refreshToken ? refreshed : undefined;
 
-  if (!refreshed.refreshToken) {
+  if (!refreshedTokens.refreshToken) {
     return result(
       "failed",
       undefined,
@@ -184,7 +193,7 @@ export async function runRefreshTokenRotationCheck(
       refreshedTokens
     );
   }
-  if (refreshed.refreshToken === oldRefreshToken) {
+  if (refreshedTokens.refreshToken === oldRefreshToken) {
     return result(
       "failed",
       undefined,

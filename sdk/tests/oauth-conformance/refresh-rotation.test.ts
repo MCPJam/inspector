@@ -7,6 +7,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
   runRefreshTokenRotationCheck,
 } from "../../src/oauth-conformance/checks/oauth-refresh-rotation.js";
@@ -142,7 +143,7 @@ const tracked: TrackedRequestFn = async (request) => {
 };
 
 /** A request function whose token endpoint answers 200 with `body`. */
-function answering(body: Record<string, unknown>): TrackedRequestFn {
+function answering(body: unknown): TrackedRequestFn {
   return async () => ({
     status: 200,
     statusText: "OK",
@@ -338,6 +339,35 @@ describe("runRefreshTokenRotationCheck", () => {
     expect(refreshRequests(server)).toHaveLength(0);
   });
 
+  // A 200 that is not a token response says nothing about rotation: a
+  // sign-in page after a redirect, `{}`, or an error inside a 200.
+  it.each([
+    ["an HTML page", "<html><body>Sign in</body></html>"],
+    ["an empty object", {}],
+    ["an error inside a 200", { error: "invalid_grant" }],
+    ["only a refresh token", { refresh_token: "r2" }],
+  ])(
+    "could not run when the 200 answer is %s, with no access token",
+    async (_label, body) => {
+      const server = await start();
+      const state = await signIn(server);
+      const outcome = await runRefreshTokenRotationCheck({
+        config: configFor(server, "2025-11-25"),
+        state,
+        trackedRequest: answering(body),
+      });
+      expect(outcome).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        error: {
+          message:
+            "The refresh answer had no access token, so MCPJam can't tell if the server rotates refresh tokens.",
+        },
+      });
+      expect(outcome.refreshedTokens).toBeUndefined();
+    }
+  );
+
   it("W2: could not run when the token endpoint refuses the refresh", async () => {
     const server = await start();
     const state = await signIn(server);
@@ -402,6 +432,13 @@ describe("OAuthConformanceTest with refresh token rotation", () => {
       scopes?: string;
       fetchFn?: typeof fetch;
       customHeaders?: Record<string, string>;
+      registrationStrategy?: "dcr" | "preregistered";
+      client?: { preregistered: { clientId: string; clientSecret?: string } };
+      auth?: {
+        mode: "client_credentials";
+        clientId: string;
+        clientSecret: string;
+      };
     } = {}
   ) {
     const result = await new OAuthConformanceTest({
@@ -548,6 +585,33 @@ describe("OAuthConformanceTest with refresh token rotation", () => {
           message:
             "An earlier step failed, so this check did not run. Fix that step and run again.",
         },
+      });
+    });
+
+    // The test server has no client_credentials grant, so the token step
+    // fails. The client has a secret, so the rule never applied.
+    it("reports not-applicable when a client_credentials run fails early", async () => {
+      const { server, fetchFn } = await startHttps();
+      const { result, step } = await run(server, "2025-11-25", {
+        fetchFn,
+        registrationStrategy: "preregistered",
+        client: {
+          preregistered: {
+            clientId: "machine-client",
+            clientSecret: "machine-secret",
+          },
+        },
+        auth: {
+          mode: "client_credentials",
+          clientId: "machine-client",
+          clientSecret: "machine-secret",
+        },
+      });
+      expect(result.steps.some((s) => s.status === "failed")).toBe(true);
+      expect(step).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+        error: { message: REFRESH_ROTATION_CONFIDENTIAL_CLIENT },
       });
     });
   });

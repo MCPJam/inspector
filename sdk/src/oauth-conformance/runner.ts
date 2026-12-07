@@ -42,6 +42,7 @@ import {
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
 import {
+  REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
   runRefreshTokenRotationCheck,
   type RefreshedTokens,
@@ -1314,7 +1315,8 @@ export class OAuthConformanceTest {
 
     // The checks above run only when every step of the flow passed. The
     // rotation check needs no input, so it always gets a row: it could not
-    // run, or (2025-03-26, where rotation is only a SHOULD) does not apply.
+    // run, or does not apply (2025-03-26, where rotation is only a SHOULD, or
+    // a client_credentials client, which has a secret).
     if (
       this.config.oauthConformanceChecks &&
       !notApplicableReason &&
@@ -1327,11 +1329,17 @@ export class OAuthConformanceTest {
               "not-applicable",
               REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
             )
-          : buildSkippedStepResult(
-              "oauth_refresh_token_rotation",
-              "could-not-run",
-              "An earlier step failed, so this check did not run. Fix that step and run again.",
-            ),
+          : this.config.auth.mode === "client_credentials"
+            ? buildSkippedStepResult(
+                "oauth_refresh_token_rotation",
+                "not-applicable",
+                REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
+              )
+            : buildSkippedStepResult(
+                "oauth_refresh_token_rotation",
+                "could-not-run",
+                "An earlier step failed, so this check did not run. Fix that step and run again.",
+              ),
       );
     }
 
