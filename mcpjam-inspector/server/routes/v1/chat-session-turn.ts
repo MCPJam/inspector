@@ -104,6 +104,11 @@ import {
  * check is the friendly error.
  */
 import { skippedServerDetails } from "../../utils/server-refusal.js";
+import {
+  chatSendIdempotencyKey,
+  markChatSendCompleted,
+  recordChatSendIntent,
+} from "../../utils/chat-send-telemetry.js";
 import { emitPluginServersUnavailable } from "../../utils/plugin-server-isolation.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Hono } from "hono";
@@ -287,14 +292,7 @@ const turnSchema = z
      * attempt. A per-attempt key deduplicates nothing: the lease would see a
      * new key on the retry and run (and bill) the turn a second time.
      */
-    idempotencyKey: z
-      .string()
-      .min(1)
-      .max(200)
-      // Printable ASCII only: the key crosses a Convex arg boundary and is
-      // echoed into logs, and a control character there is a correctness
-      // problem the caller can fix if we tell them at the boundary.
-      .regex(/^[\x20-\x7E]+$/, "idempotencyKey must be printable ASCII"),
+    idempotencyKey: chatSendIdempotencyKey,
     message: z
       .string()
       .min(1)
@@ -854,7 +852,11 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     );
   }
 
-  const body = parseWithSchema(turnSchema, savedTurn ? JSON.parse(savedTurn.resumeRequestJson) : await readJsonObjectBody(c));
+  const input: unknown = savedTurn
+    ? JSON.parse(savedTurn.resumeRequestJson)
+    : await readJsonObjectBody(c);
+  recordChatSendIntent(c, input);
+  const body = parseWithSchema(turnSchema, input);
   const interactive = body.interactionMode === "durable";
   if (interactive && (!body.hostId || body.browser || body.environmentId || c.get("authMethod") !== "workos_api_key"))
     return v1Error(c, "FEATURE_NOT_SUPPORTED", "Durable tool approvals require a saved hosted client and its project API key.");
@@ -1203,6 +1205,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       // recorded and spend nothing: the transcript and trace reads serve the
       // content, and re-running would bill a second time for an answer that
       // already exists.
+      markChatSendCompleted(c, lease.sessionId ?? body.sessionId);
       return v1Resource(c, {
         sessionId: lease.sessionId ?? body.sessionId ?? null,
         turnId: lease.turnId,
@@ -2428,6 +2431,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
 
     turnSucceeded =
       persisted.outcome === "saved" || persisted.outcome === "duplicate";
+    if (turnSucceeded) markChatSendCompleted(c, sessionDocId);
     return v1Resource(c, {
       // May be null ONLY when the persist did not land — the caller then knows
       // from `persisted.outcome` that there is nothing to read back yet, which

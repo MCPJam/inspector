@@ -119,4 +119,41 @@ describe("a question a tool call asked, in the trace", () => {
       stepIndex: 1,
     });
   });
+
+  it("keeps the question span beside the wait the manager charged the call", async () => {
+    const { resolver, tools } = askingTools();
+    const asking = tools.archive_item;
+    const metered = {
+      ...asking,
+      execute: async (input: unknown, options: { toolCallId: string }) => {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return asking.execute(input, options);
+      },
+      _mcpCallFacts: () => ({
+        target: { mcpProtocolVersion: "2025-11-25", mcpTransport: "http" },
+        outputSchemaDeclared: false,
+        wire: {
+          errorCodes: new Set(),
+          toolRequestSent: true,
+          toolResultArrived: true,
+        },
+        summary: { requestCount: 1, userWaitMs: 30 },
+      }),
+    };
+    const ctx = createAiSdkEvalTraceContext(0);
+    const local = wrapToolSetForEvalTrace({ archive_item: metered }, ctx, 0);
+
+    await withInputAnswerResolverScope(resolver, () =>
+      local.archive_item.execute({}, { toolCallId: "c4" }),
+    );
+
+    expect(byId(ctx.recordedSpans, "tool-c4")).toMatchObject({
+      userWaitMs: 30,
+      mcpRequestCount: 1,
+    });
+    expect(byId(ctx.recordedSpans, "ask-c4-0")).toMatchObject({
+      parentId: "tool-c4",
+      category: "step",
+    });
+  });
 });

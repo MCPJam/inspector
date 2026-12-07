@@ -288,6 +288,13 @@ export type BaseServerConfig = {
   };
   /** Request timeout in milliseconds */
   timeout?: number;
+  /**
+   * Extra time, in milliseconds, a request may spend in a client-side
+   * admission queue before it is sent. It raises the hard request timeout
+   * only, so a queued request keeps all of `timeout` for the server, and
+   * `timeout` itself still reports the server's budget.
+   */
+  admissionWaitMs?: number;
   /** Client version to report */
   version?: string;
   /**
@@ -871,6 +878,8 @@ export interface ExecuteToolRequest {
   allowTaskResult?: boolean;
   /** Explicit retry policy for tool execution */
   retry?: RetryPolicy;
+  /** Counts this call's requests and user wait; set by the tool closure. */
+  meter?: import("./tool-call-summary.js").ToolCallMeter;
 }
 
 // ============================================================================

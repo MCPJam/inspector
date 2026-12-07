@@ -4,6 +4,7 @@ import {
   selectedFilter,
 } from "../evals/filter-options";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 import type {
   EvalRunDecisionDiagnostic,
   EvalRunDecisionChain,
@@ -344,7 +345,7 @@ export function CombinedRunContent({
               onEditScripts={onEditScripts}
             />
           ))}
-          {findingsRun ? (
+          {SHOW_RUN_REPORT_FINDINGS && findingsRun ? (
             <div data-testid="combined-run-findings">
               <SelectedRunFindings
                 scopeControl={
