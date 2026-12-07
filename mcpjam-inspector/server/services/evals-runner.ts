@@ -90,8 +90,8 @@ import {
   needsEphemeralEvalSandbox,
   singleCaseHarnessBoxRefusal,
 } from "./evals/needs-ephemeral-sandbox";
-import { createStepExecutionState, executeSteps, hasWidgetDrivingStep } from "./evals/step-executor";
-import { createWebTurnSteps } from "./evals/web-turn-steps";
+import { createStepExecutionState, executeSteps } from "./evals/step-executor";
+import { webTurnStepsFor } from "./evals/web-turn-steps";
 import { caseConcurrencyForRun } from "./evals/run-sandbox-slots";
 import { classifyEvalInfraError } from "./evals/infra-error-classification";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
@@ -7831,8 +7831,7 @@ const runHostedIterationWithBrowser = async (
         }
       : extraBodyFields;
   // Claude web and ChatGPT web: steps run on the vendor's App, on each prompt's still-open page.
-  const webTurnSteps =
-    isWebClientRuntimeId(resolvedExecution.harness) && hasWidgetDrivingStep(steps) ? createWebTurnSteps() : undefined;
+  const webTurnSteps = webTurnStepsFor(resolvedExecution.harness, steps, abortSignal);
   const hostedHandlers = buildHostedStepHandlers({
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),
     ...(webTurnSteps ? { webTurnSteps } : {}),

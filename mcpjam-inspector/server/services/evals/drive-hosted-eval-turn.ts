@@ -1124,8 +1124,9 @@ export async function driveHostedEvalTurn(
       // here as well as forwarded to the caller: this turn needs it to decide
       // whether to read evidence at all, and the caller needs it to decide how
       // the iteration is graded.
-      // A web client turn's pictures of the vendor's page join the steps.
-      onWebTurnEvidence: (event) => browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event)),
+      // A web client turn's pictures of the vendor's page join the steps, through the session's secrets guard.
+      onWebTurnEvidence: (event) =>
+        browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event).map((step) => browser.secrets.keep(step))),
       ...(webTurnSteps ? { onWebTurnHeld: (held) => webTurnSteps.hold(held, browser) } : {}),
       onHarnessEvidenceDecision: (decision) => {
         harnessEvidence = decision;

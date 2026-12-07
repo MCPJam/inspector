@@ -14,6 +14,7 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
 import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
 import type { BrowserSessionContext } from "../../browser-session-context.js";
+import { createSessionSecrets } from "../../browser-session-secrets.js";
 import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.js";
 import { createDiscoveryState, DEFAULT_TOOL_DISCOVERY_POLICY } from "@mcpjam/sdk";
 import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
@@ -61,6 +62,7 @@ function browserWithoutWidgets(): BrowserSessionContext {
     dismissCarriedWidget: vi.fn(async () => {}),
     collectVideo: async () => null,
     dispose: async () => {},
+    secrets: createSessionSecrets(),
   };
 }
 
@@ -236,6 +238,28 @@ describe("a web client eval turn", () => {
       expect.objectContaining({ source: "scripted", action: "screenshot", ok: true, toolCallId: "web-evidence:turn-1", stepIndex: 0, screenshotBase64: "/9g=" }),
       expect.objectContaining({ source: "scripted", action: "screenshot", ok: false, stepIndex: 1, locatorLabel: "The vendor's page couldn't be captured after the reply." }),
     ]);
+  });
+
+  it("keeps no picture of the vendor's page after a project secret was typed, and scrubs its value", async () => {
+    // A step on the vendor's page typed the case's PIN.
+    const secrets = createSessionSecrets();
+    secrets.protect([{ name: "PIN", value: "pin-7d2f9c41" }]);
+    secrets.noteTyped();
+    const browser = { ...browserWithoutWidgets(), secrets };
+    runAssistantTurnMock.mockImplementationOnce(
+      async (options: { messages: unknown[]; onWebTurnEvidence: (event: unknown) => void }) => {
+        options.onWebTurnEvidence({
+          turnId: "turn-2",
+          promptIndex: 1,
+          captures: [{ label: "The page showing pin-7d2f9c41", at: 7, screenshot: { mediaType: "image/jpeg", data: new Uint8Array([0xff, 0xd8]) } }],
+          unavailable: [],
+        });
+        return { messages: options.messages, usage: {}, turnTrace: { spans: [] } };
+      },
+    );
+    await driveHostedEvalTurn(params({ harness: "claude-web", browser }));
+    expect(browser.browserInteractionSteps).toEqual([expect.objectContaining({ action: "screenshot", locatorLabel: "The page showing {{secret:PIN}}" })]);
+    expect(browser.browserInteractionSteps[0]).not.toHaveProperty("screenshotBase64");
   });
 
   it("closes the last prompt's page before the turn runs, and hands this turn's page to the case's steps", async () => {

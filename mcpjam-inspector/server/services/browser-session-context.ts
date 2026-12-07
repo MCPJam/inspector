@@ -6,7 +6,7 @@ import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
 import type { SecretRegistryEntry } from "../../shared/secret-scrubber.js";
-import { createSessionSecrets } from "./browser-session-secrets";
+import { createSessionSecrets, type SessionSecrets } from "./browser-session-secrets";
 import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
 import { ViewReplacedError } from "../utils/webmcp-view/action-queue.js";
@@ -427,6 +427,8 @@ export interface BrowserSessionContext {
   protectSecrets(secrets: readonly SecretRegistryEntry[], sent?: boolean): void;
   /** `text` with every protected value so far in `{{secret:NAME}}` form, as the records keep it. */
   scrubSecrets(text: string): string;
+  /** The same guard, for what a web client's steps and pictures record on the vendor's page. */
+  readonly secrets: Pick<SessionSecrets, "noteTyped" | "keep" | "scrub">;
   /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
   runAppToolCallsIn(context: (<R>(call: () => R) => R) | null): void;
   /**
@@ -1351,6 +1353,7 @@ export async function createBrowserSessionContext(
       if (sent) secrets.noteTyped();
     },
     scrubSecrets: (text) => secrets.scrub(text),
+    secrets,
     runAppToolCallsIn(context) {
       appCallContext = context;
     },
