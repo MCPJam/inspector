@@ -215,6 +215,54 @@ describe("partialTurnTrace", () => {
     expect(partial!.spans[0]!.errorType).toBe("cancelled");
   });
 
+  it("closes what was open as cancelled when no failure path recorded one", () => {
+    const partial = partialTurnTrace({
+      trace: { ...trace, spans: [] },
+      signalFired: false,
+      abortShaped: true,
+      openSteps: [
+        {
+          spanId: "eval-backend-prompt-0-step-1",
+          promptIndex: 0,
+          stepIndex: 1,
+          startMs: 1_000,
+          llm: { endMs: 1_500, finishReason: "tool-calls" },
+        },
+      ],
+      openToolCalls: [
+        {
+          spanId: "tool-call-2",
+          parentId: "eval-backend-prompt-0-step-1",
+          promptIndex: 0,
+          stepIndex: 1,
+          startMs: 1_600,
+          toolCallId: "call-2",
+          toolName: "wait",
+        },
+      ],
+    });
+    expect(partial!.outcome).toBe("failed");
+    const byCategory = Object.fromEntries(
+      partial!.spans.map((span) => [span.category, span]),
+    );
+    expect(byCategory.step).toMatchObject({
+      status: "error",
+      errorType: "cancelled",
+      endMs: partial!.endedAt - trace.startedAt,
+    });
+    expect(byCategory.tool).toMatchObject({
+      status: "error",
+      errorType: "cancelled",
+    });
+    // The model call had answered before the failure, so it stays `ok`.
+    expect(byCategory.llm).toMatchObject({
+      status: "ok",
+      endMs: 1_500,
+      finishReason: "tool-calls",
+    });
+    expect(byCategory.llm).not.toHaveProperty("errorType");
+  });
+
   it("posts nothing when no span is left", () => {
     expect(
       partialTurnTrace({

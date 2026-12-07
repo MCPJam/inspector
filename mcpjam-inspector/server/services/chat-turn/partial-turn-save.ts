@@ -16,6 +16,7 @@ import {
 import type { SecretScrubber } from "../../utils/secrets/secret-scrubber";
 import {
   endedTurnOutcome,
+  closeOpenSpansAtFailure,
   settleSpansForStop,
   stampFailedSpans,
   type OpenStep,
@@ -100,6 +101,7 @@ export function partialTurnTrace(input: {
     ended.outcome === "stopped" && input.stopAt !== undefined
       ? input.stopAt
       : Date.now();
+  const failMs = input.failure?.atMs ?? endedAt - trace.startedAt;
   const spans =
     ended.outcome === "stopped"
       ? settleSpansForStop({
@@ -109,8 +111,16 @@ export function partialTurnTrace(input: {
           openToolCalls: input.openToolCalls,
         })
       : stampFailedSpans({
-          spans: trace.spans,
-          failMs: input.failure?.atMs ?? endedAt - trace.startedAt,
+          // A recorded failure closed its spans; none recorded means none was.
+          spans: input.failure
+            ? trace.spans
+            : closeOpenSpansAtFailure({
+                spans: trace.spans,
+                failMs,
+                openSteps: input.openSteps,
+                openToolCalls: input.openToolCalls,
+              }),
+          failMs,
           errorType: input.failure?.errorType ?? ended.errorType ?? "_OTHER",
           stripMessageRanges: true,
         });
