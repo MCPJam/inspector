@@ -7,10 +7,17 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  blockedResult,
+  couldNotRunResult,
+  failedResult,
   notApplicableResult,
   passedResult,
 } from "../../src/mcp-conformance/checks/helpers.js";
-import { withRecordedInputRequiredMethods } from "../../src/mcp-conformance/checks/input-required-methods.js";
+import {
+  runInputRequiredMethodsCheck,
+  withRecordedInputRequiredMethods,
+} from "../../src/mcp-conformance/checks/input-required-methods.js";
+import type { RawHttpResult } from "../../src/mcp-conformance/raw-http.js";
 import {
   MCPConformanceTest,
   type MCPCheckId,
@@ -35,6 +42,9 @@ async function run(
     rewrite?: string[];
     status?: number;
     unanswered?: string;
+    /** This method's request hangs until the run's timer aborts it. */
+    hang?: string;
+    checkTimeout?: number;
     protocolVersion?: string;
     others?: MCPCheckId[];
   } = {}
@@ -45,7 +55,7 @@ async function run(
     protocolVersion: options.protocolVersion ?? VERSION,
     checkIds: [ID, ...(options.others ?? [])],
     readinessIds: [],
-    checkTimeout: 5_000,
+    checkTimeout: options.checkTimeout ?? 5_000,
     fetchFn: async (input, init) => {
       const request = new Request(input, init);
       if (options.status) {
@@ -55,6 +65,14 @@ async function run(
       }
       const method = request.headers.get("Mcp-Method") ?? "";
       if (method === options.unanswered) throw new TypeError("fetch failed");
+      if (method === options.hang) {
+        return new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          const abort = () => reject(signal?.reason ?? new Error("aborted"));
+          if (signal?.aborted) abort();
+          signal?.addEventListener("abort", abort);
+        });
+      }
       const response = await handler.fetch(request);
       if (!options.rewrite?.includes(method)) return response;
       const answer = await response.json();
@@ -123,12 +141,28 @@ describe("S147: input_required only on prompts/get, resources/read and tools/cal
   it("W1: could not run behind a login wall", async () => {
     const check = await run({ status: 401 });
     expect(verdict(check)).toBe("could-not-run");
+    expect(check.details?.httpStatus).toBe(401);
   });
 
   it("could not run when a list never reached the server", async () => {
     const check = await run({ unanswered: "prompts/list" });
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain("could not be reached");
+  });
+
+  it("still fails a violation seen before a list that never reached the server", async () => {
+    const check = await run({
+      rewrite: ["tools/list"],
+      unanswered: "prompts/list",
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.error?.message).toContain("answered tools/list with");
+  });
+
+  it("could not run when a list outlives the check timer", async () => {
+    const check = await run({ hang: "prompts/list", checkTimeout: 300 });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("did not answer within");
   });
 
   it.each(["2025-11-25", "2025-06-18", "2025-03-26"])(
@@ -198,13 +232,76 @@ describe("S147 on the results the other checks got", () => {
     );
   });
 
-  it("leaves a method the check graded itself to its own grade", () => {
+  it("grades a later answer to a method the check read itself (a page 2, a relist)", () => {
     const [check] = withRecordedInputRequiredMethods(
       [own()],
-      [answer("tools/list", "input_required")],
+      [answer("tools/list", "complete"), answer("tools/list", "input_required")],
       VERSION
     );
-    expect(check!.status).toBe("passed");
+    expect(check!.status).toBe("failed");
+    expect(check!.error?.message).toContain("answered tools/list with");
+    expect(check!.details?.resultTypes).toMatchObject({
+      "tools/list": "complete, input_required",
+    });
+  });
+
+  it("still passes two complete pages of the same list", () => {
+    const [check] = withRecordedInputRequiredMethods(
+      [own()],
+      [answer("tools/list", "complete"), answer("tools/list", "complete")],
+      VERSION
+    );
+    expect(check).toEqual(own());
+  });
+
+  it("states the rule once when its own probes and the wire both fail", () => {
+    const ownFail = failedResult(
+      meta,
+      1,
+      'The server answered tools/list with resultType "input_required".',
+      { resultTypes: { "tools/list": "input_required" } }
+    );
+    const [check] = withRecordedInputRequiredMethods(
+      [ownFail],
+      [answer("completion/complete", "input_required")],
+      VERSION
+    );
+    expect(check!.status).toBe("failed");
+    const message = check!.error?.message ?? "";
+    expect(message).toContain("answered tools/list, completion/complete with");
+    expect(message.split("Only prompts/get").length).toBe(2);
+  });
+
+  it("fails a could-not-run when the wire shows a violation, and keeps it otherwise", () => {
+    const unanswered = couldNotRunResult(meta, "timed out", {
+      resultTypes: { "server/discover": "complete" },
+    });
+    const [failed] = withRecordedInputRequiredMethods(
+      [unanswered],
+      [answer("completion/complete", "input_required")],
+      VERSION
+    );
+    expect(failed!.status).toBe("failed");
+    expect(failed!.error?.message).toContain("answered completion/complete with");
+
+    const [kept] = withRecordedInputRequiredMethods(
+      [unanswered],
+      [answer("completion/complete", "complete")],
+      VERSION
+    );
+    expect(kept).toBe(unanswered);
+  });
+
+  it("leaves a check blocked by Server Discover, and a failure from outside the check", () => {
+    const blocked = blockedResult(
+      meta,
+      { id: "modern-server-discover", title: "Server Discover" },
+      { resultTypes: {}, httpStatus: 401 }
+    );
+    const crashed = failedResult(meta, 1, "Raw HTTP capture recorded no exchange");
+    const wire = [answer("completion/complete", "input_required")];
+    expect(withRecordedInputRequiredMethods([blocked], wire, VERSION)[0]).toBe(blocked);
+    expect(withRecordedInputRequiredMethods([crashed], wire, VERSION)[0]).toBe(crashed);
   });
 
   it("ignores answers at another version, or not tied to their request", () => {
@@ -219,6 +316,43 @@ describe("S147 on the results the other checks got", () => {
       VERSION
     );
     expect(check).toEqual(own());
+  });
+
+  it("could not run when a list's body was cut off, unless a violation was seen", () => {
+    const answered = (resultType: string): RawHttpResult =>
+      ({
+        status: 200,
+        bodyText: JSON.stringify({ jsonrpc: "2.0", id: 1, result: { resultType } }),
+        json: { jsonrpc: "2.0", id: 1, result: { resultType } },
+      }) as unknown as RawHttpResult;
+    const cutOff = {
+      status: 200,
+      bodyText: "",
+      bodyError: "The operation was aborted",
+      sse: [],
+    } as unknown as RawHttpResult;
+
+    const unread = runInputRequiredMethodsCheck(
+      meta,
+      [
+        { method: "server/discover", result: answered("complete") },
+        { method: "tools/list", result: cutOff },
+      ],
+      0
+    );
+    expect(verdict(unread)).toBe("could-not-run");
+    expect(unread.error?.message).toContain("tools/list was cut off");
+    expect(unread.details?.unreadMethods).toEqual(["tools/list"]);
+
+    const seen = runInputRequiredMethodsCheck(
+      meta,
+      [
+        { method: "server/discover", result: answered("input_required") },
+        { method: "tools/list", result: cutOff },
+      ],
+      0
+    );
+    expect(verdict(seen)).toBe("failed");
   });
 
   it("leaves a check that reached no verdict as it is", () => {
