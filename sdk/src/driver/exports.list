@@ -3157,9 +3157,14 @@ mocks/definition:MOCK_STATE_OPS	not-applicable undocumented
 mocks/definition:answersItself	not-applicable undocumented
 mocks/definition:definitionHasStep	not-applicable undocumented
 mocks/definition:definitionRunsTasks	not-applicable undocumented
+mocks/definition:diffMockDefinitions	app-internal
+mocks/definition:handOverPrompt	app-internal
+mocks/definition:handOverRounds	app-internal
 mocks/definition:isInputStep	not-applicable undocumented
 mocks/definition:realAnswerOf	not-applicable undocumented
 mocks/definition:realToolNameFor	not-applicable undocumented
+mocks/definition:roundChanges	app-internal
+mocks/definition:serverChanges	app-internal
 mocks/definition:toolRunsTasks	not-applicable undocumented
 mocks/definition:validateMockDefinition	not-applicable undocumented
 mocks:DEFAULT_LIST_LIMIT	not-applicable undocumented
@@ -3214,6 +3219,8 @@ mocks:fingerprintToolCall	not-applicable undocumented
 mocks:finishCase	not-applicable undocumented
 mocks:fitPage	app-internal
 mocks:forwardBlockedError	not-applicable undocumented
+mocks:handOverPrompt	app-internal
+mocks:handOverRounds	app-internal
 mocks:hashRealToolListing	not-applicable undocumented
 mocks:isForwardBlocked	not-applicable undocumented
 mocks:isInputStep	not-applicable undocumented
@@ -3238,7 +3245,9 @@ mocks:resolveMockResources	not-applicable undocumented
 mocks:resolveMockTemplates	not-applicable undocumented
 mocks:resolveMockTools	not-applicable undocumented
 mocks:resourceNotFoundError	not-applicable undocumented
+mocks:roundChanges	app-internal
 mocks:sealMockCursor	app-internal
+mocks:serverChanges	app-internal
 mocks:templateVariables	not-applicable undocumented
 mocks:textSize	not-applicable undocumented
 mocks:toolNotFoundError	not-applicable undocumented
@@ -3344,6 +3353,7 @@ platform:cancelSwarmRunInsightsOperation	app-internal
 platform:cancelUserTestingInsightsOperation	not-applicable undocumented
 platform:cancelWaveInsightsOperation	not-applicable undocumented
 platform:checkHostCompatibilityOperation	app-internal
+platform:climbClientWarning	app-internal
 platform:closeMockRunOperation	app-internal
 platform:closeTunnelOperation	not-applicable undocumented
 platform:collectSessionScreenshots	not-applicable undocumented
@@ -3424,6 +3434,7 @@ platform:getCapabilitiesOperation	app-internal
 platform:getChatSessionOperation	app-internal
 platform:getChatSessionTraceOperation	app-internal
 platform:getClientOperation	app-internal
+platform:getClimbChangesOperation	app-internal
 platform:getClimbOperation	app-internal
 platform:getConformanceCheckOperation	app-internal
 platform:getConformanceReportOperation	app-internal

@@ -1,11 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
-import type { ClimbDetail, ClimbDoc } from "../climb-api";
+import type { CaseMove, ClimbDetail, ClimbDoc } from "../climb-api";
 
 const data: Record<string, unknown> = {};
 const mutations: Record<string, ReturnType<typeof vi.fn>> = {};
 const queries: [string, unknown][] = [];
+// Saved mock versions by `mockId@version`, as `mockServers:getMock` answers them.
+const versions: Record<string, unknown> = {};
+const versionReads: string[] = [];
 
 vi.mock("convex/react", () => ({
   useQuery: (ref: never, args: unknown) => {
@@ -13,6 +16,15 @@ vi.mock("convex/react", () => ({
     return args === "skip" ? undefined : data[getFunctionName(ref)];
   },
   useMutation: (ref: never) => (mutations[getFunctionName(ref)] ??= vi.fn()),
+  // As Convex answers it: each query's value, or the Error it failed with.
+  useQueries: (wanted: Record<string, { query: never; args: { mockId: string; version: number } }>) =>
+    Object.fromEntries(
+      Object.entries(wanted).map(([name, { query, args }]) => {
+        const key = `${args.mockId}@${args.version}`;
+        versionReads.push(`${getFunctionName(query)} ${key}`);
+        return [name, key in versions ? versions[key] : new Error(`no version ${key}`)];
+      }),
+    ),
 }));
 vi.mock("@/lib/app-navigation", async (orig) => ({
   ...(await orig<object>()),
@@ -71,7 +83,10 @@ const detail: ClimbDetail = {
       number: 0,
       kind: "baseline",
       summary: "",
+      mockServerId: "m1",
+      mockVersion: 1,
       runId: "r00",
+      againstRunId: "r0",
       status: "settled",
       reasons: ["baseline_recorded"],
       moves: [],
@@ -82,7 +97,10 @@ const detail: ClimbDetail = {
       kind: "change",
       summary: "Clearer date descriptions",
       aimKey: "finding:f1",
+      mockServerId: "m1",
+      mockVersion: 2,
       runId: "r1",
+      againstRunId: "r00",
       status: "settled",
       verdict: "reverted",
       reasons: ["other_target_worse"],
@@ -98,7 +116,10 @@ const detail: ClimbDetail = {
       number: 2,
       kind: "change",
       summary: "Shorter tool names",
+      mockServerId: "m1",
+      mockVersion: 3,
       runId: "r2",
+      againstRunId: "r00",
       status: "running",
       reasons: [],
       moves: [],
@@ -109,7 +130,9 @@ const detail: ClimbDetail = {
 beforeEach(() => {
   for (const k of Object.keys(data)) delete data[k];
   for (const k of Object.keys(mutations)) delete mutations[k];
+  for (const k of Object.keys(versions)) delete versions[k];
   queries.length = 0;
+  versionReads.length = 0;
   data["servers:getProjectServers"] = [{ _id: "srv1", name: "Acme server" }];
 });
 
@@ -191,6 +214,9 @@ describe("ClimbPage", () => {
       kind: "baseline" as const,
       summary: "",
       runId: "m0",
+      mockServerId: "m1",
+      mockVersion: 1,
+      againstRunId: "r0",
       status: "settled" as const,
       reasons: ["baseline_recorded"],
       moves: [
@@ -206,6 +232,8 @@ describe("ClimbPage", () => {
       summary: "Saved answer",
       aimKey: "finding:f1",
       runId: "m1",
+      mockVersion: 2,
+      againstRunId: "m0",
       verdict: "kept" as const,
       reasons: ["kept_aim_better"],
       moves: [
@@ -418,6 +446,26 @@ describe("ClimbPage", () => {
     expect(screen.queryByText(/Build it into the server/)).toBeNull();
   });
 
+  it("names the client's Progressive tools setting, and warns when every round sends every tool", () => {
+    const header = (runContext: ClimbDoc["runContext"]) => {
+      cleanup();
+      data["climbs:get"] = { ...detail, climb: { ...climb, runContext } };
+      render(<ClimbPage climbId="c1" projectId="p1" />);
+    };
+    const warning = () => screen.queryByRole("note", { name: "Every round sends every tool" });
+    header({ hostConfigId: "h1", clientName: "MCPJam", models: ["model-a"], progressiveTools: "off" });
+    expect(screen.getByText("Client: MCPJam · Model: model-a · Progressive tools: Off")).toBeTruthy();
+    const note = within(warning()!);
+    expect(note.getByText(/^MCPJam has Progressive tools off, so every round sends the model all tool definitions/)).toBeTruthy();
+    expect(note.getByText("To measure what their users see, climb from a run on a client with Progressive tools on or Auto.")).toBeTruthy();
+    header({ hostConfigId: "h1", clientName: "Cursor", models: ["model-a"], progressiveTools: "auto" });
+    expect(screen.getByText("Client: Cursor · Model: model-a · Progressive tools: Auto")).toBeTruthy();
+    expect(warning()).toBeNull();
+    header({ hostConfigId: "h1", clientName: "Claude Code", models: ["model-a"], progressiveTools: "native" });
+    expect(screen.getByText("Client: Claude Code · Model: model-a")).toBeTruthy();
+    expect(warning()).toBeNull();
+  });
+
   it("shows the climb's client and model in its header, or that they were not recorded", () => {
     const header = (runContext?: ClimbDoc["runContext"]) => {
       cleanup();
@@ -500,6 +548,201 @@ describe("ClimbPage", () => {
     render(<ClimbPage climbId="c1" projectId="p1" />);
     fireEvent.click(screen.getByRole("button", { name: "Stop climb" }));
     expect(mutations["climbs:stop"]).toHaveBeenCalledWith({ climbId: "c1" });
+  });
+});
+
+describe("Cases that changed", () => {
+  const fixed: CaseMove = {
+    caseKey: "dates",
+    title: "Finds next week's dates",
+    before: 0,
+    beforeTotal: 3,
+    after: 3,
+    afterTotal: 3,
+    change: "better",
+  };
+  const broken: CaseMove = {
+    caseKey: "search",
+    title: "Searches the docs",
+    before: 3,
+    beforeTotal: 3,
+    after: 2,
+    afterTotal: 3,
+    change: "worse",
+  };
+  const withCases = (zero?: CaseMove[], one?: CaseMove[]): ClimbDetail => ({
+    ...detail,
+    climb: {
+      ...climb,
+      targets: climb.targets.map((t) => (t.key === "finding:f1" ? { ...t, caseKeys: ["dates"] } : t)),
+    },
+    rounds: detail.rounds.map((r) =>
+      r.number === 0 ? { ...r, cases: zero } : r.number === 1 ? { ...r, cases: one } : r,
+    ),
+  });
+  const rows = () =>
+    within(screen.getByRole("region", { name: "Cases that changed" }))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.textContent);
+
+  it("lists a round's cases worse first, marking the aim's and those that moved in the baseline round", () => {
+    data["climbs:get"] = withCases([broken], [fixed, broken]);
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(rows()).toEqual([
+      "Searches the docsAlso moved in the baseline round, where nothing changed3 of 3 passed2 of 3 passedWorse",
+      "Finds next week's dates (aim)0 of 3 passed3 of 3 passedBetter",
+    ]);
+  });
+
+  it("calls the baseline round's cases the noise, says when none moved, and shows nothing for older rounds", () => {
+    data["climbs:get"] = withCases([broken], undefined);
+    const view = render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(within(screen.getByRole("list", { name: "Rounds" })).getByText("Baseline round"));
+    const section = within(screen.getByRole("region", { name: "Cases that changed" }));
+    expect(section.getByText(/Nothing changed, so these differences are the noise\./)).toBeTruthy();
+    expect(section.getByRole("columnheader", { name: "Unchanged mock" })).toBeTruthy();
+    // Round 1 settled before rounds recorded their cases.
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(screen.queryByRole("region", { name: "Cases that changed" })).toBeNull();
+    view.unmount();
+
+    data["climbs:get"] = withCases([], []);
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(within(screen.getByRole("list", { name: "Rounds" })).getByText("Baseline round"));
+    expect(screen.getByText("The unchanged mock passed every case as often as the real server did.")).toBeTruthy();
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(screen.getByText("Every case passed as often as in the run this round was compared with.")).toBeTruthy();
+  });
+});
+
+describe("What a round changed, and the hand-over", () => {
+  const listingJson = JSON.stringify({
+    tools: [
+      {
+        name: "find_dates",
+        description: "Finds dates.",
+        inputSchema: {
+          type: "object",
+          properties: { from: { type: "string", description: "Start date." } },
+        },
+      },
+    ],
+  });
+  const version = (n: number, definition: object) => ({
+    mockId: "m1",
+    name: "Acme server (climb 000001)",
+    version: n,
+    definitionJson: JSON.stringify(definition),
+    discovery: { visibility: "project", listingJson },
+    hasDiscovery: true,
+  });
+  const clearer = "Finds dates. Dates are in the future unless the user says otherwise.";
+  const kept: ClimbDetail = {
+    ...detail,
+    climb: { ...climb, runContext: { clientName: "Cursor", models: ["model-a"] } },
+    rounds: detail.rounds.map((r) =>
+      r.number === 1 ? { ...r, verdict: "kept" as const, reasons: ["kept_aim_better"] } : r,
+    ),
+  };
+
+  beforeEach(() => {
+    versions["m1@1"] = version(1, {});
+    versions["m1@2"] = version(2, { tools: { find_dates: { description: clearer } } });
+    versions["m1@3"] = version(3, {
+      tools: { find_dates: { description: clearer, params: { from: { description: "A date in the future." } } } },
+    });
+  });
+
+  it("shows what the selected round changed, with the real server's value before it", async () => {
+    data["climbs:get"] = detail;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    const changed = within(await screen.findByRole("region", { name: "What this round changed" }));
+    expect(await changed.findByText("Compared with the baseline round's mock: version 1 to 2.")).toBeTruthy();
+    expect(changed.getByText('Changed the description of "find_dates"')).toBeTruthy();
+    expect(changed.getByText("Before (real server)")).toBeTruthy();
+    expect(changed.getByText("Finds dates.")).toBeTruthy();
+    expect(changed.getByText(clearer)).toBeTruthy();
+    expect(changed.queryByText(/This round changed \d+ fields/)).toBeNull();
+    expect(versionReads).toEqual(expect.arrayContaining(["mockServers:getMock m1@2", "mockServers:getMock m1@1"]));
+  });
+
+  it("says when a round changed more than one field, could not be read, or its mock was deleted", async () => {
+    data["climbs:get"] = detail;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    // Round 2 is selected first: it changed two fields against the baseline round's mock.
+    expect(
+      await screen.findByText(
+        "This round changed 2 fields. Its verdict covers them together, so it cannot say which one moved the numbers.",
+      ),
+    ).toBeTruthy();
+    delete versions["m1@2"];
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(await screen.findByText("Couldn't read this round's mock. Reload the page to try again.")).toBeTruthy();
+    expect(screen.queryByText(/was deleted/)).toBeNull();
+
+    cleanup();
+    versions["m1@2"] = Object.assign(new Error("This mock has no version 2."), {
+      data: { code: "MOCK_VERSION_NOT_FOUND" },
+    });
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(await screen.findByText("This climb's mock was deleted, so this round's changes can't be shown.")).toBeTruthy();
+    expect(screen.queryByText(/Couldn't read/)).toBeNull();
+  });
+
+  it("hands over the best round's changes with the real value now, and copies them as a prompt", async () => {
+    data["climbs:get"] = kept;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    const handOver = within(await screen.findByRole("region", { name: "Changes to make in Acme server" }));
+    expect(await handOver.findByText('1. Change the description of the tool "find_dates".')).toBeTruthy();
+    expect(handOver.getByText("Now")).toBeTruthy();
+    expect(handOver.getByText("Finds dates.")).toBeTruthy();
+    expect(handOver.getByText("Change to")).toBeTruthy();
+    expect(handOver.getByText(clearer)).toBeTruthy();
+    expect(handOver.getByText("mcpjam cloud climbs changes --climb c1")).toBeTruthy();
+    fireEvent.click(handOver.getByRole("button", { name: "Copy fix prompt" }));
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalled());
+    const prompt = vi.mocked(copyToClipboard).mock.calls.at(-1)?.[0] ?? "";
+    expect(prompt).toContain('Change the MCP server "Acme server" in its source code');
+    expect(prompt).toContain("run with model-a on Cursor.");
+    expect(prompt).toContain("Kept: round 1 (Clearer date descriptions).");
+    expect(prompt).toContain("`mcpjam cloud eval run --suite s1` and compare it with the climb's best run, r1.");
+  });
+
+  it("says why the hand-over has no real values: private to another member, or never saved", async () => {
+    const without = (hasDiscovery: boolean) => {
+      for (const key of ["m1@1", "m1@2"]) {
+        const { discovery: _, ...row } = versions[key] as Record<string, unknown>;
+        versions[key] = { ...row, hasDiscovery };
+      }
+    };
+    without(true);
+    data["climbs:get"] = kept;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    const region = () => within(screen.getByRole("region", { name: "Changes to make in Acme server" }));
+    expect(
+      await screen.findByText(
+        "The real server's values are private to the member who saved them, so each change shows only the new value.",
+      ),
+    ).toBeTruthy();
+    expect(region().queryByText("Now")).toBeNull();
+
+    cleanup();
+    without(false);
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    expect(
+      await screen.findByText("No copy of the real server's values was saved with the mock, so each change shows only the new value."),
+    ).toBeTruthy();
+  });
+
+  it("shows no hand-over until a change is kept", async () => {
+    data["climbs:get"] = detail;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    await screen.findByRole("region", { name: "What this round changed" });
+    expect(screen.queryByRole("region", { name: /Changes to make/ })).toBeNull();
   });
 });
 

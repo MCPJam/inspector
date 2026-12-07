@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   PlatformApiClient,
+  getClimbChangesOperation,
   getClimbOperation,
   listClimbsOperation,
   startClimbOperation,
@@ -111,6 +112,28 @@ describe("climb operations", () => {
     const result = await run(startClimbOperation, { run: "run-0", server: "markets", targets }, client);
     expect(bodyOf(`POST ${BASE}/climbs`)).toEqual({ runId: "run-0", serverId: "real", targets });
     expect(result.climbId).toBe("climb-1");
+    expect(result).not.toHaveProperty("warning");
+  });
+
+  it("start_climb warns when the climb's client sends every tool on every step", async () => {
+    const start = async (runContext?: Record<string, unknown>) => {
+      const { client } = clientWith({
+        [`GET ${BASE}/servers`]: { items: SERVERS },
+        [`POST ${BASE}/climbs`]: { id: "climb-1", ...(runContext ? { runContext } : {}) },
+      });
+      return run(startClimbOperation, { run: "run-0", server: "markets" }, client);
+    };
+    const off = { hostConfigId: "host-1", clientName: "MCPJam", models: ["model-a"], progressiveTools: "off" };
+    const warned = await start(off);
+    expect(warned.runContext).toEqual(off);
+    expect(warned.warning).toMatch(/^MCPJam has Progressive tools off, so every round sends the model every tool's definition on every step\./);
+    expect(warned.warning).toMatch(/run the suite on a client with Progressive tools on or Auto and climb from that run\.$/);
+    for (const progressiveTools of ["on", "auto", "native"]) {
+      expect(await start({ ...off, progressiveTools })).not.toHaveProperty("warning");
+    }
+    // A platform that does not say leaves the warning out.
+    expect(await start()).not.toHaveProperty("warning");
+    expect((await start({ models: ["model-a"], progressiveTools: "off" })).warning).toMatch(/^The baseline run's client has Progressive tools off/);
   });
 
   it("get, list and stop use the climb routes", async () => {
@@ -163,6 +186,37 @@ describe("climb operations", () => {
     // A climb from before the platform recorded them reads without them.
     const listed = await run(listClimbsOperation, {}, client);
     expect(listed.climbs.map((c) => c.runContext)).toEqual([runContext, undefined]);
+  });
+});
+
+describe("get_climb_changes", () => {
+  it("reads the hand-over, or one round's changes with `round`", async () => {
+    const handOver = {
+      view: "hand_over",
+      climbId: "climb-1",
+      server: { id: "real", name: "markets" },
+      listing: "saved",
+      bestRound: 2,
+      fromVersion: 1,
+      toVersion: 3,
+      keptRounds: [{ number: 2, summary: "Clearer search description", decidedBy: "rule" }],
+      revertedInside: [],
+      keptElsewhere: [],
+      changes: [{ target: "tool", name: "search", path: "tools.search.description", instruction: "Change it.", now: "a", to: "b" }],
+      prompt: "Change the MCP server",
+    };
+    const roundView = { view: "round", climbId: "climb-1", round: 1, against: 0, changes: [] };
+    const { client, requests } = clientWith({
+      [`GET ${BASE}/climbs/climb-1/changes`]: (/* the query is checked below */) => requests.at(-1)?.key.includes("round=") ? roundView : handOver,
+    });
+    const read = await run(getClimbChangesOperation, { climb: "climb-1" }, client);
+    expect(read).toMatchObject(handOver);
+    expect(read.project).toMatchObject({ id: PROJECT.id });
+    expect(await run(getClimbChangesOperation, { climb: "climb-1", round: 1 }, client)).toMatchObject(roundView);
+    expect(requests.map((r) => r.key).filter((key) => !key.endsWith("/projects"))).toEqual([
+      `GET ${BASE}/climbs/climb-1/changes`,
+      `GET ${BASE}/climbs/climb-1/changes?round=1`,
+    ]);
   });
 });
 

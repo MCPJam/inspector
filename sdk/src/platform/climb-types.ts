@@ -2,6 +2,7 @@
  * The shapes of a climb: a series of rounds that each try one change on a mock
  * of a server and rerun the same eval suite against it.
  */
+import type { RoundFieldChange, ServerChange } from "../mocks/server-changes.js";
 
 export type PlatformClimbTargetKind = "pass_rate" | "goal" | "finding" | "tokens" | "tool_calls";
 
@@ -34,6 +35,16 @@ export interface PlatformClimbRunContext {
   hostConfigId?: string;
   clientName?: string;
   models?: string[];
+  /**
+   * How the client gives the model the server's tools, from the config the
+   * baseline run pinned: `off` sends every tool's definition on every step,
+   * `on` lets the model search for tools and load the ones it needs, `auto`
+   * does that once the tools pass about 30 tools, 10,000 tokens or 3% of the
+   * model's context, and `native` is a real client's runtime, such as Claude
+   * Code's, loading tools its own way. Absent when the run pinned no client
+   * config, as a run across several models does.
+   */
+  progressiveTools?: "on" | "off" | "auto" | "native";
 }
 
 export interface PlatformClimb {
@@ -80,6 +91,22 @@ export interface PlatformClimbMove {
   change: "better" | "worse" | "same" | "not_compared";
 }
 
+/**
+ * A case whose numbers changed between the run a round was compared with and
+ * the round's run: its passed iterations out of those the pass rate counts,
+ * in each. `change` compares them as rates, as the rule does.
+ */
+export interface PlatformClimbCaseMove {
+  /** The case as Review keys it, as a finding's `caseKeys` name it. */
+  caseKey: string;
+  title?: string;
+  before: number;
+  beforeTotal: number;
+  after: number;
+  afterTotal: number;
+  change: "better" | "worse" | "same" | "not_compared";
+}
+
 export interface PlatformClimbRound {
   climbId: string;
   /** 0 is the baseline round on an unchanged mock; changes start at 1. */
@@ -95,6 +122,12 @@ export interface PlatformClimbRound {
   verdict?: "kept" | "reverted" | "not_decided";
   reasons: string[];
   moves: PlatformClimbMove[];
+  /**
+   * The cases whose numbers changed, once the round settles. Round 0's are
+   * where the unchanged mock's run differs from the real run. Absent on rounds
+   * settled before the platform recorded them.
+   */
+  cases?: PlatformClimbCaseMove[];
   /** Who set the verdict: the rule when the run ended, or a member who overruled it. */
   decidedBy?: "rule" | "member";
   /** A member's reason for their keep or revert. A member's keep needs one. */
@@ -114,6 +147,8 @@ export interface PlatformClimbRead {
 
 export interface PlatformClimbStarted {
   id: string;
+  /** The baseline run's client and models, which every round runs with. */
+  runContext?: PlatformClimbRunContext;
 }
 
 /** What registering a round answers: the climb's next round number. */
@@ -129,3 +164,63 @@ export interface PlatformClimbRoundBody {
   aimKey?: string;
   summary: string;
 }
+
+/** A round, as a hand-over lists it. */
+export interface PlatformClimbHandOverRound {
+  number: number;
+  summary: string;
+  /** `member` when a member set its verdict by their own choice. */
+  decidedBy?: "rule" | "member";
+}
+
+/**
+ * Whether the real server's values came from the listing saved with the mock:
+ * `private` when another member saved it with their own credentials, `none`
+ * when the mock has none.
+ */
+export type PlatformClimbListing = "saved" | "private" | "none";
+
+/**
+ * What a climb kept, as the changes a server's owner makes in its code: the
+ * best round's mock compared with round 0's unchanged one, each change with
+ * the real server's value now and the value to set.
+ */
+export interface PlatformClimbHandOver {
+  view: "hand_over";
+  climbId: string;
+  /** The real server the changes are for. */
+  server: { id: string; name: string };
+  /** The mock the rounds ran on; absent before round 0 settles. */
+  mock?: { id: string; name: string };
+  listing: PlatformClimbListing;
+  /** The best kept round, or null while no change is kept. */
+  bestRound: number | null;
+  /** Round 0's mock version and the best round's. */
+  fromVersion: number | null;
+  toVersion: number | null;
+  /** The kept rounds the best mock was built on, oldest first. */
+  keptRounds: PlatformClimbHandOverRound[];
+  /** Rounds the best mock was built on that a member reverted since: their change is still in `changes`. */
+  revertedInside: PlatformClimbHandOverRound[];
+  /** Kept rounds whose change the best mock does not carry, such as one a member kept after later rounds ran without it. */
+  keptElsewhere: PlatformClimbHandOverRound[];
+  changes: ServerChange[];
+  /** The changes as one prompt for a coding agent; empty while no change is kept. */
+  prompt: string;
+}
+
+/** What one round changed on the mock, compared with the round it was measured against. */
+export interface PlatformClimbRoundChanges {
+  view: "round";
+  climbId: string;
+  round: number;
+  /** The round it was compared with, or null for round 0, which is compared with the real server. */
+  against: number | null;
+  mock: { id: string; name: string };
+  listing: PlatformClimbListing;
+  fromVersion: number | null;
+  toVersion: number;
+  changes: RoundFieldChange[];
+}
+
+export type PlatformClimbChanges = PlatformClimbHandOver | PlatformClimbRoundChanges;

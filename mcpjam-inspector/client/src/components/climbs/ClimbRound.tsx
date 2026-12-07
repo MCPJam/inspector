@@ -25,6 +25,8 @@ import {
   verdictWord,
 } from "./climb-format";
 import { ClimbDecisionDialog, type Decision } from "./ClimbDecisionDialog";
+import { RoundCases } from "./ClimbCases";
+import { RoundChanges } from "./ClimbChanges";
 
 /** "Baseline round" for round 0, which changes nothing, else its number. */
 export function roundName(round: Round): string {
@@ -51,16 +53,20 @@ export function RoundVerdict({ round }: { round: Round }) {
 
 /**
  * The selected round: who decided and why, what a keep leaves to do, each
- * target's move, the rule's reasons, and Keep or Revert where either would
- * change the verdict.
+ * target's move, the cases that changed, the rule's reasons, what the round
+ * changed on the mock, and Keep or Revert where either would change the
+ * verdict.
  */
 export function RoundDetail({
   climb,
   round,
+  rounds,
   knownModels,
 }: {
   climb: ClimbDoc;
   round: Round;
+  /** Every round of the climb, to find the one this round was compared with. */
+  rounds: Round[];
   /** Models the page can name, so a model shows by name, not its id. */
   knownModels?: KnownModels;
 }) {
@@ -182,6 +188,10 @@ export function RoundDetail({
           </TableBody>
         </Table>
       ) : null}
+
+      <RoundCases climb={climb} round={round} rounds={rounds} />
+
+      <RoundChanges round={round} rounds={rounds} />
 
       <ClimbDecisionDialog
         key={dialog.key}

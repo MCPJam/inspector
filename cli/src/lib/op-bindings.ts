@@ -75,6 +75,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   list_review_findings: { command: "cloud review findings" },
   start_climb: { command: "cloud climbs start" },
   get_climb: { command: "cloud climbs get" },
+  get_climb_changes: { command: "cloud climbs changes" },
   list_climbs: { command: "cloud climbs list" },
   submit_climb_round: { command: "cloud climbs round" },
   stop_climb: { command: "cloud climbs stop" },

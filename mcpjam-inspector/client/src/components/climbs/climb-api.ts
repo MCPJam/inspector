@@ -25,6 +25,10 @@ export type RunContext = {
   hostConfigId?: string;
   clientName?: string;
   models?: string[];
+  // How the client gives the model the tools: `off` sends every tool's
+  // definition on every step, `native` is a real client's runtime. Absent
+  // when the run pinned no client config.
+  progressiveTools?: "on" | "off" | "auto" | "native";
 };
 
 export type ClimbDoc = {
@@ -62,17 +66,37 @@ export type Move = {
   change: "better" | "worse" | "same" | "not_compared";
 };
 
+/**
+ * A case whose passed iterations, out of those the pass rate counts, changed
+ * between the run a round was compared with and its own run.
+ */
+export type CaseMove = {
+  caseKey: string;
+  title?: string;
+  before: number;
+  beforeTotal: number;
+  after: number;
+  afterTotal: number;
+  change: "better" | "worse" | "same" | "not_compared";
+};
+
 export type Round = {
   _id: string;
   number: number;
   kind: "baseline" | "change";
   summary: string;
   aimKey?: string;
+  // The mock and version the round ran, and the run it was compared with.
+  mockServerId: string;
+  mockVersion: number;
   runId: string;
+  againstRunId: string;
   status: "running" | "settled" | "failed";
   verdict?: "kept" | "reverted" | "not_decided";
   reasons: string[];
   moves: Move[];
+  // The cases whose numbers changed, once settled. Older rounds have none.
+  cases?: CaseMove[];
   decidedBy?: "rule" | "member";
   // Set by a member's decision, so the page can name them.
   decidedByUserId?: string;
@@ -130,6 +154,25 @@ export const setRoundDecision = makeFunctionReference<
   },
   null
 >("climbRounds:setDecision");
+
+/**
+ * One saved version of a mock: its definition, and the real server's listing
+ * saved with it, null when another member saved it with their own credentials.
+ */
+export type MockVersionRow = {
+  mockId: string;
+  name: string;
+  version: number;
+  definitionJson: string;
+  discovery: { visibility: "project" | "caller"; listingJson: string } | null;
+  hasDiscovery: boolean;
+};
+
+export const getMockVersion = makeFunctionReference<
+  "query",
+  { mockId: string; version: number },
+  MockVersionRow
+>("mockServers:getMock");
 
 /** The query the Servers list reads, so the two share one subscription. */
 export const getProjectServers = makeFunctionReference<

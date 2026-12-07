@@ -42,6 +42,21 @@ export {
 } from "./change-list.js";
 export { mockPathOf } from "./change-kinds.js";
 export {
+  roundChanges,
+  serverChanges,
+  type RoundFieldChange,
+  type ServerChange,
+  type ServerListing,
+} from "./server-changes.js";
+export {
+  handOverPrompt,
+  handOverRounds,
+  type HandOverInput,
+  type HandOverRound,
+  type HandOverRoundRecord,
+  type HandOverRounds,
+} from "./hand-over.js";
+export {
   findBindingIssues,
   type MockBindingCode,
   type MockBindingIssue,

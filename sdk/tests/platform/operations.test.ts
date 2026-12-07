@@ -2492,6 +2492,7 @@ describe("operation catalog consistency", () => {
     list_review_findings: { run: "r" },
     start_climb: { run: "r", server: "s" },
     get_climb: { climb: "c" },
+    get_climb_changes: { climb: "c" },
     list_climbs: {},
     submit_climb_round: { climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
     stop_climb: { climb: "c" },

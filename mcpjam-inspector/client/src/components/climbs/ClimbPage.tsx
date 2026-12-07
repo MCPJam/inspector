@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
+import { Alert, AlertDescription, AlertTitle } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { Card } from "@mcpjam/design-system/card";
 import { cn } from "@mcpjam/design-system/cn";
@@ -20,6 +21,7 @@ import {
   getProjectServers,
   stopClimb,
   type LeftOutFinding,
+  type RunContext,
 } from "./climb-api";
 import {
   bestSoFar,
@@ -30,6 +32,7 @@ import {
   targetNoise,
 } from "./climb-format";
 import { STATE_WORD } from "./ClimbList";
+import { HandOver } from "./ClimbChanges";
 import { RoundDetail, RoundVerdict, roundName } from "./ClimbRound";
 import { ClimbStart } from "./ClimbStart";
 
@@ -115,6 +118,8 @@ export function ClimbPage({
         ) : null}
       </div>
 
+      <EveryToolWarning context={climb.runContext} />
+
       <section className="flex flex-col gap-2" aria-label="Climb for">
         <h2 className="text-lg font-semibold tracking-tight">Climb for</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -146,6 +151,13 @@ export function ClimbPage({
           <LeftOutFindings findings={climb.leftOutFindings} />
         ) : null}
       </section>
+
+      <HandOver
+        climb={climb}
+        rounds={rounds}
+        serverName={server ?? "the server"}
+        knownModels={hostedCatalog}
+      />
 
       {!baselineRound && climb.state === "stopped" ? (
         <EmptyState
@@ -193,7 +205,9 @@ export function ClimbPage({
               </li>
             ) : null}
           </ol>
-          {selected ? <RoundDetail climb={climb} round={selected} knownModels={hostedCatalog} /> : null}
+          {selected ? (
+            <RoundDetail climb={climb} round={selected} rounds={rounds} knownModels={hostedCatalog} />
+          ) : null}
         </div>
       )}
     </div>
@@ -225,5 +239,32 @@ function LeftOutFindings({ findings }: { findings: LeftOutFinding[] }) {
         </ul>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+/**
+ * Every round runs on the baseline run's client. One that sends every tool's
+ * definition on every step is not what many users have, so its gains may not
+ * hold for them.
+ */
+function EveryToolWarning({ context }: { context?: RunContext }) {
+  if (context?.progressiveTools !== "off") return null;
+  const client = context.clientName?.trim() || "The baseline run's client";
+  return (
+    <Alert variant="warning" role="note" aria-label="Every round sends every tool">
+      <AlertTitle>Every round sends every tool</AlertTitle>
+      <AlertDescription>
+        <p>
+          {client} has Progressive tools off, so every round sends the model
+          all tool definitions on every step. Clients such as Claude Code,
+          Cursor and ChatGPT load tools as the model needs them, so gains here
+          may not hold there.
+        </p>
+        <p>
+          To measure what their users see, climb from a run on a client with
+          Progressive tools on or Auto.
+        </p>
+      </AlertDescription>
+    </Alert>
   );
 }

@@ -202,7 +202,24 @@ function recordedRun(context?: RunContext, known?: KnownModels) {
   };
 }
 
-/** The header's line: the client and models every round runs with. */
+/** "Claude Sonnet 4.5 on Claude Code": what a hand-over says the rounds ran with. */
+export function measuredWithText(
+  context?: RunContext,
+  known?: KnownModels,
+): string | undefined {
+  const { client, models } = recordedRun(context, known);
+  const named = listOf(models);
+  if (client && named) return `${named} on ${client}`;
+  return client ?? (named || undefined);
+}
+
+const PROGRESSIVE_TOOLS = { on: "On", off: "Off", auto: "Auto" } as const;
+
+/**
+ * The header's line: the client and models every round runs with, and the
+ * client's Progressive tools setting. A real client's runtime loads tools its
+ * own way, so its line names no setting.
+ */
 export function clientAndModelLine(
   context?: RunContext,
   known?: KnownModels,
@@ -210,7 +227,12 @@ export function clientAndModelLine(
   const { client, models } = recordedRun(context, known);
   if (!client && models.length === 0) return "Client and model not recorded";
   const label = models.length > 1 ? "Models" : "Model";
-  return `Client: ${client ?? "not recorded"} · ${label}: ${listOf(models) || "not recorded"}`;
+  const setting = context?.progressiveTools;
+  const tools =
+    setting && setting !== "native"
+      ? ` · Progressive tools: ${PROGRESSIVE_TOOLS[setting]}`
+      : "";
+  return `Client: ${client ?? "not recorded"} · ${label}: ${listOf(models) || "not recorded"}${tools}`;
 }
 
 /**

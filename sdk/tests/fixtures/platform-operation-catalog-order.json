@@ -36,6 +36,7 @@
   "list_review_findings",
   "start_climb",
   "get_climb",
+  "get_climb_changes",
   "list_climbs",
   "submit_climb_round",
   "stop_climb",

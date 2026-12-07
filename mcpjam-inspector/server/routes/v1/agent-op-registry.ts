@@ -180,6 +180,7 @@ import {
   listReviewFindingsOperation,
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
@@ -1850,6 +1851,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: listReviewFindingsOperation, tier: "direct" },
   { operation: startClimbOperation, tier: "direct" },
   { operation: getClimbOperation, tier: "direct" },
+  { operation: getClimbChangesOperation, tier: "direct" },
   { operation: listClimbsOperation, tier: "direct" },
   { operation: stopClimbOperation, tier: "direct" },
   {

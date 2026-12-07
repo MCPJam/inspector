@@ -760,6 +760,7 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
   list_review_findings: "The Review tab lists findings and the project's accepted ones; agents read them on the API, CLI and MCP.",
   start_climb: "A climb is started from the Climbs page; agents start one on the API, CLI and MCP.",
   get_climb: "The Climbs page shows a climb and its rounds; agents read it on the API, CLI and MCP.",
+  get_climb_changes: "The Climbs page shows what each round changed and the changes to make in the server; agents read them on the API, CLI and MCP.",
   list_climbs: "The Climbs page lists climbs; agents read them on the API, CLI and MCP.",
   submit_climb_round: "A round starts a paid eval run on a mock; a coding agent submits it on the API, CLI and MCP, behind an approval.",
   stop_climb: "A climb is stopped from the Climbs page; agents stop one on the API, CLI and MCP.",

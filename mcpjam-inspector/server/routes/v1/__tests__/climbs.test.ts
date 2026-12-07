@@ -102,6 +102,27 @@ describe("climb routes", () => {
     ).toBe(400);
   });
 
+  it("answers a start with the client and models every round runs with", async () => {
+    mutations["climbs:start"] = () => "climb1";
+    const runContext = {
+      hostConfigId: "host1",
+      clientName: "MCPJam",
+      models: ["model-a"],
+      progressiveTools: "off",
+    };
+    queries["climbs:get"] = ({ climbId }) => ({
+      climb: climbDoc({ _id: climbId, runContext }),
+      baseline: {},
+      rounds: [],
+    });
+    const response = await request("POST", `${BASE}/climbs`, {
+      runId: "run1",
+      serverId: "srv1",
+    });
+    expect(response.status).toBe(201);
+    expect(await json(response)).toEqual({ id: "climb1", runContext });
+  });
+
   it("lists climbs and reads one with its rounds", async () => {
     queries["climbs:listForProject"] = () => [climbDoc()];
     queries["climbs:get"] = () => ({
@@ -219,5 +240,176 @@ describe("climb routes", () => {
         `Refused: ${code}.`,
       );
     }
+  });
+});
+
+describe("climb changes", () => {
+  const listingJson = JSON.stringify({
+    tools: [{ name: "search", description: "Searches." }],
+  });
+  const definitions: Record<number, object> = {
+    1: {},
+    2: { tools: { search: { title: "Search" } } },
+    3: { tools: { search: { description: "Search docs by keyword." } } },
+  };
+  const round = (
+    number: number,
+    against: string,
+    over: Record<string, unknown> = {},
+  ) => ({
+    _id: `r${number}`,
+    number,
+    kind: number === 0 ? "baseline" : "change",
+    status: "settled",
+    runId: `run${number}`,
+    againstRunId: against,
+    mockServerId: "m1",
+    mockVersion: number + 1,
+    summary: `Round ${number}`,
+    reasons: [],
+    moves: [],
+    ...over,
+  });
+  const setUp = (bestRunId: string) => {
+    queries["climbs:get"] = () => ({
+      climb: climbDoc({
+        serverId: "srv1",
+        bestRunId,
+        runContext: { clientName: "Claude Code", models: ["claude-sonnet"] },
+      }),
+      baseline: {},
+      rounds: [
+        round(0, "runReal"),
+        round(1, "run0", { verdict: "reverted", decidedBy: "rule" }),
+        round(2, "run0", {
+          verdict: "kept",
+          decidedBy: "rule",
+          summary: "Clearer search description",
+        }),
+      ],
+    });
+    queries["servers:getProjectServers"] = () => [
+      { _id: "srv1", name: "docs" },
+    ];
+    queries["mockServers:getMock"] = ({ version }) => ({
+      mockId: "m1",
+      projectId: PROJECT,
+      name: "docs (climb abc123)",
+      baseServerId: "srv1",
+      headVersion: 3,
+      version,
+      contentHash: `h${version}`,
+      definitionJson: JSON.stringify(definitions[version]),
+      discovery: { visibility: "project", listingJson },
+      hasDiscovery: true,
+    });
+  };
+
+  it("hands over what the best round's mock changes, with the real values", async () => {
+    setUp("run2");
+    const read = await json(request("GET", `${BASE}/climbs/climb1/changes`));
+    expect(read).toMatchObject({
+      view: "hand_over",
+      climbId: "climb1",
+      server: { id: "srv1", name: "docs" },
+      mock: { id: "m1", name: "docs (climb abc123)" },
+      listing: "saved",
+      bestRound: 2,
+      fromVersion: 1,
+      toVersion: 3,
+      keptRounds: [
+        { number: 2, summary: "Clearer search description", decidedBy: "rule" },
+      ],
+      revertedInside: [],
+      keptElsewhere: [],
+      changes: [
+        {
+          target: "tool",
+          name: "search",
+          path: "tools.search.description",
+          instruction: 'Change the description of the tool "search".',
+          now: "Searches.",
+          to: "Search docs by keyword.",
+        },
+      ],
+    });
+    expect(read.prompt).toContain('Change the MCP server "docs"');
+    expect(read.prompt).toContain("run with claude-sonnet on Claude Code");
+    expect(read.prompt).toContain("`mcpjam cloud eval run --suite suite1`");
+    expect(
+      calls(mocks.query, "mockServers:getMock").map((args) => args.version),
+    ).toEqual([1, 3]);
+  });
+
+  it("hands over nothing while round 0 is the best", async () => {
+    setUp("run0");
+    expect(
+      await json(request("GET", `${BASE}/climbs/climb1/changes`)),
+    ).toMatchObject({
+      bestRound: null,
+      toVersion: null,
+      keptRounds: [],
+      changes: [],
+      prompt: "",
+    });
+  });
+
+  it("reads what one round changed against the round it was measured with", async () => {
+    setUp("run2");
+    expect(
+      await json(request("GET", `${BASE}/climbs/climb1/changes?round=1`)),
+    ).toEqual({
+      view: "round",
+      climbId: "climb1",
+      round: 1,
+      against: 0,
+      mock: { id: "m1", name: "docs (climb abc123)" },
+      listing: "saved",
+      fromVersion: 1,
+      toVersion: 2,
+      changes: [
+        {
+          target: "tool",
+          name: "search",
+          path: "tools.search.title",
+          kind: "added",
+          summary: 'Changed the title of "search"',
+          after: "Search",
+          afterFrom: "mock",
+        },
+      ],
+    });
+  });
+
+  it("says the climb's mock was deleted when its versions are gone", async () => {
+    setUp("run2");
+    queries["mockServers:getMock"] = () => {
+      throw new ConvexError({ code: "MOCK_NOT_FOUND", message: "Mock server not found" });
+    };
+    for (const path of ["changes", "changes?round=2"]) {
+      const response = await request("GET", `${BASE}/climbs/climb1/${path}`);
+      expect(response.status).toBe(404);
+      expect(JSON.stringify(await response.json())).toContain(
+        "This climb's mock was deleted, so its changes can't be read.",
+      );
+    }
+  });
+
+  it("refuses a round the climb does not have, and another project's climb", async () => {
+    setUp("run2");
+    expect(
+      (await request("GET", `${BASE}/climbs/climb1/changes?round=9`)).status,
+    ).toBe(404);
+    expect(
+      (await request("GET", `${BASE}/climbs/climb1/changes?round=one`)).status,
+    ).toBe(400);
+    queries["climbs:get"] = () => ({
+      climb: climbDoc({ projectId: OTHER }),
+      baseline: {},
+      rounds: [],
+    });
+    expect(
+      (await request("GET", `${BASE}/climbs/climb1/changes`)).status,
+    ).toBe(404);
   });
 });

@@ -19,7 +19,7 @@ import { PlatformApiError } from "./errors.js";
 import { noPermalink } from "./permalinks.js";
 import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
-import type { PlatformClimb, PlatformClimbRead } from "./climb-types.js";
+import type { PlatformClimb, PlatformClimbChanges, PlatformClimbRead, PlatformClimbRunContext } from "./climb-types.js";
 
 const text = z.string().trim().min(1);
 const project = text.optional().describe(PROJECT_SELECTOR_DESCRIPTION);
@@ -44,6 +44,16 @@ const startInput = z.object({
     ),
 });
 const getInput = z.object({ project, climb });
+const changesInput = z.object({
+  project,
+  climb,
+  round: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe("A round's number, to read what that round changed on the mock. Leave it out for the hand-over: what the climb kept, as changes to make in the real server."),
+});
 const listInput = z.object({ project });
 const stopInput = z.object({ project, climb });
 const submitInput = z.object({
@@ -61,12 +71,20 @@ const submitInput = z.object({
 
 export type StartClimbInput = z.infer<typeof startInput>;
 export type GetClimbInput = z.infer<typeof getInput>;
+export type GetClimbChangesInput = z.infer<typeof changesInput>;
 export type ListClimbsInput = z.infer<typeof listInput>;
 export type StopClimbInput = z.infer<typeof stopInput>;
 export type SubmitClimbRoundInput = z.infer<typeof submitInput>;
 type Scoped<T> = T & { project: SelectedProjectInfo };
-export type StartClimbResult = Scoped<{ climbId: string }>;
+export type StartClimbResult = Scoped<{
+  climbId: string;
+  /** The client and models every round runs with. */
+  runContext?: PlatformClimbRunContext;
+  /** Why the climb's numbers may not hold for the clients its users have. */
+  warning?: string;
+}>;
 export type GetClimbResult = Scoped<PlatformClimbRead>;
+export type GetClimbChangesResult = Scoped<PlatformClimbChanges>;
 export type ListClimbsResult = Scoped<{ climbs: PlatformClimb[] }>;
 export type StopClimbResult = Scoped<{ stopped: true }>;
 export type SubmitClimbRoundResult = Scoped<{
@@ -79,11 +97,22 @@ export type SubmitClimbRoundResult = Scoped<{
 
 const noLink = noPermalink("no-addressable-resource", "A climb has no page of its own a link can name yet.");
 
+/**
+ * What starting a climb says when its client sends every tool's definition on
+ * every step. Rounds run on that client, and many clients load tools only as
+ * the model looks for them, so a gain measured here may not hold there.
+ */
+export function climbClientWarning(context?: PlatformClimbRunContext): string | undefined {
+  if (context?.progressiveTools !== "off") return undefined;
+  const client = context.clientName?.trim() || "The baseline run's client";
+  return `${client} has Progressive tools off, so every round sends the model every tool's definition on every step. Clients such as Claude Code, Cursor and ChatGPT load tools only as the model looks for them, so a gain in tokens, or from a tool's description, may not hold there. To measure what their users see, run the suite on a client with Progressive tools on or Auto and climb from that run.`;
+}
+
 export const startClimbOperation: PlatformOperation<StartClimbInput, StartClimbResult> = {
   name: "start_climb",
   title: "Start a climb",
   description:
-    "Start a climb from a finished eval run on one of the real servers that run connected to. A climb tries one change a round on a mock of that server, reruns the run's eval suite against the mock with the run's client and models, and compares the result with the best run so far. It always watches the pass rate, and goal completion whenever the run has goal grades, even when you pass targets. Targets add an accepted finding whose fix is in the server or not yet placed, mean tokens or mean tool calls of passed sessions. A finding with 2 or fewer failed iterations in the run is refused (CLIMB_FINDING_NOT_USABLE): the rule keeps a change only when the finding's failures fall by more than 2 iterations, so no change aimed at it could be kept. Returns the climb's id.",
+    "Start a climb from a finished eval run on one of the real servers that run connected to. A climb tries one change a round on a mock of that server, reruns the run's eval suite against the mock with the run's client and models, and compares the result with the best run so far. It always watches the pass rate, and goal completion whenever the run has goal grades, even when you pass targets. Targets add an accepted finding whose fix is in the server or not yet placed, mean tokens or mean tool calls of passed sessions. A finding with 2 or fewer failed iterations in the run is refused (CLIMB_FINDING_NOT_USABLE): the rule keeps a change only when the finding's failures fall by more than 2 iterations, so no change aimed at it could be kept. Returns the climb's id, the client and models every round runs with (`runContext`), and a `warning` when that client sends every tool's definition on every step, which many clients do not.",
   readOnly: false,
   risk: "none",
   permalink: noLink,
@@ -96,7 +125,13 @@ export const startClimbOperation: PlatformOperation<StartClimbInput, StartClimbR
       { projectId: project.id, runId: input.run, serverId: server.id, targets: input.targets },
       { signal }
     );
-    return { climbId: started.id, project: toSelectedProjectInfo(project) };
+    const warning = climbClientWarning(started.runContext);
+    return {
+      climbId: started.id,
+      ...(started.runContext ? { runContext: started.runContext } : {}),
+      ...(warning ? { warning } : {}),
+      project: toSelectedProjectInfo(project),
+    };
   },
 };
 
@@ -104,7 +139,7 @@ export const getClimbOperation: PlatformOperation<GetClimbInput, GetClimbResult>
   name: "get_climb",
   title: "Get a climb",
   description:
-    "Read a climb: its server, the client and models its rounds run with (`runContext`, the baseline run's; absent on older climbs), its targets, the baseline run's numbers for each target, which run is best so far, and its rounds in order. Each round says what changed, the mock version it ran, the target it aimed at, whether its run is still going, and once settled each target's move (better, worse, same or not compared), the verdict (kept, reverted or not decided) and the reasons. A round's verdict is set by a rule when its run ends, and a member can overrule it: `decidedBy` says which, `decidedAt` when, and `decisionReason` gives a member's reason. A kept round is kept on a mock: the change held for that client and models on this suite's cases. Build it into the server and rerun the suite on the built server before calling it an improvement.",
+    "Read a climb: its server, the client and models its rounds run with (`runContext`, the baseline run's; absent on older climbs), with how that client gives the model the server's tools (`progressiveTools`: `off` sends every tool's definition on every step, `on` and `auto` let the model search for them, `native` is a real client's runtime), its targets, the baseline run's numbers for each target, which run is best so far, and its rounds in order. Each round says what changed, the mock version it ran, the target it aimed at, whether its run is still going, and once settled each target's move (better, worse, same or not compared), the cases whose numbers changed (`cases`, each with its passed iterations before and after; round 0's are where the unchanged mock differs from the real run), the verdict (kept, reverted or not decided) and the reasons. A round's verdict is set by a rule when its run ends, and a member can overrule it: `decidedBy` says which, `decidedAt` when, and `decisionReason` gives a member's reason. A kept round is kept on a mock: the change held for that client and models on this suite's cases. Build it into the server and rerun the suite on the built server before calling it an improvement.",
   readOnly: true,
   permalink: noLink,
   inputSchema: getInput,
@@ -112,6 +147,24 @@ export const getClimbOperation: PlatformOperation<GetClimbInput, GetClimbResult>
     const { project } = await resolveProjectOrThrow(context, input.project);
     const read = await context.client.getClimb(
       { projectId: project.id, climbId: input.climb },
+      { signal: context.signal }
+    );
+    return { ...read, project: toSelectedProjectInfo(project) };
+  },
+};
+
+export const getClimbChangesOperation: PlatformOperation<GetClimbChangesInput, GetClimbChangesResult> = {
+  name: "get_climb_changes",
+  title: "Get a climb's changes",
+  description:
+    "Read what a climb's mock changed. Without `round`, the hand-over: the changes a server's owner makes in the server's code so it matches the best round's mock, compared with round 0's unchanged mock. Each change has an `instruction`, the real server's value now (`now`, read from the listing saved with the mock when `listing` is `saved`) and the value to set (`to`). `standIn` marks a change the mock answered by itself, such as saved answers or a tool the server lacks, which needs code written. `prompt` gives the same list as one prompt for a coding agent, `keptRounds` the kept rounds the best mock was built on, and `keptElsewhere` kept rounds it does not carry. With `round`, what that round changed on the mock compared with the round it was measured against, each field with its value before and after, so you can check that a round tried one change. A kept change held on a mock for the climb's client and models on its suite's cases: build it into the server and rerun the suite before calling it an improvement.",
+  readOnly: true,
+  permalink: noLink,
+  inputSchema: changesInput,
+  async execute(input, context) {
+    const { project } = await resolveProjectOrThrow(context, input.project);
+    const read = await context.client.getClimbChanges(
+      { projectId: project.id, climbId: input.climb, round: input.round },
       { signal: context.signal }
     );
     return { ...read, project: toSelectedProjectInfo(project) };

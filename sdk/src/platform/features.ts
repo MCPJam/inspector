@@ -240,6 +240,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_review_findings: "session-review",
   start_climb: "climbs",
   get_climb: "climbs",
+  get_climb_changes: "climbs",
   list_climbs: "climbs",
   submit_climb_round: "climbs",
   stop_climb: "climbs",

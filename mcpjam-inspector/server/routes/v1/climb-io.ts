@@ -13,6 +13,7 @@ const fn = {
   list: makeFunctionReference<"query">("climbs:listForProject"),
   stop: makeFunctionReference<"mutation">("climbs:stop"),
   submit: makeFunctionReference<"mutation">("climbRounds:submit"),
+  servers: makeFunctionReference<"query">("servers:getProjectServers"),
 };
 
 type Row = Record<string, unknown>;
@@ -59,3 +60,15 @@ export const submitRound = async (
   },
 ): Promise<{ roundId?: string; number: number }> =>
   (await client(c)).mutation(fn.submit, args);
+
+/** A project server's name, for a hand-over that names the real server. */
+export async function readServerName(
+  c: Context,
+  projectId: string,
+  serverId: string,
+): Promise<string | undefined> {
+  const servers: { _id: string; name?: string }[] = await (
+    await client(c)
+  ).query(fn.servers, { projectId });
+  return servers.find((s) => String(s._id) === serverId)?.name;
+}

@@ -22,6 +22,8 @@ import {
   stopClimb,
   submitRound,
 } from "./climb-io.js";
+import { readClimbChanges } from "./climb-changes.js";
+import { logger } from "../../utils/logger.js";
 
 const climbs = new Hono();
 
@@ -45,6 +47,10 @@ const roundBody = z.strictObject({
   kind: z.enum(["baseline", "change"]),
   aimKey: text.optional(),
   summary: z.string().trim().min(1).max(500),
+});
+
+const changesQuery = z.object({
+  round: z.coerce.number().int().min(0).optional(),
 });
 
 function projectIdOf(c: Context): string {
@@ -77,11 +83,33 @@ climbs.post("/projects/:projectId/climbs", async (c) => {
       serverId: body.serverId,
       targets: body.targets,
     });
-    return v1Resource(c, { id: String(id) }, 201);
+    return v1Resource(
+      c,
+      { id: String(id), ...(await startedRunContext(c, String(id))) },
+      201,
+    );
   } catch (error) {
     throw gatedWriteError(error, "Climb");
   }
 });
+
+/**
+ * The client and models a climb just started will run every round with, so
+ * `climbs start` can warn when that client sends every tool. The climb has
+ * started either way: a failed read leaves this out rather than failing.
+ */
+async function startedRunContext(c: Context, climbId: string) {
+  try {
+    const { runContext } = (await readClimb(c, climbId)).climb;
+    return runContext ? { runContext } : {};
+  } catch (error) {
+    logger.warn("[v1/climbs] couldn't read a started climb's run context", {
+      climbId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {};
+  }
+}
 
 // GET /v1/projects/:projectId/climbs
 climbs.get("/projects/:projectId/climbs", async (c) => {
@@ -103,6 +131,20 @@ climbs.get("/projects/:projectId/climbs/:climbId", async (c) => {
     climb: publicDoc(read.climb),
     rounds: read.rounds.map(publicRound),
   });
+});
+
+// GET /v1/projects/:projectId/climbs/:climbId/changes
+// The hand-over, or with ?round= what that round changed on the mock.
+climbs.get("/projects/:projectId/climbs/:climbId/changes", async (c) => {
+  const projectId = projectIdOf(c);
+  const { round } = parseWithSchema(changesQuery, c.req.query());
+  const read = await climbOf(c, projectId);
+  try {
+    return v1Resource(c, await readClimbChanges(c, projectId, read, round));
+  } catch (error) {
+    if (error instanceof WebRouteError) throw error;
+    throw gatedReadError(error, "Climb", "v1.climbs");
+  }
 });
 
 // How often the backend polled a round's run is bookkeeping, not part of the round.
