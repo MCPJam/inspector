@@ -92,7 +92,22 @@ function cutByStop(span: EvalTraceSpan, stopMs: number): boolean {
   );
 }
 
-function stepSpans(step: OpenStep, stopMs: number): EvalTraceSpan[] {
+/**
+ * An open span cut at `atMs`: at a stop with no status; at a failure with an
+ * error, for `stampFailedSpans` to give the failure's cause.
+ */
+function cutSpan(startMs: number, atMs: number, failed: boolean) {
+  const endMs = failed
+    ? normalizeSpanInterval(startMs, atMs).endMs
+    : Math.max(startMs, atMs);
+  return { startMs, endMs, ...(failed ? { status: "error" as const } : {}) };
+}
+
+function stepSpans(
+  step: OpenStep,
+  atMs: number,
+  failed: boolean,
+): EvalTraceSpan[] {
   const shared = {
     promptIndex: step.promptIndex,
     stepIndex: step.stepIndex,
@@ -100,29 +115,12 @@ function stepSpans(step: OpenStep, stopMs: number): EvalTraceSpan[] {
     ...(step.provider ? { provider: step.provider } : {}),
   };
   const llmStartMs = step.llmStartMs ?? step.startMs;
+  // Its answer arrived: the fields are those of the call that finished.
   const llm = step.llm
-    ? {
-        status: "ok" as const,
-        startMs: llmStartMs,
-        endMs: step.llm.endMs,
-        ...(step.llm.finishReason
-          ? { finishReason: step.llm.finishReason }
-          : {}),
-        ...(step.llm.inputTokens !== undefined
-          ? { inputTokens: step.llm.inputTokens }
-          : {}),
-        ...(step.llm.outputTokens !== undefined
-          ? { outputTokens: step.llm.outputTokens }
-          : {}),
-        ...(step.llm.totalTokens !== undefined
-          ? { totalTokens: step.llm.totalTokens }
-          : {}),
-        ...(step.llm.cost ? { cost: step.llm.cost } : {}),
-      }
+    ? { status: "ok" as const, startMs: llmStartMs, ...step.llm }
     : {
-        startMs: llmStartMs,
-        endMs: Math.max(llmStartMs, stopMs),
-        finishReason: "interrupted",
+        ...cutSpan(llmStartMs, atMs, failed),
+        ...(failed ? {} : { finishReason: "interrupted" }),
       };
   return [
     {
@@ -130,8 +128,7 @@ function stepSpans(step: OpenStep, stopMs: number): EvalTraceSpan[] {
       name: `Step ${step.stepIndex + 1}`,
       category: "step",
       ...shared,
-      startMs: step.startMs,
-      endMs: Math.max(step.startMs, stopMs),
+      ...cutSpan(step.startMs, atMs, failed),
     },
     {
       id: `${step.spanId}-llm`,
@@ -144,7 +141,11 @@ function stepSpans(step: OpenStep, stopMs: number): EvalTraceSpan[] {
   ];
 }
 
-function toolSpan(call: OpenToolCall, stopMs: number): EvalTraceSpan {
+function toolSpan(
+  call: OpenToolCall,
+  atMs: number,
+  failed: boolean,
+): EvalTraceSpan {
   return {
     ...withoutFailure(call.fields ?? {}),
     id: call.spanId,
@@ -158,9 +159,36 @@ function toolSpan(call: OpenToolCall, stopMs: number): EvalTraceSpan {
     ...(call.serverId ? { serverId: call.serverId } : {}),
     ...(call.toolOrigin ? { toolOrigin: call.toolOrigin } : {}),
     ...(call.connectionId ? { connectionId: call.connectionId } : {}),
-    startMs: call.startMs,
-    endMs: Math.max(call.startMs, stopMs),
+    ...cutSpan(call.startMs, atMs, failed),
   };
+}
+
+/**
+ * `spans` plus the steps and tool calls still open when the turn ended, cut
+ * at `atMs`, no id twice. A failed turn needs them as a stopped one does: no
+ * failure path pushes the step in flight (a thrown error adds only a
+ * run-level error span), and it is often the turn's only step.
+ */
+export function withOpenSpans(input: {
+  spans: readonly EvalTraceSpan[];
+  atMs: number;
+  failed: boolean;
+  openSteps?: readonly OpenStep[];
+  openToolCalls?: readonly OpenToolCall[];
+}): EvalTraceSpan[] {
+  const { atMs, failed } = input;
+  const all = [...input.spans];
+  const recorded = new Set(all.map((span) => span.id));
+  const opened = [
+    ...(input.openToolCalls ?? []).map((call) => toolSpan(call, atMs, failed)),
+    ...(input.openSteps ?? []).flatMap((step) => stepSpans(step, atMs, failed)),
+  ];
+  for (const span of opened) {
+    if (recorded.has(span.id)) continue;
+    recorded.add(span.id);
+    all.push(span);
+  }
+  return all;
 }
 
 /**
@@ -204,17 +232,12 @@ export function settleSpansForStop(input: {
       });
     }
   }
-  const recorded = new Set(settled.map((span) => span.id));
-  const opened = [
-    ...(input.openToolCalls ?? []).map((call) => toolSpan(call, stopMs)),
-    ...(input.openSteps ?? []).flatMap((step) => stepSpans(step, stopMs)),
-  ];
-  for (const span of opened) {
-    if (recorded.has(span.id)) continue;
-    recorded.add(span.id);
-    settled.push(span);
-  }
-  return settled.map(withoutMessageRange);
+  return withOpenSpans({
+    ...input,
+    spans: settled,
+    atMs: stopMs,
+    failed: false,
+  }).map(withoutMessageRange);
 }
 
 /**

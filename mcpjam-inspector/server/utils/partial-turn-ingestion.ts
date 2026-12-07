@@ -9,7 +9,8 @@ import { isAbortError } from "@/shared/abort-errors";
 import type { SecretScrubber } from "./secrets/secret-scrubber";
 import type { PartialTurnTrace } from "../services/chat-turn/partial-turn-save.js";
 
-const TOTAL_BUDGET_MS = 3_000;
+/** The whole save, the caller's authorization included. */
+export const PARTIAL_TURN_BUDGET_MS = 3_000;
 
 export type PartialTurnSkipReason =
   | "no_session"
@@ -40,6 +41,8 @@ export interface PersistPartialTurnOptions {
   secretScrubber?: SecretScrubber;
   /** The trace plus the provenance the conversation save adds to its own. */
   turnTrace: PartialTurnTrace & Record<string, unknown>;
+  /** Epoch ms the save must end by; 3 seconds from now when absent. */
+  deadline?: number;
 }
 
 const SKIP_REASONS = new Set<string>([
@@ -138,7 +141,7 @@ async function attempt(
   }
 }
 
-/** One attempt and one retry of a transient failure, within 3 seconds. */
+/** One attempt and one retry of a transient failure, before the deadline. */
 export async function persistPartialTurnToConvex(
   options: PersistPartialTurnOptions,
 ): Promise<PartialTurnSaveOutcome> {
@@ -147,6 +150,9 @@ export async function persistPartialTurnToConvex(
   if (!options.chatSessionId) {
     return { outcome: "not-attempted", reason: "no-session-id" };
   }
+  const deadline = options.deadline ?? Date.now() + PARTIAL_TURN_BUDGET_MS;
+  // The caller's authorization may have used the whole budget.
+  if (Date.now() >= deadline) return { outcome: "failed", failureKind: "timeout" };
   if (!options.authHeader)
     return { outcome: "not-attempted", reason: "no-auth" };
 
@@ -167,7 +173,6 @@ export async function persistPartialTurnToConvex(
     return { outcome: "failed", failureKind: "exception" };
   }
 
-  const deadline = Date.now() + TOTAL_BUDGET_MS;
   const url = `${convexUrl}/ingest-partial-turn`;
   let last: Attempt = { kind: "transient", failureKind: "timeout" };
   for (let tries = 0; tries < 2; tries += 1) {

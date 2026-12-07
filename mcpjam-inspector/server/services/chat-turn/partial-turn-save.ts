@@ -9,7 +9,9 @@ import type { Context } from "hono";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { logger } from "../../utils/logger.js";
 import { getRequestLogger } from "../../utils/request-logger.js";
+import { abortable } from "../sessionSimulation/target-discovery.js";
 import {
+  PARTIAL_TURN_BUDGET_MS,
   persistPartialTurnToConvex,
   type PartialTurnSaveOutcome,
 } from "../../utils/partial-turn-ingestion.js";
@@ -18,6 +20,7 @@ import {
   endedTurnOutcome,
   settleSpansForStop,
   stampFailedSpans,
+  withOpenSpans,
   type OpenStep,
   type OpenToolCall,
 } from "./partial-turn-spans.js";
@@ -100,6 +103,7 @@ export function partialTurnTrace(input: {
     ended.outcome === "stopped" && input.stopAt !== undefined
       ? input.stopAt
       : Date.now();
+  const failMs = input.failure?.atMs ?? endedAt - trace.startedAt;
   const spans =
     ended.outcome === "stopped"
       ? settleSpansForStop({
@@ -109,8 +113,14 @@ export function partialTurnTrace(input: {
           openToolCalls: input.openToolCalls,
         })
       : stampFailedSpans({
-          spans: trace.spans,
-          failMs: input.failure?.atMs ?? endedAt - trace.startedAt,
+          spans: withOpenSpans({
+            spans: trace.spans,
+            atMs: failMs,
+            failed: true,
+            openSteps: input.openSteps,
+            openToolCalls: input.openToolCalls,
+          }),
+          failMs,
           errorType: input.failure?.errorType ?? ended.errorType ?? "_OTHER",
           stripMessageRanges: true,
         });
@@ -158,7 +168,11 @@ function logFields(result: PartialTurnSaveOutcome) {
   }
 }
 
-/** Undefined when the turn has no conversation id to save under. */
+/**
+ * Undefined when the turn has no conversation id to save under. The hook
+ * ends within `PARTIAL_TURN_BUDGET_MS`, authorization included, because the
+ * engine awaits it before the turn's cleanup.
+ */
 export function buildOnPartialTurn(
   ctx: PartialTurnSaveContext,
 ): OnPartialTurn | undefined {
@@ -166,9 +180,13 @@ export function buildOnPartialTurn(
   if (!chatSessionId) return undefined;
   return async (trace) => {
     try {
+      const deadline = Date.now() + PARTIAL_TURN_BUDGET_MS;
       let authHeader = ctx.authHeader;
       if (ctx.getAuthorization) {
-        authHeader = await ctx.getAuthorization().catch((error: unknown) => {
+        authHeader = await abortable(
+          ctx.getAuthorization(),
+          AbortSignal.timeout(PARTIAL_TURN_BUDGET_MS),
+        ).catch((error: unknown) => {
           logger.warn("Partial turn save authorization unavailable", {
             errorName: error instanceof Error ? error.name : typeof error,
           });
@@ -183,6 +201,7 @@ export function buildOnPartialTurn(
         authHeader,
         ...(ctx.secretScrubber ? { secretScrubber: ctx.secretScrubber } : {}),
         turnTrace: { ...ctx.turnFields?.(), ...trace },
+        deadline,
       });
       const payload = {
         ...logFields(result),

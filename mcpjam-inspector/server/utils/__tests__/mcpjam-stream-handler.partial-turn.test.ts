@@ -282,6 +282,16 @@ describe("hosted engine: partial turns", () => {
         errorType: "provider_unavailable",
       }),
     );
+    // The catch adds only a run-level error span; the step it cut is kept too.
+    expect(trace.spans).toContainEqual(
+      expect.objectContaining({
+        category: "llm",
+        stepIndex: 0,
+        status: "error",
+        errorType: "provider_unavailable",
+        finishReason: "error",
+      }),
+    );
     expect(
       trace.spans.some((span) => span.messageStartIndex !== undefined),
     ).toBe(false);
@@ -303,7 +313,45 @@ describe("hosted engine: partial turns", () => {
     await lastExecution;
 
     expect(onPartialTurn).toHaveBeenCalledTimes(1);
-    expect(onPartialTurn.mock.calls[0]![0].outcome).toBe("failed");
+    const trace = onPartialTurn.mock.calls[0]![0];
+    expect(trace.outcome).toBe("failed");
+    // The catch closes no span, so the save closes the step in flight.
+    const cancelled = trace.spans.filter(
+      (span) => span.stepIndex === 1 && span.errorType === "cancelled",
+    );
+    expect(cancelled.map((span) => span.category).sort()).toEqual([
+      "llm",
+      "step",
+    ]);
+    expect(cancelled).toContainEqual(
+      expect.objectContaining({
+        category: "llm",
+        status: "error",
+        finishReason: "error",
+      }),
+    );
+  });
+
+  it("an abort-shaped error on the first model call saves its step, failed and cancelled", async () => {
+    const onPartialTurn = vi.fn(async (_trace: PartialTurnTrace) => {});
+    global.fetch = vi
+      .fn()
+      .mockRejectedValue(new DOMException("aborted", "AbortError"));
+
+    await handleMCPJamFreeChatModel(turn({ onPartialTurn }));
+    await lastExecution;
+
+    expect(onPartialTurn).toHaveBeenCalledTimes(1);
+    const trace = onPartialTurn.mock.calls[0]![0];
+    expect(trace.outcome).toBe("failed");
+    expect(trace.spans).toContainEqual(
+      expect.objectContaining({
+        category: "llm",
+        stepIndex: 0,
+        status: "error",
+        errorType: "cancelled",
+      }),
+    );
   });
 
   describe("labels on a saved turn (F1)", () => {
