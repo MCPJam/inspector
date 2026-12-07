@@ -106,7 +106,10 @@ async function signIn(server: LazyAuthServer): Promise<OAuthFlowState> {
 function configFor(
   server: LazyAuthServer,
   protocolVersion: Version,
-  overrides: { signal?: AbortSignal } = {}
+  overrides: {
+    signal?: AbortSignal;
+    customHeaders?: Record<string, string>;
+  } = {}
 ) {
   return normalizeOAuthConformanceConfig({
     serverUrl: server.url,
@@ -222,6 +225,33 @@ describe("runRefreshTokenRotationCheck", () => {
       });
     }
   );
+
+  it("sends the refresh as a form, whatever the custom headers say", async () => {
+    const server = await start();
+    const state = await signIn(server);
+    let sent: Record<string, string> | undefined;
+    const outcome = await runRefreshTokenRotationCheck({
+      config: configFor(server, "2025-11-25", {
+        customHeaders: {
+          "content-type": "application/json",
+          "X-Gateway": "on",
+        },
+      }),
+      state,
+      trackedRequest: async (request) => {
+        sent = request.headers;
+        return tracked(request);
+      },
+    });
+    expect(outcome.status).toBe("passed");
+    // As the sign-in's token request: custom headers apply, but never over
+    // the request's own Content-Type or Accept.
+    expect(sent).toEqual({
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
+      "X-Gateway": "on",
+    });
+  });
 
   it("hands back the refreshed access token with its own type and lifetime", async () => {
     const server = await start();
@@ -370,7 +400,11 @@ describe("OAuthConformanceTest with refresh token rotation", () => {
   async function run(
     server: LazyAuthServer,
     protocolVersion: Version,
-    extra: { scopes?: string; fetchFn?: typeof fetch } = {}
+    extra: {
+      scopes?: string;
+      fetchFn?: typeof fetch;
+      customHeaders?: Record<string, string>;
+    } = {}
   ) {
     const result = await new OAuthConformanceTest({
       serverUrl: server.url,
@@ -483,6 +517,15 @@ describe("OAuthConformanceTest with refresh token rotation", () => {
       expect(result.credentials?.accessToken).toBe(refreshedAccessToken);
       expect(result.credentials?.expiresIn).toBe(60);
       expect(result.credentials?.tokenType).toBeUndefined();
+    });
+
+    it("still refreshes with a form when a custom header asks for JSON", async () => {
+      const { server, fetchFn } = await startHttps();
+      const { step } = await run(server, "2025-11-25", {
+        fetchFn,
+        customHeaders: { "Content-Type": "application/json" },
+      });
+      expect(step).toMatchObject({ status: "passed" });
     });
 
     it("fails after a full sign-in when the server does not rotate", async () => {

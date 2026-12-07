@@ -1,4 +1,5 @@
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
+import { mergeHeadersForAuthServer } from "../../oauth/state-machines/shared/headers.js";
 import type {
   OAuthFlowState,
   TrackedRequestFn,
@@ -113,14 +114,13 @@ export async function runRefreshTokenRotationCheck(
     resolved: state.resourceIndicator,
   });
   // A public client authenticates with its client_id alone (auth method
-  // "none"). `Authorization` is left out, as the profile refresh leaves it.
-  const headers: Record<string, string> = {
+  // "none"). Headers merge as the sign-in's token request merges them:
+  // custom headers apply, but never `Authorization`, and never over the
+  // request's own `Content-Type` or `Accept`.
+  const headers = mergeHeadersForAuthServer(config.customHeaders, {
     "Content-Type": "application/x-www-form-urlencoded",
     Accept: "application/json",
-  };
-  for (const [name, value] of Object.entries(config.customHeaders ?? {})) {
-    if (name.toLowerCase() !== "authorization") headers[name] = value;
-  }
+  });
 
   let response: Awaited<ReturnType<TrackedRequestFn>>;
   try {
