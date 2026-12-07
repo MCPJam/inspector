@@ -58,24 +58,47 @@ function declaresLinkId(schema: unknown, depth = 0): boolean {
   );
 }
 
+/** Keywords whose value is instance data, never a subschema. */
+const INSTANCE_DATA_KEYS = new Set([
+  "enum",
+  "const",
+  "default",
+  "examples",
+  "example",
+]);
+/** Keywords whose value maps names to subschemas. */
+const SCHEMA_MAP_KEYS = new Set([
+  "properties",
+  "patternProperties",
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+]);
+
 /**
  * Whether the schema can be checked in bounded time: no regex keyword
- * (`pattern`, `patternProperties`, `format`), since the engine runs regexes
- * on the event loop and a server-written one such as `^(a+)+$` can take
- * seconds, and at most `MAX_SCHEMA_NODES` objects and arrays.
+ * (`pattern`, `patternProperties`, `format`) in any subschema, since the
+ * engine runs regexes on the event loop and a server-written one such as
+ * `^(a+)+$` can take seconds, and at most `MAX_SCHEMA_NODES` objects and
+ * arrays. Instance data such as `const` or `default` is not a subschema, so a
+ * `format` key inside it is not a keyword.
  */
 function boundedSchema(schema: Record<string, unknown>): boolean {
-  const pending: unknown[] = [schema];
+  const pending: Array<{ node: unknown; names?: true }> = [{ node: schema }];
   let nodes = 0;
   while (pending.length > 0) {
-    const node = pending.pop();
+    const { node, names } = pending.pop()!;
     if (!node || typeof node !== "object") continue;
     if (++nodes > MAX_SCHEMA_NODES) return false;
     if (Array.isArray(node)) {
-      pending.push(...node);
+      pending.push(...node.map((part) => ({ node: part })));
       continue;
     }
     const record = node as Record<string, unknown>;
+    if (names) {
+      pending.push(...Object.values(record).map((part) => ({ node: part })));
+      continue;
+    }
     if (
       typeof record.pattern === "string" ||
       typeof record.format === "string" ||
@@ -83,7 +106,14 @@ function boundedSchema(schema: Record<string, unknown>): boolean {
     ) {
       return false;
     }
-    pending.push(...Object.values(record));
+    for (const [key, value] of Object.entries(record)) {
+      if (INSTANCE_DATA_KEYS.has(key)) continue;
+      pending.push(
+        SCHEMA_MAP_KEYS.has(key) && isRecord(value)
+          ? { node: value, names: true }
+          : { node: value }
+      );
+    }
   }
   return true;
 }

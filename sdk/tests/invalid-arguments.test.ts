@@ -156,6 +156,38 @@ describe("invalidArgumentPaths", () => {
     expect(performance.now() - started).toBeLessThan(500);
   });
 
+  it("checks a schema whose instance data holds a format or pattern key", () => {
+    for (const q of [
+      { type: "object", const: { format: "x" } },
+      { type: "object", default: { format: "x", pattern: "^(a+)+$" } },
+      { enum: [{ pattern: "x" }], examples: [{ format: "x" }] },
+    ]) {
+      expect(
+        invalidArgumentPaths({
+          arguments: { q: 1 },
+          inputSchema: { type: "object", properties: { q } },
+        })
+      ).toEqual(["q"]);
+    }
+  });
+
+  it("still skips a real pattern nested under $defs, items or a property named default", () => {
+    const pathological = { type: "string", pattern: "^(a+)+$" };
+    for (const inputSchema of [
+      { type: "object", $defs: { deep: { items: pathological } } },
+      {
+        type: "object",
+        properties: { q: { type: "array", items: pathological } },
+      },
+      { type: "object", properties: { default: pathological } },
+      { type: "object", properties: { q: { anyOf: [{ not: pathological }] } } },
+    ]) {
+      expect(
+        invalidArgumentPaths({ arguments: { q: ["a"] }, inputSchema })
+      ).toBeUndefined();
+    }
+  });
+
   it("checks an argument named pattern or format", () => {
     expect(
       invalidArgumentPaths({
