@@ -286,6 +286,7 @@ export interface CreateBrowserSessionContextParams {
    *  model-capabilities.ts), the computer tools are advertised. */
   enableComputerUse?: boolean;
   enableViewTools?: boolean;
+  yieldNativeTurnOnAppMessage?: boolean;
   callWidgetTool?: McpAppBrowserHarnessOptions["callTool"];
   mcpClientManager: MCPClientManager;
   injectOpenAiCompat?: boolean;
@@ -666,8 +667,8 @@ export async function createBrowserSessionContext(
         canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
-        callTool: (sid, name, args) => {
-          const call = () => widgetToolCall ? widgetToolCall(sid, name, args) : mcpClientManager.executeTool(sid, name, args);
+        callTool: (sid, name, args, isCurrentView) => {
+          const call = () => widgetToolCall ? widgetToolCall(sid, name, args, isCurrentView) : mcpClientManager.executeTool(sid, name, args);
           return appCallContext ? appCallContext(call) : call();
         },
         resolveToolVisibility: (sid, name) =>
@@ -826,6 +827,7 @@ export async function createBrowserSessionContext(
         // Hosted paths serialize tool defs to flat JSON for the Convex
         // `/stream` request; the provider-native factory can't ride that wire.
         wireFormat: true,
+        trackAppFollowUps: params.yieldNativeTurnOnAppMessage,
         // One browserInteractionStep per executeAction. The screenshot stays
         // base64 here; the persisters upload it (finalizeEvalIteration for
         // evals, the per-turn artifact write for synthetic sessions).
@@ -888,7 +890,12 @@ export async function createBrowserSessionContext(
   // Gate Computer Use tools on the harness's live mount — the SAME source
   // `getActiveToolCallId` reads — so the model only sees `computer` /
   // `finish_widget` when an action can actually target a widget.
-  const viewTools = params.enableViewTools ? secrets.scrubResults(buildWidgetToolVerbs(ensureWidgetHarness)) : {};
+  const viewTools = params.enableViewTools
+    ? secrets.scrubResults(buildWidgetToolVerbs(
+        ensureWidgetHarness,
+        params.yieldNativeTurnOnAppMessage,
+      ))
+    : {};
   const prepareAdvertisedTools: PrepareAdvertisedTools | undefined = params.enableViewTools
     ? async ({ defaultToolNames }) => {
         const harness = widgetHarnessRef.current;

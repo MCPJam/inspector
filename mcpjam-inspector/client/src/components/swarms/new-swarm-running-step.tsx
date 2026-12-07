@@ -64,6 +64,8 @@ import {
   describeSwarmAttemptFailure,
   providerLabelForModelId,
 } from "./session-rate-limit";
+import { SwarmMcpTrafficNotice } from "./swarm-mcp-traffic-notice";
+import type { SwarmMcpTrafficServer } from "@/shared/swarm-launch";
 import {
   DEFAULT_PAGE_SIZE,
   SWARM_QUERIES,
@@ -459,9 +461,7 @@ function executionFingerprint(execution: unknown): string {
 }
 
 /**
- * Goal result owns the chip fill. Execution stays on the headline
- * (`Running:` / `Broke:`) so a broken-but-passed session reads green and a
- * completed-but-failed one reads red — without a second "Goal result:" label.
+ * Goal result owns the chip fill; the headline describes execution.
  */
 export function sessionChipTone(args: {
   outcome: CellView["outcome"];
@@ -739,12 +739,14 @@ export function NewSwarmRunningStep({
   onOpenSession,
   onRunsComplete,
   swarmRunId,
+  mcpTrafficServers,
 }: {
   projectId: string;
   organizationId?: string;
   runs: SwarmLaunchedRun[];
   /** The swarm run whose server launch a stop also stops, once the reply names it. */
   swarmRunId?: string | null;
+  mcpTrafficServers?: SwarmMcpTrafficServer[];
   /** The launch request is waiting for its answer: nothing can be left yet. */
   launching?: boolean;
   /**
@@ -1463,6 +1465,7 @@ export function NewSwarmRunningStep({
                   </Button>
                 </div>
               ) : null}
+              <SwarmMcpTrafficNotice servers={mcpTrafficServers} active={!allTerminal} />
               {missingPlannedClients.length > 0 ? (
                 <p
                   className="text-sm text-amber-700 dark:text-amber-300"
@@ -1789,6 +1792,10 @@ export function NewSwarmRunningStep({
                                   const selected =
                                     selection?.chatSessionId ===
                                     slot.chatSessionId;
+                                  const goalFailure =
+                                    slot.view.verdict?.verdict === "failed"
+                                      ? "Goal failed"
+                                      : null;
                                   return (
                                     <button
                                       key={slot.chatSessionId}
@@ -1803,7 +1810,7 @@ export function NewSwarmRunningStep({
                                         run.personaName
                                       } on ${column.label} session ${
                                         slot.sessionIndex + 1
-                                      }`}
+                                      }${goalFailure ? `. ${goalFailure}` : ""}`}
                                       onClick={() =>
                                         setSelection({
                                           runId: slot.runId,
@@ -1834,6 +1841,11 @@ export function NewSwarmRunningStep({
                                       />
                                       <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
                                         {slot.view.headline}
+                                        {goalFailure && (
+                                          <span className="block font-normal">
+                                            {goalFailure}
+                                          </span>
+                                        )}
                                       </p>
                                     </button>
                                   );
