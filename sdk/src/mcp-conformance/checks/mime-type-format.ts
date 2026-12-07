@@ -1,0 +1,18 @@
+// A MIME type is `type/subtype`, each part an RFC 6838 restricted name: a
+// letter or digit first, then up to 126 of letters, digits and
+// `! # $ & - ^ _ . +`. Optional parameters follow RFC 9110 (`; name=value`,
+// the value a token or a quoted string). No surrounding spaces, no bare `png`,
+// no empty subtype. We check the syntax only, so a registered or unregistered
+// type passes, and we don't compare it with the bytes it labels.
+const RESTRICTED_NAME = "[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}";
+const TOKEN = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
+const QUOTED_STRING = '"(?:[^"\\\\\\r\\n]|\\\\.)*"';
+const PARAMETER = `[ \\t]*;[ \\t]*${TOKEN}=(?:${TOKEN}|${QUOTED_STRING})`;
+const MEDIA_TYPE = new RegExp(
+  `^${RESTRICTED_NAME}/${RESTRICTED_NAME}(?:${PARAMETER})*$`,
+);
+
+/** Whether a value is a syntactically valid MIME type (RFC 6838, RFC 9110). */
+export function isMediaType(value: unknown): value is string {
+  return typeof value === "string" && MEDIA_TYPE.test(value);
+}

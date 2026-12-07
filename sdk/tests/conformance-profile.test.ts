@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 49 checks of v2026-12-06.3", () => {
+  it("scores exactly the 50 checks of v2026-12-06.4", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -40,10 +40,12 @@ describe("conformance profile manifest", () => {
     // type check; v2026-12-04.4 the embedded prompt resource text-or-blob
     // check; v2026-12-06.1 the RFC 3986 resource URI scheme check;
     // v2026-12-06.2 the listed resource URI check; v2026-12-06.3 the
-    // Audit-29 prompt image Base64 check.
-    expect(PROFILE.version).toBe("2026-12-06.3");
-    expect(PROFILE.scored).toHaveLength(49);
+    // Audit-29 prompt image Base64 check; v2026-12-06.4 the Audit-30 prompt
+    // image MIME type check.
+    expect(PROFILE.version).toBe("2026-12-06.4");
+    expect(PROFILE.scored).toHaveLength(50);
     expect(PROFILE.scored).toContain("prompt-image-data-base64");
+    expect(PROFILE.scored).toContain("prompt-image-mime-type-valid");
     expect(PROFILE.scored).toContain("logging-capability-declared");
     expect(PROFILE.scored).toContain("modern-declared-list-answered");
     expect(PROFILE.scored).toContain("modern-result-type-known");

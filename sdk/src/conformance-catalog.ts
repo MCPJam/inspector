@@ -100,6 +100,10 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompt Image Data Base64",
     description: "Prompt image data uses standard Base64 encoding.",
   },
+  "prompt-image-mime-type-valid": {
+    title: "Prompt Image MIME Type Valid",
+    description: "Each prompt image has a valid MIME type.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
