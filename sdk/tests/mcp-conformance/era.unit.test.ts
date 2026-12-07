@@ -125,6 +125,7 @@ describe("CHECK_ERAS map", () => {
       "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-mime-type",
       "prompt-image-data-base64",
+      "prompt-audio-data-base64",
       "prompt-image-mime-type-valid",
       "resources-list",
       "resource-uri-valid",

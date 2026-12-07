@@ -19,13 +19,17 @@ const modernOnly = MCP_CHECK_IDS.filter(
 );
 
 it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
-  "shows the embedded resource MIME, text-or-blob, prompt image Base64 and MIME, and resource URI checks in the protocol picker for %s",
+  "shows the embedded resource MIME, text-or-blob, prompt image and audio, and resource URI checks in the protocol picker for %s",
   (version) => {
     expect(checkCatalogs(version).protocol).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: "prompt-image-data-base64",
           title: "Prompt Image Data Base64",
+        }),
+        expect.objectContaining({
+          id: "prompt-audio-data-base64",
+          title: "Prompt Audio Data Base64",
         }),
         expect.objectContaining({
           id: "prompt-image-mime-type-valid",
