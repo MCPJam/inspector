@@ -76,6 +76,7 @@ describe("SwarmHostCell status", () => {
     ["broke", { status: "failed" }, "Execution failed"],
     ["limited", { status: "rate_limited" }, "Rate limited"],
     ["withdrawn", { status: "failed", errorCode: "canceled" }, "Canceled"],
+    ["withdrawn", { status: "failed", errorCode: "stale_runner" }, "Stopped"],
   ] as const)("labels an ungraded %s session", (lifecycle, attempt, status) => {
     const verdict = deriveSwarmSessionVerdict({
       ...unrubricked,
@@ -145,6 +146,12 @@ describe("SwarmHostCell status", () => {
 
   it("labels a failed execution before a verdict is available", () => {
     expect(cell(undefined, "failed")).toHaveTextContent("Execution failed · Not graded");
+  });
+
+  it("labels an attempt stopped by the watchdog before a verdict is available", () => {
+    expect(cell(undefined, "failed", "stale_runner")).toHaveTextContent(
+      "Stopped · Not graded",
+    );
   });
 });
 

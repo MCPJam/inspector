@@ -60,7 +60,8 @@ export function sessionStatusPresentation(
   const execution =
     isCanceledSwarmAttempt(errorCode)
       ? "canceled"
-      : !errorCode && verdict?.lifecycle === "withdrawn"
+      : (outcome === "failed" && errorCode === "stale_runner") ||
+          (!errorCode && verdict?.lifecycle === "withdrawn")
         ? "stopped"
         : outcome === "queued"
           ? "pending"
