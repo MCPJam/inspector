@@ -179,6 +179,23 @@ describe("GET /v1/chat-sessions/:id", () => {
     expect((await response.json()).code).toBe("NOT_FOUND");
   });
 
+  it("names the goal run and goal behind a swarm session, and null for any other", async () => {
+    queryMock.mockResolvedValue(
+      sessionRow({ journeyRunId: "run_1", journeyRefId: "goal_1" }),
+    );
+    serveBlobs({ "https://blob.test/messages": [] });
+    const swarm = await (
+      await call("GET", `/api/v1/chat-sessions/${SESSION}`)
+    ).json();
+    expect(swarm).toMatchObject({ goalRunId: "run_1", goalId: "goal_1" });
+
+    queryMock.mockResolvedValue(sessionRow());
+    const playground = await (
+      await call("GET", `/api/v1/chat-sessions/${SESSION}`)
+    ).json();
+    expect(playground).toMatchObject({ goalRunId: null, goalId: null });
+  });
+
   it("reports an unreadable transcript rather than an empty conversation", async () => {
     queryMock.mockResolvedValue(sessionRow());
     serveBlobs({ "https://blob.test/messages": "ERROR" });
