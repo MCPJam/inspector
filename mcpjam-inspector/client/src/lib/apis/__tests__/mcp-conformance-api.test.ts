@@ -77,6 +77,40 @@ describe("runProtocolConformance (local)", () => {
     expect(result.success).toBe(true);
   });
 
+  it("forwards the selected prompt override in the protocol request", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ success: true, result: {} }),
+    });
+    const options = {
+      protocolVersion: "2025-11-25" as const,
+      promptOverrides: {
+        "prompt-image-data-base64": {
+          promptName: " hello-prompt ",
+          arguments: { name: "Ada" },
+        },
+      },
+    };
+
+    await runProtocolConformance("my-server", options);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/mcp/conformance/protocol",
+      expect.objectContaining({
+        body: JSON.stringify({
+          serverId: "my-server",
+          protocolVersion: "2025-11-25",
+          promptOverrides: {
+            "prompt-image-data-base64": {
+              promptName: " hello-prompt ",
+              arguments: { name: "Ada" },
+            },
+          },
+        }),
+      }),
+    );
+  });
+
   it("throws on error response", async () => {
     fetchMock.mockResolvedValue({
       ok: false,

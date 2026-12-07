@@ -95,7 +95,7 @@ describe("useConformanceServerData", () => {
       serverId: "srv_1",
       defaultChecks: { protocol: ["ping"], oauth: false },
       defaultAdvice: { tasksAdvice: [] },
-      defaultInputs: {},
+      defaultInputs: { promptOverrides: {} },
     });
   });
   it("round-trips special JSON keys for every probe through the Convex boundary", async () => {
@@ -118,6 +118,7 @@ describe("useConformanceServerData", () => {
         arguments: JSON.stringify(json),
         inputResponses: JSON.stringify(json),
       },
+      promptOverrides: {},
     };
     save.mockImplementationOnce(async (args) => {
       expect(() => convexToJson(args)).not.toThrow();
@@ -155,6 +156,76 @@ describe("useConformanceServerData", () => {
         arguments: {},
         inputResponses: {},
       },
+    });
+  });
+  it("encodes prompt arguments as entries and safely decodes legacy records", async () => {
+    const promptArguments = Object.fromEntries([
+      ["__proto__", "prototype-value"],
+      ["$locale", "es"],
+      ["año", "2026"],
+    ]);
+    const promptOverrides = {
+      "prompt-image-data-base64": {
+        promptName: " hello-prompt ",
+        arguments: promptArguments,
+      },
+    };
+    const encodedArguments = Object.entries(promptArguments).map(([key, value]) => ({
+      key,
+      value,
+    }));
+    const encodedInputs = {
+      promptOverrides: {
+        "prompt-image-data-base64": {
+          promptName: " hello-prompt ",
+          arguments: encodedArguments,
+        },
+      },
+    };
+    const firstBrowser = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      await firstBrowser.result.current.saveDefaults!("alpha", {}, {
+        promptOverrides,
+      });
+    });
+    expect(() => convexToJson(save.mock.calls[0][0])).not.toThrow();
+    expect(save.mock.calls[0][0].defaultInputs).toEqual(encodedInputs);
+    firstBrowser.unmount();
+
+    client.query.mockResolvedValue({ ...row, defaultInputs: encodedInputs });
+    const secondBrowser = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      const loaded = await secondBrowser.result.current.loadDefaults("alpha");
+      expect(loaded.inputs.promptOverrides).toEqual(promptOverrides);
+      expect(
+        Object.hasOwn(
+          loaded.inputs.promptOverrides!["prompt-image-data-base64"].arguments!,
+          "__proto__",
+        ),
+      ).toBe(true);
+    });
+
+    client.query.mockResolvedValue({
+      ...row,
+      defaultInputs: {
+        promptOverrides: {
+          "prompt-image-data-base64": {
+            promptName: " hello-prompt ",
+            arguments: promptArguments,
+          },
+        },
+      },
+    });
+    const legacyBrowser = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      const loaded = await legacyBrowser.result.current.loadDefaults("alpha");
+      expect(loaded.inputs.promptOverrides).toEqual(promptOverrides);
+      expect(
+        Object.hasOwn(
+          loaded.inputs.promptOverrides!["prompt-image-data-base64"].arguments!,
+          "__proto__",
+        ),
+      ).toBe(true);
     });
   });
   it("distinguishes a missing row from a failed read", async () => {

@@ -84,6 +84,10 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompts List",
     description: "Server lists prompts with name and description.",
   },
+  "prompt-image-data-base64": {
+    title: "Prompt Image Data Base64",
+    description: "Prompt image data uses standard Base64 encoding.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",

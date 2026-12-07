@@ -7,10 +7,12 @@ import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import {
   decodeStoredProbes,
-  encodeStoredProbes,
   storedSelection,
-  type StoredConformanceProbes,
 } from "@/shared/conformance-settings";
+import {
+  encodeConvexStoredProbes,
+  type StoredConformanceProbes,
+} from "@/shared/conformance-prompt-storage";
 import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
 
 export type ConformanceDefaults = {
@@ -142,7 +144,7 @@ export function useConformanceServerData({
         defaultChecks: definedOnly(selection, false),
         defaultAdvice: definedOnly(selection, true),
         ...(inputs !== undefined
-          ? { defaultInputs: encodeStoredProbes(inputs) }
+          ? { defaultInputs: encodeConvexStoredProbes(inputs) }
           : {}),
       });
     },

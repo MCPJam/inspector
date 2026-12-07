@@ -38,6 +38,16 @@ import {
   type MCPTasksToolCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
+import {
+  decodePromptOverrides,
+  mergePromptOverridesAfterRun,
+  promptOverridesForRun,
+  type ConformancePromptOverrides,
+} from "./conformance-prompt-overrides";
+import type { StoredConformanceProbes } from "./conformance-prompt-storage";
+
+export { promptSelectionInputStatus } from "./conformance-prompt-overrides";
+export type { ConformancePromptOverride } from "./conformance-prompt-overrides";
 
 /** "auto" ⇒ no pin: the run adopts whatever version the server negotiates. */
 export type ProtocolVersionPin = "auto" | McpProtocolVersion;
@@ -79,18 +89,11 @@ export interface ConformanceProbes {
   logLevelOverride?: ConformanceProbe;
   /** The logging-capability check's tool, used instead of `logProbe`. */
   loggingCapabilityProbe?: ConformanceProbe;
-  /**
-   * The OAuth check `oauth_insufficient_scope_403`: a tool that needs
-   * `scope`, which the check leaves out of the token. Saved with the server,
-   * like `loggingCapabilityProbe`.
-   */
+  promptOverrides?: ConformancePromptOverrides;
   insufficientScopeProbe?: InsufficientScopeProbe;
 }
 
-/** A tool, plus the scope to leave out of the token before calling it. */
-export interface InsufficientScopeProbe extends ConformanceProbe {
-  scope?: string;
-}
+export type InsufficientScopeProbe = ConformanceProbe & { scope?: string };
 
 /**
  * The checks a run covers. A missing list runs the whole suite, so a check
@@ -175,6 +178,7 @@ export type ConformanceProbeKey = Exclude<
   | "tasksOverrides"
   | "logLevelOverride"
   | "loggingCapabilityProbe"
+  | "promptOverrides"
   | "insufficientScopeProbe"
 >;
 
@@ -477,11 +481,13 @@ export function protocolRunOptions(
         )
       : picked?.protocolAdvice;
   const sent = probesForRun(probes, checkIds, pin, readinessIds);
+  const promptOverrides = promptOverridesForRun(probes.promptOverrides, checkIds);
   return {
     protocolVersion: pin === "auto" ? undefined : pin,
     ...(checkIds ? { checkIds } : {}),
     ...(readinessIds ? { readinessIds } : {}),
     ...(Object.keys(sent).length > 0 ? { probes: sent } : {}),
+    ...(Object.keys(promptOverrides).length > 0 ? { promptOverrides } : {}),
   };
 }
 
@@ -540,6 +546,11 @@ export function probesAfterRun(
   picked: ConformanceSelection | undefined,
   pin: ProtocolVersionPin,
 ): ConformanceProbes {
+  const promptOverrides = mergePromptOverridesAfterRun(
+    saved.promptOverrides,
+    draft.promptOverrides,
+    (checkId) => runsWithPin(checkId, pin, picked?.protocol),
+  );
   const capabilityProbeRan = runsWithPin(
     LOGGING_CAPABILITY_CHECK,
     pin,
@@ -566,6 +577,9 @@ export function probesAfterRun(
       ? { logLevelOverride: draft.logLevelOverride }
       : {}),
     ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
+    ...(Object.keys(promptOverrides).length > 0
+      ? { promptOverrides }
+      : {}),
     ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
   } as ConformanceProbes;
 }
@@ -581,6 +595,7 @@ export interface StoredConformanceSettings {
     ConformanceSelection,
     "protocolAdvice" | "tasksAdvice" | "oauthAdvice"
   >;
+  defaultInputs?: StoredConformanceProbes;
 }
 
 /**
@@ -627,6 +642,7 @@ export type ProtocolSuiteRequest = Pick<
   | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
 
 /**
@@ -644,6 +660,7 @@ export function protocolSdkFields(
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "fixtures"
+  | "promptOverrides"
 > {
   return {
     ...(request.checkIds ? { checkIds: request.checkIds } : {}),
@@ -657,6 +674,9 @@ export function protocolSdkFields(
       : {}),
     ...(request.inputRequiredProbe
       ? { inputRequiredProbe: request.inputRequiredProbe }
+      : {}),
+    ...(request.promptOverrides
+      ? { promptOverrides: request.promptOverrides }
       : {}),
     ...(request.toolCallProbe
       ? { fixtures: { toolCalls: [request.toolCallProbe] } }
@@ -704,7 +724,7 @@ export function conformanceSuiteConfigs(
     withoutTaskAnswersCheck(settings.selection),
     pin,
   );
-  const { checkIds, readinessIds, probes } = protocolRunOptions(
+  const { checkIds, readinessIds, probes, promptOverrides } = protocolRunOptions(
     settings.probes,
     selection,
     pin,
@@ -714,24 +734,13 @@ export function conformanceSuiteConfigs(
     protocol: protocolSdkFields({
       checkIds,
       readinessIds,
+      promptOverrides,
       ...protocolProbeFields(probes),
     }),
     apps: selection?.apps ? { checkIds: selection.apps } : {},
     tasks: tasksSdkFields(tasksRunOptions(settings.probes, selection)),
   };
 }
-
-export type StoredConformanceProbe = Omit<
-  ConformanceProbe,
-  "arguments" | "inputResponses"
-> & {
-  arguments?: string;
-  inputResponses?: string;
-  scope?: string;
-};
-export type StoredConformanceProbes = Partial<
-  Record<keyof ConformanceProbes, StoredConformanceProbe>
->;
 
 // JSON strings preserve tool-defined keys that Convex object fields cannot hold.
 export function encodeStoredProbes(
@@ -752,6 +761,8 @@ export function encodeStoredProbes(
         : {}),
     };
   }
+  if (Object.keys(inputs.promptOverrides ?? {}).length > 0)
+    stored.promptOverrides = inputs.promptOverrides;
   return stored;
 }
 export function decodeStoredProbes(
@@ -776,6 +787,9 @@ export function decodeStoredProbes(
           : {}),
       };
     }
+    const promptOverrides = decodePromptOverrides(stored.promptOverrides);
+    if (Object.keys(promptOverrides).length > 0)
+      inputs.promptOverrides = promptOverrides;
     return inputs;
   } catch {
     // Report a failed read without exposing input contents or using partial inputs.

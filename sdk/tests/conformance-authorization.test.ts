@@ -18,6 +18,7 @@ import {
   LOGIN_REJECTED_MESSAGE,
 } from "../src/conformance-login.js";
 import { MCPConformanceTest } from "../src/mcp-conformance/index.js";
+import { conformanceProfile } from "../src/conformance-profile.js";
 import { scoreFromProtocolResult } from "../src/conformance-score.js";
 import { MCPAppsConformanceTest } from "../src/apps-conformance/index.js";
 import {
@@ -123,15 +124,21 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(score.notApplicable).toBe(0);
     expect(score.passed).toBe(0);
     expect(score.failed).toBe(0);
-    // A login is the caller's to fix. S006 is pending outside the frozen
-    // profile; every scored check is "Not run" at no cost.
+    // A login is the caller's to fix. Prompt-image and S006 are pending
+    // outside the frozen profile; every scored check is "Not run" at no cost.
     expect(score.applicable).toBe(0);
     expect(score.score).toBeNull();
-    expect(result.profile?.pendingCheckIds).toContain(
-      "completions-capability-declared"
+    const scoredIds = new Set(conformanceProfile("mcp-protocol").scored);
+    expect(result.profile?.pendingCheckIds).toEqual(
+      expect.arrayContaining([
+        "completions-capability-declared",
+        "prompt-image-data-base64",
+      ]),
     );
-    expect(score.couldNotRun).toBe(result.checks.length - 1);
-    expect(score.pending).toBe(1);
+    expect(score.couldNotRun).toBe(
+      result.checks.filter((check) => scoredIds.has(check.id)).length,
+    );
+    expect(score.pending).toBe(2);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }
