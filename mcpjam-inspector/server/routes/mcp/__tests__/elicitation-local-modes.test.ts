@@ -1,9 +1,53 @@
 import { describe, expect, it } from "vitest";
+import { Hono } from "hono";
 import { MCPClientManager } from "@mcpjam/sdk";
 import {
   initElicitationCallback,
   narrowElicitationToLocalSupport,
+  resolveManagedElicitation,
 } from "../elicitation.js";
+import elicitationRoute from "../elicitation.js";
+
+async function openElicitationEvents(app: Hono) {
+  const controller = new AbortController();
+  const response = await app.request("/api/mcp/elicitation/stream", {
+    signal: controller.signal,
+  });
+  if (!response.body) throw new Error("Missing elicitation event stream");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  return {
+    next: async (expectedType = "elicitation_request") => {
+      while (true) {
+        const separator = buffer.indexOf("\n\n");
+        if (separator >= 0) {
+          const frame = buffer.slice(0, separator);
+          buffer = buffer.slice(separator + 2);
+          const data = frame.split("\n").find((line) => line.startsWith("data: "));
+          if (data) {
+            const event = JSON.parse(data.slice(6)) as {
+              type?: string;
+              requestId?: string;
+              owner?: { chatSessionId: string; turnId: string; compareId?: string };
+            };
+            if (event.type === expectedType && event.requestId) {
+              return event;
+            }
+          }
+          continue;
+        }
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error("Elicitation event stream closed");
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+    },
+    close: async () => {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+    },
+  };
+}
 
 /**
  * The local SSE bridge is form-only. These lock "advertise = enforce" on that
@@ -122,6 +166,29 @@ describe("narrowElicitationToLocalSupport", () => {
   });
 });
 
+describe("resolveManagedElicitation capability sets", () => {
+  it("keeps URL only in the modern set when it was declared", () => {
+    const managed = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities: {
+        sampling: {},
+        elicitation: { form: {}, url: {} },
+      },
+      owner: { chatSessionId: "local-chat", turnId: "local-turn" },
+    });
+
+    expect(managed.clientCapabilities).toEqual({
+      sampling: {},
+      elicitation: { form: {} },
+    });
+    expect(managed.modernClientCapabilities).toEqual({
+      sampling: {},
+      elicitation: { form: {}, url: {} },
+    });
+    managed.dispose?.();
+  });
+});
+
 /**
  * The connect-time narrowing keeps `url` for any connection that CAN land
  * modern, which includes the unpinned auto-negotiating one. When such a
@@ -193,6 +260,168 @@ describe("initElicitationCallback — url mode on the legacy bridge", () => {
     ]);
     expect(settled).toBe("pending");
   });
+});
+
+describe("in-process elicitation response routing", () => {
+  it("responds to a managed callback instead of the app manager", async () => {
+    let appManagerResponded = false;
+    const appManager = {
+      setElicitationCallback: () => {},
+      getPendingElicitations: () => new Map(),
+      respondToElicitation: () => {
+        appManagerResponded = true;
+        return false;
+      },
+    } as unknown as MCPClientManager;
+    const app = new Hono();
+    app.onError((error) => {
+      throw error;
+    });
+    app.use("*", async (c, next) => {
+      (c as unknown as { mcpClientManager: MCPClientManager }).mcpClientManager =
+        appManager;
+      await next();
+    });
+    app.route("/api/mcp/elicitation", elicitationRoute);
+
+    const managed = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities: { elicitation: { form: {} } },
+      owner: { chatSessionId: "chat-a", turnId: "turn-a" },
+    });
+    const events = await openElicitationEvents(app);
+    try {
+      const pending = managed.callback!({
+        requestId: "managed-request",
+        serverId: "server-1",
+        message: "Choose a date",
+        schema: { type: "object" },
+      });
+      const event = await events.next();
+      const response = await app.request("/api/mcp/elicitation/respond", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          requestId: event.requestId,
+          action: "accept",
+          content: { date: "2027-01-15" },
+          owner: { chatSessionId: "chat-a", turnId: "turn-a" },
+        }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(appManagerResponded).toBe(false);
+      await expect(pending).resolves.toEqual({
+        action: "accept",
+        content: { date: "2027-01-15" },
+      });
+    } finally {
+      await events.close();
+      managed.dispose?.();
+    }
+  });
+
+  it("broadcasts an abort event when a managed elicitation is cancelled", async () => {
+    const app = new Hono();
+    const appManager = {
+      setElicitationCallback: () => {},
+      getPendingElicitations: () => new Map(),
+      respondToElicitation: () => false,
+    } as unknown as MCPClientManager;
+    app.onError((error) => {
+      throw error;
+    });
+    app.use("*", async (c, next) => {
+      (c as unknown as { mcpClientManager: MCPClientManager }).mcpClientManager =
+        appManager;
+      await next();
+    });
+    app.route("/api/mcp/elicitation", elicitationRoute);
+    const abortController = new AbortController();
+    const managed = resolveManagedElicitation({
+      hosted: false,
+      clientCapabilities: { elicitation: { form: {} } },
+      abortSignal: abortController.signal,
+      owner: { chatSessionId: "chat-a", turnId: "turn-a" },
+    });
+    const events = await openElicitationEvents(app);
+
+    try {
+      const pending = managed.callback!({
+        requestId: "managed-request",
+        serverId: "server-1",
+        message: "Choose a date",
+        schema: { type: "object" },
+      });
+      pending.catch(() => {});
+      const request = await events.next();
+      abortController.abort();
+
+      await expect(events.next("elicitation_aborted")).resolves.toEqual({
+        type: "elicitation_aborted",
+        requestId: request.requestId,
+        owner: { chatSessionId: "chat-a", turnId: "turn-a" },
+      });
+      await expect(pending).rejects.toThrow("managed turn ended");
+    } finally {
+      await events.close();
+      managed.dispose?.();
+    }
+  });
+
+  it("rejects answers from another chat or compare column", async () => {
+    const appManager = {
+      setElicitationCallback: () => {},
+      getPendingElicitations: () => new Map(),
+      respondToElicitation: () => false,
+    } as unknown as MCPClientManager;
+    const app = new Hono();
+    app.onError((error) => { throw error; });
+    app.use("*", async (c, next) => {
+      (c as unknown as { mcpClientManager: MCPClientManager }).mcpClientManager = appManager;
+      await next();
+    });
+    app.route("/api/mcp/elicitation", elicitationRoute);
+    const ownerA = { chatSessionId: "compare-chat-a", turnId: "turn-a", compareId: "model-a" };
+    const ownerB = { chatSessionId: "compare-chat-b", turnId: "turn-b", compareId: "model-b" };
+    const sessionA = resolveManagedElicitation({ hosted: false, owner: ownerA });
+    const sessionB = resolveManagedElicitation({ hosted: false, owner: ownerB });
+    const events = await openElicitationEvents(app);
+
+    try {
+      const answerA = sessionA.callback!({ requestId: "shared-id", serverId: "server", message: "A", schema: {} });
+      const requestA = await events.next();
+      const answerB = sessionB.callback!({ requestId: "shared-id", serverId: "server", message: "B", schema: {} });
+      const requestB = await events.next();
+      const wrongOwner = await app.request("/api/mcp/elicitation/respond", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requestId: requestA.requestId, action: "accept", owner: ownerB }),
+      });
+      expect(wrongOwner.status).toBe(404);
+
+      const responseA = await app.request("/api/mcp/elicitation/respond", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requestId: requestA.requestId, action: "accept", owner: ownerA }),
+      });
+      const responseB = await app.request("/api/mcp/elicitation/respond", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requestId: requestB.requestId, action: "decline", owner: ownerB }),
+      });
+
+      expect(responseA.status).toBe(200);
+      expect(responseB.status).toBe(200);
+      await expect(answerA).resolves.toEqual({ action: "accept", content: {} });
+      await expect(answerB).resolves.toEqual({ action: "decline" });
+    } finally {
+      await events.close();
+      sessionA.dispose?.();
+      sessionB.dispose?.();
+    }
+  });
+
 });
 
 /**
