@@ -296,6 +296,10 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#error-handling`,
     modern: `${MODERN_AUTHORIZATION}#error-handling`,
   },
+  oauth_refresh_token_rotation: {
+    legacy: `${LEGACY_AUTHORIZATION}#token-theft`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#token-theft`,
+  },
 } as const satisfies Record<
   OAuthConformanceCheckId,
   ConformanceCheckSource | null
