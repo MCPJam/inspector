@@ -204,18 +204,26 @@ export function ToolCallsPayloadInspector({
   );
 }
 
+const EXTRA_CALL_LIMIT_ISSUE =
+  "The iteration exceeded the allowed number of extra calls.";
+
 function callIssue(call: ToolCallPayloadItem) {
+  if (call.argumentsUnverified) {
+    const explanation =
+      "Couldn’t verify the expected arguments because the recording is incomplete.";
+    return call.comparison === "extra-limit"
+      ? `${explanation} ${EXTRA_CALL_LIMIT_ISSUE}`
+      : explanation;
+  }
   switch (call.comparison) {
     case "argument-mismatch":
       return "Arguments didn’t match the expectation.";
-    case "arguments-unverified":
-      return "Couldn’t verify the expected arguments because the recording is incomplete.";
     case "missing":
       return "Expected call was not recorded.";
     case "unexpected":
       return "This test expected no tool calls.";
     case "extra-limit":
-      return "The iteration exceeded the allowed number of extra calls.";
+      return EXTRA_CALL_LIMIT_ISSUE;
   }
 }
 

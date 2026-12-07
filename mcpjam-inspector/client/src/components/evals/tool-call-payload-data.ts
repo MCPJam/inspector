@@ -36,10 +36,10 @@ export type ToolCallPayloadItem = {
   hasOutput: boolean;
   output: unknown;
   fullRecord?: unknown;
+  argumentsUnverified?: true;
   comparison?:
     | "matched"
     | "argument-mismatch"
-    | "arguments-unverified"
     | "missing"
     | "unexpected"
     | "extra-limit";
@@ -161,6 +161,7 @@ function compareCalls(
   traceSpans: readonly EvalTraceSpan[],
 ): {
   expectedCall?: ToolCallPayloadSource;
+  argumentsUnverified?: true;
   comparison?: ToolCallPayloadItem["comparison"];
 }[] {
   const matchableIndices =
@@ -213,10 +214,9 @@ function compareCalls(
     };
   }
   for (const [expectedIndex, gradedIndex] of unverifiedArgumentPairs) {
-    rows[matchableIndices[gradedIndices[gradedIndex]]] = {
-      expectedCall: expected[expectedIndex],
-      comparison: "arguments-unverified",
-    };
+    const row = rows[matchableIndices[gradedIndices[gradedIndex]]];
+    row.expectedCall = expected[expectedIndex];
+    row.argumentsUnverified = true;
   }
   for (const { actualIndex, retriedByIndex } of [...retries].reverse()) {
     rows[matchableIndices[actualIndex]] = {
@@ -280,7 +280,7 @@ export function resolveToolCallPayloads({
   );
   const actualIds = new Set(actual.map(({ toolCallId }) => toolCallId));
 
-  return rows.map(({ expectedCall, comparison }, ordinal) => {
+  return rows.map(({ expectedCall, comparison, argumentsUnverified }, ordinal) => {
     const actualCall = actual[ordinal];
     const actualTraceIndex = actualCall?.toolCallId
       ? traceCalls.findIndex(
@@ -358,6 +358,7 @@ export function resolveToolCallPayloads({
       hasOutput: recorded.hasOutput,
       output: recorded.value,
       fullRecord: recorded.fullRecord,
+      argumentsUnverified,
       comparison,
     };
   });

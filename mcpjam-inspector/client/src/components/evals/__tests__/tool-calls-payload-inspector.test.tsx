@@ -23,7 +23,7 @@ vi.mock("@/components/ui/json-editor", () => ({
 }));
 
 describe("ToolCallsPayloadInspector", () => {
-  it("shows an unverified expectation on the recorded call with incomplete arguments", () => {
+  it.each([null, 0])("shows incomplete call evidence with cap %s", (cap) => {
     const argumentsCopy = { _truncated: true };
     render(
       <ToolCallsPayloadInspector
@@ -56,7 +56,7 @@ describe("ToolCallsPayloadInspector", () => {
             ],
           },
         ]}
-        comparisonOptions={{ argumentMatching: "exact" }}
+        comparisonOptions={{ argumentMatching: "exact", maxExtraToolCalls: cap }}
       />,
     );
 
@@ -79,6 +79,10 @@ describe("ToolCallsPayloadInspector", () => {
     expect(screen.getByRole("region", { name: "Tool result" })).toHaveTextContent(
       "contents",
     );
+    const capWarning = screen.queryByText(
+      /The iteration exceeded the allowed number of extra calls/,
+    );
+    expect(capWarning !== null).toBe(cap === 0);
   });
 
   it("joins duplicate-name outputs by stored call identity", () => {
