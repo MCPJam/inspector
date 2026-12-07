@@ -1395,6 +1395,7 @@ export type EvalSuiteRun = {
   };
   goalCompletionStatus?: "pending" | "completed" | "failed";
   goalCompletionStageFanout?: "pending" | "completed" | "failed";
+  metadataAttributionStageFanout?: "pending" | "completed" | "failed";
   goalCompletion?: {
     summary: string;
     generatedAt: number;
@@ -1732,6 +1733,7 @@ export type EvalSuiteRunListItem = Pick<
   | "serverQualityStatus"
   | "goalCompletionStatus"
   | "goalCompletionStageFanout"
+  | "metadataAttributionStageFanout"
 > & {
   configSnapshot: Pick<
     EvalSuiteRun["configSnapshot"],

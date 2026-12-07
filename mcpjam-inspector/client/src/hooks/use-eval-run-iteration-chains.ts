@@ -82,6 +82,7 @@ export interface EvalRunIterationChainsTarget {
         verdictSummary?: unknown;
         goalCompletionStatus?: string | null;
         goalCompletionStageFanout?: string | null;
+        metadataAttributionStageFanout?: string | null;
       }
     | null
     | undefined;
