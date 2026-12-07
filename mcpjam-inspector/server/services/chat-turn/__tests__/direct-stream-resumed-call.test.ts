@@ -168,6 +168,11 @@ describe("own-key engine: the repeat after a sign-in (KES-1101)", () => {
       traceparent,
       pause: { reason: "sign_in", resumed: true, waitMs: expect.any(Number) },
     });
+    // Under the turn's first step, which the model's step opens later.
+    const firstStep = turnTrace!.spans.find(
+      (s) => s.category === "step" && s.stepIndex === 0,
+    );
+    expect(repeat).toMatchObject({ stepIndex: 0, parentId: firstStep!.id });
   });
 
   it("a repeat that does not finish runs no model and persists nothing", async () => {

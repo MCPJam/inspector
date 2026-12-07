@@ -27,6 +27,7 @@ import {
   wrapBackendToolsForTrace,
   wrapToolSetForEvalTrace,
 } from "../services/evals/eval-trace-capture.js";
+import { withEngineToolStep } from "../services/evals/engine-tool-step.js";
 import { toolSpanFields } from "../services/evals/tool-span-fields.js";
 import type { TraceparentFor } from "../services/trace-context/tool-trace-context.js";
 import type { DirectChatTurnTrace } from "./direct-chat-turn.js";
@@ -128,8 +129,25 @@ export function directResumedCallSink(input: {
   const { promptIndex } = traceTurn;
   return {
     spans: traceContext.recordedSpans,
+    // The repeat runs before any step opens; name it a call of step 0.
     traceTools: (tools) =>
-      wrapToolSetForEvalTrace(tools, traceContext, promptIndex),
+      Object.fromEntries(
+        Object.entries(
+          wrapToolSetForEvalTrace(tools, traceContext, promptIndex),
+        ).map(([name, tool]) => {
+          const execute = tool.execute?.bind(tool);
+          return [
+            name,
+            execute
+              ? {
+                  ...tool,
+                  execute: (...args: Parameters<typeof execute>) =>
+                    withEngineToolStep(0, () => execute(...args)),
+                }
+              : tool,
+          ];
+        }),
+      ),
     spanIdFor: (toolCallId) => `tool-${toolCallId}`,
     parentId: formatAiSdkStepSpanId(promptIndex, 0),
     runStartedAt: traceContext.runStartedAt,
