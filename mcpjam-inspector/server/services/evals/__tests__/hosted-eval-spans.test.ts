@@ -6,7 +6,10 @@ import {
   wrapBackendToolsForTrace,
   wrapToolSetForEvalTrace,
 } from "../eval-trace-capture";
-import { mergeHostedEvalSpans } from "../hosted-eval-spans";
+import {
+  engineSpansOnRunClock,
+  mergeHostedEvalSpans,
+} from "../hosted-eval-spans";
 import {
   createInputAnswerResolver,
   withInputAnswerResolverScope,
@@ -72,6 +75,54 @@ describe("mergeHostedEvalSpans", () => {
     ]);
   });
 
+  it("moves a span under a dropped error span to the engine's error span", () => {
+    const merged = mergeHostedEvalSpans(
+      [
+        span("tool-err-a", { toolCallId: "a", category: "error" }),
+        span("detail-a", { category: "step", parentId: "tool-err-a" }),
+      ],
+      [
+        span("backend-tool-a", { toolCallId: "a", status: "error" }),
+        span("backend-tool-err-a", { toolCallId: "a", category: "error" }),
+      ],
+    );
+
+    expect(merged.find((s) => s.id === "detail-a")?.parentId).toBe(
+      "backend-tool-err-a",
+    );
+  });
+
+  it("moves a span under a dropped error span to the engine's tool span when the engine saved no error span", () => {
+    const merged = mergeHostedEvalSpans(
+      [
+        span("tool-err-a", { toolCallId: "a", category: "error" }),
+        span("detail-a", { category: "step", parentId: "tool-err-a" }),
+      ],
+      [span("backend-tool-a", { toolCallId: "a" })],
+    );
+
+    expect(merged.map((s) => [s.id, s.parentId])).toEqual([
+      ["detail-a", "backend-tool-a"],
+      ["backend-tool-a", undefined],
+    ]);
+  });
+
+  it("does not match an engine span that only has the backend-tool id", () => {
+    const driver = [
+      span("tool-a", { toolCallId: "a" }),
+      span("ask-a-0", { category: "step", parentId: "tool-a" }),
+    ];
+
+    for (const engine of [
+      span("backend-tool-a", { toolCallId: "a", category: "step" }),
+      span("backend-tool-a", { toolCallId: "b" }),
+    ]) {
+      expect(mergeHostedEvalSpans(driver, [engine]).slice(0, 2)).toEqual(
+        driver,
+      );
+    }
+  });
+
   it("keeps driver spans the engine did not record", () => {
     const driver = [
       span("tool-b", { toolCallId: "b" }),
@@ -109,6 +160,26 @@ describe("mergeHostedEvalSpans", () => {
     );
 
     expect(ids(merged)).toEqual(["tool-b", "backend-tool-a", "backend-tool-c"]);
+  });
+});
+
+describe("engineSpansOnRunClock", () => {
+  it("shifts the engine's spans by when its turn started in the run", () => {
+    const spans = [span("backend-tool-a", { startMs: 5, endMs: 9 })];
+
+    expect(
+      engineSpansOnRunClock({ startedAt: 61_000, spans }, 1_000).map((s) => [
+        s.startMs,
+        s.endMs,
+      ]),
+    ).toEqual([[60_005, 60_009]]);
+  });
+
+  it("leaves spans as they are without a turn start", () => {
+    const spans = [span("backend-tool-a", { startMs: 5, endMs: 9 })];
+
+    expect(engineSpansOnRunClock({ spans }, 1_000)).toBe(spans);
+    expect(engineSpansOnRunClock(undefined, 1_000)).toEqual([]);
   });
 });
 

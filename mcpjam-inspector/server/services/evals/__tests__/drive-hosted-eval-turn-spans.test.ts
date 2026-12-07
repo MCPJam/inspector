@@ -81,10 +81,13 @@ function engineCalling(message: string) {
   return async (
     options: RunAssistantTurnOptions,
   ): Promise<RunAssistantTurnResult> => {
+    // The engine times its spans from its own turn start, as the stream
+    // handler's `traceTurn.turnStartedAt` does, and reports it as `startedAt`.
+    const startedAt = Date.now();
     const spans: EvalTraceSpan[] = [];
     const tools = wrapBackendToolsForTrace(
       options.tools as unknown as Record<string, typeof echo>,
-      { runStartedAt: Date.now(), promptIndex: 0, stepIndex: 0, spans },
+      { runStartedAt: startedAt, promptIndex: 0, stepIndex: 0, spans },
     );
     await tools.echo!.execute({ message }, { toolCallId: "call-1" } as never);
     const reply = { role: "assistant" as const, content: "done" };
@@ -94,7 +97,7 @@ function engineCalling(message: string) {
       toolCalls: [],
       toolResults: [],
       usage: {},
-      turnTrace: { spans },
+      turnTrace: { startedAt, spans },
       finishReason: "stop",
       turnResult: { state: "finished", dispatch: "not-started" },
     } as unknown as RunAssistantTurnResult;
@@ -123,6 +126,19 @@ describe("a hosted eval turn's tool spans", () => {
       "backend-tool-call-1",
       "backend-tool-err-call-1",
     ]);
+  });
+
+  it("places the engine's span on the run's clock on a later prompt", async () => {
+    runAssistantTurnMock.mockImplementationOnce(engineCalling("hi"));
+    // A later prompt: the run began a minute before this turn.
+    const p = { ...params({ echo }), runStartedAt: Date.now() - 60_000 };
+
+    await driveHostedEvalTurn(p);
+
+    const [call] = p.acc.capturedSpans.filter((s) => s.category === "tool");
+    expect(call?.id).toBe("backend-tool-call-1");
+    expect(call!.startMs).toBeGreaterThanOrEqual(60_000);
+    expect(call!.endMs).toBeGreaterThanOrEqual(call!.startMs);
   });
 
   it("keeps the driver's span when the engine returns no trace", async () => {
