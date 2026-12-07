@@ -27,13 +27,19 @@ import { describeMcpCall, type MCPClientManager } from "@mcpjam/sdk";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { getManagerConnections } from "../../utils/mcp-connections.js";
 import { logger } from "../../utils/logger.js";
+import { canonicalJson } from "@mcpjam/sdk/contract";
 import type { CanonicalMcpCall, MergeResult } from "./harness-evidence-merge";
 import { evidenceToolCallId } from "./harness-evidence-merge";
 
 /** The input schema a server listed for one of its tools, if known. */
 export type ListedInputSchema = (serverId: string, toolName: string) => unknown;
 
-/** Reads the schemas the manager captured from each `tools/list`. */
+/**
+ * Reads the schemas the manager captured from each `tools/list`. An evidence
+ * row does not say which of a server's accounts the proxy called, so when the
+ * accounts list the tool with different schemas there is no schema to check
+ * against, and the call is left unchecked.
+ */
 export function listedInputSchemaFrom(
   manager: MCPClientManager,
 ): ListedInputSchema {
@@ -42,11 +48,17 @@ export function listedInputSchemaFrom(
     try {
       const group = getManagerConnections(manager)?.[serverId];
       const keys = group?.length ? group.map((c) => c.key) : [serverId];
-      for (const key of keys) {
-        const tool = manager
-          .getCapturedToolDeclarations(key)
-          ?.tools.find((t) => t.name === toolName);
-        if (tool?.inputSchema !== undefined) return tool.inputSchema;
+      const listed = keys
+        .map(
+          (key) =>
+            manager
+              .getCapturedToolDeclarations(key)
+              ?.tools.find((t) => t.name === toolName)?.inputSchema,
+        )
+        .filter((schema) => schema !== undefined);
+      const first = listed[0];
+      if (listed.every((s) => canonicalJson(s) === canonicalJson(first))) {
+        return first;
       }
     } catch (error) {
       // No schema means no argument check; the span keeps its cause.

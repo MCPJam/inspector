@@ -10,7 +10,12 @@
  */
 import { describe, expect, test } from "vitest";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
-import { annotateSpansWithEvidence } from "../harness-evidence-spans";
+import type { ConnectionsByServerId, MCPClientManager } from "@mcpjam/sdk";
+import { setManagerConnections } from "../../../utils/mcp-connections.js";
+import {
+  annotateSpansWithEvidence,
+  listedInputSchemaFrom,
+} from "../harness-evidence-spans";
 import type { CanonicalMcpCall, MergeResult } from "../harness-evidence-merge";
 
 function toolSpan(over: Partial<EvalTraceSpan> = {}): EvalTraceSpan {
@@ -119,6 +124,43 @@ describe("a matched call the tool answered with an error result", () => {
       expect(span).not.toHaveProperty("errorSource");
       expect(span).not.toHaveProperty("invalidArguments");
     }
+  });
+});
+
+describe("the schema a call is checked against", () => {
+  const limitTo = (maximum: number) => ({
+    type: "object",
+    properties: { limit: { type: "integer", maximum } },
+  });
+  // Two accounts of one server, each listing `search` with the given schema.
+  const lookupFor = (work: unknown, personal: unknown) => {
+    const listed: Record<string, unknown> = { work, personal };
+    const manager = {
+      getCapturedToolDeclarations: (key: string) => ({
+        tools: [{ name: "search", inputSchema: listed[key] }],
+      }),
+    } as unknown as MCPClientManager;
+    setManagerConnections(manager, {
+      "server-1": [
+        { key: "work", connectionId: "conn-work" },
+        { key: "personal", connectionId: "conn-personal" },
+      ],
+    } as unknown as ConnectionsByServerId);
+    return listedInputSchemaFrom(manager);
+  };
+
+  test("is the one every account of the server lists", () => {
+    expect(lookupFor(limitTo(100), limitTo(100))("server-1", "search")).toEqual(
+      limitTo(100),
+    );
+  });
+
+  test("is none when the accounts list different schemas", () => {
+    // The evidence row does not say which account the proxy called, so
+    // checking against either would name the wrong paths for the other.
+    expect(
+      lookupFor(limitTo(100), limitTo(1000))("server-1", "search"),
+    ).toBeUndefined();
   });
 });
 
