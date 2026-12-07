@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { Hono } from "hono";
+import { STAGE_ANALYZER_VERSION } from "@mcpjam/sdk/contract";
 import Ajv2020 from "ajv/dist/2020.js";
 
 const { validateGuestTokenMock, convexQueryMock } = vi.hoisted(() => ({
@@ -209,11 +210,11 @@ describe("GET …/eval-runs/:runId/decision-summary", () => {
       // Equal to the SAME object the SDK assembler is asserted to produce in
       // sdk/tests/eval-run-decision-summary.test.ts. That is the parity claim.
       const expected = structuredClone(row.expected);
-      // The golden recorded reader 11; preserve it while asserting reader 12.
+      // The golden recorded reader 11; preserve it while asserting this reader.
       for (const item of expected.diagnostics.items) {
         if (item.chain.status === "verified" && item.chain.analyzerVersionAhead) {
           expect(item.chain.analyzerVersionAhead.known).toBe(11);
-          item.chain.analyzerVersionAhead.known = 12;
+          item.chain.analyzerVersionAhead.known = STAGE_ANALYZER_VERSION;
         }
       }
       expect(await res.json()).toEqual(expected);

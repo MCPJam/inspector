@@ -352,5 +352,5 @@ test("the forked vocabulary is closed over its three maps", () => {
 	// checkable HERE is that nothing shipped a partial map.
 	assert.equal(Object.keys(CHAIN_STAGE_LABELS).length, 6);
 	assert.equal(Object.keys(CHAIN_FAILURE_CATEGORY_LABELS).length, 7);
-	assert.equal(Object.keys(CHAIN_REASON_LABELS).length, 29);
+	assert.equal(Object.keys(CHAIN_REASON_LABELS).length, 30);
 });
