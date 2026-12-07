@@ -18,6 +18,7 @@ describe("MCPConformanceTest", () => {
   const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
   const PROMPT_MIME_CHECK = "prompt-embedded-resource-mime-type";
   const PROMPT_CONTENT_CHECK = "prompt-embedded-resource-text-or-blob";
+  const PROMPT_IMAGE_CHECK = "prompt-image-data-base64";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -43,7 +44,8 @@ describe("MCPConformanceTest", () => {
           check.id !== LOGGING_CAPABILITY_CHECK &&
           check.id !== PROMPT_RESOURCE_URI_CHECK &&
           check.id !== PROMPT_MIME_CHECK &&
-          check.id !== PROMPT_CONTENT_CHECK
+          check.id !== PROMPT_CONTENT_CHECK &&
+          check.id !== PROMPT_IMAGE_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -68,7 +70,11 @@ describe("MCPConformanceTest", () => {
         skipReason: "could-not-run",
         details: { missingInput: "promptSelection" },
       });
-      for (const id of [PROMPT_MIME_CHECK, PROMPT_CONTENT_CHECK]) {
+      for (const id of [
+        PROMPT_MIME_CHECK,
+        PROMPT_CONTENT_CHECK,
+        PROMPT_IMAGE_CHECK,
+      ]) {
         expect(result.checks.find((check) => check.id === id)).toMatchObject({
           status: "skipped",
           skipReason: "could-not-run",

@@ -96,6 +96,10 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompt Embedded Resource Text Or Blob",
     description: "Embedded prompt resources include text or Base64 blob data.",
   },
+  "prompt-image-data-base64": {
+    title: "Prompt Image Data Base64",
+    description: "Prompt image data uses standard Base64 encoding.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",

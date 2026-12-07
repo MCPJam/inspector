@@ -206,6 +206,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "prompt-embedded-resource-mime-type",
       "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-uri-valid",
+      "prompt-image-data-base64",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
 
@@ -340,6 +341,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "prompt-embedded-resource-mime-type",
       "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-uri-valid",
+      "prompt-image-data-base64",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
     for (const id of LEGACY_ONLY) {
