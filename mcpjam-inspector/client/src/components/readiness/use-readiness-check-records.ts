@@ -39,9 +39,9 @@ export function useCheckSubmission(
           (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
         )[0]?.id;
     },
-    [projectId, serverId, flowId, attempt],
+    [projectId, serverId, flowId],
   );
-  const record = useReadinessResource(load);
+  const record = useReadinessResource(load, attempt);
   const id = createdId ?? (record.state === "ready" ? record.value : undefined);
 
   function ensure() {

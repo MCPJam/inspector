@@ -49,7 +49,7 @@ export function ReadinessRunNotice({
       {!running && failure && <ErrorCard error={failure} />}
       {recordError && (
         <p role="alert" className="text-sm text-destructive">
-          Could not load saved checks.
+          Could not load saved checks. Select Retry loading checks to try again.
         </p>
       )}
       {unavailable && (

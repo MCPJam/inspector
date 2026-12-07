@@ -7,7 +7,8 @@ type Snapshot<T> =
 
 /** Subscribe to an abortable read for the current readiness selection. */
 export function useReadinessResource<T>(
-  load: ((signal: AbortSignal) => Promise<T>) | undefined,
+  load: ((signal: AbortSignal, attempt: number) => Promise<T>) | undefined,
+  attempt = 0,
 ) {
   const resource = useMemo(() => {
     let snapshot: Snapshot<T> = { state: "loading" };
@@ -25,7 +26,7 @@ export function useReadinessResource<T>(
         if (!request && load && snapshot.state === "loading") {
           request = new AbortController();
           const { signal } = request;
-          void load(signal).then(
+          void load(signal, attempt).then(
             (value) => publish({ state: "ready", value }, signal),
             () => publish({ state: "error" }, signal),
           );
@@ -39,6 +40,6 @@ export function useReadinessResource<T>(
         };
       },
     };
-  }, [load]);
+  }, [load, attempt]);
   return useSyncExternalStore(resource.subscribe, resource.getSnapshot);
 }

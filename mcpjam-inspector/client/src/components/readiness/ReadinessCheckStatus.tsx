@@ -28,9 +28,9 @@ export function useReadinessCheckStatus({
       submissionId
         ? listSubmissionEvents({ projectId, submissionId }, "status", signal)
         : Promise.resolve([]),
-    [projectId, submissionId, attempt],
+    [projectId, submissionId],
   );
-  const result = useReadinessResource(submissionId ? load : undefined);
+  const result = useReadinessResource(submissionId ? load : undefined, attempt);
   const state = submissionId ? result.state : "ready";
   const latest = result.state === "ready" ? result.value[0] : undefined;
   const event =

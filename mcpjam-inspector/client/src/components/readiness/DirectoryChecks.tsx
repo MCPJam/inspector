@@ -120,7 +120,7 @@ export function DirectoryChecks({
     session.error ??
     run.error ??
     (windowRun?.status === "failed"
-      ? (windowRun.errorMessage ?? "Checks did not finish.")
+      ? (windowRun.errorMessage ?? "Readiness checks did not finish. Select Retry checks to run them again.")
       : undefined);
   const totals = (view?.steps ?? []).reduce(
     (sum, { counts }) => ({
@@ -191,7 +191,7 @@ export function DirectoryChecks({
       setPendingRun({ id: receipt.runId, previousId: windowRun?.id });
       session.watchRun(receipt.runId);
     } catch (failure) {
-      setError(`Could not start readiness checks. ${sentenceOf(failure)}`);
+      setError(`Could not start readiness checks. ${sentenceOf(failure)} Select Retry checks to start a new run.`);
     } finally {
       starting.current = false;
       setLaunching(false);
