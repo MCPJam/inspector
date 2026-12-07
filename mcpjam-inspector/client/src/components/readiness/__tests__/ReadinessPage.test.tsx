@@ -287,6 +287,32 @@ describe("ReadinessRoute", () => {
     expect(api.createDirectorySubmission).not.toHaveBeenCalled();
   });
 
+  it("previews the portal rail and shows the existing Claude and ChatGPT logos", async () => {
+    renderRoute("");
+    const directory = screen.getByRole("combobox", { name: "Directory" });
+    expect(directory.querySelector("img")).toHaveAttribute("src", "/claude_logo.png");
+    const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
+    expect(within(rail).getByRole("button", { name: "Connection" })).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Check readiness for Claude" })).toBeVisible();
+    await userEvent.click(directory);
+    const chatgpt = await screen.findByRole("option", { name: "ChatGPT" });
+    expect(chatgpt.querySelector("img")).toHaveAttribute("src", "/openai_logo.png");
+    await userEvent.click(chatgpt);
+    expect(screen.getByRole("combobox", { name: "Directory" }).querySelector("img")).toHaveAttribute("src", "/openai_logo.png");
+    expect(screen.getByRole("heading", { name: "Check readiness for ChatGPT" })).toBeVisible();
+  });
+
+  it("opens the progress panel for the selected directory and returns to portal results", async () => {
+    api.listServerSubmissions.mockResolvedValue([submission()]);
+    renderRoute("");
+    await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
+    const phases = screen.getByRole("list", { name: "Submission phases" });
+    expect(within(phases).getByText("Check").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("heading", { name: "Claude submission status" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to results" }));
+    expect(screen.getByRole("heading", { name: "Claude check results" })).toBeVisible();
+  });
+
   it("saves the selected ready package version before starting ChatGPT checks", async () => {
     const plugin = { ...pluginSubmission(), pluginId: "plugin_one" };
     api.listServerSubmissions.mockResolvedValue([submission(), plugin]);

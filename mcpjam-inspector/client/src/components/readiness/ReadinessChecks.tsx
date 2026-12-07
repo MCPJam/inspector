@@ -1,11 +1,11 @@
-import { Fragment, useId, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import {
   CHATGPT_PLUGIN_FLOW,
   CLAUDE_CONNECTOR_FLOW,
   type DirectoryFlow,
 } from "@mcpjam/sdk/browser";
 import { Button } from "@mcpjam/design-system/button";
+import { Badge } from "@mcpjam/design-system/badge";
 import {
   Select,
   SelectContent,
@@ -15,22 +15,34 @@ import {
 } from "@mcpjam/design-system/select";
 import { ConformanceServerPicker } from "@/components/conformance/ConformancePageChrome";
 import { DirectoryChecks } from "./DirectoryChecks";
-import { ReadinessCheckStatus } from "./ReadinessCheckStatus";
+import { useReadinessCheckStatus } from "./ReadinessCheckStatus";
 import type { SavedServer } from "./ReadinessPage";
 import { useCheckSubmission } from "./use-readiness-check-records";
 
 const DIRECTORIES = [
-  { name: "Claude", flow: CLAUDE_CONNECTOR_FLOW },
-  { name: "ChatGPT", flow: CHATGPT_PLUGIN_FLOW },
+  { name: "Claude", logo: "/claude_logo.png", flow: CLAUDE_CONNECTOR_FLOW },
+  { name: "ChatGPT", logo: "/openai_logo.png", flow: CHATGPT_PLUGIN_FLOW },
 ] as const;
+
+function DirectoryLabel({ name, logo }: { name: string; logo: string }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <img src={logo} alt="" className="size-4 rounded-sm object-contain" />
+      {name}
+    </span>
+  );
+}
+
 function ServerChecks({
   projectId,
   server,
   directory,
+  renderHeader,
 }: {
   projectId: string;
   server: SavedServer;
   directory: DirectoryFlow["directory"];
+  renderHeader: (action?: ReactNode) => ReactNode;
 }) {
   const [attempt, setAttempt] = useState(0);
   const claude = useCheckSubmission(
@@ -46,9 +58,62 @@ function ServerChecks({
     attempt,
   );
   const records = [claude, chatgpt];
+  const claudeStatus = useReadinessCheckStatus({
+    directory: "Claude",
+    projectId,
+    submissionId: claude.id,
+    ensureSubmission: claude.ensure,
+  });
+  const chatgptStatus = useReadinessCheckStatus({
+    directory: "ChatGPT",
+    projectId,
+    submissionId: chatgpt.id,
+    ensureSubmission: chatgpt.ensure,
+  });
+  const statuses = [claudeStatus, chatgptStatus];
   const index = directory === "claude" ? 0 : 1;
   const record = records[index];
-  const flow = DIRECTORIES[index].flow;
+  const { flow, name } = DIRECTORIES[index];
+  const renderStatus = (i: number) => {
+    const directory = DIRECTORIES[i];
+    const entry = records[i];
+    const status = statuses[i];
+    const action =
+      entry.state === "error" ? "Retry loading status" : status.action;
+    return (
+      <Button
+        key={directory.name}
+        size="sm"
+        variant="ghost"
+        disabled={entry.state === "loading" || status.state === "loading"}
+        aria-label={`${action} for ${directory.name}`}
+        aria-description={entry.state === "ready" ? status.label : undefined}
+        onClick={
+          entry.state === "error"
+            ? () => setAttempt(attempt + 1)
+            : status.onAction
+        }
+      >
+        <DirectoryLabel {...directory} />
+        <Badge variant="outline" className="font-normal text-muted-foreground">
+          {entry.state === "loading"
+            ? "Loading…"
+            : entry.state === "error"
+              ? "Unavailable"
+              : status.label}
+        </Badge>
+      </Button>
+    );
+  };
+  const statusStrip = (
+    <section
+      aria-label="Submission status"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border py-2"
+    >
+      <h2 className="text-xs font-medium">Submission status</h2>
+      {DIRECTORIES.map((_, i) => renderStatus(i))}
+    </section>
+  );
   return (
     <>
       <DirectoryChecks
@@ -56,49 +121,22 @@ function ServerChecks({
         projectId={projectId}
         server={server}
         flow={flow}
+        directoryName={name}
+        renderHeader={renderHeader}
+        statusStrip={statusStrip}
+        progressStatus={
+          <section className="space-y-1 rounded-lg border border-border p-4">
+            <h2 className="text-sm font-medium">{name} submission status</h2>
+            {renderStatus(index)}
+          </section>
+        }
         submissionId={record.id}
         recordState={record.state}
         ensureSubmission={record.ensure}
         onRetry={() => setAttempt(attempt + 1)}
       />
-      <section className="rounded-lg border border-border px-4 py-3 sm:px-5">
-        <h2 className="text-base font-semibold">Submission status</h2>
-        <p className="text-sm text-muted-foreground">
-          Record what each directory tells you.
-        </p>
-        <div className="mt-2 divide-y divide-border">
-          {DIRECTORIES.map(({ name }, i) => {
-            const entry = records[i];
-            return entry.state === "ready" ? (
-              <ReadinessCheckStatus
-                key={name}
-                directory={name}
-                projectId={projectId}
-                submissionId={entry.id}
-                ensureSubmission={entry.ensure}
-              />
-            ) : (
-              <div
-                key={name}
-                className="flex items-center justify-between gap-2 py-2 text-sm"
-              >
-                <span>{name}</span>
-                {entry.state === "error" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setAttempt(attempt + 1)}
-                  >
-                    Retry loading status
-                  </Button>
-                ) : (
-                  <span className="text-muted-foreground">Loading status…</span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      {claudeStatus.dialog}
+      {chatgptStatus.dialog}
     </>
   );
 }
@@ -120,100 +158,72 @@ export function ReadinessChecks({
 }) {
   const [directory, setDirectory] =
     useState<DirectoryFlow["directory"]>("claude");
+  const directoryChoice = DIRECTORIES[directory === "claude" ? 0 : 1];
   const server = servers.find(({ server }) => server.name === selected);
-  const serverLabel = useId();
+  const renderHeader = (runAction?: ReactNode) => (
+    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-border pb-4">
+      <div className="space-y-2">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Marketplace readiness
+        </h1>
+        <ConformanceServerPicker
+          servers={servers.map((entry) => entry.server)}
+          loading={loading}
+          selectedName={server?.server.name ?? null}
+          onSelect={onSelect}
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="ghost" size="sm" onClick={onSubmissions}>
+          Saved submissions
+        </Button>
+        <Select
+          value={directory}
+          onValueChange={(value) =>
+            setDirectory(value === "openai" ? "openai" : "claude")
+          }
+        >
+          <SelectTrigger aria-label="Directory" size="sm" className="w-40">
+            <SelectValue>
+              <DirectoryLabel {...directoryChoice} />
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {DIRECTORIES.map((choice) => (
+              <SelectItem
+                key={choice.flow.directory}
+                value={choice.flow.directory}
+              >
+                <DirectoryLabel {...choice} />
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {runAction}
+      </div>
+    </header>
+  );
+
   return (
     <div className="h-full min-h-0 overflow-y-auto bg-background text-foreground">
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-6 sm:py-7">
-        <header className="space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="text-2xl font-semibold">Marketplace readiness</h1>
-            <Button variant="ghost" size="sm" onClick={onSubmissions}>
-              Saved submissions
-            </Button>
-          </div>
-          <ol
-            aria-label="Submission phases"
-            className="flex flex-wrap items-center gap-2 text-sm"
-          >
-            {["Check", "Prepare", "Submit", "Track"].map((phase, index) => (
-              <Fragment key={phase}>
-                {index > 0 && (
-                  <li aria-hidden="true">
-                    <ChevronRight className="size-3 text-muted-foreground" />
-                  </li>
-                )}
-                <li
-                  aria-current={index === 0 ? "step" : undefined}
-                  className={
-                    index === 0
-                      ? "rounded-md bg-accent px-2 py-1 font-medium text-accent-foreground"
-                      : "text-muted-foreground"
-                  }
-                >
-                  {phase}
-                  {index > 0 && <span className="sr-only">, unavailable</span>}
-                </li>
-              </Fragment>
-            ))}
-          </ol>
-        </header>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div className="flex items-center gap-2">
-            <span id={serverLabel} className="text-sm font-medium">
-              Server
-            </span>
-            <ConformanceServerPicker
-              servers={servers.map((entry) => entry.server)}
-              loading={loading}
-              selectedName={server?.server.name ?? null}
-              onSelect={onSelect}
-              labelledBy={serverLabel}
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <span
-              className="text-sm font-medium"
-              id={`${serverLabel}-directory`}
-            >
-              Directory
-            </span>
-            <Select
-              value={directory}
-              onValueChange={(value) =>
-                setDirectory(value === "openai" ? "openai" : "claude")
-              }
-            >
-              <SelectTrigger
-                aria-labelledby={`${serverLabel}-directory`}
-                size="sm"
-                className="w-32"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {DIRECTORIES.map(({ name, flow }) => (
-                  <SelectItem key={flow.directory} value={flow.directory}>
-                    {name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
+      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-8 sm:py-7">
         {projectId && server ? (
           <ServerChecks
             key={`${projectId}:${server.id}`}
             projectId={projectId}
             server={server}
             directory={directory}
+            renderHeader={renderHeader}
           />
         ) : (
-          <p className="rounded-lg border border-border p-5 text-sm text-muted-foreground">
-            {loading
-              ? "Loading saved servers…"
-              : "Choose a saved server to run marketplace checks."}
-          </p>
+          <>
+            {renderHeader()}
+            <p className="py-5 text-sm text-muted-foreground">
+              {loading
+                ? "Loading saved servers…"
+                : "Choose a saved server to run marketplace checks."}
+            </p>
+          </>
         )}
       </main>
     </div>

@@ -1,5 +1,4 @@
 import { useCallback, useState } from "react";
-import { Button } from "@mcpjam/design-system/button";
 import {
   listSubmissionEvents,
   recordSubmissionEvent,
@@ -10,7 +9,7 @@ import { RecordStatusDialog } from "./RecordStatusDialog";
 import { STATUS_LABELS } from "./SubmissionStatus";
 import { useReadinessResource } from "./use-readiness-resource";
 
-export function ReadinessCheckStatus({
+export function useReadinessCheckStatus({
   directory,
   projectId,
   submissionId,
@@ -44,49 +43,36 @@ export function ReadinessCheckStatus({
     ? (STATUS_LABELS[event.state] ?? event.state)
     : "Not set";
 
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 py-2">
-      <div>
-        <p className="text-sm font-medium">{directory}</p>
-        <p className="text-xs text-muted-foreground" role="status">
-          {state === "loading"
-            ? "Loading status…"
-            : state === "error"
-              ? "Could not load status."
-              : event
-                ? `${label} · Recorded ${dayOf(event.createdAt)}`
-                : label}
-        </p>
-      </div>
-      {state === "error" ? (
-        <Button size="sm" variant="outline" onClick={() => retry(attempt + 1)}>
-          Retry
-        </Button>
-      ) : (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={state === "loading"}
-          onClick={() => setOpen(true)}
-        >
-          {event ? "Update status" : "Record status"}
-          <span className="sr-only"> for {directory}</span>
-        </Button>
-      )}
-      {open && (
-        <RecordStatusDialog
-          directory={directory}
-          first={false}
-          onClose={() => setOpen(false)}
-          onRecord={async (bodies) => {
-            const scope = { projectId, submissionId: await ensureSubmission() };
-            for (const body of bodies) {
-              const saved = await recordSubmissionEvent(scope, body);
-              if (saved.kind === "status") setRecorded(saved);
-            }
-          }}
-        />
-      )}
-    </div>
-  );
+  return {
+    label:
+      state === "loading"
+        ? "Loading status…"
+        : state === "error"
+          ? "Could not load status"
+          : event
+            ? `${label} · Recorded ${dayOf(event.createdAt)}`
+            : label,
+    state,
+    action:
+      state === "error"
+        ? "Retry loading status"
+        : event
+          ? "Update status"
+          : "Record status",
+    onAction: () => (state === "error" ? retry(attempt + 1) : setOpen(true)),
+    dialog: open ? (
+      <RecordStatusDialog
+        directory={directory}
+        first={false}
+        onClose={() => setOpen(false)}
+        onRecord={async (bodies) => {
+          const scope = { projectId, submissionId: await ensureSubmission() };
+          for (const body of bodies) {
+            const saved = await recordSubmissionEvent(scope, body);
+            if (saved.kind === "status") setRecorded(saved);
+          }
+        }}
+      />
+    ) : null,
+  };
 }

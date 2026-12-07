@@ -523,6 +523,7 @@ export function useDirectorySubmission({
     reviewIssues,
     ...status,
     run: runner.state,
+    cancelRun: runner.cancel,
     watchRun: watch,
     startRun,
     setAnswer: store.setAnswer,

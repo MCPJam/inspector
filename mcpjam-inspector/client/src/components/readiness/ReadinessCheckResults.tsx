@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   directoryFlowField,
   type DirectoryFlow,
@@ -8,7 +8,7 @@ import {
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { citationOf, EvidenceDrawer } from "./EvidenceDrawer";
-import { evidenceNote } from "./EvidenceStatus";
+import { evidenceNote, EvidenceStatusBadge } from "./EvidenceStatus";
 import { severityOf, SOURCE } from "./McpjamChecks";
 import { PortalStepRail } from "./PortalStepRail";
 import type { SubmissionScope } from "@/lib/apis/directory-submissions-api";
@@ -37,11 +37,13 @@ export function ReadinessCheckResults({
   scope,
   runId,
   steps,
+  beforeResults,
 }: {
   flow: DirectoryFlow;
   scope?: SubmissionScope;
   runId?: string;
   steps?: PlacedStep[];
+  beforeResults: ReactNode;
 }) {
   const [selectedStep, setSelectedStep] = useState<number>();
   const [evidence, setEvidence] = useState<PlacedFinding>();
@@ -90,8 +92,21 @@ export function ReadinessCheckResults({
             >
               {status}
             </Badge>
+            {status !== "Not checked" && (
+              <EvidenceStatusBadge status={entry.evidenceStatus} />
+            )}
           </div>
-          <p className="text-xs text-muted-foreground">{observation}</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <p>{observation}</p>
+            <Button
+              size="sm"
+              variant="link"
+              className="h-auto p-0 underline"
+              onClick={() => setEvidence(entry)}
+            >
+              Show evidence<span className="sr-only"> for {finding.title}</span>
+            </Button>
+          </div>
           {rule && (
             <a
               className="inline-block text-xs text-muted-foreground underline underline-offset-2"
@@ -106,19 +121,17 @@ export function ReadinessCheckResults({
             <p className="text-sm">{finding.remediation}</p>
           )}
         </div>
-        <Button size="sm" variant="ghost" onClick={() => setEvidence(entry)}>
-          Evidence<span className="sr-only"> for {finding.title}</span>
-        </Button>
       </li>
     );
   };
 
   return (
-    <div className="grid gap-5 md:grid-cols-[14rem_minmax(0,1fr)]">
+    <div className="grid items-start gap-5 md:grid-cols-[14rem_minmax(0,1fr)]">
       <PortalStepRail
         label="Directory portal steps"
         showCompletionMarks={false}
-        active={active}
+        preview={!runId}
+        active={runId ? active : -1}
         marked={() => Boolean(runId)}
         onSelect={(index) => {
           setSelectedStep(index);
@@ -135,59 +148,53 @@ export function ReadinessCheckResults({
           };
         })}
       />
-      <section className="min-w-0 rounded-lg border border-border bg-card px-4 py-4 sm:px-5">
-        <h2 className="text-base font-semibold">{step.title}</h2>
-        {!runId ? (
-          <p className="mt-2 text-sm text-muted-foreground">
-            Results appear here after a run.
-          </p>
-        ) : (
-          <>
-            {outstanding.length > 0 && (
-              <ul className="divide-y divide-border">{outstanding.map(row)}</ul>
-            )}
-            {result && result.fieldIssues.length > 0 && (
-              <section className="mt-3 rounded-md border border-border p-3">
-                <h3 className="text-sm font-medium">Fields to fill</h3>
-                <ul className="mt-2 space-y-2 text-sm">
-                  {result.fieldIssues.map((issue) => (
-                    <li key={`${issue.key}:${issue.code}`}>
-                      <span className="font-medium">{labelFor(issue.key)}</span>
-                      <p className="text-muted-foreground">{issue.message}</p>
-                    </li>
-                  ))}
-                </ul>
-                <a
-                  className="mt-2 inline-block text-sm underline"
-                  href={flow.source.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  View official requirements
-                </a>
-              </section>
-            )}
-            {passes.length > 0 && (
-              <details className="mt-3 rounded-md border border-border px-3 py-2">
-                <summary className="cursor-pointer text-sm font-medium">
-                  {passes.filter((entry) => outcome(entry) === "Passed").length}{" "}
-                  passed
-                  {passes.some(
-                    (entry) => outcome(entry) === "Does not apply",
-                  ) &&
-                    ` · ${passes.filter((entry) => outcome(entry) === "Does not apply").length} do not apply`}
-                </summary>
-                <ul className="divide-y divide-border">{passes.map(row)}</ul>
-              </details>
-            )}
-            {!result?.findings.length && !result?.fieldIssues.length && (
-              <p className="mt-2 text-sm text-muted-foreground">
-                No results for this portal step.
-              </p>
-            )}
-          </>
-        )}
-      </section>
+      {runId ? (
+        <section className="min-w-0 md:border-l md:border-border md:pl-6">
+          <h2 className="text-base font-semibold">{step.title}</h2>
+          {outstanding.length > 0 && (
+            <ul className="divide-y divide-border">{outstanding.map(row)}</ul>
+          )}
+          {result && result.fieldIssues.length > 0 && (
+            <section className="mt-3 rounded-md border border-border p-3">
+              <h3 className="text-sm font-medium">Fields to fill</h3>
+              <ul className="mt-2 space-y-2 text-sm">
+                {result.fieldIssues.map((issue) => (
+                  <li key={`${issue.key}:${issue.code}`}>
+                    <span className="font-medium">{labelFor(issue.key)}</span>
+                    <p className="text-muted-foreground">{issue.message}</p>
+                  </li>
+                ))}
+              </ul>
+              <a
+                className="mt-2 inline-block text-sm underline"
+                href={flow.source.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                View official requirements
+              </a>
+            </section>
+          )}
+          {passes.length > 0 && (
+            <details className="mt-3 rounded-md border border-border px-3 py-2">
+              <summary className="cursor-pointer text-sm font-medium">
+                {passes.filter((entry) => outcome(entry) === "Passed").length}{" "}
+                passed
+                {passes.some((entry) => outcome(entry) === "Does not apply") &&
+                  ` · ${passes.filter((entry) => outcome(entry) === "Does not apply").length} do not apply`}
+              </summary>
+              <ul className="divide-y divide-border">{passes.map(row)}</ul>
+            </details>
+          )}
+          {!result?.findings.length && !result?.fieldIssues.length && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              No results for this portal step.
+            </p>
+          )}
+        </section>
+      ) : (
+        beforeResults
+      )}
       {evidence && scope && runId && (
         <EvidenceDrawer
           flow={flow}

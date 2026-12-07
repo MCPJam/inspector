@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { ArrowRight, LoaderCircle, Play } from "lucide-react";
 import type { DirectoryFlow } from "@mcpjam/sdk/browser";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
@@ -21,6 +21,8 @@ import {
 } from "@/lib/apis/directory-test-plan-api";
 import { dayOf } from "./AnswerOrigin";
 import { checkProgress } from "./check-progress";
+import { ReadinessCheckProgress } from "./ReadinessCheckProgress";
+import { ReadinessCheckStart, ReadinessRunNotice } from "./ReadinessCheckStart";
 import { ReadinessCheckResults } from "./ReadinessCheckResults";
 import { PackagePicker } from "./ReadinessPackagePicker";
 import type { SavedServer } from "./ReadinessPage";
@@ -33,6 +35,10 @@ export function DirectoryChecks({
   projectId,
   server,
   flow,
+  directoryName,
+  renderHeader,
+  statusStrip,
+  progressStatus,
   submissionId,
   recordState,
   ensureSubmission,
@@ -41,6 +47,10 @@ export function DirectoryChecks({
   projectId: string;
   server: SavedServer;
   flow: DirectoryFlow;
+  directoryName: string;
+  renderHeader: (runAction?: ReactNode) => ReactNode;
+  statusStrip: ReactNode;
+  progressStatus: ReactNode;
   submissionId?: string;
   recordState: "loading" | "ready" | "error";
   ensureSubmission: () => Promise<string>;
@@ -64,6 +74,7 @@ export function DirectoryChecks({
     plan: TestPlanView;
   }>();
   const [error, setError] = useState<string>();
+  const [showProgress, setShowProgress] = useState(false);
   const starting = useRef(false);
   const { view, run } = session;
   const scope = submissionId ? { projectId, submissionId } : undefined;
@@ -187,163 +198,208 @@ export function DirectoryChecks({
     }
   }
 
+  const hasResults = Boolean(resultsRunId);
+  const cancelled = windowRun?.status === "cancelled";
+  const packageControls = isChatgpt && (
+    <>
+      {enabled === true && (
+        <PackagePicker
+          plugins={plugins}
+          pluginId={packageId}
+          versions={versions}
+          disabled={running || Boolean(consent)}
+          selected={versionId ?? ""}
+          onVersion={setVersion}
+          onPackage={(id) => {
+            setChosenPackage(id);
+            setVersion("");
+          }}
+        />
+      )}
+      {enabled === false && (
+        <p className="text-sm text-muted-foreground">
+          Enable Agent Plugins to run ChatGPT checks.
+        </p>
+      )}
+      {plugin && versions.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Choose a package with a ready version.
+        </p>
+      )}
+    </>
+  );
+  const runAction =
+    recordState === "error" ? (
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        Retry loading checks
+      </Button>
+    ) : (
+      <Button
+        size="sm"
+        onClick={() => void start()}
+        disabled={
+          recordState !== "ready" ||
+          running ||
+          Boolean(consent) ||
+          run.status === "unavailable" ||
+          (isChatgpt && (enabled !== true || !versionId))
+        }
+      >
+        {running ? (
+          <LoaderCircle
+            className="motion-safe:animate-spin"
+            aria-hidden="true"
+          />
+        ) : !hasResults && !failure && !cancelled ? (
+          <Play aria-hidden="true" />
+        ) : null}
+        {running
+          ? "Running checks…"
+          : failure || cancelled
+            ? "Retry checks"
+            : hasResults
+              ? "Run checks again"
+              : "Run checks"}
+      </Button>
+    );
+  const runNotice = (
+    <ReadinessRunNotice
+      directoryName={directoryName}
+      running={running}
+      failure={failure}
+      recordError={recordState === "error"}
+      unavailable={run.status === "unavailable"}
+      cancelled={cancelled}
+      onCancel={
+        run.status === "running" ? () => void session.cancelRun() : undefined
+      }
+    />
+  );
+
   return (
     <>
-      <section
-        aria-label="Run readiness checks"
-        className="space-y-3 rounded-lg border border-border bg-card p-4 sm:p-5"
-      >
-        {isChatgpt && enabled === true && (
-          <PackagePicker
-            plugins={plugins}
-            pluginId={packageId}
-            versions={versions}
-            disabled={running || Boolean(consent)}
-            selected={versionId ?? ""}
-            onVersion={setVersion}
-            onPackage={(id) => {
-              setChosenPackage(id);
-              setVersion("");
-            }}
-          />
-        )}
-        {isChatgpt && enabled === false && (
-          <p className="text-sm text-muted-foreground">
-            Enable Agent Plugins to run ChatGPT checks.
-          </p>
-        )}
-        {plugin && versions.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            Choose a package with a ready version.
-          </p>
-        )}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1 text-sm" aria-live="polite">
-            <p className="font-medium">
-              {running
-                ? "Running checks…"
-                : refreshing
-                  ? "Updating results…"
-                  : windowRun?.status === "cancelled"
-                    ? "Run cancelled. Run checks again when ready."
-                    : resultsRunId
-                      ? `Last checked${checkedAt ? ` ${dayOf(checkedAt)}` : ""}`
-                      : "No checks run yet"}
+      {renderHeader(hasResults ? runAction : undefined)}
+      {statusStrip}
+      {hasResults && (
+        <div className="space-y-3 pt-5">
+          {packageControls}
+          {runNotice}
+          {(running || failure || refreshing || cancelled) && (
+            <p className="text-xs text-muted-foreground" role="status">
+              {refreshing ? "Updating results. " : ""}Previous results
+              {checkedAt ? ` from ${dayOf(checkedAt)}` : ""}
             </p>
-            <p className="text-xs text-muted-foreground">
-              Rules as of{" "}
-              {new Date(flow.version).toLocaleDateString("en-US", {
-                dateStyle: "medium",
-                timeZone: "UTC",
-              })}
-            </p>
-          </div>
-          {recordState === "error" ? (
-            <Button variant="outline" onClick={onRetry}>
-              Retry loading checks
-            </Button>
-          ) : (
-            <Button
-              onClick={() => void start()}
-              disabled={
-                recordState !== "ready" ||
-                running ||
-                Boolean(consent) ||
-                run.status === "unavailable" ||
-                (isChatgpt && (enabled !== true || !versionId))
-              }
-            >
-              {running && (
-                <LoaderCircle
-                  className="motion-safe:animate-spin"
-                  aria-hidden="true"
-                />
-              )}
-              {running
-                ? "Running checks…"
-                : failure || windowRun?.status === "cancelled"
-                  ? "Retry checks"
-                  : resultsRunId
-                    ? "Run checks again"
-                    : "Run checks"}
-            </Button>
           )}
         </div>
-        {!running && failure && (
-          <p role="alert" className="text-sm text-destructive">
-            {failure} Choose Retry checks to try again.
-          </p>
-        )}
-        {recordState === "error" && (
-          <p role="alert" className="text-sm text-destructive">
-            Could not load saved checks.
-          </p>
-        )}
-        {run.status === "unavailable" && (
-          <p className="text-sm text-muted-foreground">
-            Choose a saved remote server to run checks.
-          </p>
-        )}
-        {resultsRunId && (
-          <div className="space-y-2 border-t border-border pt-3">
-            {(running ||
-              failure ||
-              refreshing ||
-              windowRun?.status === "cancelled") && (
-              <p className="text-xs text-muted-foreground">
-                Previous results{checkedAt ? ` from ${dayOf(checkedAt)}` : ""}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Badge
-                variant="outline"
-                className={
-                  totals.blockers
-                    ? "border-destructive/40 text-destructive"
-                    : undefined
-                }
-              >
-                {totals.blockers
-                  ? `${totals.blockers} ${totals.blockers === 1 ? "blocker" : "blockers"}`
-                  : "No blockers found"}
-              </Badge>
-              <Badge variant="outline">{totals.fields} fields to fill</Badge>
-              <Badge variant="outline">{totals.flags} likely flags</Badge>
-              <Badge variant="outline">{totals.unchecked} not checked</Badge>
-              <Badge variant="outline">{totals.passed} passed</Badge>
-            </div>
-            {progress && (
-              <p className="text-sm">
-                {progress.cleared} of {progress.original} original blockers
-                cleared · {progress.added} new{" "}
-                {progress.added === 1 ? "blocker" : "blockers"}
-              </p>
-            )}
-            {history?.unavailable && (
-              <p className="text-xs text-muted-foreground">
-                The original run is unavailable for comparison.
-              </p>
-            )}
-            {totals.unchecked > 0 && (
-              <p className="text-xs text-muted-foreground">
-                Some checks could not be evaluated. Open each result to see why.
-              </p>
-            )}
-            {totals.blockers === 0 && (
-              <p className="text-xs text-muted-foreground">
-                The directory decides whether to approve your submission.
-              </p>
-            )}
-          </div>
-        )}
-      </section>
-      <ReadinessCheckResults
-        key={resultsRunId ?? "empty"}
-        flow={flow}
-        scope={scope}
-        runId={resultsRunId}
-        steps={view?.steps}
-      />
+      )}
+      {hasResults && showProgress ? (
+        <ReadinessCheckProgress
+          blockers={totals.blockers}
+          progress={progress}
+          unavailable={history?.unavailable}
+          status={progressStatus}
+          onBack={() => setShowProgress(false)}
+        />
+      ) : (
+        <div className="space-y-5 py-5">
+          {hasResults && (
+            <section
+              className="space-y-3"
+              aria-label="Readiness result summary"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  Rules as of{" "}
+                  {new Date(flow.version).toLocaleDateString("en-US", {
+                    dateStyle: "medium",
+                    timeZone: "UTC",
+                  })}
+                  {checkedAt && ` · Last checked ${dayOf(checkedAt)}`}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowProgress(true)}
+                >
+                  Progress &amp; status <ArrowRight aria-hidden="true" />
+                </Button>
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-xl font-semibold tracking-tight">
+                  {directoryName} check results
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Follow {directoryName}’s portal order. The directory decides
+                  whether to approve your submission.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Badge
+                  variant="outline"
+                  className={
+                    totals.blockers
+                      ? "border-destructive/40 bg-destructive/5 text-destructive"
+                      : undefined
+                  }
+                >
+                  {totals.blockers
+                    ? `${totals.blockers} ${totals.blockers === 1 ? "blocker" : "blockers"}`
+                    : "No blockers found"}
+                </Badge>
+                <Badge
+                  variant="outline"
+                  className="border-warning/55 bg-warning/10"
+                >
+                  {totals.fields} fields to fill
+                </Badge>
+                <Badge
+                  variant="outline"
+                  className="border-warning/55 bg-warning/10"
+                >
+                  {totals.flags} likely flags
+                </Badge>
+                <Badge
+                  variant="outline"
+                  className="border-dashed text-muted-foreground"
+                >
+                  {totals.unchecked} not checked
+                </Badge>
+                <Badge
+                  variant="outline"
+                  className="border-success/40 bg-success/10"
+                >
+                  {totals.passed} passed
+                </Badge>
+              </div>
+              {progress && (
+                <p className="text-sm text-muted-foreground">
+                  {progress.cleared} of {progress.original} original blockers
+                  cleared · {progress.added} new{" "}
+                  {progress.added === 1 ? "blocker" : "blockers"}
+                </p>
+              )}
+            </section>
+          )}
+          <ReadinessCheckResults
+            key={resultsRunId ?? "empty"}
+            flow={flow}
+            scope={scope}
+            runId={resultsRunId}
+            steps={view?.steps}
+            beforeResults={
+              <ReadinessCheckStart
+                directoryName={directoryName}
+                server={server.server}
+                running={running}
+                loading={recordState === "loading"}
+                runNotice={runNotice}
+                runAction={runAction}
+                packageControls={packageControls}
+              />
+            }
+          />
+        </div>
+      )}
       {consent && (
         <TestPlanConsentDialog
           saved={consent.plan}
