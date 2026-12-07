@@ -218,7 +218,8 @@ it("keeps an opted-out case out of pending grading", () => {
 });
 
 it.each([
-  ["failed", true],
+  ["completed", true],
+  ["failed", false],
   ["cancelled", false],
 ] as const)(
   "waits for the judge on a %s iteration only when the judge grades it",
@@ -242,5 +243,27 @@ it.each([
         .find((row) => row.textContent?.includes("Outcome achieved"))!,
     );
     expect(outcome.queryByText("Waiting for the judge.") !== null).toBe(waits);
+    expect(outcome.queryByText("Judging…") !== null).toBe(waits);
+    if (!waits) {
+      expect(outcome.getByText("Not run for this iteration")).toBeVisible();
+    }
   },
 );
+
+it("offers no retry when grading failed on an iteration the judge never grades", () => {
+  const ended = { ...iteration, status: "failed" as const };
+  selected.run = {
+    ...run,
+    goalCompletionStatus: "failed",
+    goalCompletion: undefined,
+  };
+  const target = buildRunResultsMatrix({
+    run,
+    runs: [],
+    iterations: [ended],
+    hostNamesById: new Map(),
+  }).targets[0]!;
+  render(<IterationReport iteration={ended} target={target} />);
+  expect(screen.queryByText(/could not grade/)).toBeNull();
+  expect(screen.getByText("Not run for this iteration")).toBeVisible();
+});
