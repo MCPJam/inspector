@@ -27,6 +27,8 @@ async function runFlow({
   invalidClientError = "invalid_client",
   omitInvalidTokenChallenge = false,
   advertiseRegistration = true,
+  clientCredentialsOnlyMetadata = false,
+  omitTokenEndpoint = false,
 }: {
   protocolVersion?: OAuthConformanceConfig["protocolVersion"];
   registrationStrategy?: OAuthConformanceConfig["registrationStrategy"];
@@ -35,6 +37,8 @@ async function runFlow({
   invalidClientError?: string;
   omitInvalidTokenChallenge?: boolean;
   advertiseRegistration?: boolean;
+  clientCredentialsOnlyMetadata?: boolean;
+  omitTokenEndpoint?: boolean;
 } = {}) {
   const authServerUrl = "https://auth.example.com";
   const serverUrl = `${authServerUrl}/mcp`;
@@ -52,7 +56,10 @@ async function runFlow({
       if (headers.get("Mcp-Session-Id")) {
         return jsonResponse({ error: "unknown_session" }, 404);
       }
-      if (omitInvalidTokenChallenge && headers.get("Authorization") === "Bearer invalid-access-token") {
+      if (
+        omitInvalidTokenChallenge &&
+        headers.get("Authorization") === "Bearer invalid-access-token"
+      ) {
         return new Response(null, { status: 401 });
       }
       if (headers.get("Authorization") !== "Bearer access-token") {
@@ -85,10 +92,26 @@ async function runFlow({
     }
 
     if (url === `${authServerUrl}/.well-known/oauth-authorization-server`) {
+      if (clientCredentialsOnlyMetadata) {
+        return jsonResponse({
+          issuer: authServerUrl,
+          ...(omitTokenEndpoint
+            ? {}
+            : { token_endpoint: `${authServerUrl}/token` }),
+          grant_types_supported: ["client_credentials"],
+          token_endpoint_auth_methods_supported: [
+            "client_secret_basic",
+            "client_secret_post",
+          ],
+          response_types_supported: ["token"],
+        });
+      }
       return jsonResponse({
         issuer: authServerUrl,
         authorization_endpoint: `${authServerUrl}/authorize`,
-        token_endpoint: `${authServerUrl}/token`,
+        ...(omitTokenEndpoint
+          ? {}
+          : { token_endpoint: `${authServerUrl}/token` }),
         ...(advertiseRegistration
           ? { registration_endpoint: `${authServerUrl}/register` }
           : {}),
@@ -164,7 +187,9 @@ it("leaves client_credentials incomplete on invalid_grant", async () => {
     invalidClientError: "invalid_grant",
   });
   expect(result.outcome).toBe("incomplete");
-  expect(result.steps.find((step) => step.step === "oauth_invalid_client")).toMatchObject({
+  expect(
+    result.steps.find((step) => step.step === "oauth_invalid_client")
+  ).toMatchObject({
     status: "skipped",
     skipReason: "could-not-run",
   });
@@ -282,4 +307,59 @@ it("does not add a DCR result when OAuth conformance checks are disabled", async
     result.steps.some((step) => step.step === "oauth_dcr_http_redirect_uri")
   ).toBe(false);
   expect(result.outcome).toBe("passed");
+});
+
+describe("client_credentials-only authorization server metadata (#8794)", () => {
+  it.each(protocolVersions)(
+    "passes in client_credentials mode without authorization_endpoint, code response type, or PKCE on %s",
+    async (protocolVersion) => {
+      const { result } = await runFlow({
+        protocolVersion,
+        mode: "client_credentials",
+        clientCredentialsOnlyMetadata: true,
+      });
+
+      expect(result.outcome).toBe("passed");
+      expect(result.passed).toBe(true);
+      expect(
+        result.steps.find((step) => step.step === "token_request")?.status
+      ).toBe("passed");
+    }
+  );
+
+  it.each(protocolVersions)(
+    "still rejects missing authorization_endpoint in authorization_code (headless) mode on %s",
+    async (protocolVersion) => {
+      const { result } = await runFlow({
+        protocolVersion,
+        mode: "headless",
+        clientCredentialsOnlyMetadata: true,
+      });
+
+      expect(result.outcome).toBe("failed");
+      expect(result.passed).toBe(false);
+      expect(
+        result.steps.find(
+          (step) => step.step === "request_authorization_server_metadata"
+        )?.error?.message
+      ).toContain("authorization_endpoint");
+    }
+  );
+
+  it("still requires token_endpoint in client_credentials mode", async () => {
+    const { result } = await runFlow({
+      protocolVersion: "2025-11-25",
+      mode: "client_credentials",
+      clientCredentialsOnlyMetadata: true,
+      omitTokenEndpoint: true,
+    });
+
+    expect(result.outcome).toBe("failed");
+    expect(result.passed).toBe(false);
+    expect(
+      result.steps.find(
+        (step) => step.step === "request_authorization_server_metadata"
+      )?.error?.message
+    ).toContain("token_endpoint");
+  });
 });

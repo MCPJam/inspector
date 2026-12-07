@@ -30,6 +30,8 @@
  * warn-and-continue behavior.
  */
 
+import type { OAuthAuthMode } from "../types.js";
+
 /**
  * Rejection message for authorization-server metadata without RFC 8414's
  * REQUIRED `issuer`. Every era's machine throws it verbatim.
@@ -81,7 +83,7 @@ const ERAS_BEFORE_REQUIRED_S256 = new Set(["2025-03-26", "2025-06-18"]);
 
 /** Whether `protocolVersion` requires the PRM to name an authorization server. */
 export function requiresAdvertisedAuthorizationServers(
-  protocolVersion: string,
+  protocolVersion: string
 ): boolean {
   return !ERAS_BEFORE_REQUIRED_AUTHORIZATION_SERVERS.has(protocolVersion);
 }
@@ -110,11 +112,50 @@ export function requiresAdvertisedS256(protocolVersion: string): boolean {
  * era's policy. A caller-scoped gate is what lets a new era's machine silently
  * omit the check.
  */
+/**
+ * Validates required authorization-server endpoint metadata per RFC 8414.
+ *
+ * The `client_credentials` grant has no user-agent authorization leg, so
+ * RFC 8414 §2 allows a client-credentials-only server to omit
+ * `authorization_endpoint` and `"code"` from `response_types_supported`.
+ * `token_endpoint` remains required for every auth mode.
+ */
+export function validateAuthorizationServerEndpoints(
+  metadata: {
+    authorization_endpoint?: string;
+    token_endpoint?: string;
+    response_types_supported?: readonly string[];
+  },
+  authMode?: OAuthAuthMode
+): void {
+  const isClientCredentials = authMode === "client_credentials";
+  if (!isClientCredentials && !metadata.authorization_endpoint) {
+    throw new Error(
+      "Authorization server metadata missing 'authorization_endpoint'"
+    );
+  }
+  if (!metadata.token_endpoint) {
+    throw new Error("Authorization server metadata missing 'token_endpoint'");
+  }
+  if (
+    !isClientCredentials &&
+    !metadata.response_types_supported?.includes("code")
+  ) {
+    throw new Error(
+      "Authorization server does not support 'code' response type"
+    );
+  }
+}
+
 export function describePkceMetadataNonConformance(
   supportedMethods: readonly string[] | undefined,
   protocolVersion: string,
+  authMode?: OAuthAuthMode
 ): string | undefined {
-  if (!requiresAdvertisedS256(protocolVersion)) {
+  if (
+    authMode === "client_credentials" ||
+    !requiresAdvertisedS256(protocolVersion)
+  ) {
     return undefined;
   }
 
