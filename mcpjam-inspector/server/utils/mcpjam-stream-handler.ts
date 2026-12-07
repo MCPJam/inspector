@@ -2502,7 +2502,7 @@ function parseEngineErrorBody(
             ? `${body.error} ${body.details}`
             : body.error
           : `Backend stream error: ${status} ${bodyText}`,
-        ...(body.code ? { code: body.code } : {}),
+        ...(typeof body.code === "string" && body.code ? { code: body.code } : {}),
         ...(body.details ? { details: body.details } : {}),
         ...(typeof body.retryAfter === "number" &&
         Number.isFinite(body.retryAfter)

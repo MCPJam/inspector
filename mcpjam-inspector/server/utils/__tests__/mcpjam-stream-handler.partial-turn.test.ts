@@ -247,6 +247,29 @@ describe("hosted engine: partial turns", () => {
     );
   });
 
+  it("a refusal whose code is not a string falls back to the HTTP status", async () => {
+    const onConversationComplete = vi.fn();
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: "bad key", code: 401 }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+
+    await handleMCPJamFreeChatModel(
+      turn({ onPartialTurn: vi.fn(async () => {}), onConversationComplete }),
+    );
+    await lastExecution;
+
+    const trace = savedTrace(onConversationComplete);
+    expect(trace.outcome).toBe("failed");
+    const failing = trace.spans.filter((span) => span.status === "error");
+    expect(failing.length).toBeGreaterThan(0);
+    expect(failing.every((span) => span.errorType === "401")).toBe(true);
+  });
+
   it("a failed tool phase saves with its conversation, failed, with the thrower's code", async () => {
     const onPartialTurn = vi.fn(async (_trace: PartialTurnTrace) => {});
     const onConversationComplete = vi.fn();
