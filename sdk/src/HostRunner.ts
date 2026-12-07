@@ -85,6 +85,7 @@ import {
 } from "./mcp-client-manager/tool-converters.js";
 import { assertCallToolResult } from "./mcp-client-manager/result-guards.js";
 import { describeMcpCall } from "./mcp-client-manager/mcp-call-fields.js";
+import { toolCallSpanFields } from "./mcp-client-manager/tool-call-summary.js";
 import { buildMcpAppWidgetSnapshot } from "./widget-snapshots.js";
 import { injectOpenAICompat } from "./widget-helpers.js";
 import {
@@ -933,11 +934,18 @@ export class HostRunner implements HostExecutor {
       // Only calls to an MCP server get the fields; a native tool has none.
       describeCall: (call) =>
         serverIdByTool.has(call.toolName)
-          ? describeMcpCall({
-              ...call,
-              tool: this.tools[call.toolName],
-              signal: options?.abortSignal,
-            })
+          ? {
+              ...describeMcpCall({
+                ...call,
+                tool: this.tools[call.toolName],
+                signal: options?.abortSignal,
+              }),
+              ...toolCallSpanFields(
+                this.tools[call.toolName],
+                call.toolCallId,
+                call.startedAt
+              ),
+            }
           : {},
     });
 

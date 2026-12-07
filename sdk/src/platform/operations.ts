@@ -7,6 +7,7 @@ import {
   resolveSuiteHostTargets,
 } from "./suite-client-targets.js";
 import {
+  formatResourceList,
   resolveByIdOrName,
   resolutionError,
   operationInputError,
@@ -95,6 +96,7 @@ import {
 } from "./suite-run-plans.js";
 import {
   latestFinishedRunFor,
+  latestFinishedRunInProject,
   resolveSuiteForRunListing,
 } from "./eval-suite-run-listing.js";
 import {
@@ -157,6 +159,22 @@ import {
   openMockRunOperation,
   resetMockRunOperation,
 } from "./mock-run-operations.js";
+import {
+  addSessionNoteOperation,
+  getReviewQueueOperation,
+  listReviewFindingsOperation,
+  listSessionNotesOperation,
+  proposeFindingsOperation,
+  removeSessionNoteOperation,
+  updateSessionNoteOperation,
+} from "./review-operations.js";
+import {
+  createSubmitClimbRoundOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  startClimbOperation,
+  stopClimbOperation,
+} from "./climb-operations.js";
 import {
   deleteServerAccountOperation,
   getServerAccountOperation,
@@ -3627,6 +3645,8 @@ export type ListEvalSuiteRunsResult = {
   items: PlatformEvalRun[];
   /** Present only when none of `items` has finished; see `latestFinishedRunFor`. */
   latestFinishedRun?: PlatformEvalRun | null;
+  /** The suite `latestFinishedRun` belongs to, when that is not `suite`. */
+  latestFinishedRunSuite?: { id: string; name: string | null };
 };
 
 export const listEvalSuiteRunsOperation: PlatformOperation<
@@ -3636,13 +3656,15 @@ export const listEvalSuiteRunsOperation: PlatformOperation<
   name: "list_eval_suite_runs",
   title: "List MCPJam eval suite runs",
   description:
-    "List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. The suite is matched by name or ID within the project; without one, the suite holding the project's most recent run is used. A run still in progress has no result yet: when none of the listed runs has finished, `latestFinishedRun` is the newest one that has.",
+    "List recent runs of an eval suite, newest first, with status, pass/fail result, and summary counts. The suite is matched by name or ID within the project; without one, the suite holding the project's most recent run is used. A run still in progress has no result yet: when none of the listed runs has finished, `latestFinishedRun` is the newest one that has, from any suite in the project when none was named (`latestFinishedRunSuite` says which).",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     [
       ...result.items,
       ...(result.latestFinishedRun ? [result.latestFinishedRun] : []),
-    ].map((run) => evalRunRef(run.id, result.suite.id, result.project?.id))
+    ].map((run) =>
+      evalRunRef(run.id, run.suiteId ?? result.suite.id, result.project?.id)
+    )
   ),
   inputSchema: evalSuiteScopedInput,
   async execute(input, { client, signal, onScopeResolved }) {
@@ -3669,11 +3691,25 @@ export const listEvalSuiteRunsOperation: PlatformOperation<
       input.limit,
       listRuns
     );
+    const elsewhere =
+      latestFinishedRun === null && input.suite === undefined
+        ? await latestFinishedRunInProject(client, project, suite.id, signal)
+        : null;
     return {
       project: toSelectedProjectInfo(project),
       suite: { id: suite.id, name: suite.name },
       items,
-      ...(latestFinishedRun === undefined ? {} : { latestFinishedRun }),
+      ...(elsewhere
+        ? {
+            latestFinishedRun: elsewhere.run,
+            latestFinishedRunSuite: {
+              id: elsewhere.suite.id,
+              name: elsewhere.suite.name,
+            },
+          }
+        : latestFinishedRun === undefined
+          ? {}
+          : { latestFinishedRun }),
     };
   },
 };
@@ -3993,7 +4029,8 @@ const composeRunTargetInput = z
       .describe(
         "Client (name or ID) the composed stack runs as." +
           DEPRECATED_HOST_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     serverGroup: z
       .string()
       .trim()
@@ -4259,14 +4296,16 @@ const runEvalSuiteInput = z
       .optional()
       .describe(
         EVAL_CLIENT_SELECTOR_DESCRIPTION + DEPRECATED_HOST_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     hosts: z
       .array(z.string().trim().min(1))
       .min(1)
       .optional()
       .describe(
         EVAL_CLIENTS_SELECTOR_DESCRIPTION + DEPRECATED_HOSTS_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     allAttached: z
       .boolean()
       .optional()
@@ -4935,7 +4974,8 @@ const runEvalCaseInput = z
       .describe(
         "One client ATTACHED to the suite (name or ID) to run this case against, so the run is stamped with that client's configuration. Mutually exclusive with `environment` and `servers`." +
           DEPRECATED_HOST_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     compose: composeRunTargetInput.optional(),
     iterations: RUN_KNOB_FIELDS.iterations,
     repetitions: RUN_KNOB_FIELDS.repetitions,
@@ -5319,7 +5359,8 @@ const evalCaseInput = z.object({
     .optional()
     .describe(
       "DEPRECATED spelling of `checks`, which means exactly this. Per-case check gate (advanced)."
-    ),
+    )
+    .meta({ deprecated: true }),
   model: z
     .string()
     .trim()
@@ -5971,7 +6012,8 @@ const updateEvalSuiteInput = z
       .optional()
       .describe(
         "Client attachments (replace-all)." + DEPRECATED_HOSTS_SELECTOR_SUFFIX
-      ),
+      )
+      .meta({ deprecated: true }),
     settings: z
       .strictObject({
         minimumAccuracy: z.number().min(0).max(100).optional(),
@@ -7298,6 +7340,10 @@ export type GetEvalRunResult = {
    */
   decisionSummary?: PlatformEvalRunDecisionSummary;
 };
+
+/** Registers a climb round after starting its eval run through `run_eval_suite`. */
+export const submitClimbRoundOperation =
+  createSubmitClimbRoundOperation(runEvalSuiteOperation);
 
 export const getEvalRunOperation: PlatformOperation<
   GetEvalRunInput,
@@ -11210,11 +11256,40 @@ async function resolveEnvironmentSelector(
   const preferredHasName = preferred.some(
     (item) => item.name?.toLocaleLowerCase() === normalizedSelector
   );
+  if (
+    !preferredHasName &&
+    !page.items.some(
+      (item) => item.name?.toLocaleLowerCase() === normalizedSelector
+    )
+  ) {
+    throw unknownEnvironmentError(trimmedSelector, project, page.items);
+  }
   return resolveByIdOrName(
     preferredHasName ? preferred : page.items,
     selector,
     "Project environment",
     `project "${project.name}"`
+  );
+}
+
+/**
+ * No environment has this id or name. Unnamed environments (the ad-hoc ones
+ * eval runs and compose create) never match a name: a run shows one under a
+ * label like "MCPJam · eval settings · <model>", which is not its name, so the
+ * message says to use the id rather than claim the project has none.
+ */
+function unknownEnvironmentError(
+  selector: string,
+  project: { name: string },
+  environments: Array<{ id: string; name?: string | null }>
+): PlatformApiError {
+  const named = environments.filter((item) => item.name);
+  const listed =
+    named.length > 0
+      ? ` Named environments: ${formatResourceList(named)}.`
+      : " It has no named environments.";
+  return resolutionError(
+    `Project environment "${selector}" was not found in project "${project.name}".${listed} An unnamed environment, such as the \`environment\` an eval run records, is addressed by its id.`
   );
 }
 
@@ -13137,7 +13212,8 @@ const goalRunsInput = z.object({
     .trim()
     .min(1)
     .optional()
-    .describe("Goal id, from list_goals." + DEPRECATED_GOAL_SELECTOR_SUFFIX),
+    .describe("Goal id, from list_goals." + DEPRECATED_GOAL_SELECTOR_SUFFIX)
+    .meta({ deprecated: true }),
   cursor: z
     .string()
     .trim()
@@ -13316,7 +13392,8 @@ const launchGoalRunInput = z.object({
     .trim()
     .min(1)
     .optional()
-    .describe("Goal id to launch." + DEPRECATED_GOAL_SELECTOR_SUFFIX),
+    .describe("Goal id to launch." + DEPRECATED_GOAL_SELECTOR_SUFFIX)
+    .meta({ deprecated: true }),
   idempotencyKey: z
     .string()
     .trim()
@@ -13440,7 +13517,8 @@ const goalSelectorInput = z.object({
     .trim()
     .min(1)
     .optional()
-    .describe("Goal id." + DEPRECATED_GOAL_SELECTOR_SUFFIX),
+    .describe("Goal id." + DEPRECATED_GOAL_SELECTOR_SUFFIX)
+    .meta({ deprecated: true }),
 });
 
 export type GetGoalInput = z.infer<typeof goalSelectorInput>;
@@ -16351,7 +16429,8 @@ const swarmRunSelectorInput = z.object({
     .trim()
     .min(1)
     .optional()
-    .describe("Swarm run id." + DEPRECATED_SWARM_RUN_SELECTOR_SUFFIX),
+    .describe("Swarm run id." + DEPRECATED_SWARM_RUN_SELECTOR_SUFFIX)
+    .meta({ deprecated: true }),
 });
 
 export type GetSwarmRunInsightsInput = z.infer<typeof swarmRunSelectorInput>;
@@ -16734,7 +16813,8 @@ const studySelectorInput = z.object({
     .describe(
       "Study id (the `id` from list_studies / publish_study)." +
         DEPRECATED_STUDY_SELECTOR_SUFFIX
-    ),
+    )
+    .meta({ deprecated: true }),
 });
 
 export type ListStudiesResult = {
@@ -19591,6 +19671,20 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   closeMockRunOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  // Session review: read what an eval run did, write notes and findings.
+  getReviewQueueOperation,
+  listSessionNotesOperation,
+  addSessionNoteOperation,
+  updateSessionNoteOperation,
+  removeSessionNoteOperation,
+  proposeFindingsOperation,
+  listReviewFindingsOperation,
+  // Climbs: try changes on a mock of the server, one round at a time.
+  startClimbOperation,
+  getClimbOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
   // Server accounts. Tokens are write-only, and the upload and the update are
   // excluded from the MCP catalog and the agent registry: the upload carries a
   // token in its INPUT, and the default decides which account runs with no

@@ -14,6 +14,7 @@ import type {
   ElicitationMode,
 } from "./types.js";
 import type { ManagedMcpClient } from "./managed-mcp-client.js";
+import type { QuestionObserver } from "./tool-call-summary.js";
 
 export const ElicitRequestMethod = "elicitation/create" as const;
 
@@ -119,6 +120,7 @@ export class ElicitationManager {
     { serverId: string; startedAt: number; sequence: number }
   >();
   private pendingSequence = 0;
+  private waitObserver?: QuestionObserver;
 
   /**
    * Sets a server-specific elicitation handler.
@@ -239,18 +241,31 @@ export class ElicitationManager {
     }
   }
 
+  /**
+   * Reports each question's open and close, so a 2025 question can be
+   * charged to the tool call it waited on. Returns the observer.
+   */
+  observeWaits<T extends QuestionObserver>(observer: T): T {
+    this.waitObserver = observer;
+    return observer;
+  }
+
   private beginPending(serverId: string): symbol {
     const token = Symbol("elicitation-pending");
+    const startedAt = Date.now();
     this.pendingElicitationEntries.set(token, {
       serverId,
-      startedAt: Date.now(),
+      startedAt,
       sequence: ++this.pendingSequence,
     });
+    this.waitObserver?.questionOpened(serverId, token, startedAt);
     return token;
   }
 
+  // Reported even after a purge dropped the entry: the question did close.
   private endPending(token: symbol): void {
     this.pendingElicitationEntries.delete(token);
+    this.waitObserver?.questionClosed(token, Date.now());
   }
 
   /**
@@ -308,7 +323,7 @@ export class ElicitationManager {
     const serverSpecific = this.handlers.get(serverId);
 
     if (serverSpecific) {
-      client.setRequestHandler(ElicitRequestMethod, async (request) => {
+      client.setRequestHandler(ElicitRequestMethod, async (request, extra) => {
         // The widened `ManagedMcpClient.setRequestHandler` signature
         // collapses RequestTypeMap to a union, so `request.params` here
         // is the wide `params?: ... | undefined`. The runtime payload
@@ -326,7 +341,8 @@ export class ElicitationManager {
         const pendingToken = this.beginPending(serverId);
         try {
           return await serverSpecific(
-            params ?? ({} as Parameters<ElicitationHandler>[0])
+            params ?? ({} as Parameters<ElicitationHandler>[0]),
+            extra?.mcpReq?.signal ?? extra?.signal
           );
         } finally {
           this.endPending(pendingToken);
@@ -336,7 +352,7 @@ export class ElicitationManager {
     }
 
     if (this.globalCallback) {
-      client.setRequestHandler(ElicitRequestMethod, async (request) => {
+      client.setRequestHandler(ElicitRequestMethod, async (request, extra) => {
         const params = (request as { params?: unknown }).params as
           Record<string, any> | undefined;
 
@@ -369,7 +385,7 @@ export class ElicitationManager {
                 ? params.elicitationId
                 : undefined,
             relatedTaskId,
-          });
+          }, extra?.mcpReq?.signal ?? extra?.signal);
         } finally {
           this.endPending(pendingToken);
         }

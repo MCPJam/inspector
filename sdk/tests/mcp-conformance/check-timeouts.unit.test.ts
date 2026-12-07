@@ -144,6 +144,88 @@ describe("protocol checks that run out of time", () => {
     expect(listResources).not.toHaveBeenCalled();
   });
 
+  it("counts tools/list as one timeout when two checks send it", async () => {
+    const listTools = vi.fn().mockImplementation(never);
+    const listPrompts = vi.fn().mockResolvedValue({ prompts: [] });
+    serveManager({ listTools, listPrompts });
+
+    const result = await run([
+      "tools-list",
+      "tools-input-schemas-valid",
+      "prompts-list",
+    ]);
+
+    expect(result.checks.map(isTimedOutCheck)).toEqual([true, true, false]);
+    expect(result.checks[2]).toMatchObject({
+      id: "prompts-list",
+      status: "passed",
+    });
+    expect(listTools).toHaveBeenCalledTimes(2);
+    expect(listPrompts).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts completion/complete as one timeout when two checks send it", async () => {
+    const complete = vi.fn().mockImplementation(never);
+    const listTools = vi.fn().mockResolvedValue({ tools: [] });
+    serveManager({
+      getManagedClient: vi.fn().mockReturnValue({ complete }),
+      getInitializationInfo: vi.fn().mockReturnValue({
+        protocolVersion: "2025-11-25",
+        serverCapabilities: { completions: {}, prompts: {}, tools: {} },
+      }),
+      listTools,
+    });
+    mockedOperations.listPrompts.mockResolvedValue({
+      prompts: [{ name: "hello-prompt", arguments: [{ name: "name" }] }],
+    });
+
+    const result = await run([
+      "completion-complete",
+      "completions-capability-declared",
+      "tools-list",
+    ]);
+
+    expect(result.checks.map(isTimedOutCheck)).toEqual([true, true, false]);
+    expect(result.checks[2]).toMatchObject({
+      id: "tools-list",
+      status: "passed",
+    });
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips the rest once a different request times out after a repeat", async () => {
+    const listResources = vi.fn().mockResolvedValue({ resources: [] });
+    serveManager({
+      listTools: vi.fn().mockImplementation(never),
+      listPrompts: vi.fn().mockImplementation(never),
+      listResources,
+    });
+
+    const result = await run([
+      "tools-list",
+      "tools-input-schemas-valid",
+      "prompts-list",
+      "resources-list",
+    ]);
+
+    expect(result.checks.map(isTimedOutCheck)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect(result.checks[3]).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: {
+        message:
+          'Skipped because the server stopped responding ("Tools List" and "Prompts List" timed out).',
+      },
+      details: { blockedBy: "tools-list" },
+    });
+    expect(listResources).not.toHaveBeenCalled();
+  });
+
   it.each(["passed", "failed"] as const)(
     "keeps counting across a %s check that only reads connection data",
     async (status) => {

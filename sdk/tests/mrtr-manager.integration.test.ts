@@ -13,6 +13,15 @@ import {
   createMrtrFixtureHandler,
   MRTR_RESOURCE_URI,
 } from "./support/mrtr-fixture.js";
+import { createCapturingFetch, getWireField } from "./support/raw-capture.js";
+import { createMcpHandler, inputRequired } from "@modelcontextprotocol/server";
+import {
+  ToolCallMeter,
+  toolCallSpanFields,
+} from "../src/mcp-client-manager/tool-call-summary.js";
+import { buildMrtrFixtureServer } from "./support/mrtr-fixture.js";
+import { HostRunner } from "../src/HostRunner.js";
+import { scriptedModel } from "./support/scripted-model.js";
 
 /**
  * End-to-end: the real `MCPClientManager` drives the manual multi-round-trip
@@ -98,6 +107,77 @@ describe("MCPClientManager × modern MRTR fixture over HTTP", () => {
     })) as { content: Array<{ text?: string }> };
     expect(result.content[0]?.text).toBe("answer:apples");
     expect(collect).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases a held collector on Stop with upstream cancellation disabled", async () => {
+    const stop = new AbortController();
+    const started = Promise.withResolvers<AbortSignal | undefined>();
+    const held = Promise.withResolvers<Awaited<ReturnType<MrtrInputCollector>>>();
+    const wire = createCapturingFetch(fetch);
+    const released = vi.fn();
+    const collect = vi.fn<MrtrInputCollector>(({ signal }) => {
+      started.resolve(signal);
+      return held.promise;
+    });
+    manager.setMrtrInputCollector("fixture", collect);
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      toolCallCancellation: { modern: false },
+      baseFetch: wire.fetch,
+    });
+    const result = manager
+      .executeTool("fixture", "confirm", { topic: "fruit" }, {
+        respectCancellationPolicy: true,
+        request: { signal: stop.signal },
+      })
+      .finally(released);
+    const stopped = result.catch((error: unknown) => error);
+    try {
+      const collectorSignal = await started.promise;
+      const requestsBeforeStop = wire.exchanges.length;
+      stop.abort();
+
+      await vi.waitFor(() => expect(released).toHaveBeenCalledOnce());
+      expect(await stopped).toBe(stop.signal.reason);
+      expect(collectorSignal).toBe(stop.signal);
+      expect(collectorSignal?.aborted).toBe(true);
+      expect(collect).toHaveBeenCalledOnce();
+      expect(wire.exchanges).toHaveLength(requestsBeforeStop);
+      const methods = wire.exchanges.map(({ request }) =>
+        getWireField(request.json, "method"),
+      );
+      expect(methods.filter((method) => method === "tools/call")).toHaveLength(1);
+      expect(methods).not.toContain("notifications/cancelled");
+    } finally {
+      held.resolve({ q: { action: "decline" } });
+      await stopped;
+    }
+  });
+
+  it("skips collection if Stop happens before an input_required reply is processed", async () => {
+    const stop = new AbortController();
+    const reason = new DOMException("Stopped", "AbortError");
+    const collect = vi.fn(acceptAllCollector());
+    manager.setMrtrInputCollector("fixture", collect, {
+      aroundLeg: async ({ send }) => {
+        const reply = await send();
+        stop.abort(reason);
+        return reply;
+      },
+    });
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      toolCallCancellation: { modern: false },
+    });
+    await expect(
+      manager.executeTool("fixture", "confirm", { topic: "fruit" }, {
+        respectCancellationPolicy: true,
+        request: { signal: stop.signal },
+      }),
+    ).rejects.toBe(reason);
+    expect(collect).not.toHaveBeenCalled();
   });
 
   it.each(["tool", "prompt", "resource"] as const)(
@@ -601,5 +681,228 @@ describe("supportsMrtr: false — a client that never implemented MRTR", () => {
     const info = manager.getInitializationInfo("fixture");
     const caps = (info?.clientCapabilities ?? {}) as Record<string, unknown>;
     expect(caps.elicitation).toBeDefined();
+  });
+});
+
+// ───────── what one tool call cost (KES-1072) ─────────
+
+/** The fixture, plus a state-only round and a tool that answers at once. */
+function buildSummaryServer() {
+  const server = buildMrtrFixtureServer();
+  server.registerTool(
+    "resume",
+    { description: "One state-only round.", inputSchema: {} },
+    async (_args, ctx) =>
+      ctx.mcpReq.requestState() === undefined
+        ? inputRequired({ requestState: "resume-1" })
+        : { content: [{ type: "text" as const, text: "resumed" }] }
+  );
+  server.registerTool(
+    "echo",
+    { description: "Answers at once.", inputSchema: { message: z.string() } },
+    async ({ message }) => ({
+      content: [{ type: "text" as const, text: `echo:${message}` }],
+    })
+  );
+  return server;
+}
+
+async function serveSummaryServer(): Promise<ServedFixture> {
+  const handler = createMcpHandler(buildSummaryServer);
+  const httpServer = http.createServer(toNodeHandler(handler));
+  await new Promise<void>((resolve) =>
+    httpServer.listen(0, "127.0.0.1", resolve)
+  );
+  const address = httpServer.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${address.port}/mcp`,
+    close: () =>
+      new Promise<void>((resolve) => httpServer.close(() => resolve())),
+  };
+}
+
+/** Answers the first `tools/call` with a 503, which the manager retries. */
+function busyOnce(): typeof fetch {
+  let busy = true;
+  return async (input, init) => {
+    if (
+      busy &&
+      typeof init?.body === "string" &&
+      init.body.includes('"tools/call"')
+    ) {
+      busy = false;
+      return new Response("busy", { status: 503 });
+    }
+    return fetch(input, init);
+  };
+}
+
+describe("tool call summary on the 2026-07-28 wire", () => {
+  let served: ServedFixture;
+  let manager: MCPClientManager;
+
+  afterEach(async () => {
+    await manager.disconnectAllServers().catch(() => {});
+    await served.close();
+  });
+
+  async function setUp(collect?: MrtrInputCollector, baseFetch?: typeof fetch) {
+    served = await serveSummaryServer();
+    manager = new MCPClientManager();
+    if (collect) manager.setMrtrInputCollector("fixture", collect);
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      timeout: 10_000,
+      ...(baseFetch ? { baseFetch } : {}),
+    });
+    return manager.getToolsForAiSdk(["fixture"]);
+  }
+
+  /** Runs one tool through the AI SDK closure and reads its span fields. */
+  async function call(
+    tools: Awaited<ReturnType<typeof setUp>>,
+    name: string,
+    args: Record<string, unknown>,
+    options: { toolCallId?: string; abortSignal?: AbortSignal } = {}
+  ) {
+    const startedAt = Date.now();
+    const outcome = await tools[name]!.execute!(args, {
+      toolCallId: options.toolCallId ?? `call-${name}`,
+      messages: [],
+      ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
+    }).then(
+      (result) => ({ result }),
+      (error: unknown) => ({ error })
+    );
+    const fields = toolCallSpanFields(
+      tools[name],
+      options.toolCallId ?? `call-${name}`,
+      startedAt
+    );
+    return { ...outcome, fields, elapsed: Date.now() - startedAt };
+  }
+
+  const slowAnswer =
+    (ms: number): MrtrInputCollector =>
+    async ({ inputRequests }) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return Object.fromEntries(
+        Object.keys(inputRequests).map((key) => [
+          key,
+          { action: "accept", content: { answer: "yes" } },
+        ])
+      );
+    };
+
+  it("a question gives the wait it was open and a count of 2", async () => {
+    const tools = await setUp(slowAnswer(120));
+    const { result, fields, elapsed } = await call(tools, "confirm", {
+      topic: "fruit",
+    });
+    expect(result).toMatchObject({ content: [{ text: "answer:yes" }] });
+    expect(fields.mcpRequestCount).toBe(2);
+    expect(fields.userWaitMs).toBeGreaterThanOrEqual(110);
+    expect(fields.userWaitMs).toBeLessThanOrEqual(elapsed);
+    expect(fields).not.toHaveProperty("taskIdHash");
+  });
+
+  it("a state-only round gives 2 and no wait", async () => {
+    const tools = await setUp(slowAnswer(0));
+    const { result, fields } = await call(tools, "resume", {});
+    expect(result).toMatchObject({ content: [{ text: "resumed" }] });
+    expect(fields).toEqual({ mcpRequestCount: 2 });
+  });
+
+  it("an abort while the collector waits yields the wait so far", async () => {
+    const stop = new AbortController();
+    const tools = await setUp(({ signal }) => {
+      // Timed from the question, so connecting takes none of the 150 ms.
+      setTimeout(() => stop.abort(), 150);
+      return new Promise((_resolve, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason))
+      );
+    });
+    const { error, fields, elapsed } = await call(
+      tools,
+      "confirm",
+      { topic: "fruit" },
+      { abortSignal: stop.signal }
+    );
+    expect(error).toBeDefined();
+    expect(fields.mcpRequestCount).toBe(1);
+    expect(fields.userWaitMs).toBeGreaterThanOrEqual(140);
+    expect(fields.userWaitMs).toBeLessThanOrEqual(elapsed);
+  });
+
+  it("no abort signal and no metadata still meters the call", async () => {
+    // With neither, the request's only keys are `request` (undefined) and
+    // `meter`; read as plain request options it would count nothing.
+    const tools = await setUp(slowAnswer(0));
+    const { result, fields } = await call(tools, "echo", { message: "hi" });
+    expect(result).toMatchObject({ content: [{ text: "echo:hi" }] });
+    expect(fields).toEqual({ mcpRequestCount: 1 });
+  });
+
+  it("the plain path, with no collector, counts its one request", async () => {
+    const tools = await setUp();
+    const { result, fields } = await call(tools, "echo", { message: "plain" });
+    expect(result).toMatchObject({ content: [{ text: "echo:plain" }] });
+    expect(fields).toEqual({ mcpRequestCount: 1 });
+  });
+
+  it("a transient retry counts as a request", async () => {
+    await setUp(slowAnswer(0), busyOnce());
+    const meter = new ToolCallMeter();
+    const result = await manager.executeTool(
+      "fixture",
+      "confirm",
+      { topic: "fruit" },
+      { meter, retry: { retries: 1, retryDelayMs: 0 } }
+    );
+    expect(result).toMatchObject({ content: [{ text: "answer:yes" }] });
+    expect(meter.summary().requestCount).toBe(3);
+  });
+
+  it("HostRunner's tool span carries the wait and the count", async () => {
+    const tools = await setUp(slowAnswer(120));
+    const model = scriptedModel("scripted", (context) =>
+      context.afterToolResult
+        ? { text: "done" }
+        : { toolCalls: [{ toolName: "confirm", input: { topic: "fruit" } }] }
+    );
+    const runner = new HostRunner({
+      tools,
+      model: "openai/gpt-4o",
+      apiKey: "test-key",
+      createLanguageModel: () => model,
+    });
+    const spans = (await runner.run("go")).getSpans();
+    const span = spans.find(
+      (s) => s.category === "tool" && s.name === "confirm"
+    );
+    expect(span?.mcpRequestCount).toBe(2);
+    expect(span?.userWaitMs).toBeGreaterThanOrEqual(110);
+    expect(span!.userWaitMs!).toBeLessThanOrEqual(
+      span!.endMs - span!.startMs + 1
+    );
+  });
+
+  it("a second read finds the same summary, and an unmetered id none", async () => {
+    const tools = await setUp(slowAnswer(30));
+    const first = await call(
+      tools,
+      "confirm",
+      { topic: "a" },
+      { toolCallId: "c-1" }
+    );
+    const again = toolCallSpanFields(tools.confirm, "c-1", Date.now() - 60_000);
+    expect(again).toEqual(first.fields);
+    expect(
+      toolCallSpanFields(tools.confirm, "never-called", Date.now())
+    ).toEqual({});
+    expect(toolCallSpanFields(tools.confirm, undefined, Date.now())).toEqual(
+      {}
+    );
   });
 });

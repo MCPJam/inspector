@@ -1,6 +1,7 @@
 /**
- * Which `resultType` values a 2026-07-28 server may send, for check 23
- * (`modern-result-type-present`).
+ * Which `resultType` values a 2026-07-28 server may send. Check 23
+ * (`modern-result-type-present`) grades that every result carries one; S041
+ * (`modern-result-type-known`) grades the value.
  *
  * basic/index.mdx:81-84: `complete` and `input_required` are the core values;
  * "Extensions **MAY** add additional `ResultType` values. The set of supported
@@ -8,41 +9,55 @@
  * protocol and include any additional values of supported extensions that are
  * advertised via capabilities", and "A `resultType` of any value unrecognized
  * by the client **MUST** be considered invalid." The tasks extension adds
- * `task` (tasks.md:99-102), and only as the answer to a `tools/call` whose
- * request declared the extension (tasks.md:61), from a server that advertises
- * it. Discovery and the lists only ever take the core values.
+ * `task` (tasks.md:99-102), so `task` is in the set only when the server
+ * advertises that extension.
+ *
+ * S041 grades set membership only. Which request may get which value is
+ * other rules: `input_required` only on the MRTR methods is S147
+ * (mrtr.mdx:192), and `task` only to a request that declared the extension is
+ * S241 (tasks.md:61, `tasks-undeclared-creation-refused`).
  */
 
 import { serverDeclaresTasksExtension } from "../../mcp-client-manager/tasks-dispatch.js";
 import type { MCPCheckResult } from "../types.js";
 import type { ObservedWireMessage } from "../wire-observations.js";
-import { failedResult, passedResult } from "./helpers.js";
+import { jsonRpcResult, type RawHttpResult } from "../raw-http.js";
+import {
+  couldNotRunResult,
+  failedResult,
+  notApplicableResult,
+  passedResult,
+} from "./helpers.js";
+
+type CheckMetadata = Parameters<typeof passedResult>[0];
+
+/** S041's not-applicable message when no result carries a `resultType`. */
+export const RESULT_TYPE_NONE_CARRIED =
+  "No result the run got carries a resultType, so there is no value to check. Whether results must carry one is graded by Modern Result Type.";
 
 const CORE_RESULT_TYPES = ["complete", "input_required"] as const;
 
 /** Whether discovery advertised the tasks extension. */
-export function advertisesTasks(
-  capabilities: Record<string, unknown>
-): boolean {
+export function advertisesTasks(capabilities: Record<string, unknown>): boolean {
   return serverDeclaresTasksExtension(capabilities);
 }
 
 /**
- * What is wrong with one result's `resultType`: `missing`, a described
- * value that is not allowed here, or undefined when it is fine. `task` is
- * allowed only on a `tools/call` that declared the extension, from a server
- * that advertises it.
+ * What is wrong with one result's `resultType`: `missing`, a described value
+ * outside the supported set, or undefined when it is in the set. `task` is in
+ * the set only when the server advertises the tasks extension.
  */
 export function resultTypeProblem(
   resultType: unknown,
-  where: {
-    method: string;
-    tasksAdvertised: boolean;
-    requestDeclaresTasks?: boolean;
-  }
+  where: { tasksAdvertised: boolean }
 ): "missing" | string | undefined {
-  if (typeof resultType !== "string" || resultType.length === 0) {
+  // No value at all is check 23's; a value that is there but is not one of
+  // the supported strings (a number, an object) is S041's.
+  if (resultType === undefined || resultType === null || resultType === "") {
     return "missing";
+  }
+  if (typeof resultType !== "string") {
+    return `${shownResultType(resultType)} is not a value the server supports`;
   }
   if ((CORE_RESULT_TYPES as readonly string[]).includes(resultType)) {
     return undefined;
@@ -50,15 +65,135 @@ export function resultTypeProblem(
   if (resultType !== "task") {
     return `${JSON.stringify(resultType)} is not a value the server supports`;
   }
-  if (where.method !== "tools/call") {
-    return `"task", which only a tools/call may return`;
-  }
-  if (!where.tasksAdvertised) {
-    return `"task", but the server does not advertise the tasks extension`;
-  }
-  return where.requestDeclaresTasks
+  return where.tasksAdvertised
     ? undefined
-    : `"task", but the request did not declare the tasks extension`;
+    : `"task", but the server does not advertise the tasks extension`;
+}
+
+/**
+ * The `resultType` of every result the shared probes got, sorted into results
+ * without one (check 23) and results whose value is not supported (S041).
+ */
+function gradeResultTypes(
+  probes: Array<{ method: string; result: RawHttpResult }>
+): {
+  observed: Record<string, unknown>;
+  missing: string[];
+  invalid: Array<{ method: string; problem: string }>;
+  tasksAdvertised: boolean;
+} {
+  const missing: string[] = [];
+  const invalid: Array<{ method: string; problem: string }> = [];
+  const observed: Record<string, unknown> = {};
+  // Whether "task" is in the set depends on what discovery advertises. The
+  // capabilities are read as sent: a discovery with an unsupported
+  // resultType is graded here, not refused.
+  const discoverProbe = probes.find(
+    ({ method }) => method === "server/discover"
+  );
+  const discover = discoverProbe
+    ? jsonRpcResult(discoverProbe.result)
+    : undefined;
+  const capabilities = discover?.capabilities;
+  const tasksAdvertised = advertisesTasks(
+    capabilities !== null && typeof capabilities === "object"
+      ? (capabilities as Record<string, unknown>)
+      : {}
+  );
+
+  for (const { method, result } of probes) {
+    const payload = jsonRpcResult(result);
+    if (!payload) {
+      continue;
+    }
+    const resultType = payload.resultType;
+    observed[method] = resultType;
+    const problem = resultTypeProblem(resultType, { tasksAdvertised });
+    if (problem === "missing") missing.push(method);
+    else if (problem) invalid.push({ method, problem });
+  }
+  return { observed, missing, invalid, tasksAdvertised };
+}
+
+export function runResultTypeCheck(
+  meta: CheckMetadata,
+  probes: Array<{ method: string; result: RawHttpResult }>,
+  startedAt: number
+): MCPCheckResult {
+  const { observed, missing, tasksAdvertised } = gradeResultTypes(probes);
+
+  if (Object.keys(observed).length === 0) {
+    return couldNotRunResult(
+      meta,
+      "No modern result could be obtained to inspect for resultType"
+    );
+  }
+
+  const details = { resultTypes: observed, tasksAdvertised };
+  return missing.length > 0
+    ? failedResult(
+        meta,
+        Date.now() - startedAt,
+        resultTypeFailureMessage(missing, []),
+        details
+      )
+    : passedResult(meta, Date.now() - startedAt, details);
+}
+
+/**
+ * S041. basic/index.mdx:83: "The set of supported `ResultType` values
+ * **MUST** be created from the set defined in the core protocol and include
+ * any additional values of supported extensions that are advertised via
+ * capabilities." A result without a `resultType` is check 23's rule, so it
+ * is skipped here; with none carrying one, there is no value to grade.
+ */
+export function runResultTypeKnownCheck(
+  meta: CheckMetadata,
+  probes: Array<{ method: string; result: RawHttpResult }>,
+  startedAt: number
+): MCPCheckResult {
+  const { observed, missing, invalid, tasksAdvertised } =
+    gradeResultTypes(probes);
+
+  if (Object.keys(observed).length === 0) {
+    return couldNotRunResult(
+      meta,
+      "No modern result could be obtained to inspect for resultType"
+    );
+  }
+
+  const details = { resultTypes: observed, tasksAdvertised };
+  if (invalid.length > 0) {
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      resultTypeFailureMessage([], invalid),
+      details
+    );
+  }
+  if (missing.length === Object.keys(observed).length) {
+    return notApplicableResult(meta, RESULT_TYPE_NONE_CARRIED, details);
+  }
+  return passedResult(meta, Date.now() - startedAt, details);
+}
+
+/**
+ * When a later request got no answer: the failure the results got before it
+ * already show, if any. Without one the check could not run, since the
+ * unseen result may hold the problem.
+ */
+export function seenResultTypeFailure(
+  id: string,
+  meta: CheckMetadata,
+  probes: Array<{ method: string; result: RawHttpResult }> | undefined,
+  startedAt: number
+): MCPCheckResult | undefined {
+  if (!probes?.length) return undefined;
+  const graded =
+    id === "modern-result-type-known"
+      ? runResultTypeKnownCheck(meta, probes, startedAt)
+      : runResultTypeCheck(meta, probes, startedAt);
+  return graded.status === "failed" ? graded : undefined;
 }
 
 /** A `resultType` as shown in the details: strings as they are, else JSON. */
@@ -100,77 +235,119 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * A `task` result only shows up on a `tools/call`. After every family has
- * run, this adds the `tools/call` answers the run got to check 23's verdict,
- * including the operator's fixture call check 23 sends in an explicit run: a
- * value not allowed for that call fails it, and the values read are listed in
- * its details.
+ * "Every result MUST include a `resultType` field" (basic/index.mdx), not only
+ * the ones the two checks ask for. After every family has run, this adds the
+ * results the run got off the wire to both verdicts: the `tools/call` answers
+ * (the operator's fixture calls included), `prompts/get`, `resources/read`,
+ * and the `tasks/get` sent for a task a fixture call started. A missing value
+ * fails check 23, a value outside the supported set fails S041, and the values
+ * read are listed in each one's details.
  *
- * Only a verdict check 23 reached itself is extended. A skip stays a skip:
- * without a readable discovery there is no supported set to grade against.
+ * Only answers to a request sent at the run's protocol version count: a
+ * result to an older version's request has no `resultType` to give. A method
+ * the check already probed itself is left to its own grade.
+ *
+ * Only a verdict a check reached itself is extended, recognised by the
+ * `tasksAdvertised` it records. A skip for another reason (no readable
+ * discovery, a 2025 run) stays as it is: without a discovery there is no
+ * supported set to grade against. S041's own not-applicable (no result
+ * carried a value) turns into a verdict when a wire result carries one.
  */
-export function withRecordedToolCallResultTypes(
+export function withRecordedResultTypes(
   checks: MCPCheckResult[],
-  observations: readonly ObservedWireMessage[]
+  observations: readonly ObservedWireMessage[],
+  protocolVersion: string
 ): MCPCheckResult[] {
+  const wireResults: Array<{
+    method: string;
+    result: Record<string, unknown>;
+  }> = [];
+  for (const entry of observations) {
+    const result = asRecord(asRecord(entry.message)?.result);
+    if (
+      result === undefined ||
+      entry.requestMethod === undefined ||
+      entry.unmatchedId ||
+      entry.requestProtocolVersion !== protocolVersion
+    ) {
+      continue;
+    }
+    wireResults.push({ method: entry.requestMethod, result });
+  }
+  if (wireResults.length === 0) return checks;
+
   return checks.map((check) => {
-    if (check.id !== "modern-result-type-present") return check;
-    if (check.status !== "passed" && check.status !== "failed") return check;
+    const known = check.id === "modern-result-type-known";
+    if (check.id !== "modern-result-type-present" && !known) return check;
     const tasksAdvertised = check.details?.tasksAdvertised;
     if (typeof tasksAdvertised !== "boolean") return check;
-
-    const toolResults = observations
-      .filter((entry) => entry.requestMethod === "tools/call")
-      .map((entry) => ({
-        result: asRecord(asRecord(entry.message)?.result),
-        requestDeclaresTasks: entry.requestDeclaresTasks === true,
-      }))
-      .filter(
-        (
-          entry
-        ): entry is {
-          result: Record<string, unknown>;
-          requestDeclaresTasks: boolean;
-        } => entry.result !== undefined
-      );
-    if (toolResults.length === 0) return check;
-
-    const problems = new Set<string>();
-    let missing = false;
-    for (const { result, requestDeclaresTasks } of toolResults) {
-      const problem = resultTypeProblem(result.resultType, {
-        method: "tools/call",
-        tasksAdvertised,
-        requestDeclaresTasks,
-      });
-      if (problem === "missing") missing = true;
-      else if (problem) problems.add(problem);
+    const ownSkip =
+      known &&
+      check.status === "skipped" &&
+      check.skipReason === "not-applicable";
+    if (check.status !== "passed" && check.status !== "failed" && !ownSkip) {
+      return check;
     }
-    const resultTypes = {
-      ...(asRecord(check.details?.resultTypes) ?? {}),
-      "tools/call": [
-        ...new Set(
-          toolResults.map(({ result }) => shownResultType(result.resultType))
-        ),
-      ].join(", "),
-    };
+
+    const probed = asRecord(check.details?.resultTypes) ?? {};
+    const results = wireResults.filter(({ method }) => !(method in probed));
+    if (results.length === 0) return check;
+
+    const missing = new Set<string>();
+    const problems = new Map<string, Set<string>>();
+    const seen = new Map<string, Set<string>>();
+    let carried = false;
+    for (const { method, result } of results) {
+      const values = seen.get(method) ?? new Set<string>();
+      values.add(shownResultType(result.resultType));
+      seen.set(method, values);
+      const problem = resultTypeProblem(result.resultType, { tasksAdvertised });
+      if (problem === "missing") {
+        missing.add(method);
+        continue;
+      }
+      carried = true;
+      if (!problem) continue;
+      const found = problems.get(method) ?? new Set<string>();
+      found.add(problem);
+      problems.set(method, found);
+    }
+    // Check 23 grades presence only, S041 the value only.
+    if (known) missing.clear();
+    else problems.clear();
+    // With no wire result carrying a value either, S041 stays not applicable.
+    if (ownSkip && !carried) return check;
+
+    const resultTypes = { ...probed };
+    for (const [method, values] of seen) {
+      resultTypes[method] = [...values].join(", ");
+    }
     const details = { ...check.details, resultTypes };
-    if (!missing && problems.size === 0) {
-      return check.status === "passed"
-        ? passedResult(check, check.durationMs, details)
-        : { ...check, details };
+    // A not-applicable S041 that now has a value to grade is a fresh verdict.
+    const meta = {
+      id: check.id,
+      category: check.category,
+      title: check.title,
+      description: check.description,
+    };
+    if (missing.size === 0 && problems.size === 0) {
+      return check.status === "failed"
+        ? { ...check, details }
+        : passedResult(meta, check.durationMs, details);
     }
 
-    const toolMessage = resultTypeFailureMessage(
-      missing ? ["tools/call"] : [],
-      [...problems].map((problem) => ({ method: "tools/call", problem }))
+    const wireMessage = resultTypeFailureMessage(
+      [...missing],
+      [...problems].flatMap(([method, found]) =>
+        [...found].map((problem) => ({ method, problem }))
+      )
     );
     return failedResult(
-      check,
+      meta,
       check.durationMs,
       check.status === "failed" && check.error?.message
-        ? `${check.error.message}. ${toolMessage}`
-        : toolMessage,
+        ? `${check.error.message}. ${wireMessage}`
+        : wireMessage,
       details
     );
   });

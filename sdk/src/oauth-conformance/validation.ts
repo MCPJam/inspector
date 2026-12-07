@@ -8,6 +8,7 @@ import {
   type OAuthConformanceAuthConfig,
   type OAuthConformanceClientConfig,
   type OAuthConformanceConfig,
+  type OAuthInsufficientScopeProbe,
 } from "./types.js";
 
 function deriveServerName(serverUrl: string): string {
@@ -124,6 +125,13 @@ export function normalizeOAuthConformanceConfig(
       timeout: config.verification?.timeout ?? 30_000,
     },
     oauthConformanceChecks: config.oauthConformanceChecks ?? false,
+    ...(config.insufficientScopeProbe
+      ? {
+          insufficientScopeProbe: normalizeInsufficientScopeProbe(
+            config.insufficientScopeProbe,
+          ),
+        }
+      : {}),
     ...(config.readinessIds !== undefined
       ? { readinessIds: normalizeReadinessIds(config.readinessIds) }
       : {}),
@@ -147,6 +155,19 @@ function withoutAuthorizationHeader(
       ([name]) => name.toLowerCase() !== "authorization"
     )
   );
+}
+
+/** Trim both names; a blank one counts as not set. */
+function normalizeInsufficientScopeProbe(
+  probe: OAuthInsufficientScopeProbe,
+): OAuthInsufficientScopeProbe {
+  const toolName = probe.toolName?.trim();
+  const scope = probe.scope?.trim();
+  return {
+    ...(toolName ? { toolName } : {}),
+    ...(scope ? { scope } : {}),
+    ...(probe.arguments ? { arguments: probe.arguments } : {}),
+  };
 }
 
 /** Unlike check ids elsewhere, an empty list stays empty: no advice at all. */

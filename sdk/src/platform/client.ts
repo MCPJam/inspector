@@ -1,7 +1,9 @@
 import type {
   ChatApprovalDecision,
-  PlatformChatApprovalState,
   ChatMessageInput,
+  ChatTurnInputResponse,
+  PlatformChatApprovalState,
+  PlatformChatTurnInputState,
 } from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
@@ -37,7 +39,9 @@ import type {
   PlatformSessionBrowserOpened,
   PlatformBrowserToolPolicy,
 } from "./types.js";
-import type { ModelSelection } from "../host-config/model-selection.js";
+import type {
+  ModelSelection,
+} from "../host-config/model-selection.js";
 import { PlatformApiError } from "./errors.js";
 import { asciiJson, clientDeclarationHeaders } from "./client-declaration.js";
 import { readSdkVersion } from "../sdk-version.js";
@@ -767,8 +771,8 @@ export class PlatformApiClient extends ExportDestinationClient {
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
-        ? `${options.userAgent} ${DEFAULT_PLATFORM_USER_AGENT}`
-        : DEFAULT_PLATFORM_USER_AGENT;
+      ? `${options.userAgent} ${DEFAULT_PLATFORM_USER_AGENT}`
+      : DEFAULT_PLATFORM_USER_AGENT;
     this.launchHeaders = buildLaunchHeaders(options);
     this.clientHeaders = clientDeclarationHeaders(
       this.launchHeaders?.[RUN_LAUNCH_HEADERS.launcher]
@@ -961,8 +965,8 @@ export class PlatformApiClient extends ExportDestinationClient {
             params.connectableOnly === undefined
               ? undefined
               : params.connectableOnly
-                ? "true"
-                : "false",
+              ? "true"
+              : "false",
           ...pageQuery({ cursor: params.cursor, limit: params.limit }),
         },
       },
@@ -1341,43 +1345,39 @@ export class PlatformApiClient extends ExportDestinationClient {
   ): Promise<PlatformSessionBrowserOpened> {
     return this.request("POST", "/chat-sessions/browser", { body }, options);
   }
-  getChatTurnApprovals(
-    turnId: string,
-    options?: RequestOptions
-  ): Promise<PlatformChatApprovalState> {
-    return this.request(
-      "GET",
-      `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`,
-      {},
-      options
-    );
+  getChatTurnApprovals(turnId: string, options?: RequestOptions): Promise<PlatformChatApprovalState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, {}, options);
   }
 
   respondToChatTurnApproval(
     turnId: string,
     decision: ChatApprovalDecision,
     options?: RequestOptions
-  ): Promise<PlatformChatTurn | PlatformChatApprovalState> {
-    return this.request(
-      "POST",
-      `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`,
-      { body: decision },
-      options
-    );
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, { body: decision }, options);
+  }
+
+  getChatTurnInputs(turnId: string, options?: RequestOptions): Promise<PlatformChatTurnInputState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, {}, options);
+  }
+
+  respondToChatTurnInput(
+    turnId: string,
+    input: ChatTurnInputResponse,
+    options?: RequestOptions,
+  ): Promise<PlatformChatTurn | PlatformChatTurnInputState | PlatformChatApprovalState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, { body: input }, options);
   }
 
   sendChatMessage(
     params: ChatMessageInput & { interactionMode: "durable" },
     options?: RequestOptions
-  ): Promise<PlatformChatTurn | PlatformChatApprovalState>;
-  sendChatMessage(
-    params: ChatMessageInput,
-    options?: RequestOptions
-  ): Promise<PlatformChatTurn>;
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState>;
+  sendChatMessage(params: ChatMessageInput, options?: RequestOptions): Promise<PlatformChatTurn>;
   sendChatMessage(
     params: ChatMessageInput & { interactionMode?: "durable" },
     options?: RequestOptions
-  ): Promise<PlatformChatTurn | PlatformChatApprovalState> {
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
     // Built field by field rather than forwarded wholesale. The route's body
     // schema is STRICT, so any extra key a caller happens to carry on its own
     // params object would turn a valid request into a 400 — and forwarding an
@@ -1388,9 +1388,7 @@ export class PlatformApiClient extends ExportDestinationClient {
       "/chat-sessions/messages",
       {
         body: {
-          ...(params.interactionMode
-            ? { interactionMode: params.interactionMode }
-            : {}),
+          ...(params.interactionMode ? { interactionMode: params.interactionMode } : {}),
           idempotencyKey: params.idempotencyKey,
           message: params.message,
           ...(params.browser !== undefined ? { browser: params.browser } : {}),
@@ -1497,8 +1495,7 @@ export class PlatformApiClient extends ExportDestinationClient {
           turnId: params.turnId,
           afterPromptIndex: params.afterPromptIndex,
           limit: params.limit,
-          includeAppRecording:
-            params.includeAppRecording === true ? "true" : undefined,
+          includeAppRecording: params.includeAppRecording === true ? "true" : undefined,
           openingToolCallId: params.openingToolCallId,
           // Serialized explicitly: the query builder takes string|number, and
           // `false` is the value that MATTERS here (it selects the cheap
@@ -6576,7 +6573,9 @@ export class PlatformApiClient extends ExportDestinationClient {
       projectId
     )}/shares/${encodeURIComponent(
       storedNounValue(resourceType)
-    )}/${encodeURIComponent(resourceId)}`;
+    )}/${encodeURIComponent(
+      resourceId
+    )}`;
   }
 
   getShareSettings(

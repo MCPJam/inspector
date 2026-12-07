@@ -147,6 +147,9 @@ export interface MultiPageFixtureOptions {
    * tools — `getToolsForAiSdk`, for one, builds its set from `tools/list`.
    */
   listSlowTool?: boolean;
+  /** Open a modern per-request stream before the tool returns. */
+  modernToolStream?: boolean;
+  onSlowToolAbort?: () => void;
   /**
    * Never answer `tools/list`: each one stays open until the client gives up
    * on it, so the client's own timeout is what ends it.
@@ -354,7 +357,7 @@ export function buildMultiPageFixtureServer(
         // never resolves on its own within a test's timeout, so the test's
         // `AbortSignal` is what ends the call.
         const delayMs = Number(request.params.arguments?.delayMs ?? 60_000);
-        const signal: AbortSignal | undefined = ctx?.signal;
+        const signal = ctx.mcpReq.signal;
         await new Promise<void>((resolve, reject) => {
           // Already aborted before we could attach a listener — reject now so
           // no timer is ever created for a doomed call.
@@ -362,17 +365,22 @@ export function buildMultiPageFixtureServer(
             reject(new Error("slow-tool aborted"));
             return;
           }
-          const timer = setTimeout(resolve, delayMs);
+          const abort = () => {
+            clearTimeout(timer);
+            options.onSlowToolAbort?.();
+            reject(new Error("slow-tool aborted"));
+          };
+          const timer = setTimeout(() => {
+            signal.removeEventListener("abort", abort);
+            resolve();
+          }, delayMs);
           // Never let this held-open timer keep the test process (or a
           // wait-for-open-handles runner) alive for the full delay if the
           // abort listener doesn't fire — e.g. the transport doesn't surface
           // cancellation on `ctx.signal`. `unref` is enough on its own; the
           // abort listener is the fast, deterministic path when it does fire.
           (timer as unknown as { unref?: () => void }).unref?.();
-          signal?.addEventListener?.("abort", () => {
-            clearTimeout(timer);
-            reject(new Error("slow-tool aborted"));
-          });
+          signal.addEventListener("abort", abort, { once: true });
         });
         return { content: [{ type: "text", text: "slow-tool finished" }] };
       }
@@ -448,7 +456,10 @@ export function createMultiPageFixtureHandler(
   // Kept here, not in the server build: `createMcpHandler` builds a fresh
   // server for every request, so a count kept there would restart each time.
   const listings = { walks: 0 };
-  return createMcpHandler(() => buildMultiPageFixtureServer(options, listings));
+  return createMcpHandler(
+    () => buildMultiPageFixtureServer(options, listings),
+    options.modernToolStream ? { responseMode: "sse", keepAliveMs: 25 } : {},
+  );
 }
 
 export interface ServedMultiPageFixture {
@@ -588,7 +599,7 @@ export async function serveMultiPageFixtureOnPort(
       rejection ?? ((handler.fetch as any)(input, init) as Promise<Response>)
     );
   };
-  const cap = createCapturingFetch(serve);
+  const cap = createCapturingFetch(serve, { skipStreamBodies: options.modernToolStream });
   const httpServer = http.createServer(
     toNodeHandler({ fetch: cap.fetch } as any)
   );
