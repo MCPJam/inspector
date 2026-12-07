@@ -168,8 +168,8 @@ describe("local sign-in continuation builders", () => {
     );
   });
 
-  // Known limit until KES-1101 (KES-1071 limit 10): the replay runs the
-  // prepared tool outside the trace wrapper, so it sends no trace context.
+  // KES-1071 limit 10: with no trace wrapper lent, the replay runs the
+  // prepared tool as it is and sends no trace context.
   it("replays the call after sign-in without trace context", async () => {
     const { continuationId } = saveSignIn();
     const tools = ordersTool(() => ({ content: [] }));
@@ -180,6 +180,39 @@ describe("local sign-in continuation builders", () => {
     }).resolve(collectWrites().write);
     const [, options] = vi.mocked(tools.get_my_orders.execute).mock.calls[0]!;
     expect(toolCallMetadataOf(options)).toBeUndefined();
+  });
+
+  it("names its pause and replays through the trace wrapper it is lent (KES-1101)", async () => {
+    const before = Date.now();
+    const { continuationId } = saveSignIn();
+    const tools = ordersTool(() => ({ content: [] }));
+    const traced = vi.fn(async () => ({ content: [] }));
+    const traceTools = vi.fn((lent: Record<string, any>) =>
+      Object.fromEntries(
+        Object.entries(lent).map(([name, tool]) => [
+          name,
+          { ...tool, execute: traced },
+        ]),
+      ),
+    );
+    const paused = vi.fn();
+    const resolution = await buildLocalScopeStepUpResume({
+      request: { continuationId, toolCallId: "call-1" },
+      bindingKey: BINDING,
+      tools,
+    }).resolve(collectWrites().write, { traceTools: traceTools as any, paused });
+
+    expect(resolution.kind).toBe("complete");
+    expect(paused).toHaveBeenCalledWith({
+      reason: "sign_in",
+      pausedAt: expect.any(Number),
+    });
+    expect(paused.mock.calls[0]![0].pausedAt).toBeGreaterThanOrEqual(before);
+    expect(traced).toHaveBeenCalledWith(
+      { since: "2026-01-01" },
+      expect.objectContaining({ toolCallId: "call-1" }),
+    );
+    expect(tools.get_my_orders.execute).not.toHaveBeenCalled();
   });
 
   it("treats a 401 on the replay as permanent: repeat copy, notice, no new card", async () => {

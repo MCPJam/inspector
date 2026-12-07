@@ -7,6 +7,27 @@ import { rebaseTraceSpans } from "@/shared/live-chat-trace";
 import { fetchArtifact } from "@/lib/artifact-urls";
 
 /**
+ * The run of a call after a question or sign-in. The timeline does not draw
+ * it yet: it would be a new row, which needs its own design. An approved
+ * call keeps the row it always had. The Raw tab and export still show it.
+ * Read before parsing, which drops `pause`.
+ */
+export function isHiddenResumedSpan(span: unknown): boolean {
+  if (typeof span !== "object" || span === null || !("pause" in span)) {
+    return false;
+  }
+  const { pause } = span;
+  return (
+    typeof pause === "object" &&
+    pause !== null &&
+    "resumed" in pause &&
+    pause.resumed === true &&
+    "reason" in pause &&
+    pause.reason !== "approval"
+  );
+}
+
+/**
  * Validate a blob's spans, dropping the rows that fail rather than the blob.
  *
  * These blobs are remote JSON the client does not control, and a bad number in
@@ -23,6 +44,7 @@ import { fetchArtifact } from "@/lib/artifact-urls";
 function parseTraceSpans(parsed: readonly unknown[]): EvalTraceSpan[] {
   const spans: EvalTraceSpan[] = [];
   for (const candidate of parsed) {
+    if (isHiddenResumedSpan(candidate)) continue;
     const result = evalTraceSpanZ.safeParse(candidate);
     if (!result.success) continue;
     if (

@@ -172,6 +172,71 @@ describe("useChatSession live trace state", () => {
     mockState.convexAuth.isLoading = false;
   });
 
+  it("leaves the run after a sign-in out of the live timeline (KES-1101)", async () => {
+    const { result } = renderHook(() =>
+      useChatSession({ selectedServers: ["server-1"] }),
+    );
+    await waitFor(() => {
+      expect(result.current.isSessionBootstrapComplete).toBe(true);
+      expect(mockState.chatOnData).not.toBeNull();
+    });
+    const tool = (id: string, pause: Record<string, unknown>) => ({
+      id,
+      name: "get_my_orders",
+      category: "tool",
+      startMs: 10,
+      endMs: 20,
+      promptIndex: 0,
+      stepIndex: 0,
+      toolCallId: "call_1",
+      status: "ok",
+      pause,
+    });
+
+    act(() => {
+      mockState.chatOnData?.(
+        tracePart({
+          type: "turn_start",
+          turnId: "turn-1",
+          promptIndex: 0,
+          startedAtMs: 1000,
+        }),
+      );
+      mockState.chatOnData?.(
+        tracePart({
+          type: "trace_snapshot",
+          turnId: "turn-1",
+          promptIndex: 0,
+          snapshot: {
+            traceVersion: 1,
+            promptIndex: 0,
+            messages: [{ role: "user", content: "show my orders" }],
+            spans: [
+              {
+                id: "turn-1-step-0",
+                name: "Step 1",
+                category: "step",
+                startMs: 0,
+                endMs: 100,
+                promptIndex: 0,
+                stepIndex: 0,
+                status: "ok",
+              },
+              tool("after-sign-in", { reason: "sign_in", resumed: true }),
+              tool("approved", { reason: "approval", resumed: true }),
+            ],
+          },
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(
+        result.current.liveTraceEnvelope?.spans?.map((span) => span.id),
+      ).toEqual(["turn-1-step-0", "approved"]);
+    });
+  });
+
   it("accumulates streamed snapshots into a rebased trace envelope", async () => {
     const { result } = renderHook(() =>
       useChatSession({

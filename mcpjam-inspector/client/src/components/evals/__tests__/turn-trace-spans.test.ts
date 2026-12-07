@@ -3,6 +3,7 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 import {
   expectedTurnTraceSpanCount,
   hydrateTurnTraceSpans,
+  isHiddenResumedSpan,
   turnTraceWallClockRange,
 } from "../turn-trace-spans";
 
@@ -46,6 +47,35 @@ describe("hydrateTurnTraceSpans", () => {
   afterEach(() => {
     global.fetch = originalFetch;
     vi.restoreAllMocks();
+  });
+
+  it("leaves out the run after a question or sign-in, and keeps an approved call (KES-1101)", async () => {
+    const toolSpan = (id: string, pause?: Record<string, unknown>) => ({
+      id,
+      name: "get_my_orders",
+      category: "tool",
+      startMs: 10,
+      endMs: 20,
+      toolCallId: "call_1",
+      ...(pause ? { pause } : {}),
+    });
+    mockBlobs({
+      "blob://t1": [
+        ...turnBlob(1_000),
+        toolSpan("paused", { reason: "sign_in", paused: true }),
+        toolSpan("after-sign-in", { reason: "sign_in", resumed: true }),
+        toolSpan("after-answer", { reason: "question", resumed: true }),
+        toolSpan("approved", { reason: "approval", resumed: true, waitMs: 9 }),
+      ],
+    });
+
+    const spans = await hydrateTurnTraceSpans([
+      { startedAt: 0, spansBlobUrl: "blob://t1" },
+    ]);
+
+    expect(spans.filter((s) => s.category === "tool").map((s) => s.id)).toEqual(
+      ["paused", "approved"],
+    );
   });
 
   it("shifts each turn by its wall-clock distance from the session start", async () => {
@@ -397,5 +427,19 @@ describe("expectedTurnTraceSpanCount", () => {
     expect(
       expectedTurnTraceSpanCount([{ spanCount: Number.NaN }, { spanCount: 2 }]),
     ).toBe(2);
+  });
+});
+
+describe("isHiddenResumedSpan", () => {
+  it.each([
+    [{ pause: { reason: "scope_step_up", resumed: true } }, true],
+    [{ pause: { reason: "approval", resumed: true } }, false],
+    [{ pause: { reason: "sign_in", paused: true } }, false],
+    [{ pause: { reason: "sign_in", resumed: "true" } }, false],
+    [{ pause: null }, false],
+    [{}, false],
+    [null, false],
+  ])("%j is hidden: %s", (span, hidden) => {
+    expect(isHiddenResumedSpan(span)).toBe(hidden);
   });
 });

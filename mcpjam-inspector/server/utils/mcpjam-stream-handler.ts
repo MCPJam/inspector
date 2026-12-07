@@ -111,6 +111,11 @@ import {
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
 import { AuthChallengeSuspendSignal, ScopeStepUpSuspendSignal, isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
 import {
+  annotateApprovedCalls,
+  hostedResumedCallSink,
+  traceResumedCall,
+} from "./resumed-call-span.js";
+import {
   approvalStartedResumedCall,
   approvalWaitsForItsOwnResume,
   runToolCallsUntilPause,
@@ -5839,6 +5844,7 @@ export async function runChatEngineLoop(
       // Approved calls that paused here (one asked the user something, or
       // needs a sign-in). The turn pauses with them; their resume finishes
       // them, so nothing below answers them.
+      const approvalSpansFrom = traceTurn.turnSpans.length;
       const pausedApprovedCalls = await handlePendingApprovals(
         safeWriter,
         messageHistory,
@@ -5871,6 +5877,12 @@ export async function runChatEngineLoop(
           if (resumedStep.hidden.includes(name)) return earlyToolInputError(tools[name], input);
         },
         operationResume?.toolCallId,
+      );
+      annotateApprovedCalls(
+        traceTurn.turnSpans,
+        approvalSpansFrom,
+        messageHistory,
+        traceTurn.turnStartedAt,
       );
       const settleSuspended = options.settleSuspendedHistoryToolCall;
 
@@ -5945,9 +5957,18 @@ export async function runChatEngineLoop(
         scopeStepUpResumable = false;
         scopeStepUpDispatch = "unknown";
       } else if (operationResume && !aborted) {
-        const resolution = await operationResume.resolve((chunk) =>
-          safeWriter.write(chunk),
-        );
+        // Traced: the run gets a span in this request's trace, and a repeat
+        // after sign-in sends its own `traceparent`.
+        const resolution = await traceResumedCall(
+          operationResume,
+          hostedResumedCallSink({
+            turn: traceTurn,
+            stepIndex: effectiveSteps(),
+            tools,
+            history: messageHistory,
+            toolCallId: operationResume.toolCallId,
+          }),
+        ).resolve((chunk) => safeWriter.write(chunk));
         if (resolution.kind === "complete" || resolution.kind === "recover") {
           const spliced = spliceMrtrToolResult(
             messageHistory,
