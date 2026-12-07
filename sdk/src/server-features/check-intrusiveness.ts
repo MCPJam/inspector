@@ -224,6 +224,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_stale_session_rejection: "side-effecting",
   // Refreshes the token and calls a tool the user picked.
   oauth_insufficient_scope_403: "side-effecting",
+  // Spends the run's refresh token on a refresh.
+  oauth_refresh_token_rotation: "side-effecting",
 } as const satisfies Record<OAuthConformanceCheckId, DirectoryIntrusiveness>;
 
 export const CHECK_INTRUSIVENESS: Readonly<
