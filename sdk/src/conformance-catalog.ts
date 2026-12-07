@@ -219,6 +219,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A Base64 Mcp-Param header (=?base64?…?=) is decoded before the server compares it with the body, so a correctly encoded value is accepted.",
   },
+  "modern-param-header-mismatch": {
+    title: "Mcp-Param Header Mismatch",
+    description:
+      "An Mcp-Param header disagreeing with the body argument is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:

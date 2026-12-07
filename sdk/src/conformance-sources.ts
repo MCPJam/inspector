@@ -157,6 +157,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-param-header-base64-decoded": {
     modern: `${MODERN_STREAMABLE_HTTP}#value-encoding`,
   },
+  "modern-param-header-mismatch": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },

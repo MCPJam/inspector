@@ -89,6 +89,7 @@ export const MCP_CHECK_IDS = [
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
+  "modern-param-header-mismatch",
   "modern-param-header-base64-decoded",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING

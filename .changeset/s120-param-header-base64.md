@@ -15,4 +15,4 @@ accepts the control does not compare, and the check does not apply. The
 here. The encoded call passes on a JSON-RPC result and fails on a `-32020`
 refusal; any other error could come from the body, so the check could not
 run. Without such a fixture it is not applicable. The scored profile moves
-to v2026-12-06.6.
+to v2026-12-06.7.

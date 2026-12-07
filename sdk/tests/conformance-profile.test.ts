@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 52 checks of v2026-12-06.6", () => {
+  it("scores exactly the 53 checks of v2026-12-06.7", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -42,9 +42,11 @@ describe("conformance profile manifest", () => {
     // v2026-12-06.2 the listed resource URI check; v2026-12-06.3 the S132
     // input request kinds check; v2026-12-06.4 the Audit-29 prompt image
     // Base64 check; v2026-12-06.5 the Audit-30 prompt image MIME type check;
-    // v2026-12-06.6 the S120 Base64 Mcp-Param header check.
-    expect(PROFILE.version).toBe("2026-12-06.6");
-    expect(PROFILE.scored).toHaveLength(52);
+    // v2026-12-06.6 the S123 Mcp-Param header mismatch check;
+    // v2026-12-06.7 the S120 Base64 Mcp-Param header check.
+    expect(PROFILE.version).toBe("2026-12-06.7");
+    expect(PROFILE.scored).toHaveLength(53);
+    expect(PROFILE.scored).toContain("modern-param-header-mismatch");
     expect(PROFILE.scored).toContain("modern-param-header-base64-decoded");
     expect(PROFILE.scored).toContain("modern-input-requests-known-kinds");
     expect(PROFILE.scored).toContain("prompt-image-data-base64");
