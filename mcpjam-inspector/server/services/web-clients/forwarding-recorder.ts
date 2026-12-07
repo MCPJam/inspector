@@ -84,8 +84,13 @@ function frameForLog(message: unknown, ledgerEntryId: string | undefined): unkno
   const safe = probeSerializedSize(message, FRAME_LIMIT_BYTES).exceeded
     ? keepRpcEnvelope(message, { _truncated: true, limitBytes: FRAME_LIMIT_BYTES }, FRAME_LIMIT_BYTES)
     : redactForTelemetry(message);
-  if (!ledgerEntryId || !safe || typeof safe !== "object" || Array.isArray(safe)) return safe;
-  return { [RPC_FRAME_LEDGER_ENTRY_KEY]: ledgerEntryId, ...safe };
+  if (!safe || typeof safe !== "object" || Array.isArray(safe)) return safe;
+  // Only MCPJam mints this key. A client or server can put one in its own
+  // frame, so that one is dropped and never tied to another call.
+  const tagged: Record<string, unknown> = { ...safe };
+  delete tagged[RPC_FRAME_LEDGER_ENTRY_KEY];
+  if (ledgerEntryId) tagged[RPC_FRAME_LEDGER_ENTRY_KEY] = ledgerEntryId;
+  return tagged;
 }
 
 /** The ledger entry id a logged frame carries, if any. */

@@ -40,6 +40,16 @@ describe("captureReplyEvidence", () => {
     }
   });
 
+  it("drops a picture when a dialog or a sign-in shows up while it is taken", async () => {
+    const turnsUnsafe = module(true);
+    vi.mocked(turnsUnsafe.captureSafe).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const shoot = driver(async () => JPEG);
+    const evidence = await captureReplyEvidence({ driver: shoot, module: turnsUnsafe });
+    expect(shoot.screenshot).toHaveBeenCalledTimes(1);
+    expect(turnsUnsafe.captureSafe).toHaveBeenCalledTimes(2);
+    expect(evidence).toEqual({ captures: [], unavailable: [expect.stringMatching(/sign-in, a check or a dialog/)] });
+  });
+
   it("keeps no picture once the run is stopped, and takes none after", async () => {
     const stop = new AbortController();
     stop.abort();

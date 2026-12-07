@@ -132,6 +132,31 @@ describe("hydrateTurnTraceSpans", () => {
     });
   });
 
+  it("keeps a tool span that waited on a token refresh, without the refresh", async () => {
+    // The timeline shows no refresh: `evalTraceSpanZ` does not list the field.
+    mockBlobs({
+      "blob://t1": [
+        {
+          id: "tool-1",
+          name: "get_my_orders",
+          category: "tool",
+          startMs: 100,
+          endMs: 1_500,
+          toolName: "get_my_orders",
+          status: "ok",
+          authRefresh: { count: 1, ms: 840 },
+        },
+      ],
+    });
+
+    const [span] = await hydrateTurnTraceSpans([
+      { startedAt: 5_000, spansBlobUrl: "blob://t1" },
+    ]);
+
+    expect(span).toMatchObject({ id: "tool-1", status: "ok", endMs: 1_500 });
+    expect(span).not.toHaveProperty("authRefresh");
+  });
+
   it("skips turns with no blob url, and keeps the rest correctly placed", async () => {
     mockBlobs({ "blob://t2": turnBlob(2_000) });
 

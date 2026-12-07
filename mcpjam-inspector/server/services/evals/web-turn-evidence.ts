@@ -11,7 +11,6 @@ import type { WebTurnEvidence } from "../web-clients/evidence/capture.js";
 
 export type WebTurnEvidenceEvent = WebTurnEvidence & { turnId: string; promptIndex: number };
 
-const NOT_CAPTURED = "The vendor's page after the reply (not captured)";
 const STEP_PREFIX = "web-evidence:";
 
 export function webTurnEvidenceSteps(event: WebTurnEvidenceEvent): RunnerBrowserInteractionStep[] {
@@ -25,12 +24,13 @@ export function webTurnEvidenceSteps(event: WebTurnEvidenceEvent): RunnerBrowser
     locatorLabel: capture.label,
     screenshotBase64: Buffer.from(capture.screenshot.data).toString("base64"),
   }));
-  const missing = event.unavailable.map((_reason, index) => ({
+  // Labeled with why it is missing: an unsafe page, a Stop, or a browser that can't capture.
+  const missing = event.unavailable.map((reason, index) => ({
     ...base,
     stepIndex: taken.length + index,
     ts: Date.now(),
     ok: false,
-    locatorLabel: NOT_CAPTURED,
+    locatorLabel: reason,
   }));
   return [...taken, ...missing];
 }
