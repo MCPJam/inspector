@@ -29,6 +29,10 @@ import {
   type RawHttpResult,
 } from "../raw-http.js";
 import { hasWireField } from "../raw-capture.js";
+import {
+  gradeErrorResponseId,
+  unansweredErrorIdResult,
+} from "./error-response-id.js";
 
 // JSON-RPC "Method not found" — the only conforming error for an unrecognized
 // method name (JSON-RPC 2.0 §5.1). Accepting any numeric code would let a
@@ -65,12 +69,23 @@ export const PROTOCOL_CHECK_METADATA = {
     description:
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
   },
+  "error-response-echoes-request-id": {
+    id: "error-response-echoes-request-id",
+    category: "protocol",
+    title: "Error Response Echoes Request ID",
+    description:
+      "Server's error response to a readable request carries that request's id, not null or another value.",
+  },
 } as const satisfies Record<
-  Extract<MCPCheckId, "protocol-invalid-method-error">,
+  Extract<
+    MCPCheckId,
+    "protocol-invalid-method-error" | "error-response-echoes-request-id"
+  >,
   Pick<MCPCheckResult, "id" | "category" | "title" | "description">
 >;
 
 const INVALID_METHOD = "nonexistent/method_that_does_not_exist";
+const INVALID_METHOD_ID = 99;
 
 /**
  * Send the invalid-method probe through the shared raw harness (§15.5): one
@@ -97,7 +112,7 @@ async function sendInvalidMethodProbe(
         method: INVALID_METHOD,
       }),
       body: modernRequestBody({
-        id: 99,
+        id: INVALID_METHOD_ID,
         method: INVALID_METHOD,
         protocolVersion: version,
       }),
@@ -122,7 +137,7 @@ async function sendInvalidMethodProbe(
     headers: legacyHeaders({ protocolVersion, sessionId }),
     body: {
       jsonrpc: "2.0",
-      id: 99,
+      id: INVALID_METHOD_ID,
       method: INVALID_METHOD,
       params: {},
     },
@@ -135,6 +150,8 @@ async function sendInvalidMethodProbe(
   });
 }
 
+type ProtocolCheckId = keyof typeof PROTOCOL_CHECK_METADATA;
+
 export async function runProtocolChecks(
   ctx: RawHttpCheckContext,
   selectedCheckIds: Set<MCPCheckId>,
@@ -142,157 +159,157 @@ export async function runProtocolChecks(
   ctx.config.signal?.throwIfAborted();
   const results: MCPCheckResult[] = [];
 
-  if (!selectedCheckIds.has("protocol-invalid-method-error")) {
-    return results;
+  // Both checks read the answer to the same unknown-method request, so it is
+  // sent once when either is selected. Each still goes through CHECK_ERAS,
+  // the single source of truth shared with the other raw tracks, so a future
+  // reclassification becomes a safe era-skip instead of a false failure.
+  const graded: ProtocolCheckId[] = [];
+  for (const id of Object.keys(PROTOCOL_CHECK_METADATA) as ProtocolCheckId[]) {
+    if (!selectedCheckIds.has(id)) continue;
+    if (CHECK_ERAS[id].includes(ctx.config.era)) {
+      graded.push(id);
+    } else {
+      results.push(
+        notApplicableResult(
+          PROTOCOL_CHECK_METADATA[id],
+          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion),
+        ),
+      );
+    }
   }
-
-  // Era gate: route the raw protocol track through CHECK_ERAS, the single
-  // source of truth shared with the client / security / transport tracks. The
-  // invalid-method probe currently applies to both eras, so this is inert
-  // today — but keeping the runner on the map means a future reclassification
-  // (e.g. the Phase 3 safety valve downgrading it to legacy-only) becomes a
-  // safe era-skip instead of silently drifting into a false failure.
-  if (!CHECK_ERAS["protocol-invalid-method-error"].includes(ctx.config.era)) {
-    results.push(
-      notApplicableResult(
-        PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-        eraSkipMessage(ctx.config.era, ctx.config.protocolVersion),
-      ),
-    );
-    return results;
-  }
+  if (graded.length === 0) return results;
 
   const startedAt = Date.now();
+  let response: Awaited<ReturnType<typeof sendInvalidMethodProbe>>;
   try {
-    const response = await sendInvalidMethodProbe(ctx);
-    if ("stop" in response) {
-      results.push(
-        couldNotRunResult(
-          PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-          response.stop.message,
-          response.stop.details,
-        ),
-      );
-      return results;
-    }
-    // `jsonRpcError` reads JSON and SSE bodies alike off the capture, so the
-    // check never has to know how the server framed its answer.
-    const rpcError = jsonRpcError(response);
-
-    // The server handed the answer to polling and asked for a longer wait
-    // than the check had: nothing was graded, so this is not a failure.
-    const unread = rpcError
-      ? undefined
-      : unreadPolledAnswerMessage(response.resumed);
-    if (unread !== undefined) {
-      results.push(
-        couldNotRunResult(
-          PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-          unread,
-          { status: response.status },
-        ),
-      );
-      return results;
-    }
-
-    // A non-2xx with no JSON-RPC error, at a status the rule does not name:
-    // a gateway, a login wall or a rate limiter answered, not the server.
-    if (
-      answeredInFrontOfServer(
-        response,
-        ctx.config.era === "modern" ? MODERN_METHOD_NOT_FOUND_STATUS : undefined,
-      )
-    ) {
-      results.push(
-        couldNotRunResult(
-          PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-          inFrontOfServerMessage("The unknown-method request", response),
-          { status: response.status },
-        ),
-      );
-      return results;
-    }
-
-    if (!rpcError) {
-      // `jsonRpcError` only reports a WELL-FORMED error (numeric code + string
-      // message), so distinguish "no error at all" from "an error member that
-      // is not a conforming JSON-RPC error".
-      const malformed = hasWireField(response.json, "error");
-      results.push(
-        failedResult(
-          PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-          Date.now() - startedAt,
-          malformed
-            ? "JSON-RPC error is malformed: it needs a numeric code and a message string"
-            : "Server did not return a JSON-RPC error object for an invalid method",
-          {
-            status: response.status,
-            body: response.json ?? response.bodyText,
-          },
-        ),
-      );
-      return results;
-    }
-
-    if (rpcError.code !== METHOD_NOT_FOUND) {
-      results.push(
-        failedResult(
-          PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-          Date.now() - startedAt,
-          `Expected JSON-RPC error code ${METHOD_NOT_FOUND} (Method not found) for an unrecognized method, got ${String(rpcError.code)}`,
-          {
-            status: response.status,
-            error: rpcError,
-          },
-        ),
-      );
-      return results;
-    }
-
-    // The code is right. On 2026-07-28 the status it rides on is graded too.
-    const statusProblem = invalidMethodStatusProblem(
-      ctx.config.era,
-      response.status,
-    );
-    if (statusProblem !== undefined) {
-      results.push(
-        failedResult(
-          PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-          Date.now() - startedAt,
-          statusProblem,
-          {
-            status: response.status,
-            expectedStatus: MODERN_METHOD_NOT_FOUND_STATUS,
-            error: rpcError,
-          },
-        ),
-      );
-      return results;
-    }
-
-    results.push(
-      passedResult(
-        PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-        Date.now() - startedAt,
-        {
-          status: response.status,
-          errorCode: rpcError.code,
-          errorMessage: rpcError.message,
-        },
-      ),
-    );
+    response = await sendInvalidMethodProbe(ctx);
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
+    for (const id of graded) {
+      results.push(
+        id === "protocol-invalid-method-error"
+          ? failedResult(
+              PROTOCOL_CHECK_METADATA[id],
+              Date.now() - startedAt,
+              error instanceof Error ? error.message : String(error),
+              undefined,
+              error,
+            )
+          : unansweredErrorIdResult(
+              PROTOCOL_CHECK_METADATA[id],
+              error,
+              ctx.config.checkTimeout,
+            ),
+      );
+    }
+    return results;
+  }
+
+  const ruleStatus =
+    ctx.config.era === "modern" ? MODERN_METHOD_NOT_FOUND_STATUS : undefined;
+  for (const id of graded) {
     results.push(
-      failedResult(
-        PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-        Date.now() - startedAt,
-        error instanceof Error ? error.message : String(error),
-        undefined,
-        error,
-      ),
+      id === "protocol-invalid-method-error"
+        ? gradeInvalidMethod(ctx, response, startedAt)
+        : gradeErrorResponseId(
+            PROTOCOL_CHECK_METADATA[id],
+            { method: INVALID_METHOD, id: INVALID_METHOD_ID },
+            response,
+            startedAt,
+            ruleStatus,
+          ),
+    );
+  }
+  return results;
+}
+
+function gradeInvalidMethod(
+  ctx: RawHttpCheckContext,
+  response: RawHttpResult | { stop: LegacyHandshakeStop },
+  startedAt: number,
+): MCPCheckResult {
+  const meta = PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"];
+  if ("stop" in response) {
+    return couldNotRunResult(
+      meta,
+      response.stop.message,
+      response.stop.details,
+    );
+  }
+  // `jsonRpcError` reads JSON and SSE bodies alike off the capture, so the
+  // check never has to know how the server framed its answer.
+  const rpcError = jsonRpcError(response);
+
+  // The server handed the answer to polling and asked for a longer wait
+  // than the check had: nothing was graded, so this is not a failure.
+  const unread = rpcError
+    ? undefined
+    : unreadPolledAnswerMessage(response.resumed);
+  if (unread !== undefined) {
+    return couldNotRunResult(meta, unread, { status: response.status });
+  }
+
+  // A non-2xx with no JSON-RPC error, at a status the rule does not name:
+  // a gateway, a login wall or a rate limiter answered, not the server.
+  if (
+    answeredInFrontOfServer(
+      response,
+      ctx.config.era === "modern" ? MODERN_METHOD_NOT_FOUND_STATUS : undefined,
+    )
+  ) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage("The unknown-method request", response),
+      { status: response.status },
     );
   }
 
-  return results;
+  if (!rpcError) {
+    // `jsonRpcError` only reports a WELL-FORMED error (numeric code + string
+    // message), so distinguish "no error at all" from "an error member that
+    // is not a conforming JSON-RPC error".
+    const malformed = hasWireField(response.json, "error");
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      malformed
+        ? "JSON-RPC error is malformed: it needs a numeric code and a message string"
+        : "Server did not return a JSON-RPC error object for an invalid method",
+      {
+        status: response.status,
+        body: response.json ?? response.bodyText,
+      },
+    );
+  }
+
+  if (rpcError.code !== METHOD_NOT_FOUND) {
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      `Expected JSON-RPC error code ${METHOD_NOT_FOUND} (Method not found) for an unrecognized method, got ${String(rpcError.code)}`,
+      {
+        status: response.status,
+        error: rpcError,
+      },
+    );
+  }
+
+  // The code is right. On 2026-07-28 the status it rides on is graded too.
+  const statusProblem = invalidMethodStatusProblem(
+    ctx.config.era,
+    response.status,
+  );
+  if (statusProblem !== undefined) {
+    return failedResult(meta, Date.now() - startedAt, statusProblem, {
+      status: response.status,
+      expectedStatus: MODERN_METHOD_NOT_FOUND_STATUS,
+      error: rpcError,
+    });
+  }
+
+  return passedResult(meta, Date.now() - startedAt, {
+    status: response.status,
+    errorCode: rpcError.code,
+    errorMessage: rpcError.message,
+  });
 }

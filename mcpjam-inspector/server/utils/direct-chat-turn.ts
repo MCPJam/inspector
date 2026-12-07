@@ -422,6 +422,12 @@ export interface RunDirectChatTurnOptions {
    */
   traceStartedAt?: number;
   /**
+   * The turn's trace, built before the turn by {@link createDirectChatTurnTrace}
+   * when work ahead of the model belongs in it: the repeat of a call a sign-in
+   * paused. Built here when absent.
+   */
+  trace?: DirectChatTurnTrace;
+  /**
    * Optional AI SDK `toolChoice`. Eval forwards `advancedConfig.toolChoice`
    * here; chat currently never sets it. Held outside `traceEvents` because
    * it's a model-call parameter, not a trace concern.
@@ -614,6 +620,42 @@ function collectStepToolCallIds(
   return ids;
 }
 
+/** A direct turn's trace: its accumulator and the wrapper's context. */
+export type DirectChatTurnTrace = Pick<
+  RunDirectChatTurnHandle,
+  "traceTurn" | "traceContext"
+>;
+
+export function createDirectChatTurnTrace(
+  options: Pick<
+    RunDirectChatTurnOptions,
+    "messageHistory" | "traceStartedAt" | "traceEvents" | "toolTraceContext"
+  >,
+): DirectChatTurnTrace {
+  const { messageHistory } = options;
+  // A caller that runs several turns passes one anchor, so all their spans
+  // share one epoch; a single chat turn starts its own.
+  const turnStartedAt = Date.now();
+  const traceTurn: DirectChatTurnTraceTurn = {
+    turnId: generateLiveTraceTurnId(),
+    promptIndex: getPromptIndex(messageHistory),
+    promptMessageStartIndex: getPromptMessageStartIndex(messageHistory),
+    turnStartedAt,
+    turnSpans: [],
+    turnUsage: undefined,
+    turnCalls: [],
+  };
+  const traceContext = createAiSdkEvalTraceContext(
+    options.traceStartedAt ?? turnStartedAt,
+  );
+  traceContext.onToolNotification = options.traceEvents?.onToolNotification;
+  traceContext.traceparentFor = bindToolTraceContext(
+    options.toolTraceContext,
+    traceTurn,
+  );
+  return { traceTurn, traceContext };
+}
+
 export function runDirectChatTurn(
   options: RunDirectChatTurnOptions,
 ): RunDirectChatTurnHandle {
@@ -639,7 +681,6 @@ export function runDirectChatTurn(
     onPersistError,
     toolChoice,
     experimentalTelemetry,
-    traceStartedAt,
     maxSteps,
     shouldPauseAfterStep,
     suspendedToolCallIds,
@@ -657,26 +698,8 @@ export function runDirectChatTurn(
   // Responses API rejects duplicates by id).
   const traceHistory = [...messageHistory];
   const initialMessageHistoryLength = messageHistory.length;
-  // Cursor PR 5a review fix: multi-turn trace anchor. Use the
-  // caller-supplied anchor when present so all turn spans share one
-  // epoch; default to `Date.now()` for the single-turn / chat case.
-  const turnStartedAt = Date.now();
-  const traceAnchor = traceStartedAt ?? turnStartedAt;
-  const traceTurn: DirectChatTurnTraceTurn = {
-    turnId: generateLiveTraceTurnId(),
-    promptIndex: getPromptIndex(messageHistory),
-    promptMessageStartIndex: getPromptMessageStartIndex(messageHistory),
-    turnStartedAt,
-    turnSpans: [],
-    turnUsage: undefined,
-    turnCalls: [],
-  };
-  const traceContext = createAiSdkEvalTraceContext(traceAnchor);
-  traceContext.onToolNotification = traceEvents?.onToolNotification;
-  traceContext.traceparentFor = bindToolTraceContext(
-    options.toolTraceContext,
-    traceTurn,
-  );
+  const { traceTurn, traceContext } =
+    options.trace ?? createDirectChatTurnTrace(options);
   const providerSystemPrompt = normalizeSystemPromptForProvider(systemPrompt);
   const rejectedToolCallIds = new Set<string>();
   let currentStepIndex = 0;

@@ -27,7 +27,11 @@ import {
   classifyToolAuthChallenge,
   type ToolAuthChallengeFinding,
 } from "./run-setup-signals.js";
-import { errorSpanFields, toolSpanFields } from "./tool-span-fields.js";
+import {
+  errorSpanFields,
+  pauseReasonOf,
+  toolSpanFields,
+} from "./tool-span-fields.js";
 import {
   attachToolTraceContext,
   type TraceparentFor,
@@ -372,9 +376,11 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           }
           return result;
         } catch (err) {
-          success = false;
+          // Stopping to wait for the user is not a failure: the span stays ok
+          // and writes no error span; a sign-in keeps its challenge.
+          success = pauseReasonOf(err) !== undefined;
           outcome = { error: err };
-          mcpErrorCode = extractMcpErrorCode(err);
+          if (!success) mcpErrorCode = extractMcpErrorCode(err);
           authChallenge = classifyToolAuthChallenge(
             { error: err },
             { serverId, toolName: name },
@@ -1010,9 +1016,10 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
           }
           return result;
         } catch (error) {
-          success = false;
+          // A pause is not a failure (as in the wrapper above).
+          success = pauseReasonOf(error) !== undefined;
           outcome = { error };
-          mcpErrorCode = extractMcpErrorCode(error);
+          if (!success) mcpErrorCode = extractMcpErrorCode(error);
           authChallenge = classifyToolAuthChallenge(
             { error },
             { serverId: raw._serverId, toolName: name },

@@ -105,6 +105,7 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
   readonly [MCPCheckId, MCPCheckCategory]
 > = [
   ["protocol-invalid-method-error", "protocol"],
+  ["error-response-echoes-request-id", "protocol"],
   ["localhost-host-rebinding-rejected", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
