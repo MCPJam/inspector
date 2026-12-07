@@ -84,7 +84,9 @@ export const PROPOSE_EVAL_CASES_POOL = 2;
 /**
  * Runs the goals or sessions from the cursor on, `limit` of them at most,
  * until the time or the size budget ends the page. The cursor then points at
- * the first one not returned.
+ * the first one not returned. `PROPOSE_EVAL_CASES_POOL` run at once, and the
+ * next one starts only once the page has kept an earlier one's result, so a
+ * page that ends starts nothing past it.
  */
 export async function fillPage(
   project: SelectedProjectInfo,
@@ -94,27 +96,28 @@ export async function fillPage(
   const result: ProposeEvalCasesResult = { project, skipped: [], cases: [] };
   const start = readCursor(page.cursor, units.length);
   const end = Math.min(units.length, start + (page.limit ?? units.length));
-  const run = pooled(units.slice(start, end), PROPOSE_EVAL_CASES_POOL);
-  for (const [offset, pending] of run.outcomes.entries()) {
+  const selected = units.slice(start, end);
+  const running = selected.slice(0, PROPOSE_EVAL_CASES_POOL).map(settle);
+  for (let offset = 0; offset < running.length; offset++) {
     const index = start + offset;
-    const settled = await pending;
+    const settled = await running[offset]!;
     if ("error" in settled) {
       if (!(settled.error instanceof PageEnd)) throw settled.error;
       result.nextCursor = writeCursor(index);
       break;
     }
     const { outcome } = settled;
-    if ("skip" in outcome) {
-      result.skipped.push(outcome.skip);
-      continue;
+    if ("skip" in outcome) result.skipped.push(outcome.skip);
+    else {
+      const fit = addCase(result, outcome.case);
+      if (fit === "full" || (fit === "alone" && index + 1 < units.length)) {
+        result.nextCursor = writeCursor(fit === "full" ? index : index + 1);
+        break;
+      }
     }
-    const fit = addCase(result, outcome.case);
-    if (fit === "full" || (fit === "alone" && index + 1 < units.length)) {
-      result.nextCursor = writeCursor(fit === "full" ? index : index + 1);
-      break;
-    }
+    const next = selected[offset + PROPOSE_EVAL_CASES_POOL];
+    if (next) running.push(settle(next));
   }
-  run.stop();
   if (result.nextCursor === undefined && end < units.length) result.nextCursor = writeCursor(end);
   // The cursor and the skips print before the cases, so a cut text result keeps them.
   return {
@@ -128,31 +131,11 @@ export async function fillPage(
 /** A unit's outcome, or what it threw, held until fillPage reads it in order. */
 type Settled = { outcome: ProposedOutcome } | { error: unknown };
 
-/**
- * Starts each unit once the one `size` places before it has settled, so at
- * most `size` run at once. After `stop`, a unit not yet started ends the page.
- */
-function pooled(
-  units: ReadonlyArray<() => Promise<ProposedOutcome>>,
-  size: number
-): { outcomes: Array<Promise<Settled>>; stop: () => void } {
-  let stopped = false;
-  const outcomes: Array<Promise<Settled>> = [];
-  for (const [index, unit] of units.entries()) {
-    const begin = (): Promise<Settled> =>
-      (stopped ? Promise.reject(new PageEnd()) : unit()).then(
-        (outcome) => ({ outcome }),
-        (error: unknown) => ({ error })
-      );
-    const before = outcomes[index - size];
-    outcomes.push(before ? before.then(begin) : begin());
-  }
-  return {
-    outcomes,
-    stop: () => {
-      stopped = true;
-    },
-  };
+function settle(unit: () => Promise<ProposedOutcome>): Promise<Settled> {
+  return unit().then(
+    (outcome) => ({ outcome }),
+    (error: unknown) => ({ error })
+  );
 }
 
 /**
@@ -186,7 +169,8 @@ function readCursor(cursor: string | undefined, units: number): number {
   if (cursor === undefined) return 0;
   const match = /^next:(\d+)$/.exec(decodeCursor(cursor));
   const next = match ? Number(match[1]) : -1;
-  if (next < 0 || next >= units) {
+  // Index 0 is where any page starts, even a swarm run's with no goal runs.
+  if (next < 0 || (next >= units && next > 0)) {
     throw operationInputError(
       "This cursor doesn't belong to this call. Pass the nextCursor the previous page returned, with the same input."
     );
