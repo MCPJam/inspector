@@ -92,6 +92,10 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompt Embedded Resource MIME Type Present",
     description: "Each embedded resource has a nonblank MIME type.",
   },
+  "prompt-embedded-resource-text-or-blob": {
+    title: "Prompt Embedded Resource Text Or Blob",
+    description: "Embedded prompt resources include text or Base64 blob data.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",

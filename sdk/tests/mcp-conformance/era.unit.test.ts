@@ -122,6 +122,7 @@ describe("CHECK_ERAS map", () => {
       "tools-input-schemas-valid",
       "prompts-list",
       "prompt-embedded-resource-uri-valid",
+      "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-mime-type",
       "resources-list",
       "completion-complete",

@@ -19,13 +19,19 @@ const modernOnly = MCP_CHECK_IDS.filter(
 );
 
 it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
-  "shows the embedded resource MIME check in the protocol picker for %s",
+  "shows the embedded resource MIME and text-or-blob checks in the protocol picker for %s",
   (version) => {
-    expect(checkCatalogs(version).protocol).toContainEqual(
-      expect.objectContaining({
-        id: "prompt-embedded-resource-mime-type",
-        title: "Prompt Embedded Resource MIME Type Present",
-      }),
+    expect(checkCatalogs(version).protocol).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "prompt-embedded-resource-mime-type",
+          title: "Prompt Embedded Resource MIME Type Present",
+        }),
+        expect.objectContaining({
+          id: "prompt-embedded-resource-text-or-blob",
+          title: "Prompt Embedded Resource Text Or Blob",
+        }),
+      ]),
     );
   },
 );
