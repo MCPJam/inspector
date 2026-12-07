@@ -19,6 +19,7 @@ import {
   type ModelMessage,
   type UIMessageChunk,
 } from "ai";
+import { CLAUDE_WEB_DEFAULT_MODEL_ID, claudeWebModelIdNamed } from "@/shared/claude-web-models";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import { approvalAnswerOf } from "@/shared/tool-approval";
 import {
@@ -33,6 +34,7 @@ import { buildHarnessMcpAtTurn } from "../../utils/harness/harness-mcp-receipt.j
 import { resolveHarnessMcpPlan } from "../../utils/harness/harness-mcp-plan.js";
 import {
   harnessSystemPromptRefusalReason,
+  turnReasoningEffortOf,
   type HarnessUnavailableKind,
 } from "../../utils/harness/harness-availability.js";
 import type { HarnessPolicyBlockRecord } from "../../utils/harness/harness-proxy-policy-enforcement.js";
@@ -209,6 +211,9 @@ export async function runWebClientHarnessTurn(
   // before its first window opens (`turn-calls.ts`). A retry keeps it.
   const turnId = randomUUID();
   const serverIds = options.selectedServers ?? [];
+  // The turn's effort, else its saved selection's; the adapter's table has
+  // already refused one the site can't be set to.
+  const reasoningEffort = turnReasoningEffortOf(options);
   const run = async (
     onPaused?: WebTurnPauseListener,
     writer?: ChunkWriter,
@@ -233,6 +238,8 @@ export async function runWebClientHarnessTurn(
       projectId: options.projectId!,
       serverIds,
       prompt: lastUserText(messages),
+      modelId: options.modelId,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
       runId,
       turnId,
       ...(options.evalIterationId ? { iterationId: options.evalIterationId } : {}),
@@ -287,6 +294,7 @@ export async function runWebClientHarnessTurn(
     // Another replica's late frames are drained before the turn is told.
     await watch.close();
     const calls = withTurnCalls(result.toolCalls, watch.calls());
+    const modelId = traceModelId(options.modelId, result.ok ? result.page : undefined);
     const traceOf = (failed: boolean): PersistedTurnTrace => ({
       ...inspectorDiscoveryRunMetadata(undefined, true),
       turnId: result.turnId,
@@ -299,11 +307,11 @@ export async function runWebClientHarnessTurn(
         startedAt: result.startedAt,
         endedAt: result.endedAt,
         promptIndex,
-        modelId: options.modelId,
+        modelId,
         failed,
       }),
       finishReason: failed ? "error" : "stop",
-      modelId: options.modelId,
+      modelId,
     });
     // A Stop ends the turn as the person's, whatever the page was doing.
     if (!result.ok && options.abortSignal?.aborted) return { messageHistory: messages, aborted: true };
@@ -425,4 +433,19 @@ function handOver(held: HeldWebTurn, promptIndex: number, onHeld: MCPJamHandlerO
     });
   }
   void held.release();
+}
+
+/**
+ * The model a web turn's trace names: the run's own when the chat was set
+ * to it, else the model the chat used. That one is named by its Claude web
+ * id where it has one (`claude-web/default` runs on `claude-web/sonnet-5.5`),
+ * and by the vendor's name otherwise (a model the turn couldn't set).
+ */
+export function traceModelId(
+  runModelId: string,
+  page: { model?: string; modelPinned?: true } | undefined,
+): string {
+  if (!page?.model) return runModelId;
+  if (page.modelPinned && runModelId !== CLAUDE_WEB_DEFAULT_MODEL_ID) return runModelId;
+  return claudeWebModelIdNamed(page.model) ?? page.model;
 }

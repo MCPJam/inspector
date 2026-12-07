@@ -11,6 +11,7 @@
  * Every one is a failure of the run, never of the project's server: nothing
  * about the server was measured when the page could not be driven.
  */
+import type { ModelReasoningEffort } from "@mcpjam/sdk/host-config/internal";
 import type { A11yNode } from "./a11y-tree.js";
 import type {
   PendingStep,
@@ -144,6 +145,31 @@ export interface RealUiPageModule {
     keep?: readonly string[],
   ): Promise<void>;
   openNewChat(driver: PageDriver, ctx: StepContext): Promise<void>;
+  /**
+   * The vendor's name for a model MCPJam names by id ("claude-opus-5-5" is
+   * claude.ai's "Opus 5.5"), or undefined for a model the site doesn't offer
+   * by that name. Absent where the module can't pick a chat's model.
+   */
+  modelNameFor?(modelId: string): string | undefined;
+  /**
+   * Why the run's model can't be set here at all: an id in this site's own
+   * namespace that its catalog doesn't name. The turn stops before anything
+   * is sent rather than run on whatever model the new chat opened with.
+   */
+  unknownModelReason?(modelId: string): string | undefined;
+  /** The model the open chat is set to, as the site names it. */
+  currentModel?(driver: PageDriver): Promise<string | undefined>;
+  /**
+   * Sets the open chat to `name` and resolves once the site shows it; stops
+   * the turn when the site doesn't offer it or won't switch to it.
+   */
+  selectModel?(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
+  /** The vendor's name for an effort level ("xhigh" is claude.ai's "Extra"). */
+  effortNameFor?(effort: ModelReasoningEffort): string | undefined;
+  /** The effort the open chat is set to, as the site names it. */
+  currentEffort?(driver: PageDriver): Promise<string | undefined>;
+  /** Sets the open chat's effort to `name`, like {@link selectModel}. */
+  selectEffort?(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
   enableConnector(driver: PageDriver, name: string, ctx: StepContext): Promise<void>;
   /** Sends `prompt` once; resolves with the chat it landed in, when known. */
   send(

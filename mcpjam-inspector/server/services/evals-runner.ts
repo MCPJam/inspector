@@ -3689,6 +3689,13 @@ const executeTestCase = async (params: {
     : undefined;
   const hostedSelection =
     forwardedSelection?.source === "hosted" ? forwardedSelection : undefined;
+  // A web client's case runs its own model on the project's web account; its
+  // `account` selection carries the effort the turn sets in the chat.
+  const accountSelection =
+    externalAccount && test.selection?.source === "account" &&
+    test.selection.modelId === String(caseModel.id)
+      ? test.selection
+      : undefined;
   const orgSelection =
     forwardedSelection?.source === "org" ? forwardedSelection : undefined;
   // A stored legacy selection (own key only) for the model that runs. Same
@@ -3961,7 +3968,11 @@ const executeTestCase = async (params: {
                 ...(hostedSelection ? { modelSelection: hostedSelection } : {}),
               }
             : undefined,
-        ...(hostedSelection ? { modelSelection: hostedSelection } : {}),
+        ...(hostedSelection
+          ? { modelSelection: hostedSelection }
+          : accountSelection
+            ? { modelSelection: accountSelection }
+            : {}),
         ...(extraHeaders ? { extraHeaders } : {}),
         convexClient,
         modelApiKeys,
