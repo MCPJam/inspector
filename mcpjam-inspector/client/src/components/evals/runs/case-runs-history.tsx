@@ -5,7 +5,7 @@
  * Run that produced them (Braintrust/LangSmith style). Clicking an iteration
  * replays it in Preview.
  */
-import { iterationFinishedAt } from "@/lib/evals/iteration-times";
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import { useMemo, useState } from "react";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";

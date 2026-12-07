@@ -1,4 +1,4 @@
-import { iterationDurationMs } from "@/lib/evals/iteration-times";
+import { iterationDurationMs } from "@/shared/eval-iteration-times";
 import { computeMeasuredIterationResult } from "./pass-criteria";
 import {
   iterationLatencyP50,

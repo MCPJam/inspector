@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { iterationDurationMs, iterationFinishedAt } from "../iteration-times";
+import {
+  iterationDurationMs,
+  iterationFinishedAt,
+} from "../eval-iteration-times";
 
 describe("iteration times", () => {
   it("ends at finishedAt when a later judge write moved updatedAt", () => {

@@ -1,4 +1,4 @@
-import { iterationFinishedAt } from "@/lib/evals/iteration-times";
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import {
   getModelById,
   type ModelDefinition,

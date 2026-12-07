@@ -1,4 +1,4 @@
-import { iterationFinishedAt } from "@/lib/evals/iteration-times";
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import { useMemo } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { JsonEditor } from "@/components/ui/json-editor";

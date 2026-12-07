@@ -1,7 +1,7 @@
 import {
   iterationDurationMs,
   iterationFinishedAt,
-} from "@/lib/evals/iteration-times";
+} from "@/shared/eval-iteration-times";
 import {
   CommitGroup,
   EvalCase,

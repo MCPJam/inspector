@@ -14,7 +14,7 @@
  * three runs that called the wrong tool also agree with each other.
  */
 
-import { iterationDurationMs } from "@/lib/evals/iteration-times";
+import { iterationDurationMs } from "@/shared/eval-iteration-times";
 import type { EvalIteration } from "@/components/evals/types";
 import type { JudgeCase } from "@/components/evals/goal-completion-presentation";
 import type { TraceEnvelope } from "@/components/evals/trace-viewer-adapter";
