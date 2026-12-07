@@ -1,4 +1,7 @@
 import { useCursorModels } from "./use-cursor-models";
+import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
+import { isClaudeWebModelId } from "@/shared/claude-web-models";
+import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elicitation";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
 import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
@@ -42,6 +45,10 @@ import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
+import {
+  LOCAL_PLAYGROUND_MRTR_VERSION,
+  type LocalPlaygroundElicitationEvent,
+} from "@/shared/local-playground-elicitation";
 /**
  * useChatSession
  *
@@ -293,6 +300,10 @@ import {
 } from "@/shared/live-chat-trace";
 import { readEventAtTurn, type EventAtTurn } from "@/shared/event-at-turn";
 import {
+  readAppMessageAtTurn,
+  type AppMessageAtTurn,
+} from "@/shared/app-message-at-turn";
+import {
   applyPreviewSpansUserMessageIndices,
   buildLiveChatPreviewSpans,
   pickTranscriptForLiveTracePreview,
@@ -421,6 +432,10 @@ const HARNESS_RESET_MESSAGES: Record<HarnessResetReason, string | null> = {
   "sandbox-restored":
     "This conversation's computer was replaced. The agent still has the conversation, but files from earlier turns are gone.",
   "legacy-cold-resume": null,
+  "web-chat-gone":
+    "Started a new chat on the client's site because the earlier one couldn't be reopened, so earlier messages aren't in its context.",
+  "web-chat-not-continued":
+    "Started a new chat on the client's site because this Inspector doesn't have the earlier one, so earlier messages aren't in its context.",
 };
 
 // User-facing copy for a scenario ephemeral-sandbox notice, keyed by reason.
@@ -535,6 +550,7 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
+  onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /**
    * Called after the person's answers to a suspended server question round are
    * sent, with the chat and the messages as they were when the person submitted.
@@ -844,6 +860,8 @@ export interface UseChatSessionReturn {
      * turn, its continuations included, until the next send in this session.
      */
     eventAtTurn?: EventAtTurn;
+    /** The MCP App whose `ui/message` this send is; carried like `eventAtTurn`. */
+    appMessageAtTurn?: AppMessageAtTurn;
     /**
      * Resolves `true` once the message was actually dispatched, `false` on
      * every fail-closed preflight path (server-id resolution failed, or the
@@ -908,6 +926,7 @@ export interface UseChatSessionReturn {
         | "extraParts"
         | "widgetModelContext"
         | "eventAtTurn"
+        | "appMessageAtTurn"
         | "isCurrent"
       > & {
         /** Attached prompt and skill messages, copied in after the transcript. */
@@ -2903,8 +2922,18 @@ export function useChatSession(
   );
 
   const paidFallbackNotices = useRef(new Set<string>());
+  const hasLocalElicitationConsumer = !!options.onLocalElicitationEvent;
+  const {
+    handleDataPart: handleLocalElicitationDataPart,
+    disposeOwners: disposeLocalElicitationOwners,
+    setActiveChatSessionId,
+  } = usePlaygroundLocalElicitationStream(
+    chatSessionId,
+    options.onLocalElicitationEvent,
+  );
   const handleStreamDataPart = useCallback(
     (part: unknown) => {
+      if (handleLocalElicitationDataPart(part, chatSessionIdRef.current)) return;
       if (turnAuthorizationRenewal.accept(part)) return;
       const appToolEvent = appToolInvocationEvent(part);
       if (appToolEvent) {
@@ -3297,6 +3326,7 @@ export function useChatSession(
       hostedHostId,
       hostedPresentationHostId,
       appState,
+      handleLocalElicitationDataPart,
       handleMrtrInputRequired,
       presentChatAuthRequiredEvent,
       convexClient,
@@ -3446,7 +3476,17 @@ export function useChatSession(
       savedModelIds,
     ],
   );
-  const composedModels = useMemo(() => [...baseModels, ...cursorCatalog.models], [baseModels, cursorCatalog.models]);
+  const claudeWebRows = useMemo(
+    () =>
+      harnessModelTarget?.harnessId === "claude-web"
+        ? claudeWebModelRows([...savedModelIds, initialModelId ?? "", preferredModelId ?? ""])
+        : [],
+    [harnessModelTarget?.harnessId, savedModelIds, initialModelId, preferredModelId],
+  );
+  const composedModels = useMemo(
+    () => withClaudeWebRows([...baseModels, ...cursorCatalog.models], claudeWebRows),
+    [baseModels, cursorCatalog.models, claudeWebRows],
+  );
   // A harness client offers only what its runtime can run; see
   // `harnessPickerModels`. Everything below (selection, fallback, the picker
   // and every caller that mirrors the selection back) reads this list. Under
@@ -3578,6 +3618,7 @@ export function useChatSession(
           // stay unselectable.
           !model.disabled ||
           isRuntimeAccountModel(String(model.id)) ||
+          isClaudeWebModelId(String(model.id)) ||
           model.disabledReason === OUT_OF_CREDITS_MODEL_REASON ||
           isOrgPolicyLockReason(model.disabledReason),
       );
@@ -3759,11 +3800,13 @@ export function useChatSession(
     blocked: orgPolicyBlocksSend,
     pending: orgPolicyPending,
     model: selectedModel,
+    requireOrgKeys,
   });
   orgPolicySendRef.current = {
     blocked: orgPolicyBlocksSend,
     pending: orgPolicyPending,
     model: selectedModel,
+    requireOrgKeys,
   };
 
   const tokenCountSelectionKey = useMemo(() => {
@@ -4091,6 +4134,8 @@ export function useChatSession(
   // restored session's latest turn records (`loadChatSession`). Unlike widget
   // context it is not drained: a continuation of that turn carries it too.
   const turnEventAtTurnRef = useRef<{ chatSessionId: string; event: EventAtTurn } | null>(null);
+  // The App whose `ui/message` the last admitted send was, kept the same way.
+  const turnAppMessageRef = useRef<{ chatSessionId: string; app: AppMessageAtTurn } | null>(null);
   // Convex server ids resolved by the hosted preflight (`hostedEnsureServerIds`)
   // in `sendMessage`, consumed once by the (synchronous) transport body so the
   // hosted send carries real ids for ad-hoc/App servers, not display names.
@@ -4419,6 +4464,9 @@ export function useChatSession(
               ? { reasoningEffort: requestEffort }
               : { temperature }),
           systemPrompt,
+          ...(!HOSTED_MODE && hasLocalElicitationConsumer
+            ? { localPlaygroundMrtrVersion: LOCAL_PLAYGROUND_MRTR_VERSION }
+            : {}),
           ...(shouldUseOrgAwareChatApi
             ? buildHostedBody()
             : {
@@ -4555,6 +4603,10 @@ export function useChatSession(
           chatSessionIdRef.current
             ? { eventAtTurn: turnEventAtTurnRef.current.event }
             : {}),
+          ...(turnAppMessageRef.current?.chatSessionId ===
+          chatSessionIdRef.current
+            ? { appMessageAtTurn: turnAppMessageRef.current.app }
+            : {}),
           // MCPJam UI tools are agent-surface-only; the only uiTools sender
           // is agent-chat-instances.ts (/api/web/mcpjam-agent).
           ...(widgetModelContext && widgetModelContext.length > 0
@@ -4616,6 +4668,7 @@ export function useChatSession(
     getAzureBaseUrl,
     hostStyle,
     chatFetch,
+    hasLocalElicitationConsumer,
     // Local computer engine: rebuild the transport when the resolved engine or
     // consent token changes, so the header/body reflect a grant or toggle on
     // the very next turn.
@@ -4666,7 +4719,11 @@ export function useChatSession(
     experimental_throttle: 50,
     transport: proxyTransport,
     onData: handleStreamDataPart,
-    onError: (error) => { turnAuthorizationRenewal.stop(); handleChatError(error); },
+    onError: (error) => {
+      turnAuthorizationRenewal.stop();
+      disposeLocalElicitationOwners(chatSessionId);
+      handleChatError(error);
+    },
     // Records whether the turn was aborted, for `consumeTurnAborted`. Runs in
     // the SDK's `finally` — after `setStatus({ status: "ready" })` but before
     // React renders that status — so a post-stream effect reading it on the
@@ -4675,6 +4732,7 @@ export function useChatSession(
     onFinish: ({ isAbort, message, finishReason }) => {
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
+      disposeLocalElicitationOwners(chatSessionId);
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
         finishReason,
@@ -5350,7 +5408,7 @@ export function useChatSession(
       const refuseIfPolicyBlocks = () => {
         const orgPolicy = orgPolicySendRef.current;
         if (!orgPolicy.blocked) return;
-        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending);
+        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys);
         toast.error(refusal);
         throw new Error(refusal);
       };
@@ -5844,6 +5902,7 @@ export function useChatSession(
       extraParts?: UIMessage["parts"];
       widgetModelContext?: WidgetModelContextEntry[];
       eventAtTurn?: EventAtTurn;
+      appMessageAtTurn?: AppMessageAtTurn;
     }) => {
       if (stoppedTurnBlockRef.current) {
         toast.error(stoppedTurnBlockRef.current);
@@ -5861,6 +5920,7 @@ export function useChatSession(
         pluginMentions,
         extraParts,
         eventAtTurn,
+        appMessageAtTurn,
       } = options;
 
       // SEP-2350 turn boundary: a new user turn spins up a fresh per-turn MCP
@@ -5883,7 +5943,7 @@ export function useChatSession(
       // here, not only in the composer, so no caller can send around it.
       const orgPolicy = orgPolicySendRef.current;
       if (orgPolicy.blocked) {
-        toast.error(orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending));
+        toast.error(orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys));
         return Promise.resolve(false);
       }
       if (requestChoiceRef.current.kind === "blocked") {
@@ -6071,6 +6131,12 @@ export function useChatSession(
           appMessageTurnRef.current = pluginMessage !== undefined;
           turnEventAtTurnRef.current = eventAtTurn
             ? { chatSessionId: sessionAtSend, event: eventAtTurn }
+            : null;
+          // A value the backend would refuse is left out, never sent: the
+          // record is for export, and the chat must not fail on it.
+          const app = readAppMessageAtTurn(appMessageAtTurn);
+          turnAppMessageRef.current = app
+            ? { chatSessionId: sessionAtSend, app }
             : null;
           activeSendSessions.current.add(sessionAtSend);
           admitted = true;
@@ -6493,6 +6559,7 @@ export function useChatSession(
           extraParts: options.extraParts,
           widgetModelContext: options.widgetModelContext,
           eventAtTurn: options.eventAtTurn,
+          appMessageAtTurn: options.appMessageAtTurn,
           isCurrent: options.isCurrent,
         });
       } catch {
@@ -7408,10 +7475,19 @@ export function useChatSession(
     }
   }, [status]);
   useEffect(() => {
+    setActiveChatSessionId(chatSessionId);
     setHarnessStartupPhase(null);
     turnAuthorizationRenewal.stop();
-      harnessStartupRequestRef.current = null;
-  }, [chatSessionId]);
+    harnessStartupRequestRef.current = null;
+    return () => {
+      setActiveChatSessionId(null);
+      disposeLocalElicitationOwners(chatSessionId);
+    };
+  }, [
+    chatSessionId,
+    disposeLocalElicitationOwners,
+    setActiveChatSessionId,
+  ]);
 
   // What the Send would run against (`buildHostedBody`), for a hosted chat on
   // a client or an environment. A plugin chat's hidden environment is left out.

@@ -9,6 +9,7 @@ import {
   type ModelCallCostEvidence,
 } from "@mcpjam/sdk/browser";
 import { parseSpanCallId } from "./span-call-id";
+import type { ToolSkillSpanField } from "./tool-skill";
 
 /** Persisted eval trace span categories (Convex: use the same literals in traceSpanValidator). */
 export type EvalTraceSpanCategory =
@@ -106,7 +107,8 @@ export type EvalTraceSpan = {
    * happen".
    */
   evidenceStatus?: "complete" | "incomplete";
-} & McpCallSpanFields;
+} & McpCallSpanFields &
+  ToolSkillSpanField;
 
 /**
  * Error-code names, from the MCP SDK's `ErrorCode` enum: -32700 to -32603 are
@@ -543,10 +545,11 @@ export type EvalTraceBrowserInteractionStepView = {
  * `source` says which recorder made it, because the two differ in ways a
  * reader can see: the widget harness records the local Chromium context to a
  * `.webm`, the hosted daemon grabs the whole X display to an MP4 at a fixed
- * rate.
+ * rate, and a web client eval records the vendor's own window (Claude web,
+ * ChatGPT web) from a CDP screencast to a variable-rate MP4.
  */
 export type EvalTraceVideoMeta = {
-  source: "hosted" | "widget";
+  source: "hosted" | "widget" | "vendor";
   /** Frames per second the recorder was asked for (not the written rate). */
   fps?: number;
   durationMs?: number;
@@ -694,7 +697,7 @@ const evalTraceWidgetSnapshotZ = z.object({
 });
 
 export const evalTraceVideoMetaZ = z.object({
-  source: z.enum(["hosted", "widget"]),
+  source: z.enum(["hosted", "widget", "vendor"]),
   fps: z.number().optional(),
   durationMs: z.number().optional(),
   distinctFrames: z.number().optional(),

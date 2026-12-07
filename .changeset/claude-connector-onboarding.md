@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Add a direct link to the MCPJam connector for Claude in the Home onboarding checklist.
+Mention Claude in the Home checklist’s agent setup subtitle.

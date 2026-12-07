@@ -1,4 +1,7 @@
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
+import type { HeldWebTurn } from "../services/web-clients/run-web-client-turn.js";
+import type { WebTurnVideo } from "../services/evals/web-turn-video.js";
 import type { WebClientRunContext } from "../services/web-clients/web-client-run.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { finishPendingPersist } from "./completed-turn-finalization.js";
@@ -72,6 +75,7 @@ import {
   type FailureCapture,
 } from "./agent-failure-capture.js";
 import type { ModelVisibleMcpToolResults } from "@mcpjam/sdk/host-config/internal";
+import type { HarnessApiInputContext } from "./harness/api-turn-mrtr-suspension.js";
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import type { TrustedHarnessSandboxBinding } from "./harness/resolve-sandbox.js";
 import type { HarnessCallerSessionCommitPayload } from "./harness/harness-session-state.js";
@@ -1058,6 +1062,16 @@ export interface MCPJamHandlerOptions
   harnessApiApproval?: {
     turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string; resuming: boolean;
   };
+  harnessApiInput?: HarnessApiInputContext;
+  harnessApiInputResume?: {
+    turnId: string;
+    executionOwnerToken: string;
+    serverId: string;
+    toolCallId: string;
+    toolName: string;
+    input: unknown;
+    result: unknown;
+  };
   harnessSandboxBinding?: TrustedHarnessSandboxBinding;
   /**
    * Run this harness turn on the USER'S OWN MACHINE rather than in a cloud
@@ -1265,6 +1279,18 @@ export interface MCPJamHandlerOptions
     gradingSource: "narration" | "evidence";
     turnId: string;
   }) => void;
+  /**
+   * An eval's web client turn hands back its pictures of the vendor's page.
+   * Set only by the eval driver; a turn without it captures nothing.
+   */
+  onWebTurnEvidence?: (event: WebTurnEvidenceEvent) => void;
+  /**
+   * A web client eval turn's still-open page, for the case's steps on the
+   * vendor's App. Whoever receives it releases it.
+   */
+  onWebTurnHeld?: (held: HeldWebTurn & { promptIndex: number }) => void;
+  /** A web client eval turn's video of the vendor's window, or why there is none. */
+  onWebTurnVideo?: (video: WebTurnVideo) => void;
   /**
    * Sink for the calls the proxy refused, reported on THIS replica off the
    * results the harness streams back. The eval driver hands them to
@@ -5831,7 +5857,15 @@ export async function runChatEngineLoop(
       const pausedApprovedCalls = await handlePendingApprovals(
         safeWriter,
         messageHistory,
-        tools,
+        // Traced like a step's tools: an approved MCP call sends `traceparent`
+        // and records the span it names. The wrapper keeps every other field.
+        wrapBackendToolsForTrace(tools, {
+          runStartedAt: traceTurn.turnStartedAt,
+          promptIndex: traceTurn.promptIndex,
+          stepIndex: effectiveSteps(),
+          spans: traceTurn.turnSpans,
+          traceparentFor: traceTurn.traceparentFor,
+        }),
         mcpClientManager,
         approvalBinding,
         traceTurn,
