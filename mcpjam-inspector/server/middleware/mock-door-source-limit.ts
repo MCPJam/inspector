@@ -24,10 +24,37 @@ const POOLED_KEY = "ip:_unattested";
 const sourceWindows = createFixedWindowMap(SOURCE_LIMIT_PER_MINUTE, WINDOW_MS);
 const pooledWindows = createFixedWindowMap(POOLED_LIMIT_PER_MINUTE, WINDOW_MS);
 
-export async function mockDoorSourceLimit(c: Context, next: Next): Promise<Response | void> {
-  if (!HOSTED_MODE) return next();
+/** Charges this request's source; the ms to wait when it is over its line, else null. */
+export function chargeMockDoorSource(c: Context): number | null {
+  if (!HOSTED_MODE) return null;
   const ip = getAttestedClientIp(c);
-  const waitMs = ip ? sourceWindows.charge(`ip:${ip}`) : pooledWindows.charge(POOLED_KEY);
+  return ip ? sourceWindows.charge(`ip:${ip}`) : pooledWindows.charge(POOLED_KEY);
+}
+
+export async function mockDoorSourceLimit(c: Context, next: Next): Promise<Response | void> {
+  const waitMs = chargeMockDoorSource(c);
+  if (waitMs !== null) {
+    return mockRefusalResponse("rate_limited", { retryAfterSeconds: waitMs / 1000 });
+  }
+  return next();
+}
+
+/**
+ * Anonymous callers of a mock with sign-in have no principal, so they are
+ * held per source on each mock, and all of them together per mock, rather than
+ * sharing the per-key limiter's one bucket for "no principal" (finding 10).
+ */
+const ANONYMOUS_PER_SOURCE_PER_MINUTE = 120;
+const ANONYMOUS_PER_MOCK_PER_MINUTE = 1_200;
+const anonymousSourceWindows = createFixedWindowMap(ANONYMOUS_PER_SOURCE_PER_MINUTE, WINDOW_MS);
+const anonymousMockWindows = createFixedWindowMap(ANONYMOUS_PER_MOCK_PER_MINUTE, WINDOW_MS);
+
+export async function mockAnonymousLimit(c: Context, next: Next): Promise<Response | void> {
+  if (!HOSTED_MODE) return next();
+  const mockId = c.req.param("serverId") ?? "";
+  const source = getAttestedClientIp(c) ?? "_unattested";
+  const waitMs =
+    anonymousSourceWindows.charge(`${source}|${mockId}`) ?? anonymousMockWindows.charge(mockId);
   if (waitMs !== null) {
     return mockRefusalResponse("rate_limited", { retryAfterSeconds: waitMs / 1000 });
   }
@@ -35,8 +62,11 @@ export async function mockDoorSourceLimit(c: Context, next: Next): Promise<Respo
 }
 
 export const MOCK_DOOR_SOURCE_LIMIT = SOURCE_LIMIT_PER_MINUTE;
+export const MOCK_ANONYMOUS_SOURCE_LIMIT = ANONYMOUS_PER_SOURCE_PER_MINUTE;
 
 export function resetMockDoorSourceLimitForTests(): void {
   sourceWindows.clear();
   pooledWindows.clear();
+  anonymousSourceWindows.clear();
+  anonymousMockWindows.clear();
 }
