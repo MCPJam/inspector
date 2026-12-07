@@ -49,6 +49,7 @@ import type { ModelReasoningEffort } from "@mcpjam/sdk";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { ConvexHttpClient } from "convex/browser";
+import { logger } from "../../utils/logger.js";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { readEventAtTurn, type EventAtTurn } from "@/shared/event-at-turn";
 import { createConvexClient } from "./convex-client.js";
@@ -288,7 +289,8 @@ export async function loadResumeHistory(
 /**
  * The goal behind a swarm session. Ingestion stamps `journeyRefId` with
  * `journeyRunId`, but a session written before that has only the run, so its
- * goal comes from the run.
+ * goal comes from the run. A run that can't be read leaves `goalId` null
+ * rather than failing the session read: the transcript is what was asked for.
  */
 async function sessionGoalId(
   client: ConvexHttpClient,
@@ -296,11 +298,19 @@ async function sessionGoalId(
 ): Promise<string | null> {
   if (session.journeyRefId) return session.journeyRefId;
   if (!session.journeyRunId) return null;
-  const run = (await client.query(
-    "journeyRuns:getJourneyRun" as never,
-    { runId: session.journeyRunId } as never,
-  )) as { journeyRefId?: string } | null;
-  return run?.journeyRefId ?? null;
+  try {
+    const run = (await client.query(
+      "journeyRuns:getJourneyRun" as never,
+      { runId: session.journeyRunId } as never,
+    )) as { journeyRefId?: string } | null;
+    return run?.journeyRefId ?? null;
+  } catch (error) {
+    logger.warn("[v1/chat-sessions] goal run unreadable for a session's goal", {
+      sessionId: session._id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }
 
 // ── GET /v1/chat-sessions/:sessionId ────────────────────────────────────────
