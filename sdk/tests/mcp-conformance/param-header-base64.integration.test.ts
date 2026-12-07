@@ -170,7 +170,7 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     ]);
   });
 
-  it("could not run when the server accepts a mismatched header: it does not compare, so decoding can't be judged", async () => {
+  it("is not applicable when the server accepts a mismatched header: it does not compare, so there is no decoding to judge", async () => {
     const { check, log } = await run({
       control: {
         status: 200,
@@ -182,17 +182,45 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
       },
       toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
     });
-    expect(verdict(check)).toBe("could-not-run");
+    expect(verdict(check)).toBe("not-applicable");
     expect(check.error?.message).toContain(
-      `with Mcp-Param-Region: ${MISMATCHED_VALUE}, which does not match arguments.region, and the server answered it with HTTP 200 and no -32020 error`
+      `with Mcp-Param-Region: ${MISMATCHED_VALUE}, which does not match arguments.region, and the server accepted it`
     );
     expect(check.error?.message).toContain("Mcp-Param Header Mismatch");
     // The encoded value is never sent.
     expect(calls(log)).toEqual(["tools/call (scripted control)"]);
   });
 
-  it("could not run when the server refuses the mismatched header with another error", async () => {
-    const { check, log } = await run({
+  it.each([
+    [400, -32602],
+    [200, -32602],
+    [400, -32600],
+    [200, -32603],
+  ])(
+    "goes on to the encoded value when the control is refused with HTTP %i and %i: -32020 is Mcp-Param Header Mismatch's to grade",
+    async (status, code) => {
+      const { check, log } = await run({
+        control: {
+          status,
+          body: (id) => ({
+            jsonrpc: "2.0",
+            id,
+            error: { code, message: "bad header" },
+          }),
+        },
+        toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+      });
+      expect(check.status).toBe("passed");
+      expect(check.details?.control).toMatchObject({ httpStatus: status, jsonRpcCode: code });
+      expect(calls(log)).toEqual([
+        "tools/call (scripted control)",
+        `tools/call Mcp-Param-Region=${ENCODED_N}`,
+      ]);
+    }
+  );
+
+  it("fails when the control is refused with another code but the encoded value gets -32020", async () => {
+    const { check } = await run({
       control: {
         status: 400,
         body: (id) => ({
@@ -201,12 +229,53 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
           error: { code: -32602, message: "bad header" },
         }),
       },
+      callBody: (id) => ({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32020, message: "Header mismatch" },
+      }),
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("-32020 (Header mismatch)");
+  });
+
+  it("could not run when both calls get the same other error: it may come from the body, not the header", async () => {
+    const refuse = (id: unknown) => ({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32602, message: "region is not supported" },
+    });
+    const { check, log } = await run({
+      control: { status: 200, body: refuse },
+      callBody: refuse,
       toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
     });
     expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("JSON-RPC error -32602 (bad header)");
-    expect(check.details?.control).toMatchObject({ jsonRpcCode: -32602 });
-    expect(calls(log)).toEqual(["tools/call (scripted control)"]);
+    expect(check.error?.message).toContain("JSON-RPC error -32602");
+    expect(calls(log)).toEqual(["tools/call (scripted control)", "tools/call (scripted)"]);
+  });
+
+  it("goes on to the encoded value when the control gets a bare 400: the server refused it", async () => {
+    const { check, log } = await run({
+      controlGateway: 400,
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(check.status).toBe("passed");
+    expect(calls(log)).toEqual([
+      "tools/call (control gateway)",
+      `tools/call Mcp-Param-Region=${ENCODED_N}`,
+    ]);
+  });
+
+  it("could not run when the control gets a 200 with no JSON-RPC answer", async () => {
+    const { check, log } = await run({
+      controlGateway: 200,
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("no JSON-RPC result or error");
+    expect(calls(log)).toEqual(["tools/call (control gateway)"]);
   });
 
   it("could not run when something in front of the server answers the control", async () => {

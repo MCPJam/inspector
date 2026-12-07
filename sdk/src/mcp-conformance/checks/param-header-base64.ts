@@ -14,11 +14,18 @@
  *
  * Accepting the encoded value only shows decoding if the server compares the
  * header at all, so the check first sends a control: the same call with a
- * plain header value that does not match the body. Only a server that refuses
- * the control with `-32020` gets the encoded value. One that accepts it, or
- * answers anything else, can't be judged here; `modern-param-header-mismatch`
- * grades the comparison itself. The control runs the tool on a server that
- * does not compare, as the encoded call would.
+ * plain header value that does not match the body. Comparing and answering a
+ * mismatch with 400 and `-32020` are two separate rules, and this check grades
+ * neither: `modern-param-header-mismatch` does. So any refusal of the control
+ * (a JSON-RPC error with any code, or a bare 400) is enough to send the
+ * encoded value. A server that accepts the control does not compare, so there
+ * is no decoding to judge and the check does not apply. The control runs the
+ * tool on a server that does not compare, as the encoded call would.
+ *
+ * The body is the same in both calls, so a refusal of the encoded call only
+ * shows a decoding failure when the server names the header: `-32020`. Any
+ * other error may come from the body (the tool's own `-32602`), so it can't be
+ * judged.
  *
  * The headers come from the schema the run listed once. A server that adds a
  * parameter header to that tool between the listing and this call would
@@ -181,21 +188,33 @@ export async function runParamHeaderBase64Check(
     httpStatus: control.status,
     jsonRpcCode: controlError?.code,
   };
-  if (answeredInFrontOfServer(control)) {
+  const controlFacts = {
+    probedTool: toolName,
+    header: probe.header,
+    control: controlDetails,
+  };
+  // A bare 400 is the status a mismatch gets, so the server refused the
+  // control itself and only left out the error object.
+  if (answeredInFrontOfServer(control, 400)) {
     return couldNotRunResult(
       meta,
       inFrontOfServerMessage(`tools/call ${toolName}`, control),
-      { probedTool: toolName, header: probe.header, control: controlDetails }
+      controlFacts
     );
   }
-  if (controlError?.code !== HEADER_MISMATCH_CODE) {
-    const answer = controlError
-      ? `answered it with JSON-RPC error ${controlError.code} (${controlError.message})`
-      : `answered it with HTTP ${control.status} and no -32020 error`;
+  const sentControl = `MCPJam first sent tools/call ${toolName} with ${probe.header}: ${MISMATCHED_VALUE}, which does not match arguments.${probe.argument}`;
+  if (!controlError && jsonRpcResult(control) !== undefined) {
+    return notApplicableResult(
+      meta,
+      `${sentControl}, and the server accepted it, so it does not compare this header with the body. With no comparison there is no Base64 decoding to check, so the encoded value was not sent. Mcp-Param Header Mismatch grades the comparison.`,
+      controlFacts
+    );
+  }
+  if (!controlError && control.status !== 400) {
     return couldNotRunResult(
       meta,
-      `MCPJam first sent tools/call ${toolName} with ${probe.header}: ${MISMATCHED_VALUE}, which does not match arguments.${probe.argument}, and the server ${answer}. Only a server that refuses a mismatched header shows whether it decodes Base64 before comparing, so the encoded value was not sent. Mcp-Param Header Mismatch grades the comparison.`,
-      { probedTool: toolName, header: probe.header, control: controlDetails }
+      `${sentControl}, and the server answered HTTP ${control.status} with no JSON-RPC result or error, so whether it compares the header is unknown.`,
+      controlFacts
     );
   }
 
