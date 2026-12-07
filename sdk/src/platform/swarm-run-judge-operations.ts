@@ -32,7 +32,7 @@ const requestSwarmRunJudgeInput = z.object({
     .max(200)
     .optional()
     .describe(
-      "Grade only these sessions of the swarm run (their ids from list_swarm_run_sessions), at most 200. Omit to grade every session without a verdict."
+      "Grade only these sessions of the swarm run, by session id, at most 200. Omit to grade every session without a verdict."
     ),
   model: z
     .string()
@@ -59,7 +59,7 @@ export const requestSwarmRunJudgeOperation: PlatformOperation<
   risk: "spend",
   title: "Grade an MCPJam swarm run again",
   description:
-    "Queue a goal-completion grade for each session of a swarm run that has no verdict (no grade, or a failed one), or only for the named `sessions`, optionally on another judge `model`. Sessions with a completed grade or one still running are left as they were; with `sessions`, the reply lists those under `skipped` with the reason. Each grade SPENDS the organization's credits, billed as the swarm run's own grades are. Returns a pending receipt at once; read the sessions with list_swarm_run_sessions for the grades. A session whose grade is still queued or running is not graded twice, but a session whose grade failed is queued again, and billed again, on the next request.",
+    "Queue a goal-completion grade for each session of a swarm run that has no verdict (no grade, or a failed one), or only for the named `sessions`, optionally on another judge `model`. Sessions with a completed grade or one still running are left as they were; with `sessions`, the reply lists those under `skipped` with the reason. Each grade SPENDS the organization's credits, billed as the swarm run's own grades are. Returns a pending receipt at once; follow progress with get_swarm_run, whose grading counts are final once `settled` is true, and send the user to the swarm run page for each session's grade. A session whose grade is still queued or running is not graded twice, but a session whose grade failed is queued again, and billed again, on the next request.",
   readOnly: false,
   permalink: derivePermalinks<unknown, RequestSwarmRunJudgeResult>((result) => [
     { type: "goal_run", id: result.swarmRunId, projectId: result.project?.id },
