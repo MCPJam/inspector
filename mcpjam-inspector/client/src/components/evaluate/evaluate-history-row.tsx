@@ -7,6 +7,9 @@ import {
 } from "@mcpjam/design-system/table";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { Trash2 } from "lucide-react";
+import { DropdownMenuItem } from "@mcpjam/design-system/dropdown-menu";
+import { ProjectLinkRowActions } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
 import { runClientIdentity } from "../evals/helpers";
 import { InfoHint } from "../evals/global-gates-info";
@@ -48,7 +51,7 @@ export function EvaluateHistoryHeader({
   showSuite?: boolean;
   /** Adds the untitled last column that holds each row's delete button. */
   showActions?: boolean;
-  /** Adds "Ran as" and "Accounts", for runs that recorded their accounts. */
+  /** Adds "Account", for runs that recorded their accounts. */
   showAccounts?: boolean;
   /** Text behind an ⓘ beside these column headers; absent renders none. */
   hints?: Partial<Record<HintedColumn, string>>;
@@ -64,7 +67,7 @@ export function EvaluateHistoryHeader({
           "Result",
           "Rate",
           "Platform",
-          ...(showAccounts ? ["Ran as", "Accounts"] : []),
+          ...(showAccounts ? ["Account"] : []),
           "Commit",
           "Date",
           "Latency",
@@ -182,6 +185,7 @@ export function EvaluateHistoryRowSkeleton({
 /** One row per launch, preserving fan-out client/model pairs and loaded-data gaps. */
 export function EvaluateHistoryRow({
   rows,
+  projectId,
   details,
   historyRows,
   hostNamesById,
@@ -194,6 +198,7 @@ export function EvaluateHistoryRow({
   highlighted = false,
 }: {
   rows: ProjectRunRow[];
+  projectId?: string | null;
   details: Map<string, ProjectRunHistoryDetail<EvalSuiteRunListItem>>;
   historyRows: Map<string, SuiteRunHistoryRow>;
   /** Current names for named hosts, so a renamed host is not shown stale. */
@@ -386,21 +391,31 @@ export function EvaluateHistoryRow({
       </TableCell>
       {showActions && (
         <TableCell className="w-px pr-3">
-          {onDelete ? (
-            <button
-              type="button"
-              // The row itself opens the run; the button must not.
-              onClick={(event) => {
-                event.stopPropagation();
-                onDelete();
-              }}
-              title="Delete run"
-              aria-label={`Delete run #${representative.runNumber}`}
-              className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive"
-            >
-              <Trash2 className="size-3.5" />
-            </button>
-          ) : null}
+          <ProjectLinkRowActions
+            target={{
+              projectId: onOpen
+                ? (representative.runSummary?.projectId ?? projectId)
+                : null,
+              resourceName: [
+                representative.suiteName,
+                `Run #${representative.runNumber}`,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              path: buildEvaluatePath({
+                type: "run-detail",
+                suiteId: representative.suiteId,
+                runId: representative._id,
+              }),
+            }}
+          >
+            {onDelete && (
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                <Trash2 aria-hidden />
+                Delete run
+              </DropdownMenuItem>
+            )}
+          </ProjectLinkRowActions>
         </TableCell>
       )}
     </TableRow>

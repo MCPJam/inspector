@@ -1,5 +1,4 @@
 import { withAbortSignalFetch } from "../abort-signal.js";
-import { needsSetupDetails } from "../conformance-input.js";
 /**
  * The single raw-HTTP harness the conformance raw checks drive (Phase 7 §15.5).
  *
@@ -13,7 +12,9 @@ import { needsSetupDetails } from "../conformance-input.js";
  * The harness NEVER negotiates and NEVER repairs. It does not run an
  * `initialize` prelude, does not add a protocol-version header of its own, and
  * does not retry: a check that wants any of that asks for it explicitly (see
- * {@link modernEnvelope} / {@link modernHeaders}, which a check opts into). That
+ * {@link modernEnvelope} / {@link modernHeaders}, which a check opts into, and
+ * {@link resumePolledStream}, which calls back for an answer a 2025 server
+ * handed to polling). That
  * is what makes it usable for hostile framing — the whole point of the raw
  * track is to send exactly the bytes the check intends, including the wrong
  * ones.
@@ -34,13 +35,26 @@ import {
   encodeMcpHeaderValue,
   scanXMcpHeaderDeclarations,
 } from "../mcp-client-manager/mcp-header-mirror.js";
-import { isKnownProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import type { RawHttpCheckContext } from "./types.js";
 import {
   createCapturingFetch,
   type RawExchange,
   type RawSseEvent,
+  type DecodedBody,
 } from "./raw-capture.js";
+import {
+  pollingOutcome,
+  resumePolledStream,
+  unreadPolledAnswerMessage,
+  type PolledStreamResume,
+} from "./raw-poll-resume.js";
+
+export {
+  pollingOutcome,
+  resumePolledStream,
+  unreadPolledAnswerMessage,
+  type PolledStreamResume,
+};
 
 export {
   CLIENT_CAPABILITIES_META_KEY,
@@ -199,6 +213,8 @@ export interface RawHttpRequestOptions {
   rawBody?: string;
   /** Per-request timeout. Defaults to the run's `checkTimeout`. */
   timeoutMs?: number;
+  /** Observe SSE incrementally through the deadline, keeping frames already read. */
+  observeSse?: boolean;
   /**
    * Decoding policy for the response body.
    *   - `"auto"` (default): parse JSON when the payload is a single JSON
@@ -242,13 +258,22 @@ export interface RawHttpResult {
    * request while separately reporting that the stream broke.
    */
   bodyError?: string;
+  /** The probe reached its own deadline while observing the SSE body. */
+  bodyTimedOut?: boolean;
   /** Parsed body under the `"auto"` decoding policy, else undefined. */
   json?: unknown;
   /** Parsed SSE frames under the `"auto"` policy for an event-stream body. */
   sse?: RawSseEvent[];
   /** The full captured exchange (request side included). */
   exchange: RawExchange;
+  /**
+   * Set by {@link resumePolledStream} when it called the server back for this
+   * answer. `sse` then also holds the events the call-backs read; every other
+   * field is still the original request's.
+   */
+  resumed?: PolledStreamResume;
 }
+
 
 export interface JsonRpcErrorShape {
   code: number;
@@ -430,115 +455,6 @@ export function legacyHeaders(options: {
 }
 
 /**
- * The 2025-era `initialize` prelude a raw legacy probe needs before it can
- * address a stateful server. Returns the exchange verbatim plus the minted
- * session id (absent for a stateless legacy server — that is a legitimate
- * outcome, not an error).
- *
- * `negotiatedVersion` is the version the server answered with, when MCPJam
- * supports it. "The protocol version sent by the client SHOULD be the one
- * negotiated during initialization", so a caller sends it in
- * `MCP-Protocol-Version` on the requests that follow, the closing DELETE
- * included.
- *
- * `versionStop` is set whenever the answered version is not the one the run
- * uses. A server answers with another version only when it does not support
- * the one it was asked for ("If the server supports the requested protocol
- * version, it MUST respond with the same version"). A version MCPJam does not
- * support is one case: "If the client does not support the version in the
- * server's response, it SHOULD disconnect". A version MCPJam does support but
- * the run does not use is the other: a run is about one version, so it stops
- * instead of quietly grading another. Either way a caller that sees it sends
- * nothing more on that session but the closing DELETE.
- */
-export async function legacyInitialize(ctx: RawHttpCheckContext): Promise<{
-  result: RawHttpResult;
-  sessionId?: string;
-  negotiatedVersion?: string;
-  versionStop?: LegacyVersionStop;
-}> {
-  const requestedVersion =
-    ctx.config.protocolVersion ?? DEFAULT_LEGACY_PROTOCOL_VERSION;
-  const result = await rawRequest(ctx, {
-    headers: legacyHeaders({}),
-    body: {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        protocolVersion: requestedVersion,
-        capabilities: {},
-        clientInfo: { ...CONFORMANCE_CLIENT_INFO },
-      },
-    },
-  });
-
-  const answeredVersion = jsonRpcResult(result)?.protocolVersion;
-  if (typeof answeredVersion !== "string") {
-    return { result, sessionId: result.headers["mcp-session-id"] };
-  }
-  const supported = isKnownProtocolVersion(answeredVersion);
-  return {
-    result,
-    sessionId: result.headers["mcp-session-id"],
-    ...(supported ? { negotiatedVersion: answeredVersion } : {}),
-    ...(answeredVersion !== requestedVersion
-      ? {
-          versionStop: {
-            requestedVersion,
-            answeredVersion,
-            message: supported
-              ? differentVersionStop(requestedVersion, answeredVersion)
-              : unsupportedVersionStop(answeredVersion),
-          },
-        }
-      : {}),
-  };
-}
-
-/** Why a raw legacy check stopped right after `initialize`. */
-export interface LegacyVersionStop {
-  /** The version the run uses, sent in `initialize`. */
-  requestedVersion: string;
-  /** The version the server answered with. */
-  answeredVersion: string;
-  /** The reason, in plain words, for the check's "could not run". */
-  message: string;
-}
-
-/**
- * `details` for a check that stopped on a {@link LegacyVersionStop}.
- *
- * When the server answered with a version MCPJam speaks, the run simply asked
- * for one the server does not support, which the spec lets it do. That is the
- * caller's choice of version, not a fault in the server, so the check is
- * marked as a setup gap: it costs no points and the run stays incomplete, like
- * a missing login. A version MCPJam does not speak is not something the caller
- * can pick around, so that stop keeps the plain "could not run".
- */
-export function versionStopDetails(
-  stop: LegacyVersionStop
-): Record<string, unknown> {
-  return {
-    requestedProtocolVersion: stop.requestedVersion,
-    negotiatedProtocolVersion: stop.answeredVersion,
-    ...(isKnownProtocolVersion(stop.answeredVersion)
-      ? needsSetupDetails("protocolVersion", stop.message)
-      : {}),
-  };
-}
-
-/** The server answered with a version MCPJam speaks, but not the run's. */
-function differentVersionStop(requested: string, answered: string): string {
-  return `The server does not support protocol version ${requested}, which this run uses: it answered initialize with ${answered}. This check sent nothing more and could not run. Run it on ${answered} instead.`;
-}
-
-/** Why a raw legacy check stopped after `initialize`, in plain words. */
-export function unsupportedVersionStop(version: string): string {
-  return `The server answered initialize with protocol version "${version}", which MCPJam does not support. A client should disconnect in that case, so this check sent nothing more and could not run.`;
-}
-
-/**
  * Perform one raw exchange and return the wire verbatim. No negotiation, no
  * repair, no retry — see the module docstring.
  */
@@ -564,7 +480,8 @@ export async function rawRequest(
   );
 
   const capture = createCapturingFetch(
-    withAbortSignalFetch(ctx.fetchFn, ctx.config.signal)
+    withAbortSignalFetch(ctx.fetchFn, ctx.config.signal),
+    { consumeSseBody: options.observeSse }
   );
   try {
     await capture.fetch(options.url ?? ctx.serverUrl, {
@@ -593,12 +510,18 @@ export async function rawRequest(
   }
 
   const { response } = exchange;
+  const bodyTimedOut =
+    options.observeSse &&
+    response.sse !== undefined &&
+    response.bodyError !== undefined &&
+    controller.signal.aborted;
   return {
     status: response.status,
     statusText: response.statusText,
     headers: response.headers,
     bodyText: response.bodyText,
     bodyError: response.bodyError,
+    ...(bodyTimedOut ? { bodyTimedOut } : {}),
     json: options.decode === "text" ? undefined : response.json,
     sse: options.decode === "text" ? undefined : response.sse,
     exchange,
@@ -647,6 +570,9 @@ export async function rawHeadersProbe(
     response.headers.forEach((value, key) => {
       captured[key.toLowerCase()] = value;
     });
+    if (!options.url || options.url === ctx.serverUrl) {
+      ctx.recorder?.recordResponseHeaders(options.method ?? "GET", captured);
+    }
     // The verdict is in hand, so release the stream instead of reading it: an
     // accepted SSE stream never ends, and a probe that walks away without
     // closing leaves the server under test writing into a socket nobody
@@ -665,7 +591,7 @@ export async function rawHeadersProbe(
 }
 
 /** Every JSON-RPC message on the response, whether it arrived as JSON or SSE. */
-export function jsonRpcMessages(result: RawHttpResult): unknown[] {
+export function jsonRpcMessages(result: DecodedBody): unknown[] {
   if (result.sse) {
     return result.sse
       .map((event) => event.json)
@@ -687,7 +613,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * two independent facts.
  */
 export function jsonRpcError(
-  result: RawHttpResult
+  result: DecodedBody
 ): JsonRpcErrorShape | undefined {
   for (const message of jsonRpcMessages(result)) {
     const error = asRecord(asRecord(message)?.error);
@@ -706,9 +632,35 @@ export function jsonRpcError(
   return undefined;
 }
 
+/**
+ * A non-2xx with no recognizable JSON-RPC reply, at a status the rule under test does not
+ * name: a login wall, a gateway or a rate limiter in front of the server
+ * answered, so the MCP layer was never observed. When the status IS the one
+ * the rule names, the server refused the request itself and only left out the
+ * error object, which stays the server's to answer for.
+ */
+export function answeredInFrontOfServer(
+  result: RawHttpResult,
+  ruleStatus?: number
+): boolean {
+  return (
+    (result.status < 200 || result.status >= 300) &&
+    result.status !== ruleStatus &&
+    !jsonRpcMessages(result).some((message) => asRecord(message)?.jsonrpc === "2.0")
+  );
+}
+
+/** Why a check graded nothing: the answer came from in front of the server. */
+export function inFrontOfServerMessage(
+  request: string,
+  result: RawHttpResult
+): string {
+  return `${request} returned HTTP ${result.status} with no JSON-RPC error body, so something in front of the server answered and no MCP-layer response was observed to judge`;
+}
+
 /** The in-band JSON-RPC `result` payload, if the response carried one. */
 export function jsonRpcResult(
-  result: RawHttpResult
+  result: DecodedBody
 ): Record<string, unknown> | undefined {
   for (const message of jsonRpcMessages(result)) {
     const payload = asRecord(asRecord(message)?.result);

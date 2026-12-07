@@ -10,6 +10,9 @@ const runProtocolConformanceMock = vi.hoisted(() => vi.fn());
 const runAppsConformanceMock = vi.hoisted(() => vi.fn());
 const authorizeServerMock = vi.hoisted(() => vi.fn());
 
+// The route authorizes a saved mock as the caller; these cases use ordinary servers.
+vi.mock("../mock-dial.js", () => ({ mockDialForRequest: () => undefined }));
+
 vi.mock("../auth.js", async () => {
   const { z } = await import("zod");
   return {
@@ -98,9 +101,45 @@ afterEach(async () => {
 });
 
 describe("POST /api/web/conformance/protocol probe tools", () => {
+  it("preserves special prompt argument keys through the SDK protocol run", async () => {
+    const promptArguments = JSON.parse(
+      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}',
+    );
+    const promptOverrides = {
+      "prompt-embedded-resource-uri-valid": {
+        promptName: " hello-prompt ",
+        arguments: promptArguments,
+      },
+    };
+    const res = await postProtocol({ promptOverrides });
+
+    expect(res.status).toBe(200);
+    expect(runProtocolConformanceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ promptOverrides }),
+    );
+    const forwardedArguments =
+      runProtocolConformanceMock.mock.calls[0]?.[0]?.promptOverrides?.[
+        "prompt-embedded-resource-uri-valid"
+      ]?.arguments;
+    expect(forwardedArguments).toEqual(promptArguments);
+    if (!forwardedArguments || typeof forwardedArguments !== "object") {
+      throw new Error("Expected prompt arguments to be an object");
+    }
+    expect(Object.keys(forwardedArguments)).toEqual([
+      "__proto__",
+      "$locale",
+      "año",
+    ]);
+    expect(
+      Object.getOwnPropertyDescriptor(forwardedArguments, "__proto__")?.value,
+    ).toBe("proto-value");
+    expect(Object.getPrototypeOf(forwardedArguments)).toBe(Object.prototype);
+  });
+
   it("forwards the named probe tools to the protocol run", async () => {
     const res = await postProtocol({
       logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
+      loggingCapabilityProbe: { toolName: "capability-logs" },
       inputRequiredProbe: { toolName: "ask-user" },
       toolCallProbe: { toolName: "weather" },
     });
@@ -109,6 +148,7 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
     expect(runProtocolConformanceMock).toHaveBeenCalledWith(
       expect.objectContaining({
         logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
+        loggingCapabilityProbe: { toolName: "capability-logs" },
         inputRequiredProbe: { toolName: "ask-user" },
         toolCallProbe: { toolName: "weather" },
       }),

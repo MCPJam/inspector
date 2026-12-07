@@ -62,7 +62,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   ping: { legacy: `${LEGACY_SPEC}/basic/utilities/ping` },
   "logging-set-level": { legacy: `${LEGACY_SPEC}/server/utilities/logging` },
+  "logging-capability-declared": bothEras("/server/utilities/logging"),
   "completion-complete": bothEras("/server/utilities/completion"),
+  "completions-capability-declared": bothEras("/server/utilities/completion"),
   "capabilities-consistent": {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#capability-negotiation`,
     modern: `${MODERN_SPEC}/server/discover`,
@@ -73,25 +75,35 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/server/tools#x-mcp-header`,
   },
   "prompts-list": bothEras("/server/prompts#listing-prompts"),
+  "prompt-embedded-resource-uri-valid": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-embedded-resource-mime-type": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-embedded-resource-text-or-blob": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-image-data-base64": bothEras("/server/prompts#image-content"),
   "resources-list": bothEras("/server/resources#listing-resources"),
+  "resource-uri-valid": bothEras("/server/resources#security-considerations"),
+  "resource-custom-uri-scheme-rfc3986": bothEras(
+    "/server/resources#custom-uri-schemes",
+  ),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,
-    modern: `${MODERN_SPEC}/basic/index#error-codes`,
+    // Where 2026-07-28 states both halves of the rule: 404 and -32601.
+    modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
-  },
-  "localhost-host-valid-accepted": {
-    legacy: `${LEGACY_TRANSPORTS}#security-warning`,
+    modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,
   },
   "server-sse-polling-session": {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
   },
-  "server-accepts-multiple-post-streams": {
-    legacy: `${LEGACY_TRANSPORTS}#multiple-connections`,
-  },
   "server-sse-streams-functional": {
-    legacy: `${LEGACY_TRANSPORTS}#listening-for-messages-from-the-server`,
+    legacy: `${LEGACY_TRANSPORTS}#multiple-connections`,
   },
   "notification-post-accepted": {
     legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
@@ -110,7 +122,14 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
   "modern-server-discover": { modern: `${MODERN_SPEC}/server/discover` },
+  // Same MUST in server/prompts and server/resources.
+  "modern-declared-list-answered": {
+    modern: `${MODERN_SPEC}/server/tools#capabilities`,
+  },
   "modern-result-type-present": {
+    modern: `${MODERN_SPEC}/basic/index#result-responses`,
+  },
+  "modern-result-type-known": {
     modern: `${MODERN_SPEC}/basic/index#result-responses`,
   },
   "modern-cacheable-result-hints": {
@@ -146,8 +165,8 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-undeclared-capability-error": {
     modern: `${MODERN_SPEC}/basic/index#error-codes`,
   },
-  "modern-no-session-id": {
-    modern: `${MODERN_SPEC}/basic/index#statelessness`,
+  "modern-input-requests-known-kinds": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
   },
   "modern-removed-methods-not-found": {
     modern: `${MODERN_SPEC}/deprecated#removed`,
@@ -158,9 +177,8 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-resource-read-no-empty-contents": {
     modern: `${MODERN_SPEC}/server/resources#error-handling`,
   },
-  "modern-tool-output-schema-conformant": {
-    modern: `${MODERN_SPEC}/server/tools#output-schema`,
-  },
+  // The same sentence in 2025-06-18, 2025-11-25 and 2026-07-28.
+  "modern-tool-output-schema-conformant": bothEras("/server/tools#output-schema"),
   "modern-logs-require-log-level": {
     modern: `${MODERN_SPEC}/server/utilities/logging#per-request-log-level`,
   },
@@ -170,19 +188,15 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-subscription-filter-and-tagging": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#notification-filter`,
   },
-  "modern-subscription-graceful-close": {
-    modern: `${MODERN_SPEC}/basic/patterns/subscriptions#graceful-closure`,
-  },
   "wire-schema-valid": bothEras("/schema"),
 } as const satisfies Record<MCPCheckId, ConformanceCheckSource>;
 
 /** MCP Apps suite. The extension spec is versioned apart from the core. */
 export const APPS_CHECK_SOURCES = {
-  "ui-tools-present": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-tool-metadata-valid": everyEra(`${APPS_SPEC}#resource-discovery`),
-  "ui-tool-input-schema-valid": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-listed-resources-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resources-readable": everyEra(`${APPS_SPEC}#ui-resource-format`),
+  "ui-resource-mime-type-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-meta-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckSource>;
@@ -193,14 +207,6 @@ export const APPS_CHECK_SOURCES = {
  * exist on the extension wire name only that.
  */
 export const TASKS_CHECK_SOURCES = {
-  "tasks-wire-resolvable": {
-    legacy: `${LEGACY_TASKS_SPEC}#capabilities`,
-    modern: `${TASKS_EXTENSION_SPEC}#capability-negotiation`,
-  },
-  "tasks-declaration-hygiene": {
-    legacy: `${LEGACY_TASKS_SPEC}#tool-level-negotiation`,
-    modern: `${TASKS_EXTENSION_SPEC}#capability-negotiation`,
-  },
   "tasks-result-type-discipline": {
     legacy: `${LEGACY_TASKS_SPEC}#creating-tasks`,
     modern: `${TASKS_EXTENSION_SPEC}#polymorphic-results`,
@@ -237,7 +243,11 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-update-ack-shape": {
     modern: `${TASKS_EXTENSION_SPEC}#task-update-requests`,
   },
-  "tasks-ttl-integer-shape": { modern: `${TASKS_EXTENSION_SPEC}#tasks` },
+  "tasks-ttl-integer-shape": {
+    // The integer types are stated by the schema's `Task`.
+    legacy: `${LEGACY_SPEC}/schema#task`,
+    modern: `${TASKS_EXTENSION_SPEC}#tasks`,
+  },
   "tasks-undeclared-capability-names-requirements": {
     modern: `${TASKS_EXTENSION_SPEC}#protocol-errors`,
   },
@@ -280,6 +290,10 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
+  },
+  oauth_insufficient_scope_403: {
+    legacy: `${LEGACY_AUTHORIZATION}#error-handling`,
+    modern: `${MODERN_AUTHORIZATION}#error-handling`,
   },
 } as const satisfies Record<
   OAuthConformanceCheckId,

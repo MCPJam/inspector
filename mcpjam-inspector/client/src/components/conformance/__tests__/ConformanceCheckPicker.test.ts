@@ -18,6 +18,32 @@ const modernOnly = MCP_CHECK_IDS.filter(
   (id) => !(CHECK_ERAS[id] as readonly string[]).includes("legacy"),
 );
 
+it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
+  "shows the embedded resource MIME, text-or-blob, prompt image and resource URI checks in the protocol picker for %s",
+  (version) => {
+    expect(checkCatalogs(version).protocol).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "prompt-image-data-base64",
+          title: "Prompt Image Data Base64",
+        }),
+        expect.objectContaining({
+          id: "prompt-embedded-resource-mime-type",
+          title: "Prompt Embedded Resource MIME Type Present",
+        }),
+        expect.objectContaining({
+          id: "prompt-embedded-resource-text-or-blob",
+          title: "Prompt Embedded Resource Text Or Blob",
+        }),
+        expect.objectContaining({
+          id: "resource-uri-valid",
+          title: "Resource URI Valid",
+        }),
+      ]),
+    );
+  },
+);
+
 describe("withPicked", () => {
   it("keeps the checks a version pin hides", () => {
     const pinned = checkCatalogs("2025-11-25").protocol;
@@ -184,11 +210,12 @@ describe("runnableSelection", () => {
   it("offers and runs the tasks update acknowledgement check", () => {
     // The app sends the answers set under it, so it runs like any other.
     const selection = runnableSelection(
-      { tasks: ["tasks-update-ack-shape", "tasks-wire-resolvable"] },
+      { tasks: ["tasks-update-ack-shape", "tasks-invalid-task-id-rejected"] },
       "auto",
     );
+    // In catalog order.
     expect(selection?.tasks).toEqual([
-      "tasks-wire-resolvable",
+      "tasks-invalid-task-id-rejected",
       "tasks-update-ack-shape",
     ]);
     expect(checkCatalogs("auto").tasks.map((entry) => entry.id)).toContain(

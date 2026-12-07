@@ -21,6 +21,7 @@ import {
   getEvalRunOperation,
   getEvalRunStepsOperation,
   getPluginVersionOperation,
+  getProjectServerOperation,
   getRegistryDirectoryServerOperation,
   getServerPromptOperation,
   installRegistryDirectoryServerOperation,
@@ -383,6 +384,18 @@ function makeClient(overrides: FixtureOverrides = {}): {
     }
     if (/^\/api\/v1\/projects\/[^/]+\/servers$/.test(path)) {
       return Response.json({ items: servers });
+    }
+    const serverRead = path.match(/^\/api\/v1\/projects\/[^/]+\/servers\/([^/]+)$/);
+    if (serverRead && (init?.method ?? "GET") === "GET") {
+      const server = (servers as Array<{ id: string }>).find(
+        (candidate) => candidate.id === decodeURIComponent(serverRead[1]!)
+      );
+      return server
+        ? Response.json(server)
+        : Response.json(
+            { code: "NOT_FOUND", message: "Server not found" },
+            { status: 404 }
+          );
     }
     if (
       /^\/api\/v1\/projects\/[^/]+\/eval-suites$/.test(path) &&
@@ -1041,6 +1054,27 @@ describe("runEvalSuiteOperation", () => {
     expect(callsTo(fetchMock, "/servers")).toHaveLength(0);
   });
 
+  it("forwards a run mode, and refuses one that isn't live or frozen", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    await runEvalSuiteOperation.execute(
+      { suite: "Smoke", mode: "frozen" },
+      { client }
+    );
+
+    const createCall = fetchMock.mock.calls.find(([target]) =>
+      String(target).endsWith("/eval-runs")
+    );
+    expect(JSON.parse(String((createCall?.[1] as RequestInit).body))).toEqual({
+      suiteId: "suite-1",
+      mode: "frozen",
+    });
+    expect(
+      runEvalSuiteOperation.inputSchema.safeParse({ suite: "Smoke", mode: "replay" })
+        .success
+    ).toBe(false);
+  });
+
   it("resolves explicit server selectors by name or id and deduplicates", async () => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
 
@@ -1246,6 +1280,26 @@ describe("runEvalCaseOperation", () => {
     expect(body.serverNames).toEqual(["Echo"]);
   });
 
+  it("forwards a frozen run's mode", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    await runEvalCaseOperation.execute(
+      { suite: "Smoke", case: "echo works", mode: "frozen" },
+      { client }
+    );
+
+    const runCall = fetchMock.mock.calls.find(
+      (call) =>
+        String(call[0]).endsWith("/eval-runs") &&
+        (call[1] as RequestInit | undefined)?.method === "POST"
+    );
+    expect(JSON.parse(String((runCall?.[1] as RequestInit).body))).toEqual({
+      suiteId: "suite-1",
+      caseIds: ["case-1"],
+      mode: "frozen",
+    });
+  });
+
   it("requires a suite and a case", () => {
     expect(
       runEvalCaseOperation.inputSchema.safeParse({ suite: "Smoke" }).success
@@ -1354,6 +1408,46 @@ describe("createEvalSuiteOperation", () => {
     const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
     expect(body.tests[0].predicates).toEqual(gate);
     expect(body.tests[0]).not.toHaveProperty("checks");
+  });
+
+  it("sends a case's replies and approval rules to the suite", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+    const inputAnswers = [
+      {
+        server: "flights",
+        tool: "plan_trip",
+        action: "accept",
+        content: { city: "Lima" },
+      },
+    ];
+    const toolApprovals = [
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+    ];
+
+    // Parsed first, as the CLI and the MCP tool do: the schema is what
+    // decides which fields survive.
+    const input = createEvalSuiteOperation.inputSchema.parse({
+      name: "Recorded",
+      servers: ["echo"],
+      model: "anthropic/claude-haiku-4.5",
+      cases: [
+        {
+          title: "books a flight",
+          steps: [{ id: "s1", kind: "prompt", prompt: "book it" }],
+          inputAnswers,
+          toolApprovals,
+        },
+      ],
+    });
+    await createEvalSuiteOperation.execute(input, { client });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([target, init]) =>
+        String(target).endsWith("/eval-suites") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+    const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
+    expect(body.tests[0]).toMatchObject({ inputAnswers, toolApprovals });
   });
 
   it("refuses a case that sets both `checks` and `predicates`", async () => {
@@ -2392,6 +2486,28 @@ describe("operation catalog consistency", () => {
     list_server_revisions: { server: "s" },
     get_server_revision: { server: "s", revisionNumber: 2 },
     diff_server_revisions: { server: "s", revisionNumber: 2 },
+    create_mock_server: { name: "m", definition: {} },
+    update_mock_server: { mock: "m", patch: {}, expectedVersion: 1 },
+    get_mock_server: { mock: "m" },
+    patch_mock_server: { mock: "m", expectedVersion: 1, path: ["instructions"], value: "x" },
+    refresh_mock_server: { mock: "m", expectedVersion: 1 },
+    open_mock_run: { mock: "m" },
+    reset_mock_run: { mock: "m", runId: "r", expectedEpoch: 1 },
+    close_mock_run: { mock: "m", runId: "r" },
+    get_mock_forwarding_policy: {},
+    set_mock_forwarding_policy: { forwarding: "block" },
+    get_review_queue: { run: "r" },
+    list_session_notes: { session: "s" },
+    add_session_note: { session: "s", anchor: { kind: "session" }, body: "b" },
+    update_session_note: { note: "n", body: "b" },
+    remove_session_note: { note: "n" },
+    propose_findings: { run: "r", findings: [{ title: "t" }] },
+    list_review_findings: { run: "r" },
+    start_climb: { run: "r", server: "s" },
+    get_climb: { climb: "c" },
+    list_climbs: {},
+    submit_climb_round: { climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
+    stop_climb: { climb: "c" },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -2442,6 +2558,14 @@ describe("operation catalog consistency", () => {
     create_reviewer_handoff: { submission: "sub", attempt: "att" },
     cancel_reviewer_attempt: { submission: "sub", attempt: "att" },
     get_directory_submission_handoff: { submission: "sub" },
+    get_publishing_pack: { submission: "sub" },
+    generate_publishing_pack: { submission: "sub", expectedRevision: 0 },
+    update_publishing_pack: { submission: "sub", expectedRevision: 0, edits: {} },
+    verify_publishing_pack_video: { submission: "sub", expectedRevision: 0 },
+    save_publishing_pack_revision: { submission: "sub", expectedRevision: 0, idempotencyKey: "key" },
+    list_publishing_pack_revisions: { submission: "sub" },
+    compare_publishing_pack: { submission: "sub" },
+    download_publishing_pack: { submission: "sub", number: 1, kind: "pack" },
     list_directory_submission_findings: { submission: "sub" },
     get_directory_submission_finding: {
       submission: "sub",
@@ -2581,6 +2705,12 @@ describe("operation catalog consistency", () => {
     list_goal_run_sessions: { run: "r" },
     launch_goal_run: { goalId: "j" },
     cancel_goal_run: { run: "r" },
+    get_swarm_run: { swarmRun: "sr" },
+    list_swarm_run_sessions: { swarmRun: "sr" },
+    plan_swarm_run: { swarmRun: "sr" },
+    launch_swarm_run: { swarmRun: "sr" },
+    stop_swarm_run: { swarmRun: "sr" },
+    resume_swarm_run: { swarmRun: "sr" },
     publish_study: { environment: "e" },
     unpublish_study: { environment: "e" },
     get_capabilities: {},
@@ -2743,8 +2873,28 @@ describe("operation catalog consistency", () => {
     },
     drive_chat_session_browser: { op: "close", sessionId: "cs_1" },
     observe_chat_session_browser: { op: "trace", sessionId: "cs_1" },
+    get_chat_turn_approvals: { turnId: "turn_1" },
     get_chat_session: { sessionId: "cs_1" },
     get_chat_session_trace: { sessionId: "cs_1" },
+    request_session_export: { swarmRunId: "w" },
+    get_session_export: { exportId: "x" },
+    list_export_destinations: { organization: "o" },
+    get_export_destination: { organization: "o", destination: "d" },
+    create_export_destination: {
+      organization: "o",
+      name: "Lake",
+      provider: "s3",
+      credentials: { accessKeyId: "id", secretAccessKey: "secret" },
+    },
+    update_export_destination: {
+      organization: "o",
+      destination: "d",
+      enabled: false,
+    },
+    delete_export_destination: { organization: "o", destination: "d" },
+    test_export_destination: { organization: "o", destination: "d" },
+    summarize_recorded_app_actions: { sessionIds: ["cs_1"] },
+    propose_eval_case: { session: "cs_1" },
     render_server_widget: { server: "srv", toolName: "show_map" },
     delete_sandbox_image: { image: "i" },
     search_registry_directory: {},
@@ -2908,11 +3058,20 @@ describe("operation catalog consistency", () => {
       "launch_goal_run",
       // Cancelling settles a run's attempts — a state change, not a read.
       "cancel_goal_run",
+      // A whole swarm run: launching and resuming spend, stopping settles
+      // its goal runs. Planning one is a read.
+      "launch_swarm_run",
+      "resume_swarm_run",
+      "stop_swarm_run",
       // Scenarios: publishing exposes an environment to people outside the
       // project, unpublishing tears that down. Both are writes.
       "publish_study",
       "unpublish_study",
       "update_project_environment",
+      "generate_publishing_pack",
+      "update_publishing_pack",
+      "verify_publishing_pack_video",
+      "save_publishing_pack_revision",
       "restore_project_environment",
       "create_sandbox_image",
       "update_sandbox_image",
@@ -2953,6 +3112,23 @@ describe("operation catalog consistency", () => {
       "backfill_trace_destination",
       "create_goal",
       "update_goal",
+      // A mock server's saves and the workspace's forwarding policy.
+      "create_mock_server",
+      "update_mock_server",
+      "patch_mock_server",
+      "refresh_mock_server",
+      "open_mock_run",
+      "reset_mock_run",
+      "close_mock_run",
+      "set_mock_forwarding_policy",
+      // Session review notes and findings, and a climb's start, stop and rounds.
+      "add_session_note",
+      "update_session_note",
+      "remove_session_note",
+      "propose_findings",
+      "start_climb",
+      "submit_climb_round",
+      "stop_climb",
       "archive_goal",
       "create_swarm",
       "update_swarm",
@@ -2998,6 +3174,14 @@ describe("operation catalog consistency", () => {
       "send_chat_message",
       "drive_chat_session_browser",
       "observe_chat_session_browser",
+      // Starts building a file of transcripts; reading it back is the read.
+      "request_session_export",
+      // Export destinations: the credential writes are `exposure`, the test
+      // writes a marker object into the bucket, and the delete removes one.
+      "create_export_destination",
+      "update_export_destination",
+      "delete_export_destination",
+      "test_export_destination",
       // Gate waivers. Both are writes because both persist an audited record
       // and both move a published GitHub Check Run. `get_eval_gate_waiver` is
       // deliberately NOT here — reading whether a gate is waived is available
@@ -3156,6 +3340,57 @@ describe("server live operations", () => {
       { client }
     );
     expect(resource.result.requestBody).toEqual({ uri: "file:///a" });
+  });
+});
+
+describe("getProjectServerOperation", () => {
+  it("reads a server by name, as the other server tools accept", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    const server = await getProjectServerOperation.execute(
+      { project: "new", serverId: "echo" },
+      { client }
+    );
+
+    expect(server.id).toBe("server-http");
+    expect(callsTo(fetchMock, "/servers/server-http")).toHaveLength(1);
+  });
+
+  it("still reads a server by id", async () => {
+    const { client } = makeClient({ servers: HTTP_SERVERS });
+
+    const server = await getProjectServerOperation.execute(
+      { project: "new", serverId: "server-disabled" },
+      { client }
+    );
+
+    expect(server.name).toBe("Retired");
+  });
+
+  // Reading a row is not a live operation, so stdio servers stay readable.
+  it("reads a stdio server", async () => {
+    const { client } = makeClient();
+
+    const server = await getProjectServerOperation.execute(
+      { project: "new", serverId: "Docs" },
+      { client }
+    );
+
+    expect(server.transportType).toBe("stdio");
+  });
+
+  it("names the saved servers when the selector matches none", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    await expect(
+      getProjectServerOperation.execute(
+        { project: "new", serverId: "mcpjam-docs" },
+        { client }
+      )
+    ).rejects.toThrow(
+      'Server "mcpjam-docs" was not found in project "New". Available: Echo (id: server-http), Retired (id: server-disabled), Docs (id: server-1).'
+    );
+    expect(callsTo(fetchMock, "/servers/")).toHaveLength(0);
   });
 });
 

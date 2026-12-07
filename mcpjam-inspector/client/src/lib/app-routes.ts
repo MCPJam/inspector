@@ -63,6 +63,7 @@ export type AppRouteEntry =
 
 export const APP_ROUTES: readonly AppRouteEntry[] = [
   { path: "redeem", kind: "special", scope: "public", standalone: true, note: "Conference card confirmation outside onboarding and project chrome." },
+  { path: "access-requests/:requestId", kind: "special", scope: "global", note: "Where an approver answers a project access request from the bell or the email." },
   { path: "web-accounts/:webAccountId/reconnect", kind: "special", scope: "global", note: "Where an admin signs a web account in again; its project rides in the query, as the backend's email links it." },
   {
     path: "settings/appearance",
@@ -199,6 +200,7 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     note: "Chrome-less vanity surface (caniuse.dev): no sidebar, no NUX.",
     scope: "public",
   },
+  { path: "compare", kind: "special", scope: "public", note: "Public comparison matrix." },
   {
     path: "embed/score",
     kind: "special",
@@ -349,12 +351,7 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
   },
   { path: "swarms", kind: "screen", surfaceId: "swarms", scope: "project" },
   { path: "swarms/new", kind: "screen", surfaceId: "swarms", scope: "project" },
-  {
-    path: "swarms/:swarmId",
-    kind: "screen",
-    surfaceId: "swarms",
-    scope: "project",
-  },
+  { path: "swarms/:swarmId", kind: "screen", surfaceId: "swarms", scope: "project" },
   {
     path: "environments",
     kind: "screen",
@@ -368,6 +365,8 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     scope: "project",
   },
   { path: "sessions", kind: "screen", surfaceId: "sessions", scope: "project" },
+  { path: "climbs", kind: "screen", surfaceId: "climbs", scope: "project" },
+  { path: "climbs/:climbId", kind: "screen", surfaceId: "climbs", scope: "project" },
   {
     path: "playground",
     kind: "screen",

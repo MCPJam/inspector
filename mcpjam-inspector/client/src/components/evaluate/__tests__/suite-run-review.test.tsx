@@ -280,6 +280,24 @@ describe("suite run review", () => {
       localStorage.getItem("mcpjam:suite-run-iterations:suite"),
     ).toBeNull();
   });
+  it.each([
+    ["runner_without_sandboxes", true],
+    ["grading_not_enforce", false],
+  ])("links a code-evaluator refusal on rule %s to MCPJam: %s", async (rule, linked) => {
+    const refused = Object.assign(new Error("This suite has a Required code evaluator."), {
+      reason: "EVAL_CODE_EVALUATORS_UNAVAILABLE",
+      rule,
+    });
+    render(
+      <SuiteRunReview suite={suite} cases={cases} environments={environments} hostNamesById={names}
+        onStart={vi.fn().mockRejectedValue(refused)} onClose={vi.fn()} />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Start run" }));
+    expect(await screen.findByText("This suite has a Required code evaluator.")).toBeVisible();
+    const link = screen.queryByRole("link", { name: "Open on MCPJam" });
+    expect(Boolean(link)).toBe(linked);
+    if (link) expect(link.getAttribute("href")).toBe("https://app.mcpjam.com/evaluate?run=suite");
+  });
   it("does not show its own in-progress launch as a blocker", async () => {
     let finish!: () => void;
     const onStart = vi.fn(
@@ -374,5 +392,26 @@ describe("suite run review", () => {
     );
     expect(onClose).toHaveBeenCalledOnce();
     expect(onEditSettings).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Suite settings on the row naming the servers", () => {
+    render(
+      <SuiteRunReview
+        suite={{ ...suite, projectId: undefined }}
+        cases={cases}
+        environments={environments}
+        hostNamesById={names}
+        preflight={{ disconnected: [], removed: [], refused: [], disabledProviders: [],
+          serverNames: ["everything"], serverName: (ref) => ref }}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
+        onEditSettings={vi.fn()}
+      />,
+    );
+    const servers = screen.getByTestId("run-review-servers");
+    expect(servers).toHaveTextContent("everything");
+    expect(servers.parentElement).toContainElement(
+      screen.getByRole("button", { name: "Suite settings" }),
+    );
   });
 });

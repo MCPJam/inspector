@@ -1,3 +1,7 @@
+import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
+import type { HeldWebTurn } from "../services/web-clients/run-web-client-turn.js";
+import type { WebTurnVideo } from "../services/evals/web-turn-video.js";
 import type { WebClientRunContext } from "../services/web-clients/web-client-run.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { finishPendingPersist } from "./completed-turn-finalization.js";
@@ -9,7 +13,9 @@ import { AdmissionWaitBudget } from "../services/sessionSimulation/admission-ret
 import { withModelStepAdmissionRetry } from "./model-step-admission.js";
 import { streamSelectionFields } from "./selection-rail.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 import { unwrapToolOutputEnvelope } from "@/shared/tool-output-envelope";
+import * as hostedContextCompaction from "./context-compaction/hosted-runtime.js";
 /**
  * MCPJam Stream Handler
  *
@@ -69,9 +75,12 @@ import {
   type FailureCapture,
 } from "./agent-failure-capture.js";
 import type { ModelVisibleMcpToolResults } from "@mcpjam/sdk/host-config/internal";
+import type { HarnessApiInputContext } from "./harness/api-turn-mrtr-suspension.js";
 import { runHarnessTurn } from "./harness/run-harness-turn.js";
 import type { TrustedHarnessSandboxBinding } from "./harness/resolve-sandbox.js";
-import type { HarnessSessionCommitPayload } from "./harness/harness-session-state.js";
+import type { HarnessCallerSessionCommitPayload } from "./harness/harness-session-state.js";
+import { classifyStreamTurnResult, type TurnDispatchState, type TurnResult } from "./turn-result";
+import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
 import type { ExecutionScope } from "./execution-scope.js";
 import {
   httpStatusOrUndefined,
@@ -103,7 +112,12 @@ import {
   executeToolCallsFromMessages,
 } from "@/shared/http-tool-calls";
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
-import { isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
+import { AuthChallengeSuspendSignal, ScopeStepUpSuspendSignal, isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
+import {
+  approvalStartedResumedCall,
+  approvalWaitsForItsOwnResume,
+  runToolCallsUntilPause,
+} from "./approved-call-resume.js";
 import {
   settleSuspendedHistoryToolCalls,
   type SettleSuspendedToolCall,
@@ -133,12 +147,8 @@ import {
 } from "./mcpjam-tool-helpers";
 import {
   commitNewlyLoaded,
-  gateToolsToActiveSubset,
-  lookupToolIdByModelName,
-  META_TOOL_SEARCH,
-  resolveActiveToolNames,
-  META_TOOL_NAMES,
-  shouldForceInitialToolSearch,
+  earlyToolInputError,
+  planDiscoveryStep,
   type ProgressiveToolPlan,
   type ToolDiscoveryState,
 } from "@mcpjam/sdk";
@@ -335,10 +345,7 @@ import {
   type EmptyStepFacts,
 } from "./empty-step-failure.js";
 import { omitCallCost, readCallCostFromFinishChunk } from "./backend-call-cost.js";
-import {
-  mergeLiveChatTraceUsage,
-  type LiveChatTraceUsage,
-} from "@/shared/live-chat-trace";
+import type { LiveChatTraceUsage } from "@/shared/live-chat-trace";
 import {
   writePersistReceipt,
   type PersistChatOutcome,
@@ -352,6 +359,11 @@ import {
   pushBackendStepToolFailureSpans,
   wrapBackendToolsForTrace,
 } from "../services/evals/eval-trace-capture";
+import {
+  bindToolTraceContext,
+  type ToolTraceContextPlan,
+  type TraceparentFor,
+} from "../services/trace-context/tool-trace-context.js";
 import {
   capRequestPayloadsForPersist,
   cloneTraceValue,
@@ -502,6 +514,8 @@ export interface MCPJamToolResultEvent {
   rawResult?: unknown;
   /** `true` when the tool execution returned an error result (vs. an OK output). */
   isError: boolean;
+  /** Synthetic denial or rejected input for a call known not to have run. */
+  notDispatched?: true;
   stepIndex: number;
   promptIndex: number;
   serverId: string | undefined;
@@ -728,6 +742,12 @@ const FALLBACK_PROHIBITED_CODE = "fallback_prohibited";
 const MODEL_RETIRED_CODE = "model_retired";
 
 /**
+ * Backend refusal code (convex `lib/contextLengthError.ts`): the provider
+ * refused a chat too long for the model's context window. Arrives as 400.
+ */
+const CONTEXT_LENGTH_EXCEEDED_CODE = "context_length_exceeded";
+
+/**
  * Backend refusal code (convex `stream/orgRoutes.ts`): the organization's own
  * provider connection does not serve this model (OpenRouter's selected models,
  * Azure's deployments). Arrives as HTTP 400.
@@ -778,6 +798,8 @@ export function describeBackendStreamFailure(
     return describeAsSlug("provider/not_allowlisted", detail);
   if (code === FALLBACK_PROHIBITED_CODE)
     return describeAsSlug("provider/fallback_prohibited", detail);
+  if (code === CONTEXT_LENGTH_EXCEEDED_CODE)
+    return describeAsSlug("provider/context_length_exceeded", detail);
   if (isMcpjamOwnedFailureCode(code)) {
     return { ...backendFailureSlug(status, detail), origin: "mcpjam" };
   }
@@ -857,6 +879,8 @@ export function describeStreamErrorChunkFailure(
     return describeAsSlug("provider/not_allowlisted", detail);
   if (code === FALLBACK_PROHIBITED_CODE)
     return describeAsSlug("provider/fallback_prohibited", detail);
+  if (code === CONTEXT_LENGTH_EXCEEDED_CODE)
+    return describeAsSlug("provider/context_length_exceeded", detail);
   if (isMcpjamOwnedFailureCode(code)) {
     return { ...backendFailureSlug(status, detail), origin: "mcpjam" };
   }
@@ -949,7 +973,8 @@ function applyToolRefresh(
   io.setToolDefs([...kept, ...addedDefs]);
 }
 
-export interface MCPJamHandlerOptions {
+export interface MCPJamHandlerOptions
+  extends hostedContextCompaction.HostedContextCompactionOptions {
   turnAuthorization?: TurnAuthorization;
   /**
    * The route's stage timing. A harness turn adds its stages and first text,
@@ -975,6 +1000,12 @@ export interface MCPJamHandlerOptions {
    */
   provider?: string;
   systemPrompt: string;
+  /**
+   * The selected servers' instructions, as `prepareChatV2` built them. A
+   * harness turn adds them to its instructions where MCPJam's MCP client
+   * serves its tools; MCPJam's own engine already has them in `systemPrompt`.
+   */
+  serverInstructions?: string;
   temperature?: number;
   /**
    * The reasoning effort this turn asked for. Read by `runHarnessTurn`, which
@@ -1028,6 +1059,19 @@ export interface MCPJamHandlerOptions {
    * `resolveHostTools`/`ctx.sandboxBinding`; this is the harness's equivalent,
    * because `runHarnessTurn` does not go through the tool resolver at all.
    */
+  harnessApiApproval?: {
+    turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string; resuming: boolean;
+  };
+  harnessApiInput?: HarnessApiInputContext;
+  harnessApiInputResume?: {
+    turnId: string;
+    executionOwnerToken: string;
+    serverId: string;
+    toolCallId: string;
+    toolName: string;
+    input: unknown;
+    result: unknown;
+  };
   harnessSandboxBinding?: TrustedHarnessSandboxBinding;
   /**
    * Run this harness turn on the USER'S OWN MACHINE rather than in a cloud
@@ -1215,6 +1259,13 @@ export interface MCPJamHandlerOptions {
    * nothing.
    */
   evalIterationId?: string;
+  /** Send `traceparent` on this turn's MCP tool calls. Absent: none sent. */
+  toolTraceContext?: ToolTraceContextPlan;
+  evalExecutionAttemptId?: string;
+  evalRunId?: string;
+  evalHostConfigId?: string;
+  /** Follow-up Eval prompts must restore their committed native checkpoint. */
+  evalRequireResume?: boolean;
   /**
    * Sink for the evidence decision the MINT reported for that iteration.
    *
@@ -1228,6 +1279,18 @@ export interface MCPJamHandlerOptions {
     gradingSource: "narration" | "evidence";
     turnId: string;
   }) => void;
+  /**
+   * An eval's web client turn hands back its pictures of the vendor's page.
+   * Set only by the eval driver; a turn without it captures nothing.
+   */
+  onWebTurnEvidence?: (event: WebTurnEvidenceEvent) => void;
+  /**
+   * A web client eval turn's still-open page, for the case's steps on the
+   * vendor's App. Whoever receives it releases it.
+   */
+  onWebTurnHeld?: (held: HeldWebTurn & { promptIndex: number }) => void;
+  /** A web client eval turn's video of the vendor's window, or why there is none. */
+  onWebTurnVideo?: (video: WebTurnVideo) => void;
   /**
    * Sink for the calls the proxy refused, reported on THIS replica off the
    * results the harness streams back. The eval driver hands them to
@@ -1344,6 +1407,7 @@ export interface MCPJamHandlerOptions {
     toolName: string;
     toolInput: unknown;
   }) => ScopeStepUpRequiredEvent | Promise<ScopeStepUpRequiredEvent>;
+  managedScopeStepUp?: boolean;
   /**
    * Persist tap. May return the ingest's outcome so the engine can stream a
    * `data-persist-receipt` before the stream closes — the client then KNOWS
@@ -1355,9 +1419,12 @@ export interface MCPJamHandlerOptions {
     turnTrace: PersistedTurnTrace,
     // §3: present only for chat-backed harness turns — the resume-state commit
     // to apply atomically with the transcript via /ingest-chat.
-    harnessSessionCommit?: HarnessSessionCommitPayload,
+    harnessSessionCommit?: HarnessCallerSessionCommitPayload,
+    turnResult?: TurnResult,
+    interruptedLease?: InterruptedTurnLease,
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
-  onStreamComplete?: () => Promise<void> | void;
+  onInterruptedSaveSkipped?: (requestId: string) => Promise<void> | void;
+  onStreamComplete?: (turnResult?: TurnResult) => Promise<void> | void;
   /** Starts log delivery only after the harness's MCP route and owner scopes are fixed. */
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
   onHarnessElicitation?: HarnessElicitationHandler;
@@ -1366,6 +1433,8 @@ export interface MCPJamHandlerOptions {
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
   }) => void;
+  /** The MCP event that started this turn, echoed on `turn_start` by both engines. */
+  eventAtTurn?: EventAtTurn;
   onLiveTextDelta?: (delta: string) => void;
   /**
    * Engine consolidation PR 5b-pre — fires from the chunk-processing
@@ -1524,13 +1593,13 @@ export interface MCPJamHandlerOptions {
   discoveryState?: ToolDiscoveryState;
 }
 
-interface StepContext {
+interface StepContext
+  extends hostedContextCompaction.HostedContextCompactionStepContext {
   admissionBudget: AdmissionWaitBudget;
   durableCheckpoint?: MCPJamHandlerOptions["durableCheckpoint"];
   writer: {
     write: (chunk: UIMessageChunk) => void;
   };
-  messageHistory: ModelMessage[];
   /**
    * Full serialized tool list. In non-progressive mode this is what's sent
    * to Convex. In progressive mode the handler filters to active tools per
@@ -1538,7 +1607,6 @@ interface StepContext {
    */
   toolDefs: ToolDefinition[];
   /** Map from model-facing tool name → serialized def, for progressive mode. */
-  toolDefsByName: Map<string, ToolDefinition>;
   tools: ToolSet;
   progressivePlan?: ProgressiveToolPlan;
   discoveryState?: ToolDiscoveryState;
@@ -1548,7 +1616,6 @@ interface StepContext {
   projectId?: string;
   chatSessionId?: string;
   sourceType?: string;
-  modelId: string;
   /** Logical provider for span metadata (OTel gen_ai.provider.name). */
   provider?: string;
   systemPrompt: string;
@@ -1563,12 +1630,11 @@ interface StepContext {
   historyPresentation?: HistoryPresentation;
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
   approvalMode?: "prompt" | "auto-deny";
-  stepIndex: number;
   /**
    * This is the turn's last allowed model call (`stepIndex === maxSteps - 1`).
    * Sent with `toolChoice: "none"` so it writes the reply: a tool call here
    * would run with no model call left to read its result.
-   */
+  */
   isFinalStep?: boolean;
   usedToolCallIds: Set<string>;
   traceTurn: LiveTraceTurnContext;
@@ -1634,6 +1700,8 @@ function chunkProviderOptions(chunk: {
 interface LiveTraceTurnContext {
   recordedRequestPayloads: LiveChatTraceRequestPayloadEntry[];
   turnId: string;
+  /** This run's `traceparent` per tool call, when the turn sends one. */
+  traceparentFor?: TraceparentFor;
   promptIndex: number;
   promptMessageStartIndex: number;
   turnStartedAt: number;
@@ -1683,18 +1751,6 @@ interface RejectedToolCall {
   toolCallId: string;
   toolName: string;
   errorText: string;
-}
-
-/**
- * The name a rejected call is recorded under in history. Usually the name the
- * model wrote; but a rejected call is exactly the one that may carry a name no
- * provider accepts (a model once called `<serverId>::read_me`), and the record
- * is replayed to the provider on the next step. Characters outside the
- * provider-safe set become `_` — the error result still quotes the original.
- */
-function historyNameForRejectedToolCall(toolName: string): string {
-  if (/^[a-zA-Z0-9_-]{1,64}$/.test(toolName)) return toolName;
-  return toolName.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "unknown_tool";
 }
 
 /**
@@ -1945,7 +2001,7 @@ function writeStepLimitNote(
 function createClientFinishChunk(
   finishChunk: UIMessageChunk | null,
   traceTurn: LiveTraceTurnContext | null,
-  fallbackReason: "length" | "stop",
+  fallbackReason: "length" | "stop" | "error",
 ): UIMessageChunk {
   type FinishUIMessageChunk = Extract<UIMessageChunk, { type: "finish" }>;
   const source = finishChunk as Partial<FinishUIMessageChunk> | null;
@@ -2082,6 +2138,7 @@ function scrubMessagesForBackend(
   selectedServers?: string[],
   preserveReasoningFromIndex?: number,
   keepAllReasoning?: boolean,
+  historyPresentation?: HistoryPresentation,
 ): ModelMessage[] {
   let pruned: ModelMessage[];
   if (keepAllReasoning) {
@@ -2156,7 +2213,8 @@ function scrubMessagesForBackend(
     mcpClientManager,
     selectedServers,
   );
-  return normalizeModelMessagesForConvex(scrubbed);
+  const normalized = normalizeModelMessagesForConvex(scrubbed);
+  return historyPresentation ? presentHistoryForModel(normalized, tools, historyPresentation) : normalized;
 }
 
 function safelyEmitLiveTextDelta(
@@ -2509,6 +2567,19 @@ function safelyEmitEngineError(
  * Process the SSE stream from Convex and extract content parts.
  * Forwards relevant chunks to the client while building up the message content.
  */
+export function writeClientStreamChunk(
+  writer: { write: (chunk: UIMessageChunk) => void },
+  chunk: UIMessageChunk,
+  onUserVisibleOutput?: () => void,
+): void {
+  writer.write(chunk);
+  if (
+    chunk.type.startsWith("tool-") ||
+    ((chunk.type === "text-delta" || chunk.type === "reasoning-delta") &&
+      chunk.delta.length > 0)
+  ) onUserVisibleOutput?.();
+}
+
 async function processStream(
   body: ReadableStream<Uint8Array>,
   writer: StepContext["writer"],
@@ -2539,7 +2610,20 @@ async function processStream(
   // The backend path this stream came from, so an error chunk's code can be
   // read per route (`credential_missing` on `/stream/org`).
   dispatchPath?: string,
+  validateCall?: (name: string, input: unknown) => Promise<string | undefined>,
+  loadRequired?: readonly string[],
+  onUserVisibleOutput?: () => void,
 ): Promise<StreamResult> {
+  const streamWriter = writer;
+  writer = new Proxy(streamWriter, {
+    get(target, property, receiver) {
+      if (property === "write") {
+        return (chunk: UIMessageChunk) =>
+          writeClientStreamChunk(streamWriter, chunk, onUserVisibleOutput);
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
   const contentParts: PersistedAssistantPart[] = [];
   const toolInputErrors: string[] = [];
   const rejectedToolCalls: RejectedToolCall[] = [];
@@ -2644,7 +2728,7 @@ async function processStream(
             );
       }
 
-      const chunk = renameToolNamePart(
+      let chunk = renameToolNamePart(
         value.value as UIMessageChunk & {
           totalUsage?: {
             inputTokens?: number;
@@ -2656,6 +2740,13 @@ async function processStream(
         toolNameFromWire,
       );
 
+      if (chunk.type === "tool-input-error" && loadRequired?.includes(chunk.toolName)) {
+        chunk = {...chunk, errorText: "Load the tool with load_mcp_tools before calling it."};
+      }
+      if (chunk.type === "tool-input-available" && validateCall) {
+        const errorText = await validateCall(chunk.toolName, chunk.input);
+        if (errorText) chunk = { ...chunk, type: "tool-input-error", errorText };
+      }
       if (firstChunkAt === undefined) {
         firstChunkAt = Date.now();
       }
@@ -2764,7 +2855,7 @@ async function processStream(
                 : "the model's tool input failed schema validation";
             toolInputErrors.push(errorText);
             const rejectedInput = (chunk as { input?: unknown }).input;
-            const historyName = historyNameForRejectedToolCall(chunk.toolName);
+            const historyName = chunk.toolName;
             contentParts.push({
               type: "tool-call",
               toolCallId,
@@ -3028,6 +3119,7 @@ async function emitToolResults(
   // still fire unchanged. PR 14: a returned promise is awaited so the
   // eval render hook completes before the engine's next step.
   onToolResult?: (event: MCPJamToolResultEvent) => void | Promise<void>,
+  notDispatched?: true,
 ): Promise<void> {
   for (const msg of newMessages) {
     if (msg?.role === "tool") {
@@ -3120,7 +3212,8 @@ async function emitToolResults(
                   // eval widget render hook; absent on parts without the
                   // `result:` UI-hydration extra.
                   rawResult: (part as { result?: unknown }).result,
-                  isError: part.output?.type === "error-text",
+                  isError: part.output?.type === "error-text" || part.output?.type === "error-json",
+                  ...(notDispatched && { notDispatched }),
                   stepIndex,
                   promptIndex: traceTurn.promptIndex,
                   serverId,
@@ -3247,9 +3340,12 @@ function emitInheritedToolCalls(
  * claim could not be confirmed is answered with
  * {@link UNCONFIRMED_APPROVAL_RESULT}, and one that comes back after its
  * lifetime with {@link EXPIRED_APPROVAL_RESULT}. All three reach the user as
- * an error on the tool card with that reason, not as a bare denial.
+ * an error on the tool card with that reason, not as a bare denial. The one
+ * exception is a resume of the call its approval started: the resume finishes
+ * that call, so it is neither run nor refused here (see
+ * `approved-call-resume.ts` for why that keeps the approval single-use).
  *
- * Returns true if approvals were found and handled (agentic loop should continue).
+ * Returns the approved calls left unanswered because one of them paused.
  */
 async function handlePendingApprovals(
   writer: StepContext["writer"],
@@ -3271,7 +3367,10 @@ async function handlePendingApprovals(
   // The history came from the request body (MJ-008): each verified approval
   // runs its call once.
   singleUseApprovals?: boolean,
-): Promise<boolean> {
+  checkResumedCall?: (name: string, input: unknown) => Promise<string | undefined>,
+  // The paused call an MRTR / scope step-up resume on this request finishes.
+  resumedToolCallId?: string,
+): Promise<ReadonlySet<string>> {
   // Build approvalId → toolCallId map, toolCallId → tool call map,
   // and toolCallId → assistant message index map from assistant messages
   const approvalIdToToolCallId = new Map<string, string>();
@@ -3302,7 +3401,7 @@ async function handlePendingApprovals(
     }
   }
 
-  if (approvalIdToToolCallId.size === 0) return false;
+  if (approvalIdToToolCallId.size === 0) return new Set();
 
   // Collect existing tool-result IDs once to avoid re-processing approvals
   const existingResultIds = new Set<string>();
@@ -3368,6 +3467,9 @@ async function handlePendingApprovals(
                 binding: approvalBinding,
               })
             : ({ ok: false, reason: "malformed" } as const);
+          if (approvalStartedResumedCall({ toolCallId, resumedToolCallId, verdict })) {
+            continue;
+          }
           if (verdict.ok) {
             // ONCE (MJ-008). Claimed only for a call this server is about to
             // run: a browser-fulfilled tool is run by the browser.
@@ -3380,6 +3482,9 @@ async function handlePendingApprovals(
                 ? await claimToolApproval(part.approvalId)
                 : "claimed";
             if (claim !== "claimed") {
+              if (approvalWaitsForItsOwnResume({ resumedToolCallId, refusal: claim })) {
+                continue;
+              }
               logger.warn(
                 claim === "already_claimed"
                   ? "[mcpjam-stream-handler] approval already used; not running the call again"
@@ -3402,6 +3507,9 @@ async function handlePendingApprovals(
           // back after its lifetime ended. Nothing runs, and the reason says
           // so rather than reading as a denial.
           if (verdict.reason === "expired") {
+            if (approvalWaitsForItsOwnResume({ resumedToolCallId, refusal: "expired" })) {
+              continue;
+            }
             logger.info(
               "[mcpjam-stream-handler] approval expired before it came back; not running the call",
               { toolCallId, toolName: call?.toolName },
@@ -3442,8 +3550,29 @@ async function handlePendingApprovals(
     }
   }
 
+  if (checkResumedCall) {
+    for (const id of approvedToolCallIds) {
+      const call = toolCallById.get(id);
+      if (!call || existingResultIds.has(id)) continue;
+      const reason = await checkResumedCall(call.toolName, call.input);
+      if (!reason) continue;
+      approvedToolCallIds.delete(id);
+      deniedToolCallIds.add(id);
+      refusedApprovalReasons.set(id, reason);
+      const index = toolCallIdToAssistantIdx.get(id);
+      const assistant = index === undefined ? undefined : messageHistory[index];
+      if (assistant?.role === "assistant" && Array.isArray(assistant.content)) {
+        assistant.content = assistant.content.map((part) =>
+          part.type === "tool-call" && part.toolCallId === id
+            ? { ...part, providerOptions: markRejectedToolCallMetadata(part.providerOptions) }
+            : part
+        );
+      }
+    }
+  }
+
   if (approvedToolCallIds.size === 0 && deniedToolCallIds.size === 0) {
-    return false;
+    return new Set();
   }
 
   // RE-INTRODUCE EVERY UNRESOLVED CALL BEFORE ANY ANSWER GOES OUT.
@@ -3476,8 +3605,6 @@ async function handlePendingApprovals(
     stepIndex,
     onToolCall,
   );
-
-  let didHandle = false;
 
   // Emit denied tool notifications to the client and add tool-result entries
   // to messageHistory so the LLM knows which tools were denied.
@@ -3536,6 +3663,7 @@ async function handlePendingApprovals(
                 value: denialText,
               },
               isError: true,
+              notDispatched: true,
               stepIndex,
               promptIndex: traceTurn.promptIndex,
               serverId: undefined,
@@ -3578,7 +3706,6 @@ async function handlePendingApprovals(
           content: deniedByAssistantIdx.get(idx)!,
         } as ModelMessage);
       }
-      didHandle = true;
     }
   }
 
@@ -3590,52 +3717,42 @@ async function handlePendingApprovals(
     (id) => !existingResultIds.has(id),
   );
 
-  if (needsExecution) {
-    // The `tool-input-available` chunks these results attach to were written
-    // above, for every unresolved call rather than only the approved ones —
-    // see the comment there for why the difference matters.
-    const newMessages = await executeToolCallsFromMessages(messageHistory, {
-      tools: tools as Record<string, any>,
-      modelVisibleMcpToolResults,
-      readLinkedResource: readLinkedMcpResourceWithManager(mcpClientManager),
-      // ONLY the calls a verified approval covers (MJ-008). Every other
-      // unresolved call in this history arrived from the client with nothing
-      // the server issued behind it.
-      filterToolCall: ({ toolCallId }) => approvedToolCallIds.has(toolCallId),
-      // Defense-in-depth for client-fulfilled tools (app_*/ui_*): the client
-      // resolves an APPROVED ui_* call by executing it and shipping the
-      // tool-result directly, so an approval response without a result
-      // should never reach us — but if a stale client sends one anyway,
-      // skip the no-execute entry (the loop re-pauses for client
-      // fulfillment) instead of throwing and 500ing the whole turn.
-      skipNonExecutableTools: true,
-      ...(abortSignal ? { abortSignal } : {}),
-    });
-
-    await emitToolResults(
-      writer,
-      mcpClientManager,
-      newMessages,
-      traceTurn,
-      stepIndex,
-      onToolResult,
-    );
-    didHandle = true;
-  }
-
-  return didHandle;
-}
-
-/** Ids of the tool calls that already have a result in a history. */
-function collectToolResultIds(messages: ModelMessage[]): Set<string> {
-  const ids = new Set<string>();
-  for (const msg of messages) {
-    if (msg?.role !== "tool") continue;
-    for (const part of (msg as ToolModelMessage).content) {
-      if (part.type === "tool-result") ids.add(part.toolCallId);
-    }
-  }
-  return ids;
+  if (!needsExecution) return new Set();
+  // The `tool-input-available` chunks these results attach to were written
+  // above, for every unresolved call rather than only the approved ones — see
+  // the comment there for why the difference matters. An approved call that
+  // pauses (it asks the user something, or needs a sign-in) pauses the turn.
+  const run = await runToolCallsUntilPause({
+    messageHistory,
+    toolCallIds: approvedToolCallIds,
+    run: () =>
+      executeToolCallsFromMessages(messageHistory, {
+        tools: tools as Record<string, any>,
+        modelVisibleMcpToolResults,
+        readLinkedResource: readLinkedMcpResourceWithManager(mcpClientManager),
+        // ONLY the calls a verified approval covers (MJ-008). Every other
+        // unresolved call in this history arrived from the client with nothing
+        // the server issued behind it.
+        filterToolCall: ({ toolCallId }) => approvedToolCallIds.has(toolCallId),
+        // Defense-in-depth for client-fulfilled tools (app_*/ui_*): the client
+        // resolves an APPROVED ui_* call by executing it and shipping the
+        // tool-result directly, so an approval response without a result
+        // should never reach us — but if a stale client sends one anyway,
+        // skip the no-execute entry (the loop re-pauses for client
+        // fulfillment) instead of throwing and 500ing the whole turn.
+        skipNonExecutableTools: true,
+        ...(abortSignal ? { abortSignal } : {}),
+      }),
+  });
+  await emitToolResults(
+    writer,
+    mcpClientManager,
+    run.results,
+    traceTurn,
+    stepIndex,
+    onToolResult,
+  );
+  return run.paused ? run.unanswered : new Set();
 }
 
 /**
@@ -3748,6 +3865,7 @@ async function settleSuspendedSignInHistoryToolCalls(args: {
     args.traceTurn,
     args.stepIndex,
     args.onToolResult,
+    true,
   );
 }
 
@@ -3881,6 +3999,9 @@ async function settleUnapprovedHistoryToolCalls(args: {
 async function processOneStep(ctx: StepContext): Promise<{
   shouldContinue: boolean;
   didEmitFinish: boolean;
+  failed?: true;
+  scopePause?: { toolCallId?: string };
+  approvalToolCallIds?: string[];
   /** The model's own finish reason, on a step that ended the turn with a reply. */
   modelFinishReason?: string;
 }> {
@@ -3888,7 +4009,6 @@ async function processOneStep(ctx: StepContext): Promise<{
     writer,
     messageHistory,
     toolDefs,
-    toolDefsByName,
     tools,
     authHeader,
     scenarioId,
@@ -3896,7 +4016,6 @@ async function processOneStep(ctx: StepContext): Promise<{
     projectId,
     modelId,
     provider,
-    systemPrompt,
     temperature,
     mcpClientManager,
     selectedServers,
@@ -3924,70 +4043,25 @@ async function processOneStep(ctx: StepContext): Promise<{
     prepareAdvertisedTools,
   } = ctx;
 
-  // Pick the active tool subset for this step. In non-progressive mode
-  // (`progressivePlan` undefined or plan.enabled === false) this collapses
-  // to the full list and matches prior behavior. In progressive mode the
-  // model only sees meta-tools + loaded + pending-approval + newly-loaded —
-  // PLUS tools injected into the map after the catalog was built (e.g. the
-  // eval Computer Use tools, PR 14): they have no catalog toolId, so
-  // `load_mcp_tools` can never activate them and dropping them here would
-  // make them permanently invisible. Their per-step visibility stays
-  // governed by `prepareAdvertisedTools` below (parity with
-  // direct-chat-turn's `withInjectedTools`).
-  let activeToolDefs: ToolDefinition[] =
-    progressivePlan && progressivePlan.enabled && discoveryState
-      ? (() => {
-          const activeNames = resolveActiveToolNames(
-            progressivePlan,
-            discoveryState,
-          );
-          const cataloged = new Set(
-            progressivePlan.catalog.map((entry) => entry.modelName),
-          );
-          const seen = new Set(activeNames);
-          for (const def of toolDefs) {
-            if (!cataloged.has(def.name) && !seen.has(def.name)) {
-              activeNames.push(def.name);
-            }
-          }
-          return activeNames
-            .map((name) => toolDefsByName.get(name))
-            .filter((def): def is ToolDefinition => def !== undefined);
-        })()
-      : toolDefs;
+  const eligible = await applyPrepareAdvertisedTools({
+    defaultToolNames: toolDefs.map((def) => def.name),
+    stepIndex,
+    prepareAdvertisedTools,
+    onWarn: (message, meta) => logger.warn(`[mcpjam-stream-handler] ${message}`, meta),
+  });
+  const stepTools = planDiscoveryStep(eligible, progressivePlan, discoveryState);
+  const shown = new Set(stepTools.shown);
+  const callable = new Set(stepTools.callable);
+  const deferred = new Set(stepTools.hidden);
+  const activeToolDefs = toolDefs.filter((def) => shown.has(def.name));
+  const hiddenToolDefs = toolDefs.filter((def) => deferred.has(def.name));
 
-  // Browser-rendered MCP App eval PR 2: runtime-conditional advertised-tool
-  // narrowing. The hook receives the names that would otherwise be advertised
-  // this step (`defaultToolNames`) and returns the subset to keep, or
-  // `undefined` for no narrowing. Filtering against the resolved set means any
-  // returned name not already advertised is ignored (defense-in-depth), and a
-  // throw is logged + falls back to the default set so a buggy hook can't
-  // crash the loop. Applied here so both the request_payload trace snapshot
-  // and the Convex `/stream` request see the same narrowed set.
-  if (prepareAdvertisedTools) {
-    const advertised = new Set(
-      await applyPrepareAdvertisedTools({
-        defaultToolNames: activeToolDefs.map((def) => def.name),
-        stepIndex,
-        prepareAdvertisedTools,
-        onWarn: (message, meta) =>
-          logger.warn(`[mcpjam-stream-handler] ${message}`, meta),
-      }),
-    );
-    activeToolDefs = activeToolDefs.filter((def) => advertised.has(def.name));
-  }
-
-  const forcedToolChoice =
-    shouldForceInitialToolSearch(progressivePlan, discoveryState, stepIndex) &&
-    activeToolDefs.some((def) => def.name === META_TOOL_SEARCH)
-      ? { type: "tool" as const, toolName: META_TOOL_SEARCH }
-      : undefined;
   // The last allowed step answers instead of calling tools. A turn that ends on
   // tool results is one the browser's `shouldAutoResumeTurn` resumes, into a
   // turn with no steps left. Tools stay advertised because the history still
   // holds tool calls. A caller's own `toolChoice` in `extraBodyFields` (hosted
   // evals) still wins.
-  const toolChoice = isFinalStep ? ("none" as const) : forcedToolChoice;
+  const toolChoice = isFinalStep ? ("none" as const) : undefined;
 
   const { abortSignal } = ctx;
   if (abortSignal?.aborted) {
@@ -3999,16 +4073,18 @@ async function processOneStep(ctx: StepContext): Promise<{
   const beforeStepLength = messageHistory.length;
   const stepStartAbs = Date.now();
   let llmStartAbs = stepStartAbs;
-  const providerSystemPrompt = normalizeSystemPromptForProvider(systemPrompt);
+  const prepared = await hostedContextCompaction.prepareHostedContextCompactionStep(ctx);
+  const { result: preparedCompaction, messages: requestMessages, startIndex } = prepared;
+  const providerSystemPrompt = normalizeSystemPromptForProvider(prepared.systemPrompt);
 
   // Keep current-turn reasoning while cleaning only the outgoing provider copy.
   const backendMessages = hostedMessagesWithoutEmptyText(
     scrubMessagesForBackend(
-      messageHistory,
+      requestMessages,
       tools,
       mcpClientManager,
       selectedServers,
-      traceTurn.promptMessageStartIndex,
+      startIndex ?? traceTurn.promptMessageStartIndex,
       usesOpenAiResponsesApi(ctx.endpointPath, ctx.extraBodyFields),
     ),
     modelId,
@@ -4042,7 +4118,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     promptIndex: traceTurn.promptIndex,
     stepIndex,
     payload: buildResolvedModelRequestPayload({
-      systemPrompt,
+      systemPrompt: prepared.systemPrompt,
       tools: toolsForPayload,
       messages: scrubbedMessages,
     }),
@@ -4102,9 +4178,10 @@ async function processOneStep(ctx: StepContext): Promise<{
   // MCP allows tool names (`cart.add`) that the providers behind the backend
   // reject, so the backend gets provider-safe aliases and `processStream`
   // restores the originals.
-  const wireToolNames = createToolNameAliases(
-    activeToolDefs.map((def) => def.name),
-  );
+  const wireToolNames = createToolNameAliases([
+    ...Object.keys(tools),
+    ...rejectedToolCallNames(scrubbedMessages),
+  ]);
   let res: Response;
   // Everything above this line is ours; everything at or below it is the
   // model's turn. Marked HERE, at the handover, not once a response comes
@@ -4135,6 +4212,12 @@ async function processOneStep(ctx: StepContext): Promise<{
             ...def,
             name: wireToolNames.toWire(def.name),
           })),
+          ...(hiddenToolDefs.length ? {
+            hiddenTools: hiddenToolDefs.map((def) => {
+              const name = wireToolNames.toWire(def.name);
+              return { ...def, name, ...(name === def.name ? {} : { originalName: def.name }) };
+            }),
+          } : {}),
           ...(scenarioId ? { scenarioId } : {}),
           ...(scenarioId && Number.isFinite(accessVersion)
             ? { accessVersion }
@@ -4320,6 +4403,13 @@ async function processOneStep(ctx: StepContext): Promise<{
       parsed.code,
       { endpointPath: dispatchPath },
     );
+    const retry = await hostedContextCompaction.retryHostedContextCompaction({
+      context: ctx,
+      refusal: { error: parsed, message: errorText, status: res.status },
+      retry: (prepared) =>
+        processOneStep({ ...ctx, preparedCompaction: prepared }),
+    });
+    if (retry) return retry;
     // `isJsonDenial` proves only that the body was JSON — NOT that it was the
     // documented `{ok:false, code:"..."}` refusal, and "has any code at all"
     // is not enough either. The backend's error-code union includes
@@ -4424,10 +4514,55 @@ async function processOneStep(ctx: StepContext): Promise<{
       // no flag needed to know it.
       phase: "stream",
     });
-    return { shouldContinue: false, didEmitFinish: false };
+    return { shouldContinue: false, didEmitFinish: false, failed: true };
   }
 
   // Process the stream
+  const streamBody = res.body;
+  let emittedBrowserOutput = false;
+  const streamResult = await hostedContextCompaction.streamHostedRequestWithContextRetry({
+    run: () =>
+      processStream(
+        streamBody,
+        writer,
+        normalizeToolCallId,
+        traceTurn,
+        stepIndex,
+        tools,
+        approvalDecisions,
+        messageHistory,
+        approvalBinding,
+        wireToolNames.fromWire,
+        onLiveTextDelta,
+        abortSignal,
+        onToolCall,
+        dispatchPath,
+        async (name, input) => {
+          if (stepTools.loadRequired.includes(name)) {
+            return "Load the tool with load_mcp_tools before calling it.";
+          }
+          if (!callable.has(name)) {
+            return "The tool is unavailable in this step.";
+          }
+          if (deferred.has(name)) {
+            return earlyToolInputError(tools[name], input);
+          }
+        },
+        stepTools.loadRequired,
+        () => {
+          emittedBrowserOutput = true;
+        },
+      ),
+    canRetry: () => !emittedBrowserOutput,
+    retry: (error) =>
+      hostedContextCompaction.retryHostedStreamFailure({
+        context: ctx,
+        error,
+        retry: (prepared) =>
+          processOneStep({ ...ctx, preparedCompaction: prepared }),
+      }),
+  });
+  if (streamResult.kind === "retry") return streamResult.value;
   const {
     contentParts,
     finishChunk,
@@ -4435,33 +4570,22 @@ async function processOneStep(ctx: StepContext): Promise<{
     toolInputErrors,
     rejectedToolCalls,
     unfinishedToolNames,
-  } = await processStream(
-    res.body,
-    writer,
-    normalizeToolCallId,
-    traceTurn,
-    stepIndex,
-    tools,
-    approvalDecisions,
-    messageHistory,
-    approvalBinding,
-    wireToolNames.fromWire,
-    onLiveTextDelta,
-    abortSignal,
-    onToolCall,
-    dispatchPath,
-  );
+  } = streamResult.value;
   const llmEndAbs = Date.now();
-  traceTurn.turnUsage = mergeLiveChatTraceUsage(
-    traceTurn.turnUsage,
-    readUsageFromFinishChunk(finishChunk),
-  );
+  const assistantParts =
+    hostedContextCompaction.completeHostedContextCompactionStep({
+      context: ctx,
+      parts: contentParts,
+      result: preparedCompaction,
+      finishChunk,
+      readUsage: readUsageFromFinishChunk,
+    });
 
   // Update message history with assistant response
-  if (contentParts.length > 0) {
+  if (assistantParts.length > 0) {
     messageHistory.push({
       role: "assistant",
-      content: contentParts,
+      content: assistantParts,
     } as ModelMessage);
   }
   // Answer each rejected call with its error, as the AI SDK's own loop does,
@@ -4519,29 +4643,9 @@ async function processOneStep(ctx: StepContext): Promise<{
       promptIndex: traceTurn.promptIndex,
       stepIndex,
       spans: traceTurn.turnSpans,
+      traceparentFor: traceTurn.traceparentFor,
     });
-    // Progressive mode: gate execution to the active subset. Visibility
-    // is already narrowed by `activeToolDefs`, but a model can still
-    // emit a remembered/hallucinated call to a non-active name; gating
-    // turns that into a structured error the model can recover from
-    // via `load_mcp_tools` instead of executing an ungated tool.
-    let executableTools = gateToolsToActiveSubset(
-      tracedTools as Record<string, unknown>,
-      progressivePlan,
-      () => discoveryState,
-    );
-    // advertise = ENFORCE: when prepareAdvertisedTools narrowed the advertised
-    // set (`activeToolDefs`), gate execution to it too so a remembered /
-    // hallucinated call to a hidden tool (e.g. `computer` before a widget
-    // renders) becomes a recoverable tool-error instead of executing.
-    if (prepareAdvertisedTools) {
-      const advertised = new Set(activeToolDefs.map((def) => def.name));
-      executableTools = gateToolsToAdvertisedSubset(
-        executableTools,
-        () => advertised,
-      );
-    }
-    return executableTools;
+    return gateToolsToAdvertisedSubset(tracedTools, () => callable);
   };
 
   // Check for unresolved tool calls and execute them
@@ -4656,6 +4760,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           traceTurn,
           stepIndex,
           onToolResult,
+          true,
         );
       }
       // Fall through to the normal tool-execution branch below so
@@ -4697,46 +4802,25 @@ async function processOneStep(ctx: StepContext): Promise<{
           stepCallsNeedingApproval.add(part.toolCallId);
         }
       }
-      const resultIdsBeforeDrain = collectToolResultIds(messageHistory);
-      let drainedMessages: ModelMessage[] = [];
-      try {
-        drainedMessages = await executeToolCallsFromMessages(messageHistory, {
-          tools: buildStepExecutableTools() as Record<string, any>,
-          filterToolCall: ({ toolCallId }) =>
-            stepCallIds.has(toolCallId) &&
-            !stepCallsNeedingApproval.has(toolCallId),
-          skipNonExecutableTools: true,
-          modelVisibleMcpToolResults,
-          readLinkedResource:
-            readLinkedMcpResourceWithManager(mcpClientManager),
-          ...(abortSignal ? { abortSignal } : {}),
-        });
-      } catch (error) {
-        // A sibling that SUSPENDED (hosted MRTR / scope step-up) has already
-        // emitted its own pause part; the turn is pausing anyway. Anything
-        // else keeps its old path to the outer handler.
-        if (
-          !isMrtrSuspendSignalShape(error) &&
-          !isScopeStepUpSuspendSignal(error)
-        ) {
-          throw error;
-        }
-        // The executor spliced the siblings that COMPLETED into the history
-        // before it rethrew — their side effects happened. They are emitted
-        // below like any other drained result: a result the client never
-        // receives is missing from the history it sends back, where the
-        // resume would find the call unresolved.
-        drainedMessages = messageHistory.filter(
-          (msg) =>
-            msg?.role === "tool" &&
-            (msg as ToolModelMessage).content.some(
-              (part) =>
-                part.type === "tool-result" &&
-                stepCallIds.has(part.toolCallId) &&
-                !resultIdsBeforeDrain.has(part.toolCallId),
-            ),
-        );
-      }
+      // A sibling that SUSPENDED (hosted MRTR / scope step-up) has already
+      // emitted its own pause part; the turn is pausing anyway, and the
+      // siblings that completed are emitted below like any other result.
+      const { results: drainedMessages } = await runToolCallsUntilPause({
+        messageHistory,
+        toolCallIds: stepCallIds,
+        run: () =>
+          executeToolCallsFromMessages(messageHistory, {
+            tools: buildStepExecutableTools() as Record<string, any>,
+            filterToolCall: ({ toolCallId }) =>
+              stepCallIds.has(toolCallId) &&
+              !stepCallsNeedingApproval.has(toolCallId),
+            skipNonExecutableTools: true,
+            modelVisibleMcpToolResults,
+            readLinkedResource:
+              readLinkedMcpResourceWithManager(mcpClientManager),
+            ...(abortSignal ? { abortSignal } : {}),
+          }),
+      });
       if (drainedMessages.length > 0) {
         await emitToolResults(
           writer,
@@ -4783,7 +4867,11 @@ async function processOneStep(ctx: StepContext): Promise<{
       if (finishChunk) {
         writer.write(createClientFinishChunk(finishChunk, traceTurn, "stop"));
       }
-      return { shouldContinue: false, didEmitFinish: !!finishChunk };
+      return {
+        shouldContinue: false,
+        didEmitFinish: !!finishChunk,
+        approvalToolCallIds: [...stepCallsNeedingApproval],
+      };
     }
 
     // Emit inherited tool calls that need execution
@@ -4960,7 +5048,17 @@ async function processOneStep(ctx: StepContext): Promise<{
         if (finishChunk) {
           writer.write(createClientFinishChunk(finishChunk, traceTurn, "stop"));
         }
-        return { shouldContinue: false, didEmitFinish: !!finishChunk };
+        const scopePause = isScopeStepUpSuspendSignal(error);
+        const refusal = error instanceof ScopeStepUpSuspendSignal ||
+          (error instanceof AuthChallengeSuspendSignal && error.event.source === "http_401")
+          ? error.event : undefined;
+        const savedCallId = refusal?.continuationId && refusal.expiresAt > Date.now() &&
+          hasUnresolvedToolCall(messageHistory, refusal.toolCallId) ? refusal.toolCallId : undefined;
+        return {
+          shouldContinue: false,
+          didEmitFinish: !!finishChunk,
+          ...(scopePause ? { scopePause: { toolCallId: savedCallId } } : {}),
+        };
       }
       const failAbs = Date.now();
       // A failure after this step's spans were recorded replaces them, so the
@@ -5072,7 +5170,7 @@ async function processOneStep(ctx: StepContext): Promise<{
         // land here.
         phase: "stream",
       });
-      return { shouldContinue: false, didEmitFinish: false };
+      return { shouldContinue: false, didEmitFinish: false, failed: true };
     }
 
     return { shouldContinue: true, didEmitFinish: false };
@@ -5276,7 +5374,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       // `setup` — the model leg unambiguously ran.
       phase: "stream",
     });
-    return { shouldContinue: false, didEmitFinish: false };
+    return { shouldContinue: false, didEmitFinish: false, failed: true };
   }
 
   pushBackendStepSuccessSpans(
@@ -5339,7 +5437,10 @@ export interface ChatEngineLoopResult {
   response?: Response;
   messageHistory: ModelMessage[];
   turnTrace?: PersistedTurnTrace;
+  /** Headless result; streamed sinks deliver it to `onStreamComplete`. */
+  turnResult?: TurnResult;
   aborted: boolean;
+  harnessRequestId?: string;
   /**
    * Harness only: a Stop or the caller's deadline ended a Claude Code turn's
    * wait for its background agents, after the answer was delivered. The turn
@@ -5405,7 +5506,7 @@ export async function runChatEngineLoop(
     onLiveTextDelta,
     // PR 5b-pre callbacks.
     onToolCall,
-    onToolResult,
+    onToolResult: forwardedOnToolResult,
     onStepFinish,
     // PR 5b-followup-2 callback.
     onEngineError,
@@ -5420,6 +5521,14 @@ export async function runChatEngineLoop(
     progressivePlan,
     discoveryState,
   } = options;
+  const operationResume = scopeStepUpResume ?? mrtrResume;
+  let currentTurnHasToolResult = false;
+  let currentTurnHasUncertainToolResult = false;
+  const onToolResult = (event: MCPJamToolResultEvent) => {
+    currentTurnHasToolResult ||= !event.isError;
+    currentTurnHasUncertainToolResult ||= event.isError && !event.notDispatched;
+    return forwardedOnToolResult?.(event);
+  };
   // Typed settings and origin are authoritative on every step.
   const extraBodyFields = {
     ...callerExtraBodyFields,
@@ -5454,45 +5563,11 @@ export async function runChatEngineLoop(
   // `toolDefs` is re-sent on every step and the executable map is re-read from
   // the live `tools` object, so replacing these two is the whole mechanism.
   let toolDefs = serializeToolsForConvex(tools);
-  let toolDefsByName = new Map<string, ToolDefinition>();
-  for (const def of toolDefs) {
-    toolDefsByName.set(def.name, def);
-  }
   // A tool that appears mid-turn arrives WITH its gate: `needsApproval` is
   // declared on the tool object itself, which is the one channel this engine
   // reads (see `toolCallNeedsApproval`).
   const messageHistory = [...messages];
 
-  // Seed the pending-approval set from history so resumed turns keep
-  // exposing the tool whose approval the user is about to answer. This is
-  // a no-op in non-progressive mode.
-  if (progressivePlan?.enabled && discoveryState) {
-    const resultIds = new Set<string>();
-    for (const msg of messageHistory) {
-      if (msg?.role !== "tool") continue;
-      for (const part of (msg as ToolModelMessage).content) {
-        if (part.type === "tool-result") resultIds.add(part.toolCallId);
-      }
-    }
-    for (const msg of messageHistory) {
-      if (msg?.role !== "assistant") continue;
-      const content = (msg as AssistantModelMessage).content;
-      if (!Array.isArray(content)) continue;
-      for (const part of content) {
-        if (
-          part.type === "tool-call" &&
-          !resultIds.has(part.toolCallId) &&
-          !META_TOOL_NAMES.includes(part.toolName)
-        ) {
-          const id = lookupToolIdByModelName(
-            progressivePlan.catalog,
-            part.toolName,
-          );
-          if (id) discoveryState.pendingApprovalToolIds.add(id);
-        }
-      }
-    }
-  }
   const usedToolCallIds = collectUsedToolCallIds(messageHistory);
   // Every call this request INHERITED rather than produced — the set that,
   // from a client-sent history, needs a verified approval before it runs.
@@ -5530,6 +5605,27 @@ export async function runChatEngineLoop(
     turnStartedAt: Date.now(),
     turnSpans: [],
   };
+  const contextCompaction =
+    hostedContextCompaction.createHostedTurnContextCompactionForOptions({
+      options,
+      endpointPath: resolvedEndpointPath,
+      extraBodyFields,
+      trace: traceTurn,
+      scrubMessages: (messages) =>
+        scrubMessagesForBackend(
+          messages,
+          tools,
+          mcpClientManager,
+          selectedServers,
+          traceTurn.promptMessageStartIndex,
+          usesOpenAiResponsesApi(resolvedEndpointPath, extraBodyFields),
+          options.historyPresentation && { ...options.historyPresentation, mergeAdjacentUsers: false },
+        ),
+    });
+  traceTurn.traceparentFor = bindToolTraceContext(
+    options.toolTraceContext,
+    traceTurn,
+  );
   // Shared per-turn ritual (turn_start / onStepFinish / turn_finish /
   // PersistedTurnTrace), sharing `traceTurn`'s span array + clock so the live
   // snapshots (still emitted against `traceTurn`) and the driver stay in lockstep.
@@ -5541,19 +5637,27 @@ export async function runChatEngineLoop(
     traceBaseMs: traceTurn.turnStartedAt,
     spans: traceTurn.turnSpans,
     onStepFinish,
+    ...(options.eventAtTurn ? { event: options.eventAtTurn } : {}),
   });
   const promptStepBaseIndex = getPromptAssistantStepBaseIndex(
     messageHistory,
     traceTurn.promptMessageStartIndex,
   );
   let steps = 0;
-  let runSucceeded = false;
+  let loopSettled = false;
   let aborted = false;
+  let stepFailed = false;
+  let initialScopeToolCallId: string | undefined;
+  let approvalToolCallIds: string[] = [];
+  let awaitingScopeStepUp = false;
+  let scopeStepUpResumable = false;
+  let scopeStepUpDispatch: TurnDispatchState = "unknown";
+  let capturedTurnResult: TurnResult | undefined;
 
   // Engine `execute` closure. Factored so it can be invoked either via
   // `createUIMessageStream` (streamSink: "ui") or directly with a no-op
   // writer (streamSink: "none"). Captures the engine's shared state
-  // (`messageHistory`, `traceTurn`, `steps`, `runSucceeded`, `aborted`)
+  // (`messageHistory`, `traceTurn`, `steps`, `loopSettled`, `aborted`)
   // via closure exactly as before.
   const executeEngine = async ({
     writer,
@@ -5746,10 +5850,22 @@ export async function runChatEngineLoop(
           step: effectiveSteps(),
         });
       }
-      await handlePendingApprovals(
+      let resumedStep: ReturnType<typeof planDiscoveryStep> | undefined;
+      // Approved calls that paused here (one asked the user something, or
+      // needs a sign-in). The turn pauses with them; their resume finishes
+      // them, so nothing below answers them.
+      const pausedApprovedCalls = await handlePendingApprovals(
         safeWriter,
         messageHistory,
-        tools,
+        // Traced like a step's tools: an approved MCP call sends `traceparent`
+        // and records the span it names. The wrapper keeps every other field.
+        wrapBackendToolsForTrace(tools, {
+          runStartedAt: traceTurn.turnStartedAt,
+          promptIndex: traceTurn.promptIndex,
+          stepIndex: effectiveSteps(),
+          spans: traceTurn.turnSpans,
+          traceparentFor: traceTurn.traceparentFor,
+        }),
         mcpClientManager,
         approvalBinding,
         traceTurn,
@@ -5759,7 +5875,19 @@ export async function runChatEngineLoop(
         onToolResult,
         onToolCall,
         options.clientSuppliedHistory === true,
+        async (name, input) => {
+          resumedStep ??= planDiscoveryStep(await applyPrepareAdvertisedTools({
+            defaultToolNames: Object.keys(tools), stepIndex: effectiveSteps(),
+            prepareAdvertisedTools: options.prepareAdvertisedTools,
+            onWarn: (message, meta) => logger.warn(message, meta),
+          }), progressivePlan, discoveryState);
+          if (resumedStep.loadRequired.includes(name)) return "Load the tool with load_mcp_tools before calling it.";
+          if (!resumedStep.callable.includes(name)) return "The tool is unavailable in this step.";
+          if (resumedStep.hidden.includes(name)) return earlyToolInputError(tools[name], input);
+        },
+        operationResume?.toolCallId,
       );
+      const settleSuspended = options.settleSuspendedHistoryToolCall;
 
       // CLIENT-SENT HISTORY RUNS NOTHING THE SERVER DID NOT AUTHORIZE (MJ-008).
       // Anything still unresolved from that history is answered, not run.
@@ -5770,10 +5898,7 @@ export async function runChatEngineLoop(
       // call in the history is unresolved, so nothing planted beside the
       // resumed call can run on that path either; it only keeps the turn
       // paused.
-      if (
-        options.settleSuspendedHistoryToolCall &&
-        !(scopeStepUpResume ?? mrtrResume)
-      ) {
+      if (settleSuspended && !operationResume) {
         await settleSuspendedSignInHistoryToolCalls({
           writer: safeWriter,
           messageHistory,
@@ -5781,16 +5906,23 @@ export async function runChatEngineLoop(
           mcpClientManager,
           traceTurn,
           stepIndex: effectiveSteps(),
-          settle: options.settleSuspendedHistoryToolCall,
+          settle: (call) =>
+            pausedApprovedCalls.has(call.toolCallId)
+              ? undefined
+              : settleSuspended(call),
           onToolResult,
           onToolCall,
         });
       }
-      if (options.clientSuppliedHistory && !(scopeStepUpResume ?? mrtrResume)) {
+      if (options.clientSuppliedHistory && !operationResume) {
         await settleUnapprovedHistoryToolCalls({
           writer: safeWriter,
           messageHistory,
-          inheritedToolCallIds,
+          inheritedToolCallIds: new Set(
+            [...inheritedToolCallIds].filter(
+              (id) => !pausedApprovedCalls.has(id),
+            ),
+          ),
           tools,
           mcpClientManager,
           traceTurn,
@@ -5808,8 +5940,7 @@ export async function runChatEngineLoop(
       // final assistant message). A further round re-suspends; a terminal /
       // indeterminate outcome pauses. This is the SAME engine that produced the
       // suspension, re-entered on any replica.
-      let mrtrPaused = false;
-      const operationResume = scopeStepUpResume ?? mrtrResume;
+      let mrtrPaused = pausedApprovedCalls.size > 0;
       if (
         operationResume &&
         !aborted &&
@@ -5825,6 +5956,9 @@ export async function runChatEngineLoop(
           { toolCallId: operationResume.toolCallId },
         );
         mrtrPaused = true;
+        awaitingScopeStepUp = true;
+        scopeStepUpResumable = false;
+        scopeStepUpDispatch = "unknown";
       } else if (operationResume && !aborted) {
         const resolution = await operationResume.resolve((chunk) =>
           safeWriter.write(chunk),
@@ -5854,6 +5988,9 @@ export async function runChatEngineLoop(
             // the remaining continuation(s) on subsequent resume requests.
             if (hasUnresolvedToolCalls(messageHistory)) {
               mrtrPaused = true;
+              awaitingScopeStepUp = true;
+              scopeStepUpResumable = true;
+              scopeStepUpDispatch = "confirmed";
             }
             // Otherwise fall through to the loop: the model now sees the
             // resolved tool result and produces the final assistant message.
@@ -5866,6 +6003,9 @@ export async function runChatEngineLoop(
               { toolCallId: operationResume.toolCallId },
             );
             mrtrPaused = true;
+            awaitingScopeStepUp = true;
+            scopeStepUpResumable = false;
+            scopeStepUpDispatch = "unknown";
           }
         } else {
           // suspended (another round) or halted (indeterminate / cancelled /
@@ -5873,6 +6013,10 @@ export async function runChatEngineLoop(
           // leg. Pause without a model call — the epilogue emits finish and
           // persists the (still-unresolved) tool-call.
           mrtrPaused = true;
+          awaitingScopeStepUp = true;
+          scopeStepUpResumable = resolution.kind === "suspended";
+          scopeStepUpDispatch =
+            resolution.kind === "suspended" ? "not-started" : "unknown";
         }
       }
 
@@ -5889,15 +6033,15 @@ export async function runChatEngineLoop(
           messages: messageHistory,
           step: effectiveSteps(),
         });
-        const { shouldContinue, didEmitFinish, modelFinishReason } =
-          await processOneStep({
+        const stepResult = await processOneStep({
             admissionBudget,
             durableCheckpoint: options.durableCheckpoint,
             writer: safeWriter,
             messageHistory,
+            contextCompaction,
+            firstStep: steps === 0,
             toolDefs,
-            toolDefsByName,
-            tools,
+                    tools,
             progressivePlan,
             discoveryState,
             authHeader: options.turnAuthorization ? await options.turnAuthorization.getAuthorization() : authHeader,
@@ -5947,6 +6091,15 @@ export async function runChatEngineLoop(
             abortSignal,
             remainingTurnMs: options.remainingTurnMs,
           });
+        approvalToolCallIds = stepResult.approvalToolCallIds ?? [];
+        stepFailed = stepResult.failed === true;
+        if (stepResult.scopePause) {
+          awaitingScopeStepUp = true;
+          initialScopeToolCallId = stepResult.scopePause.toolCallId;
+          scopeStepUpResumable = !!initialScopeToolCallId;
+          scopeStepUpDispatch = initialScopeToolCallId ? "not-started" : "unknown";
+        }
+        const { shouldContinue, didEmitFinish, modelFinishReason } = stepResult;
 
         steps++;
         await options.durableCheckpoint?.({
@@ -5973,7 +6126,7 @@ export async function runChatEngineLoop(
         driver.usage = traceTurn.turnUsage;
         driver.fireStepFinish(
           effectiveSteps() - 1,
-          !didEmitFinish && !shouldContinue,
+          stepFailed,
         );
 
         if (!shouldContinue) {
@@ -5998,7 +6151,6 @@ export async function runChatEngineLoop(
                 tools,
                 setToolDefs: (defs) => {
                   toolDefs = defs;
-                  toolDefsByName = new Map(defs.map((def) => [def.name, def]));
                 },
                 currentToolDefs: () => toolDefs,
               });
@@ -6020,7 +6172,7 @@ export async function runChatEngineLoop(
       // Silent cancellation gate: an abort that fired between steps
       // exits the loop above via `if (aborted) break`, but the rest of
       // the success epilogue (high-step log, synthetic finish,
-      // turn_finish, runSucceeded=true) would still run. Bail here so
+      // turn_finish, loopSettled=true) would still run. Bail here so
       // the writer sees no terminal chunk and `onFinish` keeps the
       // turn out of persistence. `onStreamComplete` still runs via the
       // `finally` below.
@@ -6056,13 +6208,14 @@ export async function runChatEngineLoop(
         (hitStepCap() && !stepEndedTurn) ||
         endingModelFinishReason === "length";
 
+      const finishReason = stepFailed ? "error" : turnEndedByLength ? "length" : "stop";
       // Safety: ensure we always emit a finish event
       if (!finishEmitted) {
         safeWriter.write(
           createClientFinishChunk(
             null,
             traceTurn,
-            turnEndedByLength ? "length" : "stop",
+            finishReason,
           ),
         );
         finishEmitted = true;
@@ -6071,10 +6224,10 @@ export async function runChatEngineLoop(
       // Shared ritual: turn_finish + success flag (finish chunk already
       // emitted by the step or the safety block above).
       driver.usage = traceTurn.turnUsage;
-      driver.finishReason = turnEndedByLength ? "length" : "stop";
+      driver.finishReason = finishReason;
       driver.finishTurn(safeWriter, { alreadyEmittedFinish: true });
 
-      runSucceeded = true;
+      loopSettled = true;
     } catch (error) {
       // Abort is the cooperative cancellation signal — silent path:
       // no error chunk, no synthetic finish, no turn_finish, no
@@ -6083,6 +6236,7 @@ export async function runChatEngineLoop(
       if (isAbortError(error) || abortSignal?.aborted) {
         aborted = true;
       } else {
+        stepFailed = true;
         const failAbs = Date.now();
         const errorText =
           error instanceof Error ? error.message : String(error);
@@ -6191,12 +6345,27 @@ export async function runChatEngineLoop(
     write: (chunk: UIMessageChunk) => void;
   }) => {
     try {
-      // Persist only successful, non-aborted turns. An aborted turn is
-      // partial by definition — recording it as a completed conversation
-      // would corrupt history and reverse the cost-safety win.
-      if (runSucceeded && !aborted) {
+      const scopeToolCallId = initialScopeToolCallId ?? operationResume?.toolCallId;
+      const unresolvedToolCalls = hasUnresolvedToolCalls(messageHistory,
+        new Set([...approvalToolCallIds, ...(scopeStepUpResumable && scopeToolCallId ? [scopeToolCallId] : [])]));
+      capturedTurnResult = classifyStreamTurnResult({
+        completed: loopSettled && !stepFailed,
+        failed: stepFailed,
+        cancelled: aborted,
+        awaitingApproval: approvalToolCallIds.length > 0,
+        awaitingScopeStepUp,
+        scopeStepUpResumable,
+        scopeStepUpDispatch,
+        unresolvedToolCalls,
+        hasToolResult: currentTurnHasToolResult,
+        hasUncertainToolResult: currentTurnHasUncertainToolResult,
+      });
+      // A handled failure has a settled trace and a failed disposition. An
+      // aborted stream has partial history and follows its cancellation path.
+      if (loopSettled && !aborted) {
         const trace: PersistedTurnTrace = {
           ...driver.buildPersistedTrace(),
+          ...inspectorDiscoveryRunMetadata(progressivePlan?.runUnloadedToolCalls),
           requestPayloads: capRequestPayloadsForPersist(
             traceTurn.recordedRequestPayloads,
           ),
@@ -6206,6 +6375,8 @@ export async function runChatEngineLoop(
           let persistOutcome = await onConversationComplete?.(
             [...messageHistory],
             trace,
+            undefined,
+            capturedTurnResult,
           );
           if (chatSessionId) persistOutcome = await finishPendingPersist(persistOutcome, receiptWriter, { chatSessionId, turnId: trace.turnId }, abortSignal);
           // Costs no latency: `onConversationComplete` already awaited the
@@ -6240,7 +6411,7 @@ export async function runChatEngineLoop(
       }
     } finally {
       try {
-        await onStreamComplete?.();
+        await onStreamComplete?.(capturedTurnResult);
       } catch (cleanupError) {
         logger.error(
           "[mcpjam-stream-handler] Error while running stream cleanup",
@@ -6318,6 +6489,7 @@ export async function runChatEngineLoop(
   return {
     messageHistory,
     aborted,
+    ...(capturedTurnResult ? { turnResult: capturedTurnResult } : {}),
     ...(capturedTurnTrace ? { turnTrace: capturedTurnTrace } : {}),
   };
 }

@@ -15,6 +15,7 @@
 
 import type { ModelMessage } from "ai";
 import type { MCPClientManager } from "@mcpjam/sdk";
+import { scrubCaseSecrets, withToolCallScope } from "./input-answers.js";
 import { decideToolPolicy } from "@mcpjam/sdk/contract";
 import type { ToolCall, ToolErrorRecord } from "@/shared/eval-matching";
 import type { PinnedToolCall } from "@/shared/steps";
@@ -64,16 +65,20 @@ export interface RunPinnedTurnParams {
   /** Turn index, used to build a unique synthetic toolCallId. */
   promptIndex: number;
   toolPolicyGate?: ToolPolicyGate | null;
+  expectedQuestions?: number;
 }
 
 export interface PinnedTurnResult {
   /** The pinned call, recorded only when an MCP call actually happened
    *  (success or error). `null` for a not-connected server — no phantom call. */
   toolCall: ToolCall | null;
+  declaredServerKey?: string;
   /** Synthetic id shared by the live SSE tool events and widget render. */
   toolCallId?: string;
-  /** Raw MCP result for live streaming; synthetic error text when the call threw. */
+  /** MCP result for live streaming; synthetic error text when the call threw. */
   toolResult?: unknown;
+  /** `toolResult` as the server returned it, for grading only. Absent ⇒ `toolResult`. */
+  gradedResult?: unknown;
   /** True when `toolResult` represents a failed tool execution. */
   toolResultIsError?: boolean;
   /** Tool failure (content-error / protocol-error), threaded to the transcript
@@ -81,6 +86,7 @@ export interface PinnedTurnResult {
   toolError?: ToolErrorRecord;
   /** Fatal, iteration-level error (server not connected). */
   iterationError?: string;
+  setupFailure?: boolean;
   /** Human-readable one-line outcome for the synthesized assistant message. */
   summary: string;
 }
@@ -92,6 +98,8 @@ export interface PinnedTurnResult {
  */
 export interface PinnedCallEvidence {
   toolCallId?: string;
+  declaredServerKey?: string;
+  failureMessage?: string;
   /** The call's result as `runPinnedTurn` reports it, a thrown call's error
    *  included. Absent when no call was made (blocked by policy, no tool
    *  selected, server not connected) or the server returned nothing. */
@@ -146,9 +154,13 @@ export function buildPinnedTurnAccounting(
     ...(result.iterationError ? { iterationError: result.iterationError } : {}),
     setupFailure: result.iterationError !== undefined,
     evidence: {
+      declaredServerKey: result.declaredServerKey,
+      failureMessage: result.toolError?.kind === "protocol-error"
+        ? result.toolError.message
+        : undefined,
       ...(result.toolCallId ? { toolCallId: result.toolCallId } : {}),
-      ...(result.toolCall && result.toolResult !== undefined
-        ? { result: result.toolResult }
+      ...(result.toolCall && (result.gradedResult ?? result.toolResult) !== undefined
+        ? { result: result.gradedResult ?? result.toolResult }
         : {}),
       isError: result.toolError !== undefined,
     },
@@ -171,6 +183,7 @@ export async function runPinnedTurn(
     browser,
     promptIndex,
     toolPolicyGate,
+    expectedQuestions,
   } = params;
   const args = (pinned.arguments ?? {}) as Record<string, unknown>;
 
@@ -178,6 +191,7 @@ export async function runPinnedTurn(
     return {
       toolCall: null,
       iterationError: `${PINNED_SERVER_NOT_CONNECTED}: "${pinned.serverName}" is not connected in this run's environment`,
+      setupFailure: true,
       summary: `Pinned tool call skipped: server "${pinned.serverName}" not connected`,
     };
   }
@@ -234,11 +248,21 @@ export async function runPinnedTurn(
       };
     }
   }
+  const questionReplies: Array<number | undefined> = [];
   try {
-    rawResult = await mcpClientManager.executeTool(
-      resolvedServerKey,
-      pinned.toolName,
-      args
+    rawResult = await withToolCallScope(
+      {
+        tool: pinned.toolName,
+        serverId: resolvedServerKey,
+        raw: true,
+        ...(expectedQuestions !== undefined
+          ? { orderedAnswers: true, record: (exchange) => {
+              if (exchange.kind === "question")
+                questionReplies.push(exchange.mode === "form" ? exchange.replyIndex : undefined);
+            } }
+          : {}),
+      },
+      () => mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args),
     );
     const isError =
       !!rawResult &&
@@ -281,7 +305,11 @@ export async function runPinnedTurn(
     }
   }
 
-  if (toolCallOk) {
+  const missingQuestions = expectedQuestions !== undefined &&
+    (questionReplies.length !== expectedQuestions || questionReplies.some((reply, index) =>
+      reply === undefined || (index > 0 && reply <= (questionReplies[index - 1] ?? -1)),
+    ));
+  if (toolCallOk && !missingQuestions) {
     await browser.renderPinnedToolResult({
       toolCallId,
       toolName: pinned.toolName,
@@ -301,19 +329,28 @@ export async function runPinnedTurn(
         toolError?.message ?? "unknown error"
       }`;
 
+  const result =
+    rawResult ??
+    (toolError
+      ? {
+          error: toolError.message ?? "Pinned tool call failed",
+          kind: toolError.kind,
+        }
+      : undefined);
+  // A server a saved reply sent a secret can echo it in its result or error:
+  // the run shows and records the placeholder, and only grading reads the
+  // result as returned.
   return {
     toolCall,
+    declaredServerKey: resolvedServerKey,
     toolCallId,
-    toolResult:
-      rawResult ??
-      (toolError
-        ? {
-            error: toolError.message ?? "Pinned tool call failed",
-            kind: toolError.kind,
-          }
-        : undefined),
+    toolResult: scrubCaseSecrets(result),
+    gradedResult: result,
     ...(toolError ? { toolResultIsError: true } : {}),
-    ...(toolError ? { toolError } : {}),
-    summary,
+    ...(toolError ? { toolError: scrubCaseSecrets(toolError) } : {}),
+    ...(missingQuestions
+      ? { iterationError: `Expected ${expectedQuestions} form questions answered in saved reply order from "${pinned.toolName}". Observed ${questionReplies.length} questions.` }
+      : {}),
+    summary: scrubCaseSecrets(summary),
   };
 }

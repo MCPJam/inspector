@@ -32,20 +32,43 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 44 checks of v2026-11-02.1", () => {
-    // The pre-gap-program pool of 36 plus the eight gap-program checks the
-    // revision states as requirements. Adding a check without a profile bump
-    // keeps this green (the check lands pending, which is the intent);
-    // silently PROMOTING one moves the count and fails.
-    expect(PROFILE.version).toBe("2026-11-02.1");
-    expect(PROFILE.scored).toHaveLength(44);
+  it("scores exactly the 50 checks of v2026-12-06.4", () => {
+    // v2026-12-03.1 promotes the S005 logging capability declaration check;
+    // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
+    // S041 known result types check; v2026-12-04.2 the embedded prompt
+    // resource URI check; v2026-12-04.3 the embedded prompt resource MIME
+    // type check; v2026-12-04.4 the embedded prompt resource text-or-blob
+    // check; v2026-12-06.1 the RFC 3986 resource URI scheme check;
+    // v2026-12-06.2 the listed resource URI check; v2026-12-06.3 the S132
+    // input request kinds check; v2026-12-06.4 the Audit-29 prompt image
+    // Base64 check.
+    expect(PROFILE.version).toBe("2026-12-06.4");
+    expect(PROFILE.scored).toHaveLength(50);
+    expect(PROFILE.scored).toContain("modern-input-requests-known-kinds");
+    expect(PROFILE.scored).toContain("prompt-image-data-base64");
+    expect(PROFILE.scored).toContain("logging-capability-declared");
+    expect(PROFILE.scored).toContain("modern-declared-list-answered");
+    expect(PROFILE.scored).toContain("modern-result-type-known");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-uri-valid");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-mime-type");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-text-or-blob");
+    expect(PROFILE.scored).toContain("resource-uri-valid");
+    expect(PROFILE.scored).toContain("resource-custom-uri-scheme-rfc3986");
+  });
+
+  it("no longer scores the check that graded a client rule", () => {
+    // v2026-11-02.1 scored Multiple POST Streams. The check is gone from the
+    // suite, so it must be gone from the manifest too: an entry for a deleted
+    // check shrinks nothing visibly and still changes the digest.
+    expect(PROFILE.scored).not.toContain("server-accepts-multiple-post-streams");
+    expect(MCP_CHECK_IDS).not.toContain("server-accepts-multiple-post-streams");
   });
 
   it("states exactly which shipped checks it leaves unscored", () => {
-    // The reviewable record. Every id here ran against real servers and
-    // reported a real verdict this profile version chose not to grade yet;
-    // promoting one is a version bump, and this list is where that shows up.
-    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([]);
+    // New checks stay pending until a deliberate profile version promotes them.
+    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
+      "completions-capability-declared",
+    ]);
   });
 
   it("has no duplicate entries", () => {
@@ -119,10 +142,14 @@ describe("the mcp-tasks profile", () => {
     expect([...TASKS.scored].sort()).toEqual([...MCP_TASKS_CHECK_IDS].sort());
   });
 
-  it("bumps to v2026-11-02.1 for the two stricter -32021 checks", () => {
-    // Same checks; a refusal that is not -32021 now fails, and so does a
-    // -32021 that does not name the tasks extension.
-    expect(TASKS.version).toBe("2026-11-02.1");
+  it("bumps to v2026-11-26.1 and scores 12 checks without the two client checks", () => {
+    // v2026-11-02.1 scored tasks-wire-resolvable and tasks-declaration-hygiene.
+    // Both graded MCPJam's own client and are gone from the suite, so they are
+    // gone from the manifest too; their rules are client tests in CI.
+    expect(TASKS.version).toBe("2026-11-26.1");
+    expect(TASKS.scored).toHaveLength(12);
+    expect(TASKS.scored).not.toContain("tasks-wire-resolvable");
+    expect(TASKS.scored).not.toContain("tasks-declaration-hygiene");
   });
 });
 

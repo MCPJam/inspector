@@ -58,6 +58,7 @@ type ToolListResponse = {
 type RunEvalsRequest = EvalRequestWithServers & {
   idempotencyKey?: string;
   suiteId?: string;
+  runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   suiteName?: string;
   suiteDescription?: string;
   tests: Array<Record<string, unknown>>;
@@ -129,10 +130,13 @@ type RunEvalsRequest = EvalRequestWithServers & {
    * boundary or it is silently stripped.
    */
   environmentId?: string;
+  /** `frozen` replays recorded tool calls with no model; absent is live. */
+  mode?: "frozen";
 };
 
-type RunTestCaseRequest = EvalRequestWithServers & {
+export type RunTestCaseRequest = EvalRequestWithServers & {
   testCaseId: string;
+  runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   /**
    * Environment quick run: the server runs this environment's model, client
    * and servers, so the request carries no `model`/`provider`, host or
@@ -146,6 +150,12 @@ type RunTestCaseRequest = EvalRequestWithServers & {
   provider?: string;
   compareRunId?: string;
   skipLastMessageRunUpdate?: boolean;
+  retryTarget?: {
+    hostId: string;
+    modelId: string;
+    venue: "hosted" | "local";
+    revision?: number;
+  };
   modelApiKeys?: Record<string, string>;
   convexAuthToken?: string | null;
   testCaseOverrides?: {
@@ -402,6 +412,15 @@ async function postEvalRequest<TResponse>(
     const problems = aiLaunchProblemsOf(body);
     if (problems.length > 0) {
       (error as Error & { problems?: AiLaunchProblem[] }).problems = problems;
+    }
+    // Why the route refused, and by which rule, so the run sheet can offer
+    // that reason's fix.
+    const details = (errorBody as { details?: { reason?: unknown; rule?: unknown } } | null | undefined)?.details;
+    if (typeof details?.reason === "string") {
+      (error as Error & { reason?: string }).reason = details.reason;
+    }
+    if (typeof details?.rule === "string") {
+      (error as Error & { rule?: string }).rule = details.rule;
     }
     throw error;
   }

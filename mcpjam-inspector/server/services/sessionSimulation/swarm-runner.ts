@@ -2,7 +2,11 @@ import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
 import { resolveToolTaskSeam } from "../../utils/task-seam.js";
 import { describeError, originOf, readTasksPolicy } from "@mcpjam/sdk";
-import { resolveBrowserHostCapabilities } from "../../utils/browser-host-capabilities.js";
+import {
+  DEFAULT_BROWSER_HOST_CAPABILITIES,
+  resolveBrowserHostCapabilities,
+} from "../../utils/browser-host-capabilities.js";
+import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import { orgKeyHarnessName } from "@/shared/org-key-surfaces";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
@@ -341,6 +345,7 @@ export type JourneyManagerFactory = (
   hooks?: {
     /** Called once the factory starts waiting on the host's MCP servers. */
     onConnecting?: () => void;
+    clientDriver?: Parameters<SimulationManagerFactory>[0];
   },
 ) => Promise<{
   manager: Awaited<ReturnType<SimulationManagerFactory>>["manager"];
@@ -476,6 +481,10 @@ function runsLocally(
     return harness !== undefined && opts.localHarnessIds.includes(harness);
   }
   return isLocalHarnessVenue(harness, "unattended");
+}
+
+function personaClientActionsEnabled(): boolean {
+  return process.env.MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS?.trim().toLowerCase() === "true";
 }
 
 export async function startJourneyRun(
@@ -973,6 +982,8 @@ async function runJourneyFanOut(
       const modelDefinition = swarmTargetModelDefinition(target);
       const modelSelection = swarmTargetBackendSelection(target);
       const targetSettings = swarmTargetSettings(target, modelDefinition);
+      const personaClientActions = personaClientActionsEnabled();
+      let requiresPersonaApprovals = false;
 
       // B-isolation F4/phase 6 — a harness target runs on ITS OWN disposable box
       // or it does not run at all.
@@ -1010,6 +1021,14 @@ async function runJourneyFanOut(
       // rule it failed to evaluate.
       try {
         const dispatch = resolveAgentLoop(target);
+        requiresPersonaApprovals = Boolean(
+          dispatch.harnessId &&
+            !webClientTarget &&
+            appliedToolApproval("synthetic", target.requireToolApproval) &&
+            hasSelectedMcpServersForAdmission(target) &&
+            (resolveBrowserHostCapabilities(target) ?? DEFAULT_BROWSER_HOST_CAPABILITIES)
+              .serverTools,
+        );
         // The target asked for a harness but its configuration can never yield a
         // box — no computer attached, or the environment pins no usable image. That
         // is knowable before the first attempt, so say it once, precisely.
@@ -1148,6 +1167,40 @@ async function runJourneyFanOut(
           err,
           { runId, hostId, targetId },
         );
+      }
+
+      if (
+        requiresPersonaApprovals &&
+        !harnessTargetBlockedReason &&
+        (!personaClientActions ||
+          !(await sharedInterfaceEnabled(`Bearer ${bearer}`)))
+      ) {
+        const errorCode = "persona_approval_unavailable";
+        const errorMessage =
+          "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.";
+        if (targetId) {
+          await finalizeTargetAttempts(
+            { convexHttpUrl, bearer, projectId, runId, target },
+            { terminalStatus: "failed", errorCode, errorMessage },
+          );
+        } else {
+          await markRemainingTargetAttemptsFailed(
+            {
+              convexHttpUrl,
+              bearer,
+              projectId,
+              runId,
+              target,
+              reportAttemptFn: reportRunAttempt,
+            },
+            0,
+            sessionsPerTarget,
+            errorCode,
+            errorMessage,
+            true,
+          );
+        }
+        return;
       }
 
       // Resolve the target's pinned skills up front (D3, fail-closed).
@@ -1444,6 +1497,7 @@ async function runJourneyFanOut(
                 ? { runtimeKind: "desktop-browser" as const }
                 : {}),
               signal: attemptSignal,
+              timeoutMs: runDeadline.budgetMs,
             });
             if (provisioned.ok) {
               attemptSandbox = provisioned.sandbox;
@@ -1588,6 +1642,7 @@ async function runJourneyFanOut(
             chatSessionId,
             maxTurns,
             runtime: {
+              clientWorkspaceHost: target,
               hostCapabilities: resolveBrowserHostCapabilities(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),
@@ -1601,6 +1656,7 @@ async function runJourneyFanOut(
               ...(webSession ? { webClientRun: webSession.run } : {}),
               requireToolApproval: target.requireToolApproval,
               respectToolVisibility: target.respectToolVisibility,
+              runUnloadedToolCalls: target.runUnloadedToolCalls,
               progressiveToolDiscovery: target.progressiveToolDiscovery,
               requireNativeToolDiscovery: target.requireNativeToolDiscovery,
               builtInToolIds: target.builtInToolIds,
@@ -1670,12 +1726,32 @@ async function runJourneyFanOut(
             authHeader: `Bearer ${bearer}`,
             // Each attempt gets a fresh manager + browser context, scoped to THIS
             // target's pinned required servers.
-            managerFactory: () => managerFactory(target),
+            managerFactory: (clientDriver) => managerFactory(target, { clientDriver }),
             // Thread the run-level stop signal (composed with shutdown/cancel) so a
             // spend-cap short-circuit cancels this host's in-flight turns.
             abortSignal: attemptSignal,
             budgets,
-            nextPersonaTurn: (transcriptSoFar) =>
+            ...(personaClientActions
+              ? {
+                  enablePersonaAppClicks: true,
+                  ...(requiresPersonaApprovals && !harnessTargetBlockedReason
+                    ? { personaApprovalPresentationAdmitted: true }
+                    : {}),
+                  nextPersonaClientAction: async (transcriptSoFar, clientAction, signal) =>
+                    (await swarmPersonaNextTurn(convexHttpUrl, sessionBearer, {
+                      projectId,
+                      runId,
+                      hostId,
+                      ...(targetId ? { targetId } : {}),
+                      sessionIdx: attemptSessionIdx,
+                      transcriptSoFar,
+                      clientAction,
+                      signal,
+                      ...(sponsored ? { sponsored: true } : {}),
+                    })).message,
+                }
+              : {}),
+            nextPersonaTurn: (transcriptSoFar, appControls, recentActions) =>
               swarmPersonaNextTurn(convexHttpUrl, sessionBearer, {
                 projectId,
                 runId,
@@ -1683,6 +1759,8 @@ async function runJourneyFanOut(
                 ...(targetId ? { targetId } : {}),
                 sessionIdx: attemptSessionIdx,
                 transcriptSoFar,
+                ...(appControls?.length ? { appControls } : {}),
+                ...(recentActions?.length ? { recentActions } : {}),
                 // Forward the run-level stop (composed shutdown/cancel + spend-cap
                 // runStop) so a short-circuit aborts a parked persona fetch
                 // immediately and the session unwinds (instead of lingering up to
@@ -2720,12 +2798,9 @@ async function resolveTargetPinnedSkills(args: {
  * which is walked through the claim (`running`) and then its terminal: for a
  * sponsored one that claim counts as execution and spends the launcher's
  * allowance, and the backend refuses a terminal report on a pending attempt.
- * Scoped to a target's sponsored conversations this closes the ones that never
- * started with the target's own reason AND hands their slot back; one that had
- * started ends failed and keeps its unit. `"credits"` closes the target's
- * credit-funded ones the same way, for a target the runner never started at
- * all. Other targets are not touched. Best-effort: a failure is logged and the
- * stale-run sweep stays the backstop.
+ * Close one target's conversations, optionally scoped by funding. Unstarted
+ * sponsored conversations return their slots. The stale-run sweep is the
+ * backstop if this write fails.
  */
 async function finalizeTargetAttempts(
   ctx: {
@@ -2734,7 +2809,7 @@ async function finalizeTargetAttempts(
     projectId: string;
     runId: string;
     target: PinnedHostExecutionSpec;
-    fundingScope: "sponsored" | "credits";
+    fundingScope?: "sponsored" | "credits";
   },
   terminal: {
     terminalStatus: "failed" | "rate_limited";

@@ -8,6 +8,7 @@
  * Findings is the other half: "Open findings" is the single door while the
  * wave runs, and a finished wave announces itself and walks through it.
  */
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JourneyRun } from "@/lib/swarm-api";
@@ -142,11 +143,20 @@ const runQueryState = {
 
 /** `journeyRuns:cancelJourneyRun`, recorded so Stop run can be asserted. */
 const cancelJourneyRun = vi.fn(async (_args: unknown) => ({ canceled: true }));
+/** `runGroupLaunches:stop`, the launch's own stop. */
+const stopLaunch = vi.fn(async (_args: unknown) => ({ ok: true }));
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
-  useMutation: (name: string) =>
-    name === "journeyRuns:cancelJourneyRun" ? cancelJourneyRun : vi.fn(),
+  useMutation: (mutation: string | FunctionReference<"mutation">) => {
+    const name =
+      typeof mutation === "string" ? mutation : getFunctionName(mutation);
+    return name === "journeyRuns:cancelJourneyRun"
+      ? cancelJourneyRun
+      : name === "runGroupLaunches:stop"
+        ? stopLaunch
+        : vi.fn();
+  },
   useQuery: (name: string, args?: { runId?: string }) => {
     switch (name) {
       case "journeyRuns:getJourneyRun":
@@ -200,6 +210,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     traceViewerProps.mockClear();
     vi.mocked(toast.success).mockClear();
     cancelJourneyRun.mockClear();
+    stopLaunch.mockClear();
   });
 
   /** Render the wizard and open the pane on the first session chip. */
@@ -261,6 +272,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     ];
     await renderPaneAndSelectSession();
     expect(screen.queryByText(/Goal result/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Goal failed")).not.toBeInTheDocument();
     expect(screen.queryByText(/User value chain/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Not established/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Execution:/)).not.toBeInTheDocument();
@@ -269,6 +281,25 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(
       screen.getAllByTestId("new-swarm-running-session")[0],
     ).toHaveAttribute("data-goal-result", "passed");
+  });
+
+  it("shows failed goal text separately from completed execution", async () => {
+    sessionsFixture = [
+      {
+        ...failedSessionFixture,
+        chatSessionId: "synth_run-1_env_env-1_0",
+        verdict: {
+          lifecycle: "ran",
+          verdict: "failed",
+          grading: { state: "settled" },
+        },
+      },
+    ];
+    const [chip, ungradedChip] = await renderPaneAndSelectSession();
+    expect(chip).toHaveTextContent("Run completed: Refund a charge");
+    expect(chip).toHaveTextContent("Goal failed");
+    expect(chip).toHaveAccessibleName(/Watch .* session 1\. Goal failed/);
+    expect(ungradedChip).not.toHaveTextContent("Goal failed");
   });
 
   it("subscribes only to the selected run in a ten-run wave", async () => {
@@ -983,6 +1014,141 @@ describe("NewSwarmRunningStep — session stream pane", () => {
 
     view.rerender(<NewSwarmRunningStep {...props} launching={false} />);
     await waitFor(() => expect(onRunsComplete).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps starting while the server still has goals to start, but lets the viewer leave", async () => {
+    runFixture.status = "completed";
+    runFixture.summary = { total: 2, succeeded: 2, failed: 0, rateLimited: 0 };
+    const onLeave = vi.fn();
+    const onRunsComplete = vi.fn();
+    const started = {
+      key: "j-1",
+      personaId: "p-1",
+      personaName: "Writer",
+      goal: "Refund",
+      status: "starting" as const,
+      runId: "run-1",
+    };
+    const queued = {
+      key: "j-2",
+      personaId: "p-2",
+      personaName: "Ops",
+      goal: "Page on-call",
+      status: "queued" as const,
+    };
+    const props = {
+      projectId: "proj-1",
+      runs: [{ runId: "run-1", journeyId: "j-1", personaId: "p-1", personaName: "Writer", personaRole: "Writer", label: "Writer · Refund" }],
+      fallbackColumns: [{ key: "environment:env-1", label: "Prod-like" }],
+      onLeave,
+      onOpenSession: vi.fn(),
+      onRunsComplete,
+    };
+    const view = render(
+      <NewSwarmRunningStep {...props} launchRows={[started, queued]} />,
+    );
+    await screen.findByText("Starting swarm");
+    expect(screen.getByText("1 of 2 goals started")).toBeVisible();
+    // The launch runs on the server, so leaving does not stop it.
+    expect(
+      screen.getByTestId("new-swarm-running-open-findings"),
+    ).not.toBeDisabled();
+    expect(onRunsComplete).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalledWith("Swarm complete!");
+
+    view.rerender(
+      <NewSwarmRunningStep
+        {...props}
+        launchRows={[started, { ...queued, status: "not_started" }]}
+      />,
+    );
+    await waitFor(() => expect(onRunsComplete).toHaveBeenCalledTimes(1));
+  });
+
+  describe("stopping while the server still has goals to start", () => {
+    const row = (key: string, extra: object) => ({
+      key,
+      personaId: `p-${key}`,
+      personaName: "Writer",
+      goal: "Refund",
+      ...extra,
+    });
+    const props = {
+      projectId: "proj-1",
+      swarmRunId: "sr_1",
+      runs: [
+        {
+          runId: "run-1",
+          journeyId: "j-1",
+          personaId: "p-1",
+          personaName: "Writer",
+          personaRole: "Writer",
+          label: "Writer · Refund",
+        },
+      ],
+      fallbackColumns: [{ key: "environment:env-1", label: "Prod-like" }],
+      onLeave: vi.fn(),
+      onOpenSession: vi.fn(),
+    };
+    const starting = [
+      row("j-1", { status: "starting" as const, runId: "run-1" }),
+      row("j-2", { status: "queued" as const }),
+    ];
+
+    it("stops the launch before the runs, so it starts no more", async () => {
+      render(<NewSwarmRunningStep {...props} launchRows={starting} />);
+
+      await screen.findByText("Starting swarm");
+      fireEvent.click(screen.getByTestId("new-swarm-running-stop"));
+      fireEvent.click(
+        await screen.findByTestId("new-swarm-running-stop-confirm"),
+      );
+
+      await waitFor(() =>
+        expect(cancelJourneyRun).toHaveBeenCalledWith({
+          journeyRunId: "run-1",
+        }),
+      );
+      expect(stopLaunch).toHaveBeenCalledWith({
+        projectId: "proj-1",
+        runGroupId: "sr_1",
+      });
+      expect(stopLaunch.mock.invocationCallOrder[0]).toBeLessThan(
+        cancelJourneyRun.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("stops the launch even when every run it started has finished", async () => {
+      runFixture.status = "completed";
+      runFixture.summary = {
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+        rateLimited: 0,
+      };
+      render(<NewSwarmRunningStep {...props} launchRows={starting} />);
+
+      await screen.findByText("Starting swarm");
+      fireEvent.click(screen.getByTestId("new-swarm-running-stop"));
+      fireEvent.click(
+        await screen.findByTestId("new-swarm-running-stop-confirm"),
+      );
+
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith("Launch stopped"),
+      );
+      expect(stopLaunch).toHaveBeenCalledTimes(1);
+      expect(cancelJourneyRun).not.toHaveBeenCalled();
+    });
+
+    it("offers no stop before the launch has been answered", async () => {
+      render(
+        <NewSwarmRunningStep {...props} launching launchRows={starting} />,
+      );
+
+      await screen.findByText("Starting swarm");
+      expect(screen.queryByTestId("new-swarm-running-stop")).toBeNull();
+    });
   });
 
   it("announces a finished wave and goes to Findings by itself", async () => {

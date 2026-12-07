@@ -81,6 +81,7 @@ import { resolveTurnSkills, turnRuntime } from "../environments/turn-skills.js";
 import { resolveExecutionContext } from "../../utils/host-execution-context.js";
 import { HOSTED_APP_HANDLERS, qualifyHarnessHostCapabilities } from "../../../shared/harness-host-capabilities.js";
 import { resolveTurnBuiltInToolIds } from "../../utils/built-in-tools/built-in-tool-policy.js";
+import { organizationFeatureAvailability } from "../../utils/feature-report.js";
 import { logger } from "../../utils/logger.js";
 import { listLocalRuntimeSkills } from "../../utils/skill-tools.js";
 import { readLocalBrowserSetting } from "../../utils/computers/local-browser-settings.js";
@@ -290,6 +291,7 @@ export async function resolveManagedTurnSetup(args: {
       temperature: bodyTemperature,
       requireToolApproval: bodyRequireToolApproval,
       respectToolVisibility: bodyRespectToolVisibility,
+      runUnloadedToolCalls: body.runUnloadedToolCalls,
       progressiveToolDiscovery: body.progressiveToolDiscovery,
       modelVisibleMcpToolResults: body.modelVisibleMcpToolResults,
       mcpToolResultImageRendering: body.mcpToolResultImageRendering,
@@ -364,13 +366,23 @@ export async function resolveManagedTurnSetup(args: {
     workspaceToolsBarred,
     requestedToolApproval: requireToolApproval,
     loadProjectAccess: async () =>
-      authorized?.projectAccess ??
-      ((await createConvexClient(await getConvexBearerForRequest(c)).query(
-        "projects:getProjectCapabilities" as never,
-        { projectId: hostedBody.projectId } as never,
-      )) as {
-        projectRole?: string | null;
-      } | null),
+      authorized?.projectAccess
+        ? {
+            ...authorized.projectAccess,
+            organizationId: authorized.organizationId ?? null,
+          }
+        : ((await createConvexClient(await getConvexBearerForRequest(c)).query(
+            "projects:getProjectCapabilities" as never,
+            { projectId: hostedBody.projectId } as never,
+          )) as {
+            projectRole?: string | null;
+            organizationId?: string | null;
+          } | null),
+    loadOrganizationFeatures: async (organizationId) =>
+      organizationFeatureAvailability(
+        createConvexClient(await getConvexBearerForRequest(c)),
+        organizationId,
+      ),
   });
   if (builtInToolPolicy.dropped.length > 0) {
     getRequestLogger(c, "routes.web.chat-v2").event(

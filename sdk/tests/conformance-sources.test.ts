@@ -74,12 +74,62 @@ describe("conformance check sources", () => {
 });
 
 describe("conformanceCheckSourceUrl", () => {
+  it.each(["prompt-embedded-resource-uri-valid", "prompt-embedded-resource-text-or-blob"])(
+    "links %s to embedded resources on every rubric revision",
+    (checkId) => {
+      const versions = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
+
+      for (const version of versions) {
+        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+          "/server/prompts#embedded-resources"
+        );
+      }
+    }
+  );
+
+  it("links prompt-image-data-base64 to image content on every rubric revision", () => {
+    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]) {
+      expect(
+        conformanceCheckSourceUrl("prompt-image-data-base64", version)
+      ).toContain("/server/prompts#image-content");
+    }
+  });
+
+  it("links resource-uri-valid to resource security on every rubric revision", () => {
+    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]) {
+      expect(conformanceCheckSourceUrl("resource-uri-valid", version)).toContain(
+        "/server/resources#security-considerations"
+      );
+    }
+  });
+
   it("picks the section of the negotiated revision", () => {
     expect(conformanceCheckSourceUrl("tools-list", "2025-06-18")).toBe(
       "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools"
     );
     expect(conformanceCheckSourceUrl("tools-list", "2026-07-28")).toBe(
       "https://modelcontextprotocol.io/specification/2026-07-28/server/tools#listing-tools"
+    );
+  });
+
+  it("links Functional SSE Streams to the multiple-connections rule", () => {
+    expect(
+      conformanceCheckSourceUrl("server-sse-streams-functional", "2025-11-25")
+    ).toBe(
+      "https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#multiple-connections"
+    );
+  });
+
+  it("links the completions capability check to both era specs", () => {
+    expect(
+      conformanceCheckSourceUrl("completions-capability-declared", "2025-11-25"),
+    ).toBe(
+      "https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/completion",
+    );
+    expect(
+      conformanceCheckSourceUrl("completions-capability-declared", "2026-07-28"),
+    ).toBe(
+      "https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/completion",
     );
   });
 
@@ -103,7 +153,7 @@ describe("conformanceCheckSourceUrl", () => {
   });
 
   it("resolves the extension suites from their own specs", () => {
-    expect(conformanceCheckSourceUrl("ui-tools-present", "2025-11-25")).toMatch(
+    expect(conformanceCheckSourceUrl("ui-tool-metadata-valid", "2025-11-25")).toMatch(
       /^https:\/\/github\.com\/modelcontextprotocol\/ext-apps\//
     );
     expect(

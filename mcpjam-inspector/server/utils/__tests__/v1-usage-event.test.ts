@@ -1,0 +1,438 @@
+/**
+ * `api_v1_request_completed`: one event per Platform API request, emitted by
+ * the request-log middleware. Driven through a real Hono app so the route
+ * pattern, the status after `v1OnError`, and a middleware's early refusal are
+ * the ones production sees.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Hono, type Context, type Next } from "hono";
+
+const captureMock = vi.fn();
+const posthogOptions: Array<Record<string, unknown>> = [];
+
+vi.mock("posthog-node", () => ({
+  PostHog: vi.fn(function (_key: string, options: Record<string, unknown>) {
+    posthogOptions.push(options);
+    return { capture: captureMock, shutdown: vi.fn() };
+  }),
+}));
+
+const hosted = vi.hoisted(() => ({ value: true }));
+vi.mock("../../config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config.js")>();
+  return {
+    ...actual,
+    get HOSTED_MODE() {
+      return hosted.value;
+    },
+  };
+});
+
+vi.mock("@sentry/node", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+}));
+
+vi.mock("../logger.js", () => ({
+  logger: {
+    error: vi.fn(),
+    warn: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn(),
+    flush: vi.fn(),
+    event: vi.fn(),
+    systemEvent: vi.fn(),
+  },
+}));
+
+import { requestLogContextMiddleware } from "../../middleware/request-log-context.js";
+import { v1Error, v1OnError } from "../../routes/v1/envelope.js";
+import { resolveSurface } from "../v1-usage-event.js";
+import {
+  markChatSendCompleted,
+  recordChatSendIntent,
+} from "../chat-send-telemetry.js";
+import {
+  expectTelemetryFields,
+  explainTelemetry,
+} from "../../../shared/__tests__/explain-telemetry.js";
+
+/** A WorkOS user id in the shape the transport accepts as an actor. */
+const WORKER_USER = "user_01J9ZXQ4M8V2N6P3R5T7W9Y1A3";
+
+type Auth = Partial<{
+  authMethod: string;
+  workosUserId: string;
+  workosApiKeyId: string;
+  analyticsUserId: string;
+  guestId: string;
+  mcpjamOrganizationId: string;
+}>;
+
+function createApp(auth: Auth) {
+  const app = new Hono();
+  app.use("/api/*", requestLogContextMiddleware);
+  const v1 = new Hono();
+  v1.use("*", async (c: Context, next: Next) => {
+    for (const [key, value] of Object.entries(auth)) {
+      c.set(key as never, value as never);
+    }
+    await next();
+  });
+  // A middleware that answers first, like a rate limiter.
+  v1.use("/limited/*", (c: Context) =>
+    v1Error(c, "RATE_LIMITED", "Slow down"),
+  );
+  // A real mounted route: the allowlist keeps only routes the app serves.
+  v1.get("/built-in-tools/:builtInToolId/definitions", (c) =>
+    c.json({ ok: true }),
+  );
+  v1.get("/missing/:id", (c) => v1Error(c, "NOT_FOUND", "No such thing"));
+  v1.get("/boom", () => {
+    throw new Error("kaboom secret detail");
+  });
+  v1.get("/limited/:id", (c) => c.json({ ok: true }));
+  v1.post("/stream", (c) =>
+    c.body("data: hi\n\n", 200, { "content-type": "text/event-stream" }),
+  );
+  v1.post("/chat-sessions/messages", async (c) => {
+    const input = await c.req.json();
+    recordChatSendIntent(c, input);
+    if (!input.message)
+      return v1Error(c, "VALIDATION_ERROR", "Message required");
+    if (input.hostId === "needs-input") return c.json({ status: "input" }, 202);
+    markChatSendCompleted(c, "b".repeat(32));
+    return c.json({ status: "done" });
+  });
+  v1.onError((e, c) => v1OnError(e, c));
+  app.route("/api/v1", v1);
+  app.get("/api/web/other", (c) => c.json({ ok: true }));
+  return app;
+}
+
+function captured(): Record<string, any> {
+  expect(captureMock).toHaveBeenCalledTimes(1);
+  return captureMock.mock.calls[0][0];
+}
+
+describe("api_v1_request_completed", () => {
+  beforeEach(() => {
+    captureMock.mockClear();
+    hosted.value = true;
+    delete process.env.DO_NOT_TRACK;
+    delete process.env.VITE_DISABLE_POSTHOG_LOCAL;
+  });
+
+  it("records a worker call by the token's user, with the declared client", async () => {
+    const app = createApp({
+      authMethod: "unverified_passthrough",
+      analyticsUserId: WORKER_USER,
+    });
+    const res = await app.request("/api/v1/built-in-tools/p_123/definitions?secret=1", {
+      headers: {
+        "user-agent": "mcpjam-mcp-worker/0.2.0 mcpjam-sdk/1.0.0",
+        "x-mcpjam-client": JSON.stringify({
+          kind: "mcp",
+          client: "claude-code",
+          version: "2.1.0",
+        }),
+      },
+    });
+    expect(res.status).toBe(200);
+
+    const event = captured();
+    expect(event.event).toBe("api_v1_request_completed");
+    expect(event.distinctId).toBe(WORKER_USER);
+    expect(event.properties).toMatchObject({
+      method: "GET",
+      operation: "GET /api/v1/built-in-tools/:builtInToolId/definitions",
+      http_status: 200,
+      outcome: "ok",
+      streamed: false,
+      auth_method: "unverified_passthrough",
+      surface: "mcp",
+      mcp_client: "claude-code",
+      is_guest: false,
+      deployment: "hosted",
+    });
+    expect(event.properties.duration_ms).toEqual(expect.any(Number));
+    // No path values, query strings or raw user agent.
+    expect(JSON.stringify(event.properties)).not.toMatch(
+      /p_123|secret|mcpjam-mcp-worker/,
+    );
+
+    // And every field survives the transport's allowlist.
+    expectTelemetryFields(
+      {
+        analytics: event.event,
+        actorId: event.distinctId,
+        properties: event.properties,
+      },
+      [
+        "method",
+        "operation",
+        "http_status",
+        "outcome",
+        "duration_ms",
+        "streamed",
+        "auth_method",
+        "surface",
+        "mcp_client",
+        "is_guest",
+      ],
+    );
+  });
+
+  it("names an unrecognized agent other, never its own text", async () => {
+    const app = createApp({ authMethod: "workos_api_key", workosUserId: WORKER_USER });
+    await app.request("/api/v1/built-in-tools/p/definitions", {
+      headers: {
+        "x-mcpjam-client": JSON.stringify({ kind: "mcp", client: "Acme Bot" }),
+      },
+    });
+    expect(captured().properties.mcp_client).toBe("other");
+  });
+
+  it("records the error code of a declared failure", async () => {
+    const app = createApp({ authMethod: "workos_api_key", workosUserId: "user_1" });
+    const res = await app.request("/api/v1/missing/x");
+    expect(res.status).toBe(404);
+    expect(captured().properties).toMatchObject({
+      operation: "GET /api/v1/missing/:id",
+      http_status: 404,
+      outcome: "client_error",
+      error_code: "NOT_FOUND",
+      surface: "api",
+    });
+  });
+
+  it("records a thrown error as the status the caller got, without its message", async () => {
+    const app = createApp({ authMethod: "workos_api_key", workosUserId: "user_1" });
+    const res = await app.request("/api/v1/boom");
+    expect(res.status).toBe(500);
+    const event = captured();
+    expect(event.properties).toMatchObject({
+      http_status: 500,
+      outcome: "server_error",
+    });
+    expect(JSON.stringify(event.properties)).not.toContain("kaboom");
+  });
+
+  it("names the route a middleware refusal was aimed at", async () => {
+    const app = createApp({ authMethod: "workos_api_key", workosUserId: "user_1" });
+    const res = await app.request("/api/v1/limited/abc");
+    expect(res.status).toBe(429);
+    expect(captured().properties).toMatchObject({
+      operation: "GET /api/v1/limited/:id",
+      error_code: "RATE_LIMITED",
+    });
+  });
+
+  it("records a stream when it opens", async () => {
+    const app = createApp({ authMethod: "authkit_jwt", workosUserId: "user_1" });
+    const res = await app.request("/api/v1/stream", { method: "POST" });
+    await res.text();
+    expect(captured().properties).toMatchObject({
+      operation: "POST /api/v1/stream",
+      streamed: true,
+    });
+  });
+
+  it("records guests by guest id", async () => {
+    const app = createApp({ authMethod: "guest", guestId: "guest_9" });
+    await app.request("/api/v1/built-in-tools/p/definitions");
+    const event = captured();
+    expect(event.distinctId).toBe("guest_9");
+    expect(event.properties.is_guest).toBe(true);
+  });
+
+  it("carries the organization an API key is bound to", async () => {
+    const app = createApp({
+      authMethod: "workos_api_key",
+      workosUserId: "user_1",
+      mcpjamOrganizationId: "org_1",
+    });
+    await app.request("/api/v1/built-in-tools/p/definitions");
+    expect(captured().properties.organization_id).toBe("org_1");
+  });
+
+  it("drops a request with no identity", async () => {
+    await createApp({}).request("/api/v1/built-in-tools/p/definitions");
+    expect(captureMock).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing from a self-hosted server", async () => {
+    hosted.value = false;
+    await createApp({ workosUserId: "user_1" }).request("/api/v1/built-in-tools/p/definitions");
+    expect(captureMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores routes outside /api/v1", async () => {
+    await createApp({ workosUserId: "user_1" }).request("/api/web/other");
+    expect(captureMock).not.toHaveBeenCalled();
+  });
+
+  it("uses a batching PostHog client", async () => {
+    await createApp({ workosUserId: "user_1" }).request("/api/v1/built-in-tools/p/definitions");
+    expect(posthogOptions.at(-1)).toMatchObject({ flushAt: 20 });
+  });
+});
+
+describe("chat-send impact telemetry", () => {
+  const org = "a".repeat(32);
+  const sessionId = "b".repeat(32);
+  const idempotencyKey = "caller-content-in-key";
+  const auth = {
+    authMethod: "workos_api_key",
+    workosUserId: WORKER_USER,
+    workosApiKeyId: "synthetic-key-id",
+    mcpjamOrganizationId: org,
+  };
+
+  beforeEach(() => {
+    hosted.value = true;
+    vi.stubEnv("CHAT_SEND_TELEMETRY_SECRET", "synthetic-test-secret-for-chat");
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function send(input: Record<string, unknown>, caller: Auth = auth) {
+    captureMock.mockClear();
+    const response = await createApp(caller).request(
+      "/api/v1/chat-sessions/messages",
+      { method: "POST", body: JSON.stringify(input) },
+    );
+    const event = captured();
+    const sample = {
+      analytics: event.event,
+      actorId: event.distinctId,
+      properties: event.properties,
+    };
+    return { response, sample, props: explainTelemetry(sample).forwarded };
+  }
+
+  it("ties a rejection and a completed response to the same intent, not to pending input", async () => {
+    const input = { sessionId, idempotencyKey };
+    const rejected = await send(input);
+    const pending = await send({
+      ...input,
+      message: "caller-private-message",
+      hostId: "needs-input",
+    });
+    const completed = await send({
+      ...input,
+      idempotencyKey: ` ${idempotencyKey} `,
+      message: "caller-private-message",
+    });
+    expect(rejected.response.status).toBe(400);
+    expect(rejected.props).toMatchObject({
+      chat_turn_phase: "continuation",
+      chat_session_ref: expect.stringMatching(/^cs1_[a-f0-9]{64}$/),
+      chat_turn_ref: expect.stringMatching(/^ct1_[a-f0-9]{64}$/),
+      chat_observed_at_ms: expect.any(Number),
+    });
+    expect(completed.props).toMatchObject({
+      chat_session_ref: rejected.props.chat_session_ref,
+      chat_turn_ref: rejected.props.chat_turn_ref,
+      chat_turn_completed: true,
+    });
+    expect(pending.props.chat_turn_ref).toBe(rejected.props.chat_turn_ref);
+    expect(pending.props).not.toHaveProperty("chat_turn_completed");
+    expect(rejected.props).not.toHaveProperty("chat_turn_completed");
+    expect(JSON.stringify(completed.sample.properties)).not.toMatch(
+      new RegExp(`${sessionId}|${idempotencyKey}|caller-private-message|synthetic-key-id`),
+    );
+  });
+
+  it("scopes session references to the organization and turn references to the key and resource", async () => {
+    const input = { sessionId, idempotencyKey };
+    const { props: base } = await send(input);
+    const { props: otherOrg } = await send(input, {
+      ...auth,
+      mcpjamOrganizationId: "c".repeat(32),
+    });
+    const { props: otherKey } = await send(input, {
+      ...auth,
+      workosApiKeyId: "other-key",
+    });
+    const { props: first } = await send({ projectId: sessionId, idempotencyKey });
+    expect(otherOrg.chat_session_ref).not.toBe(base.chat_session_ref);
+    expect(otherKey.chat_session_ref).toBe(base.chat_session_ref);
+    expect(otherOrg.chat_turn_ref).not.toBe(base.chat_turn_ref);
+    expect(otherKey.chat_turn_ref).not.toBe(base.chat_turn_ref);
+    expect(first.chat_turn_phase).toBe("first");
+    expect(first.chat_turn_ref).toEqual(expect.stringMatching(/^ct1_[a-f0-9]{64}$/));
+    expect(first.chat_turn_ref).not.toBe(base.chat_turn_ref);
+    expect(first).not.toHaveProperty("chat_session_ref");
+
+    const { props: savedFirst } = await send({
+      projectId: sessionId,
+      idempotencyKey,
+      message: "first turn",
+    });
+    expect(savedFirst).toMatchObject({
+      chat_turn_ref: first.chat_turn_ref,
+      chat_session_ref: base.chat_session_ref,
+      chat_turn_completed: true,
+    });
+  });
+
+  it("does not correlate missing secrets, invalid keys or unverified callers", async () => {
+    vi.stubEnv("CHAT_SEND_TELEMETRY_SECRET", "");
+    const noSecret = await send({ sessionId, idempotencyKey });
+    expect(noSecret.props.chat_turn_phase).toBe("continuation");
+    expect(noSecret.props).not.toHaveProperty("chat_turn_ref");
+    expect(noSecret.props).not.toHaveProperty("chat_session_ref");
+
+    vi.stubEnv("CHAT_SEND_TELEMETRY_SECRET", "synthetic-test-secret-for-chat");
+    const noKey = await send({ sessionId, idempotencyKey: " " });
+    expect(noKey.props).not.toHaveProperty("chat_turn_ref");
+    expect(noKey.props).toHaveProperty("chat_session_ref");
+    const unverified = await send(
+      { sessionId, idempotencyKey },
+      { ...auth, authMethod: "authkit_jwt" },
+    );
+    expect(unverified.props).not.toHaveProperty("chat_turn_phase");
+    expect(unverified.props).not.toHaveProperty("chat_turn_ref");
+    const invalidSession = await send({ sessionId: "invalid-id", idempotencyKey });
+    expect(invalidSession.props).not.toHaveProperty("chat_session_ref");
+    expect(invalidSession.props).not.toHaveProperty("chat_turn_ref");
+  });
+
+  it("drops chat fields on other operations and rejects raw IDs and false completions", async () => {
+    const { sample } = await send({ sessionId, idempotencyKey });
+    const wrongRoute = explainTelemetry({
+      ...sample,
+      properties: { ...sample.properties, operation: "POST /api/v1/projects" },
+    }).forwarded;
+    expect(
+      Object.keys(wrongRoute).filter((key) => key.startsWith("chat_")),
+    ).toEqual([]);
+
+    const invalid = explainTelemetry({
+      ...sample,
+      properties: {
+        ...sample.properties,
+        chat_session_ref: sessionId,
+        chat_turn_ref: idempotencyKey,
+        chat_turn_completed: true,
+      },
+    }).forwarded;
+    expect(invalid).not.toHaveProperty("chat_session_ref");
+    expect(invalid).not.toHaveProperty("chat_turn_ref");
+    expect(invalid).not.toHaveProperty("chat_turn_completed");
+  });
+});
+
+describe("resolveSurface", () => {
+  it.each([
+    ["mcp", undefined, "mcp"],
+    ["cli", undefined, "cli"],
+    ["github_action", undefined, "cli"],
+    [undefined, "my-app/1 mcpjam-sdk/1.2.0", "sdk"],
+    [undefined, "curl/8.0", "api"],
+    [undefined, undefined, "api"],
+  ])("kind %s, user agent %s → %s", (kind, ua, expected) => {
+    expect(resolveSurface(kind, ua)).toBe(expected);
+  });
+});

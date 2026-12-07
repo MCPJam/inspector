@@ -34,10 +34,12 @@ import {
   conformanceInputResponsesSchema,
   conformanceTaskOverridesSchema,
   conformanceProbeFields,
+  oauthInsufficientScopeProbeSchema,
 } from "../shared/conformance-probes";
 import { reportRouteFailure, readRequestJson } from "../../utils/route-error-report.js";
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
 import { deliveredCredentialBinding } from "../../utils/delivered-oauth-credential.js";
+import { mockTransportOf } from "../../utils/mock-servers.js";
 
 const conformance = new Hono();
 
@@ -68,6 +70,8 @@ function toHttpResolved(config: HttpServerConfig) {
       | Record<string, string>
       | undefined,
     credentialBinding: deliveredCredentialBinding(config),
+    // A mock's address is a placeholder, reached through its in-process door.
+    transport: mockTransportOf(config),
   };
 }
 
@@ -116,6 +120,7 @@ conformance.post("/connection-check", async (c) => {
             .credentialSource,
           credentialHeaderNames: (resolved.config as HttpServerConfig)
             .credentialHeaderNames,
+          ...(http.transport ? { baseFetch: http.transport } : {}),
         },
         parsed.data.protocolVersion,
       { requestStartedAt, signal: c.req.raw.signal, runTimeoutSeconds: parsed.data.runTimeoutSeconds, remainingRunTimeoutMs: parsed.data.remainingRunTimeoutMs },
@@ -177,7 +182,9 @@ conformance.post("/protocol", async (c) => {
       protocolVersion: parsed.data.protocolVersion,
       checkIds: parsed.data.checkIds,
       readinessIds: parsed.data.readinessIds,
+      promptOverrides: parsed.data.promptOverrides,
       logProbe: parsed.data.logProbe,
+      loggingCapabilityProbe: parsed.data.loggingCapabilityProbe,
       logLevelFilteringProbe: parsed.data.logLevelFilteringProbe,
       inputRequiredProbe: parsed.data.inputRequiredProbe,
       toolCallProbe: parsed.data.toolCallProbe,
@@ -344,6 +351,7 @@ const oauthStartSchema = z.object({
   callbackOrigin: z.string().optional(),
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds: z.array(z.enum(MCP_OAUTH_READINESS_IDS)).optional(),
+  insufficientScopeProbe: oauthInsufficientScopeProbeSchema.optional(),
 });
 
 conformance.post("/oauth/start", async (c) => {
@@ -393,6 +401,7 @@ conformance.post("/oauth/start", async (c) => {
       redirectUrl: `${callbackOrigin.replace(/\/$/, "")}/oauth/callback/debug`,
       oauthProfile,
       readinessIds,
+      insufficientScopeProbe: parsed.data.insufficientScopeProbe,
     });
     return c.json(result);
   } catch (error) {
@@ -420,6 +429,7 @@ const oauthAuthorizeSchema = z.object({
   sessionId: z.string().min(1),
   code: z.string().min(1),
   state: z.string().optional(),
+  iss: z.string().optional(),
 });
 
 conformance.post("/oauth/authorize", async (c) => {
@@ -598,6 +608,17 @@ conformance.post("/readiness/:publisher", async (c) => {
       return c.json({ success: false, ...resolved }, 400);
     }
 
+    if (mockTransportOf(resolved.config)) {
+      return c.json(
+        {
+          success: false,
+          error:
+            "Directory readiness grades a connector a host can reach, and a mock server is served only to you. Run it on the server the mock is based on.",
+          code: "unsupportedTransport",
+        },
+        400,
+      );
+    }
     const support = canRunConformance("protocol", resolved.config);
     if (!support.supported) {
       // Readiness grades what a HOST would see, and every host in question

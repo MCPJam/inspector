@@ -71,6 +71,19 @@ describe("protocol conformance against a server that requires authorization", ()
       [],
     );
 
+    for (const id of [
+      "prompt-embedded-resource-mime-type",
+      "prompt-embedded-resource-text-or-blob",
+      "prompt-image-data-base64",
+      "resource-uri-valid",
+    ]) {
+      expect(result.checks.find((check) => check.id === id)).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { authorizationRequired: true, missingInput: "login" },
+      });
+    }
+
     const initialize = result.checks.find(
       (check) => check.id === "server-initialize",
     );
@@ -123,11 +136,15 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(score.notApplicable).toBe(0);
     expect(score.passed).toBe(0);
     expect(score.failed).toBe(0);
-    // A login is the caller's to fix: every check is "Not run" at no cost,
-    // so nothing is applicable and there is no score, only an incomplete run.
+    // A login is the caller's to fix. S006 is pending outside the frozen
+    // profile; every scored check is "Not run" at no cost.
     expect(score.applicable).toBe(0);
     expect(score.score).toBeNull();
-    expect(score.couldNotRun).toBe(result.checks.length);
+    expect(result.profile?.pendingCheckIds).toContain(
+      "completions-capability-declared"
+    );
+    expect(score.couldNotRun).toBe(result.checks.length - 1);
+    expect(score.pending).toBe(1);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }
@@ -174,12 +191,14 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(byId["server-initialize"]).toMatchObject({
       skipReason: "could-not-run",
     });
-    // The raw probe ran, saw the 401, and was reclassified rather than skipped.
+    // The raw probe ran, saw initialize refused with a 401, stopped there, and
+    // was reclassified as a login problem rather than a plain could-not-run.
     expect(byId["protocol-invalid-method-error"]).toMatchObject({
       skipReason: "could-not-run",
       details: expect.objectContaining({
         status: 401,
-        probeFailure: expect.any(String),
+        authorizationRequired: true,
+        probeReason: expect.stringContaining("HTTP 401"),
       }),
     });
 
@@ -207,10 +226,13 @@ describe("protocol conformance against a server that requires authorization", ()
       skipReason: "could-not-run",
     });
     expect(isAuthorizationRequiredCheck(probe!)).toBe(true);
+    // The handshake stops at the refused initialize, so the probe's own
+    // could-not-run message is the one kept.
     expect(probe?.details).toMatchObject({
       status: 401,
-      probeFailure: expect.any(String),
+      probeReason: expect.stringContaining("HTTP 401"),
     });
+    expect(probe?.details).not.toHaveProperty("probeFailure");
     expect(result.outcome).toBe("incomplete");
   }, 60_000);
 
