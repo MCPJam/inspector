@@ -87,7 +87,7 @@ import {
 import type { AgentActivityAssessment } from "./agent-activity.js";
 import type { PlatformGateEvidence } from "./platform-gate-rows.js";
 import { statusAfterRecording, type RecordingOutcome } from "./recording-outcome.js";
-import { carriesVendorVideoMeta } from "./vendor-video-meta.js";
+import { refusedVendorVideoMeta, withholdsVendorVideoMeta } from "./vendor-video-meta.js";
 
 /**
  * The canonical lifecycle vocabulary, imported rather than re-spelled: this
@@ -1226,7 +1226,7 @@ async function writeIterationResult(
       older.status = "completed";
       dropped.push("left_recording");
     }
-    if (carriesVendorVideoMeta(args.videoMeta)) {
+    if (refusedVendorVideoMeta(args.videoMeta, caught)) {
       delete older.videoMeta;
       dropped.push("videoMeta");
     }
@@ -1539,7 +1539,9 @@ export async function finalizeEvalIteration(
                   videoBlobId,
                   // ...and what it says about itself, on the same call. On its
                   // own it would render a duration under an empty player.
-                  ...(videoMeta ? { videoMeta } : {}),
+                  ...(videoMeta && !withholdsVendorVideoMeta(videoMeta)
+                    ? { videoMeta }
+                    : {}),
                 }
               : {}),
           }
