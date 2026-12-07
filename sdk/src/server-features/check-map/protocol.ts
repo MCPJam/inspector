@@ -32,6 +32,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "prompt-embedded-resource-mime-type": ["prompts.message-content"],
   "prompt-embedded-resource-text-or-blob": ["prompts.message-content"],
   "resources-list": ["resources.list"],
+  "resource-uri-valid": ["resources.list"],
   "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",

@@ -91,6 +91,7 @@ const MODERN_PASSING: MCPCheckId[] = [
   "tools-input-schemas-valid",
   "prompts-list",
   "resources-list",
+  "resource-uri-valid",
   "protocol-invalid-method-error",
   // 2026-07-28 keeps the Origin MUST, so the modern run grades it too.
   "localhost-host-rebinding-rejected",

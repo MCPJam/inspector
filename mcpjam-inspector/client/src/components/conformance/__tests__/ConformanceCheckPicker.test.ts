@@ -19,7 +19,7 @@ const modernOnly = MCP_CHECK_IDS.filter(
 );
 
 it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
-  "shows the embedded resource MIME and text-or-blob checks in the protocol picker for %s",
+  "shows the embedded resource MIME, text-or-blob and resource URI checks in the protocol picker for %s",
   (version) => {
     expect(checkCatalogs(version).protocol).toEqual(
       expect.arrayContaining([
@@ -30,6 +30,10 @@ it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
         expect.objectContaining({
           id: "prompt-embedded-resource-text-or-blob",
           title: "Prompt Embedded Resource Text Or Blob",
+        }),
+        expect.objectContaining({
+          id: "resource-uri-valid",
+          title: "Resource URI Valid",
         }),
       ]),
     );
