@@ -61,7 +61,7 @@ describe("MCPConformanceTest", () => {
       // No prompt is selected, so the embedded resource URI check is a setup
       // gap: it could not run, but it does not hold the verdict back.
       expect(
-        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK),
+        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK)
       ).toMatchObject({
         status: "skipped",
         skipReason: "could-not-run",

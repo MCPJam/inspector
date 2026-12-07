@@ -39,7 +39,9 @@ export function eraGate(
   protocolVersion: string | undefined
 ): MCPCheckResult | undefined {
   const message = notApplicableMessage(check.id, era, protocolVersion);
-  return message === undefined ? undefined : notApplicableResult(check, message);
+  return message === undefined
+    ? undefined
+    : notApplicableResult(check, message);
 }
 
 /** Timeouts in a row after which the remaining client checks are skipped. */

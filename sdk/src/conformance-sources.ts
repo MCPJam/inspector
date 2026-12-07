@@ -88,7 +88,7 @@ export const PROTOCOL_CHECK_SOURCES = {
   "resources-list": bothEras("/server/resources#listing-resources"),
   "resource-uri-valid": bothEras("/server/resources#security-considerations"),
   "resource-custom-uri-scheme-rfc3986": bothEras(
-    "/server/resources#custom-uri-schemes",
+    "/server/resources#custom-uri-schemes"
   ),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,

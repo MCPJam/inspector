@@ -385,7 +385,9 @@ function makeClient(overrides: FixtureOverrides = {}): {
     if (/^\/api\/v1\/projects\/[^/]+\/servers$/.test(path)) {
       return Response.json({ items: servers });
     }
-    const serverRead = path.match(/^\/api\/v1\/projects\/[^/]+\/servers\/([^/]+)$/);
+    const serverRead = path.match(
+      /^\/api\/v1\/projects\/[^/]+\/servers\/([^/]+)$/
+    );
     if (serverRead && (init?.method ?? "GET") === "GET") {
       const server = (servers as Array<{ id: string }>).find(
         (candidate) => candidate.id === decodeURIComponent(serverRead[1]!)

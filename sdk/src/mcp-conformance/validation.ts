@@ -305,7 +305,7 @@ function normalizeFixtures(
 }
 
 function normalizePromptOverrides(
-  overrides: MCPConformanceConfig["promptOverrides"],
+  overrides: MCPConformanceConfig["promptOverrides"]
 ): NormalizedMCPConformanceConfig["promptOverrides"] {
   if (!overrides) return undefined;
   return Object.fromEntries(
@@ -318,23 +318,23 @@ function normalizePromptOverrides(
         !override.promptName.trim()
       ) {
         throw new Error(
-          `MCP conformance promptOverrides.${checkId} requires a non-empty promptName`,
+          `MCP conformance promptOverrides.${checkId} requires a non-empty promptName`
         );
       }
       const promptName = override.promptName;
       const args = assertFixtureArgumentsContainer(
         override.arguments,
-        `promptOverrides.${checkId}`,
+        `promptOverrides.${checkId}`
       );
       for (const [key, value] of Object.entries(args ?? {})) {
         if (typeof value !== "string") {
           throw new Error(
-            `MCP conformance promptOverrides.${checkId}.arguments.${key} must be a string (prompt arguments are Record<string, string>), got ${typeof value}`,
+            `MCP conformance promptOverrides.${checkId}.arguments.${key} must be a string (prompt arguments are Record<string, string>), got ${typeof value}`
           );
         }
       }
       return [checkId, { promptName, ...(args ? { arguments: args } : {}) }];
-    }),
+    })
   ) as NormalizedMCPConformanceConfig["promptOverrides"];
 }
 

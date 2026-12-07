@@ -90,14 +90,14 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
           loginRequiredDetails(listError, {
             accessToken: ctx.config.accessToken,
             headers: ctx.config.customHeaders,
-          }),
+          })
         );
       }
 
       const capabilityMissing = undeclaredCapabilityResult(
         this,
         ctx.initializationInfo?.serverCapabilities,
-        "resources",
+        "resources"
       );
       if (capabilityMissing) return capabilityMissing;
 
@@ -109,7 +109,7 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
           "Could not list the server's resources, so their URIs went unchecked.",
           listError !== undefined
             ? { listingError: errorMessage(listError) }
-            : undefined,
+            : undefined
         );
       }
 
@@ -117,19 +117,19 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
       if (uris.length === 0) {
         return notApplicableResult(
           this,
-          "The server lists no resources, so there is no URI to check.",
+          "The server lists no resources, so there is no URI to check."
         );
       }
 
       const invalidUris = uris.flatMap((uri, index) =>
-        isRfc3986Uri(uri) ? [] : [{ index, uri }],
+        isRfc3986Uri(uri) ? [] : [{ index, uri }]
       );
       if (invalidUris.length > 0) {
         return failedResult(
           this,
           Date.now() - startedAt,
           "Use a valid URI for each resource listed below.",
-          { invalidUris },
+          { invalidUris }
         );
       }
       return passedResult(this, Date.now() - startedAt, {

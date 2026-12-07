@@ -74,21 +74,26 @@ describe("conformance check sources", () => {
 });
 
 describe("conformanceCheckSourceUrl", () => {
-  it.each(["prompt-embedded-resource-uri-valid", "prompt-embedded-resource-text-or-blob"])(
-    "links %s to embedded resources on every rubric revision",
-    (checkId) => {
-      const versions = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
+  it.each([
+    "prompt-embedded-resource-uri-valid",
+    "prompt-embedded-resource-text-or-blob",
+  ])("links %s to embedded resources on every rubric revision", (checkId) => {
+    const versions = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
 
-      for (const version of versions) {
-        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
-          "/server/prompts#embedded-resources"
-        );
-      }
+    for (const version of versions) {
+      expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+        "/server/prompts#embedded-resources"
+      );
     }
-  );
+  });
 
   it("links prompt-image-data-base64 to image content on every rubric revision", () => {
-    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]) {
+    for (const version of [
+      "2025-03-26",
+      "2025-06-18",
+      "2025-11-25",
+      "2026-07-28",
+    ]) {
       expect(
         conformanceCheckSourceUrl("prompt-image-data-base64", version)
       ).toContain("/server/prompts#image-content");
@@ -96,10 +101,15 @@ describe("conformanceCheckSourceUrl", () => {
   });
 
   it("links resource-uri-valid to resource security on every rubric revision", () => {
-    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]) {
-      expect(conformanceCheckSourceUrl("resource-uri-valid", version)).toContain(
-        "/server/resources#security-considerations"
-      );
+    for (const version of [
+      "2025-03-26",
+      "2025-06-18",
+      "2025-11-25",
+      "2026-07-28",
+    ]) {
+      expect(
+        conformanceCheckSourceUrl("resource-uri-valid", version)
+      ).toContain("/server/resources#security-considerations");
     }
   });
 

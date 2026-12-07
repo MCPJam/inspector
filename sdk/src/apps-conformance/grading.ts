@@ -637,7 +637,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
             !isStandardBase64(content.blob)
           ) {
             violations.push(
-              `${outcome.uri} contents[${index}] blob is not valid Base64`,
+              `${outcome.uri} contents[${index}] blob is not valid Base64`
             );
             return;
           }

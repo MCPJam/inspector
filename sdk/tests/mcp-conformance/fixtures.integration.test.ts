@@ -68,10 +68,12 @@ interface FixtureServerOptions {
 async function serveFixtureServer(options: FixtureServerOptions) {
   const server = http.createServer((req, res) => {
     if (options.loginRequired) {
-      res.writeHead(401, {
-        "Content-Type": "application/json",
-        "WWW-Authenticate": 'Bearer realm="mcp"',
-      }).end(JSON.stringify({ error: "refused" }));
+      res
+        .writeHead(401, {
+          "Content-Type": "application/json",
+          "WWW-Authenticate": 'Bearer realm="mcp"',
+        })
+        .end(JSON.stringify({ error: "refused" }));
       return;
     }
     void (async () => {
@@ -260,7 +262,7 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
         }),
       },
       { promptGets: [{ promptName: "welcome" }] },
-      [CHECK],
+      [CHECK]
     );
 
     const check = byId(result.checks, CHECK);
@@ -284,14 +286,14 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
       const result = await run(
         { promptResult: promptResult(block) },
         { promptGets: [{ promptName: "welcome" }] },
-        [CHECK],
+        [CHECK]
       );
 
       expect(byId(result.checks, CHECK)).toMatchObject({
         status: "skipped",
         skipReason: "could-not-run",
       });
-    },
+    }
   );
 
   it("is a setup gap, without calling the prompt, when a required argument is left out", async () => {
@@ -302,7 +304,7 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
         welcomeArguments: [{ name: "city", required: true }, { name: "units" }],
       },
       { promptGets: [{ promptName: "welcome" }] },
-      [CHECK],
+      [CHECK]
     );
 
     expect(calls).not.toContain("prompts/get:welcome");
@@ -318,7 +320,7 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
 
   it("keeps special prompt argument names through the driver, for a pick and a fixture", async () => {
     const promptArguments = JSON.parse(
-      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}',
+      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}'
     );
     const promptRequests: Array<Record<string, unknown>> = [];
     const url = await serveFixtureServer({
@@ -350,9 +352,12 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
       expect(
         await runWith({
           promptOverrides: {
-            [CHECK]: { promptName: "picked-prompt", arguments: promptArguments },
+            [CHECK]: {
+              promptName: "picked-prompt",
+              arguments: promptArguments,
+            },
           },
-        }),
+        })
       ).toBe("passed");
       expect(
         await runWith({
@@ -361,7 +366,7 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
               { promptName: "fixture-prompt", arguments: promptArguments },
             ],
           },
-        }),
+        })
       ).toBe("passed");
 
       expect(promptRequests.map((request) => request.name)).toEqual([
@@ -374,7 +379,7 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
         }
         expect(Object.keys(forwarded)).toEqual(["__proto__", "$locale", "año"]);
         expect(
-          Object.getOwnPropertyDescriptor(forwarded, "__proto__")?.value,
+          Object.getOwnPropertyDescriptor(forwarded, "__proto__")?.value
         ).toBe("proto-value");
         expect(Object.getPrototypeOf(forwarded)).toBe(Object.prototype);
       }
@@ -392,7 +397,7 @@ describe("prompt embedded resource URI check reads the raw prompt reply", () => 
         }),
       },
       { promptGets: [{ promptName: "welcome" }] },
-      [CHECK],
+      [CHECK]
     );
 
     expect(byId(result.checks, CHECK)).toMatchObject({
@@ -421,7 +426,7 @@ describe("prompt embedded resource text-or-blob check reads the raw prompt reply
     const result = await run(
       { calls, promptResult: promptResult({ mimeType: "text/plain" }) },
       { promptGets: [{ promptName: "welcome" }] },
-      [CHECK],
+      [CHECK]
     );
 
     expect(calls).toContain("prompts/get:welcome");
@@ -439,7 +444,7 @@ describe("prompt embedded resource text-or-blob check reads the raw prompt reply
     const result = await run(
       { promptResult: promptResult({ blob: "SGVsbG8h" }) },
       { promptGets: [{ promptName: "welcome" }] },
-      [CHECK],
+      [CHECK]
     );
 
     expect(byId(result.checks, CHECK)).toMatchObject({
@@ -457,7 +462,7 @@ describe("listed resource URI check grades the run's own resources/list", () => 
     const result = await run(
       { calls, listedResourceUris: ["hello://greeting", "not a uri"] },
       undefined,
-      [CHECK],
+      [CHECK]
     );
 
     expect(calls).toContain("resources/list");
@@ -524,7 +529,7 @@ describe("prompt embedded resource MIME presence", () => {
           ? "incomplete"
           : status === "failed"
             ? "failed"
-            : "passed",
+            : "passed"
       );
       expect(calls).toContain("prompts/get:hello-prompt");
       expect(promptRequests).toMatchObject([
@@ -535,7 +540,7 @@ describe("prompt embedded resource MIME presence", () => {
           missingMimeType: [{ promptName: "hello-prompt", messageIndex: 0 }],
         });
       }
-    },
+    }
   );
 
   it.each([true, false])(
@@ -559,7 +564,7 @@ describe("prompt embedded resource MIME presence", () => {
       });
       expect(result.outcome).toBe("incomplete");
       expect(calls).not.toContainEqual(expect.stringMatching(/^prompts\/get/));
-    },
+    }
   );
 
   it("grades every embedded resource when using legacy prompt fixtures", async () => {
@@ -573,7 +578,11 @@ describe("prompt embedded resource MIME presence", () => {
             role: "assistant",
             content: {
               type: "resource",
-              resource: { uri: "hello://one", mimeType: "text/plain", text: "Hello" },
+              resource: {
+                uri: "hello://one",
+                mimeType: "text/plain",
+                text: "Hello",
+              },
             },
           },
           {

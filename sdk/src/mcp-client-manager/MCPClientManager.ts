@@ -2145,7 +2145,7 @@ export class MCPClientManager {
         params,
         requestOptions,
         mrtrCollect,
-        rawResponseCapture,
+        rawResponseCapture
       );
     }
     return this.runRetryableReadOperation(
@@ -2155,8 +2155,8 @@ export class MCPClientManager {
         this.promptResponseObserver.request(serverId, rawResponseCapture, () =>
           client.getPrompt(
             params,
-            this.withProgressHandler(serverId, requestOptions),
-          ),
+            this.withProgressHandler(serverId, requestOptions)
+          )
         ),
       authChallengeOperationKey("prompts/get", params.name)
     );
@@ -5477,7 +5477,7 @@ export class MCPClientManager {
     params: GetPromptParams,
     options: ClientRequestOptions | undefined,
     collect: MrtrInputCollector,
-    rawResponseCapture?: RawPromptResultCapture,
+    rawResponseCapture?: RawPromptResultCapture
   ): Promise<GetPromptResult> {
     // Prompts have no helper-only semantics to preserve, so the leg goes
     // through the explicit-schema `requestWithSchema` seam directly — which
@@ -5488,26 +5488,22 @@ export class MCPClientManager {
         serverId,
         options,
         (client) =>
-          this.guardMrtrLeg(
-            serverId,
-            req,
-            leg,
-            () =>
-              this.promptResponseObserver.request(
-                serverId,
-                rawResponseCapture,
-                () =>
-                  client.requestWithSchema(
-                    req as Request,
-                    withInputRequired(
-                      defaultResultSchemaForMethod("prompts/get"),
-                    ),
-                    {
-                      ...this.withProgressHandler(serverId, options),
-                      allowInputRequired: true,
-                    },
-                  ) as Promise<GetPromptResult | InputRequiredResult>,
-              )
+          this.guardMrtrLeg(serverId, req, leg, () =>
+            this.promptResponseObserver.request(
+              serverId,
+              rawResponseCapture,
+              () =>
+                client.requestWithSchema(
+                  req as Request,
+                  withInputRequired(
+                    defaultResultSchemaForMethod("prompts/get")
+                  ),
+                  {
+                    ...this.withProgressHandler(serverId, options),
+                    allowInputRequired: true,
+                  }
+                ) as Promise<GetPromptResult | InputRequiredResult>
+            )
           ),
         authChallengeOperationKey("prompts/get", params.name)
       );

@@ -45,7 +45,7 @@ type InvalidEmbeddedResource = {
  * its problem, or undefined when it passes.
  */
 type ResourceGrade = (
-  resource: Record<string, unknown>,
+  resource: Record<string, unknown>
 ) => ResourceProblem | undefined;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -90,10 +90,10 @@ const gradeImageData: ResourceGrade = (image) => {
  */
 function missingRequiredArguments(
   required: readonly string[] | undefined,
-  given: Readonly<Record<string, string>> | undefined,
+  given: Readonly<Record<string, string>> | undefined
 ): string[] {
   return (required ?? []).filter(
-    (name) => !given || !Object.hasOwn(given, name),
+    (name) => !given || !Object.hasOwn(given, name)
   );
 }
 
@@ -101,7 +101,7 @@ function missingArgumentsMessage(missing: MissingPromptArguments[]): string {
   const prompts = missing
     .map(
       ({ promptName, argumentNames }) =>
-        `"${promptName}" (${argumentNames.join(", ")})`,
+        `"${promptName}" (${argumentNames.join(", ")})`
     )
     .join(", ");
   return `Add the required arguments for ${prompts}, then run again.`;
@@ -119,7 +119,7 @@ function inspectPromptResources(
   result: unknown,
   promptName: string,
   gradeResource: ResourceGrade,
-  blockType: GradedBlockType,
+  blockType: GradedBlockType
 ): {
   invalidResources: InvalidEmbeddedResource[];
   requestFailures: PromptRequestFailure[];
@@ -186,10 +186,7 @@ interface EmbeddedResourceRule {
   blockType?: GradedBlockType;
   /** The details key that lists the blocks that broke the rule. */
   detailsKey:
-    | "invalidUris"
-    | "missingMimeType"
-    | "invalidResources"
-    | "invalidImages";
+    "invalidUris" | "missingMimeType" | "invalidResources" | "invalidImages";
   failMessage: string;
   notApplicableMessage: string;
 }
@@ -202,7 +199,7 @@ interface EmbeddedResourceRule {
 async function runEmbeddedResourceCheck(
   check: MCPClientCheckDefinition,
   ctx: MCPClientCheckContext,
-  rule: EmbeddedResourceRule,
+  rule: EmbeddedResourceRule
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
   const credentials = {
@@ -214,14 +211,14 @@ async function runEmbeddedResourceCheck(
     return couldNotRunResult(
       check,
       AUTHORIZATION_REQUIRED_MESSAGE,
-      loginRequiredDetails(listError, credentials),
+      loginRequiredDetails(listError, credentials)
     );
   }
 
   const capabilityMissing = undeclaredCapabilityResult(
     check,
     ctx.initializationInfo?.serverCapabilities,
-    "prompts",
+    "prompts"
   );
   if (capabilityMissing) return capabilityMissing;
 
@@ -232,7 +229,7 @@ async function runEmbeddedResourceCheck(
     return couldNotRunResult(
       check,
       "No prompt is configured for this check.",
-      needsSetupDetails("promptSelection"),
+      needsSetupDetails("promptSelection")
     );
   }
 
@@ -246,7 +243,7 @@ async function runEmbeddedResourceCheck(
       raw,
       promptName,
       rule.gradeResource,
-      rule.blockType ?? "resource",
+      rule.blockType ?? "resource"
     );
     invalidResources.push(...inspected.invalidResources);
     requestFailures.push(...inspected.requestFailures);
@@ -256,7 +253,7 @@ async function runEmbeddedResourceCheck(
   for (const fixture of fixtures) {
     const argumentNames = missingRequiredArguments(
       ctx.requiredPromptArguments?.[fixture.promptName],
-      fixture.arguments,
+      fixture.arguments
     );
     if (argumentNames.length > 0) {
       missingArguments.push({ promptName: fixture.promptName, argumentNames });
@@ -274,11 +271,11 @@ async function runEmbeddedResourceCheck(
           signal: ctx.config.signal,
           cacheMode: "bypass",
           rawResponseCapture: rawResponse,
-        },
+        }
       );
       addInspection(
         rawResponse.hasResponse ? rawResponse.response : result,
-        fixture.promptName,
+        fixture.promptName
       );
     } catch (error) {
       // The SDK rejects a malformed result after the raw one arrived, so
@@ -305,14 +302,14 @@ async function runEmbeddedResourceCheck(
     return couldNotRunResult(
       check,
       AUTHORIZATION_REQUIRED_MESSAGE,
-      loginRequiredDetails(authFailure, credentials),
+      loginRequiredDetails(authFailure, credentials)
     );
   }
   if (requestFailures.length > 0) {
     return couldNotRunResult(
       check,
       "One or more requested prompts could not be evaluated.",
-      { requestFailures },
+      { requestFailures }
     );
   }
   // Like a tool fixture with bad arguments: gray, no point lost, and not a

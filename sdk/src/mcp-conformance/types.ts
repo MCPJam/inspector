@@ -14,7 +14,10 @@ import type { Tool } from "@modelcontextprotocol/client";
 import type { MCPLoggingCapabilityProbe } from "./logging-capability-probe.js";
 import type { MCPPromptOverride } from "./prompt-override-types.js";
 import type { MCPCheckCategory } from "./check-categories.js";
-export { MCP_CHECK_CATEGORIES, type MCPCheckCategory } from "./check-categories.js";
+export {
+  MCP_CHECK_CATEGORIES,
+  type MCPCheckCategory,
+} from "./check-categories.js";
 import type { MCPCheckEra, MCPCheckEras } from "./check-eras.js";
 export {
   CHECK_ERAS,
