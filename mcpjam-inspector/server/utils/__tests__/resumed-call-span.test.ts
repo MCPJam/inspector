@@ -15,6 +15,7 @@ import {
   type ResumedPause,
 } from "../mrtr-hosted-chat";
 import { approvalIssuedAt, mintToolApprovalId } from "../tool-approval-token";
+import { MrtrSuspendedSignal } from "../mrtr-hosted-collector";
 
 // KES-1101: the run in the request after a pause gets a span that says which
 // pause it ended and how long the user took.
@@ -134,6 +135,22 @@ describe("a question round", () => {
     });
   });
 
+  it("is an error when the tool's own result is", async () => {
+    const spans: EvalTraceSpan[] = [];
+    await traceResumedCall(
+      resumeThat(question(NOW - 5), {
+        ...complete,
+        result: { content: [], isError: true },
+      } as MrtrChatResumeResolution),
+      sinkFor(spans),
+    ).resolve(vi.fn());
+    expect(spans[0]).toMatchObject({
+      status: "error",
+      errorType: "tool_error",
+      pause: { reason: "question", resumed: true },
+    });
+  });
+
   it("has no wait without a pause time, or after more than an hour", async () => {
     for (const pausedAt of [undefined, NOW - 3_600_001]) {
       const spans: EvalTraceSpan[] = [];
@@ -210,6 +227,36 @@ describe("a repeat after a sign-in", () => {
       waitMs: 48_211,
     });
     expect(spans[0]).not.toHaveProperty("pause");
+  });
+
+  it("keeps the pause of a repeat that paused again", async () => {
+    const spans: EvalTraceSpan[] = [];
+    const askAgain = async (run: MrtrResumeRun | undefined) => {
+      const asks = fakeTool(
+        vi.fn(async () => {
+          throw new MrtrSuspendedSignal("cont_2", 1);
+        }),
+      );
+      const tools = run?.traceTools?.({ get_my_orders: asks }) ?? {};
+      await tools.get_my_orders!.execute!(
+        { limit: 3 },
+        { toolCallId: "call_1", messages: [] },
+      ).catch(() => undefined);
+    };
+    await traceResumedCall(
+      resumeThat(
+        signInPause(AUTH_CHALLENGE_REASON, NOW - 5),
+        {
+          kind: "halted",
+          outcome: "indeterminate",
+          reason: "replay paused",
+        },
+        askAgain,
+      ),
+      sinkFor(spans),
+    ).resolve(vi.fn());
+    expect(spans[0]).toMatchObject({ status: "ok" });
+    expect(spans[0]!.pause).toEqual({ reason: "question", paused: true });
   });
 
   it("leaves the spans alone when the builder reported no pause", async () => {

@@ -172,7 +172,7 @@ describe("useChatSession live trace state", () => {
     mockState.convexAuth.isLoading = false;
   });
 
-  it("leaves the run after a sign-in out of the live timeline (KES-1101)", async () => {
+  it("keeps the run after a sign-in in the live trace, for Raw (KES-1101)", async () => {
     const { result } = renderHook(() =>
       useChatSession({ selectedServers: ["server-1"] }),
     );
@@ -233,7 +233,7 @@ describe("useChatSession live trace state", () => {
     await waitFor(() => {
       expect(
         result.current.liveTraceEnvelope?.spans?.map((span) => span.id),
-      ).toEqual(["turn-1-step-0", "approved"]);
+      ).toEqual(["turn-1-step-0", "after-sign-in", "approved"]);
     });
   });
 

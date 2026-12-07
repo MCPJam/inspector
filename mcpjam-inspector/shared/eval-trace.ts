@@ -612,6 +612,17 @@ export const evalTraceSpanZ = z.object({
   ttfcMs: z.number().optional(),
   // MCP server-contract metadata (tool spans).
   mcpErrorCode: z.number().optional(),
+  // Kept so the timeline can leave out a resumed call's row; a malformed one
+  // is dropped and the span kept.
+  pause: z
+    .object({
+      reason: z.enum(["approval", "question", "sign_in", "scope_step_up"]),
+      paused: z.literal(true).optional(),
+      resumed: z.literal(true).optional(),
+      waitMs: z.number().optional(),
+    })
+    .optional()
+    .catch(undefined),
   // Harness evidence provenance — see EvalTraceSpan for what each claims.
   outputSource: z
     .union([

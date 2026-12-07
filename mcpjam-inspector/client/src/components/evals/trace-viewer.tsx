@@ -23,6 +23,7 @@ import type {
   EvalTraceWidgetRenderObservationView,
 } from "@/shared/eval-trace";
 import { evalTraceVideoMetaZ } from "@/shared/eval-trace";
+import { isHiddenResumedSpan } from "./turn-trace-spans";
 import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
@@ -316,8 +317,10 @@ function getRecordedSpans(
   if (typeof trace !== "object") return undefined;
   if (!("spans" in trace)) return undefined;
   const raw = (trace as TraceEnvelope).spans;
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  return raw as EvalTraceSpan[];
+  if (!Array.isArray(raw)) return undefined;
+  // Raw reads the envelope, so it keeps the rows the timeline leaves out.
+  const spans = raw.filter((span) => !isHiddenResumedSpan(span));
+  return spans.length > 0 ? spans : undefined;
 }
 
 type TraceTurnRuntime = {

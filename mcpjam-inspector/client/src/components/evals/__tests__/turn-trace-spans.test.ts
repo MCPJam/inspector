@@ -49,7 +49,7 @@ describe("hydrateTurnTraceSpans", () => {
     vi.restoreAllMocks();
   });
 
-  it("leaves out the run after a question or sign-in, and keeps an approved call (KES-1101)", async () => {
+  it("keeps each call's pause, for the timeline to read (KES-1101)", async () => {
     const toolSpan = (id: string, pause?: Record<string, unknown>) => ({
       id,
       name: "get_my_orders",
@@ -66,6 +66,7 @@ describe("hydrateTurnTraceSpans", () => {
         toolSpan("after-sign-in", { reason: "sign_in", resumed: true }),
         toolSpan("after-answer", { reason: "question", resumed: true }),
         toolSpan("approved", { reason: "approval", resumed: true, waitMs: 9 }),
+        toolSpan("bad-pause", { reason: "nap", resumed: true }),
       ],
     });
 
@@ -73,9 +74,15 @@ describe("hydrateTurnTraceSpans", () => {
       { startedAt: 0, spansBlobUrl: "blob://t1" },
     ]);
 
-    expect(spans.filter((s) => s.category === "tool").map((s) => s.id)).toEqual(
-      ["paused", "approved"],
-    );
+    expect(
+      spans.filter((s) => s.category === "tool").map((s) => [s.id, s.pause]),
+    ).toEqual([
+      ["paused", { reason: "sign_in", paused: true }],
+      ["after-sign-in", { reason: "sign_in", resumed: true }],
+      ["after-answer", { reason: "question", resumed: true }],
+      ["approved", { reason: "approval", resumed: true, waitMs: 9 }],
+      ["bad-pause", undefined],
+    ]);
   });
 
   it("shifts each turn by its wall-clock distance from the session start", async () => {

@@ -412,10 +412,12 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
 
     it("a question round gets a span with the first run's traceparent", async () => {
       const first = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+      // Read before the engine reads its clock, so the wait is at least 5s.
+      const pausedAt = Date.now() - 5_000;
       const spans = await runResume(async (_emit, run) => {
         run?.paused?.({
           reason: "question",
-          pausedAt: Date.now() - 5_000,
+          pausedAt,
           traceparent: first,
         });
         return toolResult;
