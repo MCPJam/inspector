@@ -2845,6 +2845,7 @@ function blamedOnDiscover(
 // These checks use discovery to decide whether there is anything to test.
 const capabilityGatedChecks = new Set<ModernCheckId>([
   "tools-x-mcp-header-declarations-valid",
+  "modern-param-header-base64-decoded",
   "modern-cache-scope-stable-across-pages",
   "modern-resource-not-found-invalid-params",
   "modern-subscription-ack-precedes-notifications",

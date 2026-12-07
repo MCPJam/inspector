@@ -11,6 +11,12 @@
  * `toolCalls` fixtures, the first whose `x-mcp-header` argument holds such a
  * value, with the headers a conforming client builds. A server that compares
  * the header text without decoding it refuses the call with `-32020`.
+ *
+ * The headers come from the schema the run listed once. A server that adds a
+ * parameter header to that tool between the listing and this call would
+ * refuse the missing header with `-32020` too, and that would read as a
+ * decoding failure. We accept that edge: a schema that changes mid-run is
+ * rare, and relisting would add a second listing to every run.
  */
 
 import {
@@ -23,6 +29,7 @@ import {
   answeredInFrontOfServer,
   inFrontOfServerMessage,
   jsonRpcError,
+  jsonRpcResult,
   type RawHttpResult,
 } from "../raw-http.js";
 import {
@@ -159,8 +166,26 @@ export async function runParamHeaderBase64Check(
       { ...details, jsonRpcCode: error.code }
     );
   }
+  // Only a result shows the server took the decoded header as matching the
+  // body. Another JSON-RPC error (-32602, -32601, -32603) may come before or
+  // apart from the header comparison, and a 200 with no JSON-RPC message (an
+  // HTML login or gateway page) never reached the MCP layer.
+  if (error) {
+    return couldNotRunResult(
+      meta,
+      `The server answered tools/call ${toolName} with JSON-RPC error ${error.code} (${error.message}) instead of a result, so whether it decoded ${probe.header} is unknown. Pick a tool call that succeeds.`,
+      { ...details, jsonRpcCode: error.code }
+    );
+  }
+  if (jsonRpcResult(result) === undefined) {
+    return couldNotRunResult(
+      meta,
+      `tools/call ${toolName} returned HTTP ${result.status} with no JSON-RPC result, so no MCP-layer answer was observed to judge.`,
+      details
+    );
+  }
   return passedResult(meta, Date.now() - startedAt, {
     ...details,
-    answer: error ? `JSON-RPC error ${error.code}` : "result",
+    answer: "result",
   });
 }

@@ -44,6 +44,10 @@ async function run(options: {
   status?: number;
   /** The tool call answers this status with an HTML page (a gateway). */
   callGateway?: number;
+  /** The tool call answers this JSON body with HTTP 200. */
+  callBody?: (id: unknown) => unknown;
+  /** server/discover answers with this result instead of the server's. */
+  discoverResult?: Record<string, unknown>;
 }): Promise<{ check: MCPCheckResult; log: RegionServerLog }> {
   const log: RegionServerLog = [];
   const server = regionServerFetch(options.server ?? {}, log);
@@ -59,6 +63,18 @@ async function run(options: {
         return Response.json({ error: "unauthorized" }, { status: options.status });
       }
       const method = new Headers(init?.headers).get("Mcp-Method");
+      const id = () => JSON.parse(String(init?.body)).id;
+      if (options.discoverResult && method === "server/discover") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: id(),
+          result: options.discoverResult,
+        });
+      }
+      if (options.callBody && method === "tools/call") {
+        log.push("tools/call (scripted)");
+        return Response.json(options.callBody(id()));
+      }
       if (options.callGateway && method === "tools/call") {
         log.push("tools/call (gateway)");
         return new Response("<html>Bad gateway</html>", {
@@ -179,6 +195,55 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     });
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain("HTTP 502");
+  });
+
+  it("could not run when a 200 tool call answer is an HTML page, not JSON-RPC", async () => {
+    const { check } = await run({
+      callGateway: 200,
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.status).not.toBe("passed");
+  });
+
+  it("could not run when a 200 tool call answer is JSON but not JSON-RPC 2.0", async () => {
+    const { check } = await run({
+      callBody: () => ({ ok: true }),
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("no JSON-RPC result");
+  });
+
+  it.each([-32602, -32601, -32603])(
+    "could not run when the server answers JSON-RPC error %i: it says nothing about the header",
+    async (code) => {
+      const { check } = await run({
+        callBody: (id) => ({
+          jsonrpc: "2.0",
+          id,
+          error: { code, message: "nope" },
+        }),
+        toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+      });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.error?.message).toContain(`JSON-RPC error ${code}`);
+      expect(check.details?.jsonRpcCode).toBe(code);
+    }
+  );
+
+  it("could not run when server/discover has no capabilities object, and sends no call", async () => {
+    const { check, log } = await run({
+      discoverResult: {
+        resultType: "complete",
+        ttlMs: 0,
+        cacheScope: "public",
+        supportedVersions: ["2026-07-28"],
+      },
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(calls(log)).toEqual([]);
   });
 
   it.each(["2025-11-25", "2025-06-18", "2025-03-26"])(
