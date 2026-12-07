@@ -401,6 +401,37 @@ describe("v1 inline-test vocabulary", () => {
       expect(convexMutationMock).not.toHaveBeenCalled();
     });
   });
+  describe("a case's source session", () => {
+    // Only the three create operations save a case with its source session.
+    // An inline test on a run is not one of them, so its strict item refuses
+    // the key rather than dropping it.
+    it("POST /eval-runs refuses a session source on an inline test", async () => {
+      const res = await request(
+        "POST",
+        "/api/v1/projects/p1/eval-runs",
+        runBody({ runs: 1, source: { chatSessionId: "cs_1" } }),
+      );
+      expect(res.status).toBe(400);
+      const body = await errorBody(res);
+      expect(body.code).toBe("VALIDATION_ERROR");
+      expect(body.message).toContain("source");
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    });
+
+    it("POST /eval-suites hands each test's session source to authoring", async () => {
+      const source = { chatSessionId: "cs_1", promptIndex: 2 };
+      const res = await request(
+        "POST",
+        "/api/v1/projects/p1/eval-suites",
+        suiteBody({ source }),
+      );
+      expect(res.status).toBe(201);
+      expect(authorEvalSuiteMock.mock.calls[0][0].tests[0].source).toEqual(
+        source,
+      );
+    });
+  });
+
   describe("advancedConfig.reasoningEffort is refused", () => {
     // The claim nothing ever applied. Accepting it stored a promise the runner
     // never kept; the effort lives on `models[].selection.settings`.
