@@ -10,6 +10,8 @@
  *    The pairing is labeled so nobody reads it as a proven one.
  *  - `wire-only`: the server received a call the conversation never shows.
  *  - `narration-only`: the conversation shows a call no request carried.
+ *  - `client-tool`: the vendor's own tool (claude.ai's `ToolSearch`) or
+ *    another connector's, which never comes through MCPJam: shown, not graded.
  *
  * The ledger holds hashes, never arguments or results, so nothing here
  * carries a tool's payload except what the vendor's own conversation saved.
@@ -27,7 +29,8 @@ export type WebToolCallMatch =
   | "tool-use-id"
   | "time-only"
   | "wire-only"
-  | "narration-only";
+  | "narration-only"
+  | "client-tool";
 
 export type WebToolCall = {
   toolName: string;
@@ -40,6 +43,8 @@ export type WebToolCall = {
   state?: LedgerEntry["state"];
   forwardedAt?: string;
   settledAt?: string;
+  /** When the vendor's saved conversation says it made the call, for a call no request carried. */
+  at?: string;
 };
 
 /** Joins the wire's calls to the conversation's, as described above. */
@@ -55,7 +60,7 @@ export function matchWebToolCalls(args: {
 }): WebToolCall[] {
   const byTime = (a: { at?: string }, b: { at?: string }) =>
     (a.at ?? "").localeCompare(b.at ?? "");
-  const narrated = [...args.conversation].sort(byTime);
+  const narrated = args.conversation.filter((call) => !call.clientTool).sort(byTime);
   const paired = new Set<ConversationToolCall>();
   const calls: WebToolCall[] = [];
   const wire = [...args.wire].sort((a, b) => a.forwardedAt.localeCompare(b.forwardedAt));
@@ -110,6 +115,14 @@ export function matchWebToolCalls(args: {
       match: "narration-only",
       ...(call.toolUseId ? { toolUseId: call.toolUseId } : {}),
       ...(policyBlockId ? { policyBlockId } : {}),
+    });
+  }
+  for (const call of args.conversation.filter((each) => each.clientTool)) {
+    calls.push({
+      toolName: call.toolName,
+      match: "client-tool",
+      ...(call.toolUseId ? { toolUseId: call.toolUseId } : {}),
+      ...(call.at ? { at: call.at } : {}),
     });
   }
   return calls;
@@ -189,22 +202,25 @@ export function webTurnSpans(args: {
   return [
     step,
     ...args.calls.map((call, index): EvalTraceSpan => {
-      const onWire = call.match !== "narration-only";
+      const onWire = call.match !== "narration-only" && call.match !== "client-tool";
       const failed = call.state === "error" || call.state === "lost";
-      const startMs = offset(call.forwardedAt, 0);
+      // The client's own tool has no request to time, only the moment the
+      // vendor saved for it: a point in the turn, not a bar across it.
+      const clientTool = call.match === "client-tool";
+      const startMs = Math.min(total, offset(clientTool ? call.at : call.forwardedAt, 0));
       return {
         id: `web-tool-${index}`,
         parentId: step.id,
         name: call.toolName,
         category: "tool",
         startMs,
-        endMs: Math.max(startMs, offset(call.settledAt, total)),
+        endMs: clientTool ? startMs : Math.max(startMs, offset(call.settledAt, total)),
         promptIndex: args.promptIndex,
         stepIndex: 0,
         status: failed ? "error" : "ok",
         toolCallId: callId(call, index, args.turnId),
         toolName: call.toolName,
-        toolOrigin: "mcp",
+        toolOrigin: clientTool ? "native" : "mcp",
         ...(call.serverId ? { serverId: call.serverId } : {}),
         outputSource: onWire ? (call.match === "wire-only" ? "reconstructed" : "evidence") : "narration",
         wireCorroborated: onWire,

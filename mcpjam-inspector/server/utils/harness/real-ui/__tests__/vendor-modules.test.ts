@@ -230,7 +230,7 @@ describe("claude.ai", () => {
               sender: "assistant",
               created_at: "2026-11-20T08:00:01Z",
               content: [
-                { type: "tool_use", id: "toolu_01", name: "echo", input: { message: "hello" } },
+                { type: "tool_use", id: "toolu_01", name: "mcp__MCPJam_orders_1a2b3c4d__echo", input: { message: "hello" } },
                 { type: "tool_result", tool_use_id: "toolu_01", content: [] },
                 { type: "text", text: "It said hello." },
               ],
@@ -248,6 +248,35 @@ describe("claude.ai", () => {
       replyText: "It said hello.",
       toolCalls: [{ toolName: "echo", toolUseId: "toolu_01", at: "2026-11-20T08:00:01Z" }],
     });
+  });
+
+  it("names a tool on MCPJam's connector by the server's own name, and labels claude.ai's own tools as the client's", async () => {
+    const driver = cannedDriver({
+      url: `https://claude.ai/chat/${id}`,
+      json: {
+        "/api/organizations/org-1/chat_conversations/": {
+          chat_messages: [
+            {
+              sender: "assistant",
+              created_at: "2026-11-30T08:00:01Z",
+              content: [
+                { type: "tool_use", id: "toolu_01", name: "ToolSearch", input: { query: "select:read_me" } },
+                { type: "tool_use", id: "toolu_02", name: "mcp__MCPJam_wd71p6x3f8nbehe_5482e249__read_me", input: {} },
+                { type: "tool_use", id: "toolu_03", name: "mcp__Asana__list_tasks", input: {} },
+                { type: "text", text: "Done." },
+              ],
+            },
+          ],
+        },
+        "/api/organizations": [{ uuid: "org-1", name: "Team", capabilities: ["chat"] }],
+      },
+    });
+    const saved = await claudeWebPageModule.readConversation(driver, `https://claude.ai/chat/${id}`, { timeoutMs: 1_000 });
+    expect(saved.toolCalls.map(({ toolName, clientTool }) => [toolName, clientTool])).toEqual([
+      ["ToolSearch", true],
+      ["read_me", undefined],
+      ["mcp__Asana__list_tasks", true],
+    ]);
   });
 
   it("finds its own chat after a restart, and never one created before the send began", async () => {
