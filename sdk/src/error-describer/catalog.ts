@@ -329,7 +329,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ],
     [
       "Inspect the result in the Traffic Log and compare it to the MCP result shape.",
-      'Return `{ content: [{ type: "text", text: "..." }] }` from the handler, or the matching resource/prompt result.',
+      "Return a text result from the handler, or the matching resource or prompt result.",
     ],
     "invalid-response-format"
   ),
@@ -939,9 +939,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "provider/fallback_prohibited",
     "Provider failed, fallback not permitted",
     "The model's provider failed and this model selection does not allow a fallback provider, so the request stopped rather than running somewhere other than where it was asked to.",
-    [
-      "The provider serving this model returned an error or couldn't be reached, and the selection's fallback policy is \"none\". That is the default for evals, swarms and judges, so a result never silently comes from a different provider.",
-    ],
+    ["The provider for this model returned an error or couldn't be reached."],
     [
       "Retry — the provider's failure may be temporary.",
       "Pick a different model, or a model on a connection you control.",
