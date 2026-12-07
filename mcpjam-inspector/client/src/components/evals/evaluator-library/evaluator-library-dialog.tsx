@@ -201,10 +201,7 @@ function EvaluatorLibraryDialog({
         </Button>
       </DialogTrigger>
       <DialogContent
-        className={cn(
-          "max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0",
-          method ? "sm:max-w-2xl" : "h-[48rem] sm:max-w-[58rem]",
-        )}
+        className="h-[48rem] max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-[58rem]"
         onEscapeKeyDown={(event) => {
           // Escape steps back to the library before it closes the dialog.
           if (browsing) return;

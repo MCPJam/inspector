@@ -190,7 +190,7 @@
       "mcpDelivery": "harness",
       "mcpNativeDelivery": "web-connector",
       "modelAccess": "external-account",
-      "pinnedRuntimeVersion": "page-2026-11-20",
+      "pinnedRuntimeVersion": "page-2026-11-30",
       "promptImageInput": false,
       "requiresComputer": false,
       "skills": {
@@ -247,7 +247,7 @@
       "protocol": null,
       "reasoningEfforts": [],
       "runtimeName": "claude.ai",
-      "runtimeVersion": "page-2026-11-20",
+      "runtimeVersion": "page-2026-11-30",
       "unavailableOn": {
         "guests": "Claude web runs on the project's own Claude account, so guests can't use it.",
         "local": "Claude web runs in a browser, not on your computer's runtime. Choose This machine in the browser settings instead.",
@@ -266,6 +266,7 @@
       "defaultPermissionMode": "allow-all",
       "displayName": "Codex",
       "durableApiApprovalVersion": "0.163.0",
+      "durableManagedToolResultVersion": "0.163.0",
       "forwardingRuntime": {
         "configurationVersion": "native-mcp-v1",
         "correlationKey": "callId",
@@ -474,6 +475,7 @@
       },
       "hostToolApprovalAtRuntime": true,
       "id": "cursor",
+      "liveApprovalRuntime": true,
       "mcpDelivery": "harness",
       "mcpNativeDelivery": "session-config",
       "modelAccess": "external-account",
@@ -556,6 +558,7 @@
       "defaultPermissionMode": "allow-all",
       "displayName": "OpenCode",
       "durableApiApprovalVersion": "1.18.34",
+      "durableManagedToolResultVersion": "1.18.34",
       "id": "opencode",
       "liveApprovalRuntime": true,
       "mcpDelivery": "mcpjam",

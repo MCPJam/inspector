@@ -222,6 +222,19 @@ export type LiveChatTraceEvent =
       captured?: boolean;
     }
   | {
+      type: "context_compaction";
+      turnId: string;
+      promptIndex: number;
+      stepIndex: number;
+      loop: "hosted" | "in-process" | "sdk";
+      trigger: "refusal" | "usage";
+      model: string;
+      messagesCovered: number;
+      inputTokensBefore?: number;
+      summaryTokens?: number;
+      outcome: "success" | "failure";
+    }
+  | {
       // Transient idle-heartbeat. Emitted only while the stream has been
       // quiet, so LB/proxy idle timers don't sever the SSE connection during
       // long upstream provider waits. Consumers MUST ignore this event:

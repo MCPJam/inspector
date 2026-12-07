@@ -47,8 +47,8 @@ export interface ConformanceProbe {
   toolName: string;
   arguments?: Record<string, unknown>;
   /**
-   * `logProbe` and `logLevelOverride` only: the log level the log level
-   * filtering advice asks for. Absent means the SDK's default, `warning`.
+   * Used by the log level filtering advice when it receives `logProbe` or
+   * `logLevelOverride`. Absent means the SDK's default, `warning`.
    */
   level?: MCPLogLevel;
   /**
@@ -60,8 +60,8 @@ export interface ConformanceProbe {
 }
 
 /**
- * The tools the checks that must call one may use: `logProbe` for the logging
- * check and the log level filtering advice, `inputRequiredProbe` for the
+ * The tools the checks that must call one may use: `logProbe` for logging
+ * checks and the log level filtering advice, `inputRequiredProbe` for the
  * undeclared-capability check, `toolCallProbe` for the output-schema check,
  * `tasksProbe` for the Tasks checks that need a created task.
  */
@@ -77,6 +77,19 @@ export interface ConformanceProbes {
    * `tasksOverrides`.
    */
   logLevelOverride?: ConformanceProbe;
+  /** The logging-capability check's tool, used instead of `logProbe`. */
+  loggingCapabilityProbe?: ConformanceProbe;
+  /**
+   * The OAuth check `oauth_insufficient_scope_403`: a tool that needs
+   * `scope`, which the check leaves out of the token. Saved with the server,
+   * like `loggingCapabilityProbe`.
+   */
+  insufficientScopeProbe?: InsufficientScopeProbe;
+}
+
+/** A tool, plus the scope to leave out of the token before calling it. */
+export interface InsufficientScopeProbe extends ConformanceProbe {
+  scope?: string;
 }
 
 /**
@@ -159,7 +172,10 @@ export function runnableSelection(
 
 export type ConformanceProbeKey = Exclude<
   keyof ConformanceProbes,
-  "tasksOverrides" | "logLevelOverride"
+  | "tasksOverrides"
+  | "logLevelOverride"
+  | "loggingCapabilityProbe"
+  | "insufficientScopeProbe"
 >;
 
 export const PROBE_KEYS = [
@@ -168,6 +184,11 @@ export const PROBE_KEYS = [
   "toolCallProbe",
   "tasksProbe",
 ] as const;
+const STORED_PROBE_KEYS = [
+  ...PROBE_KEYS,
+  "loggingCapabilityProbe",
+  "insufficientScopeProbe",
+] as const;
 
 type ProtocolProbeKey = Exclude<ConformanceProbeKey, "tasksProbe">;
 
@@ -175,7 +196,11 @@ const PROTOCOL_PROBE_CHECKS: Record<
   ProtocolProbeKey,
   readonly (MCPCheckId | MCPReadinessId)[]
 > = {
-  logProbe: ["modern-logs-require-log-level", "readiness-log-level-filtering"],
+  logProbe: [
+    "logging-capability-declared",
+    "modern-logs-require-log-level",
+    "readiness-log-level-filtering",
+  ],
   inputRequiredProbe: ["modern-undeclared-capability-error"],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
 };
@@ -187,10 +212,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
  */
 const TASKS_PROBE_CHECKS = MCP_TASKS_TOOL_CHECK_IDS;
 
-/**
- * The checks, and advice, each probe is called for. The first one picked shows
- * the tool field; the others point to it.
- */
+/** The checks and advice each shared probe may call. */
 export const PROBE_CHECKS: Record<ConformanceProbeKey, readonly string[]> = {
   ...PROTOCOL_PROBE_CHECKS,
   tasksProbe: TASKS_PROBE_CHECKS,
@@ -227,6 +249,8 @@ export const LOG_LEVEL_ADVICE: MCPReadinessId = "readiness-log-level-filtering";
 
 /** The logging check whose tool the log level filtering advice inherits. */
 export const LOGS_CHECK: MCPCheckId = "modern-logs-require-log-level";
+export const LOGGING_CAPABILITY_CHECK: MCPCheckId =
+  "logging-capability-declared";
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -253,7 +277,7 @@ function runsOnPin(
 }
 
 /**
- * Whether the advice's own log tool counts: only while the logging check is
+ * Whether the advice's own log tool counts: only while a logging check is
  * picked too. Alone, the advice row sets the shared log tool itself, so that
  * is the one it calls. `protocolCheckIds` absent means every check.
  */
@@ -261,7 +285,9 @@ export function logLevelOverrideApplies(
   protocolCheckIds?: readonly string[],
 ): boolean {
   return (
-    protocolCheckIds === undefined || protocolCheckIds.includes(LOGS_CHECK)
+    protocolCheckIds === undefined ||
+    protocolCheckIds.includes(LOGS_CHECK) ||
+    protocolCheckIds.includes(LOGGING_CAPABILITY_CHECK)
   );
 }
 
@@ -270,10 +296,29 @@ export function protocolProbesFor(
   probes: ConformanceProbes,
   protocolCheckIds?: readonly string[],
 ): ConformanceProbes {
-  if (!probes.logLevelOverride || logLevelOverrideApplies(protocolCheckIds))
+  const capabilityProbeApplies =
+    protocolCheckIds === undefined ||
+    protocolCheckIds.includes(LOGGING_CAPABILITY_CHECK);
+  const adviceProbeApplies = logLevelOverrideApplies(protocolCheckIds);
+  if (
+    (!probes.loggingCapabilityProbe || capabilityProbeApplies) &&
+    (!probes.logLevelOverride || adviceProbeApplies)
+  )
     return probes;
-  const { logLevelOverride: _unused, ...rest } = probes;
-  return rest;
+  const {
+    loggingCapabilityProbe: _unusedCapabilityProbe,
+    logLevelOverride: _unusedAdviceProbe,
+    ...rest
+  } = probes;
+  return {
+    ...rest,
+    ...(capabilityProbeApplies && probes.loggingCapabilityProbe
+      ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
+      : {}),
+    ...(adviceProbeApplies && probes.logLevelOverride
+      ? { logLevelOverride: probes.logLevelOverride }
+      : {}),
+  };
 }
 
 /** The probe a check calls, if it calls one. */
@@ -287,8 +332,8 @@ export function probeKeyFor(checkId: string): ConformanceProbeKey | undefined {
  * Whether a protocol probe's tool is called on a run with this pin: one of
  * its checks or advice runs on the pin's version (and, with `checkIds` /
  * `readinessIds`, is picked). On "auto" an unpinned client does not offer
- * 2026-07-28, so the run stays in the legacy era: only a check that also runs
- * there calls its tool, which today is the output schema check.
+ * 2026-07-28, so the run stays in the legacy era: checks that run there call
+ * their tools, including the logging declaration and output schema checks.
  */
 function probeRuns(
   key: ProtocolProbeKey,
@@ -347,7 +392,9 @@ export function probeInputStatus(
     ? (probes.tasksOverrides?.[checkId] ?? probes.tasksProbe)
     : checkId === LOG_LEVEL_ADVICE
       ? (probes.logLevelOverride ?? probes.logProbe)
-      : probes[key];
+      : checkId === LOGGING_CAPABILITY_CHECK
+        ? (probes.loggingCapabilityProbe ?? probes.logProbe)
+        : probes[key];
   return probe?.toolName ? "set" : "missing";
 }
 
@@ -393,6 +440,13 @@ export function probesForRun(
         probeRuns(key, pin, checkIds, readinessIds),
     ).map((key) => [key, probes[key]]),
   ) as ConformanceProbes;
+  const capabilityProbe = protocolProbesFor(probes, checkIds)
+    .loggingCapabilityProbe;
+  if (
+    capabilityProbe &&
+    runsWithPin(LOGGING_CAPABILITY_CHECK, pin, checkIds, readinessIds)
+  )
+    sent.loggingCapabilityProbe = capabilityProbe;
   const override = protocolProbesFor(probes, checkIds).logLevelOverride;
   if (
     override?.toolName.trim() &&
@@ -486,6 +540,17 @@ export function probesAfterRun(
   picked: ConformanceSelection | undefined,
   pin: ProtocolVersionPin,
 ): ConformanceProbes {
+  const capabilityProbeRan = runsWithPin(
+    LOGGING_CAPABILITY_CHECK,
+    pin,
+    picked?.protocol,
+  );
+  const capabilityProbe = capabilityProbeRan
+    ? draft.loggingCapabilityProbe
+    : saved.loggingCapabilityProbe;
+  // OAuth runs every check as one flow: the suite's choice is kept if it ran.
+  const scopeProbe = (picked?.oauth === false ? saved : draft)
+    .insufficientScopeProbe;
   return {
     ...Object.fromEntries(
       PROBE_KEYS.flatMap((key) => {
@@ -500,6 +565,8 @@ export function probesAfterRun(
     ...(draft.logLevelOverride
       ? { logLevelOverride: draft.logLevelOverride }
       : {}),
+    ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
+    ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
   } as ConformanceProbes;
 }
 
@@ -538,6 +605,9 @@ export function storedSelection(
 export function protocolProbeFields(probes: ConformanceProbes | undefined) {
   return {
     ...(probes?.logProbe ? { logProbe: probes.logProbe } : {}),
+    ...(probes?.loggingCapabilityProbe
+      ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
+      : {}),
     ...(probes?.logLevelOverride
       ? { logLevelFilteringProbe: probes.logLevelOverride }
       : {}),
@@ -554,6 +624,7 @@ export type ProtocolSuiteRequest = Pick<
   | "checkIds"
   | "readinessIds"
   | "logProbe"
+  | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
@@ -569,6 +640,7 @@ export function protocolSdkFields(
   | "checkIds"
   | "readinessIds"
   | "logProbe"
+  | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "fixtures"
@@ -577,6 +649,9 @@ export function protocolSdkFields(
     ...(request.checkIds ? { checkIds: request.checkIds } : {}),
     ...(request.readinessIds ? { readinessIds: request.readinessIds } : {}),
     ...(request.logProbe ? { logProbe: request.logProbe } : {}),
+    ...(request.loggingCapabilityProbe
+      ? { loggingCapabilityProbe: request.loggingCapabilityProbe }
+      : {}),
     ...(request.logLevelFilteringProbe
       ? { logLevelFilteringProbe: request.logLevelFilteringProbe }
       : {}),
@@ -652,6 +727,7 @@ export type StoredConformanceProbe = Omit<
 > & {
   arguments?: string;
   inputResponses?: string;
+  scope?: string;
 };
 export type StoredConformanceProbes = Partial<
   Record<keyof ConformanceProbes, StoredConformanceProbe>
@@ -662,9 +738,11 @@ export function encodeStoredProbes(
   inputs: ConformanceProbes,
 ): StoredConformanceProbes {
   const stored: StoredConformanceProbes = {};
-  for (const key of PROBE_KEYS) {
+  for (const key of STORED_PROBE_KEYS) {
     const probe = inputs[key];
     if (!probe) continue;
+    // The backend refuses a blank tool: a scope typed alone stays unsaved.
+    if (key === "insufficientScopeProbe" && !probe.toolName.trim()) continue;
     const { arguments: args, inputResponses, ...fields } = probe;
     stored[key] = {
       ...fields,
@@ -686,7 +764,7 @@ export function decodeStoredProbes(
     return value;
   };
   try {
-    for (const key of PROBE_KEYS) {
+    for (const key of STORED_PROBE_KEYS) {
       const probe = stored[key];
       if (!probe) continue;
       const { arguments: args, inputResponses, ...fields } = probe;

@@ -421,6 +421,7 @@ const mockUseChatSession = {
   tokenUsage: null,
   resetChat: vi.fn(),
   loadChatSession: vi.fn(async () => undefined),
+  recoverStoppedChat: vi.fn(async (_chatSessionId: string) => false),
   rewindToMessage: vi.fn(),
   detachToLocalFork: vi.fn(async () => ({ chatSessionId: "forked-session" })),
   consumePersistReceipt: vi.fn(() => null),
@@ -1001,6 +1002,7 @@ describe("PlaygroundMain", () => {
       isAuthLoading: false,
       disableForAuthentication: false,
       submitBlocked: false,
+      stoppedTurnSendBlock: null,
       isStreaming: false,
       chatSessionId: "chat-session-1",
       resumedVersion: null,
@@ -1023,6 +1025,29 @@ describe("PlaygroundMain", () => {
     mockMultiModelPlaygroundCard.mockClear();
     compareSetup.ready = true;
     compareSetup.error = undefined;
+  });
+
+  it("routes chat stream local elicitation into the Playground queue", () => {
+    mockUseChatSession.multiModelEnabled = true;
+    capturedChatSessionOptions = null;
+    const view = render(<PlaygroundMain {...defaultProps} enableMultiModelChat />);
+
+    const onLocalElicitationEvent =
+      capturedChatSessionOptions?.onLocalElicitationEvent;
+    expect(onLocalElicitationEvent).toEqual(expect.any(Function));
+    act(() =>
+      onLocalElicitationEvent({
+        kind: "request",
+        requestId: "local:playground-main-test",
+        owner: { chatSessionId: "chat-session-1", turnId: "turn-1" },
+        message: "Playground chat-stream request",
+        schema: { type: "object", properties: {} },
+        timestamp: "2027-01-15T00:00:00.000Z",
+      }),
+    );
+    expect(screen.getByText("Playground chat-stream request")).toBeInTheDocument();
+
+    view.unmount();
   });
 
   it("changes the event agent scope when the same model uses another provider connection", () => {
@@ -7009,6 +7034,43 @@ describe("PlaygroundMain", () => {
       invalidateChatHistoryPrefetch();
     });
 
+    it("reopens the first stopped turn when its history row is missing at reload", async () => {
+      arriveAtRestoredConversation();
+      mockReadHistory.mockRejectedValueOnce(new WebApiError(404, null, "Missing chat"));
+      let finishSave!: (saved: boolean) => void;
+      mockUseChatSession.recoverStoppedChat.mockImplementationOnce(
+        () => new Promise<boolean>((resolve) => { finishSave = resolve; }),
+      );
+
+      render(<PlaygroundMain {...defaultProps} syncConversationToUrl />);
+
+      await waitFor(() => expect(mockReadHistory).toHaveBeenCalledOnce());
+      expect(mockUseChatSession.recoverStoppedChat).toHaveBeenCalledWith(RESTORED_SESSION_ID);
+      expect(mockUseChatSession.loadChatSession).not.toHaveBeenCalled();
+      expect(window.location.search).toBe(`?conversation=${RESTORED_SESSION_ID}`);
+      await act(async () => finishSave(true));
+
+      await waitFor(() => expect(mockUseChatSession.loadChatSession).toHaveBeenCalledWith(
+        expect.objectContaining({ chatSessionId: RESTORED_SESSION_ID }),
+        expect.anything(),
+      ));
+      expect(mockReadHistory).toHaveBeenCalledTimes(2);
+      expect(window.location.search).toBe(`?conversation=${RESTORED_SESSION_ID}`);
+    });
+
+    it("clears a conversation link after Stop before dispatch skips the first save", async () => {
+      arriveAtRestoredConversation();
+      mockReadHistory.mockRejectedValueOnce(new WebApiError(404, null, "Missing chat"));
+      mockUseChatSession.recoverStoppedChat.mockResolvedValueOnce(false);
+
+      render(<PlaygroundMain {...defaultProps} syncConversationToUrl />);
+
+      await waitFor(() => expect(window.location.search).toBe(""));
+      expect(mockReadHistory).toHaveBeenCalledOnce();
+      expect(mockUseChatSession.recoverStoppedChat).toHaveBeenCalledWith(RESTORED_SESSION_ID);
+      expect(mockUseChatSession.loadChatSession).not.toHaveBeenCalled();
+    });
+
     it("applies the restored model when the catalog arrives", async () => {
       arriveAtRestoredConversation();
 
@@ -7154,6 +7216,19 @@ describe("PlaygroundMain", () => {
       // Module-level store, not reset by the global `beforeEach`; the overlay
       // tests below change it and every other test assumes the default.
       mockUIPlaygroundStore.deviceType = "mobile";
+    });
+
+    it("keeps the saved thread beside the warning and starts a separate empty chat", async () => {
+      mockUseChatSession.messages = [{ id: "m1", role: "assistant", parts: [{ type: "text", text: "Saved response" }] }];
+      const warning = "MCPJam couldn't confirm whether the last action completed. Check its result on the server before trying again.";
+      mockUseChatSession.stoppedTurnSendBlock = warning;
+      mockUseChatSession.submitBlocked = true;
+      render(<PlaygroundMain {...defaultProps} />);
+      expect(screen.getByText(warning)).toBeInTheDocument();
+      expect(mockThread.mock.calls.at(-1)![0].messages).toEqual(mockUseChatSession.messages);
+      expect(mockChatInputProps.mock.calls.at(-1)![0].submitDisabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
+      await waitFor(() => expect(mockUseChatSession.resetChat).toHaveBeenCalledOnce());
     });
 
     it.each([null, { browserSessionId: "logical", state: "active" }])("makes API history view-only and describes available control: %j", async (browser) => {
