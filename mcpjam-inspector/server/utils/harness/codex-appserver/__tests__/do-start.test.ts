@@ -54,6 +54,14 @@ async function fakeBridge(): Promise<{
   return { port: (wss.address() as { port: number }).port, received };
 }
 
+function getBoundTcpPort(server: WebSocketServer): number {
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("Expected a bound TCP port.");
+  }
+  return address.port;
+}
+
 function fakeSession(opts: { port: number; ports?: number[] }) {
   const runs: Array<{ command: string; workingDirectory?: string }> = [];
   const spawns: Spawned[] = [];
@@ -199,6 +207,113 @@ describe("codex app-server doStart", () => {
       } as never),
     ).rejects.toThrow(/no longer running/);
     expect(box.spawns).toHaveLength(0);
+  });
+
+  it("attaches to a live bridge without a saved native thread ID", async () => {
+    const bridge = await fakeBridge();
+    const box = fakeSession({ port: bridge.port });
+    const harness = createCodexAppServer();
+    const startOptions = {
+      sessionId: "session-live-bridge-without-thread",
+      sessionWorkDir: SESSION_WORK_DIR,
+      sandboxSession: box.session,
+      permissionMode: "allow-edits",
+      resumeFrom: {
+        harnessId: "codex",
+        specificationVersion: "harness-v1",
+        type: "resume-session",
+        data: {
+          bridge: { port: bridge.port, token: "live-token", lastSeenEventId: 3 },
+        },
+      },
+    } satisfies Parameters<typeof harness.doStart>[0];
+    const session = await harness.doStart(startOptions);
+
+    try {
+      expect(box.spawns).toHaveLength(0);
+    } finally {
+      await session.doDestroy();
+    }
+  });
+
+  it.each([
+    ["missing", { bridge: { port: 0, token: "stale-token", lastSeenEventId: 3 } }],
+    ["malformed", { threadId: 42, bridge: { port: 0, token: "stale-token", lastSeenEventId: 3 } }],
+  ] as const)("refuses a %s native thread reference after bridge loss", async (_kind, data) => {
+    const probe = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await new Promise((resolve) => probe.once("listening", resolve));
+    const deadPort = getBoundTcpPort(probe);
+    await new Promise((resolve) => probe.close(() => resolve(undefined)));
+
+    const bridge = await fakeBridge();
+    const box = fakeSession({ port: bridge.port });
+    const harness = createCodexAppServer({ startupTimeoutMs: 1_000 });
+    const startOptions = {
+      sessionId: "session-resume-without-thread",
+      sessionWorkDir: SESSION_WORK_DIR,
+      sandboxSession: box.session,
+      permissionMode: "allow-edits",
+      resumeFrom: {
+        harnessId: "codex",
+        specificationVersion: "harness-v1",
+        type: "resume-session",
+        data: { ...data, bridge: { ...data.bridge, port: deadPort } },
+      },
+    } satisfies Parameters<typeof harness.doStart>[0];
+
+    await expect(harness.doStart(startOptions)).rejects.toThrow(
+      /review the saved results/i,
+    );
+    expect(box.spawns).toHaveLength(0);
+  });
+
+  it("respawns with a valid native thread ID", async () => {
+    const probe = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await new Promise((resolve) => probe.once("listening", resolve));
+    const deadPort = getBoundTcpPort(probe);
+    await new Promise((resolve) => probe.close(() => resolve(undefined)));
+
+    const bridge = await fakeBridge();
+    const box = fakeSession({ port: bridge.port });
+    const harness = createCodexAppServer({ startupTimeoutMs: 1_000 });
+    const startOptions = {
+      sessionId: "session-resume-with-thread",
+      sessionWorkDir: SESSION_WORK_DIR,
+      sandboxSession: box.session,
+      permissionMode: "allow-edits",
+      resumeFrom: {
+        harnessId: "codex",
+        specificationVersion: "harness-v1",
+        type: "resume-session",
+        data: {
+          threadId: "thread-1",
+          bridge: { port: deadPort, token: "stale-token", lastSeenEventId: 3 },
+        },
+      },
+    } satisfies Parameters<typeof harness.doStart>[0];
+    const session = await harness.doStart(startOptions);
+
+    try {
+      expect(box.spawns).toHaveLength(1);
+      const abortController = new AbortController();
+      const promptOptions = {
+        prompt: "continue",
+        tools: [],
+        skills: [],
+        abortSignal: abortController.signal,
+        emit: () => {},
+      } satisfies Parameters<typeof session.doPromptTurn>[0];
+      const control = await session.doPromptTurn(promptOptions);
+      await expect
+        .poll(() => bridge.received.find((message) => message.type === "start"))
+        .toMatchObject({ resumeThreadId: "thread-1" });
+      const abortReason = new Error("Test cancellation");
+      abortReason.name = "AbortError";
+      abortController.abort(abortReason);
+      await expect(control.done).rejects.toBe(abortReason);
+    } finally {
+      await session.doDestroy();
+    }
   });
 
   it("refuses a session with no leased port rather than binding a random one", async () => {

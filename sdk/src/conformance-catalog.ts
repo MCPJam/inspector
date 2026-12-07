@@ -56,10 +56,15 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Completion Complete",
     description: "Server responds to completion/complete requests.",
   },
+  "completions-capability-declared": {
+    title: "Completions Capability Declared",
+    description:
+      "Servers that support completions must declare the completions capability.",
+  },
   "capabilities-consistent": {
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
   },
   "tools-list": {
     title: "Tools List",
@@ -79,9 +84,34 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompts List",
     description: "Server lists prompts with name and description.",
   },
+  "prompt-embedded-resource-uri-valid": {
+    title: "Prompt Embedded Resource URI Valid",
+    description: "Embedded prompt resources include a valid URI.",
+  },
+  "prompt-embedded-resource-mime-type": {
+    title: "Prompt Embedded Resource MIME Type Present",
+    description: "Each embedded resource has a nonblank MIME type.",
+  },
+  "prompt-embedded-resource-text-or-blob": {
+    title: "Prompt Embedded Resource Text Or Blob",
+    description: "Embedded prompt resources include text or Base64 blob data.",
+  },
+  "prompt-image-data-base64": {
+    title: "Prompt Image Data Base64",
+    description: "Prompt image data uses standard Base64 encoding.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
+  },
+  "resource-uri-valid": {
+    title: "Resource URI Valid",
+    description: "Listed resources include a valid URI.",
+  },
+  "resource-custom-uri-scheme-rfc3986": {
+    title: "Resource URI Scheme",
+    description:
+      "Resource URI schemes and literal resource-template scheme prefixes conform to RFC 3986.",
   },
   "protocol-invalid-method-error": {
     title: "Invalid Method Error",
@@ -131,10 +161,20 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "server/discover returns the supported protocol versions, capabilities, and server identity.",
   },
+  "modern-declared-list-answered": {
+    title: "Declared Lists Answered",
+    description:
+      "A server that declares tools, prompts or resources answers that list call with the list.",
+  },
   "modern-result-type-present": {
     title: "Modern Result Type",
     description:
-      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
+      "Every modern result carries the wire member resultType. Tool results the run already got are read too.",
+  },
+  "modern-result-type-known": {
+    title: "Known Result Types",
+    description:
+      "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
@@ -189,6 +229,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Undeclared Client Capability",
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
+  },
+  "modern-input-requests-known-kinds": {
+    title: "Input Requests Known Kinds",
+    description:
+      "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",

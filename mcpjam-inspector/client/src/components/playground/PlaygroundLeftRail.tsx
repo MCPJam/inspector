@@ -79,7 +79,7 @@ export function PlaygroundLeftRail({
         <TabButton
           icon={Hammer}
           label="Tools"
-          isActive={activeTab === "tools"}
+          isActive={activeTab === "tools" || (activeTab === "events" && !events)}
           onClick={() => handleTabClick("tools")}
         />
         {events ? <TabButton icon={Radio} label="Events" isActive={activeTab === "events"} onClick={() => handleTabClick("events")} /> : null}
