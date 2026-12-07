@@ -99,6 +99,8 @@ const at = (path: string, key: string) =>
 /** Collects issues for one validation; each check says what to change. */
 class Check {
   readonly issues: MockIssue[] = [];
+  /** The definition has an `auth` section, so state declarations may read `{{auth.*}}`. */
+  signIn = false;
 
   add(code: MockIssueCode, path: string, message: string): void {
     this.issues.push({ code, path, message });
@@ -453,8 +455,11 @@ class Check {
     if ("params" in value) this.params(value.params, at(path, "params"));
     if ("answer" in value) this.answer(value.answer, at(path, "answer"));
     if ("state" in value) {
-      checkToolState(value.state, at(path, "state"), (i) =>
-        this.add(i.code, i.path, i.message)
+      checkToolState(
+        value.state,
+        at(path, "state"),
+        (i) => this.add(i.code, i.path, i.message),
+        this.signIn
       );
       if (isObj(value.answer) && value.answer.from === "saved") {
         this.add(
@@ -572,6 +577,7 @@ export function validateMockDefinition(
     }
     if ("capabilities" in input)
       c.capabilities(input.capabilities, "capabilities");
+    c.signIn = isObj(input.auth);
     if ("tools" in input && c.object(input.tools, "tools")) {
       for (const [name, tool] of Object.entries(input.tools))
         c.tool(name, tool, at("tools", name));

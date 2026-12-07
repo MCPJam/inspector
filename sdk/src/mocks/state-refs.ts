@@ -2,7 +2,9 @@ import type { JsonValue } from "./definition-types.js";
 
 /**
  * `{{input.<path>}}` references in a state declaration. A reference is a root
- * and a dotted path of field names; there are no expressions. A string that is
+ * and a dotted path of field names; there are no expressions. On a mock with
+ * sign-in, `{{auth.subject}}`, `{{auth.email}}` and `{{auth.name}}` name the
+ * signed-in test identity, so records can belong to it. A string that is
  * only one reference takes the value itself, type included; inside a longer
  * string it takes the value's text (a non-string as JSON).
  */
@@ -11,10 +13,11 @@ type Obj = Record<string, unknown>;
 const isObj = (value: unknown): value is Obj =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export type RefRoot = "input" | "record" | "records";
+export type RefRoot = "input" | "record" | "records" | "auth";
 
 const BRACES = /\{\{([^{}]*)\}\}/g;
-const REF = /^(input|record|records)((?:\.[A-Za-z0-9_$-]+)+)$/;
+const REF = /^(input|record|records|auth)((?:\.[A-Za-z0-9_$-]+)+)$/;
+const AUTH_FIELDS = [".subject", ".email", ".name"];
 
 /** What is wrong with one string's references, or `undefined` when they are fine. */
 export function refProblem(
@@ -25,6 +28,12 @@ export function refProblem(
     const found = REF.exec(inner!);
     if (!found) {
       return `"{{${inner}}}" is not a reference. Write {{input.<field>}}; expressions are not supported.`;
+    }
+    if (found[1] === "auth" && !roots.includes("auth")) {
+      return `"{{${inner}}}" names the signed-in identity, and this mock asks for no sign-in. Add an auth section, or remove the reference.`;
+    }
+    if (found[1] === "auth" && !AUTH_FIELDS.includes(found[2] ?? "")) {
+      return `"{{${inner}}}" is not a sign-in field. Use {{auth.subject}}, {{auth.email}} or {{auth.name}}.`;
     }
     if (!roots.includes(found[1] as RefRoot)) {
       return `"{{${inner}}}" is not available here. Use ${roots.map((r) => `{{${r}.<field>}}`).join(" or ")}.`;
