@@ -344,6 +344,20 @@ describe("rpcLogBus", () => {
     }
     expect(new Set(seen.map((e) => e.eventId)).size).toBe(2);
   });
+
+  it("replays the newest frames across an included scope's bucket and a listed server's", () => {
+    const listed = `listed-${crypto.randomUUID()}`;
+    const unlisted = `unlisted-${crypto.randomUUID()}`;
+    const scopeId = `web-client:${crypto.randomUUID()}`;
+    // The unlisted server's bucket is created first, so it is walked first.
+    rpcLogBus.publish({ ...event(unlisted, 1), scopeId });
+    rpcLogBus.publish(event(listed, 2));
+    rpcLogBus.publish({ ...event(unlisted, 3), scopeId });
+    const replay = (limit: number) =>
+      rpcLogBus.getBuffer([listed], limit, (scope) => scope === scopeId).map(idOf);
+    expect(replay(1)).toEqual([3]);
+    expect(replay(-1)).toEqual([1, 2, 3]);
+  });
 });
 
 describe("rpcLogBus webhook-secret redaction backstop (C8)", () => {

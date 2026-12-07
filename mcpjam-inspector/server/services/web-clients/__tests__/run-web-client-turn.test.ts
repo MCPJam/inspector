@@ -165,10 +165,12 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     expect(windows.active("conn-orders")).toBeUndefined();
   });
 
-  it("records its window only from the send, and hands the video over when the window closes", async () => {
+  it("records its window only from the send, and encodes it once the window and browser are released", async () => {
     const env = environment();
     const startedAt: string[] = [];
     const videos: unknown[] = [];
+    const order: string[] = [];
+    const window = () => (windows.active("conn-orders") ? "window open" : "window closed");
     const result = await runWebClientTurn({
       runtimeId: "claude-web",
       projectId: "project-1",
@@ -185,9 +187,16 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
           opened.driver.recordScreen = (options) => {
             void env.journal.read("turn-video").then((entry) => startedAt.push(entry?.state ?? "none"));
             const real = record(options);
-            return { stop: async () => (await real.stop(), { ok: false, reason: "stopped in a test" }) };
+            return {
+              end: async () => (await real.end(), order.push(`capture ended, ${window()}`), undefined),
+              stop: async () => {
+                order.push(`encoding, ${window()}`);
+                await real.stop();
+                return { ok: false, reason: "stopped in a test" };
+              },
+            };
           };
-          return opened;
+          return { driver: opened.driver, close: () => (order.push("browser closed"), opened.close()) };
         },
       },
       turnWindows: windows,
@@ -199,6 +208,7 @@ describe("runWebClientTurn", { timeout: 90_000 }, () => {
     });
     expect(result.ok).toBe(true);
     expect(startedAt).toEqual(["sending"]);
+    expect(order).toEqual(["capture ended, window open", "browser closed", "encoding, window closed"]);
     expect(videos).toEqual([{ ok: false, reason: "stopped in a test" }]);
   });
 

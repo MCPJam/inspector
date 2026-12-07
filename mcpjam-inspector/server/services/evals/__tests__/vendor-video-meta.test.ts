@@ -1,9 +1,9 @@
 /**
  * A web client eval iteration's video of the vendor's window is saved with
  * `videoMeta.source: "vendor"`, and still saved, without the meta, by a
- * backend that predates that source.
+ * backend that predates that source; any other failure keeps the meta.
  */
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ConvexHttpClient } from "convex/browser";
 import type { ModelMessage } from "ai";
 
@@ -14,7 +14,7 @@ vi.mock("../../../utils/mcp-app-widget-capture.js", () => ({
 }));
 
 import { finalizeEvalIteration } from "../finalize-iteration.js";
-import { carriesVendorVideoMeta, vendorVideoMeta } from "../vendor-video-meta.js";
+import { refusedVendorVideoMeta, vendorVideoMeta } from "../vendor-video-meta.js";
 
 const VIDEO = {
   bytes: Buffer.from("mp4-bytes"),
@@ -24,13 +24,25 @@ const VIDEO = {
   truncated: false,
 };
 
-/** A deployed backend redacts its validator message. */
-const REFUSAL = "[Request ID: 11dfb5623f606f30] Server Error";
+/** How a production deployment that predates the `vendor` source refuses it. */
+const REFUSAL =
+  '[CONVEX A(testSuites:appendEvalTurnTrace)] [Request ID: 11dfb5623f606f30] Server Error\n' +
+  "ArgumentValidationError: Value does not match validator.\n" +
+  "Path: .videoMeta.source\n" +
+  'Value: "vendor"\n' +
+  'Validator: v.union(v.literal("hosted"), v.literal("widget"))';
+
+/** A crash or an outage: production names no field. */
+const TRANSIENT = "[Request ID: 2a7c90e1b44d0f13] Server Error";
 
 type Call = { ref: string; args: Record<string, unknown> };
 
-/** A backend that refuses a vendor `videoMeta` when told it predates it; `appendFails` forces the single-call save. */
-function backend(options: { predatesVendor?: boolean; appendFails?: boolean } = {}) {
+/**
+ * A backend that refuses a vendor `videoMeta` when told it predates it;
+ * `appendFails` fails every turn write with that message, forcing the
+ * single-call save.
+ */
+function backend(options: { predatesVendor?: boolean; appendFails?: string } = {}) {
   const calls: Call[] = [];
   const refuse = (args: Record<string, unknown>) => {
     if (options.predatesVendor && (args.videoMeta as { source?: string } | undefined)?.source === "vendor") {
@@ -42,7 +54,7 @@ function backend(options: { predatesVendor?: boolean; appendFails?: boolean } = 
     action: vi.fn(async (ref: string, args: Record<string, unknown>) => {
       calls.push({ ref, args });
       if (ref === "testSuites:appendEvalTurnTrace") {
-        if (options.appendFails) throw new Error("append down");
+        if (options.appendFails) throw new Error(options.appendFails);
         refuse(args);
         return { skipped: false };
       }
@@ -81,7 +93,16 @@ function finalize(client: ConvexHttpClient) {
 const saved = (calls: Call[], ref: string) =>
   calls.filter((call) => call.ref === ref).map((call) => call.args);
 
+// Each test starts past the window an earlier test's refusal opened.
+let clock = Date.now();
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  clock += 60 * 60_000;
+  vi.setSystemTime(clock);
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -112,7 +133,7 @@ describe("a web client iteration's video meta", () => {
   });
 
   test("an older backend still saves the video on the single-call save", async () => {
-    const { client, calls } = backend({ predatesVendor: true, appendFails: true });
+    const { client, calls } = backend({ predatesVendor: true, appendFails: "append down" });
     await finalize(client);
     const updates = saved(calls, "testSuites:updateTestIteration");
     expect(updates).toHaveLength(2);
@@ -121,9 +142,49 @@ describe("a web client iteration's video meta", () => {
     expect(updates[1]).not.toHaveProperty("videoMeta");
   });
 
-  test("only a write that carried a vendor meta is retried without it", () => {
-    expect(carriesVendorVideoMeta({ source: "vendor" })).toBe(true);
-    expect(carriesVendorVideoMeta({ source: "hosted" })).toBe(false);
-    expect(carriesVendorVideoMeta(undefined)).toBe(false);
+  test("a failure that isn't the refusal keeps the meta on every write", async () => {
+    const { client, calls } = backend({ appendFails: TRANSIENT });
+    await finalize(client);
+    const writes = [...saved(calls, "testSuites:appendEvalTurnTrace"), ...saved(calls, "testSuites:updateTestIteration")];
+    expect(saved(calls, "testSuites:appendEvalTurnTrace")).toHaveLength(1);
+    expect(saved(calls, "testSuites:updateTestIteration")).toEqual([
+      expect.objectContaining({ videoBlobId: "vid-1", videoMeta: vendorVideoMeta(VIDEO) }),
+    ]);
+    for (const write of writes) expect(write).toHaveProperty("videoMeta");
+  });
+
+  test("after a refusal, later saves leave the meta off for a while, then try it again", async () => {
+    const older = backend({ predatesVendor: true });
+    await finalize(older.client);
+    expect(saved(older.calls, "testSuites:appendEvalTurnTrace")).toHaveLength(2);
+
+    const next = backend({ predatesVendor: true });
+    await finalize(next.client);
+    const [only, ...rest] = saved(next.calls, "testSuites:appendEvalTurnTrace");
+    expect(rest).toEqual([]);
+    expect(only).toMatchObject({ videoBlobId: "vid-1" });
+    expect(only).not.toHaveProperty("videoMeta");
+
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    const later = backend();
+    await finalize(later.client);
+    expect(saved(later.calls, "testSuites:appendEvalTurnTrace")).toEqual([
+      expect.objectContaining({ videoMeta: vendorVideoMeta(VIDEO) }),
+    ]);
+  });
+
+  test("reads a refusal only where the backend names the meta", () => {
+    const meta = vendorVideoMeta(VIDEO);
+    expect(refusedVendorVideoMeta(meta, new Error(REFUSAL))).toBe(true);
+    expect(
+      refusedVendorVideoMeta(meta, new Error("ArgumentValidationError: Object contains extra field `videoMeta` that is not in the validator.")),
+    ).toBe(true);
+    expect(refusedVendorVideoMeta(meta, new Error(TRANSIENT))).toBe(false);
+    expect(refusedVendorVideoMeta(meta, new Error("fetch failed"))).toBe(false);
+    // Another field's refusal, even one that prints the meta among the arguments.
+    expect(
+      refusedVendorVideoMeta(meta, new Error('Object contains extra field `attemptId`.\nPath: .\nObject: {videoMeta: {source: "vendor"}}')),
+    ).toBe(false);
+    expect(refusedVendorVideoMeta({ source: "hosted" }, new Error(REFUSAL))).toBe(false);
   });
 });

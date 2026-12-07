@@ -367,6 +367,22 @@ describe("constructed frames (not recorded — see fixtures/README.md)", () => {
     expect(resultIndex).toBeLessThan(parts.findIndex((p) => p.type === "finish"));
   });
 
+  it("keeps interrupted native work out of successful tool results", () => {
+    const { parts, translator } = fresh();
+    const item = { type: "commandExecution", id: "item_open", status: "inProgress", command: "sleep 120" };
+    translator.handleNotification({ method: "item/started", params: { item } });
+    translator.handleNotification({
+      method: "turn/completed",
+      params: { turn: { status: "interrupted" } },
+    });
+    expect(parts).toContainEqual(expect.objectContaining({
+      type: "tool-result",
+      toolCallId: "item_open",
+      result: { status: "inProgress", note: "still running when the turn ended" },
+      isError: true,
+    }));
+  });
+
   it("does not add a second result for a command that completed", () => {
     const { parts, translator } = fresh();
     const item = { type: "commandExecution", id: "item_done", status: "inProgress", command: "ls" };

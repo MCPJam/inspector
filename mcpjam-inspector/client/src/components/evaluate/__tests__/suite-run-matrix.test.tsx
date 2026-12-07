@@ -567,7 +567,7 @@ describe("with the backend's answer", () => {
       env: { servers: [{ serverId: "srv-plugin", name: "plugin-tools" }] },
     }));
     renderReview();
-    expect(screen.queryByText(/plugin-tools/)).toBeNull();
+    expect(screen.queryByText(/no longer in this project/)).toBeNull();
     expect(screen.getByRole("button", { name: "Start run" })).toHaveProperty(
       "disabled",
       false,

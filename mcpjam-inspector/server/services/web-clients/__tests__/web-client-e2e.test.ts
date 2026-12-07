@@ -212,9 +212,13 @@ describe.skipIf(!ENDPOINT_MERGED)(
 
       // After a reload the transcript shows the same card, with the same id.
       const history = persisted[0] as Array<{ role: string; content: unknown }>;
-      const call = (history.find((m) => m.role === "assistant" && Array.isArray(m.content))!.content as any[])[0];
+      const firstPart = (role: string): unknown => {
+        const content = history.find((m) => m.role === role && Array.isArray(m.content))?.content;
+        return Array.isArray(content) ? content[0] : undefined;
+      };
+      const call = firstPart("assistant");
       expect(call).toMatchObject({ type: "tool-call", toolCallId: input!.toolCallId, input: { message: "draw a cat" } });
-      const answer = (history.find((m) => m.role === "tool")!.content as any[])[0];
+      const answer = firstPart("tool");
       expect(answer).toMatchObject({
         toolCallId: input!.toolCallId,
         output: { type: "json", value: { content: [{ type: "text", text: "echo: draw a cat" }] } },

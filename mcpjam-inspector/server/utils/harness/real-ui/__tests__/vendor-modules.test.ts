@@ -332,7 +332,7 @@ describe("claude.ai", () => {
     });
     const walled = cannedDriver({
       url: "https://claude.ai/chat/x",
-      texts: { body: "", '[role="alert"]': "You've reached your usage limit until 3 PM" },
+      texts: { body: "", '[role="alert"] >> nth=0': "You've reached your usage limit until 3 PM" },
     });
     expect(await claudeWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
     const interstitial = cannedDriver({
@@ -343,6 +343,23 @@ describe("claude.ai", () => {
       kind: "needs_sign_in",
       reason: "human_check",
     });
+  });
+
+  it("finds a plan wall behind an unrelated alert the site shows first", async () => {
+    const walled = cannedDriver({
+      url: "https://claude.ai/chat/x",
+      texts: {
+        body: "",
+        '[role="alert"] >> nth=0': "Copied to clipboard",
+        '[role="alert"] >> nth=1': "You've reached your usage limit until 3 PM",
+      },
+    });
+    expect(await claudeWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
+    const unrelated = cannedDriver({
+      url: "https://claude.ai/chat/x",
+      texts: { body: "", '[role="alert"] >> nth=0': "Copied to clipboard" },
+    });
+    expect(await claudeWebPageModule.blocker(unrelated)).toBeUndefined();
   });
 
   it("never reads a tool result or reply in the chat as a human check or a plan wall", async () => {
@@ -390,6 +407,18 @@ describe("claude.ai", () => {
     expect(driver.press).toHaveBeenCalledWith("ArrowRight", connectors);
     expect(driver.click).toHaveBeenCalledWith(toggle);
     expect(driver.press.mock.calls.filter(([key]) => key === "Escape")).toHaveLength(3);
+  });
+
+  it("stops at a human check that shows up instead of the chat menu, as the account's sign-in", async () => {
+    const driver = cannedDriver({
+      url: "https://claude.ai/new",
+      texts: { 'iframe[src*="challenges.cloudflare.com"]': "" },
+    });
+    await expect(
+      claudeWebPageModule.enableConnector(driver, "MCPJam fixture 0a1b2c3d", { timeoutMs: 1_000 }),
+    ).rejects.toMatchObject({
+      failure: { kind: "needs_sign_in", reason: "human_check", step: "enable_connector" },
+    });
   });
 
   it("answers Always allow in the approval dialog that names the run's connector", async () => {
@@ -637,6 +666,28 @@ describe("claude.ai", () => {
       });
     });
 
+    it("never clicks Add on a form with no Name field, so nothing lands under claude.ai's name", async () => {
+      const ADD = 'role=dialog >> role=button[name="Add"s]';
+      const NAME = /textbox\[name="Name"s\]|placeholder="Name"/;
+      // The split form, whose second step draws no Name field.
+      const split = claudeConnectors([], () => "Add custom connector Step 1 of 2. Server URL.", { layout: "split" });
+      const readSplit = split.readText.bind(split);
+      split.readText = async (selector) => (NAME.test(selector) ? undefined : readSplit(selector));
+      // A one-step form: Add straight away, and no Name field.
+      const oneStep = claudeConnectors([], () => ADD_FORM);
+      const readOneStep = oneStep.readText.bind(oneStep);
+      oneStep.readText = async (selector) => {
+        if (NAME.test(selector) || selector.endsWith('role=button[name="Continue"s]')) return undefined;
+        return selector === ADD ? "Add" : readOneStep(selector);
+      };
+      for (const driver of [split, oneStep]) {
+        await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject({
+          failure: { kind: "page_changed", step: "connector", message: expect.stringContaining("no Name field") },
+        });
+        expect(driver.click).not.toHaveBeenCalledWith(ADD);
+      }
+    });
+
     it("stops as needs_sign_in when adding or connecting hands the account to a person", async () => {
       for (const [handoffAt, steps] of [["continue", 2], ["continue", 1], ["connect", 1]] as const) {
         for (const handoff of ["consent", "password"] as const) {
@@ -815,7 +866,11 @@ describe("chatgpt.com", () => {
     expect(await chatgptWebPageModule.blocker(chat)).toBeUndefined();
     const walled = cannedDriver({
       url: "https://chatgpt.com/c/x",
-      texts: { body: "", '[role="dialog"]': "You've reached the Free plan limit for GPT-5" },
+      texts: {
+        body: "",
+        '[role="dialog"] >> nth=0': "Search chats",
+        '[role="dialog"] >> nth=1': "You've reached the Free plan limit for GPT-5",
+      },
     });
     expect(await chatgptWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
     const interstitial = cannedDriver({ url: "https://chatgpt.com/", texts: { body: "Just a moment..." } });
