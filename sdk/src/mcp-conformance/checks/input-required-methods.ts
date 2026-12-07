@@ -63,6 +63,39 @@ function failureMessage(methods: readonly string[]): string {
   return `The server answered ${list} with resultType "input_required". Only prompts/get, resources/read and tools/call may ask the client for input; every other request must get its result.`;
 }
 
+/**
+ * The run reads a probe's body until the check timer ends it, so an answer
+ * whose stream stayed open (allowed: the final response only SHOULD end the
+ * stream) is lost the same way as one whose stream was dropped.
+ */
+function unreadMessage(methods: readonly string[], bodyError: string): string {
+  const list = methods.join(", ");
+  return methods.length === 1
+    ? `The answer to ${list} could not be read in full (${bodyError}), so its resultType is unknown: its stream stayed open past the check timer, or it was dropped.`
+    : `The answers to ${list} could not be read in full (${bodyError}), so their resultTypes are unknown: their streams stayed open past the check timer, or they were dropped.`;
+}
+
+/** The answers whose body could not be read, on a could-not-run. */
+const UNREAD_METHODS_DETAIL = "unreadMethods";
+
+/**
+ * The details that say why S147 could not run: the timeout marker, which the
+ * inspector reads whatever the status (it tags the row "Timed out"), and the
+ * unread answers. A could-not-run the wire turns into a failure drops them.
+ */
+const COULD_NOT_RUN_DETAILS: ReadonlySet<string> = new Set([
+  ...Object.keys(checkTimedOutDetails(0)),
+  UNREAD_METHODS_DETAIL,
+]);
+
+function withoutCouldNotRunDetails(
+  details: Record<string, unknown>
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(details).filter(([key]) => !COULD_NOT_RUN_DETAILS.has(key))
+  );
+}
+
 export function runInputRequiredMethodsCheck(
   meta: CheckMetadata,
   probes: Array<{ method: string; result: RawHttpResult }>,
@@ -99,11 +132,11 @@ export function runInputRequiredMethodsCheck(
     );
   }
   if (unread.length > 0) {
-    const methods = unread.map((entry) => entry.method).join(", ");
+    const methods = unread.map((entry) => entry.method);
     return couldNotRunResult(
       meta,
-      `The answer to ${methods} was cut off before its body could be read (${unread[0]!.bodyError}), so its resultType is unknown.`,
-      { ...details, unreadMethods: unread.map((entry) => entry.method) }
+      unreadMessage(methods, unread[0]!.bodyError),
+      { ...details, [UNREAD_METHODS_DETAIL]: methods }
     );
   }
   if (Object.keys(resultTypes).length === 0) {
@@ -135,7 +168,7 @@ export function unansweredInputRequiredResult(
   return why.unreachable !== undefined
     ? couldNotRunResult(
         meta,
-        `The server could not be reached, so no result was seen: ${why.unreachable}`,
+        `A request could not reach the server, so its result is unknown: ${why.unreachable}`,
         { resultTypes }
       )
     : couldNotRunResult(meta, checkTimedOutMessage(why.checkTimeout), {
@@ -231,7 +264,12 @@ export function withRecordedInputRequiredMethods(
   const next: MCPCheckResult =
     offending.length === 0
       ? { ...check, details }
-      : failedResult(meta, check.durationMs, failureMessage(offending), details);
+      : failedResult(
+          meta,
+          check.durationMs,
+          failureMessage(offending),
+          withoutCouldNotRunDetails(details)
+        );
   const out = [...checks];
   out[index] = next;
   return out;

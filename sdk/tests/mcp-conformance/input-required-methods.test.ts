@@ -15,6 +15,7 @@ import {
 } from "../../src/mcp-conformance/checks/helpers.js";
 import {
   runInputRequiredMethodsCheck,
+  unansweredInputRequiredResult,
   withRecordedInputRequiredMethods,
 } from "../../src/mcp-conformance/checks/input-required-methods.js";
 import type { RawHttpResult } from "../../src/mcp-conformance/raw-http.js";
@@ -147,7 +148,15 @@ describe("S147: input_required only on prompts/get, resources/read and tools/cal
   it("could not run when a list never reached the server", async () => {
     const check = await run({ unanswered: "prompts/list" });
     expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("could not be reached");
+    expect(check.error?.message).toContain(
+      "A request could not reach the server, so its result is unknown"
+    );
+    // The answers seen before it stay, so a violation the wire shows later
+    // can still fail the check.
+    expect(check.details?.resultTypes).toEqual({
+      "server/discover": "complete",
+      "tools/list": "complete",
+    });
   });
 
   it("still fails a violation seen before a list that never reached the server", async () => {
@@ -163,6 +172,10 @@ describe("S147: input_required only on prompts/get, resources/read and tools/cal
     const check = await run({ hang: "prompts/list", checkTimeout: 300 });
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain("did not answer within");
+    expect(check.details).toMatchObject({
+      timedOut: true,
+      resultTypes: { "server/discover": "complete", "tools/list": "complete" },
+    });
   });
 
   it.each(["2025-11-25", "2025-06-18", "2025-03-26"])(
@@ -197,6 +210,16 @@ describe("S147 on the results the other checks got", () => {
     origin: `POST ${requestMethod}`,
     ...extra,
   });
+  const answered = (resultType: string): RawHttpResult =>
+    ({
+      status: 200,
+      bodyText: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { resultType },
+      }),
+      json: { jsonrpc: "2.0", id: 1, result: { resultType } },
+    }) as unknown as RawHttpResult;
 
   it("passes input_required on tools/call, prompts/get and resources/read", () => {
     const [check] = withRecordedInputRequiredMethods(
@@ -292,6 +315,39 @@ describe("S147 on the results the other checks got", () => {
     expect(kept).toBe(unanswered);
   });
 
+  it("fails a timed-out check on a violation the wire shows, without the timeout marker", () => {
+    const timedOut = unansweredInputRequiredResult(
+      meta,
+      [
+        { method: "server/discover", result: answered("complete") },
+        { method: "tools/list", result: answered("complete") },
+      ],
+      0,
+      { checkTimeout: 300 }
+    );
+    expect(verdict(timedOut)).toBe("could-not-run");
+    expect(timedOut.details).toMatchObject({ timedOut: true, timeoutMs: 300 });
+
+    const [failed] = withRecordedInputRequiredMethods(
+      [timedOut],
+      [answer("completion/complete", "input_required")],
+      VERSION
+    );
+    expect(failed!.status).toBe("failed");
+    expect(failed!.error?.message).toContain(
+      "answered completion/complete with"
+    );
+    // Only a could-not-run says why it could not run: the inspector tags any
+    // check whose details carry `timedOut` as "Timed out".
+    expect(failed!.details).toEqual({
+      resultTypes: {
+        "server/discover": "complete",
+        "tools/list": "complete",
+        "completion/complete": "input_required",
+      },
+    });
+  });
+
   it("leaves a check blocked by Server Discover, and a failure from outside the check", () => {
     const blocked = blockedResult(
       meta,
@@ -319,12 +375,6 @@ describe("S147 on the results the other checks got", () => {
   });
 
   it("could not run when a list's body was cut off, unless a violation was seen", () => {
-    const answered = (resultType: string): RawHttpResult =>
-      ({
-        status: 200,
-        bodyText: JSON.stringify({ jsonrpc: "2.0", id: 1, result: { resultType } }),
-        json: { jsonrpc: "2.0", id: 1, result: { resultType } },
-      }) as unknown as RawHttpResult;
     const cutOff = {
       status: 200,
       bodyText: "",
@@ -341,8 +391,34 @@ describe("S147 on the results the other checks got", () => {
       0
     );
     expect(verdict(unread)).toBe("could-not-run");
-    expect(unread.error?.message).toContain("tools/list was cut off");
+    expect(unread.error?.message).toContain(
+      "The answer to tools/list could not be read in full"
+    );
     expect(unread.details?.unreadMethods).toEqual(["tools/list"]);
+
+    const [failed] = withRecordedInputRequiredMethods(
+      [unread],
+      [answer("completion/complete", "input_required")],
+      VERSION
+    );
+    expect(failed!.status).toBe("failed");
+    expect(failed!.details).not.toHaveProperty("unreadMethods");
+
+    const bothUnread = runInputRequiredMethodsCheck(
+      meta,
+      [
+        { method: "server/discover", result: answered("complete") },
+        { method: "tools/list", result: cutOff },
+        { method: "prompts/list", result: cutOff },
+      ],
+      0
+    );
+    expect(bothUnread.error?.message).toContain(
+      "The answers to tools/list, prompts/list could not be read in full"
+    );
+    expect(bothUnread.error?.message).toContain(
+      "their resultTypes are unknown"
+    );
 
     const seen = runInputRequiredMethodsCheck(
       meta,
