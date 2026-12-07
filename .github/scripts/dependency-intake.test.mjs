@@ -109,32 +109,39 @@ test("an @mcpjam name aliased to a third-party package is intake", () => {
   );
 });
 
-test("an @mcpjam name with a git, URL, file or link spec is intake", () => {
+test("an @mcpjam name is ours only with a registry range, dist-tag, workspace link or @mcpjam alias", () => {
+  const intake = [
+    "github:someone/pkg",
+    "someone/pkg",
+    "git+https://example.com/pkg.git",
+    "https://example.com/pkg.tgz",
+    "file:../pkg",
+    "link:../pkg",
+    "foo.tgz",
+    "pkg.tar.gz",
+    "..\\pkg",
+    "~/x",
+    "npm:@mcpjam/sdk@file:../sdk",
+  ];
+  const own = [
+    "workspace:*",
+    "latest",
+    "*",
+    "1.2.3",
+    "^1.2.3 || 2.x",
+    ">=1.0.0-beta.1 <2",
+    "1.0.0 - 2.0.0",
+    "npm:@mcpjam/sdk",
+    "npm:@mcpjam/sdk@^10.2.0",
+  ];
+  const deps = (specs, prefix) =>
+    Object.fromEntries(specs.map((spec, i) => [`@mcpjam/${prefix}${i}`, spec]));
   assert.deepEqual(
     addedDependencies(
       {},
-      {
-        dependencies: {
-          "@mcpjam/a": "github:someone/pkg",
-          "@mcpjam/b": "someone/pkg",
-          "@mcpjam/c": "git+https://example.com/pkg.git",
-          "@mcpjam/d": "https://example.com/pkg.tgz",
-          "@mcpjam/e": "file:../pkg",
-          "@mcpjam/f": "link:../pkg",
-          "@mcpjam/g": "workspace:*",
-          "@mcpjam/h": "latest",
-          "@mcpjam/i": "^1.2.3 || 2.x",
-        },
-      },
+      { dependencies: { ...deps(intake, "x"), ...deps(own, "o") } },
     ),
-    [
-      "@mcpjam/a",
-      "@mcpjam/b",
-      "@mcpjam/c",
-      "@mcpjam/d",
-      "@mcpjam/e",
-      "@mcpjam/f",
-    ],
+    Object.keys(deps(intake, "x")).sort(),
   );
 });
 

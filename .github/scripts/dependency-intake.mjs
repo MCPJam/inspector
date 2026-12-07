@@ -38,16 +38,40 @@ export function addedDependencies(base, head) {
   return [...added].sort();
 }
 
+// A registry version or range such as `1.2.3`, `^1.2`, `>=1 <2 || 3.x` or `*`.
+// The script runs without installing packages, so this stands in for `semver`.
+const COMPARATOR =
+  "(?:[~^]|[<>]=?|=)?v?(?:\\d+|[xX*])(?:\\.(?:\\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?";
+const COMPARATOR_SET = `${COMPARATOR}(?:\\s+(?:-\\s+)?${COMPARATOR})*`;
+const RANGE = new RegExp(
+  `^\\s*${COMPARATOR_SET}(?:\\s*\\|\\|\\s*${COMPARATOR_SET})*\\s*$`,
+);
+const DIST_TAG = /^[a-z][a-z0-9._-]*$/i;
+const ARCHIVE = /\.(tgz|tar|tar\.gz)$/i;
+
+const fromRegistry = (spec) =>
+  RANGE.test(spec) || (DIST_TAG.test(spec) && !ARCHIVE.test(spec));
+
 // An `npm:` alias installs its target, so `"@mcpjam/x": "npm:gray-matter@4"`
-// is third-party code under our scope. Git, URL, `file:` and `link:` specs can
-// install anything too, so under our scope only a registry range or tag (no
-// `:` or `/`) or a `workspace:` link counts as ours.
+// is third-party code under our scope. Git, URL, path and tarball specs can
+// install anything too, so under our scope only a registry range or dist-tag,
+// a `workspace:` link, or an alias to another @mcpjam package counts as ours.
 function isOwn(name, spec) {
   if (typeof spec !== "string") return false;
-  if (spec.startsWith("npm:")) return spec.slice(4).startsWith(OWN_SCOPE);
+  if (spec.startsWith("npm:")) {
+    const target = spec.slice(4);
+    if (!target.startsWith(OWN_SCOPE)) return false;
+    const rest = target.slice(OWN_SCOPE.length);
+    const at = rest.indexOf("@");
+    const pkg = at === -1 ? rest : rest.slice(0, at);
+    return (
+      /^[a-z0-9._-]+$/i.test(pkg) &&
+      (at === -1 || fromRegistry(rest.slice(at + 1)))
+    );
+  }
   return (
     name.startsWith(OWN_SCOPE) &&
-    (spec.startsWith("workspace:") || !/[:/]/.test(spec))
+    (spec.startsWith("workspace:") || fromRegistry(spec))
   );
 }
 
