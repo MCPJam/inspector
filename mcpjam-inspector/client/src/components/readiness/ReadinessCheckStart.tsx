@@ -9,7 +9,6 @@ export function ReadinessRunNotice({
   directoryName,
   running,
   failure,
-  recordError,
   unavailable,
   cancelled,
   onCancel,
@@ -17,7 +16,6 @@ export function ReadinessRunNotice({
   directoryName: string;
   running: boolean;
   failure?: string | null;
-  recordError: boolean;
   unavailable: boolean;
   cancelled: boolean;
   onCancel?: () => void;
@@ -47,11 +45,6 @@ export function ReadinessRunNotice({
         </section>
       )}
       {!running && failure && <ErrorCard error={failure} />}
-      {recordError && (
-        <p role="alert" className="text-sm text-destructive">
-          Could not load saved checks. Select Retry loading checks to try again.
-        </p>
-      )}
       {unavailable && (
         <p className="text-sm text-muted-foreground">
           Choose a saved remote server to run checks.
@@ -69,7 +62,6 @@ export function ReadinessRunNotice({
 export function ReadinessCheckStart({
   directoryName,
   server,
-  running,
   loading,
   runNotice,
   runAction,
@@ -77,7 +69,6 @@ export function ReadinessCheckStart({
 }: {
   directoryName: string;
   server: SavedServer["server"];
-  running: boolean;
   loading: boolean;
   runNotice: ReactNode;
   runAction: ReactNode;
@@ -87,7 +78,6 @@ export function ReadinessCheckStart({
   const address = config && "url" in config ? String(config.url) : "";
   const endpoint = URL.canParse(address) ? new URL(address) : undefined;
   const location = endpoint ? endpoint.host + endpoint.pathname : undefined;
-  if (running) return runNotice;
   return (
     <div className="space-y-4 md:max-w-2xl">
       <section

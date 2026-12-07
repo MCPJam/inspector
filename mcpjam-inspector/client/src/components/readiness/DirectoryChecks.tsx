@@ -116,6 +116,9 @@ export function DirectoryChecks({
     error ??
     session.error ??
     run.error ??
+    (recordState === "error"
+      ? "Could not load saved checks. Select Retry loading checks to try again."
+      : undefined) ??
     (windowRun?.status === "failed"
       ? (windowRun.errorMessage ?? "Readiness checks did not finish. Select Retry checks to run them again.")
       : undefined);
@@ -263,7 +266,6 @@ export function DirectoryChecks({
       directoryName={directoryName}
       running={running}
       failure={failure}
-      recordError={recordState === "error"}
       unavailable={run.status === "unavailable"}
       cancelled={cancelled}
       onCancel={
@@ -368,17 +370,16 @@ export function DirectoryChecks({
             scope={scope}
             runId={resultsRunId}
             steps={steps}
-            beforeResults={
+            beforeResults={running ? runNotice : (
               <ReadinessCheckStart
                 directoryName={directoryName}
                 server={server.server}
-                running={running}
                 loading={recordState === "loading"}
                 runNotice={runNotice}
                 runAction={runAction}
                 packageControls={packageControls}
               />
-            }
+            )}
           />
         </div>
       )}

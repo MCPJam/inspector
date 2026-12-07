@@ -57,15 +57,12 @@ export function ReadinessCheckProgress({
                 : `${blockers} ${blockers === 1 ? "blocker" : "blockers"} remaining`}
             </h2>
             {!unavailable && original > 0 && (
-              <p className="text-xs text-muted-foreground">
-                {cleared} of {original} original blockers cleared
-              </p>
-            )}
-            {!unavailable && original > 0 && (
-              <Progress
-                aria-label="Original blockers cleared"
-                value={(cleared / original) * 100}
-              />
+              <>
+                <p className="text-xs text-muted-foreground">
+                  {cleared} of {original} original blockers cleared
+                </p>
+                <Progress aria-label="Original blockers cleared" value={(cleared / original) * 100} />
+              </>
             )}
             {progress && (
               <p className="text-sm">
