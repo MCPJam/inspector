@@ -12,6 +12,7 @@
  */
 import type { RequestedModelSelection } from "@mcpjam/sdk/browser";
 import type {
+  CreditRecovery,
   SwarmSessionVerdict,
   JourneyRunVerdictSummary,
   SwarmReport,
@@ -245,6 +246,8 @@ export interface JourneyRunAttempt {
   /** Human string; historical rows may still hold a raw provider payload, so
    * render through `humanizeSwarmAttemptError`. */
   errorMessage: string | null;
+  /** A credit refusal's structured step, when the attempt stored one. */
+  recovery?: CreditRecovery | null;
   /**
    * The session's execution record — what the target model actually ran on
    * (backend `lib/executionRecord.ts`). Absent on sessions recorded before

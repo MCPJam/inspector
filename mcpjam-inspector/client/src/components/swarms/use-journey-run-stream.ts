@@ -278,6 +278,9 @@ export function useJourneyRunStream(
               ...(wave ? { swarmRunGroupId: wave } : {}),
               ...(organization ? { organizationId: organization } : {}),
               message: event.errorMessage,
+              ...(event.type === "attempt_status" && event.recovery
+                ? { recovery: event.recovery }
+                : {}),
               surface: "swarm",
             });
           } else if (event.type === "error") {

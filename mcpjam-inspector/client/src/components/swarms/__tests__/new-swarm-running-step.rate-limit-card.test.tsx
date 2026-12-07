@@ -255,6 +255,34 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     });
   });
 
+  it("hands a stored attempt's recovery to the limit dialog", () => {
+    useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");
+    runFixture.status = "running";
+    const view = renderStep();
+    const recovery = {
+      version: 1 as const,
+      reason: "invoiced_org",
+      action: "contact_support" as const,
+      actor: "support" as const,
+    };
+
+    runFixture.status = "completed";
+    attempts = [
+      {
+        ...attempt,
+        errorCode: "user_rate_limit",
+        errorMessage: "Credits exhausted",
+        recovery,
+      },
+    ];
+    view.rerender(stepElement());
+
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      recovery,
+    });
+  });
+
   it("hands the live stream the swarm's organization along with the run's wave", () => {
     // The stream raises its own limit notices; without the organization the
     // wave they speak for would belong to nobody.

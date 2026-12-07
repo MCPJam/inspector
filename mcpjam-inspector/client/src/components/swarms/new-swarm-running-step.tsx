@@ -383,6 +383,7 @@ function RunLiveBridge({
         organizationId,
         code: attempt.errorCode ?? undefined,
         message: attempt.errorMessage,
+        ...(attempt.recovery ? { recovery: attempt.recovery } : {}),
         surface: "swarm",
       });
     }
