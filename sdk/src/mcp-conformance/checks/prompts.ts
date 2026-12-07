@@ -22,6 +22,7 @@ import {
   undeclaredCapabilityResult,
 } from "./helpers.js";
 import { isRfc3986Uri } from "./uri-format.js";
+import { isStandardBase64 } from "../../base64.js";
 
 const PROMPT_RESOURCE_URI_CHECK_ID =
   "prompt-embedded-resource-uri-valid" as const;
@@ -29,31 +30,7 @@ const PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID =
   "prompt-embedded-resource-mime-type" as const;
 const PROMPT_RESOURCE_CONTENT_CHECK_ID =
   "prompt-embedded-resource-text-or-blob" as const;
-
-// Standard Base64 (RFC 4648) with its padding. The same helper as Audit-29's
-// image check; keep one copy when both land. Unlike `atob()` it rejects
-// missing padding and spaces, and unlike ajv-formats' `byte` regex a newline
-// can't sneak bad data past it and large blobs can't overflow the stack.
-function isStandardBase64(data: string): boolean {
-  if (data.length % 4 !== 0) return false;
-  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  const contentLength = data.length - padding;
-  for (let index = 0; index < contentLength; index += 1) {
-    const code = data.charCodeAt(index);
-    if (
-      !(
-        (code >= 0x41 && code <= 0x5a) ||
-        (code >= 0x61 && code <= 0x7a) ||
-        (code >= 0x30 && code <= 0x39) ||
-        code === 0x2b ||
-        code === 0x2f
-      )
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
+const PROMPT_IMAGE_DATA_CHECK_ID = "prompt-image-data-base64" as const;
 
 type PromptRequestFailure = { promptName: string; message: string };
 type MissingPromptArguments = { promptName: string; argumentNames: string[] };
@@ -63,7 +40,10 @@ type InvalidEmbeddedResource = {
   messageIndex: number;
   problem: ResourceProblem;
 };
-/** Grades one embedded resource: its problem, or undefined when it passes. */
+/**
+ * Grades one graded block (an embedded resource, or an image content block):
+ * its problem, or undefined when it passes.
+ */
 type ResourceGrade = (
   resource: Record<string, unknown>,
 ) => ResourceProblem | undefined;
@@ -94,6 +74,15 @@ const gradeResourceContent: ResourceGrade = (resource) => {
   return "text" in resource || "blob" in resource ? "invalid" : "missing";
 };
 
+// Standard Base64 (RFC 4648) with its padding, the same rule as the
+// text-or-blob check. Empty data is valid Base64; the image is not decoded.
+const gradeImageData: ResourceGrade = (image) => {
+  if (typeof image.data === "string" && isStandardBase64(image.data)) {
+    return undefined;
+  }
+  return "data" in image ? "invalid" : "missing";
+};
+
 /**
  * The required arguments a prompt pick leaves out. Every spec revision has the
  * server refuse that call (`-32602`), so it is setup to fix, not a server
@@ -119,9 +108,10 @@ function missingArgumentsMessage(missing: MissingPromptArguments[]): string {
 }
 
 /**
- * Reads the raw `prompts/get` result, so a resource the SDK rejected (for
- * example one with no `uri`, a `null` `mimeType`, or no text and no blob) is
- * still graded.
+ * Reads the raw `prompts/get` result, so a block the SDK rejected (for example
+ * a resource with no `uri`, a `null` `mimeType`, or no text and no blob, or an
+ * image whose data is not Base64) is still graded. `blockType` picks the
+ * blocks the rule grades: each embedded `resource`, or each `image` block.
  * Anything malformed that the rule doesn't cover is a request failure: it
  * can't be graded, and it is not a Fail.
  */
@@ -129,6 +119,7 @@ function inspectPromptResources(
   result: unknown,
   promptName: string,
   gradeResource: ResourceGrade,
+  blockType: GradedBlockType,
 ): {
   invalidResources: InvalidEmbeddedResource[];
   requestFailures: PromptRequestFailure[];
@@ -159,7 +150,16 @@ function inspectPromptResources(
       });
       return;
     }
-    if (content.type !== "resource") return;
+    if (content.type !== blockType) return;
+    if (blockType === "image") {
+      const problem = gradeResource(content);
+      if (problem) {
+        invalidResources.push({ promptName, messageIndex, problem });
+        return;
+      }
+      validResourceCount += 1;
+      return;
+    }
     if (!isRecord(content.resource)) {
       requestFailures.push({
         promptName,
@@ -178,10 +178,18 @@ function inspectPromptResources(
   return { invalidResources, requestFailures, validResourceCount };
 }
 
+type GradedBlockType = "resource" | "image";
+
 interface EmbeddedResourceRule {
   gradeResource: ResourceGrade;
-  /** The details key that lists the resources that broke the rule. */
-  detailsKey: "invalidUris" | "missingMimeType" | "invalidResources";
+  /** The content blocks this rule grades. Defaults to embedded resources. */
+  blockType?: GradedBlockType;
+  /** The details key that lists the blocks that broke the rule. */
+  detailsKey:
+    | "invalidUris"
+    | "missingMimeType"
+    | "invalidResources"
+    | "invalidImages";
   failMessage: string;
   notApplicableMessage: string;
 }
@@ -238,6 +246,7 @@ async function runEmbeddedResourceCheck(
       raw,
       promptName,
       rule.gradeResource,
+      rule.blockType ?? "resource",
     );
     invalidResources.push(...inspected.invalidResources);
     requestFailures.push(...inspected.requestFailures);
@@ -317,7 +326,8 @@ async function runEmbeddedResourceCheck(
   }
   if (validResourceCount > 0) {
     return passedResult(check, Date.now() - startedAt, {
-      resourceCount: validResourceCount,
+      [rule.blockType === "image" ? "imageCount" : "resourceCount"]:
+        validResourceCount,
       prompts,
     });
   }
@@ -417,6 +427,23 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           "Add text or valid Base64 blob data to each embedded resource listed below.",
         notApplicableMessage:
           "Select a prompt that returns an embedded resource to check its text or blob.",
+      });
+    },
+  },
+  {
+    id: PROMPT_IMAGE_DATA_CHECK_ID,
+    category: "prompts",
+    capability: "prompts",
+    ...PROTOCOL_CHECK_CATALOG[PROMPT_IMAGE_DATA_CHECK_ID],
+    run(ctx) {
+      return runEmbeddedResourceCheck(this, ctx, {
+        gradeResource: gradeImageData,
+        blockType: "image",
+        detailsKey: "invalidImages",
+        failMessage:
+          "Encode the data of each image listed below as standard Base64.",
+        notApplicableMessage:
+          "Select a prompt that returns an image to check its Base64 data.",
       });
     },
   },

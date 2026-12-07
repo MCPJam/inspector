@@ -14,6 +14,7 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { handleMCPJamFreeChatModel } from "../mcpjam-stream-handler";
 import { handleHostedOrgChatModel } from "../org-model-stream-handler";
 import type { PartialTurnTrace } from "../../services/chat-turn/partial-turn-save.js";
+import { prepareHostedContextCompactionStep } from "../context-compaction/hosted-runtime.js";
 
 let lastExecution: Promise<void> | null = null;
 let writtenChunks: Array<{ type?: string }> = [];
@@ -42,6 +43,20 @@ vi.mock("@/shared/http-tool-calls", async (importOriginal) => ({
   hasUnresolvedToolCalls: vi.fn().mockReturnValue(false),
   executeToolCallsFromMessages: vi.fn(),
 }));
+
+// Passes through; a test makes one step's compaction fail before its request.
+vi.mock("../context-compaction/hosted-runtime.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../context-compaction/hosted-runtime.js")
+    >();
+  return {
+    ...actual,
+    prepareHostedContextCompactionStep: vi.fn(
+      actual.prepareHostedContextCompactionStep,
+    ),
+  };
+});
 
 // Pulls in an optional package at load time; no harness turn runs here.
 vi.mock("../harness/run-harness-turn", () => ({ runHarnessTurn: vi.fn() }));
@@ -330,6 +345,30 @@ describe("hosted engine: partial turns", () => {
         finishReason: "error",
       }),
     );
+  });
+
+  it("a step that fails before its model request has no model span", async () => {
+    const onPartialTurn = vi.fn(async (_trace: PartialTurnTrace) => {});
+    global.fetch = vi.fn();
+    vi.mocked(prepareHostedContextCompactionStep).mockRejectedValueOnce(
+      new Error("summary failed"),
+    );
+
+    await handleMCPJamFreeChatModel(turn({ onPartialTurn }));
+    await lastExecution;
+
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(onPartialTurn).toHaveBeenCalledTimes(1);
+    const trace = onPartialTurn.mock.calls[0]![0];
+    expect(trace.outcome).toBe("failed");
+    expect(trace.spans).toContainEqual(
+      expect.objectContaining({
+        category: "step",
+        stepIndex: 0,
+        status: "error",
+      }),
+    );
+    expect(trace.spans.some((span) => span.category === "llm")).toBe(false);
   });
 
   it("an abort-shaped error on the first model call saves its step, failed and cancelled", async () => {

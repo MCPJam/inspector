@@ -4196,6 +4196,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       // A resend after a busy refusal restarts the model's clock, so time
       // spent waiting for spending admission stays out of its latency.
       if (admissionAttempts++ > 0) llmStartAbs = Date.now();
+      openStep.llmStartMs = turnMs(llmStartAbs);
       return fetch(`${process.env.CONVEX_HTTP_URL}${dispatchPath}`, {
         method: "POST",
         headers: convexHeaders,
@@ -4636,7 +4637,6 @@ async function processOneStep(ctx: StepContext): Promise<{
         ? Math.max(0, firstChunkAt - llmStartAbs)
         : undefined,
   };
-  openStep.llmStartMs = turnMs(llmStartAbs);
   const { finishReason, cost } = harnessSpanMeta;
   openStep.llm = { ...stepUsage, endMs: turnMs(llmEndAbs), finishReason, cost };
 

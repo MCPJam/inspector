@@ -87,6 +87,14 @@ describe("conformanceCheckSourceUrl", () => {
     }
   );
 
+  it("links prompt-image-data-base64 to image content on every rubric revision", () => {
+    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]) {
+      expect(
+        conformanceCheckSourceUrl("prompt-image-data-base64", version)
+      ).toContain("/server/prompts#image-content");
+    }
+  });
+
   it("links resource-uri-valid to resource security on every rubric revision", () => {
     for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]) {
       expect(conformanceCheckSourceUrl("resource-uri-valid", version)).toContain(

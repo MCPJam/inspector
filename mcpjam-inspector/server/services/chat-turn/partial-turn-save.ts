@@ -70,13 +70,18 @@ export function savedTurnLabels(
   if (!failure) return { outcome: "failed" };
   return {
     outcome: "failed",
-    spans: stampFailedSpans({
-      spans,
-      failMs: failure.atMs,
-      errorType: failure.errorType ?? "_OTHER",
-      stripMessageRanges: false,
-    }),
+    spans: stampFailure(spans, failure),
   };
+}
+
+/** `spans` with the ones `failure` closed given its cause. */
+function stampFailure(spans: readonly EvalTraceSpan[], failure: TurnFailure) {
+  return stampFailedSpans({
+    spans,
+    failMs: failure.atMs,
+    errorType: failure.errorType ?? "_OTHER",
+    stripMessageRanges: false,
+  });
 }
 
 /**
@@ -103,7 +108,14 @@ export function partialTurnTrace(input: {
     ended.outcome === "stopped" && input.stopAt !== undefined
       ? input.stopAt
       : Date.now();
-  const failMs = input.failure?.atMs ?? endedAt - trace.startedAt;
+  const { failure } = input;
+  // A failure recorded before the open step began was retried past (context
+  // compaction): it keeps the spans it closed, and the turn ended later.
+  const retried =
+    failure !== undefined &&
+    (input.openSteps ?? []).some((step) => step.startMs > failure.atMs);
+  const ending = retried ? undefined : failure;
+  const failMs = ending?.atMs ?? endedAt - trace.startedAt;
   const spans =
     ended.outcome === "stopped"
       ? settleSpansForStop({
@@ -114,14 +126,14 @@ export function partialTurnTrace(input: {
         })
       : stampFailedSpans({
           spans: withOpenSpans({
-            spans: trace.spans,
+            spans: retried ? stampFailure(trace.spans, failure) : trace.spans,
             atMs: failMs,
             failed: true,
             openSteps: input.openSteps,
             openToolCalls: input.openToolCalls,
           }),
           failMs,
-          errorType: input.failure?.errorType ?? ended.errorType ?? "_OTHER",
+          errorType: ending?.errorType ?? ended.errorType ?? "_OTHER",
           stripMessageRanges: true,
         });
   if (spans.length === 0) return undefined;
