@@ -104,6 +104,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Resource URI Valid",
     description: "Listed resources include a valid URI.",
   },
+  "resource-custom-uri-scheme-rfc3986": {
+    title: "Resource URI Scheme",
+    description:
+      "Resource URI schemes and literal resource-template scheme prefixes conform to RFC 3986.",
+  },
   "protocol-invalid-method-error": {
     title: "Invalid Method Error",
     description:

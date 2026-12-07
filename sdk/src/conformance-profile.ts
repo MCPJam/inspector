@@ -124,11 +124,12 @@ export interface ConformanceProfile {
  * v2026-12-04.2 adds the embedded prompt resource URI check.
  * v2026-12-04.3 adds the embedded prompt resource MIME type check.
  * v2026-12-04.4 adds the embedded prompt resource text-or-blob check.
- * v2026-12-05.1 adds the listed resource URI check.
+ * v2026-12-06.1 adds the RFC 3986 resource URI scheme check.
+ * v2026-12-06.2 adds the listed resource URI check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-05.1",
+  version: "2026-12-06.2",
   scored: [
     "server-initialize",
     "ping",
@@ -145,6 +146,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "prompt-embedded-resource-text-or-blob",
     "resources-list",
     "resource-uri-valid",
+    "resource-custom-uri-scheme-rfc3986",
     "protocol-invalid-method-error",
     "localhost-host-rebinding-rejected",
     "server-sse-polling-session",

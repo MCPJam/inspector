@@ -85,8 +85,9 @@ describe("MCPConformanceTest", () => {
       expect(result.categorySummary.protocol.passed).toBe(2);
       expect(result.categorySummary.tools.passed).toBe(2);
       expect(result.categorySummary.prompts.passed).toBe(1);
-      // `resources-list` plus `resource-uri-valid`: the mock lists valid URIs.
-      expect(result.categorySummary.resources.passed).toBe(2);
+      // `resources-list`, `resource-uri-valid` and the URI scheme check: the
+      // mock lists valid URIs.
+      expect(result.categorySummary.resources.passed).toBe(3);
       expect(result.categorySummary.security.passed).toBe(1);
       expect(result.categorySummary.transport.passed).toBe(6);
 

@@ -16,6 +16,7 @@ import {
   undeclaredCapabilityResult,
 } from "./helpers.js";
 import { isRfc3986Uri } from "./uri-format.js";
+import { RESOURCE_CUSTOM_URI_SCHEME_CHECK } from "./resource-custom-uri-scheme.js";
 
 const RESOURCE_URI_CHECK_ID = "resource-uri-valid" as const;
 
@@ -134,4 +135,7 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
       });
     },
   },
+  // After Resources List: it sends nothing, so it must not be the first
+  // applicable check that carries a failed connect.
+  RESOURCE_CUSTOM_URI_SCHEME_CHECK,
 ];

@@ -117,6 +117,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "prompt-embedded-resource-text-or-blob": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
   "resource-uri-valid": ["legacy", "modern"],
+  "resource-custom-uri-scheme-rfc3986": ["legacy", "modern"],
   // logging/setLevel was removed in 2026-07-28; advertising logging does not
   // make this legacy method applicable to a modern server.
   "logging-set-level": ["legacy"],
@@ -162,6 +163,7 @@ export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
   Record<MCPCheckId, McpProtocolVersion>
 > = {
   "modern-tool-output-schema-conformant": "2025-06-18",
+  "resource-custom-uri-scheme-rfc3986": "2025-06-18",
 };
 
 /**
