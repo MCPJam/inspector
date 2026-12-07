@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readReleaseWebappIntent } from "./release-webapp-intent.mjs";
 
 const PRODUCTION_REPOSITORY = "MCPJam/inspector";
+const RELEASE_WEBAPP_CALL = "deploy-webapp";
+const RELEASE_WEBAPP_DEPLOY = "deploy-webapp / deploy";
 
 const PRODUCTION_WORKFLOWS = new Map([
   [
@@ -24,10 +27,10 @@ const PRODUCTION_WORKFLOWS = new Map([
         { name: "finalize", required: false },
         { name: "shipped", required: false },
         { name: "deploy-backend-prod", required: false },
-        { name: "deploy-webapp / deploy", required: false },
+        { name: RELEASE_WEBAPP_DEPLOY, required: false },
         {
           name: "deploy-webapp / smoke / smoke",
-          requiredAfter: "deploy-webapp / deploy",
+          requiredAfter: RELEASE_WEBAPP_DEPLOY,
         },
         {
           name: "deploy-slack-app / Deploy to Railway",
@@ -145,6 +148,14 @@ function isExpectedJob(expectedJob, jobs) {
   return true;
 }
 
+function supersededByWebappSkip(job, bare) {
+  return (
+    bare?.conclusion === "skipped" &&
+    Number.isSafeInteger(bare.run_attempt) &&
+    job?.run_attempt < bare.run_attempt
+  );
+}
+
 function httpsBaseUrl(value) {
   let url;
   try {
@@ -194,7 +205,7 @@ async function getGitHubJson(path, { apiUrl, token, fetchImpl }) {
 
 export function buildDeploymentNotification(
   event,
-  { repository, serverUrl, workflowPath, jobs },
+  { repository, serverUrl, workflowPath, jobs, releaseWebappIntent = "unknown" },
 ) {
   const run = candidateRun(event, repository);
   const workflow = PRODUCTION_WORKFLOWS.get(workflowPath);
@@ -209,10 +220,38 @@ export function buildDeploymentNotification(
     return null;
   }
 
+  const webappRequested =
+    workflow.name === "Release" && releaseWebappIntent === "requested";
+  if (workflow.name === "Release") {
+    const bare = jobs.find((job) => job.name === RELEASE_WEBAPP_CALL);
+    const deploy = jobs.find((job) => job.name === RELEASE_WEBAPP_DEPLOY);
+    const unknownReplacement =
+      releaseWebappIntent === "unknown" &&
+      (!deploy || supersededByWebappSkip(deploy, bare));
+    // Keep prior notices if all we have is a bare skip with unknown intent.
+    // A later nested deploy independently establishes a new call lineage.
+    if (!unknownReplacement) {
+      jobs = jobs.filter(
+        (job) =>
+          !job.name.startsWith(RELEASE_WEBAPP_CALL + " / ") ||
+          !supersededByWebappSkip(job, bare),
+      );
+    }
+    if (
+      webappRequested &&
+      bare?.conclusion === "skipped" &&
+      !jobs.some((job) => job.name === RELEASE_WEBAPP_DEPLOY)
+    ) {
+      jobs.push({ ...bare, name: RELEASE_WEBAPP_DEPLOY });
+    }
+  }
+
   const problems = [];
   for (const expectedJob of workflow.jobs) {
     const job = jobs.find((item) => item.name === expectedJob.name);
-    const expected = isExpectedJob(expectedJob, jobs);
+    const expected =
+      (webappRequested && expectedJob.name === RELEASE_WEBAPP_DEPLOY) ||
+      isExpectedJob(expectedJob, jobs);
     // Discord can finish green when its provisioning guard skips the rollout.
     const stepName = job?.conclusion === "success" && expectedJob.requiredStep;
     const outcome = stepName
@@ -284,6 +323,7 @@ export async function fetchDeploymentNotification(
   if (!candidate) return null;
 
   const jobsByName = new Map();
+  const preflights = [];
   for (let attempt = run.run_attempt; attempt >= 1; attempt -= 1) {
     const jobs = [];
     let page = 1;
@@ -312,14 +352,44 @@ export async function fetchDeploymentNotification(
       page += 1;
     } while (jobs.length < totalCount);
 
+    if (candidate.workflow.name === "Release") {
+      const entries = jobs.filter((job) => job.name === "preflight");
+      if (entries.length > 0) {
+        preflights.push({
+          attempt,
+          job: entries.length === 1 ? entries[0] : null,
+        });
+      }
+    }
     for (const job of jobs) {
       if (!jobsByName.has(job.name)) {
-        jobsByName.set(job.name, job);
+        jobsByName.set(job.name, { ...job, run_attempt: attempt });
       }
     }
   }
 
+  let releaseWebappIntent = "unknown";
+  if (candidate.workflow.name === "Release") {
+    const bare = jobsByName.get(RELEASE_WEBAPP_CALL);
+    const nested = jobsByName.get(RELEASE_WEBAPP_DEPLOY);
+    const deploy = supersededByWebappSkip(nested, bare) ? undefined : nested;
+    if (!deploy || deploy.conclusion === "skipped") {
+      const relevantAttempt =
+        deploy?.run_attempt ??
+        (bare?.conclusion === "skipped" ? bare.run_attempt : run.run_attempt);
+      const preflight = preflights.find(({ attempt }) => attempt <= relevantAttempt);
+      if (preflight?.job) {
+        releaseWebappIntent = await readReleaseWebappIntent(
+          run,
+          preflight.job,
+          preflight.attempt,
+          { apiUrl, token, fetchImpl },
+        );
+      }
+    }
+  }
   return buildDeploymentNotification(event, {
+    releaseWebappIntent,
     repository,
     serverUrl,
     workflowPath: candidate.workflow.path,
