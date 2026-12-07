@@ -61,12 +61,14 @@ export function PortalStepRail({
   active,
   marked,
   onSelect,
+  showCompletionMarks = true,
 }: {
   label: string;
   steps: readonly RailStep[];
   active: number;
   marked: (index: number) => boolean;
   onSelect: (index: number) => void;
+  showCompletionMarks?: boolean;
 }) {
   return (
     <nav aria-label={label} className="w-56 shrink-0 pt-1">
@@ -76,7 +78,7 @@ export function PortalStepRail({
           // The portal's tick: nothing required is missing. Never a pass of
           // MCPJam's checks, whose open results show as counts beside it. The
           // review page has none, since MCPJam does not submit.
-          const done = marked(index) && toFix === 0 && index < steps.length - 1;
+          const done = showCompletionMarks && marked(index) && toFix === 0 && index < steps.length - 1;
           return (
             <li
               key={step.id}

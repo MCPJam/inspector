@@ -1,0 +1,103 @@
+import { useCallback, useRef, useState } from "react";
+import type { DirectoryFlow } from "@mcpjam/sdk/browser";
+import {
+  getHostedReadinessReport,
+  listServerReadinessRuns,
+} from "@/lib/apis/directory-readiness-api";
+import {
+  createDirectorySubmission,
+  listServerSubmissions,
+} from "@/lib/apis/directory-submissions-api";
+import { useReadinessResource } from "./use-readiness-resource";
+
+const SCAN_LIMIT = 100;
+
+export function useCheckSubmission(
+  projectId: string,
+  serverId: string,
+  flowId: string,
+  attempt: number,
+) {
+  const [createdId, setCreatedId] = useState<string>();
+  const creating = useRef<Promise<string> | null>(null);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const rows = await listServerSubmissions(
+        projectId,
+        serverId,
+        signal,
+        flowId,
+      );
+      return rows
+        .filter((row) => row.serverId === serverId && row.flowId === flowId)
+        .sort(
+          (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+        )[0]?.id;
+    },
+    [projectId, serverId, flowId, attempt],
+  );
+  const record = useReadinessResource(load);
+  const id = createdId ?? (record.state === "ready" ? record.value : undefined);
+
+  function ensure() {
+    if (id) return Promise.resolve(id);
+    creating.current ??= createDirectorySubmission(
+      { projectId, serverId, flowId },
+      `ui-check-${serverId}-${flowId}`,
+    )
+      .then(({ id: created }) => {
+        setCreatedId(created);
+        return created;
+      })
+      .finally(() => {
+        creating.current = null;
+      });
+    return creating.current;
+  }
+
+  return { id, state: record.state, ensure };
+}
+
+export function useResultHistory(
+  projectId: string,
+  serverId: string,
+  readinessKind: DirectoryFlow["directory"],
+  submissionId?: string,
+  resultsRunId?: string,
+) {
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const rows = await listServerReadinessRuns(
+        { projectId, serverId, readinessKind },
+        SCAN_LIMIT,
+        signal,
+      );
+      const completed = rows.filter(
+        (row) =>
+          row.submissionId === submissionId && row.status === "completed",
+      );
+      const current = completed.find((run) => run.id === resultsRunId);
+      // The oldest run on a full page is not a confirmed baseline.
+      const baseline = completed.at(-1);
+      if (rows.length === SCAN_LIMIT || !current || !baseline) {
+        return { checkedAt: current?.updatedAt, unavailable: true };
+      }
+      try {
+        const original =
+          baseline.id === current.id
+            ? undefined
+            : (await getHostedReadinessReport(baseline.id, signal, projectId))
+                .findings;
+        return { checkedAt: current.updatedAt, original };
+      } catch {
+        return { checkedAt: current.updatedAt, unavailable: true };
+      }
+    },
+    [projectId, serverId, readinessKind, submissionId, resultsRunId],
+  );
+  const history = useReadinessResource(
+    submissionId && resultsRunId ? load : undefined,
+  );
+  if (history.state === "error") return { unavailable: true };
+  return history.state === "ready" ? history.value : undefined;
+}

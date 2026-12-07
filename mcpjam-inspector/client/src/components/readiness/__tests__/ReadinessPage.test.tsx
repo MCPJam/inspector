@@ -20,8 +20,9 @@ import {
 } from "@mcpjam/sdk/browser";
 import type { SubmissionView } from "@/lib/apis/directory-submissions-api";
 import { ReadinessPage, ReadinessRoute } from "../ReadinessPage";
+import { recordedEvent } from "./readiness-fixtures";
 
-function renderRoute(search = "") {
+function renderRoute(search = "?view=submissions") {
   return render(
     <MemoryRouter initialEntries={[`/readiness${search}`]}>
       <ReadinessRoute />
@@ -262,6 +263,71 @@ describe("ReadinessRoute", () => {
     await waitFor(() => expect(api.getDirectorySubmission).toHaveBeenCalledWith(expect.objectContaining({ submissionId: "sub_1", projectId: "proj_1" })));
     await waitFor(() => expect(context.setSelectedServer).toHaveBeenCalledWith("Sample server"));
     expect(await screen.findByRole("heading", { level: 1, name: "Connection" })).toBeVisible();
+  });
+
+  it("opens checks by default and retries a failed Claude start against the same submission", async () => {
+    const current = submission();
+    api.listServerSubmissions.mockResolvedValue([current]);
+    api.startDirectorySubmissionRun.mockRejectedValue(new Error("The server is unreachable."));
+    renderRoute("");
+
+    expect(screen.getByRole("heading", { name: "Marketplace readiness" })).toBeVisible();
+    const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
+    expect(within(rail).getAllByRole("button").map((button) => button.textContent))
+      .toEqual(CLAUDE_CONNECTOR_FLOW.steps.map(({ title }) => expect.stringContaining(title)));
+    expect(await screen.findByText("Add a one-liner of 200 characters or fewer.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Run checks again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server is unreachable.");
+    expect(screen.getByText("Add a one-liner of 200 characters or fewer.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Retry checks" }));
+    await waitFor(() => expect(api.startDirectorySubmissionRun).toHaveBeenCalledTimes(2));
+    expect(api.startDirectorySubmissionRun).toHaveBeenLastCalledWith(
+      { projectId: "proj_1", submissionId: current.id }, expect.any(String), undefined, undefined,
+    );
+    expect(api.createDirectorySubmission).not.toHaveBeenCalled();
+  });
+
+  it("starts only ChatGPT checks after a ready package version is selected", async () => {
+    const plugin = { ...pluginSubmission(), pluginId: "plugin_one" };
+    api.listServerSubmissions.mockResolvedValue([submission(), plugin]);
+    api.getDirectorySubmission.mockImplementation(async ({ submissionId }) =>
+      submissionId === plugin.id ? plugin : submission(),
+    );
+    api.startDirectorySubmissionRun.mockRejectedValue(new Error("Test run stops here."));
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    expect(screen.getByRole("button", { name: "Run checks" })).toBeDisabled();
+    await userEvent.click(await screen.findByRole("combobox", { name: "Package version" }));
+    await userEvent.click(await screen.findByRole("option", { name: "1.2.0" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run checks" }));
+    await waitFor(() => expect(api.startDirectorySubmissionRun).toHaveBeenCalledTimes(1));
+    expect(api.startDirectorySubmissionRun).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: plugin.id }, expect.any(String), "version_7", undefined,
+    );
+  });
+
+  it("shows the dated manual status for each directory on the same server", async () => {
+    const claude = submission();
+    const chatgpt = pluginSubmission();
+    api.listServerSubmissions.mockResolvedValue([claude, chatgpt]);
+    api.listSubmissionEvents.mockImplementation(async ({ submissionId }) => [
+      submissionId === claude.id
+        ? recordedEvent({ id: "e_claude", kind: "status", state: "approved" })
+        : recordedEvent({
+            id: "e_chatgpt", kind: "status", state: "in-review",
+            submissionId: chatgpt.id, createdAt: Date.UTC(2026, 10, 1, 12),
+          }),
+    ]);
+    renderRoute("");
+    expect(await screen.findByText(/Approved · Recorded Oct 29, 2026/)).toBeVisible();
+    expect(await screen.findByText(/In review · Recorded Nov 1, 2026/)).toBeVisible();
+    expect(api.listSubmissionEvents).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: claude.id }, "status", expect.any(AbortSignal),
+    );
+    expect(api.listSubmissionEvents).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: chatgpt.id }, "status", expect.any(AbortSignal),
+    );
   });
 
   it("keeps the ChatGPT tab when picking the same server or switching to another saved submission", async () => {
