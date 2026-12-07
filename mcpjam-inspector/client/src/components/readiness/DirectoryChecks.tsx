@@ -10,7 +10,9 @@ import {
 } from "@/hooks/usePluginImportApi";
 import { usePluginsEnabledState } from "@/hooks/usePluginsEnabled";
 import {
+  getDirectorySubmission,
   startDirectorySubmissionRun,
+  updateDirectorySubmission,
   type SubmissionScope,
 } from "@/lib/apis/directory-submissions-api";
 import {
@@ -58,7 +60,7 @@ export function DirectoryChecks({
   }>();
   const [consent, setConsent] = useState<{
     scope: SubmissionScope;
-    version?: string;
+    selectedPackage?: { pluginId: string; pluginVersionId: string };
     plan: TestPlanView;
   }>();
   const [error, setError] = useState<string>();
@@ -142,16 +144,37 @@ export function DirectoryChecks({
         submissionId: await ensureSubmission(),
       };
       const plan = confirmed?.plan ?? (await getTestPlan(target));
-      const pluginVersion = confirmed?.version ?? versionId;
+      const selectedPackage = confirmed
+        ? confirmed.selectedPackage
+        : packageId && versionId
+          ? { pluginId: packageId, pluginVersionId: versionId }
+          : undefined;
       if (plan && !confirmed && !isConfirmed(target, plan.revision)) {
-        setConsent({ scope: target, plan, version: pluginVersion });
+        setConsent({ scope: target, plan, selectedPackage });
         return;
+      }
+      if (selectedPackage) {
+        const saved =
+          view?.id === target.submissionId
+            ? view
+            : await getDirectorySubmission(target);
+        // Findings are fresh only while the submission names the version graded.
+        if (
+          saved.pluginId !== selectedPackage.pluginId ||
+          saved.pluginVersionId !== selectedPackage.pluginVersionId
+        ) {
+          const updated = await updateDirectorySubmission(target, {
+            expectedRevision: saved.revision,
+            plugin: selectedPackage,
+          });
+          session.adopt(updated);
+        }
       }
       if (confirmed) recordConfirmed(confirmed.scope, confirmed.plan.revision);
       const receipt = await startDirectorySubmissionRun(
         target,
         `ui-check-run-${crypto.randomUUID()}`,
-        pluginVersion,
+        selectedPackage?.pluginVersionId,
         plan?.revision,
       );
       setPendingRun({ id: receipt.runId, previousId: windowRun?.id });

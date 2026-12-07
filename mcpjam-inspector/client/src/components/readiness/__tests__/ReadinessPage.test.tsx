@@ -287,12 +287,15 @@ describe("ReadinessRoute", () => {
     expect(api.createDirectorySubmission).not.toHaveBeenCalled();
   });
 
-  it("starts only ChatGPT checks after a ready package version is selected", async () => {
+  it("saves the selected ready package version before starting ChatGPT checks", async () => {
     const plugin = { ...pluginSubmission(), pluginId: "plugin_one" };
     api.listServerSubmissions.mockResolvedValue([submission(), plugin]);
     api.getDirectorySubmission.mockImplementation(async ({ submissionId }) =>
       submissionId === plugin.id ? plugin : submission(),
     );
+    api.updateDirectorySubmission.mockResolvedValue({
+      ...plugin, pluginVersionId: "version_7", revision: plugin.revision + 1,
+    });
     api.startDirectorySubmissionRun.mockRejectedValue(new Error("Test run stops here."));
     renderRoute("");
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
@@ -302,6 +305,11 @@ describe("ReadinessRoute", () => {
     await userEvent.click(await screen.findByRole("option", { name: "1.2.0" }));
     await userEvent.click(screen.getByRole("button", { name: "Run checks" }));
     await waitFor(() => expect(api.startDirectorySubmissionRun).toHaveBeenCalledTimes(1));
+    expect(api.updateDirectorySubmission).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: plugin.id },
+      { expectedRevision: plugin.revision, plugin: { pluginId: "plugin_one", pluginVersionId: "version_7" } },
+    );
+    expect(api.updateDirectorySubmission).toHaveBeenCalledBefore(api.startDirectorySubmissionRun);
     expect(api.startDirectorySubmissionRun).toHaveBeenCalledWith(
       { projectId: "proj_1", submissionId: plugin.id }, expect.any(String), "version_7", undefined,
     );
