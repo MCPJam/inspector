@@ -177,6 +177,7 @@ import { harnessUsesExternalAccount } from "../../../utils/harness/registry.js";
 import chatSessions from "../chat-sessions.js";
 import type { TurnSkills } from "../../../services/environments/turn-skills.js";
 import { v1OnError } from "../envelope.js";
+import * as chatSendTelemetry from "../../../utils/chat-send-telemetry.js";
 import { __testing } from "../chat-session-turn.js";
 import {
   assertHarnessDispatchable,
@@ -2459,6 +2460,28 @@ describe("the turn deadline after a harness turn delivered", () => {
 
 describe("environment-normalized API compatibility", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("records intent before schema rejection and marks only a persisted reply", async () => {
+    const intent = vi.spyOn(chatSendTelemetry, "recordChatSendIntent");
+    const completed = vi.spyOn(chatSendTelemetry, "markChatSendCompleted");
+    try {
+      const request = firstTurn({ serverIds: [] });
+      const rejected = { ...request, message: null };
+      expect((await turn(rejected)).status).toBe(400);
+      expect(intent).toHaveBeenCalledWith(expect.anything(), rejected);
+      expect(completed).not.toHaveBeenCalled();
+
+      persistChatSessionToConvexMock.mockResolvedValueOnce({ outcome: "failed" });
+      expect((await turn(request)).status).toBe(200);
+      expect(completed).not.toHaveBeenCalled();
+
+      expect((await turn(request)).status).toBe(200);
+      expect(completed).toHaveBeenCalledWith(expect.anything(), "cs_1");
+    } finally {
+      intent.mockRestore();
+      completed.mockRestore();
+    }
+  });
 
   it("refuses an older backend before selecting a runtime", async () => {
     backend.chatEnvironments = false;

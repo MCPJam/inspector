@@ -423,6 +423,12 @@ async function handle(c: any) {
         sealed?.profile?.clientCapabilities,
         {
           ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
+          ...(sealed?.swarmMcpTraffic ? {
+            swarmMcpTraffic: sealed.swarmMcpTraffic,
+            ...(sealed.swarmMcpTraffic.connectionId
+              ? { connectionIds: { [serverId]: sealed.swarmMcpTraffic.connectionId } }
+              : {}),
+          } : {}),
           ...(inputAnswers ? { inputAnswers } : {}),
           // Per-server XAA works on the harness proxy (configured servers
           // mint instead of 500ing). KNOWN LIMITATION: the host's
@@ -509,6 +515,7 @@ async function handle(c: any) {
             serverId,
             session?.turnId ?? JSON.stringify(turn),
             JSON.stringify(sealed?.profile ?? null),
+            JSON.stringify(sealed?.swarmMcpTraffic ?? null),
           ].join("|")
         : undefined;
     if (body.method === LISTEN_METHOD && isJsonRpcId(body.id)) {

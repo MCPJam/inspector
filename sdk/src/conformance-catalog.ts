@@ -84,9 +84,30 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompts List",
     description: "Server lists prompts with name and description.",
   },
+  "prompt-embedded-resource-uri-valid": {
+    title: "Prompt Embedded Resource URI Valid",
+    description: "Embedded prompt resources include a valid URI.",
+  },
+  "prompt-embedded-resource-mime-type": {
+    title: "Prompt Embedded Resource MIME Type Present",
+    description: "Each embedded resource has a nonblank MIME type.",
+  },
+  "prompt-embedded-resource-text-or-blob": {
+    title: "Prompt Embedded Resource Text Or Blob",
+    description: "Embedded prompt resources include text or Base64 blob data.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
+  },
+  "resource-uri-valid": {
+    title: "Resource URI Valid",
+    description: "Listed resources include a valid URI.",
+  },
+  "resource-custom-uri-scheme-rfc3986": {
+    title: "Resource URI Scheme",
+    description:
+      "Resource URI schemes and literal resource-template scheme prefixes conform to RFC 3986.",
   },
   "protocol-invalid-method-error": {
     title: "Invalid Method Error",
@@ -204,6 +225,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Undeclared Client Capability",
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
+  },
+  "modern-input-requests-known-kinds": {
+    title: "Input Requests Known Kinds",
+    description:
+      "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",

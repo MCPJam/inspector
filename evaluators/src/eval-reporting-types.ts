@@ -18,6 +18,16 @@ export type EvalTraceSpanStatus = "ok" | "error";
  * `convex/lib/mcpCallSpanFields.ts`, and a mirror pin keeps the names equal.
  * A field for MCP calls is added here, one member, and nowhere else.
  */
+/** The access-token refreshes one tool call waited on. */
+export type AuthRefreshSpanField = {
+  /** Refreshes the call waited on, 1 or more. */
+  count: number;
+  /** Their total time in ms: the wait for the token, not the call sent again. */
+  ms: number;
+  /** At least one refresh produced no token. Never written `false`. */
+  failed?: true;
+};
+
 export type McpCallSpanFields = {
   /** The failure cause: a JSON-RPC code, an HTTP status or a named value. */
   errorType?: string;
@@ -39,6 +49,28 @@ export type McpCallSpanFields = {
    * naming this span's exported ids. Only MCPJam's engines set it.
    */
   traceparent?: string;
+  /**
+   * Ms a server's question waited on a person during this call. Absent when
+   * no question was charged to it, which is not a wait of zero.
+   */
+  userWaitMs?: number;
+  /** `tools/call` requests sent for this call; 0 when it failed before sending. */
+  mcpRequestCount?: number;
+  /** First 16 hex of SHA-256 of the task id; the id itself is never stored. */
+  taskIdHash?: string;
+  /** The task's status when the span ended, from the Tasks extension's list. */
+  taskStatus?:
+    | "working"
+    | "input_required"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "expired";
+  /**
+   * The token refreshes this call waited on. Absent does not mean no refresh
+   * happened: some are never tied to a call (the backend's conventions doc).
+   */
+  authRefresh?: AuthRefreshSpanField;
 };
 
 export type EvalTraceSpanInput = {

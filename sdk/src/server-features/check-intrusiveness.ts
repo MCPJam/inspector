@@ -79,7 +79,13 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "tools-input-schemas-valid": "read-only",
   "tools-x-mcp-header-declarations-valid": "passive",
   "prompts-list": "read-only",
+  // prompts/get on the operator-selected prompt can answer input_required.
+  "prompt-embedded-resource-uri-valid": "side-effecting",
+  "prompt-embedded-resource-mime-type": "side-effecting",
+  "prompt-embedded-resource-text-or-blob": "side-effecting",
   "resources-list": "read-only",
+  "resource-uri-valid": "passive",
+  "resource-custom-uri-scheme-rfc3986": "read-only",
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
   "protocol-invalid-method-error": "side-effecting",
@@ -116,6 +122,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-header-names-case-insensitive": "side-effecting",
   // Calls the tool the user names for it.
   "modern-undeclared-capability-error": "side-effecting",
+  // Calls the operator's inputRequiredProbe tool (S132).
+  "modern-input-requests-known-kinds": "side-effecting",
   // Sends resources/subscribe and logging/setLevel, among others.
   "modern-removed-methods-not-found": "side-effecting",
   "modern-resource-not-found-invalid-params": "read-only",

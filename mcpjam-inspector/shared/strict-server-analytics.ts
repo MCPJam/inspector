@@ -197,6 +197,38 @@ export function rebuildServerAnalytics(
       properties[key] = value;
   }
   if (isV1Operation(input.operation)) properties.operation = input.operation;
+  if (
+    event === "api_v1_request_completed" &&
+    properties.auth_method === "workos_api_key" &&
+    typeof properties.operation === "string" &&
+    CHAT_SEND_OPERATIONS.has(properties.operation)
+  ) {
+    if (
+      input.chat_turn_phase === "first" ||
+      input.chat_turn_phase === "continuation"
+    )
+      properties.chat_turn_phase = input.chat_turn_phase;
+    if (
+      typeof input.chat_session_ref === "string" &&
+      /^cs1_[a-f0-9]{64}$/.test(input.chat_session_ref)
+    )
+      properties.chat_session_ref = input.chat_session_ref;
+    if (
+      typeof input.chat_turn_ref === "string" &&
+      /^ct1_[a-f0-9]{64}$/.test(input.chat_turn_ref)
+    )
+      properties.chat_turn_ref = input.chat_turn_ref;
+    // The transport timestamps batches at delivery, not when the request ended.
+    if (
+      typeof input.chat_observed_at_ms === "number" &&
+      Number.isSafeInteger(input.chat_observed_at_ms) &&
+      input.chat_observed_at_ms >= 1e12 &&
+      input.chat_observed_at_ms < 1e13
+    )
+      properties.chat_observed_at_ms = input.chat_observed_at_ms;
+    if (properties.http_status === 200 && input.chat_turn_completed === true)
+      properties.chat_turn_completed = true;
+  }
   const harness = input.harness_id;
   const packVersion = input.pack_version;
   if (
@@ -216,6 +248,11 @@ export function rebuildServerAnalytics(
 }
 
 const V1_OPERATION_METHODS = new Set<string>(OPERATION_METHODS);
+const CHAT_SEND_OPERATIONS = new Set([
+  "POST /api/v1/chat-sessions/messages",
+  "POST /api/v1/chat-sessions/turns/:turnId/approvals",
+  "POST /api/v1/chat-sessions/turns/:turnId/inputs",
+]);
 /** `:param`, a lowercase word route segment (`eval-runs`, `v1`), or `*`. */
 const V1_ROUTE_SEGMENT = /^(?::[A-Za-z][A-Za-z0-9_]*|[a-z]+(?:-[a-z]+)*|v\d+|\*)$/;
 
