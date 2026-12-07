@@ -32,6 +32,8 @@ its subpaths by package name, and packages that run in both browser and Node.
 fails on any error in it. `npm run typecheck:server -w @mcpjam/inspector` is a
 ratchet over `server/` files: it fails only when a file's error count rises
 above its baseline, so a change that swaps one server error for another
-passes. `npx tsc --noEmit -p server/tsconfig.json` shows the diagnostics.
+passes. From the repo root,
+`node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit -p mcpjam-inspector/server/tsconfig.json`
+shows the diagnostics (the default heap runs out, as the ratchet script notes).
 Then `npm run lint -w @mcpjam/inspector`, `npm run slop:check`, and
 `npm run test -w @mcpjam/inspector -- shared/<path>`.
