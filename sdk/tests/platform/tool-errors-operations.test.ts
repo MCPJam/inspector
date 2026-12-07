@@ -122,6 +122,17 @@ describe("get_tool_errors", () => {
     );
   });
 
+  it("says a finished read left the omitted groups out of this response", async () => {
+    const { client } = recordingClient({ ...page([]), groupsOmitted: 3 });
+    const result = await getToolErrorsOperation.execute(
+      { swarmRun: "sr_1", cursor: "c1" },
+      { client }
+    );
+    expect(result.pageNote).toBe(
+      "These groups and counts cover the 2 sessions this page read of the run's 4. 3 more groups past this page's 200 are counted only in groupsOmitted and left out of this response, so counts added across earlier pages and this one are lower bounds. No sessions remain after it."
+    );
+  });
+
   it("reads an eval run", async () => {
     const { client, requests } = recordingClient(page([], {}));
     const result = await getToolErrorsOperation.execute(

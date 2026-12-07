@@ -64,7 +64,9 @@ function toolErrorsPageNote(page: PlatformToolErrors): string {
   ];
   if (page.groupsOmitted > 0) {
     notes.push(
-      `${page.groupsOmitted} more groups past this page's 200 are counted only in groupsOmitted, so a group left out here can show up on another page without these calls, and counts added across pages that include this one are lower bounds.`
+      complete
+        ? `${page.groupsOmitted} more groups past this page's 200 are counted only in groupsOmitted and left out of this response, so counts added across earlier pages and this one are lower bounds.`
+        : `${page.groupsOmitted} more groups past this page's 200 are counted only in groupsOmitted, so a group left out here can show up on another page without these calls, and counts added across pages that include this one are lower bounds.`
     );
   }
   notes.push(
