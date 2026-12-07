@@ -43,8 +43,17 @@ export function createWebTurnVideos(options: { ffmpeg?: string; maxBytes?: numbe
       return [videoNotRecorded(turn)];
     },
 
-    /** The iteration's one video, or null when no turn recorded one. Never throws. */
-    async take(): Promise<ScreenVideo | null> {
+    /**
+     * The iteration's one video, or null when no turn recorded one. Never
+     * throws. None once a project secret was typed on the vendor's page: the
+     * video may show it, and nothing can scrub a picture, so it is dropped as
+     * the eval browser drops its own.
+     */
+    async take(secrets?: { readonly typed: boolean }): Promise<ScreenVideo | null> {
+      if (secrets?.typed) {
+        logger.info("[evals] a web client iteration's video is dropped: a project secret was typed on the vendor's page");
+        return null;
+      }
       const ordered = [...videos].sort((a, b) => a.promptIndex - b.promptIndex);
       if (ordered.length <= 1) return ordered[0] ?? null;
       try {
@@ -60,7 +69,6 @@ export function createWebTurnVideos(options: { ffmpeg?: string; maxBytes?: numbe
   };
 }
 
-/** The turns' videos one after another, without re-encoding: they share one encoder's settings. */
 /**
  * A turn's missing video as a note on the iteration's steps. The goal judge
  * never reads the video, so a missing one must not make it refuse: the id
@@ -81,6 +89,7 @@ function videoNotRecorded(turn: { turnId: string; promptIndex: number; reason: s
   };
 }
 
+/** The turns' videos one after another, without re-encoding: they share one encoder's settings. */
 async function joinVideos(videos: readonly ScreenVideo[], ffmpeg: string, maxBytes: number): Promise<ScreenVideo> {
   const directory = await mkdtemp(join(tmpdir(), "mcpjam-web-iteration-"));
   try {

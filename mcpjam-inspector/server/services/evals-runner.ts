@@ -8424,7 +8424,7 @@ const runHostedIterationWithBrowser = async (
     // file only ever existed there, so it had to come off ahead of the
     // release, several hundred lines above this line.
     hostedRecording,
-    vendorVideo: await webTurnVideos?.take(),
+    vendorVideo: await webTurnVideos?.take(browser.secrets),
   });
 
   return {

@@ -65,6 +65,14 @@ describe("web turn videos", () => {
     expect(webTurnEvidenceUnavailable(steps)).toEqual([]);
   });
 
+  it("drops the video once a project secret was typed, since it may show it", async () => {
+    const video: ScreenVideo = { bytes: Buffer.from("mp4"), mime: "video/mp4", durationMs: 5, frames: 1, truncated: false };
+    const videos = createWebTurnVideos();
+    videos.add({ ok: true, video, turnId: "t1", promptIndex: 0 });
+    expect(await videos.take({ typed: true })).toBeNull();
+    expect(await videos.take({ typed: false })).toMatchObject({ bytes: video.bytes });
+  });
+
   it("keeps a single turn's video as it is", async () => {
     const video: ScreenVideo = { bytes: Buffer.from("mp4"), mime: "video/mp4", durationMs: 5, frames: 1, truncated: true };
     const videos = createWebTurnVideos();
