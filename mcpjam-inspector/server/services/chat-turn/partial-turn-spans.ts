@@ -93,26 +93,21 @@ function cutByStop(span: EvalTraceSpan, stopMs: number): boolean {
 }
 
 /**
- * How an open span is closed: at a stop it ends there with no status; at a
- * failure no failure path closed it, so it ends at the failure with an error,
- * which `stampFailedSpans` then gives its cause.
+ * An open span cut at `atMs`: at a stop with no status; at a failure with an
+ * error, for `stampFailedSpans` to give the failure's cause.
  */
-interface Cut {
-  atMs: number;
-  failed: boolean;
+function cutSpan(startMs: number, atMs: number, failed: boolean) {
+  const endMs = failed
+    ? normalizeSpanInterval(startMs, atMs).endMs
+    : Math.max(startMs, atMs);
+  return { startMs, endMs, ...(failed ? { status: "error" as const } : {}) };
 }
 
-function cutSpan(startMs: number, cut: Cut) {
-  return cut.failed
-    ? {
-        status: "error" as const,
-        startMs,
-        endMs: normalizeSpanInterval(startMs, cut.atMs).endMs,
-      }
-    : { startMs, endMs: Math.max(startMs, cut.atMs) };
-}
-
-function stepSpans(step: OpenStep, cut: Cut): EvalTraceSpan[] {
+function stepSpans(
+  step: OpenStep,
+  atMs: number,
+  failed: boolean,
+): EvalTraceSpan[] {
   const shared = {
     promptIndex: step.promptIndex,
     stepIndex: step.stepIndex,
@@ -140,8 +135,8 @@ function stepSpans(step: OpenStep, cut: Cut): EvalTraceSpan[] {
         ...(step.llm.cost ? { cost: step.llm.cost } : {}),
       }
     : {
-        ...cutSpan(llmStartMs, cut),
-        ...(cut.failed ? {} : { finishReason: "interrupted" }),
+        ...cutSpan(llmStartMs, atMs, failed),
+        ...(failed ? {} : { finishReason: "interrupted" }),
       };
   return [
     {
@@ -149,7 +144,7 @@ function stepSpans(step: OpenStep, cut: Cut): EvalTraceSpan[] {
       name: `Step ${step.stepIndex + 1}`,
       category: "step",
       ...shared,
-      ...cutSpan(step.startMs, cut),
+      ...cutSpan(step.startMs, atMs, failed),
     },
     {
       id: `${step.spanId}-llm`,
@@ -162,7 +157,11 @@ function stepSpans(step: OpenStep, cut: Cut): EvalTraceSpan[] {
   ];
 }
 
-function toolSpan(call: OpenToolCall, cut: Cut): EvalTraceSpan {
+function toolSpan(
+  call: OpenToolCall,
+  atMs: number,
+  failed: boolean,
+): EvalTraceSpan {
   return {
     ...withoutFailure(call.fields ?? {}),
     id: call.spanId,
@@ -176,23 +175,30 @@ function toolSpan(call: OpenToolCall, cut: Cut): EvalTraceSpan {
     ...(call.serverId ? { serverId: call.serverId } : {}),
     ...(call.toolOrigin ? { toolOrigin: call.toolOrigin } : {}),
     ...(call.connectionId ? { connectionId: call.connectionId } : {}),
-    ...cutSpan(call.startMs, cut),
+    ...cutSpan(call.startMs, atMs, failed),
   };
 }
 
-/** `spans` plus the open steps and calls closed by `cut`, no id twice. */
-function withOpenSpans(
-  spans: EvalTraceSpan[],
-  cut: Cut,
-  openSteps: readonly OpenStep[] = [],
-  openToolCalls: readonly OpenToolCall[] = [],
-): EvalTraceSpan[] {
-  const recorded = new Set(spans.map((span) => span.id));
+/**
+ * `spans` plus the steps and tool calls still open when the turn ended, cut
+ * at `atMs`, no id twice. A failed turn needs them as a stopped one does: no
+ * failure path pushes the step in flight (a thrown error adds only a
+ * run-level error span), and it is often the turn's only step.
+ */
+export function withOpenSpans(input: {
+  spans: readonly EvalTraceSpan[];
+  atMs: number;
+  failed: boolean;
+  openSteps?: readonly OpenStep[];
+  openToolCalls?: readonly OpenToolCall[];
+}): EvalTraceSpan[] {
+  const { atMs, failed } = input;
+  const all = [...input.spans];
+  const recorded = new Set(all.map((span) => span.id));
   const opened = [
-    ...openToolCalls.map((call) => toolSpan(call, cut)),
-    ...openSteps.flatMap((step) => stepSpans(step, cut)),
+    ...(input.openToolCalls ?? []).map((call) => toolSpan(call, atMs, failed)),
+    ...(input.openSteps ?? []).flatMap((step) => stepSpans(step, atMs, failed)),
   ];
-  const all = [...spans];
   for (const span of opened) {
     if (recorded.has(span.id)) continue;
     recorded.add(span.id);
@@ -242,34 +248,12 @@ export function settleSpansForStop(input: {
       });
     }
   }
-  return withOpenSpans(
-    settled,
-    { atMs: stopMs, failed: false },
-    input.openSteps,
-    input.openToolCalls,
-  ).map(withoutMessageRange);
-}
-
-/**
- * A failed turn's spans with what was still open: the step in flight and its
- * tool calls end at `failMs` with an error, for `stampFailedSpans` to give
- * the failure's cause. No failure path pushes them: a thrown error adds only a
- * run-level error span, and an abort-shaped one adds none. Without this the
- * step in flight, often the turn's only one, would be missing from the save.
- * A span a failure path did record keeps its id and is not added twice.
- */
-export function closeOpenSpansAtFailure(input: {
-  spans: readonly EvalTraceSpan[];
-  failMs: number;
-  openSteps?: readonly OpenStep[];
-  openToolCalls?: readonly OpenToolCall[];
-}): EvalTraceSpan[] {
-  return withOpenSpans(
-    [...input.spans],
-    { atMs: input.failMs, failed: true },
-    input.openSteps,
-    input.openToolCalls,
-  );
+  return withOpenSpans({
+    ...input,
+    spans: settled,
+    atMs: stopMs,
+    failed: false,
+  }).map(withoutMessageRange);
 }
 
 /**

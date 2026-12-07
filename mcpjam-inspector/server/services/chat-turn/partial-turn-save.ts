@@ -18,9 +18,9 @@ import {
 import type { SecretScrubber } from "../../utils/secrets/secret-scrubber";
 import {
   endedTurnOutcome,
-  closeOpenSpansAtFailure,
   settleSpansForStop,
   stampFailedSpans,
+  withOpenSpans,
   type OpenStep,
   type OpenToolCall,
 } from "./partial-turn-spans.js";
@@ -113,9 +113,10 @@ export function partialTurnTrace(input: {
           openToolCalls: input.openToolCalls,
         })
       : stampFailedSpans({
-          spans: closeOpenSpansAtFailure({
+          spans: withOpenSpans({
             spans: trace.spans,
-            failMs,
+            atMs: failMs,
+            failed: true,
             openSteps: input.openSteps,
             openToolCalls: input.openToolCalls,
           }),
