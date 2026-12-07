@@ -25,6 +25,13 @@ export type EvalToolCall = ToolCall & {
   failed?: boolean;
 };
 
+type MatchableToolCall<Arguments = unknown> = Pick<
+  EvalToolCall,
+  "toolName" | "failed"
+> & {
+  arguments: Arguments;
+};
+
 /**
  * A failed call that a later identical call retried.
  *
@@ -35,9 +42,9 @@ export type EvalToolCall = ToolCall & {
  * form a chain. A failed call that nothing retried is graded like any other
  * call, and two successful identical calls are still two calls.
  */
-export type EvalToolCallRetry = {
+export type EvalToolCallRetry<Arguments = Record<string, unknown>> = {
   toolName: string;
-  arguments: Record<string, unknown>;
+  arguments: NonNullable<Arguments> | Record<string, never>;
   /** Index in the actual calls of the failed attempt. */
   actualIndex: number;
   /** Index in the actual calls of the identical call that retried it. */
@@ -262,14 +269,14 @@ function deepEqual(a: unknown, b: unknown): boolean {
  * order ignored; the order and argument-matching options play no part, since
  * this is about the calls the agent made, not about what was expected.
  */
-export function findToolCallRetries(
-  actual: readonly EvalToolCall[],
-): EvalToolCallRetry[] {
+export function findToolCallRetries<Arguments>(
+  actual: readonly MatchableToolCall<Arguments>[],
+): EvalToolCallRetry<Arguments>[] {
   const identities = actual.map(
     (call) =>
       `${JSON.stringify(call?.toolName)}:${stableStringify(call?.arguments ?? {})}`,
   );
-  const retries: EvalToolCallRetry[] = [];
+  const retries: EvalToolCallRetry<Arguments>[] = [];
   actual.forEach((call, actualIndex) => {
     if (call?.failed !== true) return;
     const retriedByIndex = identities.indexOf(
@@ -311,40 +318,33 @@ export function markFailedToolCalls<
 }
 
 function partialArgumentsMatch(
-  expectedArgs: Record<string, unknown>,
-  actualArgs: Record<string, unknown>,
+  expectedArgs: unknown,
+  actualArgs: unknown,
 ): boolean {
-  for (const [key, value] of Object.entries(expectedArgs)) {
-    const placeholder = matchArgumentPlaceholder(value, actualArgs[key]);
+  const actual: Record<string, unknown> = Object(actualArgs);
+  for (const [key, value] of Object.entries(expectedArgs ?? {})) {
+    const placeholder = matchArgumentPlaceholder(value, actual[key]);
     if (placeholder !== null) {
       if (!placeholder) return false;
       continue;
     }
-    if (!deepEqual(actualArgs[key], value)) {
+    if (!deepEqual(actual[key], value)) {
       return false;
     }
   }
   return true;
 }
 
-function exactArgumentsMatch(
-  expectedArgs: Record<string, unknown>,
-  actualArgs: Record<string, unknown>,
-): boolean {
-  return deepEqual(expectedArgs, actualArgs);
-}
-
 function argsCompatible(
-  expectedArgs: Record<string, unknown>,
-  actualArgs: Record<string, unknown>,
+  expectedArgs: unknown,
+  actualArgs: unknown,
   mode: NonNullable<EvalMatchOptions["argumentMatching"]>,
 ): boolean {
   if (mode === "ignore") return true;
   if (mode === "partial") {
-    if (Object.keys(expectedArgs).length === 0) return true;
     return partialArgumentsMatch(expectedArgs, actualArgs);
   }
-  return exactArgumentsMatch(expectedArgs, actualArgs);
+  return deepEqual(expectedArgs, actualArgs);
 }
 
 /**
@@ -353,8 +353,8 @@ function argsCompatible(
  * trajectory algorithms can share the same `matches(e, a)` primitive.
  */
 function callsCompatible(
-  expected: EvalToolCall,
-  actual: EvalToolCall,
+  expected: MatchableToolCall,
+  actual: MatchableToolCall,
   argumentMatching: NonNullable<EvalMatchOptions["argumentMatching"]>,
 ): boolean {
   if (expected.toolName !== actual.toolName) return false;
@@ -407,8 +407,8 @@ type PairResult = {
  * the per-mode semantics.
  */
 function pair(
-  expected: EvalToolCall[],
-  actual: EvalToolCall[],
+  expected: readonly MatchableToolCall[],
+  actual: readonly MatchableToolCall[],
   mode: NonNullable<EvalMatchOptions["toolCallOrder"]>,
   argumentMatching: EvalArgumentMatchingSpec,
 ): PairResult {
@@ -514,8 +514,8 @@ export type ToolCallPairing = {
  * `evaluateToolCalls` does before it pairs.
  */
 export function pairToolCalls(
-  expected: EvalToolCall[],
-  actual: EvalToolCall[],
+  expected: readonly MatchableToolCall[],
+  actual: readonly MatchableToolCall[],
   toolCallOrder: NonNullable<EvalMatchOptions["toolCallOrder"]>,
   argumentMatching: EvalArgumentMatchingSpec,
 ): ToolCallPairing {

@@ -3,7 +3,6 @@ import {
   MATCH_OPTIONS_DEFAULTS,
   pairToolCalls,
   type EvalMatchOptions,
-  type EvalToolCall,
 } from "@mcpjam/sdk/matchers";
 import { isSkillToolName } from "@/shared/eval-matching";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
@@ -172,21 +171,14 @@ function compareCalls(
     for (const index of matchableIndices) rows[index].comparison = "unexpected";
     return rows;
   }
-  const toMatcherCall = (call: ToolCallPayloadSource): EvalToolCall => ({
-    toolName: call.toolName,
-    arguments: asRecord(call.arguments) ?? {},
-    failed: call.failed,
-  });
-  const matchableCalls = matchableIndices.map((index) =>
-    toMatcherCall(actual[index]),
-  );
+  const matchableCalls = matchableIndices.map((index) => actual[index]);
   const retries = findToolCallRetries(matchableCalls);
   const retriedIndices = new Set(retries.map(({ actualIndex }) => actualIndex));
   const gradedIndices = matchableCalls.flatMap((_, index) =>
     retriedIndices.has(index) ? [] : [index],
   );
   const { expectedToActual, argumentMismatchExpected } = pairToolCalls(
-    expected.map(toMatcherCall),
+    expected,
     gradedIndices.map((index) => matchableCalls[index]),
     options.toolCallOrder ?? MATCH_OPTIONS_DEFAULTS.toolCallOrder,
     options.argumentMatching ?? MATCH_OPTIONS_DEFAULTS.argumentMatching,

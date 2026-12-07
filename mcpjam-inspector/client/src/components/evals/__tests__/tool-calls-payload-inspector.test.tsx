@@ -361,19 +361,22 @@ describe("ToolCallsPayloadInspector", () => {
   it.each([
     { kind: "string", args: "recorded input" },
     { kind: "array", args: ["recorded input"] },
-  ])("shows a recorded $kind argument on a compared row", ({ args }) => {
+  ])("reports an exact mismatch for a recorded $kind", ({ args }) => {
     render(
       <ToolCallsPayloadInspector
-        expected={[{ toolName: "echo", arguments: { message: "expected" } }]}
+        expected={[{ toolName: "echo", arguments: {} }]}
         actual={[{ toolName: "echo", arguments: args }]}
         traceMessages={[]}
+        comparisonOptions={{ argumentMatching: "exact" }}
       />,
     );
 
-    expect(screen.getByText("Arguments didn’t match the expectation.")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Observed arguments" })).toHaveTextContent(
-      JSON.stringify(args),
-    );
+    expect(
+      screen.getByText("Arguments didn’t match the expectation."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Observed arguments" }),
+    ).toHaveTextContent(JSON.stringify(args));
   });
 
   it("shows extra actual calls without an expectation", () => {
