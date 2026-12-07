@@ -215,7 +215,8 @@ describe("prompt-audio-data-base64", () => {
   // so empty data is valid Base64. The audio itself is never decoded.
   it.each([
     ["P1 a real WAV", WAV],
-    ["padded data", "SGVsbG8h"],
+    ["unpadded full group", "SGVsbG8h"],
+    ["two pads", "Zg=="],
     ["one pad", "SGVsbG8="],
     ["empty data", ""],
   ])("%s passes", async (_case, data) => {
@@ -242,6 +243,8 @@ describe("prompt-audio-data-base64", () => {
 
   it.each([
     ["F1 not Base64 at all", { data: "not base64!" }, "invalid", rejectsAfter],
+    ["nonzero pad bits before two pads", { data: "Zh==" }, "invalid", answers],
+    ["nonzero pad bits before one pad", { data: "Zm9=" }, "invalid", answers],
     ["missing padding", { data: "SGVsbG8" }, "invalid", answers],
     ["a space inside", { data: "SGVs bG8h" }, "invalid", answers],
     ["a line break inside", { data: "SGVs\nbG8h" }, "invalid", answers],
