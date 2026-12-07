@@ -9,6 +9,12 @@
  * that `protocol-invalid-method-error` also grades (one request for both).
  * That request is well formed and carries `id: 99`, so the error must carry
  * `id: 99` too: `null`, no `id` or another value fails.
+ *
+ * Only a JSON-RPC 2.0 message is the server's error. A body like
+ * `{"error":"invalid_token"}` from a login wall or gateway has an `error` key
+ * but is not JSON-RPC, so it is graded as an answer from in front of the
+ * server. An error that echoes the request's id is the server's even without
+ * `jsonrpc`: nothing in front of the server knows that id.
  */
 
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
@@ -62,7 +68,11 @@ export function gradeErrorResponseId(
   const messages = jsonRpcMessages(response)
     .map(asRecord)
     .filter((message): message is Record<string, unknown> => !!message);
-  const error = messages.find((message) => "error" in message);
+  const error = messages.find(
+    (message) =>
+      "error" in message &&
+      (message.jsonrpc === "2.0" || message.id === sent.id)
+  );
   const details = { status: response.status, sentId: sent.id };
 
   if (!error) {

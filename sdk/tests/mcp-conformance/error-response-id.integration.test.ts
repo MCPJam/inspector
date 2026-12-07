@@ -42,6 +42,8 @@ interface UnknownAnswer {
   sse?: boolean;
   /** Send an error member with no code (a malformed error). */
   malformedError?: boolean;
+  /** Send this JSON body as it is, with no `jsonrpc` added (a gateway). */
+  rawBody?: unknown;
 }
 
 async function serve(version: Version, answer: UnknownAnswer = {}) {
@@ -109,6 +111,11 @@ async function serve(version: Version, answer: UnknownAnswer = {}) {
       if (answer.kind === "hang") return;
       if (answer.kind === "bare") {
         res.writeHead(status).end();
+        return;
+      }
+      if (answer.rawBody !== undefined) {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(answer.rawBody));
         return;
       }
       const idPart =
@@ -205,6 +212,26 @@ describe.each(VERSIONS)("%s", (version) => {
     expect(check.status).toBe("skipped");
     expect(check.skipReason).toBe("could-not-run");
   });
+
+  it("could not run on a 401 whose body is a non-JSON-RPC error", async () => {
+    const fixture = await serve(version, {
+      status: 401,
+      rawBody: { error: "invalid_token" },
+    });
+    const { check } = await run(fixture, version);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+  });
+
+  it("could not run on a gateway 404 with an error key and no jsonrpc", async () => {
+    const fixture = await serve(version, {
+      status: 404,
+      rawBody: { error: "Not found" },
+    });
+    const { check } = await run(fixture, version);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+  });
 });
 
 describe("other ids", () => {
@@ -254,6 +281,14 @@ describe("framing", () => {
 
     const fail = await serve("2025-11-25", { sse: true, id: { value: null } });
     expect((await run(fail, "2025-11-25")).check.status).toBe("failed");
+  });
+
+  it("passes an error that echoes id 99 without jsonrpc: only the server knows that id", async () => {
+    const fixture = await serve("2025-11-25", {
+      rawBody: { id: 99, error: { code: -32601, message: "nope" } },
+    });
+    const { check } = await run(fixture, "2025-11-25");
+    expect(check.status).toBe("passed");
   });
 
   it("grades the id of a malformed error too", async () => {
