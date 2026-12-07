@@ -1,5 +1,6 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
@@ -163,6 +164,7 @@ import {
   ElicitationRequestDialog,
   UrlElicitationRequiredDialog,
 } from "@/components/elicitation/ElicitationRequestDialog";
+import { PlaygroundLocalElicitation } from "./PlaygroundLocalElicitation";
 import { HostedMrtrHost } from "@/components/elicitation/HostedMrtrHost";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
 import {
@@ -291,6 +293,7 @@ import {
 } from "@/lib/local-harness-scope";
 import { HOSTED_MODE } from "@/lib/config";
 import { usePlaygroundEnvironment } from "@/hooks/use-playground-environment";
+import { usePlaygroundLocalElicitationQueue } from "@/hooks/use-playground-local-elicitation";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { useProjectEnvironmentsVisible } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -988,6 +991,7 @@ export function PlaygroundMain({
   );
   const [comparisonServersRestored, setComparisonServersRestored] =
     useState(false);
+  const playgroundLocalElicitation = usePlaygroundLocalElicitationQueue();
   const {
     isAuthenticated: isConvexAuthenticated,
     isLoading: isConvexAuthLoading,
@@ -1599,6 +1603,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
       playgroundSession.recordQuestionRound(round, responses, origin),
@@ -5234,7 +5239,13 @@ export function PlaygroundMain({
 
   const handleSendFollowUp = useCallback(
     // `eventAtTurn`: an MCP event turn's record of the event that started it.
-    (text: string, isCallerCurrent: () => boolean = () => true, eventAtTurn?: EventAtTurn) => {
+    // `appMessageAtTurn`: the App whose `ui/message` this text is.
+    (
+      text: string,
+      isCallerCurrent: () => boolean = () => true,
+      eventAtTurn?: EventAtTurn,
+      appMessageAtTurn?: AppMessageAtTurn,
+    ) => {
       return (async () => {
         // Same gate as the composer, and for the same reason: a widget-driven
         // follow-up on a reopened conversation would otherwise be the FIRST
@@ -5283,6 +5294,7 @@ export function PlaygroundMain({
           metadata: outgoingSenderMetadata,
           widgetModelContext: sentContext,
           ...(eventAtTurn ? { eventAtTurn } : {}),
+          ...(appMessageAtTurn ? { appMessageAtTurn } : {}),
           left: () => left() || !isCallerCurrent(),
           // The gates above can finish and this call can still await server
           // preparation. The thread and study block are read again at dispatch.
@@ -5319,6 +5331,13 @@ export function PlaygroundMain({
       sendOrBranch,
       outgoingSenderMetadata,
     ],
+  );
+  // What the transcript sends: typed text, or an App's `ui/message`, which
+  // names its App so the turn's trace can.
+  const handleThreadFollowUp = useCallback(
+    (text: string, app?: AppMessageAtTurn) =>
+      handleSendFollowUp(text, undefined, undefined, app),
+    [handleSendFollowUp],
   );
 
   usePublishEventAgent({
@@ -7244,7 +7263,7 @@ export function PlaygroundMain({
                     harnessStartupPhase={harnessStartupPhase}
                     chatSessionId={chatSessionId}
                     messages={messages}
-                    sendFollowUpMessage={handleSendFollowUp}
+                    sendFollowUpMessage={handleThreadFollowUp}
                     model={selectedModel}
                     isLoading={isStreaming}
                     toolsMetadata={toolsMetadata}
@@ -7964,6 +7983,7 @@ export function PlaygroundMain({
                           compareEnterVersion={1}
                           compareEnterMessages={compareTranscriptsRef.current[clientTranscriptKey(column.compareId)] ?? []}
                           onTranscriptSync={handleClientTranscriptSync}
+                          onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                           onTurnSettled={handleCompareTurnSettled}
                           showSenderAvatars={showSenderAvatars}
                           resolveSenderAvatar={resolveSenderAvatar}
@@ -8108,6 +8128,7 @@ export function PlaygroundMain({
                               compareAddColumnSeeds[compareId] ?? null
                             }
                             onTranscriptSync={handleMultiModelTranscriptSync}
+                            onLocalElicitationEvent={playgroundLocalElicitation.handleEvent}
                             onTurnSettled={handleCompareTurnSettled}
                             // Model-mode does NOT pass `hostSnapshot`. The
                             // card falls back to tab-root provider values
@@ -8167,7 +8188,7 @@ export function PlaygroundMain({
                           onRevealNavigateToChat={() =>
                             setTraceViewMode("chat")
                           }
-                          sendFollowUpMessage={handleSendFollowUp}
+                          sendFollowUpMessage={handleThreadFollowUp}
                           displayMode={displayMode}
                           onDisplayModeChange={handleDisplayModeChange}
                           onFullscreenChange={setIsWidgetFullscreen}
@@ -8309,6 +8330,11 @@ export function PlaygroundMain({
           kind: "answer", request, action: answer.action, content: answer.content,
         }))}
         loading={elicitationResponding}
+      />
+      <PlaygroundLocalElicitation
+        key={playgroundLocalElicitation.requests[0]?.requestId ?? "no-local-elicitation"}
+        requests={playgroundLocalElicitation.requests}
+        respond={playgroundLocalElicitation.respond}
       />
       <UrlElicitationRequiredDialog
         key={urlElicitationRequired[0]?.toolCallId ?? "no-url-required"}

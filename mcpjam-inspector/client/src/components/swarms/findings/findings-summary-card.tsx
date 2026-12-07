@@ -94,14 +94,7 @@ export function FindingsSummaryCard({
               <FindingText text={headline} />
             </p>
           </div>
-          {launchReason?.trim() ? (
-            <div data-testid="findings-launch-reason">
-              <SectionLabel>Why sessions didn't run</SectionLabel>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                {launchReason.trim()}
-              </p>
-            </div>
-          ) : null}
+          <FindingsLaunchReason reason={launchReason} />
           {[...new Set(footnotes)].map((note) => (
             <p
               key={note}
@@ -124,5 +117,19 @@ export function FindingsSummaryCard({
         </div>
       </div>
     </section>
+  );
+}
+
+export function FindingsLaunchReason({ reason }: { reason?: string | null }) {
+  const message = reason?.trim();
+  if (!message) return null;
+
+  return (
+    <div data-testid="findings-launch-reason">
+      <SectionLabel>Why sessions didn't run</SectionLabel>
+      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+        {message}
+      </p>
+    </div>
   );
 }

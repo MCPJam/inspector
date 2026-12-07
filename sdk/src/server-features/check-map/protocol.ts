@@ -28,7 +28,13 @@ export const PROTOCOL_CHECK_FEATURES = {
   "tools-input-schemas-valid": ["tools.input-schema"],
   "tools-x-mcp-header-declarations-valid": ["transport-behavior.x-mcp-header"],
   "prompts-list": ["prompts.list"],
+  "prompt-embedded-resource-uri-valid": ["prompts.message-content"],
+  "prompt-embedded-resource-mime-type": ["prompts.message-content"],
+  "prompt-embedded-resource-text-or-blob": ["prompts.message-content"],
+  "prompt-image-data-base64": ["prompts.message-content"],
   "resources-list": ["resources.list"],
+  "resource-uri-valid": ["resources.list"],
+  "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
   // Generic JSON-RPC response framing; no catalog row owns it either.
@@ -75,6 +81,7 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.missing-client-capability-error",
     "mrtr.declared-capabilities-only",
   ],
+  "modern-input-requests-known-kinds": ["mrtr.input-request-types"],
   // A pass means several removed methods are gone; no single row owns that,
   // and mapping it to a removed feature would mark the feature supported.
   "modern-removed-methods-not-found": "excluded",
