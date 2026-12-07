@@ -14,6 +14,10 @@ export * from "./auth/read-auth.js";
 export * from "./auth/metadata.js";
 export * from "./auth/challenge.js";
 export {
+  MOCK_SLOW_TOKEN_DELAY_MS,
+  mockAuthFaultDelayMs,
+} from "./auth/fault-effects.js";
+export {
   MOCK_AUTH_MIN_REVISION,
   decideMockAuth,
   mockAuthResponse,

@@ -3192,6 +3192,7 @@ mocks:MOCK_ERROR_CODES	not-applicable undocumented
 mocks:MOCK_FAMILIES	app-internal
 mocks:MOCK_READ_LIMIT	app-internal
 mocks:MOCK_SEED_MAX_RECORDS	not-applicable undocumented
+mocks:MOCK_SLOW_TOKEN_DELAY_MS	app-internal
 mocks:MOCK_STATE_OPS	not-applicable undocumented
 mocks:MOCK_TEXT_BUDGET	app-internal
 mocks:MODERN_REVISION	not-applicable undocumented
@@ -3200,6 +3201,7 @@ mocks:MockRecordRefusedError	app-internal
 mocks:NO_REAL_SERVER	app-internal
 mocks:OPERATION_KEY_META	app-internal
 mocks:TASKS_EXTENSION_ID	not-applicable undocumented
+mocks:activeMockAuthUrls	app-internal
 mocks:answerFromSaved	not-applicable undocumented
 mocks:answersItself	not-applicable undocumented
 mocks:applyFieldEdit	app-internal
@@ -3242,10 +3244,13 @@ mocks:matchTemplate	not-applicable undocumented
 mocks:mergeTool	not-applicable undocumented
 mocks:methodUnavailableError	not-applicable undocumented
 mocks:missingMockScopes	app-internal
+mocks:mockAuthFaultDelayMs	app-internal
 mocks:mockAuthResponse	app-internal
 mocks:mockAuthSettingsKey	app-internal
 mocks:mockAuthUrls	app-internal
+mocks:mockChallengeMetadataUrl	app-internal
 mocks:mockPathOf	not-applicable undocumented
+mocks:mockResourceMetadataAt	app-internal
 mocks:mockScopesNeeded	app-internal
 mocks:mockToolRequirement	app-internal
 mocks:mockToolRule	app-internal

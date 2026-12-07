@@ -16,6 +16,7 @@ import {
   readMockRequestBody,
 } from "./gate.js";
 import type { MockAuthCaller } from "./gate.js";
+import { mockAuthFaultOn } from "./fault-effects.js";
 import { readMockAuth } from "./read-auth.js";
 import type { MockAuthSettings } from "./read-auth.js";
 
@@ -84,13 +85,15 @@ export function gateHandler(
 /**
  * Each tool with the `securitySchemes` its rule gives, at the top level (where
  * OpenAI's Apps SDK reads it) and in `_meta` (for clients whose schema drops
- * unknown fields).
+ * unknown fields). `no-tool-schemes` lists the tools without them, so clients
+ * learn what a tool needs only when they call it.
  */
 export function withSecuritySchemes(
   tools: Tool[],
   auth: MockToolAuth | undefined
 ): Tool[] {
-  if (!auth) return tools;
+  if (!auth || mockAuthFaultOn(auth.settings.faults, "no-tool-schemes"))
+    return tools;
   return tools.map((tool) => {
     const needs = mockToolRequirement(
       auth.settings,
