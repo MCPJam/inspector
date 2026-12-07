@@ -3,8 +3,9 @@
  *
  * A case's iterations used to run strictly one after another. On a local
  * Inspector they may overlap, up to `MCPJAM_EVAL_ITERATION_CONCURRENCY`
- * (default 1, the old behaviour). The limit is per case; the run's own case
- * gates (Max concurrent cases, render checks, box slots) still sit in front.
+ * (default 1, the old behaviour, and never more than 8). The limit is per
+ * case; the run's own case gates (Max concurrent cases, render checks, box
+ * slots) still sit in front.
  *
  * Iterations stay one at a time wherever overlapping would share something
  * that only one iteration may hold: a booted box (the run's box slots assume
@@ -15,13 +16,23 @@ import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { needsEphemeralEvalSandbox } from "./needs-ephemeral-sandbox.js";
 
 const ENV_NAME = "MCPJAM_EVAL_ITERATION_CONCURRENCY";
+/**
+ * Each iteration that draws an MCP App launches its own headless Chromium,
+ * and a case's iterations share its MCP connections, so a large value would
+ * exhaust the machine and pile requests onto each server. Whether a case
+ * draws Apps isn't known here (its tools decide), so every case is held to
+ * this.
+ */
+export const MAX_ITERATION_CONCURRENCY = 8;
 
-/** The configured limit: a whole number of at least 1, else 1. */
+/** The configured limit: a whole number from 1 to 8, else 1. */
 export function configuredIterationConcurrency(
   env: NodeJS.ProcessEnv = process.env,
 ): number {
   const raw = Number(env[ENV_NAME]);
-  return Number.isInteger(raw) && raw >= 1 ? raw : 1;
+  return Number.isInteger(raw) && raw >= 1
+    ? Math.min(raw, MAX_ITERATION_CONCURRENCY)
+    : 1;
 }
 
 export function iterationConcurrencyFor(args: {
