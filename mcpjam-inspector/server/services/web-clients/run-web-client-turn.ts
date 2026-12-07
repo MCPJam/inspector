@@ -346,6 +346,7 @@ export async function runWebClientTurn(
     const recalled = thread && threads.recall(thread, account.webAccountId);
     const continueUrl = recalled && "conversationUrl" in recalled ? recalled.conversationUrl : undefined;
     const connectors: RealUiConnector[] = [];
+    const forwardingOrigin = new URL(env.publicBaseUrl).origin;
     for (const serverId of input.serverIds) {
       const { connectorId, auth } = await env.ensureConnector({
         projectId: input.projectId,
@@ -357,6 +358,7 @@ export async function runWebClientTurn(
       connectors.push({
         name: webConnectorName(serverId),
         url: new URL(webConnectorPath(connectorId), env.publicBaseUrl).href,
+        forwardingOrigin,
         ...(auth ? { auth } : {}),
       });
     }

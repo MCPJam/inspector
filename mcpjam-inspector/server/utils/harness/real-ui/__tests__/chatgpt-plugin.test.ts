@@ -19,7 +19,7 @@ import { createPlaywrightDriver } from "../playwright-driver";
 const ctx = { timeoutMs: 1_000 };
 const NAME = "MCPJam orders 1a2b3c4d";
 const URL_NOW = "https://tunnel.example/mcp/abc";
-const CONNECTOR = { name: NAME, url: URL_NOW, auth: "capability" as const };
+const CONNECTOR = { name: NAME, url: URL_NOW, auth: "capability" as const, forwardingOrigin: "https://tunnel.example" };
 
 const role = (kind: string, name: string) => `role=${kind}[name="${name}"s]`;
 const UNTRUSTED = 'role=dialog >> role=checkbox[name="I understand and want to continue"s][checked=false]';
@@ -142,6 +142,8 @@ describe("adding MCPJam's connector as a ChatGPT plugin", () => {
   it.each([
     ["a name that isn't MCPJam's", { ...CONNECTOR, name: "MCPJam server" }],
     ["an address that isn't a forwarding endpoint", { ...CONNECTOR, url: "https://tunnel.example/other/abc" }],
+    ["a forwarding path on a host other than the run's", { ...CONNECTOR, url: "https://elsewhere.example/mcp/abc" }],
+    ["a run that names no origin of its own", { name: NAME, url: URL_NOW, auth: "capability" as const }],
   ])("leaves the trust checkbox to the person for %s", async (_what, connector) => {
     const { driver, installed } = chatgptSite();
     await expect(ensureChatGptPlugin(driver, connector, ctx)).rejects.toMatchObject({

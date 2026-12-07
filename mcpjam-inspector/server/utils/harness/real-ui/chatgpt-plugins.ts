@@ -137,7 +137,7 @@ async function createPlugin(driver: PageDriver, connector: RealUiConnector, ctx:
   if ((await driver.readText(UNTRUSTED)) !== undefined) {
     // MCPJam vouches only for its own forwarding endpoint, under its own
     // name. Any other server's risk warning is the person's to accept.
-    if (!isOwnConnector(connector)) {
+    if (!isOwnConnector(connector, connector.forwardingOrigin)) {
       throw needsSignIn("consent", "connector", "Review the server in ChatGPT, confirm that you trust it, and finish creating the plugin.");
     }
     await driver.click(UNTRUSTED);
@@ -165,14 +165,14 @@ async function connect(driver: PageDriver, name: string, ctx: StepContext): Prom
 
 /** The plugin named `connector.name` is installed, points at `connector.url` and is connected. */
 export async function ensureChatGptPlugin(driver: PageDriver, connector: RealUiConnector, ctx: StepContext): Promise<void> {
-  const origin = URL.canParse(connector.url) ? new URL(connector.url).origin : "";
   if (await openManage(driver, connector.name, ctx)) {
     const text = await openSettings(driver, connector.name, ctx);
     if (showsUrl(text, connector.url)) {
       await connect(driver, connector.name, ctx);
       return;
     }
-    if (!(await removeOwnPlugin(driver, connector.name, origin, ctx))) {
+    const origin = connector.forwardingOrigin;
+    if (!origin || !(await removeOwnPlugin(driver, connector.name, origin, ctx))) {
       throw new RealUiError({
         kind: "connector_failed",
         step: "connector",

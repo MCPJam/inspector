@@ -236,9 +236,11 @@ export interface RealUiPageModule {
 /**
  * A connector the turn adds to the vendor's app. `auth` says how the vendor
  * proves it may use it: `capability` means the URL itself is the credential,
- * so the vendor must not look for OAuth there.
+ * so the vendor must not look for OAuth there. `forwardingOrigin` is the
+ * run's own public origin, taken from its settings and not from `url`: a
+ * connector is MCPJam's only at a forwarding endpoint there.
  */
-export type RealUiConnector = { name: string; url: string; auth?: WebConnectorAuth };
+export type RealUiConnector = { name: string; url: string; auth?: WebConnectorAuth; forwardingOrigin?: string };
 
 /** One App on the vendor's page: its frame's tree, and the tool that drew it. */
 export type VendorApp = { toolName?: string; root: A11yNode };

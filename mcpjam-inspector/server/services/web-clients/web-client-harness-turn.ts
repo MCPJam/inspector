@@ -40,6 +40,7 @@ import {
 import type { HarnessPolicyBlockRecord } from "../../utils/harness/harness-proxy-policy-enforcement.js";
 import { harnessToolApprovalRefusalReason } from "../../utils/harness/harness-tool-approval.js";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
+import { CHATGPT_HOSTED_REFUSAL } from "../../utils/harness/real-ui/chatgpt-web.js";
 import type { RealUiFailure } from "../../utils/harness/real-ui/page-module.js";
 import {
   createUiChunkProvenanceSigner,
@@ -57,7 +58,7 @@ import { webClientScope } from "./forwarding-recorder.js";
 import { runWebClientTurn, type HeldWebTurn, type WebTurnReply } from "./run-web-client-turn.js";
 import { watchTurnCalls } from "./turn-calls.js";
 import { createWebTurnStream } from "./web-client-turn-stream.js";
-import { webClientEnvironmentFor } from "./web-client-environment.js";
+import { webClientEnvironmentFor, webClientTurnsRunHosted } from "./web-client-environment.js";
 import type { WebChatStart } from "./web-chat-threads.js";
 import { WebAccountUnavailableError, rotateRunAccounts } from "./web-client-run.js";
 import { webTurnMessages, webTurnSpans, withTurnCalls } from "./web-client-trace.js";
@@ -125,11 +126,12 @@ function lastUserText(messages: readonly ModelMessage[]): string {
 
 /**
  * A turn refused before its page is driven, for a setting the vendor's app
- * can't honor. `kind` is the one the preflight refuses the same setting with.
+ * can't honor or a browser it can't run in. `kind` is the one the preflight
+ * refuses the same setting with.
  */
 export class WebClientTurnRefusedError extends Error {
   constructor(
-    readonly kind: Extract<HarnessUnavailableKind, "tool-approval" | "setting-unsupported">,
+    readonly kind: Extract<HarnessUnavailableKind, "tool-approval" | "setting-unsupported" | "surface-unsupported">,
     message: string,
   ) {
     super(message);
@@ -168,6 +170,18 @@ function refuseUnsupportedSettings(runtimeId: WebClientRuntimeId, options: MCPJa
   }
 }
 
+/**
+ * ChatGPT's prompt goes in after its plugin's mention, which the hosted
+ * browser can't type. The page refuses that too, but only once a browser is
+ * open, and there recovery reads it as a lost browser and opens another to
+ * retry; refused here, no browser opens at all.
+ */
+function refuseHostedChatGpt(runtimeId: WebClientRuntimeId): void {
+  if (runtimeId === "chatgpt-web" && webClientTurnsRunHosted()) {
+    throw new WebClientTurnRefusedError("surface-unsupported", CHATGPT_HOSTED_REFUSAL);
+  }
+}
+
 export async function runWebClientHarnessTurn(
   options: MCPJamHandlerOptions,
   streamSink: "ui" | "none",
@@ -178,6 +192,7 @@ export async function runWebClientHarnessTurn(
     throw new Error("This turn is not a web client turn.");
   }
   refuseUnsupportedSettings(runtimeId, options);
+  refuseHostedChatGpt(runtimeId);
   const name = WEB_CLIENT_DISPLAY_NAMES[vendor];
   if (!options.projectId) {
     throw new Error(`${name} runs on a project's web account. Open a project, then send again.`);

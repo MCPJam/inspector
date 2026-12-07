@@ -19,9 +19,12 @@ export function isForwardingEndpoint(url: string, origin: string): boolean {
   return url.startsWith(prefix) && /^[^/?#]+$/.test(url.slice(prefix.length));
 }
 
-/** The connector is MCPJam's by name and points at a forwarding endpoint on its own origin. */
-export function isOwnConnector(connector: { name: string; url: string }): boolean {
-  if (!URL.canParse(connector.url)) return false;
-  const origin = new URL(connector.url).origin;
-  return isMcpjamName(connector.name) && isForwardingEndpoint(connector.url, origin);
+/**
+ * The connector is MCPJam's by name and points at a forwarding endpoint on
+ * `forwardingOrigin`, the run's own public origin. Never the origin of the
+ * connector's own URL, which every URL would match.
+ */
+export function isOwnConnector(connector: { name: string; url: string }, forwardingOrigin: string | undefined): boolean {
+  if (!forwardingOrigin) return false;
+  return isMcpjamName(connector.name) && isForwardingEndpoint(connector.url, forwardingOrigin);
 }

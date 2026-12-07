@@ -56,6 +56,9 @@ import { ensureChatGptPlugin } from "./chatgpt-plugins.js";
 import { chatgptMessages, chatgptReply, chatgptToolCalls, chatgptUserPrompt } from "./chatgpt-conversation.js";
 
 const ORIGIN = "https://chatgpt.com";
+/** ChatGPT web stays off the hosted browser; a hosted turn is refused before it opens one, too. */
+export const CHATGPT_HOSTED_REFUSAL =
+  "MCPJam can't use chatgpt.com in the hosted browser yet. Run this client from the local app.";
 
 const STOP = 'button[aria-label="Stop generating"], button[aria-label="Stop streaming"], [data-testid="stop-button"]';
 /** Shown once the composer holds text; the empty composer shows Start Voice. */
@@ -221,11 +224,7 @@ export const chatgptWebPageModule: RealUiPageModule = {
     // that can type at the end of a field keeps. One that can't is refused
     // here, before any plugin on the account changes.
     if (!driver.typeAtEnd) {
-      throw new RealUiError({
-        kind: "driver",
-        step: "connector",
-        message: "MCPJam can't use chatgpt.com in the hosted browser yet. Run this client from the local app.",
-      });
+      throw new RealUiError({ kind: "driver", step: "connector", message: CHATGPT_HOSTED_REFUSAL });
     }
     await ensureChatGptPlugin(driver, connector, ctx);
   },
