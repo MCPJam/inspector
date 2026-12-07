@@ -87,6 +87,7 @@ export const PROTOCOL_CHECK_SOURCES = {
   "prompt-image-data-base64": bothEras("/server/prompts#image-content"),
   "prompt-audio-data-base64": bothEras("/server/prompts#audio-content"),
   "prompt-image-mime-type-valid": bothEras("/server/prompts#image-content"),
+  "prompt-audio-mime-type-valid": bothEras("/server/prompts#audio-content"),
   "resources-list": bothEras("/server/resources#listing-resources"),
   "resource-uri-valid": bothEras("/server/resources#security-considerations"),
   "resource-custom-uri-scheme-rfc3986": bothEras(
@@ -97,6 +98,7 @@ export const PROTOCOL_CHECK_SOURCES = {
     // Where 2026-07-28 states both halves of the rule: 404 and -32601.
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
+  "error-response-echoes-request-id": bothEras("/basic/index#error-responses"),
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,

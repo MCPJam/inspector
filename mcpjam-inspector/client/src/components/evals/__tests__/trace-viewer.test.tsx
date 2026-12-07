@@ -753,6 +753,36 @@ describe("TraceViewer", () => {
     expect(screen.getByRole("tab", { name: "Tool result" })).toBeInTheDocument();
   });
 
+  it("marks a call failed by its resumed span, which the timeline hides (KES-1101)", async () => {
+    render(
+      <TraceViewer
+        trace={{
+          ...simpleTextTrace,
+          traceVersion: 1 as const,
+          spans: [
+            {
+              id: "tool-call-1",
+              name: "get_my_orders",
+              category: "tool" as const,
+              startMs: 0,
+              endMs: 1,
+              status: "error" as const,
+              toolCallId: "call-1",
+              pause: { reason: "sign_in" as const, resumed: true as const },
+            },
+          ],
+        }}
+        estimatedDurationMs={100}
+        evaluateIterationEvidence
+        actualToolCalls={[
+          { toolName: "get_my_orders", arguments: {}, toolCallId: "call-1" },
+        ]}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("trace-viewer-tools-tab"));
+    expect(screen.getAllByText("Execution failed").length).toBeGreaterThan(0);
+  });
+
   it("keeps missing call/output evidence explicit while loading", () => {
     render(
       <TraceViewer
@@ -1154,6 +1184,46 @@ describe("TraceViewer", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Generation error")).not.toBeInTheDocument();
     expect(screen.getAllByText(/User: "Need docs"/).length).toBeGreaterThan(0);
+  });
+
+  it("leaves the run after a sign-in off the timeline, and keeps it in Raw (KES-1101)", async () => {
+    const resumed = (name: string, reason: string) => ({
+      id: `p1-${name}`,
+      parentId: "p1-step0",
+      name,
+      category: "tool" as const,
+      startMs: 150,
+      endMs: 160,
+      promptIndex: 1,
+      stepIndex: 0,
+      status: "ok" as const,
+      toolCallId: `call-${name}`,
+      toolName: name,
+      pause: { reason, resumed: true },
+    });
+    const trace = {
+      ...waterfallTrace,
+      spans: [
+        ...waterfallTrace.spans,
+        resumed("after_sign_in", "sign_in"),
+        resumed("approved_call", "approval"),
+      ],
+    } as typeof waterfallTrace;
+    render(<TraceViewer trace={trace} />);
+    openTraceTab();
+
+    const waterfall = await getTraceWaterfallRegion();
+    expect(
+      await within(waterfall).findByRole("button", {
+        name: /Tool · approved_call/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(waterfall).queryByRole("button", { name: /Tool · after_sign_in/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Raw JSON"));
+    expect(document.body.textContent).toContain("p1-after_sign_in");
   });
 
   describe("while a reply streams", () => {

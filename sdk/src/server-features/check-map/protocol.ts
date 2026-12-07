@@ -34,11 +34,14 @@ export const PROTOCOL_CHECK_FEATURES = {
   "prompt-image-data-base64": ["prompts.message-content"],
   "prompt-audio-data-base64": ["prompts.message-content"],
   "prompt-image-mime-type-valid": ["prompts.message-content"],
+  "prompt-audio-mime-type-valid": ["prompts.message-content"],
   "resources-list": ["resources.list"],
   "resource-uri-valid": ["resources.list"],
   "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
+  // Generic JSON-RPC response framing; no catalog row owns it either.
+  "error-response-echoes-request-id": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],

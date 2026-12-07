@@ -130,11 +130,13 @@ export interface ConformanceProfile {
  * v2026-12-06.4 adds the Audit-29 prompt image Base64 check.
  * v2026-12-06.5 adds the Audit-30 prompt image MIME type check.
  * v2026-12-06.6 adds the Audit-31 prompt audio Base64 check.
- * v2026-12-06.7 adds the S126 missing Mcp-Param header check.
+ * v2026-12-06.7 adds the Audit-32 prompt audio MIME type check.
+ * v2026-12-06.8 adds the S231 error response id check.
+ * v2026-12-06.9 adds the S126 missing Mcp-Param header check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-06.7",
+  version: "2026-12-06.9",
   scored: [
     "server-initialize",
     "ping",
@@ -152,10 +154,12 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "prompt-image-data-base64",
     "prompt-audio-data-base64",
     "prompt-image-mime-type-valid",
+    "prompt-audio-mime-type-valid",
     "resources-list",
     "resource-uri-valid",
     "resource-custom-uri-scheme-rfc3986",
     "protocol-invalid-method-error",
+    "error-response-echoes-request-id",
     "localhost-host-rebinding-rejected",
     "server-sse-polling-session",
     "server-sse-streams-functional",

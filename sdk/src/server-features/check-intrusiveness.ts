@@ -86,12 +86,15 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "prompt-image-data-base64": "side-effecting",
   "prompt-audio-data-base64": "side-effecting",
   "prompt-image-mime-type-valid": "side-effecting",
+  "prompt-audio-mime-type-valid": "side-effecting",
   "resources-list": "read-only",
   "resource-uri-valid": "passive",
   "resource-custom-uri-scheme-rfc3986": "read-only",
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
   "protocol-invalid-method-error": "side-effecting",
+  // Reads the answer to that same request: on legacy it opens the same session.
+  "error-response-echoes-request-id": "side-effecting",
   // Sends an untrusted Origin and may open a control session.
   "localhost-host-rebinding-rejected": "side-effecting",
   // The raw transport family opens its own sessions and concurrent streams

@@ -27,6 +27,7 @@ const PROMPT_OVERRIDE_CHECK_IDS = [
   "prompt-image-data-base64",
   "prompt-audio-data-base64",
   "prompt-image-mime-type-valid",
+  "prompt-audio-mime-type-valid",
 ] as const satisfies readonly MCPCheckId[];
 
 export function isPromptOverrideCheck(
