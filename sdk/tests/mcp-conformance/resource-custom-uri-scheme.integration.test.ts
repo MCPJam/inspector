@@ -24,6 +24,27 @@ interface FixtureOptions {
   failedListing?: "resources" | "resourceTemplates";
   /** The JSON-RPC code the failed listing answers with. Default -32603. */
   failedCode?: number;
+  failedMessage?: string;
+  /** The failed listing's HTTP status. Default: the status of a success. */
+  failedStatus?: number;
+  /** A plain-text body the failed listing answers with instead of JSON-RPC. */
+  failedBody?: string;
+}
+
+function failedReply(options: FixtureOptions, id: RpcRequest["id"] | null) {
+  return options.failedBody !== undefined
+    ? { contentType: "text/plain", body: options.failedBody }
+    : {
+        contentType: "application/json",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: options.failedCode ?? -32603,
+            message: options.failedMessage ?? "List unavailable",
+          },
+        }),
+      };
 }
 
 interface RpcRequest {
@@ -73,20 +94,17 @@ async function serveLegacy(
         : method === "resources/templates/list"
           ? "resourceTemplates"
           : undefined;
-      const error = listing !== undefined && options.failedListing === listing;
+      if (listing !== undefined && options.failedListing === listing) {
+        const reply = failedReply(options, request.id);
+        res
+          .writeHead(options.failedStatus ?? 200, {
+            "content-type": reply.contentType,
+          })
+          .end(reply.body);
+        return;
+      }
       res.writeHead(200, { "content-type": "application/json" }).end(
-        JSON.stringify(
-          error
-            ? {
-                jsonrpc: "2.0",
-                id: request.id,
-                error: {
-                  code: options.failedCode ?? -32603,
-                  message: "List unavailable",
-                },
-              }
-            : { jsonrpc: "2.0", id: request.id, result },
-        ),
+        JSON.stringify({ jsonrpc: "2.0", id: request.id, result }),
       );
     });
   });
@@ -120,17 +138,12 @@ async function modernFetch(options: FixtureOptions): Promise<typeof fetch> {
     headers.delete("content-length");
     const listing = method === "resources/list" ? "resources" : "resourceTemplates";
     if (options.failedListing === listing) {
-      return new Response(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: original.id,
-          error: {
-            code: options.failedCode ?? -32603,
-            message: "List unavailable",
-          },
-        }),
-        { status: response.status, headers },
-      );
+      const reply = failedReply(options, original.id);
+      headers.set("content-type", reply.contentType);
+      return new Response(reply.body, {
+        status: options.failedStatus ?? response.status,
+        headers,
+      });
     }
     return new Response(
       JSON.stringify({
@@ -239,6 +252,38 @@ describe("resource custom URI scheme RFC 3986", () => {
       });
       expect(byId(result.checks).status).toBe("passed");
       expect(result.outcome).toBe("passed");
+    },
+  );
+
+  // 2026-07-28 answers an unknown method with HTTP 404 and -32601. The code
+  // decides, not the words.
+  it.each(["2025-11-25", "2026-07-28"] as const)(
+    "passes on %s when templates/list is an HTTP 404 -32601 in other words",
+    async (version) => {
+      const result = await run(version, {
+        resources: [{ uri: "hello://greeting", name: "greeting" }],
+        failedListing: "resourceTemplates",
+        failedStatus: 404,
+        failedCode: -32601,
+        failedMessage: "No such operation",
+      });
+      expect(byId(result.checks).status).toBe("passed");
+    },
+  );
+
+  it.each(["2025-11-25", "2026-07-28"] as const)(
+    "keeps a plain HTTP 415 on templates/list as could-not-run on %s",
+    async (version) => {
+      const result = await run(version, {
+        resources: [{ uri: "hello://greeting", name: "greeting" }],
+        failedListing: "resourceTemplates",
+        failedStatus: 415,
+        failedBody: "Unsupported Media Type",
+      });
+      expect(byId(result.checks)).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
     },
   );
 

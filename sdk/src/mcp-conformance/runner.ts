@@ -22,7 +22,6 @@ import {
   partitionByProfile,
 } from "../conformance-profile.js";
 import type { HttpServerConfig } from "../mcp-client-manager/index.js";
-import { isMethodUnavailableError } from "../mcp-client-manager/error-utils.js";
 import { isKnownProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import {
   type ListToolsParams,
@@ -31,7 +30,7 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
-import { CORE_CHECKS } from "./checks/core.js";
+import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
   MODERN_CHECK_METADATA,
@@ -244,6 +243,8 @@ function createServerConfig(
   };
 }
 
+const METHOD_NOT_FOUND = -32601;
+
 async function safeListResourceTemplates(
   ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
   signal?: AbortSignal,
@@ -261,8 +262,10 @@ async function safeListResourceTemplates(
   } catch (error) {
     // No revision requires `resources/templates/list`, so "method not found"
     // means the server has no templates, as in `walkResourceTemplates`. It is
-    // an empty listing, not a failed one.
-    if (!isMethodUnavailableError(error, "resources/templates/list")) {
+    // an empty listing, not a failed one. Only the code decides: 2026-07-28
+    // sends it with HTTP 404, and words like "unsupported" also fit an
+    // unrelated HTTP failure.
+    if ((rpcErrorCode(error) ?? httpRpcErrorCode(error)) !== METHOD_NOT_FOUND) {
       onFailed?.();
     }
     return [];
