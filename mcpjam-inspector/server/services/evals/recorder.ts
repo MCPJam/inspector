@@ -636,11 +636,6 @@ export const createSuiteRunRecorder = ({
   };
 };
 
-// `RUNNER_CAPABILITIES` moved to `./runner-capabilities.ts` when the pre-run
-// disclosure route (G4c) became its second caller — see that module's header
-// for why both callers must send the identical list, and why a route must not
-// import this one to get it.
-
 /**
  * Run origin, PAIRED WITH THE PROOF that the caller may write it.
  *
