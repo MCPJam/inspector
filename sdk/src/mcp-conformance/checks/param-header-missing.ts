@@ -2,8 +2,8 @@
  * S126 (`modern-param-header-missing-rejected`), 2026-07-28
  * basic/transports/streamable-http.mdx, Server Behavior for Custom Headers:
  * when the "client omits header but value is in body", the "Server MUST reject
- * the request". That row names no status or code, so any refusal passes: a
- * JSON-RPC error with any code, or a bare 400. The HTTP 400 and `-32020`
+ * the request". That row names no status or code, so any JSON-RPC error
+ * passes, whatever its code or status. The HTTP 400 and `-32020`
  * (`HeaderMismatch`) a refusal must carry is a separate rule, graded by
  * Mcp-Param Header Mismatch (S123), so a server is not marked down twice.
  *
@@ -32,6 +32,7 @@ import {
   answeredInFrontOfServer,
   inFrontOfServerMessage,
   jsonRpcError,
+  jsonRpcResult,
   type RawHttpResult,
 } from "../raw-http.js";
 import {
@@ -186,22 +187,25 @@ export async function runParamHeaderMissingCheck(
     jsonRpcCode: error?.code,
     jsonRpcMessage: error?.message,
   };
-  if (answeredInFrontOfServer(result, 400)) {
+  // The rule names no status, so no bare status is the server's refusal: a
+  // non-2xx with no JSON-RPC body may come from anything in front of it.
+  if (answeredInFrontOfServer(result)) {
     return couldNotRunResult(
       meta,
       inFrontOfServerMessage(`tools/call ${toolName}`, result),
       details
     );
   }
-  // Any refusal: a JSON-RPC error with any code, or the 400 a header problem
-  // gets with no error body (answeredInFrontOfServer above lets only 400
-  // through). The exact 400 and -32020 is Mcp-Param Header Mismatch's rule.
-  if (error || result.status === 400) {
+  // A JSON-RPC result means the tool ran, whatever the HTTP status.
+  const executed = jsonRpcResult(result) !== undefined;
+  // Any JSON-RPC error is a refusal. The exact 400 and -32020 is Mcp-Param
+  // Header Mismatch's rule.
+  if (error && !executed) {
     return passedResult(meta, Date.now() - startedAt, details);
   }
   const without = `arguments.${probe.argument} in the body and no ${probe.header} header (a client sends ${probe.header}: ${probe.value})`;
-  // Only a 2xx answer shows the tool ran.
-  const ran = result.status >= 200 && result.status < 300;
+  // A result payload or a 2xx answer shows the tool ran.
+  const ran = executed || (result.status >= 200 && result.status < 300);
   const answer = ran
     ? `answered it with HTTP ${result.status} and no error, so the tool ran`
     : `answered it with HTTP ${result.status} and no JSON-RPC error`;

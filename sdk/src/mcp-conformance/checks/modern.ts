@@ -3047,7 +3047,11 @@ async function runModernCheck(
       if (advertisedCapabilities(discover).tools === undefined) {
         return notApplicableResult(meta, "Server does not advertise the tools capability");
       }
-      return await runParamHeaderMissingCheck(meta, startedAt, {
+      // A tool call the check's timer ended saw no refusal and no result, so
+      // it is no failure. The run's own abort still ends the run, and the
+      // side-effecting call is not retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderMissingCheck(meta, startedAt, {
         fixtures: ctx.config.fixtures.toolCalls,
         inputSchema: (name) => toolInputSchema(ctx, state, name),
         listingComplete: async () => {
@@ -3068,7 +3072,8 @@ async function runModernCheck(
             name: fixture.toolName,
             paramHeaders,
           }),
-      });
+        })
+      );
     }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);

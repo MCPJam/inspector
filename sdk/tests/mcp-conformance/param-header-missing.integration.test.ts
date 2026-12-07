@@ -4,7 +4,7 @@
  *
  * 2026-07-28 basic/transports/streamable-http.mdx, Server Behavior for Custom
  * Headers: "Client omits header but value is in body" → "Server MUST reject
- * the request". That row names no code, so any refusal passes; the exact
+ * the request". That row names no code, so any JSON-RPC error passes; the exact
  * HTTP 400 and `-32020` is Mcp-Param Header Mismatch's (S123). The check needs the operator's tool call that sets an `x-mcp-header` argument;
  * without one there is no header to leave out.
  */
@@ -43,6 +43,10 @@ async function run(options: {
   callGateway?: number;
   /** The tool call answers this status with this JSON-RPC error code. */
   callError?: { status: number; code: number };
+  /** The tool call answers this status with a tool result (the tool ran). */
+  callResult?: number;
+  /** The tool call never answers, so the check's timer ends it. */
+  callHangs?: boolean;
   customHeaders?: Record<string, string>;
   /** Replace server/discover's capabilities with this value. */
   capabilities?: unknown;
@@ -50,6 +54,7 @@ async function run(options: {
   regionType?: string;
   /** Headers the tool call carried, by lower-case name. */
   sent?: Array<Record<string, string>>;
+  checkTimeout?: number;
 }): Promise<{ check: MCPCheckResult; log: RegionServerLog }> {
   const log: RegionServerLog = [];
   const server = regionServerFetch(options.server ?? {}, log);
@@ -58,7 +63,7 @@ async function run(options: {
     protocolVersion: options.protocolVersion ?? "2026-07-28",
     checkIds: [ID],
     readinessIds: [],
-    checkTimeout: 5_000,
+    checkTimeout: options.checkTimeout ?? 5_000,
     ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
     ...(options.customHeaders ? { customHeaders: options.customHeaders } : {}),
     fetchFn: async (input, init) => {
@@ -81,6 +86,22 @@ async function run(options: {
           tool.inputSchema.properties.region.type = options.regionType;
         }
         return Response.json(answer);
+      }
+      if (options.callHangs && method === "tools/call") {
+        log.push("tools/call (no answer)");
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("The operation was aborted.", "AbortError"))
+          );
+        });
+      }
+      if (options.callResult && method === "tools/call") {
+        log.push("tools/call (scripted result)");
+        const { id } = JSON.parse(String(init?.body));
+        return Response.json(
+          { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "ran" }] } },
+          { status: options.callResult }
+        );
       }
       if (options.callError && method === "tools/call") {
         log.push("tools/call (scripted error)");
@@ -261,10 +282,24 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
     }
   );
 
-  it("passes a bare 400 with no JSON-RPC error: the server refused the call", async () => {
+  it("could not run on a 400 with no JSON-RPC body: the rule names no status, so nothing shows the server refused it", async () => {
     const { check } = await run({ callGateway: 400, toolCalls: EU });
-    expect(check.status).toBe("passed");
-    expect(check.details).toMatchObject({ httpStatus: 400 });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("HTTP 400");
+  });
+
+  it("fails a 400 that carries a tool result: the tool ran", async () => {
+    const { check } = await run({ callResult: 400, toolCalls: EU });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("answered it with HTTP 400 and no error, so the tool ran");
+  });
+
+  it("could not run when the tool call gets no answer before the check's timer ends", async () => {
+    const { check, log } = await run({ callHangs: true, toolCalls: EU, checkTimeout: 200 });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.status).not.toBe("failed");
+    // The side-effecting call is sent once, not retried.
+    expect(calls(log)).toEqual(["tools/call (no answer)"]);
   });
 
   it("fails a 200 with no JSON-RPC answer without claiming the tool ran from the body", async () => {
