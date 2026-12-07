@@ -75,7 +75,20 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/server/tools#x-mcp-header`,
   },
   "prompts-list": bothEras("/server/prompts#listing-prompts"),
+  "prompt-embedded-resource-uri-valid": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-embedded-resource-mime-type": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-embedded-resource-text-or-blob": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
   "resources-list": bothEras("/server/resources#listing-resources"),
+  "resource-uri-valid": bothEras("/server/resources#security-considerations"),
+  "resource-custom-uri-scheme-rfc3986": bothEras(
+    "/server/resources#custom-uri-schemes",
+  ),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,
     // Where 2026-07-28 states both halves of the rule: 404 and -32601.
@@ -153,6 +166,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "modern-undeclared-capability-error": {
     modern: `${MODERN_SPEC}/basic/index#error-codes`,
+  },
+  "modern-input-requests-known-kinds": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
   },
   "modern-removed-methods-not-found": {
     modern: `${MODERN_SPEC}/deprecated#removed`,
