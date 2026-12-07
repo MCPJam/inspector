@@ -285,6 +285,24 @@ export async function loadResumeHistory(
   return messages;
 }
 
+/**
+ * The goal behind a swarm session. Ingestion stamps `journeyRefId` with
+ * `journeyRunId`, but a session written before that has only the run, so its
+ * goal comes from the run.
+ */
+async function sessionGoalId(
+  client: ConvexHttpClient,
+  session: SessionRow,
+): Promise<string | null> {
+  if (session.journeyRefId) return session.journeyRefId;
+  if (!session.journeyRunId) return null;
+  const run = (await client.query(
+    "journeyRuns:getJourneyRun" as never,
+    { runId: session.journeyRunId } as never,
+  )) as { journeyRefId?: string } | null;
+  return run?.journeyRefId ?? null;
+}
+
 // ── GET /v1/chat-sessions/:sessionId ────────────────────────────────────────
 
 /**
@@ -344,7 +362,7 @@ chatSessions.get("/chat-sessions/:sessionId", async (c) => {
     origin: session.origin ?? null,
     // The goal run and goal behind a swarm session; null for any other kind.
     goalRunId: session.journeyRunId ?? null,
-    goalId: session.journeyRefId ?? null,
+    goalId: await sessionGoalId(client, session),
     modelId: session.modelId ?? null,
     version: session.version ?? null,
     startedAt: session.startedAt ?? null,
