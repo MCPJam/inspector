@@ -25,6 +25,7 @@ import {
   Layers,
   Cable,
   MessagesSquare,
+  Mountain,
   Globe,
   Radio,
   ClipboardCheck,
@@ -34,6 +35,7 @@ import {
   EVENTS_FEATURE_FLAG,
   useEventsEnabledState,
 } from "@/hooks/useEventsEnabled";
+import { useEventsAccess } from "@/hooks/use-events-access";
 import { track } from "@/lib/analytics";
 
 import { NavMain } from "@/components/sidebar/nav-main";
@@ -135,6 +137,7 @@ export const SIDEBAR_RESOLVED_FLAG_KEYS = [
   "home-page-enabled",
   "project-environments-enabled",
   "unified-sessions-enabled",
+  "climbs-enabled",
   WEBMCP_INSPECTOR_FEATURE_FLAG,
   EVENTS_FEATURE_FLAG,
 ] as const;
@@ -290,6 +293,12 @@ export const navigationSections: NavSection[] = [
         url: "/sessions",
         icon: MessagesSquare,
         featureFlag: "unified-sessions-enabled",
+      },
+      {
+        title: "Climb",
+        url: "/climbs",
+        icon: Mountain,
+        featureFlag: "climbs-enabled",
       },
     ],
   },
@@ -525,7 +534,14 @@ export function MCPSidebar({
   const unifiedSessionsEnabled = useFeatureFlagEnabled(
     "unified-sessions-enabled",
   );
-  const eventsEnabled = useEventsEnabledState();
+  const climbsEnabled = useFeatureFlagEnabled("climbs-enabled");
+  const eventsFlag = useEventsEnabledState();
+  const { data: eventsAccess, error: eventsAccessError } = useEventsAccess(
+    eventsFlag && HOSTED_MODE ? projects[activeProjectId]?.sharedProjectId : null,
+  );
+  const eventsEnabled =
+    eventsFlag === true &&
+    (!HOSTED_MODE || !!eventsAccess || !!eventsAccessError);
   const webmcpInspectorEnabled = useWebmcpInspectorEnabledState();
   const { isAuthenticated, isLoading: isConvexAuthLoading } = useConvexAuth();
   const projectEnvironmentsEnabled = useProjectEnvironmentsVisible(useIsMemberActor());
@@ -625,6 +641,7 @@ export function MCPSidebar({
       // `SessionsRoute` renders a "needs a project" empty state without one.
       "unified-sessions-enabled":
         unifiedSessionsEnabled === true && isAuthenticated,
+      "climbs-enabled": climbsEnabled === true && isAuthenticated,
       // Hosted: the backend's availability answer, flag and readiness both.
       // Local: the local Browser rollout, which local guests may be in too.
       [WEBMCP_INSPECTOR_FEATURE_FLAG]: webmcpInspectorEnabled === true,
@@ -637,6 +654,7 @@ export function MCPSidebar({
       readinessEnabled,
       projectEnvironmentsEnabled,
       unifiedSessionsEnabled,
+      climbsEnabled,
       webmcpInspectorEnabled,
       eventsEnabled,
       isAuthenticated,

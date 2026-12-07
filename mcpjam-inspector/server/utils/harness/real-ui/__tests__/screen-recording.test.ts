@@ -6,10 +6,13 @@
  * Evidence: fixture (a canned animated page), not a live vendor.
  */
 import { execFileSync } from "node:child_process";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import { isChromiumInstalled } from "../../../browser-rendering-setup";
-import { startScreenRecording } from "../screen-recording";
+import { maxScreenVideoBytes, startScreenRecording } from "../screen-recording";
 
 function hasFfmpeg(): boolean {
   try {
@@ -25,23 +28,51 @@ function hasFfmpeg(): boolean {
 const ANIMATED = `<body style="margin:0"><div id="box" style="width:200px;height:200px;background:red"></div>
 <script>let n=0;setInterval(()=>{n++;document.getElementById('box').style.background=n%2?'blue':'red';document.title=String(n)},50)</script></body>`;
 
+const STILL = `<body style="margin:0"><div style="width:200px;height:200px;background:red"></div></body>`;
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const MiB = 1024 * 1024;
+
+describe("the recording's size cap", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("fits the upload route a local install sends it through, and the service destination where there is one", () => {
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "");
+    expect(maxScreenVideoBytes()).toBe(18 * MiB);
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "a-service-token-of-some-length");
+    expect(maxScreenVideoBytes()).toBe(60 * MiB);
+  });
+});
+
+/** A stand-in ffmpeg that answers `-version` and runs `body` for anything else. */
+function fakeFfmpeg(directory: string, name: string, body: string): string {
+  const path = join(directory, name);
+  writeFileSync(path, `#!/bin/sh\nif [ "$1" = "-version" ]; then exit 0; fi\n${body}\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
 
 const READY = (await isChromiumInstalled()) && hasFfmpeg();
 describe.skipIf(!READY)("screen recording", { timeout: 60_000 }, () => {
   let browser: Browser;
+  let scripts: string;
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true });
+    scripts = mkdtempSync(join(tmpdir(), "screen-recording-test-"));
   });
   afterAll(async () => {
     await browser.close();
+    rmSync(scripts, { recursive: true, force: true });
   });
 
-  async function page(): Promise<Page> {
+  async function page(content = ANIMATED): Promise<Page> {
     const tab = await (
       await browser.newContext({ viewport: { width: 320, height: 240 } })
     ).newPage();
-    await tab.setContent(ANIMATED);
+    await tab.setContent(content);
     return tab;
   }
 
@@ -147,6 +178,76 @@ describe.skipIf(!READY)("screen recording", { timeout: 60_000 }, () => {
       ok: false,
       reason: expect.stringContaining("ffmpeg isn't installed"),
     });
+    await tab.context().close();
+  });
+
+  it("says ffmpeg didn't run, not that it's missing, when it's there but fails", async () => {
+    const broken = join(scripts, "broken-ffmpeg");
+    writeFileSync(broken, "#!/bin/sh\necho 'cannot load libx264' >&2\nexit 3\n");
+    chmodSync(broken, 0o755);
+    const tab = await page();
+    const result = await startScreenRecording(tab, { keepFrame: async () => true, ffmpeg: broken }).stop();
+    if (result.ok) throw new Error("expected no video");
+    expect(result.reason).toMatch(/^ffmpeg didn't run/);
+    expect(result.reason).toContain("cannot load libx264");
+    await tab.context().close();
+  });
+
+  it("stops at its duration cap on a page that stops drawing", async () => {
+    const tab = await page(STILL);
+    const recording = startScreenRecording(tab, { keepFrame: async () => true, maxDurationMs: 300, tailMs: 0 });
+    await pause(1_200);
+    const result = await recording.stop();
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.video.truncated).toBe(true);
+    // It ends at the cap, not when it was stopped.
+    expect(result.video.durationMs).toBeLessThan(800);
+    await tab.context().close();
+  });
+
+  it("ends in time when a frame's check never returns, keeping the frames before it", async () => {
+    const tab = await page();
+    let checks = 0;
+    const recording = startScreenRecording(tab, {
+      // The first frames pass; then the check hangs, as on a page that stopped answering.
+      keepFrame: () => (++checks <= 3 ? Promise.resolve(true) : new Promise<boolean>(() => undefined)),
+      tailMs: 0,
+      settleMs: 300,
+    });
+    await pause(800);
+    const asked = Date.now();
+    await recording.end();
+    expect(Date.now() - asked).toBeLessThan(2_000);
+    const result = await recording.stop();
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.video.frames).toBe(3);
+    await tab.context().close();
+  });
+
+  it("encodes after the page has closed", async () => {
+    const tab = await page();
+    const recording = startScreenRecording(tab, { keepFrame: async () => true, tailMs: 0 });
+    await pause(800);
+    await recording.end();
+    await tab.context().close();
+    const result = await recording.stop();
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.video.bytes.subarray(4, 8).toString()).toBe("ftyp");
+  });
+
+  it("stops an encode that runs past its limit, and says so", async () => {
+    const tab = await page();
+    const recording = startScreenRecording(tab, {
+      keepFrame: async () => true,
+      tailMs: 0,
+      encodeTimeoutMs: 500,
+      ffmpeg: fakeFfmpeg(scripts, "slow-ffmpeg", "exec sleep 30"),
+    });
+    await pause(600);
+    const asked = Date.now();
+    const result = await recording.stop();
+    expect(Date.now() - asked).toBeLessThan(5_000);
+    expect(result).toEqual({ ok: false, reason: "ffmpeg took over 1 s encoding the video, so it was stopped." });
     await tab.context().close();
   });
 });

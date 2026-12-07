@@ -928,6 +928,7 @@ export {
 export type {
   MCPOAuthReadinessId,
   OAuthConformanceCheckId,
+  OAuthInsufficientScopeProbe,
 } from "./oauth-conformance/types.js";
 
 // The shared verdict vocabulary and the score built on it. Both are pure data

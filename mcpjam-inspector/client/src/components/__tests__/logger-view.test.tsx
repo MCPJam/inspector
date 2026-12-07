@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   Children,
@@ -29,10 +29,14 @@ vi.mock("@/stores/traffic-log-store", async () => {
 });
 
 // A local web client turn's frames arrive under the project server's id.
-vi.mock("@/lib/apis/web/context", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/apis/web/context")>("@/lib/apis/web/context")),
-  localServerNameForId: (serverId: string) => (serverId === "wd71project" ? "excalidraw" : undefined),
-}));
+vi.mock("@/lib/apis/web/context", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/apis/web/context")>("@/lib/apis/web/context");
+  return {
+    ...actual,
+    localServerNameForId: (serverId: string) =>
+      serverId === "wd71project" ? "excalidraw" : actual.localServerNameForId(serverId),
+  };
+});
 
 // Real dropdown menu is a Radix popover; swap it for plain markup so the
 // source-filter radio items are directly clickable in jsdom.
@@ -80,6 +84,7 @@ import {
   useTrafficLogStore,
 } from "@/stores/traffic-log-store";
 import { subscribeToOAuthDebuggerRequests } from "@/lib/oauth/oauth-debugger-navigation";
+import { setApiContext } from "@/lib/apis/web/context";
 
 describe("LoggerView hosted rpc logs", () => {
   beforeEach(() => {
@@ -164,6 +169,24 @@ describe("LoggerView hosted rpc logs", () => {
     render(<LoggerView serverIds={["excalidraw"]} />);
     expect(screen.getByText("tools/call")).toBeInTheDocument();
     expect(screen.queryByText("tools/list")).not.toBeInTheDocument();
+  });
+
+  it("shows a row filtered by server name once the project's server names load after it", () => {
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "wd71later",
+      direction: "SEND",
+      method: "tools/call",
+      timestamp: "2026-12-02T12:00:00.000Z",
+      payload: {},
+    });
+    render(<LoggerView serverIds={["linear"]} />);
+    expect(screen.queryByText("tools/call")).not.toBeInTheDocument();
+    try {
+      act(() => setApiContext({ projectId: "project-1", serverIdsByName: { linear: "wd71later" } }));
+      expect(screen.getByText("tools/call")).toBeInTheDocument();
+    } finally {
+      act(() => setApiContext(null));
+    }
   });
 
   it("searches by hosted server name and copies both server name and id", async () => {

@@ -201,6 +201,23 @@ describe("refusals before anything is written", () => {
     expect(fakes.calls).toEqual([]);
   });
 
+  it("refuses request limits this Inspector cannot enforce without asking the backend", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "");
+    try {
+      const { fakes, result } = await launch(
+        {},
+        { mcpTraffic: { requestsPerMinute: 60 } },
+      );
+      expect(refusalOf(result)).toMatchObject({
+        status: 400,
+        body: { error: { code: "VALIDATION_ERROR" } },
+      });
+      expect(fakes.calls).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("refuses a plan with problems, with the per-goal list", async () => {
     const plan = planOf(["g1", "g2"]);
     plan.problems = [
@@ -394,7 +411,17 @@ describe("replays and resuming", () => {
   });
 
   it("resumes the caller's own launch by its swarm run id", async () => {
-    const fakes = createSwarmFakes({ backend: { resume: () => reclaimed } });
+    const fakes = createSwarmFakes({
+      backend: {
+        resume: () => ({
+          ...reclaimed,
+          record: {
+            ...reclaimed.record,
+            mcpTraffic: { requestsPerMinute: 30, backoff: true },
+          },
+        }),
+      },
+    });
     const result = await resumeSwarmRun(
       { projectId: "project-1", swarmRunId: "sr_new" },
       fakes.deps,
@@ -406,6 +433,10 @@ describe("replays and resuming", () => {
       runGroupId: "sr_new",
     });
     expect(fakes.launcher.keys()).toEqual(["g2", "g3"]);
+    expect(fakes.inputs().map((input) => input.swarmMcpTraffic)).toEqual([
+      { swarmRunId: "sr_new", swarmGeneration: 2, requestsPerMinute: 30 },
+      { swarmRunId: "sr_new", swarmGeneration: 2, requestsPerMinute: 30 },
+    ]);
     expect(result).toMatchObject({
       status: 202,
       body: {

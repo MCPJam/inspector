@@ -1,4 +1,5 @@
 import { messagePartPlainText } from "@/shared/plugin-message";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { UIMessage } from "@ai-sdk/react";
 import { MessageCircle } from "lucide-react";
@@ -54,7 +55,7 @@ interface MessageViewProps {
   chatSessionId?: string;
   message: UIMessage;
   model: ModelDefinition;
-  onSendFollowUp: (text: string) => void;
+  onSendFollowUp: (text: string, app?: AppMessageAtTurn) => void;
   toolsMetadata: Record<string, Record<string, any>>;
   toolServerMap: ToolServerMap;
   onWidgetStateChange?: (toolCallId: string, state: any) => void;

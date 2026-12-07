@@ -16,6 +16,8 @@ export type BridgeMode = "adapter" | "manager";
 
 export type JsonRpcBridgeOptions = {
   signal?: AbortSignal;
+  /** Apply the upstream connection's per-era tool cancellation profile. */
+  respectToolCancellationPolicy?: boolean;
   downstreamProtocolVersion?: string;
   /**
    * The manager was built for this request, so its connect may still be
@@ -530,6 +532,7 @@ export async function handleJsonRpc(
             toolName,
             toolArguments,
             { request: { signal: options.signal },
+              ...(options.respectToolCancellationPolicy ? { respectCancellationPolicy: true } : {}),
               ...(metadata === undefined ? {} : { metadata }), },
           );
 

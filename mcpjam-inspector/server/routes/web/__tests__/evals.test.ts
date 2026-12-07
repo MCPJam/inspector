@@ -19,6 +19,7 @@ import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.
 
 const {
   environmentQueryMock,
+  anyUnattendedLocalHarnessMock,
   runEvalsWithManagerMock,
   prepareEvalRunMock,
   runEvalTestCaseWithManagerMock,
@@ -35,8 +36,10 @@ const {
   // Set by a test to stand in for the token a hosted run refreshes to.
   backgroundBearer: {
     refresh: undefined as (() => Promise<string>) | undefined,
+    lastArgs: undefined as unknown[] | undefined,
   },
   environmentQueryMock: vi.fn(),
+  anyUnattendedLocalHarnessMock: vi.fn(async () => false),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
   runEvalTestCaseWithManagerMock: vi.fn(),
@@ -45,6 +48,11 @@ const {
   generateNegativeEvalTestsWithManagerMock: vi.fn(),
   managerConfigsMock: vi.fn(),
   disconnectAllServersMock: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("../../../utils/harness/local/run-resources.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../utils/harness/local/run-resources.js")>(),
+  anyUnattendedLocalHarness: anyUnattendedLocalHarnessMock,
 }));
 
 vi.mock("@mcpjam/sdk", async () => {
@@ -74,9 +82,13 @@ vi.mock("../../../utils/v1-convex-token.js", async () => {
     ) => delegatedBearer.value ?? actual.getConvexBearerForRequest(...args),
     getBackgroundRunBearerForRequest: async (
       ...args: Parameters<typeof actual.getBackgroundRunBearerForRequest>
-    ) =>
-      backgroundBearer.refresh ??
-      actual.getBackgroundRunBearerForRequest(...args),
+    ) => {
+      backgroundBearer.lastArgs = args;
+      return (
+        backgroundBearer.refresh ??
+        actual.getBackgroundRunBearerForRequest(...args)
+      );
+    },
   };
 });
 
@@ -365,6 +377,7 @@ describe("web routes — evals", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    anyUnattendedLocalHarnessMock.mockReset().mockResolvedValue(false);
     testGuestKeyDir = mkdtempSync(path.join(os.tmpdir(), "evals-guest-test-"));
     process.env.GUEST_JWT_KEY_DIR = testGuestKeyDir;
     initGuestTokenSecret();
@@ -374,8 +387,10 @@ describe("web routes — evals", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     delegatedBearer.value = undefined;
     backgroundBearer.refresh = undefined;
+    backgroundBearer.lastArgs = undefined;
     if (testGuestKeyDir) {
       rmSync(testGuestKeyDir, { recursive: true, force: true });
       testGuestKeyDir = null;
@@ -589,18 +604,20 @@ describe("web routes — evals", () => {
     await postJson(app, "/api/web/evals/run", runSuiteBody, token);
 
     const bearer = prepareEvalRunMock.mock.calls.at(-1)?.[1]
-      ?.convexAuthToken as { current(): string };
+      ?.convexAuthToken as { current(): string; stop(): void };
     expect(typeof bearer).toBe("object");
+    expect(backgroundBearer.lastArgs?.[2]).toMatchObject({
+      requireFreshSessionOnUse: true,
+      retryWhenSessionListUnavailable: true,
+    });
     await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
     expect(backgroundBearer.refresh).toHaveBeenCalled();
 
-    // The run's end stops the refreshing.
+    // The run's end stops the refresh. A short wait on the call count passes
+    // even when the route never calls stop.
+    const stop = vi.spyOn(bearer, "stop");
     executed();
-    await vi.waitFor(() => expect(disconnectAllServersMock).toHaveBeenCalled());
-    const calls = vi.mocked(backgroundBearer.refresh!).mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(vi.mocked(backgroundBearer.refresh!).mock.calls.length).toBe(calls);
-    vi.unstubAllEnvs();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
   });
 
   it("carries a frozen run's mode to the run start, and refuses an unknown one", async () => {
@@ -1004,7 +1021,8 @@ describe("web routes — evals", () => {
       servers: [{ serverId: "env-srv", name: "billing" }],
     };
 
-    it("streams on the environment's servers as its client, whatever the body sent", async () => {
+    it.each([false, true])("streams on the environment's own servers (hosted retry: %s)", async (retry) => {
+      anyUnattendedLocalHarnessMock.mockResolvedValue(retry);
       environmentQueryMock.mockResolvedValueOnce(resolvedEnvironment);
       streamEvalTestCaseWithManagerMock.mockResolvedValueOnce(
         new ReadableStream<Uint8Array>({
@@ -1023,6 +1041,9 @@ describe("web routes — evals", () => {
           testCaseId: "test-case-1",
           environmentId: "env-1",
           idempotencyKey: "click-1234567",
+          ...(retry && {
+            retryTarget: { hostId: "host-env", modelId: "openai/gpt-5", venue: "hosted" },
+          }),
         },
         token,
       );
@@ -1033,8 +1054,10 @@ describe("web routes — evals", () => {
           projectId: "project-1",
           environmentId: "env-1",
           serverSource: "environment_only",
+          ...(retry && { runtimeVenue: "hosted" }),
         },
       );
+      if (retry) expect(anyUnattendedLocalHarnessMock).not.toHaveBeenCalled();
       // Connected as the environment's client…
       expect(loadSuiteHostConfigMock).toHaveBeenCalledWith(
         expect.anything(),
@@ -1047,7 +1070,9 @@ describe("web routes — evals", () => {
         expect.objectContaining({
           environmentId: "env-1",
           idempotencyKey: "click-1234567",
-          resolvedEnvironment,
+          resolvedEnvironment: retry
+            ? { ...resolvedEnvironment, runtimeVenue: "hosted" }
+            : resolvedEnvironment,
           serverIds: ["env-srv"],
           serverNames: ["billing"],
         }),
