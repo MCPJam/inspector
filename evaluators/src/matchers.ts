@@ -321,14 +321,23 @@ function partialArgumentsMatch(
   expectedArgs: unknown,
   actualArgs: unknown,
 ): boolean {
-  const actual: Record<string, unknown> = Object(actualArgs);
-  for (const [key, value] of Object.entries(expectedArgs ?? {})) {
-    const placeholder = matchArgumentPlaceholder(value, actual[key]);
+  const expectedEntries = Object.entries(expectedArgs ?? {});
+  if (expectedEntries.length === 0) return true;
+  if (
+    actualArgs === null ||
+    typeof actualArgs !== "object" ||
+    Array.isArray(actualArgs)
+  ) {
+    return false;
+  }
+  for (const [key, value] of expectedEntries) {
+    const actualValue: unknown = Reflect.get(actualArgs, key);
+    const placeholder = matchArgumentPlaceholder(value, actualValue);
     if (placeholder !== null) {
       if (!placeholder) return false;
       continue;
     }
-    if (!deepEqual(actual[key], value)) {
+    if (!deepEqual(actualValue, value)) {
       return false;
     }
   }
@@ -359,8 +368,8 @@ function callsCompatible(
 ): boolean {
   if (expected.toolName !== actual.toolName) return false;
   return argsCompatible(
-    expected.arguments || {},
-    actual.arguments || {},
+    expected.arguments ?? {},
+    actual.arguments ?? {},
     argumentMatching,
   );
 }
@@ -688,8 +697,8 @@ export function evaluateToolCalls(
   const argumentMismatches: EvalArgumentMismatch[] =
     argumentMismatchExpected.map((ei) => ({
       toolName: normalizedExpected[ei].toolName,
-      expectedArgs: normalizedExpected[ei].arguments || {},
-      actualArgs: graded[expectedToActual.get(ei)!].arguments || {},
+      expectedArgs: normalizedExpected[ei].arguments ?? {},
+      actualArgs: graded[expectedToActual.get(ei)!].arguments ?? {},
     }));
 
   // Order analysis is folded into the per-mode primitive: `strict` only

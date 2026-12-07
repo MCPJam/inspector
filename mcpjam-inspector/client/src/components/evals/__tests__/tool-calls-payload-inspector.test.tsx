@@ -361,6 +361,7 @@ describe("ToolCallsPayloadInspector", () => {
   it.each([
     { kind: "string", args: "recorded input" },
     { kind: "array", args: ["recorded input"] },
+    { kind: "empty string", args: "" },
   ])("reports an exact mismatch for a recorded $kind", ({ args }) => {
     render(
       <ToolCallsPayloadInspector
@@ -377,6 +378,24 @@ describe("ToolCallsPayloadInspector", () => {
     expect(
       screen.getByRole("region", { name: "Observed arguments" }),
     ).toHaveTextContent(JSON.stringify(args));
+  });
+
+  it.each([
+    { kind: "string", args: "abc" },
+    { kind: "array", args: [1, 2, 3] },
+  ])("does not match a named argument against a $kind property", ({ args }) => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { length: 3 } }]}
+        actual={[{ toolName: "echo", arguments: args }]}
+        traceMessages={[]}
+        comparisonOptions={{ argumentMatching: "partial" }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Arguments didn’t match the expectation."),
+    ).toBeInTheDocument();
   });
 
   it("shows extra actual calls without an expectation", () => {
