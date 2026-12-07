@@ -47,6 +47,7 @@ import {
 import type { MrtrEngineResume } from "../../utils/mrtr-hosted-chat.js";
 import {
   directResumedCallSink,
+  linkRepeatToResult,
   traceResumedCall,
 } from "../../utils/resumed-call-span.js";
 
@@ -292,6 +293,13 @@ export function streamDirectChatWithLiveTrace(options: {
         settleSuspendedToolCall: settleSuspendedHistoryToolCall,
       });
       if (!shouldRunModel) return;
+      if (trace && scopeStepUpResume) {
+        linkRepeatToResult(
+          trace.traceContext.recordedSpans,
+          turnOptions.messageHistory,
+          scopeStepUpResume.toolCallId,
+        );
+      }
       handle = runDirectChatTurn({
         ...turnOptions,
         ...(trace ? { trace } : {}),

@@ -157,6 +157,30 @@ export function directResumedCallSink(input: {
   };
 }
 
+/**
+ * Point the own-key repeat's span at the result spliced into `history`; the
+ * step it sits under would otherwise lend it the model's reply.
+ */
+export function linkRepeatToResult(
+  spans: EvalTraceSpan[],
+  history: readonly ModelMessage[],
+  toolCallId: string,
+): void {
+  const at = history.findIndex(
+    (message) =>
+      message.role === "tool" &&
+      message.content.some(
+        (part) => part.type === "tool-result" && part.toolCallId === toolCallId,
+      ),
+  );
+  if (at < 0) return;
+  for (const span of spans) {
+    if (span.category !== "tool" || span.toolCallId !== toolCallId) continue;
+    span.messageStartIndex = at;
+    span.messageEndIndex = at;
+  }
+}
+
 /** A pause longer than the backend keeps is left without its wait. */
 const MAX_WAIT_MS = 3_600_000;
 

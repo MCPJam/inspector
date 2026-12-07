@@ -197,7 +197,12 @@ describe("own-key engine: the repeat after a sign-in (KES-1101)", () => {
       toolInput: { since: "2026-01-01" },
       challenge: { serverId: "Orders", toolCallId: "call-1" },
     });
-    let spans: Array<{ id: string; pause?: unknown }> = [];
+    let spans: Array<{
+      id: string;
+      pause?: unknown;
+      messageStartIndex?: number;
+      messageEndIndex?: number;
+    }> = [];
     const response = streamDirectChatWithLiveTrace({
       llmModel: model([]) as never,
       modelId: "mock",
@@ -221,11 +226,12 @@ describe("own-key engine: the repeat after a sign-in (KES-1101)", () => {
     await vi.waitFor(() => expect(spans.length).toBeGreaterThan(0));
 
     expect(spans.map((span) => span.id)).toContain("tool-call-1");
-    expect(
-      spans.find((span) => span.id === "tool-call-1")?.pause,
-    ).toMatchObject({
+    const repeat = spans.find((span) => span.id === "tool-call-1");
+    expect(repeat?.pause).toMatchObject({
       reason: "sign_in",
       resumed: true,
     });
+    // Linked to the result it spliced in (index 2), not the model's reply.
+    expect(repeat).toMatchObject({ messageStartIndex: 2, messageEndIndex: 2 });
   });
 });
