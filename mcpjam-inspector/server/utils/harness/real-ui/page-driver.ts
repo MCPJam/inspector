@@ -47,8 +47,9 @@ export type WaitOptions = {
 export type PageScreenshot = { mediaType: "image/jpeg" | "image/png"; data: Uint8Array };
 
 /**
- * Where a pointer acts: page coordinates in CSS pixels from the top left, or,
- * on the hosted browser only, a ref from its last accessibility observation.
+ * Where a pointer acts: page coordinates in CSS pixels from the top left, or
+ * a ref from this browser's last accessibility tree (`accessibilityTree`, or
+ * the hosted browser's own observation).
  */
 export type PointerTarget = { x: number; y: number } | { ref: string };
 
@@ -94,6 +95,16 @@ export interface PageDriver {
   screenshot?(): Promise<PageScreenshot>;
   /** A mouse action on the page. Absent where this browser has no pointer. */
   pointer?(action: PointerAction): Promise<void>;
+  /**
+   * The page's accessibility tree as indented text (`a11y-tree.ts`), child
+   * frames spliced in, each act-able node with a ref. Absent where this
+   * browser can't read one that reaches into frames.
+   */
+  accessibilityTree?(): Promise<string>;
+  /** Presses `key` on the element a ref from `accessibilityTree` names, focusing it first. */
+  pressRef?(ref: string, key: string): Promise<void>;
+  /** Replaces the text of the field a ref from `accessibilityTree` names. */
+  fillRef?(ref: string, text: string): Promise<void>;
 }
 
 /** Polls `condition` until it holds; the shared `waitFor` both drivers use. */

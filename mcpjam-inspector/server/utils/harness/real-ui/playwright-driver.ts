@@ -165,6 +165,11 @@ export async function createPlaywrightDriver(
   });
 
   const locate = (selector: string) => page.locator(selector).first();
+  // A ref from `accessibilityTree`, which Playwright resolves across frames.
+  const locateRef = (ref: string) => {
+    if (!/^[A-Za-z0-9]+$/.test(ref)) throw new PageDriverError("not_found", `${ref} is not a ref from this page's tree.`);
+    return page.locator(`aria-ref=${ref}`);
+  };
   const act = async (selector: string, run: () => Promise<void>) => {
     stayOnSites();
     // A control a click just opened (a menu item, a dialog's button) renders
@@ -270,10 +275,12 @@ export async function createPlaywrightDriver(
     },
     async pointer(action) {
       stayOnSites();
-      // Playwright aims by position only: a ref belongs to the hosted
-      // browser's accessibility observation, which this page never made.
-      if (!("x" in action.target)) {
-        throw new PageDriverError("unsupported", "This browser aims a pointer by position, not by ref.");
+      if ("ref" in action.target) {
+        const target = locateRef(action.target.ref);
+        if (action.verb === "click") await target.click({ timeout: ACTION_TIMEOUT_MS });
+        else await target.hover({ timeout: ACTION_TIMEOUT_MS });
+        if (action.verb === "scroll") await page.mouse.wheel(0, action.deltaY);
+        return;
       }
       const { x, y } = action.target;
       if (action.verb === "scroll") {
@@ -281,6 +288,18 @@ export async function createPlaywrightDriver(
         await page.mouse.wheel(0, action.deltaY);
       } else if (action.verb === "click") await page.mouse.click(x, y);
       else await page.mouse.move(x, y);
+    },
+    async accessibilityTree() {
+      stayOnSites();
+      return page.locator("body").ariaSnapshot({ mode: "ai", timeout: ACTION_TIMEOUT_MS });
+    },
+    async pressRef(ref, key) {
+      stayOnSites();
+      await locateRef(ref).press(key, { timeout: ACTION_TIMEOUT_MS });
+    },
+    async fillRef(ref, text) {
+      stayOnSites();
+      await locateRef(ref).fill(text, { timeout: ACTION_TIMEOUT_MS });
     },
   };
 }

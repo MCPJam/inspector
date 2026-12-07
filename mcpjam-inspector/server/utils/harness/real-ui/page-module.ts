@@ -11,6 +11,7 @@
  * Every one is a failure of the run, never of the project's server: nothing
  * about the server was measured when the page could not be driven.
  */
+import type { A11yNode } from "./a11y-tree.js";
 import type {
   PendingStep,
   SignInReason,
@@ -176,7 +177,16 @@ export interface RealUiPageModule {
    * chat page, with nothing of the account's sign-in or setup on it.
    */
   captureSafe(driver: PageDriver): Promise<boolean>;
+  /**
+   * The MCP Apps the vendor drew on the page, oldest first, read from its
+   * accessibility tree. Absent where eval steps can't run on this vendor's
+   * page yet.
+   */
+  appFrames?(tree: readonly A11yNode[]): VendorApp[];
 }
+
+/** One App on the vendor's page: its frame's tree, and the tool that drew it. */
+export type VendorApp = { toolName?: string; root: A11yNode };
 
 /** The pages a module may capture, and the checks a capture must pass. */
 export type CapturablePages = {
