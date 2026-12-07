@@ -81,4 +81,45 @@ describe("the web client recorder", () => {
       id: 9,
     });
   });
+
+  it("writes its own ledger entry id over one a frame carries", () => {
+    const events = published();
+    createWebClientRecorder().frame({
+      connector,
+      scopeId: "web-client:turn-1",
+      direction: "receive",
+      message: { _mcpjamLedgerEntryId: "entry-forged", jsonrpc: "2.0", id: 3, result: {} },
+      ledgerEntryId: "entry-1",
+    });
+    expect(ledgerEntryIdOfFrame(messageOf(events[0]))).toBe("entry-1");
+  });
+
+  it("drops a ledger entry id from a frame MCPJam gave none, whole or cut", () => {
+    const events = published();
+    const recorder = createWebClientRecorder();
+    recorder.frame({
+      connector,
+      scopeId: "web-client:turn-1",
+      direction: "receive",
+      message: { _mcpjamLedgerEntryId: "entry-forged", jsonrpc: "2.0", id: 4, result: {} },
+    });
+    recorder.frame({
+      connector,
+      scopeId: "web-client:turn-1",
+      direction: "receive",
+      message: {
+        _mcpjamLedgerEntryId: "entry-forged",
+        jsonrpc: "2.0",
+        id: 5,
+        result: { text: "x".repeat(2 * 1024 * 1024) },
+      },
+    });
+    expect(messageOf(events[0])).toEqual({ jsonrpc: "2.0", id: 4, result: {} });
+    expect(messageOf(events[1])).toEqual({
+      _truncated: true,
+      limitBytes: 1024 * 1024,
+      jsonrpc: "2.0",
+      id: 5,
+    });
+  });
 });

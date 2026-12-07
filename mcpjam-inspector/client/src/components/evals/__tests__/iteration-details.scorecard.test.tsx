@@ -25,14 +25,17 @@ vi.mock("../trace-viewer", () => ({
   TraceViewer: ({
     trace,
     actualToolCalls,
+    argumentCheckPassed,
   }: {
     trace?: { messages?: unknown[] };
     actualToolCalls?: unknown[];
+    argumentCheckPassed?: boolean | null;
   }) => (
     <div
       data-testid="mock-trace-viewer"
       data-trace-message-count={trace?.messages?.length ?? 0}
       data-actual-tool-call-count={actualToolCalls?.length ?? 0}
+      data-argument-check={argumentCheckPassed === true ? "passed" : argumentCheckPassed === false ? "failed" : "unavailable"}
     />
   ),
 }));
@@ -82,6 +85,20 @@ const scorecard = {
   render: () => <div data-testid="mock-scorecard" />,
 };
 
+function renderIterationDetails(
+  iterationToRender: EvalIteration,
+  options: { scorecard?: typeof scorecard } = {},
+) {
+  return render(
+    <IterationDetails
+      iteration={iterationToRender}
+      testCase={testCase}
+      layoutMode="full"
+      {...options}
+    />,
+  );
+}
+
 describe("IterationDetails — the scorecard layout", () => {
   beforeEach(() => {
     mockGetBlob.mockReset();
@@ -89,14 +106,7 @@ describe("IterationDetails — the scorecard layout", () => {
   });
 
   it("leads with the Scorecard and moves Steps after Trace", async () => {
-    render(
-      <IterationDetails
-        iteration={iteration}
-        testCase={testCase}
-        layoutMode="full"
-        scorecard={scorecard}
-      />,
-    );
+    renderIterationDetails(iteration, { scorecard });
     // The trace-backed tabs join the row once the blob lands; the Scorecard
     // is there from the first frame, because it reads persisted metadata.
     await screen.findByTestId("trace-viewer-steps-tab");
@@ -113,6 +123,122 @@ describe("IterationDetails — the scorecard layout", () => {
       "Steps",
       "Raw",
     ]);
+  });
+
+  it("does not report an argument match when there are no argument expectations", async () => {
+    const actualOnly = {
+      ...iteration,
+      actualToolCalls: [{ toolName: "search", arguments: { query: "extra" } }],
+    };
+
+    renderIterationDetails(actualOnly);
+
+    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-argument-check",
+      "unavailable",
+    );
+  });
+
+  it("reports an argument match for an expected call with empty arguments", async () => {
+    const expectedWithoutArgs = {
+      ...iteration,
+      actualToolCalls: [{ toolName: "search", arguments: {} }],
+      testCaseSnapshot: {
+        ...iteration.testCaseSnapshot,
+        steps: [],
+        expectedToolCalls: [{ toolName: "search", arguments: {} }],
+      },
+    };
+
+    renderIterationDetails(expectedWithoutArgs);
+
+    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-argument-check",
+      "passed",
+    );
+  });
+
+  it.each([
+    {
+      label: "exact",
+      matchOptions: { argumentMatching: "exact" as const },
+      expected: "failed",
+    },
+    {
+      label: "partial",
+      matchOptions: { argumentMatching: "partial" as const },
+      expected: "passed",
+    },
+    { label: "legacy default", matchOptions: undefined, expected: "passed" },
+  ])(
+    "uses $label matching for empty expected arguments",
+    async ({ matchOptions, expected }) => {
+      const iterationWithArgumentPolicy = {
+        ...iteration,
+        actualToolCalls: [{ toolName: "search", arguments: { query: "extra" } }],
+        testCaseSnapshot: {
+          ...iteration.testCaseSnapshot,
+          steps: [],
+          expectedToolCalls: [{ toolName: "search", arguments: {} }],
+          ...(matchOptions ? { matchOptions } : {}),
+        },
+      };
+
+      renderIterationDetails(iterationWithArgumentPolicy);
+
+      expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+        "data-argument-check",
+        expected,
+      );
+    },
+  );
+
+  it("does not mark a later-turn call missing after an allowed earlier-turn extra", async () => {
+    const iterationWithAnEarlierTurnExtra = {
+      ...iteration,
+      actualToolCalls: [
+        { toolName: "alpha", arguments: {} },
+        { toolName: "allowed-extra", arguments: {} },
+        { toolName: "beta", arguments: {} },
+      ],
+      testCaseSnapshot: {
+        ...iteration.testCaseSnapshot,
+        steps: [
+          { id: "p1", kind: "prompt" as const, prompt: "first turn" },
+          {
+            id: "a1",
+            kind: "assert" as const,
+            assertion: {
+              type: "toolCalledWith" as const,
+              toolName: "alpha",
+              args: { args: {} },
+            },
+          },
+          { id: "p2", kind: "prompt" as const, prompt: "second turn" },
+          {
+            id: "a2",
+            kind: "assert" as const,
+            assertion: {
+              type: "toolCalledWith" as const,
+              toolName: "beta",
+              args: { args: {} },
+            },
+          },
+        ],
+        matchOptions: {
+          toolCallOrder: "strict" as const,
+          maxExtraToolCalls: null,
+          argumentMatching: "exact" as const,
+        },
+      },
+    };
+
+    renderIterationDetails(iterationWithAnEarlierTurnExtra);
+
+    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-argument-check",
+      "passed",
+    );
   });
 
   it("uses the larger result tabs when the full iteration page requests them", async () => {
@@ -133,14 +259,7 @@ describe("IterationDetails — the scorecard layout", () => {
   it("shows the Scorecard before the trace has loaded, and without one at all", async () => {
     // The failure this pane exists to fix: a trial whose blob is slow, or
     // missing, had nothing to show but a spinner where its scorers should be.
-    const { rerender } = render(
-      <IterationDetails
-        iteration={iteration}
-        testCase={testCase}
-        layoutMode="full"
-        scorecard={scorecard}
-      />,
-    );
+    const { rerender } = renderIterationDetails(iteration, { scorecard });
     expect(screen.getByTestId("mock-scorecard")).toBeInTheDocument();
 
     const { blob: _blob, ...traceless } = iteration;
@@ -160,7 +279,7 @@ describe("IterationDetails — the scorecard layout", () => {
   });
 
   it("keeps tabs usable for runs with no saved trace", () => {
-    render(<IterationDetails iteration={{ ...iteration, blob: undefined }} testCase={testCase} layoutMode="full" scorecard={scorecard} />);
+    renderIterationDetails({ ...iteration, blob: undefined }, { scorecard });
     fireEvent.click(screen.getByRole("button", { name: "Chat", exact: true }));
     expect(screen.getByRole("status")).toHaveTextContent("No transcript recorded");
     fireEvent.click(screen.getByRole("button", { name: "Tool Calls", exact: true }));
@@ -172,14 +291,7 @@ describe("IterationDetails — the scorecard layout", () => {
   });
 
   it("opens on the Scorecard", async () => {
-    render(
-      <IterationDetails
-        iteration={iteration}
-        testCase={testCase}
-        layoutMode="full"
-        scorecard={scorecard}
-      />,
-    );
+    renderIterationDetails(iteration, { scorecard });
     expect(await screen.findByTestId("mock-scorecard")).toBeInTheDocument();
   });
 
@@ -194,14 +306,9 @@ describe("IterationDetails — the scorecard layout", () => {
         result: "pending",
         updatedAt: 1,
       };
-      const { rerender } = render(
-        <IterationDetails
-          iteration={runningIteration}
-          testCase={testCase}
-          layoutMode="full"
-          scorecard={scorecard}
-        />,
-      );
+      const { rerender } = renderIterationDetails(runningIteration, {
+        scorecard,
+      });
       await waitFor(() => expect(mockGetBlob).toHaveBeenCalledTimes(1));
 
       const selectedTabButton = () =>
@@ -244,14 +351,9 @@ describe("IterationDetails — the scorecard layout", () => {
       .mockResolvedValueOnce({ messages: [] })
       .mockResolvedValueOnce({ messages: [{ role: "assistant", content: "done" }] });
 
-    const { rerender } = render(
-      <IterationDetails
-        iteration={runningIteration}
-        testCase={testCase}
-        layoutMode="full"
-        scorecard={scorecard}
-      />,
-    );
+    const { rerender } = renderIterationDetails(runningIteration, {
+      scorecard,
+    });
     await waitFor(() => expect(mockGetBlob).toHaveBeenCalledTimes(1));
 
     rerender(
@@ -301,14 +403,7 @@ describe("IterationDetails — the scorecard layout", () => {
     // `PredicatesList` shows the same predicates the scorecard now shows, and
     // filters out the step-scoped ones, so on a typical case it was an empty
     // heading under a transcript.
-    render(
-      <IterationDetails
-        iteration={iteration}
-        testCase={testCase}
-        layoutMode="full"
-        scorecard={scorecard}
-      />,
-    );
+    renderIterationDetails(iteration, { scorecard });
     await screen.findByTestId("mock-scorecard");
     expect(
       screen.queryByTestId("iteration-predicates-section"),
@@ -316,20 +411,8 @@ describe("IterationDetails — the scorecard layout", () => {
   });
 
   it("renders identically to before when the prop is absent", () => {
-    const withProp = render(
-      <IterationDetails
-        iteration={iteration}
-        testCase={testCase}
-        layoutMode="full"
-      />,
-    ).container.innerHTML;
-    const again = render(
-      <IterationDetails
-        iteration={iteration}
-        testCase={testCase}
-        layoutMode="full"
-      />,
-    ).container.innerHTML;
+    const withProp = renderIterationDetails(iteration).container.innerHTML;
+    const again = renderIterationDetails(iteration).container.innerHTML;
     expect(again).toBe(withProp);
     // And the legacy layout still shows what it always showed.
     expect(withProp).toContain("iteration-predicates-section");
@@ -346,9 +429,9 @@ it("clears the previous trial's envelope during a switch and after a failed read
     layoutMode: "full" as const,
     scorecard: { render: renderScorecard },
   };
-  const { rerender } = render(
-    <IterationDetails {...props} iteration={iteration} />,
-  );
+  const { rerender } = renderIterationDetails(iteration, {
+    scorecard: props.scorecard,
+  });
   await waitFor(() =>
     expect(renderScorecard.mock.lastCall?.[0].envelope).toEqual(oldEnvelope),
   );
@@ -367,27 +450,22 @@ it("clears the previous trial's envelope during a switch and after a failed read
 });
 
 it("shows the scorecard for a model-free pinned tool trial", () => {
-  render(
-    <IterationDetails
-      iteration={{
-        ...iteration,
-        testCaseSnapshot: {
-          ...iteration.testCaseSnapshot!,
-          steps: [
-            {
-              id: "call",
-              kind: "toolCall",
-              serverName: "srv",
-              toolName: "view",
-              arguments: {},
-            },
-          ],
+  const modelFreeIteration = {
+    ...iteration,
+    testCaseSnapshot: {
+      ...iteration.testCaseSnapshot!,
+      steps: [
+        {
+          id: "call",
+          kind: "toolCall" as const,
+          serverName: "srv",
+          toolName: "view",
+          arguments: {},
         },
-      }}
-      testCase={testCase}
-      layoutMode="full"
-      scorecard={scorecard}
-    />,
-  );
+      ],
+    },
+  };
+
+  renderIterationDetails(modelFreeIteration, { scorecard });
   expect(screen.getByTestId("mock-scorecard")).toBeInTheDocument();
 });
