@@ -21,11 +21,14 @@
 import type { ModelMessage, ToolSet } from "ai";
 import { createOffsetInterval, type EvalTraceSpan } from "@/shared/eval-trace";
 import {
+  formatAiSdkStepSpanId,
   formatBackendStepSpanId,
   wrapBackendToolsForTrace,
+  wrapToolSetForEvalTrace,
 } from "../services/evals/eval-trace-capture.js";
 import { toolSpanFields } from "../services/evals/tool-span-fields.js";
 import type { TraceparentFor } from "../services/trace-context/tool-trace-context.js";
+import type { DirectChatTurnTrace } from "./direct-chat-turn.js";
 import { logger } from "./logger.js";
 import type {
   MrtrChatResumeResolution,
@@ -106,6 +109,31 @@ export function hostedResumedCallSink(input: {
     runStartedAt: turn.turnStartedAt,
     promptIndex: turn.promptIndex,
     stepIndex,
+    call: pausedCall(input.history, input.tools, input.toolCallId),
+  };
+}
+
+/**
+ * The own-key engine's sink: spans named `tool-<id>` in the turn's trace,
+ * built before the turn so the repeat lands in it, under its first step.
+ */
+export function directResumedCallSink(input: {
+  trace: DirectChatTurnTrace;
+  tools: ToolSet;
+  history: readonly ModelMessage[];
+  toolCallId: string;
+}): ResumedCallSink {
+  const { traceContext, traceTurn } = input.trace;
+  const { promptIndex } = traceTurn;
+  return {
+    spans: traceContext.recordedSpans,
+    traceTools: (tools) =>
+      wrapToolSetForEvalTrace(tools, traceContext, promptIndex),
+    spanIdFor: (toolCallId) => `tool-${toolCallId}`,
+    parentId: formatAiSdkStepSpanId(promptIndex, 0),
+    runStartedAt: traceContext.runStartedAt,
+    promptIndex,
+    stepIndex: 0,
     call: pausedCall(input.history, input.tools, input.toolCallId),
   };
 }

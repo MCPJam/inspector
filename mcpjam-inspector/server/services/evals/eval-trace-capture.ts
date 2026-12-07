@@ -119,7 +119,7 @@ function formatRecordedLlmSpanName(modelId?: string): string {
   return id.length > 0 ? `${id} · response` : "LLM";
 }
 
-function formatAiSdkStepSpanId(
+export function formatAiSdkStepSpanId(
   promptIndex: number,
   stepNumber: number,
 ): string {
