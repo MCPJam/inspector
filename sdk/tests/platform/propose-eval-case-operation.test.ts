@@ -407,6 +407,8 @@ describe("the session reader propose_eval_cases shares", () => {
       { ...messages[0], truncated: true },
       { ...messages[1], truncated: true, truncatedFields: [{ path: "content[0].input.city", reason: "length" }] },
       { ...messages[2], truncated: true, truncatedFields: [{ path: "content[0].text", reason: "length" }] },
+      // The same reply stored as a plain string is cut at `content`.
+      { role: "assistant", content: "Sunny.", truncated: true, truncatedFields: [{ path: "content", reason: "length" }] },
     ];
     const { client } = setup(undefined, { transcript });
     const read = await readSessionForCase({ client }, "session-1", undefined);

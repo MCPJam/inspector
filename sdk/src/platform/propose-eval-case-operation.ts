@@ -172,11 +172,14 @@ async function readMessages(
 
 /**
  * Whether the read cut a prompt, or a tool call's arguments, that a replay
- * needs whole. A cut with no path named is assumed to.
+ * needs whole. A cut with no path named is assumed to. A reply stored as a
+ * plain string holds no tool call, so its cut counts no more than the same
+ * text cut in a text part.
  */
 function cutForReplay(message: PlatformChatMessage): boolean {
   if (!message.truncated) return false;
   if (message.role === "user" || !message.truncatedFields?.length) return true;
+  if (typeof message.content === "string") return false;
   const parts = Array.isArray(message.content) ? message.content : [];
   return message.truncatedFields.some(({ path }) => {
     const index = /^(?:content)?\[(\d+)\]/.exec(path)?.[1];
