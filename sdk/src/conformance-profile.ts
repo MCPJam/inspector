@@ -126,11 +126,12 @@ export interface ConformanceProfile {
  * v2026-12-04.4 adds the embedded prompt resource text-or-blob check.
  * v2026-12-06.1 adds the RFC 3986 resource URI scheme check.
  * v2026-12-06.2 adds the listed resource URI check.
- * v2026-12-06.3 adds the Audit-29 prompt image Base64 check.
+ * v2026-12-06.3 adds the S132 input request kinds check.
+ * v2026-12-06.4 adds the Audit-29 prompt image Base64 check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-06.3",
+  version: "2026-12-06.4",
   scored: [
     "server-initialize",
     "ping",
@@ -168,6 +169,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-name-header-mismatch",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
+    "modern-input-requests-known-kinds",
     "modern-removed-methods-not-found",
     "modern-resource-not-found-invalid-params",
     "modern-logs-require-log-level",

@@ -210,7 +210,10 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-logs-require-log-level",
     "readiness-log-level-filtering",
   ],
-  inputRequiredProbe: ["modern-undeclared-capability-error"],
+  inputRequiredProbe: [
+    "modern-undeclared-capability-error",
+    "modern-input-requests-known-kinds",
+  ],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
 };
 
