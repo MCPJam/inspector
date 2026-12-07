@@ -47,10 +47,14 @@ export function managedTurnFailureResponse(
     error instanceof WebClientTurnRefusedError &&
     error.kind === "surface-unsupported"
   ) {
-    return webError(c, 422, ErrorCode.FEATURE_NOT_SUPPORTED, error.message, {
-      reason: "HARNESS_UNAVAILABLE",
-      kind: error.kind,
-    });
+    return webError(
+      c,
+      422,
+      ErrorCode.FEATURE_NOT_SUPPORTED,
+      error.message,
+      { reason: "HARNESS_UNAVAILABLE", kind: error.kind },
+      { ...rpcCollector?.buildEnvelope() },
+    );
   }
   // Keep the normalized origin verdict and project upstream response bodies.
   // This route talks to caller-selected MCP servers, so target-server errors

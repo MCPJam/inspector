@@ -2144,11 +2144,22 @@ describe("web routes — chat-v2 hosted mode", () => {
       vi.unstubAllEnvs();
     });
 
-    it("returns local app guidance when the runtime refuses the turn", async () => {
+    it("returns local app guidance and preserves protocol logs when the runtime refuses the turn", async () => {
       vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
       fetchHostRuntimeConfigMock.mockResolvedValue({
         ok: true,
-        config: { harness: "chatgpt-web", modelId: "chatgpt-web/default" },
+        config: {
+          harness: "chatgpt-web",
+          modelId: "chatgpt-web/default",
+          selectedServerIds: ["server-1"],
+        },
+      });
+      emitConstructorRpcLogMock.mockImplementation((rpcLogger) => {
+        rpcLogger?.({
+          direction: "send",
+          serverId: "server-1",
+          message: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        });
       });
       const message =
         "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
@@ -2162,7 +2173,7 @@ describe("web routes — chat-v2 hosted mode", () => {
         "/api/web/chat-v2",
         {
           projectId: "project-1",
-          selectedServerIds: [],
+          selectedServerIds: ["server-1"],
           hostId: "host-chatgpt",
           chatSessionId: "chat-chatgpt-1",
           messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
@@ -2179,6 +2190,13 @@ describe("web routes — chat-v2 hosted mode", () => {
         code: "FEATURE_NOT_SUPPORTED",
         message,
         details: { reason: "HARNESS_UNAVAILABLE", kind: "surface-unsupported" },
+        _rpcLogs: [
+          expect.objectContaining({
+            serverId: "server-1",
+            direction: "send",
+            message: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+          }),
+        ],
       });
     });
   });
