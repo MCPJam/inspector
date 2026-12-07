@@ -115,6 +115,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "prompt-embedded-resource-uri-valid": ["legacy", "modern"],
   "prompt-embedded-resource-mime-type": ["legacy", "modern"],
   "prompt-embedded-resource-text-or-blob": ["legacy", "modern"],
+  "prompt-image-data-base64": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
   "resource-uri-valid": ["legacy", "modern"],
   "resource-custom-uri-scheme-rfc3986": ["legacy", "modern"],

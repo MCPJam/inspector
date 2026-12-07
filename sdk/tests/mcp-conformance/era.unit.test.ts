@@ -124,6 +124,7 @@ describe("CHECK_ERAS map", () => {
       "prompt-embedded-resource-uri-valid",
       "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-mime-type",
+      "prompt-image-data-base64",
       "resources-list",
       "resource-uri-valid",
       "resource-custom-uri-scheme-rfc3986",
