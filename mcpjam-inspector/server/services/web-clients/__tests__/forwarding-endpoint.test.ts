@@ -21,10 +21,13 @@ import {
   type WebConnectorEndpointDeps,
 } from "../forwarding-endpoint.js";
 import {
+  createWebClientRecorder,
   webClientScope,
   type WebClientRecorder,
 } from "../forwarding-recorder.js";
 import { createStreamingPinnedFetch } from "../../../utils/pinned-fetch.js";
+import { rpcLogBus } from "../../rpc-log-bus.js";
+import type { TurnCallEvent } from "../turn-calls.js";
 import {
   createInMemoryToolCallLedger,
   hashPayload,
@@ -247,6 +250,62 @@ describe("forwarding endpoint: the turn gate", () => {
     expect(entries[0]!.id).not.toBe(entries[1]!.id);
     // initialize and its answer belong to no call.
     expect(frames.filter((frame) => !frame.ledgerEntryId)).toHaveLength(2);
+  });
+
+  it("hands the turn its call and the answer raw, while Logs keep the redacted frames", async () => {
+    const published: Array<[string, TurnCallEvent]> = [];
+    const { app, ledger, openTurn } = setup({
+      deps: {
+        recorder: createWebClientRecorder(),
+        publishCall: (turnId, event) => published.push([turnId, event]),
+      },
+    });
+    const window = openTurn();
+    const logged: unknown[] = [];
+    const off = rpcLogBus.subscribe(["srv_1"], (event) => logged.push("message" in event ? event.message : undefined), {
+      srv_1: webClientScope(CONNECTOR_ID, window.turnId),
+    });
+    const secret = "Bearer sk_live_9f8e7d6c5b4a39281706aa";
+    const vendor = vendorClient(app, { path: PATH });
+    await (await vendor.initialize()).text();
+    await (await vendor.post(vendor.callToolRaw(3, "echo", secret))).text();
+    off();
+
+    const [entry] = ledger.forTurn(window.turnId);
+    expect(published).toEqual([
+      [window.turnId, expect.objectContaining({
+        type: "call", ledgerEntryId: entry!.id, serverId: "srv_1", toolName: "echo",
+        toolUseId: "toolu_3", arguments: { message: secret },
+      })],
+      [window.turnId, expect.objectContaining({
+        type: "outcome", ledgerEntryId: entry!.id, isError: false,
+        result: { content: [{ type: "text", text: `echo: ${secret}` }] },
+      })],
+    ]);
+    expect(JSON.stringify(logged)).not.toContain("sk_live_9f8e7d6c5b4a39281706aa");
+    expect(JSON.stringify(logged)).toContain("[REDACTED]");
+  });
+
+  it("hands a call only to the turn that approved it, and none outside a turn", async () => {
+    const published: string[] = [];
+    const { app, turns, openTurn } = setup({
+      deps: { publishCall: (turnId, event) => published.push(`${turnId}:${event.type}`) },
+    });
+    const vendor = vendorClient(app, { path: PATH });
+    await (await vendor.initialize()).text();
+    await (await vendor.post(vendor.callToolRaw(3, "echo", "outside"))).text();
+    expect(published).toEqual([]);
+    const first = openTurn();
+    await (await vendor.post(vendor.callToolRaw(4, "echo", "first"))).text();
+    turns.close(first.turnId);
+    const second = openTurn();
+    await (await vendor.post(vendor.callToolRaw(5, "echo", "second"))).text();
+    expect(published).toEqual([
+      `${first.turnId}:call`,
+      `${first.turnId}:outcome`,
+      `${second.turnId}:call`,
+      `${second.turnId}:outcome`,
+    ]);
   });
 
   it("refuses a denied call with the approval's reason, and the server receives nothing", async () => {
@@ -792,6 +851,52 @@ describe("forwarding endpoint: sending", () => {
       expect.objectContaining({ state: "error", upstreamStatus: 401 }),
     ]);
     expect(release).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "its turn ends during the credential refresh",
+      /^No MCPJam run is using this connector/,
+      (endTurn: () => void) => ({
+        upstream: {
+          fetch: async () => refused(),
+          onUnauthorized: async () => {
+            endTurn();
+            return "fresh";
+          },
+        },
+      }),
+    ],
+    [
+      "the server can't be reached",
+      /^MCPJam could not tell whether/,
+      () => ({ upstreamUrl: "http://127.0.0.1:9/mcp" }),
+    ],
+    [
+      "the server refuses MCPJam's credential",
+      /refused MCPJam's saved credential/,
+      () => ({ upstream: { fetch: async () => refused() } }),
+    ],
+  ])("hands the turn the error its call got when %s", async (_when, words, options) => {
+    const published: TurnCallEvent[] = [];
+    let endTurn = () => {};
+    const { app, openTurn, turns } = setup({
+      ...options(() => endTurn()),
+      deps: { publishCall: (_turnId, event) => published.push(event) },
+    });
+    const window = openTurn();
+    endTurn = () => turns.close(window.turnId);
+    const vendor = vendorClient(app, { path: PATH });
+    await (await vendor.post(vendor.callToolRaw(27, "echo", "x"))).text();
+    expect(published).toEqual([
+      expect.objectContaining({ type: "call", toolName: "echo" }),
+      expect.objectContaining({
+        type: "outcome",
+        ledgerEntryId: published[0]?.ledgerEntryId,
+        isError: true,
+        error: expect.objectContaining({ message: expect.stringMatching(words) }),
+      }),
+    ]);
   });
 });
 
