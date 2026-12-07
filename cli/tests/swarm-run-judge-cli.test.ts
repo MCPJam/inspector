@@ -76,7 +76,15 @@ afterEach(() => {
 });
 
 function run(args: string[]) {
-  const argv = ["cloud", "swarms", ...args, "--api-key", "sk_test"];
+  const argv = [
+    "cloud",
+    "swarms",
+    ...args,
+    "--project",
+    "project-1",
+    "--api-key",
+    "sk_test",
+  ];
   return buildProgram().parseAsync(argv, { from: "user" });
 }
 

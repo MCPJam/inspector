@@ -10,6 +10,7 @@ import {
   toSelectedProjectInfo,
 } from "./operation-support.js";
 import { derivePermalinks } from "./permalinks.js";
+import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
 import type { PlatformSwarmRunJudgeRequested } from "./swarm-run-judge-types.js";
 
@@ -58,13 +59,20 @@ export const requestSwarmRunJudgeOperation: PlatformOperation<
   risk: "spend",
   title: "Grade an MCPJam swarm run again",
   description:
-    "Queue a goal-completion grade for each session of a swarm run that has no verdict (no grade, or a failed one), or only for the named `sessions`, optionally on another judge `model`. Sessions with a completed grade or one still running are left as they were; with `sessions`, the reply lists those under `skipped` with the reason. Each grade SPENDS the organization's credits, billed as the swarm run's own grades are. Returns a pending receipt at once; read the sessions with list_swarm_run_sessions for the grades. Asking again before the grades finish queues nothing new.",
+    "Queue a goal-completion grade for each session of a swarm run that has no verdict (no grade, or a failed one), or only for the named `sessions`, optionally on another judge `model`. Sessions with a completed grade or one still running are left as they were; with `sessions`, the reply lists those under `skipped` with the reason. Each grade SPENDS the organization's credits, billed as the swarm run's own grades are. Returns a pending receipt at once; read the sessions with list_swarm_run_sessions for the grades. A session whose grade is still queued or running is not graded twice, but a session whose grade failed is queued again, and billed again, on the next request.",
   readOnly: false,
   permalink: derivePermalinks<unknown, RequestSwarmRunJudgeResult>((result) => [
     { type: "goal_run", id: result.swarmRunId, projectId: result.project?.id },
   ]),
   inputSchema: requestSwarmRunJudgeInput,
   async execute(input, { client, signal, onScopeResolved }) {
+    // The CLI passes flags without parsing them, so a blank model would reach
+    // here and fall back to the run's own judge without a word.
+    if (input.model !== undefined && !input.model.trim()) {
+      throw operationInputError(
+        "The judge model is blank. Name a model, or leave it out to grade with each goal run's own judge."
+      );
+    }
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
       input.project

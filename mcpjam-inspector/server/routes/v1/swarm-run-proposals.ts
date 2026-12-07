@@ -30,11 +30,12 @@ export function describeSwarmRunResume(input: Record<string, unknown>) {
 export function describeSwarmRunJudge(input: Record<string, unknown>) {
   const run = selector(input) ?? "(unnamed)";
   const named = Array.isArray(input.sessions) ? input.sessions.length : 0;
+  // Named sessions with a verdict are skipped, so promise only the rest.
   const which = named
-    ? `${named} ${named === 1 ? "session" : "sessions"} of swarm run ${run}`
+    ? `the ${named === 1 ? "named session" : `${named} named sessions`} of swarm run ${run} that ${named === 1 ? "has" : "have"} no verdict`
     : `the sessions of swarm run ${run} without a verdict`;
   const model = input.model;
-  return `Grade ${which}${typeof model === "string" && model.trim() ? ` with ${model}` : ""}`;
+  return `Grade ${which}${typeof model === "string" && model.trim() ? `, using ${model}` : ""}`;
 }
 
 /** The swarm run a proposal is about, for a host to match it with. */

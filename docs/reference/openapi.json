@@ -9630,7 +9630,7 @@
           "Swarm runs"
         ],
         "summary": "Grade a swarm run's sessions again",
-        "description": "**SPENDS.** Queues a goal-completion grade for each session of the swarm run without a verdict (no grade, or a failed one), or only for the named `sessionIds`, optionally on another judge. Grades are billed as the swarm run's own grades are, to the organization of the account that launched it.\n\n`202`: queued, not done. Read the grades from each session's `goalScore` on `GET /projects/{projectId}/swarm-runs/{swarmRunId}/sessions`. A run-wide request leaves sessions with a verdict as they are. A named request lists the sessions it left under `skipped`: one with a completed grade, or one still being graded. Asking again before the grades finish queues nothing new.",
+        "description": "**SPENDS.** Queues a goal-completion grade for each session of the swarm run without a verdict (no grade, or a failed one), or only for the named `sessionIds`, optionally on another judge. Grades are billed as the swarm run's own grades are, to the organization of the account that launched it.\n\n`202`: queued, not done. Read the grades from each session's `goalScore` on `GET /projects/{projectId}/swarm-runs/{swarmRunId}/sessions`. A run-wide request leaves sessions with a verdict as they are. A named request lists the sessions it left under `skipped`: one with a completed grade, or one still being graded. A session whose grade is still queued or running is not graded twice; a session whose grade failed is queued again, and billed again, on the next request.",
         "requestBody": {
           "required": false,
           "content": {

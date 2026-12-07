@@ -71,6 +71,17 @@ describe("request_swarm_run_judge", () => {
     ]);
   });
 
+  it("refuses a blank judge model before sending anything", async () => {
+    const { client, bodies } = clientWith({});
+    await expect(
+      requestSwarmRunJudgeOperation.execute(
+        { swarmRun: "sr_1", model: "  " },
+        { client, ...CONTEXT }
+      )
+    ).rejects.toThrow(/judge model is blank/);
+    expect(bodies).toEqual([]);
+  });
+
   it("sends named sessions and a judge, and returns the ones skipped", async () => {
     const reply = {
       swarmRunId: "sr_1",

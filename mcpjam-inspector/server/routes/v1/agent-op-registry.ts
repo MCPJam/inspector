@@ -2657,7 +2657,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       target: swarmRunTarget,
     },
     promptNotes: [
-      "- `request_swarm_run_judge` returns a pending receipt, not grades. Read them from `list_swarm_run_sessions` once each session's `goalScore.status` is `completed` or `failed`. It grades only sessions without a verdict, so asking again before those grades finish queues nothing new.",
+      "- `request_swarm_run_judge` returns a pending receipt, not grades. Follow progress with `get_swarm_run`, whose grading counts are final once `settled` is true, and send the user to the swarm run page for each session's grade. It grades only sessions without a verdict: one still queued or running is not graded twice, but one whose grade failed is queued again, and billed again, if asked again.",
     ],
   },
   {
