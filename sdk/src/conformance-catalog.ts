@@ -100,6 +100,18 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompt Image Data Base64",
     description: "Prompt image data uses standard Base64 encoding.",
   },
+  "prompt-audio-data-base64": {
+    title: "Prompt Audio Data Base64",
+    description: "Prompt audio data uses standard Base64 encoding.",
+  },
+  "prompt-image-mime-type-valid": {
+    title: "Prompt Image MIME Type Valid",
+    description: "Each prompt image has a valid MIME type.",
+  },
+  "prompt-audio-mime-type-valid": {
+    title: "Prompt Audio MIME Type Valid",
+    description: "Each prompt audio block has a valid MIME type.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
@@ -117,6 +129,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Invalid Method Error",
     description:
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
+  },
+  "error-response-echoes-request-id": {
+    title: "Error Response Echoes Request ID",
+    description:
+      "Server's error response to a readable request carries that request's id, not null or another value.",
   },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
@@ -214,6 +231,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Mcp-Name Header Mismatch",
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-missing-rejected": {
+    title: "Missing Mcp-Param Header Rejected",
+    description:
+      "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",

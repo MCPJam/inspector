@@ -24,6 +24,7 @@ import {
   isProviderOverloadError,
 } from "../../utils/provider-error-normalization.js";
 import {
+  createDirectChatTurnTrace,
   runDirectChatTurn,
   withMcpToolOriginChunkMetadata,
   type RunDirectChatTurnHandle,
@@ -44,6 +45,11 @@ import {
   type SettleSuspendedToolCall,
 } from "../../utils/direct-chat-scope-step-up.js";
 import type { MrtrEngineResume } from "../../utils/mrtr-hosted-chat.js";
+import {
+  directResumedCallSink,
+  linkRepeatToResult,
+  traceResumedCall,
+} from "../../utils/resumed-call-span.js";
 
 export function formatStreamError(error: unknown, provider?: string): string {
   if (!(error instanceof Error)) {
@@ -263,16 +269,40 @@ export function streamDirectChatWithLiveTrace(options: {
       // so the bridge must already hold the writer or the part is warn-dropped
       // and the task handle never reaches the browser tracker.
       onStreamWriterReady?.({ write: (chunk) => writer.write(chunk) });
+      const traceEvents = buildDirectChatTraceCallbacks(writer, eventAtTurn);
+      // Built before a resume, so the call it repeats after a sign-in lands
+      // in this turn's trace and sends a `traceparent` naming its span.
+      const trace = scopeStepUpResume
+        ? createDirectChatTurnTrace({ ...turnOptions, traceEvents })
+        : undefined;
       const shouldRunModel = await resumeScopeStepUpBeforeDirectTurn({
         writer,
         messageHistory: turnOptions.messageHistory,
-        resume: scopeStepUpResume,
+        resume:
+          scopeStepUpResume && trace
+            ? traceResumedCall(
+                scopeStepUpResume,
+                directResumedCallSink({
+                  trace,
+                  tools: turnOptions.tools,
+                  history: turnOptions.messageHistory,
+                  toolCallId: scopeStepUpResume.toolCallId,
+                }),
+              )
+            : scopeStepUpResume,
         settleSuspendedToolCall: settleSuspendedHistoryToolCall,
       });
       if (!shouldRunModel) return;
-      const traceEvents = buildDirectChatTraceCallbacks(writer, eventAtTurn);
+      if (trace && scopeStepUpResume) {
+        linkRepeatToResult(
+          trace.traceContext.recordedSpans,
+          turnOptions.messageHistory,
+          scopeStepUpResume.toolCallId,
+        );
+      }
       handle = runDirectChatTurn({
         ...turnOptions,
+        ...(trace ? { trace } : {}),
         // Logical provider for span metadata (OTel gen_ai.provider.name).
         // Pulled out of `turnOptions` above for error formatting; thread it
         // back in so llm/step spans carry it.
