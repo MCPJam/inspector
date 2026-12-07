@@ -40,6 +40,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
+  // Generic JSON-RPC response framing; no catalog row owns it either.
+  "error-response-echoes-request-id": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],

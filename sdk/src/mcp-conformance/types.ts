@@ -54,6 +54,7 @@ export const MCP_CHECK_IDS = [
   "resource-uri-valid",
   "resource-custom-uri-scheme-rfc3986",
   "protocol-invalid-method-error",
+  "error-response-echoes-request-id",
   "localhost-host-rebinding-rejected",
   "server-sse-polling-session",
   "server-sse-streams-functional",

@@ -98,6 +98,7 @@ export const PROTOCOL_CHECK_SOURCES = {
     // Where 2026-07-28 states both halves of the rule: 404 and -32601.
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
+  "error-response-echoes-request-id": bothEras("/basic/index#error-responses"),
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,

@@ -95,9 +95,10 @@ describe("MCPConformanceTest", () => {
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
       expect(result.categorySummary.core.passed).toBe(6);
-      // `protocol-invalid-method-error` plus `wire-schema-valid`: the schema
-      // check is era-neutral, so it runs and passes on this legacy fixture too.
-      expect(result.categorySummary.protocol.passed).toBe(2);
+      // `protocol-invalid-method-error`, `error-response-echoes-request-id`
+      // and `wire-schema-valid`: all three are era-neutral, so they run and
+      // pass on this legacy fixture too.
+      expect(result.categorySummary.protocol.passed).toBe(3);
       expect(result.categorySummary.tools.passed).toBe(2);
       expect(result.categorySummary.prompts.passed).toBe(1);
       // `resources-list`, `resource-uri-valid` and the URI scheme check: the
