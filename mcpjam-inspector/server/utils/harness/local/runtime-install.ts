@@ -2082,11 +2082,6 @@ export async function startBackgroundRuntimeUpdate(harnessId: SupportedLocalHarn
   return startRuntimeInstall({ harnessId, trigger: "readiness" });
 }
 
-/** @deprecated boot now runs `startLocalHarnessRuntimeMaintenance`. */
-export function reportLocalHarnessRuntimeStatusInBackground(): void {
-  void startLocalHarnessRuntimeMaintenance();
-}
-
 /**
  * One session's bridge start, recorded against the pack it ran on — the
  * signal that rolls a broken update back. Fire-and-forget from the launch
