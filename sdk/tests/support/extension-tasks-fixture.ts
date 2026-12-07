@@ -125,6 +125,12 @@ export interface TaskPhase {
   polls?: number;
   /** Hold this phase until `tasks/update` has answered all of these keys. */
   awaitInputKeys?: string[];
+  /**
+   * Keep answered keys in `inputRequests` for the rest of this phase. The ack
+   * to `tasks/update` is eventually consistent (tasks.md:377), so a client
+   * can see a request it already answered; off by default.
+   */
+  keepAnsweredInputRequests?: boolean;
   /** Hold this phase until a `tasks/cancel` arrives for the task. */
   awaitCancel?: boolean;
   /** Extra keys merged onto the emitted task object (raw-wire escape hatch). */
@@ -744,7 +750,7 @@ export async function serveExtensionTasksFixture(
         // prototype (see HOSTILE_INPUT_REQUESTS).
         task.inputRequests = Object.fromEntries(
           Object.entries(phase.inputRequests ?? DEFAULT_INPUT_REQUESTS).filter(
-            ([key]) => !entry.answered.has(key)
+            ([key]) => phase.keepAnsweredInputRequests || !entry.answered.has(key)
           )
         );
       } else if (phase.status === "completed") {

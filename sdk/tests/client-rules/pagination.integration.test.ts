@@ -49,7 +49,7 @@ function buildOddPagesServer(): Server {
     { name: "client-rules-odd-pages", version: "1.0.0" },
     { capabilities: { tools: {}, prompts: {}, resources: {} } },
   );
-  server.setRequestHandler("tools/list", (request: any) => {
+  server.setRequestHandler("tools/list", (request: { params?: { cursor?: unknown } }) => {
     const { names, nextCursor } = page(request?.params?.cursor);
     return {
       tools: names.map((name) => ({
@@ -59,14 +59,14 @@ function buildOddPagesServer(): Server {
       ...(nextCursor === undefined ? {} : { nextCursor }),
     };
   });
-  server.setRequestHandler("prompts/list", (request: any) => {
+  server.setRequestHandler("prompts/list", (request: { params?: { cursor?: unknown } }) => {
     const { names, nextCursor } = page(request?.params?.cursor);
     return {
       prompts: names.map((name) => ({ name: `prompt-${name}` })),
       ...(nextCursor === undefined ? {} : { nextCursor }),
     };
   });
-  server.setRequestHandler("resources/list", (request: any) => {
+  server.setRequestHandler("resources/list", (request: { params?: { cursor?: unknown } }) => {
     const { names, nextCursor } = page(request?.params?.cursor);
     return {
       resources: names.map((name) => ({ uri: `test://${name}`, name: `resource-${name}` })),

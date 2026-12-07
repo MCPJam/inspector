@@ -21,8 +21,7 @@ import {
   type ConformanceMockRequest,
 } from "../mock-servers/conformance-mcp-server.js";
 import {
-  exercised,
-  expectKnownViolations,
+  expectNoViolations,
   recordingFetch,
   rpcMethodOf,
   ruleTest,
@@ -87,9 +86,6 @@ async function serve(handler: Handler): Promise<{ url: string; close: () => Prom
 const LEGACY_CHECKS = MCP_CHECK_IDS.filter((id) => CHECK_ERAS[id].includes("legacy"));
 const MODERN_CHECKS = MCP_CHECK_IDS.filter((id) => CHECK_ERAS[id].includes("modern"));
 
-/** Checks known to break a rule, by rule id. Absent means none does. */
-const KNOWN: Record<string, string[]> = {};
-
 describe("a server that answers initialize with a version MCPJam does not support", () => {
   ruleTest(
     "C004",
@@ -115,13 +111,12 @@ describe("a server that answers initialize with a version MCPJam does not suppor
         await server.close();
       }
       expect(sent.some((request) => rpcMethodOf(request) === "initialize")).toBe(true);
-      expectKnownViolations(
+      expectNoViolations(
         violationsByCheck(sent, (request) => {
           const method = rpcMethodOf(request);
           if (method === "initialize" || request.httpMethod === "DELETE") return undefined;
           return `kept going: sent ${request.httpMethod} ${method ?? ""}`.trim();
         }),
-        KNOWN.C004,
       );
     },
     120_000,
@@ -398,7 +393,7 @@ describe("telling a modern server from a legacy one", () => {
   ruleTest(
     "C052",
     "an unpinned run works against a server with sessions and against one without",
-    async (context) => {
+    async () => {
       const legacyRecords: ConformanceMockRequest[] = [];
       const legacy = await startConformanceMockServer({
         onRequest: (record) => legacyRecords.push(record),
@@ -414,13 +409,11 @@ describe("telling a modern server from a legacy one", () => {
         serverUrl: "http://localhost/mcp",
         fetchFn: (input, init) => fixture.fetch(new Request(input, init)),
       });
-      exercised(
-        context,
-        legacyRecords.some((record) => record.mintedSessionId) &&
-          modern.result.protocolVersion === "2026-07-28",
-        "the two servers did not end up as one with sessions and one without",
-      );
+      // Handling both means connecting to both: a session on the old server,
+      // the 2026-07-28 revision on the new one, and the listing working on each.
+      expect(legacyRecords.some((record) => record.mintedSessionId)).toBe(true);
       expect(legacyStatus).toBe("passed");
+      expect(modern.result.protocolVersion).toBe("2026-07-28");
       expect(modern.check?.status).toBe("passed");
     },
   );

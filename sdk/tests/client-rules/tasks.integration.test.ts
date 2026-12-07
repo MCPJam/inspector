@@ -153,6 +153,8 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
       const wire: WireRequest[] = [];
       const fixture = await legacy({ tasksCapability: null });
       const manager = await connect(fixture.url, "2025-11-25", wire);
+      // Refusing the call and sending it plain both follow the rule; only
+      // what reaches the server is judged.
       await manager
         .executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {})
         .catch(() => {});
@@ -184,6 +186,8 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
       const wire: WireRequest[] = [];
       const fixture = await legacy({ tasksCapability: { cancel: {} } });
       const manager = await connect(fixture.url, "2025-11-25", wire);
+      // Refusing the call and sending it plain both follow the rule; only
+      // what reaches the server is judged.
       await manager
         .executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {})
         .catch(() => {});
@@ -204,6 +208,8 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
       const wire: WireRequest[] = [];
       const fixture = await legacy({ tasksCapability: { list: {} } });
       const manager = await connect(fixture.url, "2025-11-25", wire);
+      // Refusing the call and sending it plain both follow the rule; only
+      // what reaches the server is judged.
       await manager
         .executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {})
         .catch(() => {});
@@ -322,8 +328,8 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
         {},
       )) as { task: { taskId: string } };
       await manager.cancelTask(SERVER_ID, created.task.taskId);
-      exercised(ctx, sent(wire, "tasks/cancel").length > 0, "the client sent no tasks/cancel");
       expect(sent(wire, "notifications/cancelled")).toEqual([]);
+      exercised(ctx, sent(wire, "tasks/cancel").length > 0, "the client sent no tasks/cancel");
     },
   );
 });
@@ -365,12 +371,12 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
     async (ctx) => {
       const fixture = await extension();
       await runSuite(fixture.url, EXTENSION_PROTOCOL_VERSION, TASK_TOOL_NAME);
+      expect(fixture.received.filter(carriesTask)).toEqual([]);
       exercised(
         ctx,
         fixture.received.some((request) => declaresTasksExtension(request.params)),
         "the Tasks suite never declared the extension",
       );
-      expect(fixture.received.filter(carriesTask)).toEqual([]);
     },
     30_000,
   );
@@ -458,9 +464,9 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       return { wire, fixture, taskId: created.taskId, polled };
     }
 
-    ruleTest("C092", "the client gets the task's result by polling tasks/get", async (ctx) => {
+    ruleTest("C092", "the client gets the task's result by polling tasks/get", async () => {
       const { wire, polled } = await createAndPoll(10, 1);
-      exercised(ctx, sent(wire, "tasks/get").length > 0, "the client never polled");
+      expect(sent(wire, "tasks/get").length).toBeGreaterThan(0);
       expect(polled.task?.status).toBe("completed");
       expect(polled.task?.result).toEqual(RESULT);
     });
@@ -521,11 +527,11 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       "every tasks/get, tasks/update and tasks/cancel names its task with params.taskId",
       async (ctx) => {
         const { routed } = await routedTaskFlow();
-        exercisedAll(ctx, routed);
         for (const request of routed) {
           const taskId = paramsOf(request).taskId;
           expect(typeof taskId === "string" && taskId.length > 0, rpcMethodOf(request)).toBe(true);
         }
+        exercisedAll(ctx, routed);
       },
     );
 
@@ -534,10 +540,10 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       "tasks/get, tasks/update and tasks/cancel carry Mcp-Name equal to params.taskId",
       async (ctx) => {
         const { routed } = await routedTaskFlow();
-        exercisedAll(ctx, routed);
         for (const request of routed) {
           expect(request.headers["mcp-name"], rpcMethodOf(request)).toBe(paramsOf(request).taskId);
         }
+        exercisedAll(ctx, routed);
       },
     );
 
@@ -546,9 +552,9 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       "every later tasks/get, tasks/update and tasks/cancel uses the task id the server returned",
       async (ctx) => {
         const { routed, fixture } = await routedTaskFlow();
-        exercisedAll(ctx, routed);
         const issued = fixture.tasks()[0]!.taskId;
         expect(routed.map((request) => paramsOf(request).taskId)).toEqual(routed.map(() => issued));
+        exercisedAll(ctx, routed);
       },
     );
   });
@@ -587,7 +593,7 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
         exercised(ctx, task.status === "input_required", "the task never asked for input");
         await ops.runInputRequiredLeg(manager, SERVER_ID, taskId, task, [], new Set());
         const updates = sent(wire, "tasks/update");
-        exercised(ctx, updates.length > 0, "the client sent no tasks/update");
+        expect(updates.length).toBeGreaterThan(0);
         expect(
           updates.some(
             (update) =>
@@ -621,9 +627,9 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       "C098",
       "the Tasks suite does not answer an input request again when the task still shows it after the update",
       async (ctx) => {
-        // The input_required snapshot stays visible for four polls, so after
-        // the client answers, the same key keeps coming back (tasks/update is
-        // eventually consistent).
+        // The input_required snapshot stays visible for four polls and keeps
+        // the answered key in it, so after the client answers, the same key
+        // keeps coming back (the tasks/update ack is eventually consistent).
         const fixture = await extension({
           tools: {
             [TASK_TOOL_NAME]: taskTool([
@@ -633,6 +639,7 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
                 inputRequests: DEFAULT_INPUT_REQUESTS,
                 polls: 4,
                 awaitInputKeys: [DEFAULT_INPUT_REQUEST_KEY],
+                keepAnsweredInputRequests: true,
                 pollIntervalMs: 10,
               },
               { status: "completed", result: { content: [{ type: "text", text: "done" }] } },
@@ -679,8 +686,8 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
         allowTaskResult: true,
       })) as { taskId: string };
       await manager.cancelTaskExt(SERVER_ID, taskId);
-      exercised(ctx, sent(wire, "tasks/cancel").length > 0, "the client sent no tasks/cancel");
       expect(sent(wire, "notifications/cancelled")).toEqual([]);
+      exercised(ctx, sent(wire, "tasks/cancel").length > 0, "the client sent no tasks/cancel");
     },
   );
 

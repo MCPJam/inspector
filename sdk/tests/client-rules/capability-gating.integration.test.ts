@@ -8,19 +8,19 @@
  * undeclared capability. The localhost security checks are left out: they
  * dial `node:http` straight at the URL, and this fixture has no socket.
  *
- * One check sends methods 2026-07-28 removed ON PURPOSE, to see the server
- * answer -32601; only those methods are excused (see `DELIBERATE`), and the
- * rest of that check's traffic is judged like any other.
+ * Two checks send undeclared methods ON PURPOSE (see `DELIBERATE`); only
+ * those methods are excused, and the rest of each check's traffic is judged
+ * like any other.
  */
 
-import { beforeAll, describe, expect } from "vitest";
+import { beforeAll, describe } from "vitest";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { CHECK_ERAS, MCP_CHECK_IDS } from "../../src/mcp-conformance/index.js";
 import {
   buildFetchCorpus,
   exercised,
-  expectKnownViolations,
+  expectNoViolations,
   rpcMethodOf,
   ruleTest,
   violationsByCheck,
@@ -47,8 +47,13 @@ const LEGACY_CHECKS = MCP_CHECK_IDS.filter(
 const MODERN_CHECKS = MCP_CHECK_IDS.filter((id) => CHECK_ERAS[id].includes("modern"));
 
 /**
- * Methods a check sends on purpose, by check. These are removed from
- * 2026-07-28, so sending them is a probe for -32601, not use of a capability.
+ * Methods a check sends on purpose, by check. Only these are excused, and only
+ * in that check; everything else the check sends is judged as usual.
+ *
+ * - modern-removed-methods-not-found sends methods 2026-07-28 removed, to see
+ *   the server answer -32601.
+ * - capabilities-consistent asks for each listing the server did NOT declare,
+ *   to catch a server that serves it anyway (CQT-237).
  */
 const DELIBERATE: Record<string, readonly string[]> = {
   "modern-removed-methods-not-found": [
@@ -56,10 +61,13 @@ const DELIBERATE: Record<string, readonly string[]> = {
     "resources/subscribe",
     "resources/unsubscribe",
   ],
+  "capabilities-consistent": [
+    "tools/list",
+    "prompts/list",
+    "resources/list",
+    "resources/templates/list",
+  ],
 };
-
-/** Checks known to break a rule, by rule id. Absent means none does. */
-const KNOWN: Record<string, string[]> = {};
 
 function undeclaredUse(
   request: WireRequest,
@@ -87,16 +95,15 @@ describe("a server that declares tools only", () => {
     "C008",
     "no check uses logging, completions, prompts or resources (2025-11-25)",
     (context) => {
+      expectNoViolations(
+        violationsByCheck(legacy.requests, (request) =>
+          undeclaredUse(request, ["logging", "completion", "prompts", "resources"]),
+        ),
+      );
       exercised(
         context,
         legacy.requests.some((request) => rpcMethodOf(request) === "tools/list"),
         "the checks never reached the server",
-      );
-      expectKnownViolations(
-        violationsByCheck(legacy.requests, (request) =>
-          undeclaredUse(request, ["logging", "completion", "prompts", "resources"]),
-        ),
-        KNOWN.C008,
       );
     },
   );
@@ -105,26 +112,24 @@ describe("a server that declares tools only", () => {
     "C008",
     "no check uses logging, completions, prompts or resources (2026-07-28)",
     (context) => {
+      expectNoViolations(
+        violationsByCheck(modern.requests, (request) =>
+          undeclaredUse(request, ["logging", "completion", "prompts", "resources"]),
+        ),
+      );
       exercised(
         context,
         modern.requests.some((request) => rpcMethodOf(request) === "tools/list"),
         "the checks never reached the server",
       );
-      expectKnownViolations(
-        violationsByCheck(modern.requests, (request) =>
-          undeclaredUse(request, ["logging", "completion", "prompts", "resources"]),
-        ),
-        KNOWN.C008_MODERN,
-      );
     },
   );
 
   ruleTest("C020", "no check sends prompts/* when prompts were not declared", () => {
-    expectKnownViolations(
+    expectNoViolations(
       violationsByCheck([...legacy.requests, ...modern.requests], (request) =>
         undeclaredUse(request, ["prompts"]),
       ),
-      KNOWN.C020,
     );
   });
 });

@@ -213,7 +213,7 @@ describe("Events client rules", () => {
     ruleTest(
       "C207",
       `${protocolVersion}: two push streams with the same event and arguments each get only their own notifications`,
-      async (ctx) => {
+      async () => {
         const server = await startEventsFixture({ beta });
         opened.fixtures.push(server);
         const manager = new MCPClientManager();
@@ -249,7 +249,6 @@ describe("Events client rules", () => {
         await waitFor(() => eventIds("esub_a").length === 2 && eventIds("esub_b").length >= 1);
         // Let any misrouted copy land before reading.
         await new Promise((resolve) => setTimeout(resolve, 100));
-        exercised(ctx, eventIds("esub_a").length === 2, "stream A did not get both events");
         expect(eventIds("esub_a")).toEqual(["evt_1", "evt_2"]);
         expect(eventIds("esub_b")).toEqual(["evt_2"]);
       },

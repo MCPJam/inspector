@@ -17,7 +17,7 @@
  * Rules checked across many conformance checks use a "wire corpus" instead:
  * every mapped check runs once against a fake server, each request the client
  * sends is recorded and tagged with the check that sent it, and the test
- * asserts that no check breaks the rule.
+ * asserts that no check breaks the rule (`expectNoViolations`).
  *
  * Rules MCPJam breaks today have no test here (see `BROKEN_TODAY` in
  * `rules-coverage.unit.test.ts`); their tests come back once they are fixed.
@@ -79,17 +79,18 @@ export function exercised(
   context.skip(!happened, `not exercised: ${what}`);
 }
 
-/** `file` is relative to the sdk folder; `testName` must appear in it verbatim. */
+/** `file` is relative to the sdk folder; `testName` must open a test title in it. */
 export function coveredBy(
   id: ClientRuleId,
   file: string,
   testName: string,
 ): void {
   it(`${ruleName(id, "is proven by an existing test")}: ${file} › ${testName}`, () => {
-    const source = readFileSync(resolve(SDK_ROOT, file), "utf8");
+    // The title must open a string literal outside a comment.
+    const source = withoutCommentLines(readFileSync(resolve(SDK_ROOT, file), "utf8"));
     expect(
-      source.includes(testName),
-      `${file} no longer contains the test "${testName}"`,
+      ["\"", "'", "`"].some((quote) => source.includes(`${quote}${testName}`)),
+      `${file} no longer declares the test "${testName}"`,
     ).toBe(true);
   });
 }
@@ -182,18 +183,20 @@ export function violationsByCheck<T extends { check: string }>(
   return found;
 }
 
-/**
- * The checks that break the rule must be exactly `known`. On a mismatch the
- * message shows one example per breaking check.
- */
-export function expectKnownViolations(
-  found: Map<string, string>,
-  known: readonly string[] = [],
-): void {
+/** No check may break the rule. On a failure the message shows one example per breaking check. */
+export function expectNoViolations(found: Map<string, string>): void {
   expect(
     [...found.keys()].sort(),
     `breaking checks, one example each:\n${JSON.stringify(Object.fromEntries(found), null, 2)}`,
-  ).toEqual([...known].sort());
+  ).toEqual([]);
+}
+
+/** The source with comment lines dropped, so a title or call inside a comment does not count. */
+export function withoutCommentLines(source: string): string {
+  return source
+    .split("\n")
+    .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+    .join("\n");
 }
 
 function headersToRecord(

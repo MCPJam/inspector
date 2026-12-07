@@ -38,7 +38,7 @@ import { mcpNameProblem } from "../support/mcp-name-validation.js";
 import {
   buildFetchCorpus,
   exercised,
-  expectKnownViolations,
+  expectNoViolations,
   isRpcRequest,
   mayRule,
   overlaps,
@@ -76,9 +76,6 @@ function brokenOnPurpose(request: WireRequest, header: string): boolean {
 }
 
 const NAMED_METHODS = new Set(["tools/call", "prompts/get", "resources/read"]);
-
-/** Checks known to break a rule, by rule id. Absent means none does. */
-const KNOWN: Record<string, string[]> = {};
 
 const CLIENT_CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities";
 const LOG_LEVEL_KEY = "io.modelcontextprotocol/logLevel";
@@ -180,19 +177,18 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
   );
 
   ruleTest("C022", "every modern request id is a string or an integer", () => {
-    expectKnownViolations(
+    expectNoViolations(
       violationsByCheck([...main.requests, ...named.requests].filter(isRpcRequest), (request) => {
         const id = rpcOf(request)!.id;
         return typeof id === "string" || Number.isInteger(id)
           ? undefined
           : `${rpcMethodOf(request)} had id ${JSON.stringify(id)}`;
       }),
-      KNOWN.C022,
     );
   });
 
   ruleTest("C064", "no modern request id is null", () => {
-    expectKnownViolations(
+    expectNoViolations(
       violationsByCheck(
         [...main.requests, ...named.requests].filter(
           (request) => rpcMethodOf(request) !== undefined,
@@ -202,17 +198,15 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
           return rpc.hasId && rpc.id === null ? `${rpc.method} had id null` : undefined;
         },
       ),
-      KNOWN.C064,
     );
   });
 
   ruleTest("C029", "on 2026-07-28 too, every POST carries one JSON-RPC message", () => {
-    expectKnownViolations(
+    expectNoViolations(
       violationsByCheck(
         [...main.requests, ...named.requests].filter((request) => request.httpMethod === "POST"),
         (request) => (Array.isArray(request.body) ? "sent a JSON array (batch)" : undefined),
       ),
-      KNOWN.C029,
     );
   });
 
@@ -222,7 +216,7 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
     () => {
       // The required standard headers must be present. That their values match
       // the body is a separate rule (C217 and friends), not this one.
-      expectKnownViolations(
+      expectNoViolations(
         violationsByCheck(
           [...main.requests, ...named.requests].filter(
             (request) => request.httpMethod === "POST" && isRpcRequest(request),
@@ -237,7 +231,6 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
             return missing.length > 0 ? `${method} had no ${missing.join(", ")}` : undefined;
           },
         ),
-        KNOWN.C033,
       );
     },
   );
@@ -265,7 +258,7 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
           }
         }
       }
-      expectKnownViolations(problems, KNOWN.C034);
+      expectNoViolations(problems);
     },
   );
 
@@ -273,12 +266,7 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
     "C054",
     "subscriptions go through subscriptions/listen, never resources/subscribe",
     (context) => {
-      exercised(
-        context,
-        main.requests.some((request) => rpcMethodOf(request) === "subscriptions/listen"),
-        "no check subscribed",
-      );
-      expectKnownViolations(
+      expectNoViolations(
         violationsByCheck(
           main.requests.filter((request) => request.check !== REMOVED_METHODS_CHECK),
           (request) =>
@@ -286,7 +274,11 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
               ? `sent ${rpcMethodOf(request)}`
               : undefined,
         ),
-        KNOWN.C054,
+      );
+      exercised(
+        context,
+        main.requests.some((request) => rpcMethodOf(request) === "subscriptions/listen"),
+        "no check subscribed",
       );
     },
   );
@@ -299,13 +291,12 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
         (request) => metaOf(request)?.[CLIENT_CAPABILITIES_KEY] !== undefined,
       );
       exercised(context, declaring.length > 0, "no request declared client capabilities");
-      expectKnownViolations(
+      expectNoViolations(
         violationsByCheck(declaring, (request) =>
           "roots" in (metaOf(request)![CLIENT_CAPABILITIES_KEY] as object)
             ? `${rpcMethodOf(request)} declared roots`
             : undefined,
         ),
-        KNOWN.C066,
       );
     },
   );
@@ -318,13 +309,12 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
         (request) => metaOf(request)?.[CLIENT_CAPABILITIES_KEY] !== undefined,
       );
       exercised(context, declaring.length > 0, "no request declared client capabilities");
-      expectKnownViolations(
+      expectNoViolations(
         violationsByCheck(declaring, (request) =>
           "sampling" in (metaOf(request)![CLIENT_CAPABILITIES_KEY] as object)
             ? `${rpcMethodOf(request)} declared sampling`
             : undefined,
         ),
-        KNOWN.C067,
       );
     },
   );
@@ -339,18 +329,17 @@ describe("Mcp-Name encoding (names that cannot go into a header as they are)", (
         (request) =>
           NAMED_METHODS.has(rpcMethodOf(request) ?? "") && !brokenOnPurpose(request, "mcp-name"),
       );
+      expectNoViolations(
+        violationsByCheck(requests, (request) => {
+          const problem = mcpNameProblem(request.headers["mcp-name"], targetOf(request));
+          return problem ? `${rpcMethodOf(request)} ${targetOf(request)}: ${problem}` : undefined;
+        }),
+      );
       const targets = new Set(requests.map(targetOf));
       exercised(
         context,
         targets.has(NAMED_TOOL) && targets.has(NAMED_PROMPT),
         "the probes never named the tool or prompt that need Base64",
-      );
-      expectKnownViolations(
-        violationsByCheck(requests, (request) => {
-          const problem = mcpNameProblem(request.headers["mcp-name"], targetOf(request));
-          return problem ? `${rpcMethodOf(request)} ${targetOf(request)}: ${problem}` : undefined;
-        }),
-        KNOWN.C048,
       );
     },
   );
@@ -403,14 +392,14 @@ describe("per-request log level (2026-07-28 logging)", () => {
         fetchFn: recordingFetch((request) => handler.fetch(request), sent, () => "logs"),
       });
       // The check asks for logs once (and once deliberately without asking).
-      const withLevel = sent.filter(
+      const calls = sent.filter(
         (request) =>
-          rpcMethodOf(request) === "tools/call" && metaOf(request)?.[LOG_LEVEL_KEY] !== undefined,
+          rpcMethodOf(request) === "tools/call" && targetOf(request) === EMIT_LOG_TOOL_NAME,
       );
-      exercised(context, withLevel.length > 0, "the logging check never asked for logs");
-      for (const request of withLevel) {
-        expect(MCP_LOG_LEVELS).toContain(metaOf(request)![LOG_LEVEL_KEY]);
-      }
+      exercised(context, calls.length > 0, "the logging check never called the log tool");
+      // It calls the tool once wanting logs; that call must carry a level.
+      const levels = calls.map((request) => metaOf(request)?.[LOG_LEVEL_KEY]);
+      expect(levels.some((level) => (MCP_LOG_LEVELS as readonly unknown[]).includes(level))).toBe(true);
     },
   );
 });
@@ -502,7 +491,7 @@ describe("request ids in one full run (every modern check at once)", () => {
           }
         }
       });
-      expect(clashes, clashes.join("\n")).toEqual(KNOWN.C065 ?? []);
+      expect(clashes, clashes.join("\n")).toEqual([]);
     },
     60_000,
   );

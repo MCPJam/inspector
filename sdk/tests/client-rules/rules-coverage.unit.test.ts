@@ -12,6 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { withoutCommentLines } from "./harness.js";
 import { levelOf, SPEC_LEVELS } from "./levels.js";
 import { CLIENT_RULE_IDS, CLIENT_RULES } from "./rules.js";
 
@@ -28,13 +29,27 @@ const BROKEN_TODAY: Record<string, string> = {
   C261: "MCPClientManager and the raw protocol probe never send DELETE to end a session",
 };
 
+/**
+ * Rules MCPJam breaks on one path while another path follows them. Their tests
+ * here cover only the path that works; the broken path has no test until it
+ * is fixed. Tracked under CQT-224.
+ */
+const BROKEN_ON_ANOTHER_PATH: Record<string, string> = {
+  C036: "the raw modern-result-type-present check accepts an unknown resultType",
+  C053: "MCPClientManager still tries the HTTP+SSE GET after a 404 with a -32601 body",
+  C086: "MCPClientManager.executeTool sends a plain call to a tool whose taskSupport is required",
+  C197: "the exported startAuthorization goes on without code_challenge_methods_supported",
+  C198: "login accepts same-origin protected resource metadata for another path, on purpose",
+};
+
 function accountedRules(): Map<string, string[]> {
   const seen = new Map<string, string[]>();
   for (const file of readdirSync(DIR)) {
     if (!file.endsWith(".test.ts") || file === "rules-coverage.unit.test.ts") {
       continue;
     }
-    const source = readFileSync(join(DIR, file), "utf8");
+    // A call that is commented out does not count.
+    const source = withoutCommentLines(readFileSync(join(DIR, file), "utf8"));
     for (const match of source.matchAll(ACCOUNTING_CALL)) {
       const id = match[1]!;
       seen.set(id, [...(seen.get(id) ?? []), file]);
@@ -54,6 +69,10 @@ describe("client rule catalog", () => {
     expect(
       CLIENT_RULE_IDS.filter((id) => !seen.has(id) && !(id in BROKEN_TODAY)),
     ).toEqual([]);
+  });
+
+  it("still has a test for the path that works on each rule broken on another path", () => {
+    expect(Object.keys(BROKEN_ON_ANOTHER_PATH).filter((id) => !seen.has(id))).toEqual([]);
   });
 
   it("marks every rule MUST, MUST NOT, SHOULD, SHOULD NOT or MAY", () => {
