@@ -11,6 +11,11 @@ import {
 import { useReadinessResource } from "./use-readiness-resource";
 
 const SCAN_LIMIT = 100;
+type RunHistory = {
+  checkedAt?: number;
+  original?: Awaited<ReturnType<typeof getHostedReadinessReport>>["findings"];
+  unavailable?: true;
+};
 
 export function useCheckSubmission(
   projectId: string,
@@ -64,9 +69,9 @@ export function useResultHistory(
   readinessKind: DirectoryFlow["directory"],
   submissionId?: string,
   resultsRunId?: string,
-) {
+): RunHistory | undefined {
   const load = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal): Promise<RunHistory> => {
       const rows = await listServerReadinessRuns(
         { projectId, serverId, readinessKind },
         SCAN_LIMIT,
