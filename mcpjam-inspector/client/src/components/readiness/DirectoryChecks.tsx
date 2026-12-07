@@ -346,18 +346,18 @@ export function DirectoryChecks({
                     ? `${totals.blockers} ${totals.blockers === 1 ? "blocker" : "blockers"}`
                     : "No blockers found"}
                 </Badge>
-                <Badge
-                  variant="outline"
-                  className="border-warning/55 bg-warning/10"
-                >
-                  {totals.fields} fields to fill
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className="border-warning/55 bg-warning/10"
-                >
-                  {totals.flags} likely flags
-                </Badge>
+                {[
+                  [totals.fields, "fields to fill"],
+                  [totals.flags, "likely flags"],
+                ].map(([count, label]) => (
+                  <Badge
+                    key={label}
+                    variant="outline"
+                    className="border-warning/55 bg-warning/10"
+                  >
+                    {count} {label}
+                  </Badge>
+                ))}
                 <Badge
                   variant="outline"
                   className="border-dashed text-muted-foreground"

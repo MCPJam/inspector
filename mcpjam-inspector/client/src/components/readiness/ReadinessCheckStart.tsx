@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Globe } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
+import { ErrorCard } from "@/components/ui/error-card";
 import type { SavedServer } from "./ReadinessPage";
 
 export function ReadinessRunNotice({
@@ -45,11 +46,7 @@ export function ReadinessRunNotice({
           />
         </section>
       )}
-      {!running && failure && (
-        <p role="alert" className="text-sm text-destructive">
-          {failure} Choose Retry checks to try again.
-        </p>
-      )}
+      {!running && failure && <ErrorCard error={failure} />}
       {recordError && (
         <p role="alert" className="text-sm text-destructive">
           Could not load saved checks.
