@@ -1,5 +1,5 @@
 import { useCursorModels } from "./use-cursor-models";
-import { claudeWebModelRows } from "@/lib/claude-web-models";
+import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { isClaudeWebModelId } from "@/shared/claude-web-models";
 import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elicitation";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
@@ -3480,7 +3480,7 @@ export function useChatSession(
     [harnessModelTarget?.harnessId, savedModelIds, initialModelId, preferredModelId],
   );
   const composedModels = useMemo(
-    () => [...baseModels, ...cursorCatalog.models, ...claudeWebRows],
+    () => withClaudeWebRows([...baseModels, ...cursorCatalog.models], claudeWebRows),
     [baseModels, cursorCatalog.models, claudeWebRows],
   );
   // A harness client offers only what its runtime can run; see
@@ -3796,11 +3796,13 @@ export function useChatSession(
     blocked: orgPolicyBlocksSend,
     pending: orgPolicyPending,
     model: selectedModel,
+    requireOrgKeys,
   });
   orgPolicySendRef.current = {
     blocked: orgPolicyBlocksSend,
     pending: orgPolicyPending,
     model: selectedModel,
+    requireOrgKeys,
   };
 
   const tokenCountSelectionKey = useMemo(() => {
@@ -5402,7 +5404,7 @@ export function useChatSession(
       const refuseIfPolicyBlocks = () => {
         const orgPolicy = orgPolicySendRef.current;
         if (!orgPolicy.blocked) return;
-        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending);
+        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys);
         toast.error(refusal);
         throw new Error(refusal);
       };
@@ -5937,7 +5939,7 @@ export function useChatSession(
       // here, not only in the composer, so no caller can send around it.
       const orgPolicy = orgPolicySendRef.current;
       if (orgPolicy.blocked) {
-        toast.error(orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending));
+        toast.error(orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys));
         return Promise.resolve(false);
       }
       if (requestChoiceRef.current.kind === "blocked") {

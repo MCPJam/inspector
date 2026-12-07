@@ -46,3 +46,20 @@ export function claudeWebModelRows(
   }
   return rows;
 }
+
+/**
+ * `models` followed by a Claude web client's rows. Under the key policy a
+ * saved Claude web id also gets a placeholder (`withSavedSelectionLocks`),
+ * listed first; claude.ai's own row replaces it, so the saved choice resolves
+ * to that row and the reason it carries.
+ */
+export function withClaudeWebRows(
+  models: readonly ModelDefinition[],
+  claudeWebRows: readonly ModelDefinition[],
+): ModelDefinition[] {
+  const listed = new Set(claudeWebRows.map((row) => String(row.id)));
+  return [
+    ...models.filter((row) => !listed.has(String(row.id))),
+    ...claudeWebRows,
+  ];
+}

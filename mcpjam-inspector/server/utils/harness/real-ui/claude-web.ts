@@ -19,6 +19,7 @@ import {
 import {
   CLAUDE_WEB_EFFORT_NAMES,
   claudeWebModel,
+  claudeWebUnknownModelReason,
   isClaudeWebModelId,
 } from "@/shared/claude-web-models";
 import { nodeWords, type A11yNode } from "./a11y-tree.js";
@@ -604,6 +605,7 @@ export const claudeWebPageModule: RealUiPageModule = {
   },
 
   modelNameFor: claudeWebModelName,
+  unknownModelReason: claudeWebUnknownModelReason,
   currentModel: pickedModel,
   selectModel: selectClaudeModel,
   effortNameFor: (effort) => CLAUDE_WEB_EFFORT_NAMES[effort],

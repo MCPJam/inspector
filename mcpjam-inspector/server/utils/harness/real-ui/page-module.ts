@@ -151,6 +151,12 @@ export interface RealUiPageModule {
    * by that name. Absent where the module can't pick a chat's model.
    */
   modelNameFor?(modelId: string): string | undefined;
+  /**
+   * Why the run's model can't be set here at all: an id in this site's own
+   * namespace that its catalog doesn't name. The turn stops before anything
+   * is sent rather than run on whatever model the new chat opened with.
+   */
+  unknownModelReason?(modelId: string): string | undefined;
   /** The model the open chat is set to, as the site names it. */
   currentModel?(driver: PageDriver): Promise<string | undefined>;
   /**

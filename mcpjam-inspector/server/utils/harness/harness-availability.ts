@@ -392,14 +392,14 @@ export function selectionReasoningEffort(
 export function turnReasoningEffortOf(args: {
   reasoningEffort?: ModelReasoningEffort;
   extraBodyFields?: Record<string, unknown>;
-  modelSelection?: unknown;
+  modelSelection?: { source?: unknown; settings?: unknown } | null;
 }): ModelReasoningEffort | undefined {
   return (
     args.reasoningEffort ??
     readReasoningEffort(args.extraBodyFields?.reasoningEffort) ??
     selectionReasoningEffort(args.extraBodyFields?.modelSelection) ??
     // Never forwarded to the backend, an `account` selection rides typed.
-    ((args.modelSelection as { source?: unknown } | undefined)?.source === "account"
+    (args.modelSelection?.source === "account"
       ? selectionReasoningEffort(args.modelSelection) : undefined)
   );
 }
