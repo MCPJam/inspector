@@ -15,6 +15,10 @@ describe("MCPConformanceTest", () => {
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
+  const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
+  const PROMPT_MIME_CHECK = "prompt-embedded-resource-mime-type";
+  const PROMPT_CONTENT_CHECK = "prompt-embedded-resource-text-or-blob";
+  const PROMPT_IMAGE_CHECK = "prompt-image-data-base64";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -36,7 +40,12 @@ describe("MCPConformanceTest", () => {
       for (const check of result.checks) {
         const applies = appliesToThisServer(check.id);
         const expectedStatus =
-          applies && check.id !== LOGGING_CAPABILITY_CHECK
+          applies &&
+          check.id !== LOGGING_CAPABILITY_CHECK &&
+          check.id !== PROMPT_RESOURCE_URI_CHECK &&
+          check.id !== PROMPT_MIME_CHECK &&
+          check.id !== PROMPT_CONTENT_CHECK &&
+          check.id !== PROMPT_IMAGE_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([check.id, expectedStatus]);
@@ -49,6 +58,26 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK)
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      // No prompt is selected, so the embedded resource URI check is a setup
+      // gap: it could not run, but it does not hold the verdict back.
+      expect(
+        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK),
+      ).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "promptSelection" },
+      });
+      for (const id of [
+        PROMPT_MIME_CHECK,
+        PROMPT_CONTENT_CHECK,
+        PROMPT_IMAGE_CHECK,
+      ]) {
+        expect(result.checks.find((check) => check.id === id)).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+          details: { missingInput: "promptSelection" },
+        });
+      }
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
         result.readiness.every((item) => item.severity === "warning")
@@ -59,7 +88,9 @@ describe("MCPConformanceTest", () => {
       expect(result.categorySummary.protocol.passed).toBe(2);
       expect(result.categorySummary.tools.passed).toBe(2);
       expect(result.categorySummary.prompts.passed).toBe(1);
-      expect(result.categorySummary.resources.passed).toBe(1);
+      // `resources-list`, `resource-uri-valid` and the URI scheme check: the
+      // mock lists valid URIs.
+      expect(result.categorySummary.resources.passed).toBe(3);
       expect(result.categorySummary.security.passed).toBe(1);
       expect(result.categorySummary.transport.passed).toBe(6);
 

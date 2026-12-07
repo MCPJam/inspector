@@ -10,10 +10,8 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import type {
-  MCPCheckSkipReason,
-  MCPCheckEra,
-  MCPCheckResult,
-} from "../types.js";
+  MCPCheckSkipReason, MCPCheckEra, MCPCheckId, MCPCheckResult } from "../types.js";
+import { CHECK_ERAS, CHECK_FIRST_PROTOCOL_VERSION } from "../types.js";
 
 type CheckMetadata = Pick<
   MCPCheckResult,
@@ -23,7 +21,7 @@ type CheckMetadata = Pick<
 export function passedResult(
   check: CheckMetadata,
   durationMs: number,
-  details?: Record<string, unknown>
+  details?: Record<string, unknown>,
 ): MCPCheckResult {
   return {
     ...check,
@@ -38,7 +36,7 @@ export function failedResult(
   durationMs: number,
   message: string,
   details?: Record<string, unknown>,
-  errorDetails?: unknown
+  errorDetails?: unknown,
 ): MCPCheckResult {
   return {
     ...check,
@@ -60,7 +58,7 @@ function skipped(
   check: CheckMetadata,
   skipReason: MCPCheckSkipReason,
   message: string,
-  details?: Record<string, unknown>
+  details?: Record<string, unknown>,
 ): MCPCheckResult {
   return {
     ...check,
@@ -83,7 +81,7 @@ function skipped(
 export function notApplicableResult(
   check: CheckMetadata,
   message: string,
-  details?: Record<string, unknown>
+  details?: Record<string, unknown>,
 ): MCPCheckResult {
   return skipped(check, "not-applicable", message, details);
 }
@@ -97,7 +95,7 @@ export function notApplicableResult(
 export function couldNotRunResult(
   check: CheckMetadata,
   message: string,
-  details?: Record<string, unknown>
+  details?: Record<string, unknown>,
 ): MCPCheckResult {
   return skipped(check, "could-not-run", message, details);
 }
@@ -110,7 +108,7 @@ export function couldNotRunResult(
 export function blockedResult(
   check: CheckMetadata,
   blocker: Pick<CheckMetadata, "id" | "title">,
-  details?: Record<string, unknown>
+  details?: Record<string, unknown>,
 ): MCPCheckResult {
   return couldNotRunResult(check, blockedByMessage(blocker.title), {
     ...details,
@@ -165,7 +163,7 @@ export function listErrorResult(
   check: CheckMetadata,
   startedAt: number,
   error: unknown,
-  options: { era: MCPCheckEra; method: string; timeoutMs: number }
+  options: { era: MCPCheckEra; method: string; timeoutMs: number },
 ): MCPCheckResult {
   if (
     options.era === "legacy" &&
@@ -176,7 +174,7 @@ export function listErrorResult(
       check,
       `The server answered ${options.method} with JSON-RPC error ${error.code} (${errorMessage(error)}), so the list could not be inspected. Before 2026-07-28 no rule requires a declared list call to succeed.`,
       // The server did answer, so this ends a run of timeouts.
-      { jsonRpcCode: error.code, serverAnswered: true }
+      { jsonRpcCode: error.code, serverAnswered: true },
     );
   }
   return caughtErrorResult(check, startedAt, error, options.timeoutMs);
@@ -238,8 +236,32 @@ export function errorMessage(error: unknown): string {
  */
 export function eraSkipMessage(
   era: MCPCheckEra,
-  protocolVersion: string | undefined
+  protocolVersion: string | undefined,
 ): string {
   const pin = protocolVersion ?? "default";
   return `Not applicable to the ${era} era (run pinned to ${pin})`;
+}
+
+/**
+ * Why `id` does not apply to a run, or `undefined` when it does. The era
+ * decides first ({@link CHECK_ERAS}). A rule younger than its era
+ * ({@link CHECK_FIRST_PROTOCOL_VERSION}) also needs a run version at or after
+ * the rule. `protocolVersion` is the pin or the negotiated version. Revisions
+ * are dates, so one MCPJam does not list, such as 2024-11-05, still orders
+ * correctly. With no version the era decides alone.
+ */
+export function notApplicableMessage(
+  id: MCPCheckId,
+  era: MCPCheckEra,
+  protocolVersion: string | undefined,
+): string | undefined {
+  if (!CHECK_ERAS[id].includes(era)) {
+    return eraSkipMessage(era, protocolVersion);
+  }
+  const firstVersion = CHECK_FIRST_PROTOCOL_VERSION[id];
+  return firstVersion !== undefined &&
+    protocolVersion !== undefined &&
+    protocolVersion < firstVersion
+    ? `This check applies from protocol version ${firstVersion} onward.`
+    : undefined;
 }

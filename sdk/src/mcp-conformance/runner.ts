@@ -30,7 +30,7 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
-import { CORE_CHECKS } from "./checks/core.js";
+import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
   MODERN_CHECK_METADATA,
@@ -82,11 +82,7 @@ import {
 } from "./readiness.js";
 import { WireObservationRecorder } from "./wire-observations.js";
 import type { RawHttpResult } from "./raw-http.js";
-import {
-  probeSessionId,
-  SESSION_ID_ADVICE,
-  sessionIdOutcome,
-} from "./session-id-advice.js";
+import { probeSessionId, SESSION_ID_ADVICE, sessionIdOutcome } from "./session-id-advice.js";
 import { createCapturingFetch } from "./raw-capture.js";
 import {
   createNegotiationProbeHold,
@@ -121,20 +117,24 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
     (check): readonly [MCPCheckId, MCPCheckCategory] => [
       check.id,
       check.category,
-    ]
+    ],
   ),
 ];
 
-const CHECK_CATEGORY_BY_ID = new Map<MCPCheckId, MCPCheckCategory>([
-  ...CLIENT_CHECKS.map((check): readonly [MCPCheckId, MCPCheckCategory] => [
-    check.id,
-    check.category,
-  ]),
-  ...RAW_CHECK_CATEGORY_ENTRIES,
-]);
+const CHECK_CATEGORY_BY_ID = new Map<MCPCheckId, MCPCheckCategory>(
+  [
+    ...CLIENT_CHECKS.map(
+      (check): readonly [MCPCheckId, MCPCheckCategory] => [
+        check.id,
+        check.category,
+      ],
+    ),
+    ...RAW_CHECK_CATEGORY_ENTRIES,
+  ],
+);
 
 function buildCheckSelection(
-  config: NormalizedMCPConformanceConfig
+  config: NormalizedMCPConformanceConfig,
 ): Set<MCPCheckId> {
   if (config.checkIds !== undefined) {
     return new Set(config.checkIds);
@@ -143,30 +143,25 @@ function buildCheckSelection(
   return new Set(
     [...CHECK_CATEGORY_BY_ID.entries()]
       .filter(([, category]) => config.categories.includes(category))
-      .map(([checkId]) => checkId)
+      .map(([checkId]) => checkId),
   );
 }
 
 function summarizeChecks(checks: MCPCheckResult[]) {
   return Object.fromEntries(
     MCP_CHECK_CATEGORIES.map((category) => {
-      const categoryChecks = checks.filter(
-        (check) => check.category === category
-      );
+      const categoryChecks = checks.filter((check) => check.category === category);
       return [
         category,
         {
           total: categoryChecks.length,
-          passed: categoryChecks.filter((check) => check.status === "passed")
-            .length,
-          failed: categoryChecks.filter((check) => check.status === "failed")
-            .length,
-          skipped: categoryChecks.filter((check) => check.status === "skipped")
-            .length,
+          passed: categoryChecks.filter((check) => check.status === "passed").length,
+          failed: categoryChecks.filter((check) => check.status === "failed").length,
+          skipped: categoryChecks.filter((check) => check.status === "skipped").length,
           couldNotRun: categoryChecks.filter(isUnrunCheck).length,
         },
       ];
-    })
+    }),
   ) as MCPConformanceResult["categorySummary"];
 }
 
@@ -248,6 +243,8 @@ function createServerConfig(
   };
 }
 
+const METHOD_NOT_FOUND = -32601;
+
 async function safeListResourceTemplates(
   ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
   signal?: AbortSignal,
@@ -261,11 +258,16 @@ async function safeListResourceTemplates(
       undefined,
       { cacheMode: "bypass", signal }
     );
-    return (result.resourceTemplates ?? []).map(
-      (template) => template.uriTemplate
-    );
-  } catch {
-    onFailed?.();
+    return (result.resourceTemplates ?? []).map((template) => template.uriTemplate);
+  } catch (error) {
+    // No revision requires `resources/templates/list`, so "method not found"
+    // means the server has no templates, as in `walkResourceTemplates`. It is
+    // an empty listing, not a failed one. Only the code decides: 2026-07-28
+    // sends it with HTTP 404, and words like "unsupported" also fit an
+    // unrelated HTTP failure.
+    if ((rpcErrorCode(error) ?? httpRpcErrorCode(error)) !== METHOD_NOT_FOUND) {
+      onFailed?.();
+    }
     return [];
   }
 }
@@ -273,7 +275,7 @@ async function safeListResourceTemplates(
 async function runClientChecks(
   config: NormalizedMCPConformanceConfig,
   selectedCheckIds: Set<MCPCheckId>,
-  recorder: WireObservationRecorder
+  recorder: WireObservationRecorder,
 ): Promise<{
   checks: MCPCheckResult[];
   config: NormalizedMCPConformanceConfig;
@@ -294,7 +296,7 @@ async function runClientChecks(
   connectFailedCheck?: { id: MCPCheckId; title: string };
 }> {
   const selectedClientChecks = CLIENT_CHECKS.filter((check) =>
-    selectedCheckIds.has(check.id)
+    selectedCheckIds.has(check.id),
   );
 
   // Explicit pins already carry their era into the raw runners. Auto mode
@@ -335,10 +337,7 @@ async function runClientChecks(
               offered: refusal.offered,
               extraDetails: {
                 status: refusal.status,
-                error: {
-                  code: refusal.error.code,
-                  message: refusal.error.message,
-                },
+                error: { code: refusal.error.code, message: refusal.error.message },
               },
             },
             {
@@ -346,7 +345,7 @@ async function runClientChecks(
               selectedCheckIds,
               selectedClientChecks,
               categoryOf: (id) => CHECK_CATEGORY_BY_ID.get(id) ?? "protocol",
-            }
+            },
           ),
           config,
           readiness: [],
@@ -400,10 +399,7 @@ async function runClientChecks(
         const listingErrors = new Map<SurfaceListing, unknown>();
         async function readListing<T>(
           listing: SurfaceListing,
-          read: (
-            manager: MCPClientCheckContext["manager"],
-            params: ListToolsParams
-          ) => Promise<T>
+          read: (manager: MCPClientCheckContext["manager"], params: ListToolsParams) => Promise<T>
         ) {
           try {
             return await read(manager, {
@@ -448,7 +444,8 @@ async function runClientChecks(
           resourceUris: resources.map((resource) => resource.uri),
           resourceTemplateUris: availableResourceTemplates,
           serverCapabilities: initializationInfo?.serverCapabilities as
-            Record<string, unknown> | undefined,
+            | Record<string, unknown>
+            | undefined,
           unlisted,
         };
 
@@ -466,6 +463,14 @@ async function runClientChecks(
             prompts.map((prompt) => [
               prompt.name,
               (prompt.arguments ?? []).map((argument) => argument.name),
+            ])
+          ),
+          requiredPromptArguments: Object.fromEntries(
+            prompts.map((prompt) => [
+              prompt.name,
+              (prompt.arguments ?? [])
+                .filter((argument) => argument.required === true)
+                .map((argument) => argument.name),
             ])
           ),
           availableResources: surface.resourceUris,
@@ -499,53 +504,36 @@ async function runClientChecks(
         signal: config.signal,
       }
     );
+
   } catch (error) {
     config.signal?.throwIfAborted();
     if (error instanceof DiscoveryResultError) {
       const version = error.protocolVersion;
       if (version && isKnownProtocolVersion(version)) {
-        config = {
-          ...config,
-          protocolVersion: version,
-          era: eraForProtocolVersion(version),
-        };
+        config = { ...config, protocolVersion: version, era: eraForProtocolVersion(version) };
       }
       negotiationProbes.settle(config.era);
-      const handshake = selectedClientChecks.find(
-        (check) => check.id === "modern-client-handshake"
-      );
-      // If every client check is era-skipped, one must still carry the
-      // discovery error or the report can say "passed" without connecting.
+      const handshake = selectedClientChecks.find(check => check.id === "modern-client-handshake");
+      // If no client check applies (by era or by first version), one must
+      // still carry the discovery error or the report can say "passed"
+      // without connecting.
       const discoveryBlocker = selectedClientChecks.some(
-        (check) => !eraGate(check, config.era, config.protocolVersion)
-      )
-        ? undefined
-        : selectedClientChecks[0];
+        check => !eraGate(check, config.era, config.protocolVersion),
+      ) ? undefined : selectedClientChecks[0];
       return {
         config,
         readiness: [],
-        checks: selectedClientChecks.map((check) => {
+        checks: selectedClientChecks.map(check => {
           if (check === handshake) {
-            return failedResult(
-              check,
-              Date.now() - connectStartedAt,
-              error.message
-            );
+            return failedResult(check, Date.now() - connectStartedAt, error.message);
           }
           if (check === discoveryBlocker) {
             return couldNotRunResult(check, error.message);
           }
-          return (
-            eraGate(check, config.era, config.protocolVersion) ??
-            (handshake
-              ? blockedResult(check, handshake)
-              : couldNotRunResult(check, error.message))
-          );
+          return eraGate(check, config.era, config.protocolVersion) ??
+            (handshake ? blockedResult(check, handshake) : couldNotRunResult(check, error.message));
         }),
-        connectFailedCheck: handshake && {
-          id: handshake.id,
-          title: handshake.title,
-        },
+        connectFailedCheck: handshake && { id: handshake.id, title: handshake.title },
       };
     }
     // Refused for credentials on an Auto run: the connection that would have
@@ -555,7 +543,10 @@ async function runClientChecks(
     // reached. Every selected check, client or raw, could not run, and the raw
     // probes do not run against a guessed era. A pinned run knows its era and
     // keeps era gating below.
-    if (config.protocolVersion === undefined && isAuthorizationRefusal(error)) {
+    if (
+      config.protocolVersion === undefined &&
+      isAuthorizationRefusal(error)
+    ) {
       return {
         checks: [...selectedCheckIds].map((id) =>
           couldNotRunResult(
@@ -565,8 +556,8 @@ async function runClientChecks(
               ...PROTOCOL_CHECK_CATALOG[id],
             },
             AUTHORIZATION_REQUIRED_MESSAGE,
-            loginRequiredDetails(error, protocolCredentials(config))
-          )
+            loginRequiredDetails(error, protocolCredentials(config)),
+          ),
         ),
         config,
         readiness: [],
@@ -582,9 +573,7 @@ async function runClientChecks(
       categoryOf: (id) => CHECK_CATEGORY_BY_ID.get(id) ?? "protocol",
     });
     const discovery =
-      refused && config.era === "modern"
-        ? negotiationProbes.discovery
-        : undefined;
+      refused && config.era === "modern" ? negotiationProbes.discovery : undefined;
     const discoveryFailure = pinnedDiscoveryFailure(discovery);
     if (refused && !discoveryFailure) {
       return { checks: refused, config, readiness: [], versionRefused: true };
@@ -608,43 +597,42 @@ async function runClientChecks(
     // pinned to the first ERA-APPLICABLE check (in legacy that is
     // `selectedClientChecks[0]`, byte-identical to the pre-era-awareness path).
     const firstApplicableCheck = selectedClientChecks.find(
-      (check) => !eraGate(check, config.era, config.protocolVersion)
+      (check) => !eraGate(check, config.era, config.protocolVersion),
     );
 
     // Refused for credentials on a PINNED run: the era is the pin, so era
     // gating still holds, and every applicable client check could not run —
     // `incomplete` rather than `failed`. The raw probes run as usual and any
-    // 401 they see is reclassified the same way. The degenerate
-    // all-era-skipped selection still anchors one result on the first check,
-    // so the refusal can never vanish into a `passed` run.
+    // 401 they see is reclassified the same way. A selection where no check
+    // applies (by era or by first version) still anchors one result on the
+    // first check, so the refusal can never vanish into a `passed` run.
     if (isAuthorizationRefusal(error)) {
       const refused = (check: MCPClientCheckDefinition) =>
         couldNotRunResult(
           check,
           AUTHORIZATION_REQUIRED_MESSAGE,
-          loginRequiredDetails(error, protocolCredentials(config))
+          loginRequiredDetails(error, protocolCredentials(config)),
         );
       return {
         checks: selectedClientChecks.map((check, index) =>
           !firstApplicableCheck && index === 0
             ? refused(check)
             : (eraGate(check, config.era, config.protocolVersion) ??
-              refused(check))
+              refused(check)),
         ),
         config,
         readiness: [],
       };
     }
 
-    // Degenerate modern-era selection: EVERY selected client check is
-    // legacy-only, so there is no era-applicable check to pin the connect
-    // failure to (`firstApplicableCheck` is undefined). The normal loop below
-    // would era-skip all of them and the connection error would vanish — the
-    // run could report `passed` despite never connecting. Anchor the failure on
-    // the first selected check so a genuine connect failure ALWAYS surfaces as
-    // at least one failed result. This branch is unreachable in the legacy era
-    // (every check applies to `legacy`, so `firstApplicableCheck` is always
-    // defined), keeping the legacy path byte-identical to pre-era-awareness.
+    // Degenerate selection: NO selected client check applies to the pin — on a
+    // modern pin every one is legacy-only, and on a legacy pin every one starts
+    // at a later revision (`CHECK_FIRST_PROTOCOL_VERSION`). There is no
+    // applicable check to pin the connect failure to (`firstApplicableCheck`
+    // is undefined). The normal loop below would skip all of them and the
+    // connection error would vanish — the run could report `passed` despite
+    // never connecting. Anchor the failure on the first selected check so a
+    // genuine connect failure ALWAYS surfaces as at least one failed result.
     if (!firstApplicableCheck) {
       const anchor = selectedClientChecks[0]!;
       return {
@@ -655,10 +643,10 @@ async function runClientChecks(
                 connectDurationMs,
                 discoveryFailure ?? errorMessage(error),
                 undefined,
-                error
+                error,
               )
             : (eraGate(check, config.era, config.protocolVersion) ??
-              blockedResult(check, anchor))
+              blockedResult(check, anchor)),
         ),
         config,
         readiness: [],
@@ -684,8 +672,8 @@ async function runClientChecks(
             connectDurationMs,
             discoveryFailure ?? errorMessage(error),
             undefined,
-            error
-          )
+            error,
+          ),
         );
       } else {
         checks.push(blockedResult(check, firstApplicableCheck));
@@ -707,7 +695,7 @@ async function runClientChecks(
 
 /** What the protocol suite sends to authenticate. */
 function protocolCredentials(
-  config: NormalizedMCPConformanceConfig
+  config: NormalizedMCPConformanceConfig,
 ): ConformanceCredentialSource {
   return { accessToken: config.accessToken, headers: config.customHeaders };
 }
@@ -721,7 +709,7 @@ function protocolCredentials(
  */
 function reclassifyUnauthorizedProbe(
   check: MCPCheckResult,
-  credentials: ConformanceCredentialSource
+  credentials: ConformanceCredentialSource,
 ): MCPCheckResult {
   if (check.status === "passed" || !isUnauthorizedProbe(check.details)) {
     return check;
@@ -765,7 +753,7 @@ export class MCPConformanceTest {
     const clientRun = await runClientChecks(
       this.config,
       selectedCheckIds,
-      recorder
+      recorder,
     );
 
     this.config.signal?.throwIfAborted();
@@ -833,14 +821,11 @@ export class MCPConformanceTest {
     const wireSchema = await runWireSchemaCheck(
       rawContext,
       rawSelection,
-      recorder
+      recorder,
     );
 
     if (runSessionAdvice) {
-      const advice = sessionIdOutcome(
-        sessionProbe,
-        recorder.sessionIdObservedOn
-      );
+      const advice = sessionIdOutcome(sessionProbe, recorder.sessionIdObservedOn);
       if (advice) rawReadiness.push(advice);
     }
     const checks = [
@@ -856,7 +841,7 @@ export class MCPConformanceTest {
       ),
       ...wireSchema.results,
     ].map((check) =>
-      reclassifyUnauthorizedProbe(check, protocolCredentials(this.config))
+      reclassifyUnauthorizedProbe(check, protocolCredentials(this.config)),
     );
     // The tally reports EVERYTHING that ran, pending checks included: a report
     // that hid them would misstate what the run did. Only the VERDICT is

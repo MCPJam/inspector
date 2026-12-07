@@ -251,6 +251,19 @@ describe("supportedReasoningEfforts", () => {
     expect(codex(undefined)).toEqual([]);
   });
 
+  it("Claude web offers claude.ai's effort menu for its own models", () => {
+    // claude.ai's models are in no provider table; the chat's menu is the check.
+    expect(
+      supportedReasoningEfforts({
+        route: "direct",
+        providerKey: "claude-web",
+        modelId: "claude-web/opus-5.5",
+        harness: "claude-web",
+      })
+    ).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(HARNESS_REASONING_EFFORTS["chatgpt-web"]).toEqual([]);
+  });
+
   it("every table level is a known effort", () => {
     for (const level of ANTHROPIC_REASONING_EFFORTS) {
       expect(MODEL_REASONING_EFFORTS).toContain(level);
