@@ -4,8 +4,8 @@
  *
  * 2026-07-28 basic/transports/streamable-http.mdx, Server Behavior for Custom
  * Headers: "Client omits header but value is in body" → "Server MUST reject
- * the request", with HTTP 400 and JSON-RPC `-32020` (`HeaderMismatch`). The
- * check needs the operator's tool call that sets an `x-mcp-header` argument;
+ * the request". That row names no code, so any refusal passes; the exact
+ * HTTP 400 and `-32020` is Mcp-Param Header Mismatch's (S123). The check needs the operator's tool call that sets an `x-mcp-header` argument;
  * without one there is no header to leave out.
  */
 
@@ -41,6 +41,8 @@ async function run(options: {
   status?: number;
   /** The tool call answers this status with an HTML page (a gateway). */
   callGateway?: number;
+  /** The tool call answers this status with this JSON-RPC error code. */
+  callError?: { status: number; code: number };
   customHeaders?: Record<string, string>;
   /** Replace server/discover's capabilities with this value. */
   capabilities?: unknown;
@@ -79,6 +81,18 @@ async function run(options: {
           tool.inputSchema.properties.region.type = options.regionType;
         }
         return Response.json(answer);
+      }
+      if (options.callError && method === "tools/call") {
+        log.push("tools/call (scripted error)");
+        const { id } = JSON.parse(String(init?.body));
+        return Response.json(
+          {
+            jsonrpc: "2.0",
+            id,
+            error: { code: options.callError.code, message: "Missing header" },
+          },
+          { status: options.callError.status }
+        );
       }
       if (options.callGateway && method === "tools/call") {
         log.push("tools/call (gateway)");
@@ -146,14 +160,28 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
     expect(calls(log)).toEqual(["tools/call Mcp-Param-Region=(none)"]);
   });
 
-  it("fails when the server refuses with another code than -32020", async () => {
+  it("passes when the server refuses with another code than -32020: the exact code is S123's to grade", async () => {
     const { check } = await run({
       server: { missingHeader: "invalid-params" },
       toolCalls: EU,
     });
-    expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("refused it with HTTP 400 and -32602");
+    expect(check.status).toBe("passed");
+    expect(check.details).toMatchObject({ httpStatus: 400, jsonRpcCode: -32602 });
   });
+
+  it.each([
+    [200, -32020],
+    [200, -32602],
+    [422, -32600],
+  ])(
+    "passes when the server refuses with HTTP %i and %i: any refusal counts",
+    async (status, code) => {
+      const { check, log } = await run({ callError: { status, code }, toolCalls: EU });
+      expect(check.status).toBe("passed");
+      expect(check.details).toMatchObject({ httpStatus: status, jsonRpcCode: code });
+      expect(calls(log)).toEqual(["tools/call (scripted error)"]);
+    }
+  );
 
   it("calls only the first tool call that sets an x-mcp-header argument", async () => {
     const { check, log } = await run({
@@ -233,13 +261,16 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
     }
   );
 
-  it("fails a 400 with no JSON-RPC error without claiming the tool ran", async () => {
+  it("passes a bare 400 with no JSON-RPC error: the server refused the call", async () => {
     const { check } = await run({ callGateway: 400, toolCalls: EU });
+    expect(check.status).toBe("passed");
+    expect(check.details).toMatchObject({ httpStatus: 400 });
+  });
+
+  it("fails a 200 with no JSON-RPC answer without claiming the tool ran from the body", async () => {
+    const { check } = await run({ callGateway: 200, toolCalls: EU });
     expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain(
-      "answered it with HTTP 400 and no JSON-RPC error."
-    );
-    expect(check.error?.message).not.toContain("the tool ran");
+    expect(check.error?.message).toContain("answered it with HTTP 200 and no error");
   });
 
   it("could not run when something in front of the server answers the call", async () => {
