@@ -66,10 +66,10 @@
     "errors:check": "node scripts/check-error-rules.mjs"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.0.3",
+    "@changesets/cli": "^3.1.0",
     "@google/design.md": "0.4.0",
     "@types/dagre": "^0.7.54",
-    "concurrently": "^10.0.5",
+    "concurrently": "^10.0.7",
     "@changesets/changelog-github": "^1.0.1",
     "vite": "^7.3.6",
     "vitest": "^4.1.11"
