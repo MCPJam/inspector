@@ -108,6 +108,10 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompt Image MIME Type Valid",
     description: "Each prompt image has a valid MIME type.",
   },
+  "prompt-audio-mime-type-valid": {
+    title: "Prompt Audio MIME Type Valid",
+    description: "Each prompt audio block has a valid MIME type.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",

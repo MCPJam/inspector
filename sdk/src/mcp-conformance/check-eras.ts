@@ -118,6 +118,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "prompt-image-data-base64": ["legacy", "modern"],
   "prompt-audio-data-base64": ["legacy", "modern"],
   "prompt-image-mime-type-valid": ["legacy", "modern"],
+  "prompt-audio-mime-type-valid": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
   "resource-uri-valid": ["legacy", "modern"],
   "resource-custom-uri-scheme-rfc3986": ["legacy", "modern"],

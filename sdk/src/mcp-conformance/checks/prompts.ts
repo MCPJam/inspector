@@ -34,6 +34,7 @@ const PROMPT_RESOURCE_CONTENT_CHECK_ID =
 const PROMPT_IMAGE_DATA_CHECK_ID = "prompt-image-data-base64" as const;
 const PROMPT_AUDIO_DATA_CHECK_ID = "prompt-audio-data-base64" as const;
 const PROMPT_IMAGE_MIME_CHECK_ID = "prompt-image-mime-type-valid" as const;
+const PROMPT_AUDIO_MIME_CHECK_ID = "prompt-audio-mime-type-valid" as const;
 
 type PromptRequestFailure = { promptName: string; message: string };
 type MissingPromptArguments = { promptName: string; argumentNames: string[] };
@@ -89,6 +90,7 @@ const gradeImageData: ResourceGrade = (image) => {
 
 // "A valid MIME type": `type/subtype` by RFC 6838, so `png` or `image/` fails.
 // Any well-formed type passes; we don't check that it names an image format.
+// Audio blocks use it too: the spec gives audio the same rule.
 const gradeImageMimeType: ResourceGrade = (image) => {
   if (isMediaType(image.mimeType)) return undefined;
   return "mimeType" in image ? "invalid" : "missing";
@@ -210,7 +212,8 @@ interface EmbeddedResourceRule {
     | "invalidResources"
     | "invalidImages"
     | "invalidAudio"
-    | "invalidImageMimeTypes";
+    | "invalidImageMimeTypes"
+    | "invalidAudioMimeTypes";
   failMessage: string;
   notApplicableMessage: string;
 }
@@ -498,6 +501,23 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           "Give each image listed below a valid MIME type, such as image/png.",
         notApplicableMessage:
           "Select a prompt that returns an image to check its MIME type.",
+      });
+    },
+  },
+  {
+    id: PROMPT_AUDIO_MIME_CHECK_ID,
+    category: "prompts",
+    capability: "prompts",
+    ...PROTOCOL_CHECK_CATALOG[PROMPT_AUDIO_MIME_CHECK_ID],
+    run(ctx) {
+      return runEmbeddedResourceCheck(this, ctx, {
+        gradeResource: gradeImageMimeType,
+        blockType: "audio",
+        detailsKey: "invalidAudioMimeTypes",
+        failMessage:
+          "Give each audio block listed below a valid MIME type, such as audio/wav.",
+        notApplicableMessage:
+          "Select a prompt that returns audio to check its MIME type.",
       });
     },
   },
