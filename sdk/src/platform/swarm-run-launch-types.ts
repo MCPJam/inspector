@@ -125,7 +125,11 @@ export interface PlatformSwarmRunPlan {
 export interface PlatformJudgeSpendEstimate {
   credits: number | null;
   lowerBoundCredits: number;
-  /** Sessions the judge would grade; goals with their judge off add none. */
+  /**
+   * Sessions the judge would grade; goals with their judge off add none.
+   * Counts only goals whose estimate answered, so it is a lower bound when
+   * `unpricedGoals` is above 0.
+   */
   sessions: number;
   /** Goals whose judge spend could not be priced. */
   unpricedGoals: number;

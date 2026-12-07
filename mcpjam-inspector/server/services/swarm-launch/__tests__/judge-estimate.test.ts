@@ -68,6 +68,26 @@ describe("estimateJudgeSpend", () => {
     });
   });
 
+  it("counts an estimate that outruns the deadline as unpriced", async () => {
+    const estimate = vi.fn(async (args: { journeyId: string }) => {
+      if (args.journeyId === "g1") return new Promise<never>(() => {});
+      return estimateOf({ units: 2, credits: 5 });
+    });
+
+    const spend = await estimateJudgeSpend(
+      [{ goalId: "g1" }, { goalId: "g2" }],
+      estimate,
+      20,
+    );
+
+    expect(spend).toEqual({
+      credits: null,
+      lowerBoundCredits: 5,
+      sessions: 2,
+      unpricedGoals: 1,
+    });
+  });
+
   it("prices at most four goals at a time", async () => {
     let inFlight = 0;
     let most = 0;
