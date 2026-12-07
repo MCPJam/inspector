@@ -1156,6 +1156,46 @@ describe("TraceViewer", () => {
     expect(screen.getAllByText(/User: "Need docs"/).length).toBeGreaterThan(0);
   });
 
+  it("leaves the run after a sign-in off the timeline, and keeps it in Raw (KES-1101)", async () => {
+    const resumed = (name: string, reason: string) => ({
+      id: `p1-${name}`,
+      parentId: "p1-step0",
+      name,
+      category: "tool" as const,
+      startMs: 150,
+      endMs: 160,
+      promptIndex: 1,
+      stepIndex: 0,
+      status: "ok" as const,
+      toolCallId: `call-${name}`,
+      toolName: name,
+      pause: { reason, resumed: true },
+    });
+    const trace = {
+      ...waterfallTrace,
+      spans: [
+        ...waterfallTrace.spans,
+        resumed("after_sign_in", "sign_in"),
+        resumed("approved_call", "approval"),
+      ],
+    } as typeof waterfallTrace;
+    render(<TraceViewer trace={trace} />);
+    openTraceTab();
+
+    const waterfall = await getTraceWaterfallRegion();
+    expect(
+      await within(waterfall).findByRole("button", {
+        name: /Tool · approved_call/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(waterfall).queryByRole("button", { name: /Tool · after_sign_in/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Raw JSON"));
+    expect(document.body.textContent).toContain("p1-after_sign_in");
+  });
+
   describe("while a reply streams", () => {
     // The live envelope is rebuilt on every streamed token: new span objects
     // with the same ids, the open step and LLM spans ending a little later.

@@ -70,6 +70,8 @@ describe("resolveMrtrChatResume", () => {
       result,
     );
     if (res.kind === "complete") {
+      // The span reads the tool's own result (KES-1101).
+      expect(res.result).toBe(result);
       const content = (res.toolResultMessage as any).content[0];
       expect(content.type).toBe("tool-result");
       expect(content.toolCallId).toBe("call-9");

@@ -19,6 +19,7 @@
  * Never throws: a span without its pause is worth more than a failed turn.
  */
 import type { ModelMessage, ToolSet } from "ai";
+import { isCallToolResultError } from "@mcpjam/sdk";
 import { createOffsetInterval, type EvalTraceSpan } from "@/shared/eval-trace";
 import {
   formatBackendStepSpanId,
@@ -179,6 +180,8 @@ function markRepeat(
 ): void {
   for (const span of sink.spans.slice(from)) {
     if (span.category !== "tool" || span.toolCallId !== toolCallId) continue;
+    // A repeat that paused again keeps that pause, as an approved call does.
+    if (span.pause?.paused) continue;
     const wait = waitMs(pause.pausedAt, sink.runStartedAt + span.startMs);
     span.pause = resumedPause(pause.reason, wait);
   }
@@ -199,6 +202,8 @@ function recordQuestionRound(
   if (resolution.kind === "halted" || !sink.call) return;
   const { toolName, tool, input } = sink.call;
   const wait = waitMs(pause.pausedAt, startedAt);
+  const result = resolution.kind === "complete" ? resolution.result : undefined;
+  const failed = resolution.kind === "recover" || isCallToolResultError(result);
   const fields = toolSpanFields({
     name: toolName,
     tool,
@@ -208,7 +213,7 @@ function recordQuestionRound(
     outcome:
       resolution.kind === "recover"
         ? { error: new Error(resolution.reason) }
-        : {},
+        : { result },
     ...(pause.traceparent ? { traceparent: pause.traceparent } : {}),
   });
   const serverId =
@@ -227,7 +232,7 @@ function recordQuestionRound(
     ...(typeof serverId === "string" ? { serverId } : {}),
     // Only an MCP server asks a 2026-07-28 question.
     toolOrigin: "mcp",
-    status: resolution.kind === "recover" ? "error" : "ok",
+    status: failed ? "error" : "ok",
     ...fields,
     ...(wait !== undefined ? { userWaitMs: wait } : {}),
     pause: {

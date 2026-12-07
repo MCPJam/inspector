@@ -186,12 +186,19 @@ describe("local sign-in continuation builders", () => {
     const before = Date.now();
     const { continuationId } = saveSignIn();
     const tools = ordersTool(() => ({ content: [] }));
-    const traced = vi.fn(async () => ({ content: [] }));
+    const traced = vi.fn();
+    // A pass-through wrapper: the lent tool must run the original.
     const traceTools = vi.fn((lent: Record<string, any>) =>
       Object.fromEntries(
         Object.entries(lent).map(([name, tool]) => [
           name,
-          { ...tool, execute: traced },
+          {
+            ...tool,
+            execute: (...args: unknown[]) => {
+              traced(...args);
+              return tool.execute(...args);
+            },
+          },
         ]),
       ),
     );
@@ -212,7 +219,7 @@ describe("local sign-in continuation builders", () => {
       { since: "2026-01-01" },
       expect.objectContaining({ toolCallId: "call-1" }),
     );
-    expect(tools.get_my_orders.execute).not.toHaveBeenCalled();
+    expect(tools.get_my_orders.execute).toHaveBeenCalledTimes(1);
   });
 
   it("treats a 401 on the replay as permanent: repeat copy, notice, no new card", async () => {

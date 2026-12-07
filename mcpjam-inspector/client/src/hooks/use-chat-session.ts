@@ -38,10 +38,7 @@ import {
   traceChatAuthRecovery,
   useChatAuthRecoveryFailures,
 } from "@/lib/chat-auth-recovery";
-import {
-  hydrateTurnRequestPayloads,
-  isHiddenResumedSpan,
-} from "@/components/evals/turn-trace-spans";
+import { hydrateTurnRequestPayloads } from "@/components/evals/turn-trace-spans";
 import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
@@ -1883,9 +1880,7 @@ function applyLiveTraceEvent(
             ...turnState,
             promptIndex: event.snapshot.promptIndex,
             spans: Array.isArray(event.snapshot.spans)
-              ? event.snapshot.spans.filter(
-                  (span) => !isHiddenResumedSpan(span),
-                )
+              ? event.snapshot.spans
               : [],
             usage: event.snapshot.usage,
             actualToolCalls: dedupeTraceToolCalls(

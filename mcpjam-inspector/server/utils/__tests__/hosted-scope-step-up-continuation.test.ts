@@ -243,12 +243,20 @@ describe("hosted scope step-up continuation", () => {
       },
     });
     const execute = vi.fn().mockResolvedValue({ ok: true });
-    const traced = vi.fn().mockResolvedValue({ ok: true });
+    const traced = vi.fn();
+    // A pass-through wrapper, so the lent tool must be the one that marks
+    // the wire and runs the original.
     const traceTools = vi.fn((tools: Record<string, any>) =>
       Object.fromEntries(
         Object.entries(tools).map(([name, tool]) => [
           name,
-          { ...tool, execute: traced },
+          {
+            ...tool,
+            execute: (...args: unknown[]) => {
+              traced(...args);
+              return tool.execute(...args);
+            },
+          },
         ]),
       ),
     );
@@ -293,6 +301,8 @@ describe("hosted scope step-up continuation", () => {
       { value: 7 },
       expect.objectContaining({ toolCallId: "call-1" }),
     );
+    expect(store.markWire).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it("resolves OAuth denial as a tool error without starting the tool", async () => {

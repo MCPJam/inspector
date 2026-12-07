@@ -96,6 +96,8 @@ export type MrtrChatResumeResolution =
       /** The retry completed with a valid result — feed it to the model. */
       kind: "complete";
       toolResultMessage: ModelMessage;
+      /** The tool's own result, so its span can fail when it did. */
+      result?: CallToolResult;
     }
   | {
       /**
@@ -536,6 +538,7 @@ export async function resolveMrtrChatResume(
       }
       return {
         kind: "complete",
+        result,
         toolResultMessage: await buildMrtrToolResultMessage(
           toolCallId,
           resolvedName,
