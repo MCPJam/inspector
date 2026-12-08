@@ -7151,7 +7151,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
-                              onResetChat={resetChat}
+                              onResetChat={handleResetAllChats}
                             />
                           </div>
                         )}
@@ -7225,7 +7225,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
-                              onResetChat={resetChat}
+                              onResetChat={handleResetAllChats}
                             />
                           </div>
                         )}
@@ -7425,7 +7425,7 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
-                      onResetChat={resetChat}
+                      onResetChat={handleResetAllChats}
                     />
                   </div>
                 )}
@@ -8224,7 +8224,7 @@ export function PlaygroundMain({
                                     errorMessage.isMCPJamPlatformError
                                   }
                                   onRetry={errorRetryHandler}
-                                  onResetChat={resetChat}
+                                  onResetChat={handleResetAllChats}
                                 />
                               </div>
                             )}
