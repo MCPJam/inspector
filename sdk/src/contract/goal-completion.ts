@@ -510,6 +510,13 @@ export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
     }
     const record = item as Record<string, any>;
     if (
+      record.type === "file" &&
+      typeof record.mediaType === "string" &&
+      record.mediaType.startsWith("image/") &&
+      record.data?.type === "data"
+    ) {
+      add(path, record.data.data, record.mediaType);
+    } else if (
       [
         "image",
         "image_url",

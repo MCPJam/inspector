@@ -133,7 +133,17 @@ it("uses automatically captured tool catalogs without an evidence callback", asy
   expect(prompt).toContain("system at execution");
 });
 
-it("sends captured images as model parts and preserves provenance through the public evaluator result", async () => {
+it.each([
+  {
+    type: "image",
+    image: "data:image/png;base64,AQID",
+  },
+  {
+    type: "file",
+    mediaType: "image/png",
+    data: { type: "data", data: "AQID" },
+  },
+])("sends a captured $type and preserves evaluator provenance", async (image) => {
   const { resolveScoreDefinition, finalizeScoreResult } =
     await import("../src/contract/derive.js");
   const { toEvaluatorResult, fromEvaluatorResult } =
@@ -153,7 +163,7 @@ it("sends captured images as model parts and preserves provenance through the pu
       messages: [
         {
           role: "user",
-          content: [{ type: "image", image: "data:image/png;base64,AQID" }],
+          content: [image],
         },
       ],
     },
@@ -182,4 +192,24 @@ it("sends captured images as model parts and preserves provenance through the pu
       ],
     },
   });
+});
+
+it.each([
+  { type: "data", data: "" },
+  { type: "url", url: "https://example.test/image.png" },
+])("rejects a recorded image without captured bytes ($type)", async (data) => {
+  await expect(
+    goalCompletionScorer(options).score({
+      ...context,
+      trace: {
+        messages: [
+          {
+            role: "tool",
+            content: [{ type: "file", mediaType: "image/png", data }],
+          },
+        ],
+      },
+    })
+  ).rejects.toMatchObject({ code: "judge_evidence_unsupported" });
+  expect(mocks.generate).not.toHaveBeenCalled();
 });
