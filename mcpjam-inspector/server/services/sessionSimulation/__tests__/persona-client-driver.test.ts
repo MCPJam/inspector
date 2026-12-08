@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { jsonSchema, type ToolSet } from "ai";
+import { personaDeniedCallResult } from "@/shared/tool-approval";
 import {
   createPersonaWidgetToolCallPolicy,
   createPersonaClientDriver,
@@ -71,6 +72,7 @@ describe("goal-run client actions", () => {
       access_token: "a-sensitive-value",
     })).toBe(false);
     expect(choose).toHaveBeenCalledTimes(1);
+    expect(driver.deniedByPersona("call-2")).toBe(false);
   });
 
   it("declines URL mode and expires a slow answer without accepting late data", async () => {
@@ -159,9 +161,10 @@ describe("goal-run client actions", () => {
       driver,
     );
     const options = { toolCallId: "tool-1", messages: [], abortSignal: signal };
-    expect(await tools.work.execute?.({}, options)).toMatchObject({
-      isError: true,
-    });
+    expect(await tools.work.execute?.({}, options)).toEqual(
+      personaDeniedCallResult(),
+    );
+    expect(driver.deniedByPersona("tool-1")).toBe(true);
     expect(execute).not.toHaveBeenCalled();
     await tools.work.execute?.({}, { ...options, toolCallId: "tool-2" });
     await tools.work.execute?.({}, { ...options, toolCallId: "tool-2" });

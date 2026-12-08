@@ -15,7 +15,7 @@ async function run(
   version: Version,
   replies: Record<string, object>,
   checkIds: MCPCheckId[] = [ID],
-  failure?: "ping" | "timeout" | "tools/list"
+  failure?: "ping" | "timeout" | "tools/list" | "ping-http-400"
 ) {
   const methods: string[] = [];
   const results: Record<string, object> = {
@@ -64,16 +64,19 @@ async function run(
           error: { code: -32601, message: "Method not found" },
         });
       }
-      return Response.json({
-        jsonrpc: "2.0",
-        id,
-        result: {
-          ...(version === MODERN
-            ? { resultType: "complete", ttlMs: 0, cacheScope: "private" }
-            : {}),
-          ...results[method],
+      return Response.json(
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            ...(version === MODERN
+              ? { resultType: "complete", ttlMs: 0, cacheScope: "private" }
+              : {}),
+            ...results[method],
+          },
         },
-      });
+        { status: method === "ping" && failure === "ping-http-400" ? 400 : 200 }
+      );
     },
   }).run();
   return {
@@ -190,6 +193,17 @@ describe("audit 6 metadata prefix labels", () => {
     expect(methods.filter((method) => method === "ping")).toHaveLength(1);
   });
 
+  it("grades a recorded JSON-RPC ping result even at HTTP 400", async () => {
+    const { check, methods } = await run(
+      "2025-11-25",
+      { ping: { _meta: { "com.example/pong": true } } },
+      [ID],
+      "ping-http-400"
+    );
+    expect(check?.status).toBe("passed");
+    expect(methods.filter((method) => method === "ping")).toHaveLength(1);
+  });
+
   it.each(VERSIONS)(
     "fails for a bad list key on %s even alongside valid keys",
     async (version) => {
@@ -271,7 +285,7 @@ describe("audit 6 metadata prefix labels", () => {
   function grade(message: unknown) {
     return gradeMetaPrefixes(
       { ...META_PREFIX_CHECK, status: "passed", durationMs: 0 },
-      [{ message, origin: "test" }],
+      [{ message, origin: "test", requestMethod: "tools/list" }],
       MODERN
     );
   }
@@ -280,7 +294,11 @@ describe("audit 6 metadata prefix labels", () => {
     "rejects %s on a listed tool",
     (key) => {
       expect(
-        grade({ result: { tools: [{ _meta: { [key]: true } }] } }).status
+        grade({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { tools: [{ _meta: { [key]: true } }] },
+        }).status
       ).toBe("failed");
     }
   );
@@ -288,18 +306,30 @@ describe("audit 6 metadata prefix labels", () => {
   it("checks notification metadata and embedded resource metadata", () => {
     const _meta = { "bad_label/x": true };
     expect(
-      grade({ method: "notifications/message", params: { _meta } }).status
-    ).toBe("failed");
-    expect(
-      grade({ result: { messages: [{ content: { resource: { _meta } } }] } })
+      grade({ jsonrpc: "2.0", method: "notifications/message", params: { _meta } })
         .status
     ).toBe("failed");
+    expect(
+      grade({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { messages: [{ content: { resource: { _meta } } }] },
+      }).status
+    ).toBe("failed");
+  });
+
+  it("does not grade metadata in a non-JSON-RPC gateway body", () => {
+    expect(
+      grade({ result: { _meta: { "bad_label/x": true } } })
+    ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
   });
 
   it("leaves label edges, empty labels, key names and arbitrary payloads to their own rules", () => {
     const data = { _meta: { "bad_label/x": true } };
     expect(
       grade({
+        jsonrpc: "2.0",
+        id: 1,
         result: {
           _meta: {
             "1com..example-/a_b": data,
