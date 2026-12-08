@@ -84,8 +84,8 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
  */
 const MISSING_NAME_HEADER_COPY: ProbeCopy = {
   label: "Tool to call without the Mcp-Name header",
-  hint: "Called once, with the Mcp-Name header left out. Your server should refuse the call before the tool runs. Pick a tool that is safe to call in case it runs.",
-  unsetHint: "Without a tool, this check is skipped.",
+  hint: "Pick a tool that is safe to call, since it may run. The call is sent once without the Mcp-Name header, and your server should refuse it.",
+  unsetHint: "Pick a tool to run this check.",
 };
 
 interface ToolOption {

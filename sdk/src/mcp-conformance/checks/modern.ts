@@ -720,6 +720,20 @@ async function toolInputSchema(
   }
 }
 
+/** Whether the run read the whole tools listing. */
+async function toolsListingComplete(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<boolean> {
+  try {
+    const walk = await walkToolsOnce(ctx, state);
+    return walk.termination === "complete" && !walk.malformedPage;
+  } catch {
+    // A listing that could not be read is not a complete one.
+    return false;
+  }
+}
+
 /**
  * The caller's picked tool got arguments its own schema rejects: a setup gap,
  * gray "Not run" at no cost. Undefined when the arguments fit, when the run
@@ -3155,15 +3169,7 @@ async function runModernCheck(
         runParamHeaderMissingCheck(meta, startedAt, {
         fixtures: ctx.config.fixtures.toolCalls,
         inputSchema: (name) => toolInputSchema(ctx, state, name),
-        listingComplete: async () => {
-          try {
-            const walk = await walkToolsOnce(ctx, state);
-            return walk.termination === "complete" && !walk.malformedPage;
-          } catch {
-            // A listing that could not be read is not a complete one.
-            return false;
-          }
-        },
+        listingComplete: () => toolsListingComplete(ctx, state),
         // An operator's custom header must not put back the one left out.
         send: (fixture, paramHeaders, omitted) =>
           modernProbe(withoutCustomHeader(ctx, omitted), {
@@ -3180,29 +3186,16 @@ async function runModernCheck(
       // The capability gate above already graded an unusable discovery.
       const meta = MODERN_CHECK_METADATA[id];
       const discover = await discoverOnce(ctx, state);
-      if (advertisedCapabilities(discover).tools === undefined) {
-        return notApplicableResult(
-          meta,
-          "Server does not advertise the tools capability"
-        );
-      }
       // A call the check's timer ended saw no answer, so it is no failure.
       // The run's own abort still ends the run, and the call is not retried.
       return await couldNotRunOnTimeout(meta, ctx.config, () =>
         runMissingNameHeaderErrorCodeCheck(meta, startedAt, {
+          hasTools: advertisedCapabilities(discover).tools !== undefined,
           toolCall:
             ctx.config.missingNameHeaderErrorCodeProbe ??
             ctx.config.fixtures.toolCalls[0],
           inputSchema: (name) => toolInputSchema(ctx, state, name),
-          listingComplete: async () => {
-            try {
-              const walk = await walkToolsOnce(ctx, state);
-              return walk.termination === "complete" && !walk.malformedPage;
-            } catch {
-              // A listing that could not be read is not a complete one.
-              return false;
-            }
-          },
+          listingComplete: () => toolsListingComplete(ctx, state),
           signal: ctx.config.signal,
           // An operator's custom header must not put back the one left out.
           send: (toolCall, paramHeaders) =>

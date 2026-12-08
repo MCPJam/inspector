@@ -235,6 +235,27 @@ describe("S128 missing Mcp-Name header error code", () => {
     expect(check.skipReason).toBe("could-not-run");
   });
 
+  it.each([200, 400])(
+    "could not run when the HTTP %i answer is cut off before any JSON-RPC reply",
+    async (status) => {
+      const { fetchFn } = server(
+        () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new Error("connection reset"));
+              },
+            }),
+            { status, headers: { "Content-Type": "application/json" } }
+          )
+      );
+      const check = await runCheck(fetchFn);
+      expect(check.status).toBe("skipped");
+      expect(check.skipReason).toBe("could-not-run");
+      expect(check.error?.message).toContain("could not be read in full");
+    }
+  );
+
   it("could not run when the call throws", async () => {
     const { fetchFn } = server(() => {
       throw new TypeError("connection reset");

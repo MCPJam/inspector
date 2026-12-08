@@ -56,6 +56,8 @@ export async function runMissingNameHeaderErrorCodeCheck(
   meta: CheckMetadata,
   startedAt: number,
   deps: {
+    /** Whether `server/discover` advertises the tools capability. */
+    hasTools: boolean;
     /** The call to send, or undefined when the operator gave none. */
     toolCall: MissingNameHeaderToolCall | undefined;
     /** The tool's declared `inputSchema`, or undefined when it is unknown. */
@@ -74,6 +76,12 @@ export async function runMissingNameHeaderErrorCodeCheck(
     signal?: AbortSignal;
   }
 ): Promise<MCPCheckResult> {
+  if (!deps.hasTools) {
+    return notApplicableResult(
+      meta,
+      "Server does not advertise the tools capability"
+    );
+  }
   const toolCall = deps.toolCall;
   if (!toolCall) {
     return notApplicableResult(meta, NO_TOOL_CALL);
@@ -127,6 +135,17 @@ export async function runMissingNameHeaderErrorCodeCheck(
     jsonRpcCode: error?.code,
     jsonRpcMessage: error?.message,
   };
+  // A JSON-RPC result means the server served the call, whatever else it sent.
+  const served = jsonRpcResult(result) !== undefined;
+  // A reply cut off before any JSON-RPC answer shows neither a refusal nor a
+  // served call, at any status: the error object may be in the part not read.
+  if (result.bodyError !== undefined && !error && !served) {
+    return couldNotRunResult(
+      meta,
+      `The answer to tools/call ${toolName} with no Mcp-Name header could not be read in full (${result.bodyError}), so how the server answered is unknown.`,
+      details
+    );
+  }
   // A bare 400 is the server's own refusal with the error object left out,
   // which is the server's to answer for. Any other bare non-2xx (a login
   // wall, a gateway) came from in front of the server.
@@ -140,8 +159,6 @@ export async function runMissingNameHeaderErrorCodeCheck(
       details
     );
   }
-  // A JSON-RPC result means the server served the call, whatever else it sent.
-  const served = jsonRpcResult(result) !== undefined;
   if (error?.code === HEADER_MISMATCH_CODE && !served) {
     return passedResult(meta, Date.now() - startedAt, details);
   }

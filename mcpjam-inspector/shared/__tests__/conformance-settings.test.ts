@@ -304,6 +304,15 @@ describe("stored probes", () => {
     ).toEqual({ promptOverrides: {} });
   });
 
+  it("does not save the missing Mcp-Name check's own field left on Not set", () => {
+    // The backend refuses a blank tool, which would fail the whole save.
+    expect(
+      encodeStoredProbes({
+        missingNameHeaderErrorCodeProbe: { toolName: "" },
+      }),
+    ).toEqual({ promptOverrides: {} });
+  });
+
   it("keeps the OAuth choice from a run only when the OAuth suite ran", () => {
     const saved = { insufficientScopeProbe: { toolName: "saved_tool" } };
     const draft = { insufficientScopeProbe: { toolName: "new_tool" } };
