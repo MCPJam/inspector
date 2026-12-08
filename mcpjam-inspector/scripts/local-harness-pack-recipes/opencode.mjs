@@ -137,7 +137,7 @@ export async function stageRecipe(packRoot, installDependencies) {
     timeout: 120_000,
     env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.includes("SIGNING_KEY"))),
   });
-  return {};
+  return { additionalInventoryRoots: [pluginKitDir] };
 }
 
 /** Check one platform package, every file, against its recorded checksums. */
