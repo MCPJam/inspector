@@ -117,8 +117,10 @@ import {
 import {
   gradeProgressValues,
   noProgressProbeResult,
-  runLegacyProgressValuesCheck,
+  runLegacyProgressCheck,
+  type ProgressGrader,
 } from "./progress-values.js";
+import { gradeProgressToken } from "./progress-token.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
@@ -309,6 +311,13 @@ const MODERN_CHECK_METADATA = {
     title: "Progress Values Increase",
     description:
       "Each progress notification for a request carries a higher progress value than the one before.",
+  },
+  "progress-token-from-active-request": {
+    id: "progress-token-from-active-request",
+    category: "protocol",
+    title: "Progress Token From Active Request",
+    description:
+      "Every progress notification uses a progress token that an open request gave.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -2997,6 +3006,69 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-param-header-missing-rejected",
 ]);
 
+/**
+ * A check that calls the operator's progress tool once. Every revision has
+ * the progress rules; the 2025 ones get a probe that speaks their wire. A call
+ * the check's timer ended is not retried.
+ */
+async function runProgressCheck(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  meta: CheckMeta,
+  grade: ProgressGrader
+): Promise<MCPCheckResult> {
+  if (ctx.config.era === "legacy") {
+    return await runLegacyProgressCheck(ctx, meta, grade);
+  }
+  const startedAt = Date.now();
+  const tool = ctx.config.progressProbe;
+  if (!tool) return noProgressProbeResult(meta);
+  return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+    const discover = await discoverOnce(ctx, state);
+    if (jsonRpcResult(discover) === undefined) {
+      return couldNotRunResult(
+        meta,
+        `server/discover did not return a usable result (HTTP ${discover.status}), so whether the server has tools to call is unknown`,
+        { httpStatus: discover.status }
+      );
+    }
+    if (advertisedCapabilities(discover).tools === undefined) {
+      return notApplicableResult(
+        meta,
+        "Server does not advertise the tools capability"
+      );
+    }
+    return await grade(
+      {
+        tool,
+        signal: ctx.config.signal,
+        callTool: (fixture, progressToken, callId) =>
+          modernToolCall(ctx, state, {
+            id: callId,
+            method: "tools/call",
+            params: {
+              name: fixture.toolName,
+              arguments: fixture.arguments ?? {},
+            },
+            name: fixture.toolName,
+            meta: { progressToken },
+          }),
+        badArgs: (toolName, args, httpStatus) =>
+          badArgsResult(
+            ctx,
+            state,
+            meta,
+            toolName,
+            args,
+            "progressProbe",
+            httpStatus
+          ),
+      },
+      startedAt
+    );
+  });
+}
+
 async function runModernCheck(
   id: ModernCheckId,
   ctx: RawHttpCheckContext,
@@ -3157,40 +3229,22 @@ async function runModernCheck(
           )
         : await runToolOutputSchemaCheck(ctx, state);
     case "progress-values-increase": {
-      // Every revision has the rule; the 2025 ones get a probe that speaks
-      // their wire. A call the check's timer ended is not retried.
       const meta = MODERN_CHECK_METADATA[id];
-      if (ctx.config.era === "legacy") {
-        return await runLegacyProgressValuesCheck(ctx, meta);
-      }
-      const tool = ctx.config.progressProbe;
-      if (!tool) return noProgressProbeResult(meta);
-      return await couldNotRunOnTimeout(meta, ctx.config, async () => {
-        const discover = await discoverOnce(ctx, state);
-        if (jsonRpcResult(discover) === undefined) {
-          return couldNotRunResult(
-            meta,
-            `server/discover did not return a usable result (HTTP ${discover.status}), so whether the server has tools to call is unknown`,
-            { httpStatus: discover.status }
-          );
-        }
-        if (advertisedCapabilities(discover).tools === undefined) {
-          return notApplicableResult(meta, "Server does not advertise the tools capability");
-        }
-        return await gradeProgressValues(meta, startedAt, {
-          tool,
-          signal: ctx.config.signal,
-          callTool: (fixture, progressToken, callId) =>
-            modernToolCall(ctx, state, {
-              id: callId,
-              method: "tools/call",
-              params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
-              name: fixture.toolName,
-              meta: { progressToken },
-            }),
-          badArgs: (toolName, args, httpStatus) =>
-            badArgsResult(ctx, state, meta, toolName, args, "progressProbe", httpStatus),
-        });
+      return await runProgressCheck(ctx, state, meta, (probe, at) =>
+        gradeProgressValues(meta, at, probe)
+      );
+    }
+    case "progress-token-from-active-request": {
+      // Progress on the listen stream, which carries no token, counts too.
+      const meta = MODERN_CHECK_METADATA[id];
+      return await runProgressCheck(ctx, state, meta, async (probe, at) => {
+        const listen =
+          ctx.config.era === "modern"
+            ? await subscriptionOnce(ctx, state)
+            : undefined;
+        const messages =
+          listen?.kind === "observed" ? listen.observation.messages : [];
+        return await gradeProgressToken(meta, at, probe, messages);
       });
     }
     case "modern-logs-require-log-level":
