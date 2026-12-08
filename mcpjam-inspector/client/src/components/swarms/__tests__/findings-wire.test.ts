@@ -271,6 +271,7 @@ describe("a call nobody could approve", () => {
     expect(goal.diagnosisStage).toBe("call");
     expect(goal.diagnosis.detail).toMatch(/no approver was present/);
     expect(goal.diagnosis.detail).toMatch(/Require tool approval/);
+    expect(model.personas[0]!.issue).toBe(goal.diagnosis.detail);
     expect(
       composeWireFindingsSummary(value, model, { terminal: true }).lines,
     ).toEqual([

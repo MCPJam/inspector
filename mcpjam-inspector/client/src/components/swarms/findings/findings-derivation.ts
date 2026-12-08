@@ -292,7 +292,11 @@ function personaAccount(
     // Never empty on this path. The old expression bottomed out at `""`
     // whenever no goal had a located failure, which rendered as an empty
     // paragraph with a border above it.
+    // Nothing the server did explains a call no one could approve, so the
+    // missing approver and its next step lead over the session's own account.
     issue:
+      goals.find((goal) => goal.sentiment.label === NEEDS_APPROVAL_LABEL)
+        ?.diagnosis.detail ??
       account ??
       (lead?.outcomePhrase?.trim() || undefined) ??
       leadGoal?.diagnosis.detail ??
