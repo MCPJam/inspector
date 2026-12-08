@@ -253,7 +253,7 @@ describe("ClimbPage sign-in", () => {
     expect(state.navigateApp).toHaveBeenCalledWith("/servers/srv-acme");
   });
 
-  it("says who ended the sign-in, or that a refresh was refused", () => {
+  it("says who ended the sign-in, or why it ended", () => {
     const ended = { id: "s0", runSignIn: true, endedAt: Date.now() - 600_000 };
     show(yours({ state: "ended", endedReason: "ended-by-editor" }), { rows: [row(ended)] });
     expect(runsAs()).toBeNull();
@@ -261,10 +261,10 @@ describe("ClimbPage sign-in", () => {
       "An editor of the mock ended your sign-in 10 minutes ago. Rounds can't run until you sign in again.",
     );
     cleanup();
-    show(yours({ state: "ended", endedReason: "refresh-refused" }));
+    show(yours({ state: "ended", endedReason: "refresh-reused" }));
     const [notice] = notices();
     expect(notice.textContent).toContain(
-      "The mock refused to renew your sign-in, so it ended. Rounds can't run until you sign in again.",
+      "The mock ended your sign-in because an app tried to reuse it. Rounds can't run until you sign in again.",
     );
     expect(within(notice).getByRole("button", { name: "Sign in again" })).toBeTruthy();
   });

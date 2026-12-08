@@ -62,8 +62,6 @@ function scopeList(scopes: string[]) {
 
 function endedSentence(reason: string | undefined, when: string): string {
   switch (reason) {
-    case "refresh-refused":
-      return `The mock refused to renew your sign-in${when}, so it ended.`;
     case "ended-by-editor":
       return `An editor of the mock ended your sign-in${when}.`;
     case "signed-out":
@@ -72,7 +70,7 @@ function endedSentence(reason: string | undefined, when: string): string {
       return `Your sign-in to the mock was revoked${when}.`;
     case "refresh-reused":
     case "code-reused":
-      return `The mock ended your sign-in${when} because an app tried to reuse it. Sign in again.`;
+      return `The mock ended your sign-in${when} because an app tried to reuse it.`;
     default:
       return `Your sign-in to the mock ended${when}.`;
   }
