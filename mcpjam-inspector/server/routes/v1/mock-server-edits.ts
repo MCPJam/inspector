@@ -128,6 +128,22 @@ function differences(before: MockListing | undefined, after: MockListing): Platf
   return out;
 }
 
+/** The definition with the refreshed sign-in, or why that does not fit it. */
+function fitSignIn(
+  definition: MockDefinition,
+  auth: NonNullable<MockDefinition["auth"]>,
+  listedTools: string[],
+): { definition: MockDefinition } | { notApplied: string } {
+  try {
+    return { definition: validatedDefinition({ ...definition, auth }, listedTools).definition };
+  } catch (error) {
+    if (!(error instanceof WebRouteError)) throw error;
+    return {
+      notApplied: `The real server's sign-in changes do not fit this definition, so applying keeps auth as saved and saves only the new listing. ${error.message}`,
+    };
+  }
+}
+
 export async function refreshMock(
   c: Context,
   projectId: string,
@@ -144,6 +160,10 @@ export async function refreshMock(
   // A sign-in copied from the base is read again; a hand-written one is left alone.
   const live = await readRealServer(c, projectId, head.baseServerId, { signIn: definition.auth?.copiedFrom !== undefined });
   const signIn = signInRefresh(definition.auth, live.signIn);
+  // The updated section is checked like every save. One that does not fit is
+  // left out, as create leaves out what does not fit, and the listing is still saved.
+  const fit = signIn?.next && fitSignIn(definition, signIn.next, live.tools.map((tool) => tool.name));
+  const notApplied = fit && "notApplied" in fit ? fit.notApplied : undefined;
   const before: MockListing | undefined = head.discovery ? JSON.parse(head.discovery.listingJson) : undefined;
   const broken = [
     ...findBindingIssues(definition, live.tools),
@@ -162,11 +182,10 @@ export async function refreshMock(
     differences: differences(before, { tools: live.tools, prompts: live.prompts, resources: live.resources, resourceTemplates: live.resourceTemplates }),
     brokenOverrides: broken.slice(0, MAX_NAMES),
     brokenTotal: broken.length,
-    ...(signIn && { signIn: signIn.entry }),
+    ...(signIn && { signIn: notApplied ? { ...signIn.entry, warning: undefined, notApplied } : signIn.entry }),
   };
   if (!body.apply) return preview;
-  // The updated section is checked like every save: an edit it keeps can conflict with a value it updates.
-  const next = signIn?.next && validatedDefinition({ ...definition, auth: signIn.next }, live.tools.map((tool) => tool.name)).definition;
+  const next = fit && "definition" in fit ? fit.definition : undefined;
   // A lazy server whose lists could not be read keeps the saved ones; one that now asks on connect has none.
   const capture = signIn && live.signIn?.asks ? live.signIn : undefined;
   const listing =

@@ -84,6 +84,9 @@ export function signInRefresh(
   const was = snapshotValues(current);
   const now = live.copied.values;
   const changes: SignInRefreshEntry["changes"] = [];
+  // An edited value keeps its old copied value in the snapshot, so later
+  // previews still list it against the real server's.
+  const values: Record<string, unknown> = { ...now };
   let next = current as Obj;
   const sources = { ...current.copiedFrom.sources };
   for (const path of [...new Set([...Object.keys(was), ...Object.keys(now)])]) {
@@ -91,12 +94,16 @@ export function signInRefresh(
     const saved = readPath(current as Obj, path);
     const edited = !same(saved, was[path]);
     changes.push({ path, saved: saved ?? null, real: now[path] ?? null, edited });
-    if (edited) continue;
+    if (edited) {
+      if (path in was) values[path] = was[path];
+      else delete values[path];
+      continue;
+    }
     next = writePath(next, path, now[path]);
     if (path in live.copied.sources) sources[path] = live.copied.sources[path]!;
     else delete sources[path];
   }
-  const snapshot: SignInSnapshot = { values: now, unknown: ["challenge"] };
+  const snapshot: SignInSnapshot = { values, unknown: ["challenge"] };
   const { capturedAt } = live.facts;
   const copiedFrom = { ...current.copiedFrom, capturedAt, sources, notMocked: live.copied.notMocked, snapshot };
   const nextAuth = { ...(next as MockAuth), copiedFrom };

@@ -220,6 +220,21 @@ describe("refresh of a mock whose sign-in was copied", () => {
     expect(args.anonymousListingJson).toBeDefined();
   });
 
+  it("saves the listing and keeps auth when the update does not fit the definition", async () => {
+    // A live call the editor allowed stops fitting once the server asks on connect.
+    const auth = copiedSection(copySignIn(facts())!, BASE, 1);
+    head = { auth: { ...auth, anonymousLiveCalls: ["list_products"] } };
+    mocks.capture.mockResolvedValue(
+      asked({ capturedAt: 2, answersWithoutToken: false, wwwAuthenticate: 'Bearer scope="orders:read"' }),
+    );
+    const { status, body } = await refresh(true);
+    expect(status).toBe(201);
+    expect(body.signIn.notApplied).toMatch(/applying keeps auth as saved and saves only the new listing/);
+    expect(body.signIn).not.toHaveProperty("warning");
+    const [args] = saves("mockServers:saveMockVersion");
+    expect(args).toMatchObject({ patchJson: "{}" });
+  });
+
   it("does not read the sign-in of a mock whose auth was written by hand", async () => {
     head = { auth: { ask: "on-connect", scopes: [{ name: "a", description: "A." }] } };
     const { body } = await refresh(false);

@@ -219,6 +219,12 @@ export type PlatformMockRefresh = PlatformMockReadBase & {
     anonymousLists: "saved" | "cleared" | "unchanged";
     /** Set when applying changes how the mock asks for sign-in, which a climb on the mock refuses. */
     warning?: string;
+    /**
+     * Set when the sign-in changes do not fit this definition (an edit it keeps
+     * conflicts with a value it updates, or a rule names a tool that is now
+     * public); applying then saves the listing and keeps `auth` as saved.
+     */
+    notApplied?: string;
   };
   /** Set when `apply` saved the new listing as a new version. */
   saved?: PlatformMockSaved;

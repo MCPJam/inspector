@@ -116,6 +116,10 @@ describe("signInRefresh", () => {
     expect(result.next?.tools?.get_my_orders).toEqual(["orders:read", "orders:write"]);
     // Live calls are the editor's: a refresh never adds or drops one.
     expect(result.next?.anonymousLiveCalls).toEqual(["list_products"]);
+    // Applied, the next preview against the same server still lists the edit.
+    const again = signInRefresh(result.next, moved)!;
+    expect(again.entry.changes).toEqual([token]);
+    expect(again.next).toBeUndefined();
   });
 
   it("makes no new section when only edited values differ", () => {
