@@ -2494,6 +2494,7 @@ describe("operation catalog consistency", () => {
     open_mock_run: { mock: "m" },
     reset_mock_run: { mock: "m", runId: "r", expectedEpoch: 1 },
     close_mock_run: { mock: "m", runId: "r" },
+    expire_mock_sign_in: { mock: "m" },
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
     get_review_queue: { run: "r" },
@@ -3120,6 +3121,7 @@ describe("operation catalog consistency", () => {
       "open_mock_run",
       "reset_mock_run",
       "close_mock_run",
+      "expire_mock_sign_in",
       "set_mock_forwarding_policy",
       // Session review notes and findings, and a climb's start, stop and rounds.
       "add_session_note",

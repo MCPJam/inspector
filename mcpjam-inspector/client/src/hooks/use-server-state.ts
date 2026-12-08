@@ -55,6 +55,7 @@ import {
   ensureAuthorizedForReconnect,
   type OAuthResult,
 } from "@/state/oauth-orchestrator";
+import { mockSignInTarget } from "@/state/mock-sign-in";
 import {
   resolveOAuthProtocolSelection,
   type ServerFormData,
@@ -6335,13 +6336,44 @@ export function useServerState({
           );
           return { status: "connected" };
         }
+        // A mock that asks for sign-in: hosted OAuth at its hosted address.
+        const mockSignIn = mockSignInTarget(server, result);
+        let signInError: string | undefined;
+        if (mockSignIn) {
+          const signedIn = await ensureAuthorizedForReconnect(mockSignIn, {
+            forceInteractiveFlow: true,
+            allowInteractiveOAuthFlow: options?.allowInteractiveOAuthFlow,
+            beforeRedirect: (oauthOptions) => {
+              prepareHostedProjectOAuthRedirect({
+                serverId: hostedProjectServerId,
+                serverName,
+                serverUrl: oauthOptions.serverUrl,
+                suppressErrorToast: suppressErrors,
+                suppressSuccessToast: options?.suppressSuccessToast,
+              });
+            },
+            onTraceUpdate: (oauthTrace: OAuthTrace) => {
+              updateServerOAuthTrace(serverName, oauthTrace);
+            },
+          });
+          if (isStaleOp(serverName, token)) {
+            return { status: "superseded", error: "Reconnection superseded" };
+          }
+          if (signedIn.kind === "redirect") {
+            return {
+              status: "reauth",
+              error: `Reauthenticate ${serverName} to continue.`,
+            };
+          }
+          if (signedIn.kind !== "ready") signInError = signedIn.error;
+        }
         if (autoInteractiveConfirmed) {
           // Terminal in this page-session: OAuth completed but the connect
           // failed. Clear the pending marker so a later manual attempt
           // re-prompts instead of being muted all session.
           autoOAuthEscalation.markFailed(escalationIdentity);
         }
-        const errorMessage = result.error || "Reconnection failed";
+        const errorMessage = signInError || result.error || "Reconnection failed";
         if (!options?.connectionIntent)
           dispatch({
             type: "CONNECT_FAILURE",

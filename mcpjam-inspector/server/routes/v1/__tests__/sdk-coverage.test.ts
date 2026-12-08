@@ -143,6 +143,7 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /projects/{projectId}/mock-servers/{mockId}/runs": "openMockRun",
   "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/reset": "resetMockRun",
   "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/close": "closeMockRun",
+  "post /projects/{projectId}/mock-servers/{mockId}/sign-ins/mine/expire": "expireMockSignIn",
   "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy": "getMockForwardingPolicy",
   "get /projects/{projectId}/mock-forwarding-policy": "getMockForwardingPolicy",
   "put /projects/{projectId}/mock-forwarding-policy": "setMockForwardingPolicy",

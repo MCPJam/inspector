@@ -24,6 +24,7 @@ import servers from "./servers.js";
 import serverGroups from "./server-groups.js";
 import mockServers from "./mock-servers.js";
 import mockRuns from "./mock-runs.js";
+import mockSignIns from "./mock-sign-ins.js";
 import review from "./review.js";
 import climbs from "./climbs.js";
 import serverConnections from "./server-connections.js";
@@ -202,6 +203,7 @@ v1.route("/", serverGroups);
 // Mock servers (guest-DENIED by default).
 v1.route("/", mockServers);
 v1.route("/", mockRuns);
+v1.route("/", mockSignIns);
 // Session review and climbs (guest-DENIED by default; the backend holds the flags).
 v1.route("/", review);
 v1.route("/", climbs);

@@ -207,7 +207,7 @@ function mockRefusal(error: unknown): WebRouteError | undefined {
   if (!code.startsWith("MOCK_")) return undefined;
   const message =
     typeof data?.message === "string" && data.message.trim() ? data.message : "The mock server request was refused.";
-  if (code === "MOCK_NOT_FOUND" || code === "MOCK_VERSION_NOT_FOUND") {
+  if (code === "MOCK_NOT_FOUND" || code === "MOCK_VERSION_NOT_FOUND" || code === "MOCK_SIGN_IN_NOT_FOUND") {
     return new WebRouteError(404, ErrorCode.NOT_FOUND, message, { code });
   }
   if (code === "MOCK_VERSION_STALE") {

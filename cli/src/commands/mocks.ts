@@ -21,12 +21,18 @@
  *   mcpjam cloud mocks run open --mock "docs (mock)"
  *   mcpjam cloud mocks run reset --mock "docs (mock)" --run-id <id> --expected-epoch 1
  *   mcpjam cloud mocks run close --mock "docs (mock)" --run-id <id>
+ *
+ * For a mock that asks for sign-in, expire your own run sign-in's access token
+ * to check that the next call refreshes it:
+ *
+ *   mcpjam cloud mocks sign-ins expire --mock "docs (mock)"
  */
 import { readFileSync } from "node:fs";
 import type { Command } from "commander";
 import {
   closeMockRunOperation,
   createMockServerOperation,
+  expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   getMockServerOperation,
   openMockRunOperation,
@@ -337,6 +343,23 @@ export function registerMocksCommands(cloud: Command): void {
       mock: options.mock,
       runId: options.runId,
     }),
+  );
+
+  const signIns = mocks
+    .command("sign-ins")
+    .description("Sign-ins to a mock that asks for sign-in.");
+
+  bindOperation(
+    addProjectOption(
+      signIns
+        .command("expire")
+        .description(
+          "Expire the access token of your own run sign-in for a mock, so the next call refreshes it. The sign-in goes on",
+        )
+        .requiredOption("--mock <id-or-name>", "Mock server ID or name"),
+    ),
+    expireMockSignInOperation,
+    (options: MockOptions) => ({ project: options.project, mock: options.mock }),
   );
 
   const policy = mocks

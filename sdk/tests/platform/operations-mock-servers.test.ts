@@ -5,6 +5,7 @@ import {
   PlatformApiClient,
   closeMockRunOperation,
   createMockServerOperation,
+  expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   getMockServerOperation,
   openMockRunOperation,
@@ -79,6 +80,35 @@ describe("mock server operations", () => {
     const result = await run(createMockServerOperation, { name: "markets (mock)", server: "markets", definition: { tools: {} } }, client);
     expect(bodies).toEqual([{ name: "markets (mock)", serverId: "server-1", definition: { tools: {} } }]);
     expect(result).toMatchObject({ id: "mock-1", version: 1, address: SAVED.address, project: { id: "project-1" } });
+  });
+
+  it("expire ends the access token of the caller's own run sign-in for the mock", async () => {
+    const expired = {
+      projectId: "project-1",
+      mockId: "mock-1",
+      signInId: "signin-1",
+      expired: true,
+    };
+    const route =
+      "/api/v1/projects/project-1/mock-servers/mock-1/sign-ins/mine/expire";
+    const { client, bodies, lastUrl } = clientWith({
+      [`POST ${route}`]: expired,
+    });
+    const result = await run(
+      expireMockSignInOperation,
+      { mock: "markets (mock)" },
+      client
+    );
+    expect(lastUrl().pathname).toBe(route);
+    expect(bodies).toEqual([{}]);
+    expect(result).toEqual({
+      ...expired,
+      project: expect.objectContaining({ id: "project-1" }),
+    });
+    expect(expireMockSignInOperation).toMatchObject({
+      readOnly: false,
+      risk: "none",
+    });
   });
 
   it("create without a server makes a mock from nothing", async () => {

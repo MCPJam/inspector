@@ -16,6 +16,7 @@ import type {
   PlatformMockRefresh,
   PlatformMockRun,
   PlatformMockRunClosed,
+  PlatformMockSignInExpired,
   PlatformMockWritten,
 } from "./mock-types.js";
 
@@ -139,6 +140,21 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
   ): Promise<PlatformMockRunClosed> {
     const { projectId, mockId, runId } = params;
     const path = mocksPath(projectId, `/${encodeURIComponent(mockId)}/runs/${encodeURIComponent(runId)}/close`);
+    return this.request("POST", path, { body: {} }, options);
+  }
+
+  /**
+   * Expire the access token of your own run sign-in for a mock, the one
+   * MCPJam's hosted runs use, so the next call has to refresh it.
+   */
+  expireMockSignIn(
+    params: { projectId: string; mockId: string },
+    options?: Options
+  ): Promise<PlatformMockSignInExpired> {
+    const path = mocksPath(
+      params.projectId,
+      `/${encodeURIComponent(params.mockId)}/sign-ins/mine/expire`
+    );
     return this.request("POST", path, { body: {} }, options);
   }
 

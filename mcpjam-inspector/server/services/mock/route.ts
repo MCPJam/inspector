@@ -181,6 +181,20 @@ async function admit(
   if (door.kind === "mock-token") return admitMockToken(mockId, door, deps.resolveToken);
   if (door.kind === "anonymous") return admitAnonymous(request, mockId, deps.anonymous);
   const caller = identityOf(door.caller);
+  if (door.kind === "in-process" && door.signIn) {
+    // MCPJam's own dialer holds the person's stored sign-in: the token door
+    // names them, and the dialer's own bearer serves them.
+    const admitted = await admitMockToken(
+      mockId,
+      { resolveCredential: door.grant, downstreamBearer: async () => door.bearerToken },
+      deps.resolveToken,
+    );
+    const person = admitted.caller.workosUserId;
+    if (admitted.resolved.projectId !== door.projectId || (caller.workosUserId ?? person) !== person) {
+      throw new MockRefusal("forbidden");
+    }
+    return { ...admitted, caller, bearerToken: door.bearerToken };
+  }
   // A test run's URL (external clients only) names the run to serve; the
   // backend checks it, and its owner and epoch, on this and every request.
   const run = door.kind === "http" ? runOfUrl(request.url) : undefined;
@@ -219,7 +233,8 @@ export async function serveMock(
   }
   const { resolved, caller, bearerToken } = admitted;
   const anonymous = door.kind === "anonymous";
-  const grant = door.kind === "in-process" ? door.grant : undefined;
+  // A mock token never goes past the token door.
+  const grant = door.kind === "in-process" && !door.signIn ? door.grant : undefined;
   // The backend's functions take the request's own bearer, except an API key's (minted for the person behind it).
   const bearer = async () => (door.kind === "http" && door.convexBearer ? door.convexBearer() : bearerToken);
 

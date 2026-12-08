@@ -234,3 +234,11 @@ export type PlatformMockRun = {
 };
 
 export type PlatformMockRunClosed = { runId: string; projectId: string; closed: true };
+
+/** The caller's own run sign-in for a mock had its access token expired; the sign-in goes on. */
+export type PlatformMockSignInExpired = {
+  projectId: string;
+  mockId: string;
+  signInId: string;
+  expired: true;
+};

@@ -50,6 +50,8 @@ function forbiddenMessage(authMethod: string | undefined): string | undefined {
 export const IN_APP_REFUSAL_MESSAGES: Partial<Record<MockRefusalKind, string>> = {
   unauthorized: "MCPJam could not confirm your sign-in. Sign in again, then reconnect this mock server.",
   guest: "Mock servers are not available to guest sessions. Sign in, then reconnect this mock server.",
+  sign_in_required: "This mock asks for sign-in. Connect it from Servers and sign in, then try again.",
+  sign_in_invalid: "Your sign-in to this mock expired or ended. Connect it from Servers and sign in again.",
 };
 
 /** A refusal raised inside the route and turned into a response at its edge. */

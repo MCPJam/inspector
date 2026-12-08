@@ -129,6 +129,7 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "post /projects/{projectId}/mock-servers/{mockId}/runs",
       "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/reset",
       "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/close",
+      "post /projects/{projectId}/mock-servers/{mockId}/sign-ins/mine/expire",
       "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy",
       "get /projects/{projectId}/mock-forwarding-policy",
       "put /projects/{projectId}/mock-forwarding-policy",

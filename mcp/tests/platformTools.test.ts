@@ -582,6 +582,7 @@ describe("platform tool registration", () => {
       "open_mock_run",
       "reset_mock_run",
       "close_mock_run",
+      "expire_mock_sign_in",
       "get_mock_forwarding_policy",
       "set_mock_forwarding_policy",
       "get_review_queue",
