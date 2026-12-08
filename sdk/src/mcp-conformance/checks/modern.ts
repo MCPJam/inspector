@@ -483,6 +483,8 @@ async function modernProbe(
      */
     headerNameTransform?: (name: string) => string;
     envelopeVersion?: string;
+    /** Read an SSE answer as it arrives, keeping events before a broken read. */
+    observeSse?: boolean;
   }
 ): Promise<RawHttpResult> {
   const version = protocolVersion(ctx);
@@ -514,6 +516,7 @@ async function modernProbe(
       logLevel: options.logLevel,
       progressToken: options.progressToken,
     }),
+    ...(options.observeSse ? { observeSse: true } : {}),
   });
 }
 
@@ -2569,6 +2572,8 @@ async function runStreamNotifications(
         name: probe.toolName,
         logLevel: STREAM_NOTIFICATIONS_LOG_LEVEL,
         progressToken: STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+        // A stream that breaks after an unrelated notice still showed it.
+        observeSse: true,
       }),
     unavailable: (response, toolName) =>
       unavailableLogProbe(meta, response, toolName),

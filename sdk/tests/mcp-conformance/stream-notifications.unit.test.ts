@@ -241,6 +241,51 @@ describe("S494 stream notifications belong to the request", () => {
     expect(check.skipReason).toBe("could-not-run");
   });
 
+  it("fails on an unrelated notification even when the stream then breaks", async () => {
+    const event = `event: message\ndata: ${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "notifications/tools/list_changed",
+    })}\n\n`;
+    let sent = false;
+    const { fetchFn } = server(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (sent) {
+                controller.error(new Error("connection reset"));
+                return;
+              }
+              sent = true;
+              controller.enqueue(new TextEncoder().encode(event));
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } }
+        )
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("failed");
+    expect(check.details).toMatchObject({
+      unrelatedNotifications: ["notifications/tools/list_changed"],
+    });
+  });
+
+  it("ignores a notification cut off before its blank line", async () => {
+    const cut = `event: message\ndata: ${JSON.stringify(log())}\n\nevent: message\ndata: ${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "notifications/tools/list_changed",
+    })}`;
+    const { fetchFn } = server(
+      () =>
+        new Response(cut, {
+          headers: { "Content-Type": "text/event-stream" },
+        })
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+  });
+
   it("stops without a verdict when the run is cancelled during the call", async () => {
     const controller = new AbortController();
     const { fetchFn } = server(() => {

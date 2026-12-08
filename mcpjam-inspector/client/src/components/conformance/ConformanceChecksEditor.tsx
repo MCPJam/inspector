@@ -88,7 +88,9 @@ export function ConformanceChecksEditor({
       ? usedProbes.tasksOverrides?.[checkId]
       : checkId === LOG_LEVEL_ADVICE
         ? usedProbes.logLevelOverride
-        : undefined;
+        : checkId === STREAM_NOTIFICATIONS_CHECK
+          ? usedProbes.streamNotificationsProbe
+          : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)

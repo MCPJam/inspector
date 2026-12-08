@@ -81,7 +81,11 @@ export function notificationsBeforeResponse(
   result: RawHttpResult
 ): Array<Record<string, unknown>> {
   const notifications: Array<Record<string, unknown>> = [];
-  for (const message of jsonRpcMessages(result)) {
+  // An SSE event cut off before its blank line was never dispatched.
+  const delivered = result.sse
+    ? { ...result, sse: result.sse.filter((event) => event.terminated) }
+    : result;
+  for (const message of jsonRpcMessages(delivered)) {
     const record = asRecord(message);
     if (!record) continue;
     if (record.id !== undefined && ("result" in record || "error" in record)) {

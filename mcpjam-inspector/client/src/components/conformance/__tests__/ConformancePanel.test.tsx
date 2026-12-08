@@ -3003,6 +3003,50 @@ describe("ConformanceTab", () => {
       ).toBeNull();
     });
 
+    it("judges the stream notifications check by its own tool, not the shared one", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          {
+            name: "plain",
+            annotations: { readOnlyHint: true },
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+      // The shared tool still lacks its required argument.
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that emits logs" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Stream Notifications Belong To The Request/,
+      });
+      expect(row).toHaveTextContent("Needs input");
+
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that emits logs for Stream Notifications Belong To The Request",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("plain", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Input set");
+    });
+
     it.each(["auto", "2025-03-26"])(
       "uses one S005 picker and routes it alone on %s",
       async (pin) => {
