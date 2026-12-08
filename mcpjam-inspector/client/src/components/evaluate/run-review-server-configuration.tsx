@@ -6,11 +6,13 @@ import { ServerDetailModal } from "../connection/ServerDetailModal";
 export interface ServerConfigurationTarget {
   server: ServerWithName;
   serverId?: string;
+  trigger: HTMLElement | null;
 }
 
 export function RunReviewServerConfiguration({
   server,
   serverId,
+  trigger,
   onClose,
 }: ServerConfigurationTarget & {
   onClose: () => void;
@@ -31,6 +33,7 @@ export function RunReviewServerConfiguration({
       isOpen
       server={displayServerConfigs[name] ?? server}
       defaultTab="configuration"
+      trigger={trigger}
       onClose={onClose}
       onSubmit={async (form, originalName) => {
         const result = await handleUpdate(originalName, form);

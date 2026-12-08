@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
 import { AppRouteReactContext } from "@/lib/app-route-context";
@@ -27,7 +27,15 @@ vi.mock("../../connection/ServerDetailModal", async () => {
   return {
     ServerDetailModal: (props: ComponentProps<typeof ServerDetailModal>) => (
       <Dialog open={props.isOpen} onOpenChange={(open) => !open && props.onClose()}>
-        <DialogContent aria-describedby={undefined}>
+        <DialogContent
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            if (!props.plugin && props.trigger) {
+              event.preventDefault();
+              props.trigger.focus();
+            }
+          }}
+        >
           <DialogTitle>{props.plugin ? props.plugin.serverName : `${props.server.name} ${props.defaultTab}`}</DialogTitle>
         </DialogContent>
       </Dialog>
@@ -399,10 +407,21 @@ describe("Run review server actions", () => {
     const actions = screen.getByRole("button", { name: "Actions for crm" });
     actions.focus();
     await userEvent.keyboard("{Enter}");
-    await userEvent.click(screen.getByRole("menuitem", { name: "Configure" }));
-    expect(screen.getByRole("dialog", { name: "crm configuration" })).toBeInTheDocument();
+    await userEvent.keyboard("{End}{Enter}");
+    const configuration = await screen.findByRole("dialog", {
+      name: "crm configuration",
+    });
+    const closeConfiguration = within(configuration).getByRole("button", {
+      name: "Close",
+    });
+    await waitFor(() => expect(closeConfiguration).toHaveFocus());
+    await userEvent.click(closeConfiguration);
+    await waitFor(() => expect(actions).toHaveFocus());
+    await userEvent.keyboard("{Enter}{End}{Enter}");
+    await screen.findByRole("dialog", { name: "crm configuration" });
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "crm configuration" })).toBeNull();
+    await waitFor(() => expect(actions).toHaveFocus());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: /Set up run/ })).toBeInTheDocument();
     await userEvent.click(actions);

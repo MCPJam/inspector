@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { MoreVertical, Plug, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -33,6 +33,8 @@ export function RunReviewServers({
   onConfigure?: (target: ServerConfigurationTarget) => void;
   onRetry?: (name: string) => void;
 }) {
+  const triggerIdPrefix = useId();
+  const pendingConfiguration = useRef<ServerConfigurationTarget | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [failures, setFailures] = useState<Map<string, {
     message: string;
@@ -84,8 +86,9 @@ export function RunReviewServers({
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2" data-testid="run-review-servers">
-        {rows.map(({ name, connection }) => {
+        {rows.map(({ name, connection }, index) => {
           const server = onConfigure ? serverConfigs?.[name] : undefined;
+          const triggerId = `${triggerIdPrefix}-${index}`;
           if (!server && !(connection && connect)) {
             return <ServerLabel key={name} name={name} />;
           }
@@ -97,6 +100,7 @@ export function RunReviewServers({
                   variant="outline"
                   size="sm"
                   className="min-w-0"
+                  id={triggerId}
                   disabled={actionsDisabled}
                   aria-label={`Actions for ${name}`}
                   aria-busy={connecting === name}
@@ -105,7 +109,17 @@ export function RunReviewServers({
                   <MoreVertical aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
+              <DropdownMenuContent
+                align="start"
+                onCloseAutoFocus={(event) => {
+                  const target = pendingConfiguration.current;
+                  if (!target) return;
+                  pendingConfiguration.current = null;
+                  // Transfer focus straight from the menu to Configure.
+                  event.preventDefault();
+                  onConfigure?.(target);
+                }}
+              >
                 {connection && connect && (
                   <DropdownMenuItem
                     onSelect={() => void connectServer(name, name, connection.connected)}
@@ -116,7 +130,13 @@ export function RunReviewServers({
                 )}
                 {server && (
                   <DropdownMenuItem
-                    onSelect={() => onConfigure?.({ server, serverId: connection?.serverId })}
+                    onSelect={() => {
+                      pendingConfiguration.current = {
+                        server,
+                        serverId: connection?.serverId,
+                        trigger: document.getElementById(triggerId),
+                      };
+                    }}
                   >
                     <Settings2 aria-hidden />
                     Configure
