@@ -267,7 +267,13 @@ describe("web routes — swarm single-host launch", () => {
     backgroundBearerMock.mockRejectedValueOnce(new WebRouteError(403, ErrorCode.FORBIDDEN, "Delegation refused"));
     const response = await postJson(app, "/api/web/swarm/journeys/journey-1/runs", { projectId: "proj-1", launchKey: "lk-auth-failure" }, token);
     expect(response.status).toBe(403);
-    expect(backgroundBearerMock).toHaveBeenCalledWith(expect.anything(), "proj-1");
+    expect(backgroundBearerMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "proj-1",
+      {
+        run: { kind: "swarm_run", id: "lk-auth-failure" },
+      },
+    );
     expect(createJourneyRunMock).not.toHaveBeenCalled();
     expect(startJourneyRunMock).not.toHaveBeenCalled();
   });

@@ -72,6 +72,7 @@ import { markDeprecated } from "./deprecation.js";
 import { launchJourneyRun } from "../../services/sessionSimulation/launch-journey-run.js";
 import { getBackgroundRunBearerForRequest } from "../../utils/v1-convex-token.js";
 import { resolveXaaIssuer } from "../../services/xaa-mint.js";
+import { callerContextForRun } from "../../services/run-tokens.js";
 import { callerContextFromHono } from "../web/auth.js";
 import { HOSTED_MODE } from "../../config.js";
 // The two authoring preflights this file's create route needs. Imported rather
@@ -1229,23 +1230,34 @@ both(
       );
     }
     const swarmRunId = parsed.data.swarmRunId ?? parsed.data.waveId;
+    const launchKey = c.req.header("idempotency-key")?.trim() || randomUUID();
 
     let result: Awaited<ReturnType<typeof launchJourneyRun>>;
     try {
+      // Resolved before the run's bearer, whose grant the launch ends: a
+      // failure between the two would leave it running.
+      const bearerToken = await getConvexBearerForRequest(c);
+      // Both read the LIVE request and must be resolved before the 202.
+      const xaaIssuer = resolveXaaIssuer(c, HOSTED_MODE);
+      const caller = callerContextFromHono(c);
+      // A THUNK for the detached runner. The launch outlives the delegated
+      // JWT that authorized it; see `launch-journey-run.ts`.
+      const getRunBearer = await getBackgroundRunBearerForRequest(
+        c,
+        projectId,
+        { run: { kind: "goal_run", id: launchKey } },
+      );
       result = await launchJourneyRun(
         {
-          bearerToken: await getConvexBearerForRequest(c),
-          // A THUNK for the detached runner. The launch outlives the delegated
-          // JWT that authorized it; see `launch-journey-run.ts`.
-          getRunBearer: await getBackgroundRunBearerForRequest(c, projectId),
-          // Both read the LIVE request and must be resolved before the 202.
-          xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
-          callerContext: callerContextFromHono(c),
+          bearerToken,
+          getRunBearer,
+          xaaIssuer,
+          callerContext: callerContextForRun(caller, getRunBearer),
         },
         {
           projectId,
           journeyRefId: goalId,
-          launchKey: c.req.header("idempotency-key")?.trim() || randomUUID(),
+          launchKey,
           ...(swarmRunId ? { waveId: swarmRunId } : {}),
           ...(parsed.data.environmentIds?.length
             ? { environmentIds: parsed.data.environmentIds }

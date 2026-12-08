@@ -36,6 +36,7 @@ import {
 import { rehearseReviewerSignInLive } from "../../services/readiness/reviewer-sign-in-live.js";
 import type { ReadinessReviewerAccount } from "../../services/readiness/reviewer-path.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { releaseRunBearer } from "../../services/run-tokens.js";
 import type { ServerAnalyticsActor } from "../../utils/analytics.js";
 
 /** The words the public vocabulary uses. Never `anthropic`/`chatgpt`/`meta`. */
@@ -201,6 +202,22 @@ export function hostedReadinessTarget(authorized: AuthorizedReadinessServer) {
 export async function startHostedReadinessRun(
   input: StartHostedReadinessRunInput,
 ): Promise<HostedReadinessReceipt> {
+  // A reviewer authorizer may hold a background grant: a start that hands it
+  // to no execution (a refusal, a replay) ends it now; an execution ends it
+  // when it settles.
+  try {
+    const receipt = await startAndDetach(input);
+    if (receipt.deduped) void releaseRunBearer(input.authorizeReviewer);
+    return receipt;
+  } catch (error) {
+    void releaseRunBearer(input.authorizeReviewer);
+    throw error;
+  }
+}
+
+async function startAndDetach(
+  input: StartHostedReadinessRunInput,
+): Promise<HostedReadinessReceipt> {
   const { serverUrl: target, useOAuth } = hostedReadinessTarget(input.authorized);
 
   let created: HostedReadinessLease;
@@ -330,7 +347,7 @@ export function executeHostedReadinessRunDetached(
 ): void {
   const headers = readinessMcpHeaders(authorized);
 
-  void executeHostedReadinessRun({
+  const execution = executeHostedReadinessRun({
     ...run,
     // Run only on a reviewer attempt the worker joined.
     reviewerSignIn: rehearseReviewerSignInLive,
@@ -365,6 +382,7 @@ export function executeHostedReadinessRunDetached(
       },
     );
   });
+  void execution.finally(() => releaseRunBearer(run.authorizeReviewer));
 }
 
 /**

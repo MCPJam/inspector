@@ -54,6 +54,7 @@ vi.mock("../../../utils/harness/local/acting-user.js", () => ({ resolveLocalHarn
 
 import { launchJourneyRun } from "../launch-journey-run.js";
 import { SwarmAgentError } from "../../swarm-agent.js";
+import { bindRelease } from "../../run-tokens.js";
 
 const DEPS = {
   bearerToken: "create-jwt",
@@ -788,6 +789,51 @@ it("keeps a harness this runner cannot run unattended out of the local set", asy
   expect(createRunMock.mock.calls[0][2]).toMatchObject({ runtimeVenue: "local", localHarnessIds: ["claude-code"] });
   localMock.mockResolvedValue(true);
   await settle();
+});
+
+describe("a run bearer that is a background grant", () => {
+  const grantDeps = () => {
+    const release = vi.fn(async () => {});
+    return {
+      release,
+      deps: {
+        ...DEPS,
+        getRunBearer: bindRelease(async () => "grant-jwt", release),
+      },
+    };
+  };
+
+  it("ends the grant once the runner settles, not before", async () => {
+    let finish!: () => void;
+    startRunMock.mockReturnValue(
+      new Promise<void>((resolve) => (finish = resolve)),
+    );
+    createRunMock.mockResolvedValue(created());
+    const { deps, release } = grantDeps();
+    await launchJourneyRun(deps, INPUT);
+    await settle();
+    expect(release).not.toHaveBeenCalled();
+    finish();
+    await settle();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("ends the grant of a launch that starts no runner", async () => {
+    const deduped = grantDeps();
+    createRunMock.mockResolvedValueOnce(created({ deduped: true }));
+    await launchJourneyRun(deduped.deps, INPUT);
+    expect(deduped.release).toHaveBeenCalledOnce();
+
+    const refused = grantDeps();
+    createRunMock.mockRejectedValueOnce(
+      new SwarmAgentError(403, "Not a member", "forbidden"),
+    );
+    await expect(launchJourneyRun(refused.deps, INPUT)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(refused.release).toHaveBeenCalledOnce();
+    expect(startRunMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("frozen execution budgets", () => {

@@ -15,6 +15,7 @@ import {
 } from "../../utils/v1-convex-token.js";
 import { WEB_STREAM_TIMEOUT_MS, HOSTED_MODE } from "../../config.js";
 import { resolveXaaIssuer } from "../../services/xaa-mint.js";
+import { callerContextForRun } from "../../services/run-tokens.js";
 import { getRunningJourneyStreamHub } from "../../services/sessionSimulation/swarm-runner.js";
 import {
   launchJourneyRun,
@@ -419,9 +420,11 @@ swarmRuns.post("/journeys/:journeyId/runs", async (c) =>
       );
       // Authorize renewable delegation before creating the durable run; the
       // original browser token may expire shortly after this request ends.
+      // With `MCPJAM_TOKEN_EXCHANGE` on, that is a grant the run ends.
       const getRunBearer = await getBackgroundRunBearerForRequest(
         c,
         body.projectId,
+        { run: { kind: "swarm_run", id: body.launchKey } },
       );
       return launchJourneyRun(
         {
@@ -431,7 +434,10 @@ swarmRuns.post("/journeys/:journeyId/runs", async (c) =>
           // `x-forwarded-proto`, and the runner that needs it runs after the
           // 202, by which point the Context may be finalized.
           xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
-          callerContext: callerContextFromHono(c),
+          callerContext: callerContextForRun(
+            callerContextFromHono(c),
+            getRunBearer,
+          ),
         },
         {
           projectId: body.projectId,

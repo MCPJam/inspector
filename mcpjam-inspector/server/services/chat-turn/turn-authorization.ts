@@ -6,6 +6,7 @@ import { HOSTED_MODE } from "../../config.js";
 import { verifyAuthKitToken } from "../authkit-jwt.js";
 import { turnAuthorizations, type TurnAuthorization } from "../turn-authorization.js";
 import { preparePersistenceAuthorization } from "./persistence-authorization.js";
+import { releaseRunBearer } from "../run-tokens.js";
 
 import { authorizeProject, callerContextFromHono } from "../../routes/web/auth.js";
 import { chatPreparationRequest } from "./resolve-chat-turn.js";
@@ -51,7 +52,15 @@ export async function prepareTurnAuthorization(c: Context, scope: {
     return authorization;
   };
   const delegated = await preparePersistenceAuthorization(c, { ...scope, includeNativeApiKey: true });
-  if (delegated) return own({ start() {}, getAuthorization: delegated, getCleanupAuthorization: delegated, dispose() {} });
+  if (delegated)
+    return own({
+      start() {},
+      getAuthorization: delegated,
+      getCleanupAuthorization: delegated,
+      dispose() {
+        void releaseRunBearer(delegated);
+      },
+    });
   if (HOSTED_MODE || c.get("authMethod") !== "authkit_jwt" || !scope.requestId) return;
   const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   const verified = await verifyAuthKitToken(token, undefined, { allowMcpResourceAudience: true });
