@@ -239,6 +239,27 @@ it("recognizes a batched answer and progress on March 2025 SSE", async () => {
   });
 });
 
+it.each([
+  ["progress", "answer"],
+  ["answer", "progress"],
+] as const)("cannot order a March 2025 SSE frame with %s then %s", async (first, second) => {
+  const { check } = await run("2025-03-26", ["progress", [first, second]]);
+  expect(check).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    details: { beforeAnswer: 1, afterAnswer: 0, unorderedProgress: 1 },
+    error: { message: expect.stringContaining("one JSON batch") },
+  });
+});
+
+it("fails when a later March 2025 SSE frame proves progress continued after a batched answer", async () => {
+  const { check } = await run("2025-03-26", [["answer", "progress"], "progress"]);
+  expect(check).toMatchObject({
+    status: "failed",
+    details: { beforeAnswer: 0, afterAnswer: 1 },
+  });
+});
+
 it("reports the matching error rather than a foreign success on a resumed stream", async () => {
   const { check } = await run("2025-11-25", "polled-error");
   expect(check).toMatchObject({

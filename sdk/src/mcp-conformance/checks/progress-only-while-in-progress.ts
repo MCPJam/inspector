@@ -10,8 +10,8 @@
  * stream, not a separate legacy GET stream.
  */
 
-import { getWireField } from "../raw-capture.js";
-import { dispatched, jsonRpcMessages, unbatched, type RawHttpResult } from "../raw-http.js";
+import { getWireField, sseMessagePayloads } from "../raw-capture.js";
+import { jsonRpcMessages, type RawHttpResult } from "../raw-http.js";
 import type { MCPCheckResult } from "../types.js";
 import {
   couldNotRunResult,
@@ -51,30 +51,27 @@ export async function gradeProgressOrdering(
     (getWireField(message, "result") !== undefined ||
       (typeof getWireField(message, ["error", "code"]) === "number" &&
         typeof getWireField(message, ["error", "message"]) === "string"));
+  const isProgress = (message: unknown) =>
+    getWireField(message, "jsonrpc") === "2.0" &&
+    getWireField(message, "method") === "notifications/progress" &&
+    getWireField(message, "id") === undefined &&
+    getWireField(message, ["params", "progressToken"]) === TOKEN;
   let answer: unknown;
   let beforeAnswer = 0;
   let afterAnswer = 0;
   let unorderedProgress = 0;
-  const jsonBatch =
-    result.sse === undefined &&
-    protocolVersion === "2025-03-26" &&
-    Array.isArray(result.json)
-      ? result.json
-      : undefined;
-  const messages = jsonBatch ?? jsonRpcMessages(dispatched(unbatched(result)));
-  for (const message of messages) {
-    if (isAnswer(message)) {
-      answer ??= message;
-    } else if (
-      getWireField(message, "jsonrpc") === "2.0" &&
-      getWireField(message, "method") === "notifications/progress" &&
-      getWireField(message, "id") === undefined &&
-      getWireField(message, ["params", "progressToken"]) === TOKEN
-    ) {
-      if (jsonBatch !== undefined) unorderedProgress += 1;
-      else if (answer !== undefined) afterAnswer += 1;
-      else beforeAnswer += 1;
-    }
+  const messageGroups = result.sse
+    ? result.sse.map((event) => sseMessagePayloads(event, protocolVersion))
+    : [protocolVersion === "2025-03-26" && Array.isArray(result.json)
+        ? result.json
+        : jsonRpcMessages(result)];
+  for (const messages of messageGroups) {
+    const groupAnswer = messages.find(isAnswer);
+    const progressCount = messages.filter(isProgress).length;
+    if (answer !== undefined) afterAnswer += progressCount;
+    else if (groupAnswer !== undefined) unorderedProgress += progressCount;
+    else beforeAnswer += progressCount;
+    answer ??= groupAnswer;
   }
 
   const details = {
