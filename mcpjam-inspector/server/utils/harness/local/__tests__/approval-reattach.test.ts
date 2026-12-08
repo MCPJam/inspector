@@ -183,6 +183,7 @@ function parkFixture(f: Awaited<ReturnType<typeof fixture>>) {
       prepared: { sandbox: f.provider, permissionMode: "allow-reads", plan: { runtime: f.runtime } },
       runtimeId: admission.runtimeId,
       workspaceGrantId: "ws",
+      bindGrant: vi.fn(),
       rebindLease: vi.fn(),
     },
   });

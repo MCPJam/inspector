@@ -2,10 +2,12 @@
  * Native MCP for the GitHub Copilot CLI client: the CLI's own MCP client dials
  * MCPJam's per-server proxy or, on a forwarded turn, MCPJam's forwarder.
  *
- * The CLI asks before every MCP call. That prompt reaches the host as the
- * shared approval pause, and the host decides who answers it: the person, or
- * MCPJam on a forwarded turn, where the forwarder's own gate then asks about
- * the request. A turn that approves everything (`allow-all`) is not asked.
+ * The CLI skips `onPermissionRequest` for MCP tools that declare
+ * `annotations.readOnlyHint: true`. When approval is active, `onPreToolUse`
+ * returns `{ permissionDecision: "ask" }` for configured native MCP tools so
+ * every MCP call — read-only or not — reaches `onPermissionRequest` (as
+ * `kind: "hook"`) and pauses on the host's decision before execution.
+ * On an allow-all Eval turn, only tools with case rules are asked.
  *
  * On a forwarded turn MCPJam's correlation id rides in `_meta`, so the
  * forwarder can file each result under the call the stream shows. A proxied
@@ -26,8 +28,10 @@ import type {
   SessionEvent,
   SessionHooks,
 } from "@github/copilot-sdk";
+import { clientDenialResultOf } from "../../../../../shared/tool-approval.js";
 
 type PreMcpToolCall = NonNullable<SessionHooks["onPreMcpToolCall"]>;
+type PreToolUse = NonNullable<SessionHooks["onPreToolUse"]>;
 
 /** The `_meta` key the forwarder reads (`forwardingRuntime.correlationKey`). */
 export const COPILOT_CORRELATION_KEY = "mcpjam/toolCallId";
@@ -126,9 +130,27 @@ export function createNativeMcpCalls(input: {
   servers: NativeServers;
   emit: Emit;
   ask?: AskHost;
+  approvalTools?: Record<string, readonly string[]>;
+  hostToolNames?: ReadonlySet<string>;
 }) {
-  const { servers, emit, ask } = input;
+  const { servers, emit, ask, hostToolNames } = input;
+  const requiresApproval = (server: string, tool: string) =>
+    ask !== undefined && (!input.approvalTools || (
+      Object.hasOwn(input.approvalTools, server) && input.approvalTools[server]?.includes(tool)
+    ));
+  const serverKeys = Object.keys(servers).sort((a, b) => b.length - a.length);
+  const matchNativeServer = (toolName: string) => {
+    if (hostToolNames?.has(toolName)) return undefined;
+    for (const server of serverKeys) {
+      const prefix = `${server}-`;
+      if (toolName.startsWith(prefix)) {
+        return { server, tool: toolName.slice(prefix.length) };
+      }
+    }
+    return undefined;
+  };
   const open = new Map<string, string>();
+  const decisions = new Map<string, ReturnType<AskHost>>();
   const announce = (toolCallId: string, server: string, tool: string, args: unknown) => {
     if (open.has(toolCallId)) return;
     const toolName = `mcp__${server}__${tool}`;
@@ -155,6 +177,7 @@ export function createNativeMcpCalls(input: {
         });
       }
       open.clear();
+      decisions.clear();
     },
     /** Tool parts for configured servers' calls; true when the event was one. */
     translate(event: SessionEvent): boolean {
@@ -169,21 +192,22 @@ export function createNativeMcpCalls(input: {
         const toolName = open.get(event.data.toolCallId);
         if (!toolName) return false;
         open.delete(event.data.toolCallId);
+        decisions.delete(event.data.toolCallId);
         const { success, result, error } = event.data;
+        const mcpResult = {
+          content: result?.contents ?? [
+            { type: "text", text: result?.content ?? "" },
+          ],
+          ...(result?.structuredContent !== undefined
+            ? { structuredContent: result.structuredContent }
+            : {}),
+        };
         emit({
           type: "tool-result",
           toolCallId: event.data.toolCallId,
           toolName,
-          result: success
-            ? {
-                content: result?.contents ?? [
-                  { type: "text", text: result?.content ?? "" },
-                ],
-                ...(result?.structuredContent !== undefined
-                  ? { structuredContent: result.structuredContent }
-                  : {}),
-              }
-            : {
+          result: success ? mcpResult
+            : clientDenialResultOf(mcpResult) ?? {
                 content: [{ type: "text", text: error?.message ?? "" }],
                 isError: true,
               },
@@ -194,6 +218,17 @@ export function createNativeMcpCalls(input: {
       return false;
     },
 
+    /**
+     * Force gated native MCP tools, including those Copilot would otherwise
+     * auto-approve because of `readOnlyHint: true`, through
+     * `onPermissionRequest` when the turn asks for approval.
+     */
+    preToolUse(input: Parameters<PreToolUse>[0]): ReturnType<PreToolUse> {
+      const matched = matchNativeServer(input.toolName);
+      if (!matched || !requiresApproval(matched.server, matched.tool)) return undefined;
+      return { permissionDecision: "ask" };
+    },
+
     /** The CLI's own permission prompt. Anything but a configured server's
      *  correlated MCP call is denied: no other tool reaches the CLI. */
     async permission(
@@ -202,34 +237,49 @@ export function createNativeMcpCalls(input: {
     ): Promise<PermissionRequestResult> {
       if (
         appHandoffPending?.() ||
-        request.kind !== "mcp" ||
-        !Object.hasOwn(servers, request.serverName) ||
         typeof request.toolCallId !== "string" ||
         request.toolCallId.length === 0
       )
         return DENIED;
-      if (!ask) return { kind: "approve-once" };
-      // Already announced by `tool.execution_start`; this covers the reverse order.
-      const prefix = `${request.serverName}-`;
-      const tool = request.toolName.startsWith(prefix)
-        ? request.toolName.slice(prefix.length)
-        : request.toolName;
-      announce(request.toolCallId, request.serverName, tool, request.args);
-      // Unique per call: the host applies a stored decision to any later
-      // request that reuses its id.
-      const approvalId = `copilot-approval-${randomUUID()}`;
-      emit({ type: "tool-approval-request", approvalId, toolCallId: request.toolCallId });
-      // The host pauses the turn at the end of a step, so the step ends here.
-      emit({
-        type: "finish-step",
-        finishReason: { unified: "tool-calls", raw: "awaiting-approval" },
-        usage: { inputTokens: { total: undefined }, outputTokens: { total: undefined } },
-      });
-      const decision = await ask(approvalId);
+      if (request.kind === "mcp") {
+        if (!Object.hasOwn(servers, request.serverName)) return DENIED;
+        // Already announced by `tool.execution_start`; this covers the reverse order.
+        const prefix = `${request.serverName}-`;
+        const tool = request.toolName.startsWith(prefix)
+          ? request.toolName.slice(prefix.length)
+          : request.toolName;
+        if (!requiresApproval(request.serverName, tool)) return { kind: "approve-once" };
+        announce(request.toolCallId, request.serverName, tool, request.args);
+      } else if (request.kind === "hook") {
+        if (!ask) return DENIED;
+        const matched = matchNativeServer(request.toolName);
+        if (!open.has(request.toolCallId) && !matched) return DENIED;
+        if (matched && !requiresApproval(matched.server, matched.tool)) return { kind: "approve-once" };
+        if (matched) {
+          announce(request.toolCallId, matched.server, matched.tool, request.toolArgs);
+        }
+      } else {
+        return DENIED;
+      }
+      // Deduplicate by toolCallId in case Copilot CLI emits both `hook` and
+      // `mcp` permission prompts for the same write-tool invocation.
+      if (!ask) return DENIED;
+      let pending = decisions.get(request.toolCallId);
+      if (!pending) {
+        const approvalId = `copilot-approval-${randomUUID()}`;
+        emit({ type: "tool-approval-request", approvalId, toolCallId: request.toolCallId });
+        emit({
+          type: "finish-step",
+          finishReason: { unified: "tool-calls", raw: "awaiting-approval" },
+          usage: { inputTokens: { total: undefined }, outputTokens: { total: undefined } },
+        });
+        pending = ask(approvalId);
+        decisions.set(request.toolCallId, pending);
+      }
+      const decision = await pending;
       if (appHandoffPending?.()) return DENIED;
-      return decision.approved
-        ? { kind: "approve-once", approvedInteractively: true }
-        : denied(decision.reason);
+      if (!decision.approved) return denied(decision.reason);
+      return { kind: "approve-once", approvedInteractively: true };
     },
   };
 }

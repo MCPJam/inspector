@@ -8,7 +8,9 @@ export type ConformanceInputKey =
   | "tasksProbe"
   | "logProbe"
   | "inputRequiredProbe"
+  | "progressProbe"
   | "toolCallProbe"
+  | "promptSelection"
   | "login"
   | "protocolVersion";
 
@@ -45,7 +47,9 @@ function inputDetail(details: unknown): ConformanceInputKey | undefined {
     case "tasksProbe":
     case "logProbe":
     case "inputRequiredProbe":
+    case "progressProbe":
     case "toolCallProbe":
+    case "promptSelection":
     case "login":
     case "protocolVersion":
       return details.missingInput;
@@ -118,7 +122,10 @@ const INPUT_MESSAGES: Record<ConformanceInputKey, string> = {
   logProbe: "Select a tool that emits logs in setup, then run again.",
   inputRequiredProbe:
     "Select a tool that asks for input in setup, then run again.",
+  progressProbe:
+    "Select a tool that reports progress in setup, then run again.",
   toolCallProbe: "Select a tool to check output in setup, then run again.",
+  promptSelection: "Select a prompt for this check, then run again.",
   login: "This server needs a login. Log in, then run again.",
   protocolVersion:
     "This server doesn't support the protocol version this run uses. Run it on a version the server supports.",

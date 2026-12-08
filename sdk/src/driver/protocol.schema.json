@@ -10068,8 +10068,19 @@
                             "tools-input-schemas-valid",
                             "tools-x-mcp-header-declarations-valid",
                             "prompts-list",
+                            "prompt-embedded-resource-uri-valid",
+                            "prompt-embedded-resource-mime-type",
+                            "prompt-embedded-resource-text-or-blob",
+                            "prompt-image-data-base64",
+                            "prompt-audio-data-base64",
+                            "prompt-image-mime-type-valid",
+                            "prompt-audio-mime-type-valid",
                             "resources-list",
+                            "resource-uri-valid",
+                            "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
+                            "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -10082,6 +10093,8 @@
                             "modern-declared-list-answered",
                             "modern-result-type-present",
                             "modern-result-type-known",
+                            "modern-input-required-only-on-mrtr-methods",
+                            "modern-no-server-requests-on-stream",
                             "modern-cacheable-result-hints",
                             "modern-cache-hint-coverage",
                             "modern-cache-hint-values-valid",
@@ -10089,15 +10102,20 @@
                             "modern-protocol-version-header-mismatch",
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
+                            "modern-param-header-missing-rejected",
+                            "progress-values-increase",
+                            "progress-token-from-active-request",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
                             "modern-undeclared-capability-error",
+                            "modern-input-requests-known-kinds",
                             "modern-removed-methods-not-found",
                             "modern-resource-not-found-invalid-params",
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "wire-schema-valid"
@@ -10138,6 +10156,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -10271,6 +10308,97 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "promptOverrides": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "server-initialize",
+                        "ping",
+                        "logging-set-level",
+                        "logging-capability-declared",
+                        "completion-complete",
+                        "completions-capability-declared",
+                        "capabilities-consistent",
+                        "tools-list",
+                        "tools-input-schemas-valid",
+                        "tools-x-mcp-header-declarations-valid",
+                        "prompts-list",
+                        "prompt-embedded-resource-uri-valid",
+                        "prompt-embedded-resource-mime-type",
+                        "prompt-embedded-resource-text-or-blob",
+                        "prompt-image-data-base64",
+                        "prompt-audio-data-base64",
+                        "prompt-image-mime-type-valid",
+                        "prompt-audio-mime-type-valid",
+                        "resources-list",
+                        "resource-uri-valid",
+                        "resource-custom-uri-scheme-rfc3986",
+                        "protocol-invalid-method-error",
+                        "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
+                        "localhost-host-rebinding-rejected",
+                        "server-sse-polling-session",
+                        "server-sse-streams-functional",
+                        "notification-post-accepted",
+                        "get-stream-or-405",
+                        "session-id-visible-ascii",
+                        "post-response-content-type",
+                        "modern-client-handshake",
+                        "modern-server-discover",
+                        "modern-declared-list-answered",
+                        "modern-result-type-present",
+                        "modern-result-type-known",
+                        "modern-input-required-only-on-mrtr-methods",
+                        "modern-no-server-requests-on-stream",
+                        "modern-cacheable-result-hints",
+                        "modern-cache-hint-coverage",
+                        "modern-cache-hint-values-valid",
+                        "modern-cache-scope-stable-across-pages",
+                        "modern-protocol-version-header-mismatch",
+                        "modern-method-header-mismatch",
+                        "modern-name-header-mismatch",
+                        "modern-param-header-missing-rejected",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
+                        "modern-unsupported-version-error",
+                        "modern-missing-method-header-rejected",
+                        "modern-header-names-case-insensitive",
+                        "modern-undeclared-capability-error",
+                        "modern-input-requests-known-kinds",
+                        "modern-removed-methods-not-found",
+                        "modern-resource-not-found-invalid-params",
+                        "modern-resource-read-no-empty-contents",
+                        "modern-tool-output-schema-conformant",
+                        "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
+                        "modern-subscription-ack-precedes-notifications",
+                        "modern-subscription-filter-and-tagging",
+                        "wire-schema-valid"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "promptName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "promptName"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -16960,8 +17088,19 @@
                             "tools-input-schemas-valid",
                             "tools-x-mcp-header-declarations-valid",
                             "prompts-list",
+                            "prompt-embedded-resource-uri-valid",
+                            "prompt-embedded-resource-mime-type",
+                            "prompt-embedded-resource-text-or-blob",
+                            "prompt-image-data-base64",
+                            "prompt-audio-data-base64",
+                            "prompt-image-mime-type-valid",
+                            "prompt-audio-mime-type-valid",
                             "resources-list",
+                            "resource-uri-valid",
+                            "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
+                            "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -16974,6 +17113,8 @@
                             "modern-declared-list-answered",
                             "modern-result-type-present",
                             "modern-result-type-known",
+                            "modern-input-required-only-on-mrtr-methods",
+                            "modern-no-server-requests-on-stream",
                             "modern-cacheable-result-hints",
                             "modern-cache-hint-coverage",
                             "modern-cache-hint-values-valid",
@@ -16981,15 +17122,20 @@
                             "modern-protocol-version-header-mismatch",
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
+                            "modern-param-header-missing-rejected",
+                            "progress-values-increase",
+                            "progress-token-from-active-request",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
                             "modern-undeclared-capability-error",
+                            "modern-input-requests-known-kinds",
                             "modern-removed-methods-not-found",
                             "modern-resource-not-found-invalid-params",
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "wire-schema-valid"
@@ -17030,6 +17176,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -17163,6 +17328,97 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "promptOverrides": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "server-initialize",
+                        "ping",
+                        "logging-set-level",
+                        "logging-capability-declared",
+                        "completion-complete",
+                        "completions-capability-declared",
+                        "capabilities-consistent",
+                        "tools-list",
+                        "tools-input-schemas-valid",
+                        "tools-x-mcp-header-declarations-valid",
+                        "prompts-list",
+                        "prompt-embedded-resource-uri-valid",
+                        "prompt-embedded-resource-mime-type",
+                        "prompt-embedded-resource-text-or-blob",
+                        "prompt-image-data-base64",
+                        "prompt-audio-data-base64",
+                        "prompt-image-mime-type-valid",
+                        "prompt-audio-mime-type-valid",
+                        "resources-list",
+                        "resource-uri-valid",
+                        "resource-custom-uri-scheme-rfc3986",
+                        "protocol-invalid-method-error",
+                        "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
+                        "localhost-host-rebinding-rejected",
+                        "server-sse-polling-session",
+                        "server-sse-streams-functional",
+                        "notification-post-accepted",
+                        "get-stream-or-405",
+                        "session-id-visible-ascii",
+                        "post-response-content-type",
+                        "modern-client-handshake",
+                        "modern-server-discover",
+                        "modern-declared-list-answered",
+                        "modern-result-type-present",
+                        "modern-result-type-known",
+                        "modern-input-required-only-on-mrtr-methods",
+                        "modern-no-server-requests-on-stream",
+                        "modern-cacheable-result-hints",
+                        "modern-cache-hint-coverage",
+                        "modern-cache-hint-values-valid",
+                        "modern-cache-scope-stable-across-pages",
+                        "modern-protocol-version-header-mismatch",
+                        "modern-method-header-mismatch",
+                        "modern-name-header-mismatch",
+                        "modern-param-header-missing-rejected",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
+                        "modern-unsupported-version-error",
+                        "modern-missing-method-header-rejected",
+                        "modern-header-names-case-insensitive",
+                        "modern-undeclared-capability-error",
+                        "modern-input-requests-known-kinds",
+                        "modern-removed-methods-not-found",
+                        "modern-resource-not-found-invalid-params",
+                        "modern-resource-read-no-empty-contents",
+                        "modern-tool-output-schema-conformant",
+                        "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
+                        "modern-subscription-ack-precedes-notifications",
+                        "modern-subscription-filter-and-tagging",
+                        "wire-schema-valid"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "promptName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "promptName"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -17222,8 +17478,19 @@
                               "tools-input-schemas-valid",
                               "tools-x-mcp-header-declarations-valid",
                               "prompts-list",
+                              "prompt-embedded-resource-uri-valid",
+                              "prompt-embedded-resource-mime-type",
+                              "prompt-embedded-resource-text-or-blob",
+                              "prompt-image-data-base64",
+                              "prompt-audio-data-base64",
+                              "prompt-image-mime-type-valid",
+                              "prompt-audio-mime-type-valid",
                               "resources-list",
+                              "resource-uri-valid",
+                              "resource-custom-uri-scheme-rfc3986",
                               "protocol-invalid-method-error",
+                              "error-response-echoes-request-id",
+                              "late-cancellation-tolerated",
                               "localhost-host-rebinding-rejected",
                               "server-sse-polling-session",
                               "server-sse-streams-functional",
@@ -17236,6 +17503,8 @@
                               "modern-declared-list-answered",
                               "modern-result-type-present",
                               "modern-result-type-known",
+                              "modern-input-required-only-on-mrtr-methods",
+                              "modern-no-server-requests-on-stream",
                               "modern-cacheable-result-hints",
                               "modern-cache-hint-coverage",
                               "modern-cache-hint-values-valid",
@@ -17243,15 +17512,20 @@
                               "modern-protocol-version-header-mismatch",
                               "modern-method-header-mismatch",
                               "modern-name-header-mismatch",
+                              "modern-param-header-missing-rejected",
+                              "progress-values-increase",
+                              "progress-token-from-active-request",
                               "modern-unsupported-version-error",
                               "modern-missing-method-header-rejected",
                               "modern-header-names-case-insensitive",
                               "modern-undeclared-capability-error",
+                              "modern-input-requests-known-kinds",
                               "modern-removed-methods-not-found",
                               "modern-resource-not-found-invalid-params",
                               "modern-resource-read-no-empty-contents",
                               "modern-tool-output-schema-conformant",
                               "modern-logs-require-log-level",
+                              "modern-stream-notifications-relate-to-request",
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
                               "wire-schema-valid"
@@ -17292,6 +17566,25 @@
                       ]
                     },
                     "inputRequiredProbe": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "progressProbe": {
                       "type": "object",
                       "properties": {
                         "toolName": {
@@ -17426,6 +17719,97 @@
                       },
                       "additionalProperties": false
                     },
+                    "promptOverrides": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "enum": [
+                          "server-initialize",
+                          "ping",
+                          "logging-set-level",
+                          "logging-capability-declared",
+                          "completion-complete",
+                          "completions-capability-declared",
+                          "capabilities-consistent",
+                          "tools-list",
+                          "tools-input-schemas-valid",
+                          "tools-x-mcp-header-declarations-valid",
+                          "prompts-list",
+                          "prompt-embedded-resource-uri-valid",
+                          "prompt-embedded-resource-mime-type",
+                          "prompt-embedded-resource-text-or-blob",
+                          "prompt-image-data-base64",
+                          "prompt-audio-data-base64",
+                          "prompt-image-mime-type-valid",
+                          "prompt-audio-mime-type-valid",
+                          "resources-list",
+                          "resource-uri-valid",
+                          "resource-custom-uri-scheme-rfc3986",
+                          "protocol-invalid-method-error",
+                          "error-response-echoes-request-id",
+                          "late-cancellation-tolerated",
+                          "localhost-host-rebinding-rejected",
+                          "server-sse-polling-session",
+                          "server-sse-streams-functional",
+                          "notification-post-accepted",
+                          "get-stream-or-405",
+                          "session-id-visible-ascii",
+                          "post-response-content-type",
+                          "modern-client-handshake",
+                          "modern-server-discover",
+                          "modern-declared-list-answered",
+                          "modern-result-type-present",
+                          "modern-result-type-known",
+                          "modern-input-required-only-on-mrtr-methods",
+                          "modern-no-server-requests-on-stream",
+                          "modern-cacheable-result-hints",
+                          "modern-cache-hint-coverage",
+                          "modern-cache-hint-values-valid",
+                          "modern-cache-scope-stable-across-pages",
+                          "modern-protocol-version-header-mismatch",
+                          "modern-method-header-mismatch",
+                          "modern-name-header-mismatch",
+                          "modern-param-header-missing-rejected",
+                          "progress-values-increase",
+                          "progress-token-from-active-request",
+                          "modern-unsupported-version-error",
+                          "modern-missing-method-header-rejected",
+                          "modern-header-names-case-insensitive",
+                          "modern-undeclared-capability-error",
+                          "modern-input-requests-known-kinds",
+                          "modern-removed-methods-not-found",
+                          "modern-resource-not-found-invalid-params",
+                          "modern-resource-read-no-empty-contents",
+                          "modern-tool-output-schema-conformant",
+                          "modern-logs-require-log-level",
+                          "modern-stream-notifications-relate-to-request",
+                          "modern-subscription-ack-precedes-notifications",
+                          "modern-subscription-filter-and-tagging",
+                          "wire-schema-valid"
+                        ]
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "promptName": {
+                            "type": "string"
+                          },
+                          "arguments": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "promptName"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "label": {
                       "type": "string"
                     }
@@ -17558,8 +17942,19 @@
                         "tools-input-schemas-valid",
                         "tools-x-mcp-header-declarations-valid",
                         "prompts-list",
+                        "prompt-embedded-resource-uri-valid",
+                        "prompt-embedded-resource-mime-type",
+                        "prompt-embedded-resource-text-or-blob",
+                        "prompt-image-data-base64",
+                        "prompt-audio-data-base64",
+                        "prompt-image-mime-type-valid",
+                        "prompt-audio-mime-type-valid",
                         "resources-list",
+                        "resource-uri-valid",
+                        "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
+                        "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -17572,6 +17967,8 @@
                         "modern-declared-list-answered",
                         "modern-result-type-present",
                         "modern-result-type-known",
+                        "modern-input-required-only-on-mrtr-methods",
+                        "modern-no-server-requests-on-stream",
                         "modern-cacheable-result-hints",
                         "modern-cache-hint-coverage",
                         "modern-cache-hint-values-valid",
@@ -17579,15 +17976,20 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-missing-rejected",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
                         "modern-undeclared-capability-error",
+                        "modern-input-requests-known-kinds",
                         "modern-removed-methods-not-found",
                         "modern-resource-not-found-invalid-params",
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "wire-schema-valid"
@@ -17628,6 +18030,25 @@
                 ]
               },
               "inputRequiredProbe": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "toolName"
+                ],
+                "additionalProperties": false
+              },
+              "progressProbe": {
                 "type": "object",
                 "properties": {
                   "toolName": {
@@ -17761,6 +18182,97 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "promptOverrides": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "server-initialize",
+                    "ping",
+                    "logging-set-level",
+                    "logging-capability-declared",
+                    "completion-complete",
+                    "completions-capability-declared",
+                    "capabilities-consistent",
+                    "tools-list",
+                    "tools-input-schemas-valid",
+                    "tools-x-mcp-header-declarations-valid",
+                    "prompts-list",
+                    "prompt-embedded-resource-uri-valid",
+                    "prompt-embedded-resource-mime-type",
+                    "prompt-embedded-resource-text-or-blob",
+                    "prompt-image-data-base64",
+                    "prompt-audio-data-base64",
+                    "prompt-image-mime-type-valid",
+                    "prompt-audio-mime-type-valid",
+                    "resources-list",
+                    "resource-uri-valid",
+                    "resource-custom-uri-scheme-rfc3986",
+                    "protocol-invalid-method-error",
+                    "error-response-echoes-request-id",
+                    "late-cancellation-tolerated",
+                    "localhost-host-rebinding-rejected",
+                    "server-sse-polling-session",
+                    "server-sse-streams-functional",
+                    "notification-post-accepted",
+                    "get-stream-or-405",
+                    "session-id-visible-ascii",
+                    "post-response-content-type",
+                    "modern-client-handshake",
+                    "modern-server-discover",
+                    "modern-declared-list-answered",
+                    "modern-result-type-present",
+                    "modern-result-type-known",
+                    "modern-input-required-only-on-mrtr-methods",
+                    "modern-no-server-requests-on-stream",
+                    "modern-cacheable-result-hints",
+                    "modern-cache-hint-coverage",
+                    "modern-cache-hint-values-valid",
+                    "modern-cache-scope-stable-across-pages",
+                    "modern-protocol-version-header-mismatch",
+                    "modern-method-header-mismatch",
+                    "modern-name-header-mismatch",
+                    "modern-param-header-missing-rejected",
+                    "progress-values-increase",
+                    "progress-token-from-active-request",
+                    "modern-unsupported-version-error",
+                    "modern-missing-method-header-rejected",
+                    "modern-header-names-case-insensitive",
+                    "modern-undeclared-capability-error",
+                    "modern-input-requests-known-kinds",
+                    "modern-removed-methods-not-found",
+                    "modern-resource-not-found-invalid-params",
+                    "modern-resource-read-no-empty-contents",
+                    "modern-tool-output-schema-conformant",
+                    "modern-logs-require-log-level",
+                    "modern-stream-notifications-relate-to-request",
+                    "modern-subscription-ack-precedes-notifications",
+                    "modern-subscription-filter-and-tagging",
+                    "wire-schema-valid"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "promptName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "promptName"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [

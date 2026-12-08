@@ -71,6 +71,22 @@ describe("protocol conformance against a server that requires authorization", ()
       [],
     );
 
+    for (const id of [
+      "prompt-embedded-resource-mime-type",
+      "prompt-embedded-resource-text-or-blob",
+      "prompt-image-data-base64",
+      "prompt-audio-data-base64",
+      "prompt-image-mime-type-valid",
+      "prompt-audio-mime-type-valid",
+      "resource-uri-valid",
+    ]) {
+      expect(result.checks.find((check) => check.id === id)).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { authorizationRequired: true, missingInput: "login" },
+      });
+    }
+
     const initialize = result.checks.find(
       (check) => check.id === "server-initialize",
     );
@@ -123,15 +139,18 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(score.notApplicable).toBe(0);
     expect(score.passed).toBe(0);
     expect(score.failed).toBe(0);
-    // A login is the caller's to fix. S006 is pending outside the frozen
+    // A login is the caller's to fix. Pending checks are outside the frozen
     // profile; every scored check is "Not run" at no cost.
     expect(score.applicable).toBe(0);
     expect(score.score).toBeNull();
-    expect(result.profile?.pendingCheckIds).toContain(
-      "completions-capability-declared"
-    );
-    expect(score.couldNotRun).toBe(result.checks.length - 1);
-    expect(score.pending).toBe(1);
+    expect(result.profile?.pendingCheckIds).toEqual([
+      "completions-capability-declared",
+      "late-cancellation-tolerated",
+      "modern-no-server-requests-on-stream",
+      "progress-token-from-active-request",
+    ]);
+    expect(score.couldNotRun).toBe(result.checks.length - 4);
+    expect(score.pending).toBe(4);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }

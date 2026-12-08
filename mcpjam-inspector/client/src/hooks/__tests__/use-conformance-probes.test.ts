@@ -19,6 +19,8 @@ import {
 const logProbe = { toolName: "echo", arguments: { message: "hi" } };
 const inputRequiredProbe = { toolName: "ask" };
 const loggingCapabilityProbe = { toolName: "capability-log" };
+const streamNotificationsProbe = { toolName: "stream-log" };
+const S494 = "modern-stream-notifications-relate-to-request";
 const tasksProbe = {
   toolName: "long-job",
   arguments: { seconds: 2 },
@@ -92,7 +94,17 @@ describe("probesForRun", () => {
     ).toEqual({ logProbe });
   });
 
+  it("routes the stream notifications check's tool separately", () => {
+    const probes = { logProbe, streamNotificationsProbe };
+    expect(probesForRun(probes, [S494], "2026-07-28")).toEqual(probes);
+    expect(probesForRun(probes, [S494], "2025-11-25")).toEqual({});
+    expect(
+      probesForRun(probes, ["modern-logs-require-log-level"], "2026-07-28"),
+    ).toEqual({ logProbe });
+  });
+
   it("maps each check to the tool it calls", () => {
+    expect(probeKeyFor(S494)).toBe("logProbe");
     expect(probeKeyFor("logging-capability-declared")).toBe("logProbe");
     expect(probeKeyFor("modern-logs-require-log-level")).toBe("logProbe");
     expect(probeKeyFor("readiness-log-level-filtering")).toBe("logProbe");
@@ -147,6 +159,55 @@ describe("probesAfterRun", () => {
     expect(probesAfterRun(saved, {}, {}, "2026-07-28")).toEqual({});
   });
 
+  it("updates only a prompt override whose check ran and preserves siblings", () => {
+    const savedPrompts = {
+      "prompt-embedded-resource-uri-valid": { promptName: "saved-prompt" },
+      "future-prompt-check": { promptName: "sibling-prompt" },
+      "another-saved-sibling": { promptName: "other-prompt" },
+    };
+    const draftPrompts = {
+      "prompt-embedded-resource-uri-valid": {
+        promptName: "draft-prompt",
+        arguments: { name: "Ada" },
+      },
+    };
+    const expectedAfterPromptRun = {
+      promptOverrides: {
+        ...savedPrompts,
+        "prompt-embedded-resource-uri-valid": draftPrompts["prompt-embedded-resource-uri-valid"],
+      },
+    };
+    expect(
+      probesAfterRun(
+        { promptOverrides: savedPrompts },
+        { promptOverrides: draftPrompts },
+        { protocol: ["prompt-embedded-resource-uri-valid"] },
+        "auto",
+      ),
+    ).toEqual(expectedAfterPromptRun);
+    expect(
+      probesAfterRun(
+        { promptOverrides: savedPrompts },
+        { promptOverrides: draftPrompts },
+        { protocol: ["prompts-list"] },
+        "auto",
+      ),
+    ).toEqual({ promptOverrides: savedPrompts });
+    expect(
+      probesAfterRun(
+        { promptOverrides: savedPrompts },
+        {},
+        { protocol: ["prompt-embedded-resource-uri-valid"] },
+        "auto",
+      ),
+    ).toEqual({
+      promptOverrides: {
+        "future-prompt-check": savedPrompts["future-prompt-check"],
+        "another-saved-sibling": savedPrompts["another-saved-sibling"],
+      },
+    });
+  });
+
   it("keeps the Tasks tool by the Tasks picks, on any pin", () => {
     const other = { toolName: "other-job" };
     // Tasks left out: the saved tool stays, the draft's is not saved.
@@ -184,6 +245,25 @@ describe("probesAfterRun", () => {
       ),
     ).toEqual(draft);
   });
+
+  it("keeps the stream notifications override unless that check ran", () => {
+    const saved = { streamNotificationsProbe };
+    const draft = { streamNotificationsProbe: { toolName: "new-stream-log" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-logs-require-log-level"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S494] }, "2025-11-25"),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S494] }, "2026-07-28"),
+    ).toEqual(draft);
+  });
 });
 
 describe("useConformanceProbeStore", () => {
@@ -219,6 +299,17 @@ describe("useConformanceProbeStore", () => {
       loggingCapabilityProbe,
     });
   });
+  it("keeps the stream notifications check's tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const { result } = renderHook(() => useConformanceProbeStore());
+    act(() => result.current.setProbes("alpha", { streamNotificationsProbe }));
+    expect(result.current.probesFor("alpha")).toEqual({
+      streamNotificationsProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
+  });
   it("keeps the OAuth insufficient-scope tool and scope out of browser storage", () => {
     // The server's saved inputs in the backend are the only copy.
     const insufficientScopeProbe = {
@@ -238,6 +329,27 @@ describe("useConformanceProbeStore", () => {
     window.localStorage.setItem(
       "mcpjam.conformance.probes.v1:alpha",
       JSON.stringify({ insufficientScopeProbe }),
+    );
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({});
+  });
+  it("keeps prompt picks out of browser storage", () => {
+    // Convex holds the only saved copy; the browser keeps picks in memory.
+    const promptOverrides = {
+      "prompt-embedded-resource-uri-valid": {
+        promptName: "hello-prompt",
+        arguments: { name: "Ada" },
+      },
+    };
+    const { result, unmount } = renderHook(() => useConformanceProbeStore());
+    act(() => result.current.setProbes("alpha", { promptOverrides }));
+    expect(result.current.probesFor("alpha")).toEqual({ promptOverrides });
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    unmount();
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:alpha",
+      JSON.stringify({ promptOverrides }),
     );
     const next = renderHook(() => useConformanceProbeStore());
     expect(next.result.current.probesFor("alpha")).toEqual({});
@@ -455,5 +567,27 @@ describe("the log level filtering advice's own tool", () => {
     const store = renderHook(() => useConformanceProbeStore());
     act(() => store.result.current.setProbes("log-override-test", after));
     expect(readStoredProbes("log-override-test")).toEqual({ logLevelOverride });
+  });
+});
+
+describe("stream notifications check input (S494)", () => {
+  const STREAM_CHECK = "modern-stream-notifications-relate-to-request";
+
+  it("is set by the shared logging tool when it has no tool of its own", () => {
+    expect(
+      probeInputStatus(STREAM_CHECK, { logProbe: { toolName: "modern-log" } }),
+    ).toBe("set");
+  });
+
+  it("is set by its own tool alone", () => {
+    expect(
+      probeInputStatus(STREAM_CHECK, {
+        streamNotificationsProbe: { toolName: "emit-log" },
+      }),
+    ).toBe("set");
+  });
+
+  it("is missing when neither tool is chosen", () => {
+    expect(probeInputStatus(STREAM_CHECK, {})).toBe("missing");
   });
 });

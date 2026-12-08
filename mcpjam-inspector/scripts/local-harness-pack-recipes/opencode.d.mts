@@ -16,7 +16,7 @@ export declare function loadRecipe(): Promise<{
 export declare function stageRecipe(
   packRoot: string,
   installDependencies: () => void | Promise<void>,
-): Promise<{ bridgeDigest?: string }>;
+): Promise<{ additionalInventoryRoots: string[] }>;
 /** Check the pinned versions, then every file of the target's OpenCode and ripgrep builds against the recorded checksums. */
 export declare function verifyVendorBinary(
   packRoot: string,

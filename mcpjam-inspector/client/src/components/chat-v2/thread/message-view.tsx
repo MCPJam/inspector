@@ -77,11 +77,14 @@ interface MessageViewProps {
   tornDownWidgetIds?: ReadonlySet<string>;
   displayMode?: DisplayMode;
   onDisplayModeChange?: (mode: DisplayMode) => void;
-  onToolApprovalResponse?: (options: { id: string; approved: boolean }) => void;
+  onToolApprovalResponse?: (options: {
+    id: string;
+    approved: boolean;
+  }) => void | Promise<boolean>;
   onForwardingToolApprovalResponse?: (options: {
     id: string;
     approved: boolean;
-  }) => void;
+  }) => void | Promise<boolean>;
   isStreaming?: boolean;
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;

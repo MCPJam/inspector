@@ -1,4 +1,7 @@
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import type { WebTurnEvidenceEvent } from "../services/evals/web-turn-evidence.js";
+import type { HeldWebTurn } from "../services/web-clients/run-web-client-turn.js";
+import type { WebTurnVideo } from "../services/evals/web-turn-video.js";
 import type { WebClientRunContext } from "../services/web-clients/web-client-run.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 import { finishPendingPersist } from "./completed-turn-finalization.js";
@@ -110,6 +113,12 @@ import {
 } from "@/shared/http-tool-calls";
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
 import { AuthChallengeSuspendSignal, ScopeStepUpSuspendSignal, isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
+import {
+  annotateApprovedCalls,
+  hostedResumedCallSink,
+  traceResumedCall,
+} from "./resumed-call-span.js";
+import { pendingApprovalSpan } from "./pending-approval-span.js";
 import {
   approvalStartedResumedCall,
   approvalWaitsForItsOwnResume,
@@ -350,6 +359,7 @@ import {
 } from "./chat-ingestion";
 import { StreamTurnDriver } from "./stream-turn-driver.js";
 import {
+  formatBackendStepSpanId,
   pushAiSdkTrailingErrorSpan,
   pushBackendStepLlmFailureSpans,
   pushBackendStepSuccessSpans,
@@ -380,6 +390,7 @@ import {
 } from "./model-request-payload";
 import { guestIpForwardHeaders, hashGuestSpendIp } from "./guest-spend-ip.js";
 import { isAbortError } from "@/shared/abort-errors";
+import * as partialTurn from "../services/chat-turn/partial-turn-save.js";
 import { serviceCredentialHeaders } from "../services/service-credential.js";
 
 const DEFAULT_MAX_STEPS = DEFAULT_TURN_MAX_STEPS;
@@ -1277,6 +1288,18 @@ export interface MCPJamHandlerOptions
     turnId: string;
   }) => void;
   /**
+   * An eval's web client turn hands back its pictures of the vendor's page.
+   * Set only by the eval driver; a turn without it captures nothing.
+   */
+  onWebTurnEvidence?: (event: WebTurnEvidenceEvent) => void;
+  /**
+   * A web client eval turn's still-open page, for the case's steps on the
+   * vendor's App. Whoever receives it releases it.
+   */
+  onWebTurnHeld?: (held: HeldWebTurn & { promptIndex: number }) => void;
+  /** A web client eval turn's video of the vendor's window, or why there is none. */
+  onWebTurnVideo?: (video: WebTurnVideo) => void;
+  /**
    * Sink for the calls the proxy refused, reported on THIS replica off the
    * results the harness streams back. The eval driver hands them to
    * `finalize-iteration` as the same policy blocks the in-process gate yields.
@@ -1332,7 +1355,7 @@ export interface MCPJamHandlerOptions
    * approval-required tool calls pause the loop until the user answers
    * via the next round-trip. `"auto-deny"` is the synthetic-session
    * path: each approval-required tool call resolves with an
-   * `approval-denied (synthetic session)` error result and the loop
+   * `SYNTHETIC_SESSION_APPROVAL_DENIAL` error result and the loop
    * continues so the model can adapt. Real chat call sites pass
    * `"prompt"` (or omit the option); the synthetic-session runner
    * passes `"auto-deny"`.
@@ -1409,6 +1432,8 @@ export interface MCPJamHandlerOptions
     interruptedLease?: InterruptedTurnLease,
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
   onInterruptedSaveSkipped?: (requestId: string) => Promise<void> | void;
+  /** Chat screen only: saves a stopped or failed turn's trace alone. */
+  onPartialTurn?: partialTurn.OnPartialTurn;
   onStreamComplete?: (turnResult?: TurnResult) => Promise<void> | void;
   /** Starts log delivery only after the harness's MCP route and owner scopes are fixed. */
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
@@ -1692,6 +1717,9 @@ interface LiveTraceTurnContext {
   turnStartedAt: number;
   turnSpans: EvalTraceSpan[];
   turnUsage?: LiveChatTraceUsage;
+  /** The step in flight; its spans are pushed only once it ends. */
+  openStep?: partialTurn.OpenStep;
+  failure?: partialTurn.TurnFailure;
 }
 
 interface StreamResult {
@@ -2495,7 +2523,7 @@ function parseEngineErrorBody(
             ? `${body.error} ${body.details}`
             : body.error
           : `Backend stream error: ${status} ${bodyText}`,
-        ...(body.code ? { code: body.code } : {}),
+        ...(typeof body.code === "string" && body.code ? { code: body.code } : {}),
         ...(body.details ? { details: body.details } : {}),
         ...(typeof body.retryAfter === "number" &&
         Number.isFinite(body.retryAfter)
@@ -2583,6 +2611,7 @@ async function processStream(
   // Who and where a pill minted here is bound to (MJ-008). Required: an
   // approval id minted without it could not be verified on resume.
   approvalBinding: ToolApprovalBinding,
+  approvalMode: StepContext["approvalMode"],
   // Undoes the request's provider-safe aliases, so a call to `cart_add` is
   // handled as the server's `cart.add`.
   toolNameFromWire: (name: string) => string,
@@ -2884,6 +2913,11 @@ async function processStream(
           unfinishedTools.delete(String(chunk.toolCallId));
           const toolCallId = normalizeToolCallId(chunk.toolCallId);
           const serverIdForToolCall = readToolServerId(tools, chunk.toolName);
+          const connection = toolConnectionAttribution(
+            tools[chunk.toolName],
+            chunk.input,
+            toolCallId,
+          );
           // AND THE PAGE TOOL'S BINDING, on the same channel. It rides the
           // tool-call part to the client and back, so an approval resumed in a
           // later request can tell whether the page moved under it — see
@@ -2893,11 +2927,7 @@ async function processStream(
               withPageToolAttributionMetadata(
                 mergeMcpToolConnectionMetadata(
                   chunk.providerMetadata,
-                  toolConnectionAttribution(
-                    tools[chunk.toolName],
-                    chunk.input,
-                    toolCallId,
-                  ),
+                  connection,
                 ),
                 tools[chunk.toolName],
               ),
@@ -2979,6 +3009,19 @@ async function processStream(
                 }) ?? generateToolCallId(),
               toolCallId,
             });
+            if (serverIdForToolCall && approvalMode !== "auto-deny") {
+              traceTurn.turnSpans.push(
+                pendingApprovalSpan({
+                  promptIndex: traceTurn.promptIndex,
+                  stepIndex,
+                  toolCallId,
+                  toolName: chunk.toolName,
+                  serverId: serverIdForToolCall,
+                  connectionId: connection?.connectionId,
+                  approvalMs: Date.now() - traceTurn.turnStartedAt,
+                }),
+              );
+            }
           }
           break;
         }
@@ -4058,6 +4101,16 @@ async function processOneStep(ctx: StepContext): Promise<{
   const beforeStepLength = messageHistory.length;
   const stepStartAbs = Date.now();
   let llmStartAbs = stepStartAbs;
+  const turnMs = (abs: number) => abs - traceTurn.turnStartedAt;
+  const openStep: partialTurn.OpenStep = {
+    spanId: formatBackendStepSpanId(traceTurn.promptIndex, stepIndex),
+    promptIndex: traceTurn.promptIndex,
+    stepIndex,
+    startMs: turnMs(stepStartAbs),
+    modelId,
+    provider,
+  };
+  traceTurn.openStep = openStep;
   const prepared = await hostedContextCompaction.prepareHostedContextCompactionStep(ctx);
   const { result: preparedCompaction, messages: requestMessages, startIndex } = prepared;
   const providerSystemPrompt = normalizeSystemPromptForProvider(prepared.systemPrompt);
@@ -4179,6 +4232,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       // A resend after a busy refusal restarts the model's clock, so time
       // spent waiting for spending admission stays out of its latency.
       if (admissionAttempts++ > 0) llmStartAbs = Date.now();
+      openStep.llmStartMs = turnMs(llmStartAbs);
       return fetch(`${process.env.CONVEX_HTTP_URL}${dispatchPath}`, {
         method: "POST",
         headers: convexHeaders,
@@ -4375,6 +4429,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     // 429 reason on its SSE error event instead of the generic
     // "Backend stream failed during iteration" fallback.
     const parsed = parseEngineErrorBody(res.status, errorText);
+    traceTurn.failure = partialTurn.turnFailure(turnMs(failAbs), parsed.code ?? String(res.status));
     // Site (1): no Error object exists here, so classify from the response
     // itself. A 5xx from our own backend is the hosted-502 class — capture it,
     // because nothing downstream of this point ever will. `parsed.code` is
@@ -4517,6 +4572,7 @@ async function processOneStep(ctx: StepContext): Promise<{
         approvalDecisions,
         messageHistory,
         approvalBinding,
+        approvalMode,
         wireToolNames.fromWire,
         onLiveTextDelta,
         abortSignal,
@@ -4618,6 +4674,8 @@ async function processOneStep(ctx: StepContext): Promise<{
         ? Math.max(0, firstChunkAt - llmStartAbs)
         : undefined,
   };
+  const { finishReason, cost } = harnessSpanMeta;
+  openStep.llm = { ...stepUsage, endMs: turnMs(llmEndAbs), finishReason, cost };
 
   // The tool map this step EXECUTES from: trace-wrapped, then gated to what the
   // step actually advertised. Shared by the pre-pause drain and the normal
@@ -5046,6 +5104,7 @@ async function processOneStep(ctx: StepContext): Promise<{
         };
       }
       const failAbs = Date.now();
+      traceTurn.failure = partialTurn.turnFailure(turnMs(failAbs), attachedFailureCode(error));
       // A failure after this step's spans were recorded replaces them, so the
       // provider call keeps one llm span and is counted once.
       // In place: the traced tools hold this array.
@@ -5259,6 +5318,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     const emptyStepMessage = describeEmptyStepFailure(emptyStepFacts);
     const emptyStepNormalized = describeError(emptyStepMessage);
     const emptyStepOwnedByMcpjam = isMcpjamOwnedEmptyStep(emptyStepFacts);
+    traceTurn.failure = partialTurn.turnFailure(turnMs(llmEndAbs), "provider_empty_response");
     pushBackendStepLlmFailureSpans(
       traceTurn.turnSpans,
       traceTurn.turnStartedAt,
@@ -5480,6 +5540,7 @@ export async function runChatEngineLoop(
     mrtrResume,
     scopeStepUpResume,
     onConversationComplete,
+    onPartialTurn,
     onStreamComplete,
     onStreamWriterReady,
     endpointPath,
@@ -5631,6 +5692,7 @@ export async function runChatEngineLoop(
   let steps = 0;
   let loopSettled = false;
   let aborted = false;
+  let stopAt: number | undefined;
   let stepFailed = false;
   let initialScopeToolCallId: string | undefined;
   let approvalToolCallIds: string[] = [];
@@ -5743,6 +5805,7 @@ export async function runChatEngineLoop(
       } else {
         abortListener = () => {
           aborted = true;
+          stopAt = Date.now();
         };
         abortSignal.addEventListener("abort", abortListener, { once: true });
       }
@@ -5839,6 +5902,7 @@ export async function runChatEngineLoop(
       // Approved calls that paused here (one asked the user something, or
       // needs a sign-in). The turn pauses with them; their resume finishes
       // them, so nothing below answers them.
+      const approvalSpansFrom = traceTurn.turnSpans.length;
       const pausedApprovedCalls = await handlePendingApprovals(
         safeWriter,
         messageHistory,
@@ -5871,6 +5935,12 @@ export async function runChatEngineLoop(
           if (resumedStep.hidden.includes(name)) return earlyToolInputError(tools[name], input);
         },
         operationResume?.toolCallId,
+      );
+      annotateApprovedCalls(
+        traceTurn.turnSpans,
+        approvalSpansFrom,
+        messageHistory,
+        traceTurn.turnStartedAt,
       );
       const settleSuspended = options.settleSuspendedHistoryToolCall;
 
@@ -5945,9 +6015,18 @@ export async function runChatEngineLoop(
         scopeStepUpResumable = false;
         scopeStepUpDispatch = "unknown";
       } else if (operationResume && !aborted) {
-        const resolution = await operationResume.resolve((chunk) =>
-          safeWriter.write(chunk),
-        );
+        // Traced: the run gets a span in this request's trace, and a repeat
+        // after sign-in sends its own `traceparent`.
+        const resolution = await traceResumedCall(
+          operationResume,
+          hostedResumedCallSink({
+            turn: traceTurn,
+            stepIndex: effectiveSteps(),
+            tools,
+            history: messageHistory,
+            toolCallId: operationResume.toolCallId,
+          }),
+        ).resolve((chunk) => safeWriter.write(chunk));
         if (resolution.kind === "complete" || resolution.kind === "recover") {
           const spliced = spliceMrtrToolResult(
             messageHistory,
@@ -6230,6 +6309,7 @@ export async function runChatEngineLoop(
         // a sentence, and re-describing it would throw away the guardrail
         // code that settles ownership.
         const loopFailureCode = attachedFailureCode(error);
+        traceTurn.failure = partialTurn.turnFailure(failAbs - traceTurn.turnStartedAt, loopFailureCode);
         const loopNormalized =
           attachedNormalized(error) ?? describeError(error);
         // Reporter, not a bare logger.error: the old call captured to Sentry
@@ -6345,15 +6425,21 @@ export async function runChatEngineLoop(
         hasToolResult: currentTurnHasToolResult,
         hasUncertainToolResult: currentTurnHasUncertainToolResult,
       });
-      // A handled failure has a settled trace and a failed disposition. An
-      // aborted stream has partial history and follows its cancellation path.
+      // The conversation is saved only for a run that ended normally, a failed
+      // step included. A stopped or thrown run is saved as a trace only, which
+      // writes no transcript, posts no usage and cannot resume or bill a turn,
+      // so Stop still ends upstream spending (inspector#2217).
       if (loopSettled && !aborted) {
+        const built = driver.buildPersistedTrace();
         const trace: PersistedTurnTrace = {
-          ...driver.buildPersistedTrace(),
+          ...built,
           ...inspectorDiscoveryRunMetadata(progressivePlan?.runUnloadedToolCalls),
           requestPayloads: capRequestPayloadsForPersist(
             traceTurn.recordedRequestPayloads,
           ),
+          ...(onPartialTurn
+            ? partialTurn.savedTurnLabels(built.spans, stepFailed, traceTurn.failure)
+            : {}),
         };
         capturedTurnTrace = trace;
         try {
@@ -6393,6 +6479,16 @@ export async function runChatEngineLoop(
             );
           }
         }
+      } else if (onPartialTurn && (aborted || stepFailed)) {
+        const partial = partialTurn.partialTurnTrace({
+          trace: driver.buildPersistedTrace(),
+          signalFired: abortSignal?.aborted === true,
+          abortShaped: aborted,
+          stopAt,
+          failure: traceTurn.failure,
+          openSteps: traceTurn.openStep ? [traceTurn.openStep] : [],
+        });
+        if (partial) await onPartialTurn(partial);
       }
     } finally {
       try {
