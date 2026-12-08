@@ -34,6 +34,7 @@ import {
 } from "@/lib/host-compat/use-host-compat";
 import { ConformanceToolArgs } from "./ConformanceToolArgs";
 import { acceptsEmptyToolArguments } from "./conformance-tool-input";
+import { OWN_INPUT_PROBES } from "@/shared/conformance-own-input-probes";
 import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
@@ -708,45 +709,26 @@ export function ProbeCheckExtra({
       />
     );
   }
-  if (checkId === SERVER_REQUESTS_CHECK) {
+  // S501 and S500 each have their own tool next to the shared input tool.
+  const ownInput = OWN_INPUT_PROBES.find((own) => own.checkId === checkId);
+  if (ownInput) {
+    const ownKey = ownInput.key;
     return (
       <CheckToolField
         probeKey={key}
         tools={tools}
         inherited={probe}
-        override={probes.serverRequestsProbe}
+        override={probes[ownKey]}
         inheritLabel="Use the shared tool that asks for input"
         checkTitle={checkTitle(checkId)}
         onOverrideChange={(next) => {
           const all = { ...probes };
-          if (next) all.serverRequestsProbe = next;
-          else delete all.serverRequestsProbe;
+          if (next) all[ownKey] = next;
+          else delete all[ownKey];
           onProbesChange(all);
         }}
         onInheritedChange={setProbe}
-        onValidChange={(valid) => onValidChange?.(SERVER_REQUESTS_CHECK, valid)}
-      />
-    );
-  }
-  if (checkId === INPUT_REQUEST_KEYS_CHECK) {
-    return (
-      <CheckToolField
-        probeKey={key}
-        tools={tools}
-        inherited={probe}
-        override={probes.inputRequestKeysProbe}
-        inheritLabel="Use the shared tool that asks for input"
-        checkTitle={checkTitle(checkId)}
-        onOverrideChange={(next) => {
-          const all = { ...probes };
-          if (next) all.inputRequestKeysProbe = next;
-          else delete all.inputRequestKeysProbe;
-          onProbesChange(all);
-        }}
-        onInheritedChange={setProbe}
-        onValidChange={(valid) =>
-          onValidChange?.(INPUT_REQUEST_KEYS_CHECK, valid)
-        }
+        onValidChange={(valid) => onValidChange?.(ownInput.checkId, valid)}
       />
     );
   }

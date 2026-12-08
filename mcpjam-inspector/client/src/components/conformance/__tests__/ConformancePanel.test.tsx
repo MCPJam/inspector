@@ -2485,7 +2485,7 @@ describe("ConformanceTab", () => {
         field: "Tool that emits logs",
         row: "Logs Require A Log Level",
         missing: "8 optional checks need input",
-        ready: "4 optional checks need input",
+        ready: "5 optional checks need input",
       },
       {
         suite: "Tasks",
@@ -2608,7 +2608,7 @@ describe("ConformanceTab", () => {
         else
           expect(
             within(header).getByText(
-              inputBadge("4 optional checks need input"),
+              inputBadge("5 optional checks need input"),
             ),
           ).toBeInTheDocument();
       },
@@ -2914,9 +2914,9 @@ describe("ConformanceTab", () => {
       );
 
       expect(screen.getAllByText("Input set")).toHaveLength(4);
-      expect(screen.getAllByText("Needs input")).toHaveLength(16);
+      expect(screen.getAllByText("Needs input")).toHaveLength(17);
       expect(
-        within(header).getByText(inputBadge("5 optional checks need input")),
+        within(header).getByText(inputBadge("6 optional checks need input")),
       ).toBeInTheDocument();
     });
 
@@ -2982,7 +2982,7 @@ describe("ConformanceTab", () => {
       expect(logsCheck).toHaveAttribute("data-state", "checked");
       expect(logsCheck).toBeEnabled();
       expect(header).toHaveTextContent(
-        `${total! - 5}/${total} checks selected`,
+        `${total! - 6}/${total} checks selected`,
       );
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
@@ -3981,7 +3981,7 @@ describe("ConformanceTab", () => {
       });
       expect(advice).toHaveAttribute("data-state", "checked");
 
-      // Five protocol checks still need a tool, so the box shows a dash. A
+      // Six protocol checks still need a tool, so the box shows a dash. A
       // click leaves the suite out, advice included; the next picks it all
       // back and shakes the needs-input tag.
       expect(suite).toHaveAttribute("data-state", "indeterminate");
@@ -3993,7 +3993,7 @@ describe("ConformanceTab", () => {
       expect(advice).toHaveAttribute("data-state", "checked");
       expect(advice).toBeEnabled();
       expect(
-        screen.getByText(inputBadge("5 optional checks need input")),
+        screen.getByText(inputBadge("6 optional checks need input")),
       ).toHaveClass("animate-needs-input-shake");
     });
   });
