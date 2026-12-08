@@ -2654,6 +2654,8 @@ type SubscriptionProbe =
        */
       skipReason: MCPCheckSkipReason;
       details?: Record<string, unknown>;
+      /** Messages read before the stream broke. */
+      messages?: Array<Record<string, unknown>>;
     };
 
 /**
@@ -2765,6 +2767,7 @@ async function probeSubscription(
       skipReason: "could-not-run",
       reason: `The ${LISTEN_METHOD} stream could not be read to a stopping point (${observation.streamError}); reported as a skip rather than a conformance failure`,
       details: { httpStatus: observation.status },
+      messages: observation.messages,
     };
   }
 
@@ -3288,12 +3291,23 @@ async function runModernCheck(
       // Progress on the listen stream, which carries no token, counts too.
       const meta = MODERN_CHECK_METADATA[id];
       return await runProgressCheck(ctx, state, meta, async (probe, at) => {
-        const listen =
-          ctx.config.era === "modern"
-            ? await subscriptionOnce(ctx, state)
-            : undefined;
+        let listen: SubscriptionProbe | undefined;
+        try {
+          if (ctx.config.era === "modern") {
+            listen = await subscriptionOnce(ctx, state);
+          }
+        } catch (error) {
+          ctx.config.signal?.throwIfAborted();
+          if (!isUnreachable(error)) throw error;
+          return couldNotRunResult(
+            meta,
+            `${LISTEN_METHOD} did not reach the server (${errorMessage(error)}), so which progress tokens the server uses is unknown.`
+          );
+        }
         const messages =
-          listen?.kind === "observed" ? listen.observation.messages : [];
+          listen?.kind === "observed"
+            ? listen.observation.messages
+            : (listen?.messages ?? []);
         return await gradeProgressToken(meta, at, probe, messages);
       });
     }

@@ -50,6 +50,10 @@ interface ServerOptions {
   noTools?: boolean;
   /** (2026-07-28) Tokens of progress sent on the listen stream. */
   listenTokens?: unknown[];
+  /** (2026-07-28) The listen stream breaks after its frames. */
+  listenBreaks?: boolean;
+  /** (2026-07-28) The listen request never reaches the server. */
+  listenUnreachable?: boolean;
 }
 
 interface Sent {
@@ -141,8 +145,9 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
             ],
           }),
         });
-      case "subscriptions/listen":
-        return sse([
+      case "subscriptions/listen": {
+        if (options.listenUnreachable) throw new TypeError("fetch failed");
+        const frames = [
           {
             jsonrpc: "2.0",
             method: "notifications/subscriptions/acknowledged",
@@ -152,7 +157,23 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
             },
           },
           ...(options.listenTokens ?? []).map((token) => progress(token, 1)),
-        ]);
+        ];
+        if (!options.listenBreaks) return sse(frames);
+        const body = frames
+          .map((frame) => `event: message\ndata: ${JSON.stringify(frame)}\n\n`)
+          .join("");
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(body));
+            },
+            pull(controller) {
+              controller.error(new Error("connection reset"));
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "text/event-stream" } }
+        );
+      }
       case "tools/call": {
         if (options.callGateway) {
           return new Response("<html>Bad gateway</html>", {
@@ -405,6 +426,29 @@ describe("audit-23a on the 2026-07-28 listen stream", () => {
     expect(
       sentOf(sent, "subscriptions/listen")[0]!.params?._meta
     ).not.toHaveProperty("progressToken");
+    expect(calls(sent)).toHaveLength(0);
+  });
+
+  it("F1: still fails on progress read before the listen stream broke", async () => {
+    const { check } = await run({
+      version: "2026-07-28",
+      server: { own: 1, listenTokens: ["listen"], listenBreaks: true },
+    });
+
+    expect(verdict(check)).toBe("failed");
+    expect(check.details).toMatchObject({ foreignTokens: ["listen"] });
+  });
+
+  it("is a gray setup gap when the listen request never reaches the server", async () => {
+    const { check, sent } = await run({
+      version: "2026-07-28",
+      server: { own: 1, listenUnreachable: true },
+    });
+
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain(
+      "subscriptions/listen did not reach the server (fetch failed)"
+    );
     expect(calls(sent)).toHaveLength(0);
   });
 
