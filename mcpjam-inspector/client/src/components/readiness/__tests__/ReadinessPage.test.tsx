@@ -43,7 +43,7 @@ async function chooseServer(name: string) {
   );
 }
 
-const flag = vi.hoisted(() => ({ plugins: true, value: undefined as boolean | undefined }));
+const flag = vi.hoisted(() => ({ plugins: true as boolean | undefined, value: undefined as boolean | undefined }));
 vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (key: string) =>
     key === "plugins-enabled" ? true : key === "mcpjam-directory-readiness" ? flag.value : undefined,
@@ -141,7 +141,7 @@ vi.mock("@/hooks/usePluginImportApi", () => {
     },
   ];
   return {
-    useProjectPlugins: () => packages,
+    useProjectPlugins: (projectId?: string | null) => projectId ? packages : undefined,
     useProjectPlugin: (id?: string) => packages.find(({ pluginId }) => pluginId === id),
     usePluginVersion: (id?: string) =>
       packages.find(({ versions }) => versions.some(({ pluginVersionId }) => pluginVersionId === id)),
@@ -435,6 +435,32 @@ describe("ReadinessRoute", () => {
     expect(history.getHostedReadinessReport).toHaveBeenCalledExactlyOnceWith(
       "original_a", expect.any(AbortSignal), "proj_1",
     );
+  });
+
+  it.each([false, undefined])("shows saved ChatGPT progress when the plugin flag is %s", async (enabled) => {
+    flag.plugins = enabled;
+    const checked = {
+      ...pluginSubmission(),
+      resultsRunId: "current",
+      steps: placeDirectoryResults({
+        flow: CHATGPT_PLUGIN_FLOW,
+        answers: [],
+        findings: [finding("openai.tools.descriptions", "violated")],
+      }),
+    };
+    api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
+    api.getDirectorySubmission.mockResolvedValue(checked);
+    api.listServerSubmissions.mockResolvedValue([checked]);
+    history.listServerReadinessRuns.mockResolvedValue([
+      { id: "current", submissionId: checked.id, status: "completed", pluginVersionId: "version_7", updatedAt: 3 },
+    ]);
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
+    expect(await screen.findByText("The original run is unavailable for comparison.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "1 blocker remaining" })).toBeVisible();
+    expect(history.getHostedReadinessReport).not.toHaveBeenCalled();
   });
 
   it("shows the dated manual status for each directory on the same server", async () => {

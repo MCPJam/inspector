@@ -83,9 +83,8 @@ export function DirectoryChecks({
   const scope = submissionId ? { projectId, submissionId } : undefined;
   const enabled = usePluginsEnabledState();
   const isChatgpt = flow.directory === "openai";
-  const plugins = useProjectPlugins(
-    isChatgpt && enabled === true ? projectId : null,
-  );
+  const canLoadPackages = isChatgpt && enabled === true;
+  const plugins = useProjectPlugins(canLoadPackages ? projectId : null);
   const selectedPackage = chosenPackage ?? view?.pluginId;
   const packageId = plugins?.some((item) => item.pluginId === selectedPackage)
     ? selectedPackage
@@ -101,7 +100,7 @@ export function DirectoryChecks({
   const resultsRunId = view?.resultsRunId ?? undefined;
   const history = useResultHistory(
     projectId, server.id, flow.directory, submissionId, resultsRunId,
-    enabled === false ? [] : plugins,
+    canLoadPackages ? plugins : [],
   );
   const windowRun = run.run;
   const running =
