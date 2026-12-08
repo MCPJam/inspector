@@ -1,0 +1,222 @@
+import { describe, expect, it } from "vitest";
+import { AUTHORIZATION_REQUIRED_MESSAGE } from "../../src/conformance-authorization.js";
+import {
+  isMissingInputCheck,
+  missingInputMessage,
+} from "../../src/conformance-input.js";
+import { LOGIN_NEEDED_MESSAGE } from "../../src/conformance-login.js";
+import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
+import { createFixtureHandler } from "../support/dual-era-fixture.js";
+
+const ID = "late-cancellation-tolerated";
+const VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25"] as const;
+
+async function run(
+  version: string,
+  mode:
+    | "normal"
+    | "broken"
+    | "login"
+    | "gateway"
+    | "baseline-error"
+    | "unrelated"
+    | "sse"
+    | "timeout" = "normal"
+) {
+  const sent: Array<{
+    method: string;
+    session: string | null;
+    version: string | null;
+    accept: string | null;
+    body?: { method: string; id?: number; params?: { requestId?: number } };
+  }> = [];
+  let completed: number | undefined;
+  let cancelled = false;
+  const discover = createFixtureHandler();
+  const { checks } = await new MCPConformanceTest({
+    serverUrl: "http://localhost/mcp",
+    protocolVersion: version,
+    checkIds: [ID],
+    readinessIds: [],
+    checkTimeout: mode === "timeout" ? 250 : 5_000,
+    fetchFn: async (input, init) => {
+      const req = new Request(input, init);
+      const body = req.method === "POST" ? await req.clone().json() : undefined;
+      sent.push({
+        method: req.method,
+        session: req.headers.get("mcp-session-id"),
+        version: req.headers.get("mcp-protocol-version"),
+        accept: req.headers.get("accept"),
+        body,
+      });
+      if (mode === "login") return new Response(null, { status: 401 });
+      if (req.method === "DELETE") return new Response(null, { status: 204 });
+      const reply = (result: object) => ({
+        jsonrpc: "2.0",
+        id: body.id,
+        result,
+      });
+      const error = (id: number) =>
+        Response.json(
+          {
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32603, message: "Ping failed" },
+          },
+          { status: 500 }
+        );
+      switch (body.method) {
+        case "server/discover":
+          return discover(req);
+        case "initialize":
+          return Response.json(
+            reply({
+              protocolVersion: version,
+              capabilities: {},
+              serverInfo: { name: "fixture", version: "1.0.0" },
+            }),
+            { headers: { "Mcp-Session-Id": "audit-21-session" } }
+          );
+        case "notifications/initialized":
+          return new Response(null, { status: 202 });
+        case "notifications/cancelled":
+          cancelled =
+            body.params?.requestId === completed && completed !== undefined;
+          return new Response(null, { status: 202 });
+        case "ping":
+          if (mode === "baseline-error" || (cancelled && mode === "broken"))
+            return error(body.id);
+          if (cancelled && mode === "unrelated") return error(body.id + 1);
+          if (cancelled && mode === "gateway")
+            return new Response("Bad gateway", { status: 500 });
+          if (cancelled && mode === "timeout") {
+            return new Promise<Response>((_, reject) => {
+              req.signal.addEventListener(
+                "abort",
+                () => reject(req.signal.reason),
+                { once: true }
+              );
+            });
+          }
+          completed = body.id;
+          if (mode === "sse") {
+            return new Response(`data: ${JSON.stringify(reply({}))}\n\n`, {
+              headers: { "Content-Type": "text/event-stream" },
+            });
+          }
+          return Response.json(reply({}));
+        default:
+          throw new Error(`Unexpected fixture request: ${body.method}`);
+      }
+    },
+  }).run();
+  expect(checks.map((check) => check.id)).toEqual([ID]);
+  return { check: checks[0]!, sent };
+}
+
+describe(ID, () => {
+  it.each(VERSIONS)(
+    "P1: passes a session that answers after a late cancel on %s",
+    async (version) => {
+      const { check, sent } = await run(version);
+      expect(check.status).toBe("passed");
+      expect(sent.map(({ method, body }) => body?.method ?? method)).toEqual([
+        "initialize",
+        "notifications/initialized",
+        "ping",
+        "notifications/cancelled",
+        "ping",
+        "DELETE",
+      ]);
+      expect(sent[0]).toMatchObject({ session: null, version: null });
+      for (const request of sent.slice(1)) {
+        expect(request).toMatchObject({ session: "audit-21-session", version });
+      }
+      for (const request of sent.slice(0, -1)) {
+        expect(request.accept).toBe("application/json, text/event-stream");
+      }
+      expect(sent[3]!.body).not.toHaveProperty("id");
+      expect(sent[3]!.body?.params?.requestId).toBe(sent[2]!.body?.id);
+      expect(sent[4]!.body?.id).not.toBe(sent[2]!.body?.id);
+    }
+  );
+
+  it("F1: fails when the follow-up ping returns its own JSON-RPC error", async () => {
+    const { check, sent } = await run("2025-11-25", "broken");
+    expect(check).toMatchObject({
+      status: "failed",
+      error: {
+        message: expect.stringContaining(
+          "The first ping succeeded, but the next ping returned a JSON-RPC error after the cancellation."
+        ),
+      },
+      details: { status: 500, errorCode: -32603 },
+    });
+    expect(sent.filter(({ body }) => body?.method === "ping")).toHaveLength(2);
+  });
+
+  it("W1: treats a login wall as a setup skip", async () => {
+    const { check, sent } = await run("2025-11-25", "login");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: AUTHORIZATION_REQUIRED_MESSAGE },
+    });
+    expect(isMissingInputCheck(check)).toBe(true);
+    expect(missingInputMessage(check)).toBe(LOGIN_NEEDED_MESSAGE);
+    expect(sent.map(({ body }) => body?.method)).toEqual(["initialize"]);
+  });
+
+  it.each(["normal", "broken", "login"] as const)(
+    "skips without probing 2026-07-28 (%s)",
+    async (mode) => {
+      const { check, sent } = await run("2026-07-28", mode);
+      expect(check).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+      });
+      expect(sent.map(({ body }) => body?.method)).toEqual(["server/discover"]);
+    }
+  );
+
+  it("reads successful pings carried as SSE", async () => {
+    const { check } = await run("2025-11-25", "sse");
+    expect(check.status).toBe("passed");
+  });
+
+  it("does not send a late cancel if the baseline ping did not succeed", async () => {
+    const { check, sent } = await run("2025-11-25", "baseline-error");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: {
+        message: expect.stringContaining(
+          "The first ping did not return a matching JSON-RPC result"
+        ),
+      },
+    });
+    expect(sent.map(({ body }) => body?.method)).not.toContain(
+      "notifications/cancelled"
+    );
+  });
+
+  it.each([
+    ["gateway", "HTTP 500 with no JSON-RPC error body"],
+    [
+      "unrelated",
+      "The follow-up ping did not return a matching JSON-RPC response",
+    ],
+    ["timeout", "did not answer within"],
+  ] as const)(
+    "does not fail on an inconclusive %s follow-up",
+    async (mode, message) => {
+      const { check } = await run("2025-11-25", mode);
+      expect(check).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        error: { message: expect.stringContaining(message) },
+      });
+      expect(isMissingInputCheck(check)).toBe(false);
+    }
+  );
+});
