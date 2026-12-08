@@ -40,7 +40,7 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import { READINESS_CATALOG } from "../../conformance-catalog.js";
-import { extractNodeErrno } from "../../error-describer/node-errno.js";
+import { isUnansweredRequest, isUnreachable } from "./request-errors.js";
 import type {
   MCPReadinessOutcome,
   MCPCheckSkipReason,
@@ -85,6 +85,7 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
+import { runNoServerRequestsOnStream } from "./server-requests-on-stream.js";
 import { probeStateOnlyRounds } from "../raw-request-state.js";
 import {
   needsSetupDetails,
@@ -124,6 +125,11 @@ import {
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
+import {
+  STREAM_NOTIFICATIONS_LOG_LEVEL,
+  STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+  runStreamNotificationsCheck,
+} from "./stream-notifications.js";
 import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
@@ -269,6 +275,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
   },
+  "modern-no-server-requests-on-stream": {
+    id: "modern-no-server-requests-on-stream",
+    category: "protocol",
+    title: "No Server Requests On Answer Streams",
+    description:
+      "An SSE stream answering a request carries only notifications and the final response, never a request from the server. SSE answers the run already got are read too.",
+  },
   "modern-cacheable-result-hints": {
     id: "modern-cacheable-result-hints",
     category: "protocol",
@@ -401,6 +414,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
   },
+  "modern-stream-notifications-relate-to-request": {
+    id: "modern-stream-notifications-relate-to-request",
+    category: "transport",
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
+  },
   "modern-subscription-ack-precedes-notifications": {
     id: "modern-subscription-ack-precedes-notifications",
     category: "transport",
@@ -463,6 +483,8 @@ async function modernProbe(
     name?: string;
     clientCapabilities?: Record<string, unknown>;
     logLevel?: string;
+    /** `_meta.progressToken`; absent ⇒ the request carries none. */
+    progressToken?: string | number;
     /** `Mcp-Param-*` headers for a `tools/call`. See {@link modernToolCall}. */
     paramHeaders?: Record<string, string>;
     headerOverrides?: Record<string, string>;
@@ -481,8 +503,8 @@ async function modernProbe(
      */
     headerNameTransform?: (name: string) => string;
     envelopeVersion?: string;
-    /** More `_meta` keys for the body, such as `progressToken`. */
-    meta?: Record<string, unknown>;
+    /** Read an SSE answer as it arrives, keeping events before a broken read. */
+    observeSse?: boolean;
   }
 ): Promise<RawHttpResult> {
   const version = protocolVersion(ctx);
@@ -512,8 +534,9 @@ async function modernProbe(
       protocolVersion: options.envelopeVersion ?? version,
       clientCapabilities: options.clientCapabilities,
       logLevel: options.logLevel,
-      meta: options.meta,
+      progressToken: options.progressToken,
     }),
+    ...(options.observeSse ? { observeSse: true } : {}),
   });
 }
 
@@ -2399,6 +2422,8 @@ async function captureLogProbe(
     attempts.push(response);
     return { response, attempts };
   } catch (error) {
+    // A cancelled run stops here; it is not a probe the server failed.
+    ctx.config.signal?.throwIfAborted();
     return {
       unavailable: couldNotRunResult(
         meta,
@@ -2549,6 +2574,39 @@ async function runLogLevelCheck(
   return passedResult(meta, Date.now() - startedAt, details);
 }
 
+/** S494; the grading lives in `stream-notifications.ts`. */
+async function runStreamNotifications(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<MCPCheckResult> {
+  const meta =
+    MODERN_CHECK_METADATA["modern-stream-notifications-relate-to-request"];
+  const startedAt = Date.now();
+  // A call the check's timer ended saw no answer, so it is no failure. The
+  // run's own abort still ends the run.
+  return await couldNotRunOnTimeout(meta, ctx.config, () =>
+    runStreamNotificationsCheck(meta, startedAt, {
+      probe: ctx.config.streamNotificationsProbe ?? ctx.config.logProbe,
+      inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
+      send: (probe, paramHeaders) =>
+        modernProbe(ctx, {
+          id: 7910,
+          method: "tools/call",
+          params: { name: probe.toolName, arguments: probe.arguments ?? {} },
+          name: probe.toolName,
+          logLevel: STREAM_NOTIFICATIONS_LOG_LEVEL,
+          progressToken: STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+          paramHeaders,
+          // A stream that breaks after an unrelated notice still showed it.
+          observeSse: true,
+        }),
+      signal: ctx.config.signal,
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "logProbe", status),
+    })
+  );
+}
+
 /**
  * Outcome of the shared subscription probe: either an observed stream, or a
  * reason none could be observed. A reason is always a SKIP for both
@@ -2665,6 +2723,22 @@ async function probeSubscription(
     };
   }
 
+  // Stream frames reach the run-wide record here rather than at the
+  // `rawRequest` seam: the listen body is read INCREMENTALLY and legitimately
+  // never ends, so the buffering capture that feeds every other raw probe
+  // cannot see it. Without this the schema check would silently skip every
+  // subscription notification a run observed. Recorded before the outcome
+  // checks, so frames read before a stream broke still count.
+  ctx.recorder?.recordStreamMessages(observation.messages, {
+    origin: `${LISTEN_METHOD} stream`,
+    requestMethod: LISTEN_METHOD,
+    requestId: observation.subscriptionId,
+    sseStream: {
+      requestMethod: LISTEN_METHOD,
+      protocolVersion: protocolVersion(ctx),
+    },
+  });
+
   if (observation.outcome === "not-a-stream") {
     const code = (
       observation.json as { error?: { code?: unknown } } | undefined
@@ -2684,17 +2758,6 @@ async function probeSubscription(
       details: { httpStatus: observation.status },
     };
   }
-
-  // Stream frames reach the run-wide record here rather than at the
-  // `rawRequest` seam: the listen body is read INCREMENTALLY and legitimately
-  // never ends, so the buffering capture that feeds every other raw probe
-  // cannot see it. Without this the schema check would silently skip every
-  // subscription notification a run observed.
-  ctx.recorder?.recordStreamMessages(observation.messages, {
-    origin: `${LISTEN_METHOD} stream`,
-    requestMethod: LISTEN_METHOD,
-    requestId: observation.subscriptionId,
-  });
 
   return { kind: "observed", observation };
 }
@@ -2910,31 +2973,6 @@ const RESULT_TYPE_CHECK_IDS = new Set<ModernCheckId>([
 ]);
 
 /**
- * A request the run's own timer ended. `rawRequest` aborts without a reason,
- * so it surfaces as an `AbortError` once the run itself was not cancelled.
- */
-function isUnansweredRequest(error: unknown): boolean {
-  return (
-    isRequestTimeoutError(error) ||
-    (error instanceof Error && error.name === "AbortError")
-  );
-}
-
-/**
- * A request that never reached the server: fetch rejects it with a
- * `TypeError`, "fetch failed" in Node (with the errno, like `ECONNREFUSED`, in
- * its `cause`) and "Failed to fetch" in browsers. Any other `TypeError` is a
- * bug on our side, and must not read as an unreachable server.
- */
-function isUnreachable(error: unknown): boolean {
-  return (
-    error instanceof TypeError &&
-    (extractNodeErrno(error) !== undefined ||
-      /^(fetch failed|failed to fetch)$/i.test(error.message))
-  );
-}
-
-/**
  * A check that read nothing because the shared `server/discover` probe got no
  * result names that probe's check: it is where to look first. The status stays
  * in `details`, so a 401 is still recognized as a login to fix.
@@ -3061,6 +3099,13 @@ async function runModernCheck(
     }
     case "modern-input-required-only-on-mrtr-methods":
       return await runInputRequiredMethods(ctx, state, cacheableProbes, startedAt);
+    case "modern-no-server-requests-on-stream":
+      return await runNoServerRequestsOnStream(
+        MODERN_CHECK_METADATA[id],
+        ctx.config,
+        { discover: () => discoverOnce(ctx, state) },
+        startedAt
+      );
     case "modern-result-type-known": {
       const result = blamedOnDiscover(
         runResultTypeKnownCheck(
@@ -3187,7 +3232,8 @@ async function runModernCheck(
                 method: "tools/call",
                 params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
                 name: fixture.toolName,
-                meta: { progressToken },
+                progressToken,
+                observeSse: true,
               },
               attempts
             ),
@@ -3198,6 +3244,8 @@ async function runModernCheck(
     }
     case "modern-logs-require-log-level":
       return await runLogLevelCheck(ctx, state);
+    case "modern-stream-notifications-relate-to-request":
+      return await runStreamNotifications(ctx, state);
     case "modern-subscription-ack-precedes-notifications":
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":

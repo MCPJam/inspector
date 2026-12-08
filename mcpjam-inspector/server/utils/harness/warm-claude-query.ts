@@ -189,7 +189,7 @@ async function mcpjamOpenClaudeTurn(spec, turn, start) {
 
 export function patchWarmClaudeQuery(source: string): string {
   if (source.includes("async function mcpjamOpenClaudeTurn(")) return source;
-  const open = "const q = claudeSdk.query({";
+  const open = /\b((?:const )?q = )claudeSdk\.query\(\{/;
   const end = "abortSignal: abortCtl.signal\n    }\n  });";
   const close = /await q\.return\?\.\(\s*void 0\s*\);/;
   const hostTool = "const [input, extra] = handlerArgs;";
@@ -199,7 +199,7 @@ export function patchWarmClaudeQuery(source: string): string {
   const toolResult =
     settled + '\n      emit({\n        type: "tool-result",\n        toolCallId,';
   if (
-    !source.includes(open) ||
+    !open.test(source) ||
     !source.includes(end) ||
     !close.test(source) ||
     !source.includes(hostTool) ||
@@ -210,7 +210,7 @@ export function patchWarmClaudeQuery(source: string): string {
   }
   return (
     source
-      .replace(open, "const q = await mcpjamOpenClaudeTurn({")
+      .replace(open, "$1await mcpjamOpenClaudeTurn({")
       .replace(end, "abortSignal: abortCtl.signal\n    }\n  }, turn, start);")
       .replace(
         hostTool,

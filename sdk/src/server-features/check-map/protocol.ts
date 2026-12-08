@@ -65,6 +65,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-result-type-present": ["tool-results.result-type"],
   "modern-result-type-known": ["tool-results.result-type"],
   "modern-input-required-only-on-mrtr-methods": ["mrtr.supported-requests"],
+  "modern-no-server-requests-on-stream": ["transport.streamable-http"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-values-valid": ["caching.ttl-ms", "caching.cache-scope"],
@@ -100,6 +101,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // passes too (sending logs is a MAY), so a pass shows neither the messages
   // nor the per-request level.
   "modern-logs-require-log-level": "excluded",
+  "modern-stream-notifications-relate-to-request": "excluded",
   "modern-subscription-ack-precedes-notifications": [
     "subscriptions.listen",
     "subscriptions.acknowledged",

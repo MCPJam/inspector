@@ -35,6 +35,8 @@ const VERSIONS = [
 type Version = (typeof VERSIONS)[number];
 
 interface ServerOptions {
+  toolError?: boolean;
+  streamEnd?: "reset" | "cut-progress" | "cut-result";
   discoveryFailure?: boolean;
   headerMismatchOnce?: boolean;
   retryFailure?: boolean;
@@ -154,17 +156,38 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
           : {
               jsonrpc: "2.0",
               id: message.id,
-              result: complete({ content: [{ type: "text", text: "Done" }] }),
+              result: complete({
+                content: [{ type: "text", text: "Done" }],
+                ...(options.toolError ? { isError: true } : {}),
+              }),
             };
-        return new Response(
-          [...frames, answer]
-            .map((frame) => `event: message\ndata: ${JSON.stringify(frame)}\n\n`)
-            .join(""),
-          {
-            status: callError?.status ?? 200,
-            headers: { "Content-Type": "text/event-stream" },
-          }
-        );
+        const encode = (frame: unknown) =>
+          `event: message\ndata: ${JSON.stringify(frame)}\n\n`;
+        const updates = frames.map(encode).join("");
+        const headers = { "Content-Type": "text/event-stream" };
+        if (options.streamEnd === "reset") {
+          let sent = false;
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                if (sent) {
+                  controller.error(new Error("connection reset"));
+                  return;
+                }
+                sent = true;
+                controller.enqueue(new TextEncoder().encode(updates));
+              },
+            }),
+            { headers }
+          );
+        }
+        const body = options.streamEnd === "cut-progress"
+          ? updates
+          : updates + encode(answer);
+        return new Response(options.streamEnd ? body.trimEnd() : body, {
+          status: callError?.status ?? 200,
+          headers,
+        });
       }
       default:
         return json({ error: { code: -32601, message: "Method not found" } });
@@ -330,6 +353,34 @@ describe("S304 on 2025-11-25 and 2026-07-28", () => {
     expect(check.error?.message).toContain(
       "tools/call hello-progress was refused with HTTP 200 and -32603"
     );
+  });
+
+  it.each(both)("reports a tool error before two updates as could not run (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [1], toolError: true } });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details).toMatchObject({ toolError: true });
+  });
+
+  it.each(both)("keeps a decrease even when the tool reports an error (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [3, 2], toolError: true } });
+    expect(verdict(check)).toBe("failed");
+  });
+
+  it.each(both)("keeps completed progress updates before a reset (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [3, 2], streamEnd: "reset" } });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details).toMatchObject({ progressValues: [3, 2] });
+  });
+
+  it.each(both)("ignores an unterminated progress event (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [3, 2], streamEnd: "cut-progress" } });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details).toMatchObject({ progressValues: [3] });
+  });
+
+  it.each(both)("ignores an unterminated tool result (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [1], streamEnd: "cut-result" } });
+    expect(verdict(check)).toBe("could-not-run");
   });
 
   it.each(both)("could not run when a gateway answers the call (%s)", async (version) => {

@@ -633,6 +633,7 @@ async function prepareWithReservedRuntime(outer: {
       sessionId: args.sessionId,
       runtimeId: plan.runtime.runtimeId,
       workspaceGrantId: plan.target.workspaceGrantId,
+      grantId: plan.grantId,
       brokerRunId: credential.brokerRunId,
       // The MCP relay closes with the gateway, or on its own without one.
       gateway: started
@@ -726,6 +727,9 @@ async function prepareWithReservedRuntime(outer: {
       workspaceGrantId: plan.target.workspaceGrantId,
       credentialKind: credential.kind,
       runtimeDigest: runtimeStatus.digest,
+      bindGrant: (grantId) => {
+        sessionRecord.grantId = grantId;
+      },
       restartWallClock: () => supervisor.restartWallClock(args.sessionId),
       rebindLease: (next) => {
         credential.rebind(next);

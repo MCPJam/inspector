@@ -24,6 +24,7 @@ import { legacyInitialize } from "../legacy-handshake.js";
 import {
   DEFAULT_LEGACY_PROTOCOL_VERSION,
   answeredInFrontOfServer,
+  dispatched,
   inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcNotifications,
@@ -98,7 +99,7 @@ export function progressValues(
   token: string
 ): number[] {
   const values: number[] = [];
-  for (const notification of jsonRpcNotifications(result)) {
+  for (const notification of jsonRpcNotifications(dispatched(result))) {
     if (notification.method !== "notifications/progress") continue;
     const params = notification.params;
     if (params === null || typeof params !== "object") continue;
@@ -182,14 +183,23 @@ export async function gradeProgressValues(
       details
     );
   }
-  if (jsonRpcResult(result) === undefined) {
+  const delivered = dispatched(result);
+  const payload = jsonRpcResult(delivered);
+  if (payload === undefined || payload.isError === true) {
     const setup = await probe.badArgs(
       tool.toolName,
       tool.arguments,
       result.status
     );
     if (setup) return setup;
-    const error = jsonRpcError(result);
+    if (payload?.isError === true) {
+      return couldNotRunResult(
+        meta,
+        `tools/call ${tool.toolName} reported a tool error before two progress updates arrived.`,
+        { ...details, toolError: true }
+      );
+    }
+    const error = jsonRpcError(delivered);
     const problem = error
       ? `tools/call ${tool.toolName} was refused with HTTP ${result.status} and ${error.code} (${error.message})`
       : `tools/call ${tool.toolName} returned HTTP ${result.status} with no JSON-RPC result`;
@@ -260,6 +270,7 @@ export async function runLegacyProgressValuesCheck(
           ctx,
           await rawRequest(ctx, {
             headers: legacyHeaders({ protocolVersion, sessionId }),
+            observeSse: true,
             body: {
               jsonrpc: "2.0",
               id,

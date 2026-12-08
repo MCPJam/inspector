@@ -2484,7 +2484,7 @@ describe("ConformanceTab", () => {
         suite: "Protocol",
         field: "Tool that emits logs",
         row: "Logs Require A Log Level",
-        missing: "5 optional checks need input",
+        missing: "6 optional checks need input",
         ready: "3 optional checks need input",
       },
       {
@@ -2893,14 +2893,14 @@ describe("ConformanceTab", () => {
       });
       expect(header).toHaveAttribute("aria-expanded", "false");
       expect(
-        within(header).getByText(inputBadge("6 optional checks need input")),
+        within(header).getByText(inputBadge("7 optional checks need input")),
       ).toBeInTheDocument();
       // The protocol suite runs without these tools, so the badge says so.
       expect(within(header).getByText("optional").tagName).toBe("EM");
 
       fireEvent.click(header);
       // Six protocol checks, the log advice, and eleven Tasks checks.
-      expect(screen.getAllByText("Needs input")).toHaveLength(18);
+      expect(screen.getAllByText("Needs input")).toHaveLength(19);
       await waitFor(() =>
         expect(
           screen.getByRole("combobox", { name: "Tool that emits logs" }),
@@ -2913,7 +2913,7 @@ describe("ConformanceTab", () => {
         screen.getByRole("option", { name: toolOption("echo", "read-only") }),
       );
 
-      expect(screen.getAllByText("Input set")).toHaveLength(3);
+      expect(screen.getAllByText("Input set")).toHaveLength(4);
       expect(screen.getAllByText("Needs input")).toHaveLength(15);
       expect(
         within(header).getByText(inputBadge("4 optional checks need input")),
@@ -2951,7 +2951,7 @@ describe("ConformanceTab", () => {
 
       // The box toggles: the dash leaves the suite out, and selecting all
       // again shakes the needs-input tag as it comes back.
-      const badge = inputBadge("6 optional checks need input");
+      const badge = inputBadge("7 optional checks need input");
       expect(within(header).getByText(badge)).not.toHaveClass(
         "animate-needs-input-shake",
       );
@@ -3028,7 +3028,7 @@ describe("ConformanceTab", () => {
         "No tool on this server declares an output schema, so this check does not apply.",
       );
       expect(
-        within(header).getByText(inputBadge("5 optional checks need input")),
+        within(header).getByText(inputBadge("6 optional checks need input")),
       ).toBeInTheDocument();
     });
 
@@ -3064,6 +3064,50 @@ describe("ConformanceTab", () => {
       expect(
         screen.queryByRole("combobox", { name: "Tool that asks for input" }),
       ).toBeNull();
+    });
+
+    it("judges the stream notifications check by its own tool, not the shared one", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          {
+            name: "plain",
+            annotations: { readOnlyHint: true },
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+      // The shared tool still lacks its required argument.
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that emits logs" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Stream Notifications Belong To The Request/,
+      });
+      expect(row).toHaveTextContent("Needs input");
+
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that emits logs for Stream Notifications Belong To The Request",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("plain", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Input set");
     });
 
     it.each(["auto", "2025-03-26"])(
@@ -3492,6 +3536,9 @@ describe("ConformanceTab", () => {
         screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
       );
       fireEvent.click(
+        screen.getByRole("checkbox", { name: "Run Stream Notifications Belong To The Request" }),
+      );
+      fireEvent.click(
         screen.getByRole("checkbox", { name: "Run Log Level Filtering" }),
       );
       expect(
@@ -3506,6 +3553,9 @@ describe("ConformanceTab", () => {
       );
       expect(mockRunProtocol.mock.calls[0]![1].checkIds).not.toContain(
         "logging-capability-declared",
+      );
+      expect(mockRunProtocol.mock.calls[0]![1].checkIds).not.toContain(
+        "modern-stream-notifications-relate-to-request",
       );
     });
 
@@ -3546,6 +3596,9 @@ describe("ConformanceTab", () => {
       fireEvent.click(
         screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
       );
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Run Stream Notifications Belong To The Request" }),
+      );
       expect(
         screen.getByRole("combobox", { name: "Tool that emits logs" }),
       ).toHaveTextContent("echo");
@@ -3562,6 +3615,9 @@ describe("ConformanceTab", () => {
       expect(sent.probes).toEqual({ logProbe: { toolName: "echo" } });
       expect(sent.checkIds).not.toContain("modern-logs-require-log-level");
       expect(sent.checkIds).not.toContain("logging-capability-declared");
+      expect(sent.checkIds).not.toContain(
+        "modern-stream-notifications-relate-to-request",
+      );
       expect(sent.readinessIds).toContain("readiness-log-level-filtering");
       expect(sent.readinessIds).not.toContain("readiness-session-termination");
     });
