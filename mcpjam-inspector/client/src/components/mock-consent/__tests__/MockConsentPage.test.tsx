@@ -345,7 +345,7 @@ describe("MockConsentPage", () => {
     await openPage();
     await userEvent.click(screen.getByRole("button", { name: "Allow" }));
     expect(
-      await screen.findByText("Couldn't send your answer"),
+      await screen.findByText("Couldn't send your answer. Try again."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
     expect(assign).not.toHaveBeenCalled();
@@ -356,7 +356,7 @@ describe("MockConsentPage", () => {
     await openPage();
     await userEvent.click(screen.getByRole("button", { name: "Allow" }));
     expect(
-      await screen.findByText("Couldn't send your answer"),
+      await screen.findByText("Couldn't send your answer. Try again."),
     ).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
   });
@@ -452,7 +452,9 @@ describe("MockConsentPage", () => {
     serve({ status: 500, body: { message: "Internal" } });
     await openPage();
     expect(
-      await screen.findByText("Couldn't load this sign-in request"),
+      await screen.findByText(
+        "Couldn't load this sign-in request. Start sign-in again from the app.",
+      ),
     ).toBeInTheDocument();
     serve({});
     await userEvent.click(screen.getByRole("button", { name: /Retry/ }));

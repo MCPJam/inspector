@@ -256,7 +256,10 @@ export function ConsentForm({
       ) : null}
       {failed ? (
         <ErrorCard
-          error={failureCard(failed.error, "Couldn't send your answer")}
+          error={failureCard(
+            failed.error,
+            "Couldn't send your answer. Try again.",
+          )}
           onRetry={() => void decide(failed.again)}
         />
       ) : null}

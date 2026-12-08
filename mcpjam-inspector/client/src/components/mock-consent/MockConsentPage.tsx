@@ -143,7 +143,10 @@ export function MockConsentPage() {
         <Working>Opening this sign-in request…</Working>
       ) : view.kind === "failed" ? (
         <ErrorCard
-          error={failureCard(view.error, "Couldn't load this sign-in request")}
+          error={failureCard(
+            view.error,
+            "Couldn't load this sign-in request. Start sign-in again from the app.",
+          )}
           onRetry={() => void load()}
         />
       ) : reason === "sign_in_required" || reason === "no_project_access" ? (
