@@ -4,9 +4,7 @@ import {
   type ModelSelection as SavedModel,
 } from "@mcpjam/sdk/browser";
 import { z } from "zod";
-import type { ModelSelection } from "@/components/environment-composer/environment-stack";
-
-type Draft = { hostIds?: string[]; models?: Record<string, ModelSelection> };
+import { emptyModelSelection, type ModelSelection } from "@/components/environment-composer/environment-stack";
 
 const draftSchema = z.object({
   hostIds: z.array(z.string()).optional(),
@@ -16,13 +14,11 @@ const draftSchema = z.object({
       modelId: z.string(),
       selection: z.custom<SavedModel>(isModelSelection).optional(),
     })),
-  })).optional(),
+  })),
 });
 
-// The picker is a one-run override. Keep it in this tab when the person
-// leaves to configure a prerequisite or a server redirects for sign-in.
-export function useSuiteRunModelDraft(key: string | null) {
-  const [draft, setDraft] = useState<Draft | null>(() => {
+export function useSuiteRunModelDraft(key: string | null, defaults: Record<string, ModelSelection>) {
+  const [draft, setDraft] = useState<z.infer<typeof draftSchema> | null>(() => {
     if (!key) return null;
     try {
       const parsed = draftSchema.safeParse(
@@ -34,7 +30,17 @@ export function useSuiteRunModelDraft(key: string | null) {
       return null;
     }
   });
-  const updateDraft = (next: Draft | null) => {
+  const defaultHosts = Object.keys(defaults);
+  const selections = draft ? Object.fromEntries(
+    (draft.hostIds ?? defaultHosts).map((id) => [id, draft.models[id] ?? defaults[id] ?? emptyModelSelection()]),
+  ) : defaults;
+  const updateDraft = (picks: typeof selections | null) => {
+    const hostIds = picks ? Object.keys(picks) : [];
+    // Untouched rows still refer to the current defaults. Rebuild them after settings changes.
+    const next = picks && {
+      hostIds: hostIds.length === defaultHosts.length && hostIds.every((id, i) => id === defaultHosts[i]) ? undefined : hostIds,
+      models: Object.fromEntries(Object.entries(picks).filter(([id, model]) => model !== defaults[id])),
+    };
     setDraft(next);
     if (!key) return;
     try {
@@ -44,5 +50,5 @@ export function useSuiteRunModelDraft(key: string | null) {
       console.debug("Evaluate run picks could only be kept in memory");
     }
   };
-  return [draft, updateDraft] as const;
+  return [selections, updateDraft] as const;
 }

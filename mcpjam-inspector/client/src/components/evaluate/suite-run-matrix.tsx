@@ -451,11 +451,6 @@ export function ConfiguredSuiteRunReview(
   const lossless = capabilities?.environmentDerivation === true;
   const ensure = useEnsureAdhocEnvironments();
   const convex = useConvex();
-  const [draft, saveDraft] = useSuiteRunModelDraft(
-    reviewProps.caseTitle === undefined
-      ? `mcpjam:eval-run-models:v2:${projectId}:${suite._id}`
-      : null,
-  );
   // A suite WITHOUT environments (made before "Where it runs", or reported by
   // an SDK) runs one-run cells composed here: a server group, clients and
   // models. The suite itself is never changed.
@@ -491,19 +486,12 @@ export function ConfiguredSuiteRunReview(
         new Set(availableModels.map((model) => String(model.id))),
       )
     : seedRunMatrix(suite, environments);
-  // Suite settings can change while the sheet is closed.
-  const selections = Object.fromEntries(
-    (draft?.hostIds ?? Object.keys(defaults)).map((id) => [
-      id,
-      draft?.models?.[id] ?? defaults[id] ?? emptyModelSelection(),
-    ]),
+  const [selections, setDraft] = useSuiteRunModelDraft(
+    reviewProps.caseTitle === undefined
+      ? `mcpjam:eval-run-models:v2:${projectId}:${suite._id}`
+      : null,
+    defaults,
   );
-  const selectHosts = (hostIds: string[]) => {
-    const models = Object.fromEntries(
-      Object.entries(draft?.models ?? {}).filter(([id]) => hostIds.includes(id)),
-    );
-    saveDraft({ hostIds, models });
-  };
   const group = withoutSetups
     ? (pickedGroup ?? seedSuiteRunGroup(suite, groups))
     : null;
@@ -560,7 +548,7 @@ export function ConfiguredSuiteRunReview(
   const props = {
     ...reviewProps,
     onClose: (options?: { preserveDraft: boolean }) => {
-      if (!options?.preserveDraft) saveDraft(null);
+      if (!options?.preserveDraft) setDraft(null);
       reviewProps.onClose();
     },
     preflight: useSuiteRunPreflight({
@@ -776,13 +764,26 @@ export function ConfiguredSuiteRunReview(
                   }
                   modelsEditable
                   inModal
-                  onHostsChange={selectHosts}
+                  onHostsChange={(ids) =>
+                    setDraft(
+                      Object.fromEntries(
+                        ids.map((id) => [
+                          id,
+                          selections[id] ?? emptyModelSelection(),
+                        ]),
+                      ),
+                    )
+                  }
                   onModelSelectionChange={(hostId, selection) =>
-                    saveDraft({ ...draft, models: { ...draft?.models, [hostId]: selection } })
+                    setDraft({ ...selections, [hostId]: selection })
                   }
                   onRemoveClient={(hostId) =>
-                    selectHosts(
-                      Object.keys(selections).filter((id) => id !== hostId),
+                    setDraft(
+                      Object.fromEntries(
+                        Object.entries(selections).filter(
+                          ([id]) => id !== hostId,
+                        ),
+                      ),
                     )
                   }
                 />
