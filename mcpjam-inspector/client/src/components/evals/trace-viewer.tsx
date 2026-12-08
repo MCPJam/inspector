@@ -63,6 +63,7 @@ import type { TestStep } from "@/shared/steps";
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import { RefusedToolCalls } from "./refused-tool-calls";
 import { ToolCallsPayloadInspector } from "./tool-calls-payload-inspector";
+import type { ToolCallComparisonOptions } from "./tool-call-payload-data";
 import { TraceViewerLegacyTools } from "./trace-viewer-legacy-tools";
 import { extractRefusedToolCalls } from "@/shared/eval-tool-call-projection";
 import {
@@ -160,8 +161,8 @@ interface TraceViewerProps {
   expectedToolCalls?: TraceViewerEvalToolCall[];
   /** Tool calls observed for this iteration; enables the Tools tab. */
   actualToolCalls?: TraceViewerEvalToolCall[];
-  /** Existing expected-vs-actual argument check result for this iteration. */
-  argumentCheckPassed?: boolean | null;
+  /** Tool-call matching options. Null disables comparison; omission uses defaults. */
+  toolCallComparisonOptions?: ToolCallComparisonOptions | null;
   /** Authored step list (the run's testCaseSnapshot). When present, enables the
    *  step-aligned "Steps" tab — one row per step, mirroring the left pane. */
   steps?: TestStep[];
@@ -430,7 +431,7 @@ export function TraceViewer({
   chromeDensity = "default",
   expectedToolCalls = [],
   actualToolCalls = [],
-  argumentCheckPassed,
+  toolCallComparisonOptions,
   steps,
   stepStatusById,
   iterationResult = null,
@@ -1254,9 +1255,10 @@ export function TraceViewer({
                 expected={expectedToolCalls}
                 actual={gradedActualToolCalls}
                 traceMessages={traceMessages}
+                traceSpans={recordedSpans}
                 excludedCallIds={refusedToolCalls.map(({ toolCallId }) => toolCallId)}
                 isLoading={isLoading}
-                argumentCheckPassed={argumentCheckPassed}
+                comparisonOptions={toolCallComparisonOptions}
               />
               <RefusedToolCalls
                 calls={refusedToolCalls}
