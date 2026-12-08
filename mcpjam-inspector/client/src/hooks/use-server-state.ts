@@ -1133,6 +1133,7 @@ export function useServerState({
       if (
         !isAuthenticated ||
         !effectiveActiveProjectId ||
+        effectiveActiveProjectIdRef.current !== effectiveActiveProjectId ||
         !params.serverId ||
         !params.serverUrl
       ) {
@@ -1203,11 +1204,10 @@ export function useServerState({
   const resolveScopeStepUpTarget = useCallback((name: string) => {
     const projectId = effectiveActiveProjectIdRef.current;
     if (!projectId) return undefined;
-    const row = indexProjectServersByName(
-      activeProjectServersFlatRef.current ?? [],
-      projectId,
-    ).get(name);
-    if (row?.projectId !== projectId) return undefined;
+    const [row, duplicate] = (activeProjectServersFlatRef.current ?? []).filter(
+      (server) => server.projectId === projectId && server.name === name,
+    );
+    if (!row || duplicate) return undefined;
     return { projectId, serverId: row._id };
   }, []);
   useEffect(
@@ -5787,9 +5787,28 @@ export function useServerState({
           select,
         });
       const token = nextOpToken(serverName);
-      const hostedProjectServerId = activeProjectServersFlat?.find(
-        (remoteServer) => remoteServer.name === serverName,
-      )?._id;
+      const redirectTarget = resolveScopeStepUpTarget(serverName);
+      const prepareReconnectOAuthRedirect = (
+        serverUrl: string,
+        connectionIntent?: ConnectionIntent,
+      ) => {
+        const prepared = prepareHostedProjectOAuthRedirect({
+          connectionIntent,
+          serverId:
+            redirectTarget?.projectId === effectiveActiveProjectIdRef.current
+              ? redirectTarget?.serverId
+              : undefined,
+          serverName,
+          serverUrl,
+          suppressErrorToast: suppressErrors,
+          suppressSuccessToast: options?.suppressSuccessToast,
+        });
+        if (!prepared && !HOSTED_MODE && server.hasClientSecret) {
+          throw new Error(
+            "Could not load the saved OAuth settings. Reopen the project and try again.",
+          );
+        }
+      };
       let statelessProtocolConnectCaptured = false;
       let reconnectAttemptIndex = 0;
       let hadSyncedOAuthRetry = false;
@@ -5958,14 +5977,7 @@ export function useServerState({
         try {
           if (!options?.connectionIntent) await deleteServer(serverName);
 
-          prepareHostedProjectOAuthRedirect({
-            connectionIntent: options?.connectionIntent,
-            serverId: hostedProjectServerId,
-            serverName,
-            serverUrl,
-            suppressErrorToast: suppressErrors,
-            suppressSuccessToast: options?.suppressSuccessToast,
-          });
+          prepareReconnectOAuthRedirect(serverUrl, options?.connectionIntent);
           oauthResult = await initiateOAuth(oauthOptions, {
             shouldContinue: () => !isStaleOp(serverName, token),
           });
@@ -6087,7 +6099,7 @@ export function useServerState({
       // servers across projects don't share state.
       const escalationIdentity: AutoEscalationIdentity = {
         projectId: appState.activeProjectId,
-        serverId: hostedProjectServerId ?? null,
+        serverId: redirectTarget?.serverId ?? null,
         serverName,
       };
       let autoInteractiveConfirmed = false;
@@ -6267,13 +6279,7 @@ export function useServerState({
           server,
           {
             beforeRedirect: (oauthOptions) => {
-              prepareHostedProjectOAuthRedirect({
-                serverId: hostedProjectServerId,
-                serverName,
-                serverUrl: oauthOptions.serverUrl,
-                suppressErrorToast: suppressErrors,
-                suppressSuccessToast: options?.suppressSuccessToast,
-              });
+              prepareReconnectOAuthRedirect(oauthOptions.serverUrl);
             },
             onTraceUpdate: (oauthTrace: OAuthTrace) => {
               updateServerOAuthTrace(serverName, oauthTrace);
@@ -6426,7 +6432,6 @@ export function useServerState({
       }
     },
     [
-      activeProjectServersFlat,
       isAuthenticated,
       isClientConfigSyncPending,
       getProjectNotProvisionedError,
@@ -6434,6 +6439,7 @@ export function useServerState({
       logger,
       dispatch,
       prepareHostedProjectOAuthRedirect,
+      resolveScopeStepUpTarget,
       guardedReconnectServer,
       mergeWithProjectHeaders,
       updateServerOAuthTrace,

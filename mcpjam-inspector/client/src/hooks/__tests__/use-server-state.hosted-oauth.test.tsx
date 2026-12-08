@@ -149,6 +149,7 @@ function renderHostedServerState(
   dispatch = vi.fn(),
   options?: {
     siblingServerFirst?: boolean;
+    localAccountRows?: "unique" | "missing" | "ambiguous";
     projectClientConfig?: {
       version: 1;
       clientCapabilities: Record<string, unknown>;
@@ -187,6 +188,7 @@ function renderHostedServerState(
         servers: {
           asana: {
             name: "asana",
+            hasClientSecret: options?.localAccountRows !== undefined,
             config: {
               type: "http",
               url: "https://mcp.asana.com/sse",
@@ -220,6 +222,7 @@ function renderHostedServerState(
           servers: {
             asana: {
               name: "asana",
+              hasClientSecret: options?.localAccountRows !== undefined,
               config: {
                 type: "http",
                 url: "https://mcp.asana.com/sse",
@@ -248,13 +251,19 @@ function renderHostedServerState(
               },
             ]
           : []),
-        {
-          _id: "srv_asana",
-          projectId: "ws_1",
-          name: "asana",
-          transportType: "http",
-          enabled: true,
-        },
+        ...(options?.localAccountRows === "missing"
+          ? []
+          : (options?.localAccountRows === "ambiguous"
+              ? ["srv_asana", "srv_duplicate_asana"]
+              : ["srv_asana"]
+            ).map((_id) => ({
+              _id,
+              projectId: "ws_1",
+              name: "asana",
+              transportType: "http" as const,
+              enabled: true,
+              hasClientSecret: options?.localAccountRows !== undefined,
+            }))),
       ],
       logger: {
         info: vi.fn(),
@@ -388,6 +397,41 @@ describe("useServerState hosted OAuth callback guards", () => {
       ),
     ).toBe(false);
   });
+
+  it.each(["unique", "missing", "ambiguous"] as const)(
+    "starts local account sign-in only with a unique active project server (%s)",
+    async (localAccountRows) => {
+      config.hostedMode = false;
+      window.history.replaceState({}, "", "/");
+      const { initiateOAuth } = await import("@/lib/oauth/mcp-oauth");
+      vi.mocked(initiateOAuth).mockClear().mockResolvedValue({ success: false });
+      const { result } = renderHostedServerState(vi.fn(), {
+        siblingServerFirst: true,
+        localAccountRows,
+      });
+
+      await act(async () => {
+        await result.current.handleReconnect("asana", {
+          forceOAuthFlow: true,
+          connectionIntent: { kind: "add" },
+        });
+      });
+
+      if (localAccountRows === "unique") {
+        expect(initiateOAuth).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ hasClientSecret: true }),
+          expect.anything(),
+        );
+        expect(readHostedOAuthPendingMarker()).toMatchObject({
+          projectId: "ws_1",
+          serverId: "srv_asana",
+        });
+      } else {
+        expect(initiateOAuth).not.toHaveBeenCalled();
+        expect(readHostedOAuthPendingMarker()).toBeNull();
+      }
+    },
+  );
 
   it("preserves inline toast suppression through a forced OAuth reconnect", async () => {
     const { initiateOAuth } = await import("@/lib/oauth/mcp-oauth");

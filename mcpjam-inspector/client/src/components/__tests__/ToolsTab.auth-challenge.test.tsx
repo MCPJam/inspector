@@ -353,6 +353,77 @@ describe("ToolsTab mid-session sign-in", () => {
     ]);
   });
 
+  it("keeps a restored call synchronous after switching from a task server", async () => {
+    const capabilities: TasksSupport = {
+      wire: "extension",
+      toolCalls: true,
+      list: false,
+      cancel: false,
+      update: false,
+      inlineResult: false,
+    };
+    mockGetTaskCapabilities
+      .mockResolvedValueOnce(capabilities)
+      .mockResolvedValueOnce({ ...capabilities, wire: "legacy" });
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "update_order",
+          inputSchema: { type: "object" },
+          execution: { taskSupport: "optional" },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
+    const previousServer = { ...server, name: "previous" };
+    const view = render(
+      <ToolsTab
+        serverConfig={serverConfig}
+        serverName="previous"
+        server={previousServer}
+      />,
+    );
+    await screen.findByText("update_order");
+    savePendingDirectScopeStepUpReplay({
+      operation: {
+        resourceUrl: "https://orders.example/mcp",
+        method: "tools/call",
+        operation: "update_order",
+      },
+      descriptor: {
+        kind: "tool",
+        surface: "tools",
+        serverName: "orders",
+        toolName: "update_order",
+        parameters: {},
+        restoreOnly: true,
+      },
+    });
+    markPendingDirectScopeStepUpReplayReady("orders");
+
+    await act(async () => {
+      view.rerender(
+        <ToolsTab
+          serverConfig={serverConfig}
+          serverName="orders"
+          server={{ ...server, hasClientSecret: true }}
+        />,
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(mockExecuteToolApi).toHaveBeenCalledExactlyOnceWith(
+      "orders",
+      "update_order",
+      {},
+      undefined,
+      undefined,
+    );
+  });
+
   it.each([
     {
       wire: "legacy",

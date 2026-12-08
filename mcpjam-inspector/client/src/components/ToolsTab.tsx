@@ -1263,12 +1263,8 @@ export function ToolsTab({
       if (!pending) return;
       if (pending.descriptor.kind === "tool" && pending.descriptor.restoreOnly) {
         const { allowTaskResult, taskOptions } = pending.descriptor;
-        if (allowTaskResult !== undefined) {
-          extensionTaskDefaultAppliedRef.current = serverName;
-          setExecuteAsTask(allowTaskResult);
-        } else if (taskOptions) {
-          setExecuteAsTask(true);
-        }
+        extensionTaskDefaultAppliedRef.current = serverName;
+        setExecuteAsTask(allowTaskResult ?? (taskOptions !== undefined));
         setTaskTtl(taskOptions?.ttl ?? 0);
         restoreReplaySelection(pending.descriptor);
         clearPendingDirectScopeStepUpReplay(pending);
