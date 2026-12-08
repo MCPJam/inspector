@@ -71,7 +71,7 @@ export interface ConformanceProbe {
  * The tools the checks that must call one may use: `logProbe` for logging
  * checks and the log level filtering advice, `inputRequiredProbe` for the
  * undeclared-capability check, `toolCallProbe` for the output-schema check,
- * `progressProbe` for the progress values check, `tasksProbe` for the Tasks
+ * `progressProbe` for the progress checks, `tasksProbe` for the Tasks
  * checks that need a created task.
  */
 export interface ConformanceProbes {
@@ -222,7 +222,10 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-input-requests-known-kinds",
   ],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
-  progressProbe: ["progress-values-increase"],
+  progressProbe: [
+    "progress-values-increase",
+    "progress-token-from-active-request",
+  ],
 };
 
 /**

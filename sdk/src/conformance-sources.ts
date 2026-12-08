@@ -174,6 +174,10 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/utilities/progress#progress-flow`,
     modern: `${MODERN_SPEC}/basic/patterns/progress#progress-flow`,
   },
+  "progress-token-from-active-request": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
+    modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },

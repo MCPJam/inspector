@@ -88,6 +88,7 @@ describe("conformance profile manifest", () => {
       "completions-capability-declared",
       "late-cancellation-tolerated",
       "modern-no-server-requests-on-stream",
+      "progress-token-from-active-request",
     ]);
   });
 

@@ -38,6 +38,7 @@ import {
 import type { RawHttpCheckContext } from "./types.js";
 import {
   createCapturingFetch,
+  sseMessagePayloads,
   type RawExchange,
   type RawSseEvent,
   type DecodedBody,
@@ -615,6 +616,27 @@ export function dispatched(result: RawHttpResult): RawHttpResult {
         ),
       }
     : result;
+}
+
+/**
+ * The answer with each 2025-03-26 SSE batch split into one event per message,
+ * so the readers below see every member. Only 2025-03-26 allows a batch on
+ * SSE; on any other revision the answer is returned as it came. Events a
+ * client does not dispatch are kept whole, so `dispatched` still drops them.
+ */
+export function unbatched(result: RawHttpResult): RawHttpResult {
+  const version = result.exchange.request.headers["mcp-protocol-version"];
+  if (version !== "2025-03-26" || !result.sse) return result;
+  return {
+    ...result,
+    sse: result.sse.flatMap((event) => {
+      if (!Array.isArray(event.json)) return [event];
+      const payloads = sseMessagePayloads(event, version);
+      return payloads.length === 0
+        ? [event]
+        : payloads.map((json) => ({ ...event, json }));
+    }),
+  };
 }
 
 /** Every JSON-RPC message on the response, whether it arrived as JSON or SSE. */
