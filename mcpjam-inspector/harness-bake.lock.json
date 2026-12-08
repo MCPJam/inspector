@@ -32,13 +32,13 @@
     {
       "harnessId": "copilot-cli",
       "bootstrapDir": ".harness-bootstrap/copilot-cli",
-      "identity": "adec156d4956ae31",
+      "identity": "9abdb238f28176b0",
       "runtimeVersion": "1.0.92"
     },
     {
       "harnessId": "copilot-cli",
       "bootstrapDir": ".harness-bootstrap/copilot-cli",
-      "identity": "de57b2b96d492fb4",
+      "identity": "911fdbeb5d3b5224",
       "runtimeVersion": "1.0.92"
     },
     {
