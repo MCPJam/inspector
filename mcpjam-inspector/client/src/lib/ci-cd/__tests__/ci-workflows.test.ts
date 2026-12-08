@@ -81,7 +81,7 @@ describe("pull request guard", () => {
     expect(guard).toEqual({
       name: "Check pull request access",
       if: "github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'",
-      run: `echo "::error::Couldn't run conformance. This workflow doesn't use MCP_SERVER_TOKEN on fork or Dependabot pull requests."\nexit 1\n`,
+      run: `echo "::error::Couldn't run conformance. This workflow doesn't use MCP_SERVER_TOKEN on fork or Dependabot pull requests. Run the check from a branch in this repository."\nexit 1\n`,
     });
     expect(setup.uses).toMatch(/^actions\/setup-node@/);
     expect(run.name).toBe("Run MCPJam conformance");

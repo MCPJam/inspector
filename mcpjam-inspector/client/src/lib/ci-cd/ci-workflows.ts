@@ -115,7 +115,7 @@ export function buildConformanceWorkflow({
           "          github.event.pull_request.head.repo.full_name != github.repository ||",
           "          github.actor == 'dependabot[bot]'",
           "        run: |",
-          `          echo "::error::Couldn't run conformance. This workflow doesn't use ${SERVER_TOKEN_SECRET} on fork or Dependabot pull requests."`,
+          `          echo "::error::Couldn't run conformance. This workflow doesn't use ${SERVER_TOKEN_SECRET} on fork or Dependabot pull requests. Run the check from a branch in this repository."`,
           "          exit 1",
         ]
       : []),
