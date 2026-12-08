@@ -598,21 +598,14 @@ export function ConfiguredSuiteRunReview(
     }),
   };
   if (useSavedSetup) {
-    const missingServerGroup = suite.environmentIds?.some((id) =>
-      environments.some(
-        (row) => row.environmentId === id && lacksServerSource(row),
-      ),
-    );
     return (
       <SuiteRunReviewContent
         {...props}
         disabledReason={
           props.disabledReason ??
           (unresolved
-            ? "Suite environments are not available."
-            : missingServerGroup
-              ? "Pick a server group in suite settings before running."
-              : null)
+            ? "Some suite environments are unavailable. Check suite settings."
+            : null)
         }
       />
     );

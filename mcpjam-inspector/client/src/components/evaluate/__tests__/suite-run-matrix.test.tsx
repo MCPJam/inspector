@@ -750,11 +750,22 @@ it.each([
 
 it("runs render checks on their configured environments without a model picker", async () => {
   const onStart = vi.fn();
+  useQueries.mockImplementation((queries) =>
+    Object.hasOwn(queries, "env-2")
+      ? {
+          "env-2": new ConvexError({
+            code: "ENV_NO_SERVERS",
+            message: "This setup has no servers.",
+          }),
+        }
+      : {},
+  );
   const alternate = {
     ...environments[0],
     environmentId: "env-2",
     modelId: "opus",
     name: "Secondary",
+    serverAttachmentId: undefined,
   };
   render(
     <SuiteRunReview
@@ -769,6 +780,8 @@ it("runs render checks on their configured environments without a model picker",
   );
   expect(screen.queryByTestId("matrix")).not.toBeInTheDocument();
   expect(screen.queryByText("sonnet")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+  expect(screen.getByText("This setup has no servers.")).toBeVisible();
   fireEvent.click(screen.getByRole("checkbox", { name: "Claude · Secondary" }));
   fireEvent.click(screen.getByRole("button", { name: "Start run" }));
   await waitFor(() =>
