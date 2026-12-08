@@ -98,6 +98,7 @@ import type { ScreenVideo } from "../utils/harness/real-ui/screen-recording";
 import { caseConcurrencyForRun } from "./evals/run-sandbox-slots";
 import { classifyEvalInfraError } from "./evals/infra-error-classification";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
+import { UNCERTAIN_WRITES_KEY, type UncertainWrite } from "@/shared/eval-uncertain-writes";
 import {
   byokEndpointOwnership,
   httpStatusOrUndefined,
@@ -3112,6 +3113,9 @@ async function markIterationStopped(args: {
   iterationId: string | undefined;
   attemptId?: string;
   abortSignal?: AbortSignal;
+  /** Calls the iteration dispatched before it stopped. */
+  toolCalls?: ToolCall[];
+  uncertainWrites?: UncertainWrite[];
 }): Promise<void> {
   if (!args.iterationId) return;
 
@@ -3129,7 +3133,7 @@ async function markIterationStopped(args: {
       ...(args.attemptId ? { attemptId: args.attemptId } : {}),
       status: terminal,
       result: terminal,
-      actualToolCalls: [],
+      actualToolCalls: args.toolCalls ?? [],
       tokensUsed: 0,
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
       messages: [{ role: "assistant", content: message }],
@@ -3142,6 +3146,9 @@ async function markIterationStopped(args: {
         // learn which clock ended it.
         ...(stopReason === "run_timeout"
           ? { timeout: { clock: "run" as const } }
+          : {}),
+        ...(args.uncertainWrites?.length
+          ? { [UNCERTAIN_WRITES_KEY]: args.uncertainWrites }
           : {}),
       },
     });
@@ -6993,6 +7000,7 @@ const runHostedIterationWithBrowser = async (
   const traceMessageHistory: ModelMessage[] = [];
   const traceMessagePromptIndices = new Map<ModelMessage, number>();
   const toolsCalledByPrompt: ToolCall[][] = [];
+  const uncertainWrites: UncertainWrite[] = [];
   const runStartedAt = Date.now();
   const iterationMetadataBase: IterationMetadataBase = {};
   if (promptTurns.length > 1) {
@@ -7748,6 +7756,8 @@ const runHostedIterationWithBrowser = async (
         ? recorder?.executionAttemptIdFor?.(iterationId)
         : undefined,
       abortSignal,
+      toolCalls: toolsCalledByPrompt.flat(),
+      uncertainWrites,
     });
     return {
       // Aborted mid-iteration — never score as passed (a pinned-only case would
@@ -8040,6 +8050,7 @@ const runHostedIterationWithBrowser = async (
       evidenceHadHole,
       accumulatedUsage,
       toolsCalledByPrompt,
+      uncertainWrites,
     },
     buildSinks: hostedBuildSinks,
     // Same closure shape the local step handlers use (see runLocalIteration).
