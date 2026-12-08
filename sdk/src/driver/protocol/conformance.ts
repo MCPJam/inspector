@@ -11,10 +11,12 @@ import {
   MCP_READINESS_IDS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   type MCPConformanceConfig,
   type MCPConformanceSuiteConfig,
   type RemovedMCPCheckId,
   type RetiredMCPCheckId,
+  type RetiredMCPReadinessId,
 } from "../../mcp-conformance/types.js";
 import type { OAuthProtocolVersion } from "../../oauth/state-machines/types.js";
 import {
@@ -82,6 +84,14 @@ const checkId = z.union([
   ),
 ]);
 
+/** A current advice id, or a retired one the engine swaps for its check. */
+const readinessId = z.union([
+  z.enum(MCP_READINESS_IDS),
+  z.custom<RetiredMCPReadinessId>(
+    (id) => typeof id === "string" && id in RETIRED_MCP_READINESS_IDS
+  ),
+]);
+
 /** Everything a protocol run takes besides its target. */
 const mcpOptions = {
   accessToken: z.string().optional(),
@@ -89,7 +99,7 @@ const mcpOptions = {
   checkTimeout: z.number().int().positive().optional(),
   categories: z.array(z.enum(MCP_CHECK_CATEGORIES)).optional(),
   checkIds: z.array(checkId).optional(),
-  readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
+  readinessIds: z.array(readinessId).optional(),
   clientName: z.string().optional(),
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   inputRequiredProbe: toolProbe.optional(),

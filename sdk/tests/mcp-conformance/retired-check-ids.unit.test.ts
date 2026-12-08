@@ -91,6 +91,35 @@ describe("check ids an older SDK accepted", () => {
     ]);
   });
 
+  it("runs the missing version header check for the retired header advice", () => {
+    const config = normalizeMCPConformanceConfig({
+      serverUrl,
+      checkIds: ["ping"],
+      readinessIds: [
+        "readiness-server-identity",
+        "readiness-protocol-version-header-required",
+      ],
+    });
+    expect(config.checkIds).toEqual([
+      "ping",
+      "modern-missing-version-header-rejected",
+    ]);
+    expect(config.readinessIds).toEqual(["readiness-server-identity"]);
+  });
+
+  it("keeps every check on when the retired header advice is picked alone", () => {
+    // Adding the check to an absent or empty list would narrow the run to it.
+    for (const checkIds of [undefined, []]) {
+      const config = normalizeMCPConformanceConfig({
+        serverUrl,
+        checkIds,
+        readinessIds: ["readiness-protocol-version-header-required"],
+      });
+      expect(config.checkIds).toBeUndefined();
+      expect(config.readinessIds).toEqual([]);
+    }
+  });
+
   it("runs a renamed Tasks check under its current name", () => {
     const config = normalizeMCPTasksConformanceConfig({
       url: serverUrl,

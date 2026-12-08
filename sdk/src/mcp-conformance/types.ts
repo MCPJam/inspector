@@ -190,9 +190,10 @@ export interface MCPConformanceConfig {
    * advice. Unlike `checkIds`, an empty list means NO advice: advice never
    * decides the verdict, so turning all of it off is a real choice. An advice
    * left out never sends its probe, so the log level filtering advice, for
-   * one, does not call the `logProbe` tool.
+   * one, does not call the `logProbe` tool. A retired id
+   * ({@link RETIRED_MCP_READINESS_IDS}) runs the check that replaced it.
    */
-  readinessIds?: MCPReadinessId[];
+  readinessIds?: (MCPReadinessId | RetiredMCPReadinessId)[];
   fetchFn?: typeof fetch;
   clientName?: string;
   /**
@@ -446,6 +447,18 @@ export const REMOVED_MCP_CHECK_IDS = {
 } as const satisfies Record<string, string>;
 
 export type RemovedMCPCheckId = keyof typeof REMOVED_MCP_CHECK_IDS;
+
+/**
+ * Advice ids an older SDK accepted that are now scored checks, each with the
+ * check that runs the same test. Kept so configs and `--advice-id` values
+ * written for that SDK still run instead of failing as unknown.
+ */
+export const RETIRED_MCP_READINESS_IDS = {
+  "readiness-protocol-version-header-required":
+    "modern-missing-version-header-rejected",
+} as const satisfies Record<string, MCPCheckId>;
+
+export type RetiredMCPReadinessId = keyof typeof RETIRED_MCP_READINESS_IDS;
 
 /**
  * The eras each advice can show up in, so a UI lists only the advice a pinned

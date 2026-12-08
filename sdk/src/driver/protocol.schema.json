@@ -10129,16 +10129,21 @@
                   "readinessIds": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "enum": [
-                        "readiness-tool-order-deterministic",
-                        "readiness-deprecated-feature-use",
-                        "readiness-session-termination",
-                        "readiness-server-identity",
-                        "readiness-no-session-id",
-                        "readiness-tool-name-conventions",
-                        "readiness-log-level-filtering",
-                        "readiness-subscription-graceful-close"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-tool-order-deterministic",
+                            "readiness-deprecated-feature-use",
+                            "readiness-session-termination",
+                            "readiness-server-identity",
+                            "readiness-no-session-id",
+                            "readiness-tool-name-conventions",
+                            "readiness-log-level-filtering",
+                            "readiness-subscription-graceful-close"
+                          ]
+                        },
+                        {}
                       ]
                     }
                   },
@@ -17148,16 +17153,21 @@
                   "readinessIds": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "enum": [
-                        "readiness-tool-order-deterministic",
-                        "readiness-deprecated-feature-use",
-                        "readiness-session-termination",
-                        "readiness-server-identity",
-                        "readiness-no-session-id",
-                        "readiness-tool-name-conventions",
-                        "readiness-log-level-filtering",
-                        "readiness-subscription-graceful-close"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-tool-order-deterministic",
+                            "readiness-deprecated-feature-use",
+                            "readiness-session-termination",
+                            "readiness-server-identity",
+                            "readiness-no-session-id",
+                            "readiness-tool-name-conventions",
+                            "readiness-log-level-filtering",
+                            "readiness-subscription-graceful-close"
+                          ]
+                        },
+                        {}
                       ]
                     }
                   },
@@ -17537,16 +17547,21 @@
                     "readinessIds": {
                       "type": "array",
                       "items": {
-                        "type": "string",
-                        "enum": [
-                          "readiness-tool-order-deterministic",
-                          "readiness-deprecated-feature-use",
-                          "readiness-session-termination",
-                          "readiness-server-identity",
-                          "readiness-no-session-id",
-                          "readiness-tool-name-conventions",
-                          "readiness-log-level-filtering",
-                          "readiness-subscription-graceful-close"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "readiness-tool-order-deterministic",
+                              "readiness-deprecated-feature-use",
+                              "readiness-session-termination",
+                              "readiness-server-identity",
+                              "readiness-no-session-id",
+                              "readiness-tool-name-conventions",
+                              "readiness-log-level-filtering",
+                              "readiness-subscription-graceful-close"
+                            ]
+                          },
+                          {}
                         ]
                       }
                     },
@@ -18000,16 +18015,21 @@
               "readinessIds": {
                 "type": "array",
                 "items": {
-                  "type": "string",
-                  "enum": [
-                    "readiness-tool-order-deterministic",
-                    "readiness-deprecated-feature-use",
-                    "readiness-session-termination",
-                    "readiness-server-identity",
-                    "readiness-no-session-id",
-                    "readiness-tool-name-conventions",
-                    "readiness-log-level-filtering",
-                    "readiness-subscription-graceful-close"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "readiness-tool-order-deterministic",
+                        "readiness-deprecated-feature-use",
+                        "readiness-session-termination",
+                        "readiness-server-identity",
+                        "readiness-no-session-id",
+                        "readiness-tool-name-conventions",
+                        "readiness-log-level-filtering",
+                        "readiness-subscription-graceful-close"
+                      ]
+                    },
+                    {}
                   ]
                 }
               },
