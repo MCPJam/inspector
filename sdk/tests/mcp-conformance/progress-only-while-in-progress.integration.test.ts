@@ -10,7 +10,7 @@ function sse(body: BodyInit) {
   return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
 }
 
-async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "refused" | "polled" | "polled-error" | "polled-foreign-answer" | "polled-string-id" | "json-batch") {
+async function run(version: Version, frames: (Frame | Frame[])[] | { jsonBatch: Frame[] } | "login" | "refused" | "polled" | "polled-error" | "polled-foreign-answer" | "polled-string-id" | "json-batch") {
   const calls: Array<{ headers: Headers; params: Record<string, unknown> }> = [];
   const methods: string[] = [];
   let callBack: Response | undefined;
@@ -80,7 +80,6 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
             })}\n\n`;
             return sse(`id: progress-1\nretry: 0\n${progressEvent(1)}${unrelated}`);
           }
-          if (!frames.length) return Response.json(answer);
           let progress = 0;
           const message = (frame: Frame) => {
             switch (frame) {
@@ -98,6 +97,8 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
               };
             }
           };
+          if (!Array.isArray(frames)) return Response.json(frames.jsonBatch.map(message));
+          if (!frames.length) return Response.json(answer);
           const events = frames.map((frame) => Array.isArray(frame) ? frame.map(message) : message(frame));
           return sse(events.map((event, index) => event === undefined
             ? 'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/prog'
@@ -201,6 +202,33 @@ it("ignores a custom SSE event containing late progress", async () => {
 it("recognizes a matching answer in a March 2025 application/json batch", async () => {
   const { check } = await run("2025-03-26", "json-batch");
   expect(check).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+});
+
+it.each([
+  ["progress", "answer"],
+  ["answer", "progress"],
+] as const)("cannot order a March 2025 JSON batch with %s then %s", async (first, second) => {
+  const { check } = await run("2025-03-26", { jsonBatch: [first, second] });
+  expect(check).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    details: { beforeAnswer: 0, afterAnswer: 0, unorderedProgress: 1 },
+    error: { message: expect.stringContaining("one JSON batch") },
+  });
+});
+
+it("skips a March 2025 JSON batch with progress for only a foreign token", async () => {
+  const { check } = await run("2025-03-26", { jsonBatch: ["answer", "foreign-progress"] });
+  expect(check).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+});
+
+it("reports the matching error in a March 2025 JSON batch without selected-token progress", async () => {
+  const { check } = await run("2025-03-26", { jsonBatch: ["foreign-answer", "error", "foreign-progress"] });
+  expect(check).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    error: { message: expect.stringContaining("-32000 (Work failed)") },
+  });
 });
 
 it("recognizes a batched answer and progress on March 2025 SSE", async () => {

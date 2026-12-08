@@ -54,12 +54,14 @@ export async function gradeProgressOrdering(
   let answer: unknown;
   let beforeAnswer = 0;
   let afterAnswer = 0;
-  const messages =
+  let unorderedProgress = 0;
+  const jsonBatch =
     result.sse === undefined &&
     protocolVersion === "2025-03-26" &&
     Array.isArray(result.json)
       ? result.json
-      : jsonRpcMessages(dispatched(unbatched(result)));
+      : undefined;
+  const messages = jsonBatch ?? jsonRpcMessages(dispatched(unbatched(result)));
   for (const message of messages) {
     if (isAnswer(message)) {
       answer ??= message;
@@ -69,7 +71,8 @@ export async function gradeProgressOrdering(
       getWireField(message, "id") === undefined &&
       getWireField(message, ["params", "progressToken"]) === TOKEN
     ) {
-      if (answer !== undefined) afterAnswer += 1;
+      if (jsonBatch !== undefined) unorderedProgress += 1;
+      else if (answer !== undefined) afterAnswer += 1;
       else beforeAnswer += 1;
     }
   }
@@ -96,6 +99,13 @@ export async function gradeProgressOrdering(
     result.sse?.some((event) => !event.terminated)
   ) {
     return couldNotRunResult(meta, `The ${request} response stream could not be read to the end, so ${UNKNOWN}.`, details);
+  }
+  if (answer !== undefined && unorderedProgress > 0) {
+    return couldNotRunResult(
+      meta,
+      `The server returned progress and the ${request} answer in one JSON batch. Use a tool that streams progress to check when it stops.`,
+      { ...details, unorderedProgress }
+    );
   }
   if (answer !== undefined && beforeAnswer > 0) {
     return passedResult(meta, Date.now() - startedAt, details);
