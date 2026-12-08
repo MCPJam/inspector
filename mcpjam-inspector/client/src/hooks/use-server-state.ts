@@ -6227,22 +6227,29 @@ export function useServerState({
         }
       }
 
+      // The row's own sign-in and a mock's sign-in at its hosted address
+      // redirect and trace the same way.
+      const signInCallbacks: NonNullable<
+        Parameters<typeof ensureAuthorizedForReconnect>[1]
+      > = {
+        beforeRedirect: (oauthOptions) => {
+          prepareHostedProjectOAuthRedirect({
+            serverId: hostedProjectServerId,
+            serverName,
+            serverUrl: oauthOptions.serverUrl,
+            suppressErrorToast: suppressErrors,
+            suppressSuccessToast: options?.suppressSuccessToast,
+          });
+        },
+        onTraceUpdate: (oauthTrace: OAuthTrace) => {
+          updateServerOAuthTrace(serverName, oauthTrace);
+        },
+      };
       try {
         const authResult: OAuthResult = await ensureAuthorizedForReconnect(
           server,
           {
-            beforeRedirect: (oauthOptions) => {
-              prepareHostedProjectOAuthRedirect({
-                serverId: hostedProjectServerId,
-                serverName,
-                serverUrl: oauthOptions.serverUrl,
-                suppressErrorToast: suppressErrors,
-                suppressSuccessToast: options?.suppressSuccessToast,
-              });
-            },
-            onTraceUpdate: (oauthTrace: OAuthTrace) => {
-              updateServerOAuthTrace(serverName, oauthTrace);
-            },
+            ...signInCallbacks,
             allowInteractiveOAuthFlow: options?.allowInteractiveOAuthFlow,
             // Auto servers reach the interactive flow only through the
             // user-confirmed escalation gate above; without this flag the
@@ -6309,7 +6316,7 @@ export function useServerState({
           "url" in authResult.serverConfig
             ? stripAuthorizationFromHttpConfig(authResult.serverConfig)
             : authResult.serverConfig;
-        const result = await reconnectForAttempt(
+        let result = await reconnectForAttempt(
           serverName,
           withProjectConnectionDefaults(authServerConfig),
           buildStatelessTelemetry("authorized_reconnect"),
@@ -6319,6 +6326,48 @@ export function useServerState({
             status: "superseded",
             error: result.error || "Reconnection failed",
           };
+        }
+        // A mock that asks for sign-in: hosted OAuth at its hosted address.
+        const mockSignIn = mockSignInTarget(server, result);
+        let signInError: string | undefined;
+        if (mockSignIn) {
+          const signedIn = await ensureAuthorizedForReconnect(mockSignIn, {
+            ...signInCallbacks,
+            forceInteractiveFlow: true,
+            allowInteractiveOAuthFlow: options?.allowInteractiveOAuthFlow,
+          });
+          if (isStaleOp(serverName, token)) {
+            return { status: "superseded", error: "Reconnection superseded" };
+          }
+          if (signedIn.kind === "redirect") {
+            return {
+              status: "reauth",
+              error: `Reauthenticate ${serverName} to continue.`,
+            };
+          }
+          if (signedIn.kind === "reauth_required") {
+            if (!options?.connectionIntent)
+              dispatch({
+                type: "CONNECT_FAILURE",
+                name: serverName,
+                error: signedIn.error,
+                normalized: signedIn.normalized,
+                oauthTrace: signedIn.oauthTrace,
+              });
+            reportError(signedIn.error);
+            return { status: "reauth", error: signedIn.error };
+          }
+          // Signed in with no redirect: the stored sign-in serves the row now.
+          if (signedIn.kind === "ready") {
+            result = await reconnectForAttempt(
+              serverName,
+              withProjectConnectionDefaults(authServerConfig),
+              buildStatelessTelemetry("authorized_reconnect"),
+            );
+            if (isStaleOp(serverName, token)) {
+              return { status: "superseded", error: "Reconnection superseded" };
+            }
+          } else signInError = signedIn.error;
         }
         if (result.success) {
           autoOAuthEscalation.markSucceeded(escalationIdentity);
@@ -6335,37 +6384,6 @@ export function useServerState({
             logger.warn("Failed to fetch init info", { serverName, err }),
           );
           return { status: "connected" };
-        }
-        // A mock that asks for sign-in: hosted OAuth at its hosted address.
-        const mockSignIn = mockSignInTarget(server, result);
-        let signInError: string | undefined;
-        if (mockSignIn) {
-          const signedIn = await ensureAuthorizedForReconnect(mockSignIn, {
-            forceInteractiveFlow: true,
-            allowInteractiveOAuthFlow: options?.allowInteractiveOAuthFlow,
-            beforeRedirect: (oauthOptions) => {
-              prepareHostedProjectOAuthRedirect({
-                serverId: hostedProjectServerId,
-                serverName,
-                serverUrl: oauthOptions.serverUrl,
-                suppressErrorToast: suppressErrors,
-                suppressSuccessToast: options?.suppressSuccessToast,
-              });
-            },
-            onTraceUpdate: (oauthTrace: OAuthTrace) => {
-              updateServerOAuthTrace(serverName, oauthTrace);
-            },
-          });
-          if (isStaleOp(serverName, token)) {
-            return { status: "superseded", error: "Reconnection superseded" };
-          }
-          if (signedIn.kind === "redirect") {
-            return {
-              status: "reauth",
-              error: `Reauthenticate ${serverName} to continue.`,
-            };
-          }
-          if (signedIn.kind !== "ready") signInError = signedIn.error;
         }
         if (autoInteractiveConfirmed) {
           // Terminal in this page-session: OAuth completed but the connect

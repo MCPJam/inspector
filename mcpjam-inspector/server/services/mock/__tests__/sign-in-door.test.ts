@@ -197,12 +197,15 @@ describe("opening the real server", () => {
 });
 
 describe("MCPJam's own dialer with a stored sign-in", () => {
-  const inProcess = (token: string, workosUserId: string): MockDoor => ({
+  const inProcess = (token: string, workosUserId?: string): MockDoor => ({
     kind: "in-process",
     grant: token,
     signIn: true,
-    bearerToken: `own-${workosUserId}`,
-    caller: { authMethod: "authkit_jwt", workosUserId },
+    bearerToken: `own-${workosUserId ?? "dialer"}`,
+    caller: {
+      authMethod: "authkit_jwt",
+      ...(workosUserId && { workosUserId }),
+    },
     projectId: "proj1",
     profile: { timeoutMs: 5_000 },
   });
@@ -240,5 +243,13 @@ describe("MCPJam's own dialer with a stored sign-in", () => {
     expect(answered.status).toBe(403);
     expect(JSON.parse(answered.text).error.data.mockCode).toBe("mock_forbidden");
     expect(opened).toEqual([]);
+  });
+
+  it("refuses a dialer with no user id", async () => {
+    const answered = await call(inProcess("token-ann-1"));
+    expect(answered.status).toBe(403);
+    expect(JSON.parse(answered.text).error.data.mockCode).toBe("mock_forbidden");
+    expect(opened).toEqual([]);
+    expect(storeBearers).toEqual([]);
   });
 });

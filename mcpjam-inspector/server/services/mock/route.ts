@@ -190,7 +190,12 @@ async function admit(
       deps.resolveToken,
     );
     const person = admitted.caller.workosUserId;
-    if (admitted.resolved.projectId !== door.projectId || (caller.workosUserId ?? person) !== person) {
+    // A dialer with no user id is no one the token can name: refuse it.
+    if (
+      admitted.resolved.projectId !== door.projectId ||
+      !caller.workosUserId ||
+      caller.workosUserId !== person
+    ) {
       throw new MockRefusal("forbidden");
     }
     return { ...admitted, caller, bearerToken: door.bearerToken };

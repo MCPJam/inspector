@@ -101,6 +101,8 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
     url: "https://mock.mcpjam.invalid/mock1",
   };
 
+  let dispatch: ReturnType<typeof vi.fn>;
+
   function renderWithMockRow() {
     return renderHook(() =>
       useServerState({
@@ -112,7 +114,7 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
           selectedMultipleServers: [],
           isMultiSelectMode: false,
         } satisfies AppState,
-        dispatch: vi.fn(),
+        dispatch,
         isLoading: false,
         isAuthenticated: true,
         hasSignedInUser: true,
@@ -137,6 +139,7 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
   beforeEach(() => {
     localStorage.clear();
     window.history.replaceState({}, "", "/servers");
+    dispatch = vi.fn();
     mockReconnectServer.mockReset();
     mockEnsureAuthorizedForReconnect.mockReset();
     mockListServers.mockResolvedValue({ success: true, servers: [] });
@@ -203,5 +206,56 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
     });
     expectHostedSignIn(true);
     expect(readiness?.reauthServerNames).toEqual([mockRow.name]);
+  });
+
+  /** The hosted sign-in answers `signedIn` instead of redirecting. */
+  const signInAnswers = (signedIn: object) => {
+    mockEnsureAuthorizedForReconnect.mockReset();
+    mockEnsureAuthorizedForReconnect
+      .mockResolvedValueOnce({ kind: "ready", serverConfig: mockRow.config })
+      .mockResolvedValueOnce(signedIn);
+  };
+
+  it("connects the row when the sign-in completes without a redirect", async () => {
+    signInAnswers({
+      kind: "ready",
+      serverConfig: { url: HOSTED },
+      tokens: undefined,
+    });
+    mockReconnectServer.mockResolvedValueOnce({ success: true });
+    const { result } = renderWithMockRow();
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.reconnectServerWithResult(mockRow.name);
+    });
+    expect(outcome).toEqual({ status: "connected" });
+    expect(mockReconnectServer).toHaveBeenCalledTimes(2);
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "CONNECT_SUCCESS",
+        name: mockRow.name,
+        config: mockRow.config,
+      }),
+    );
+  });
+
+  it("asks for sign-in when the flow may not be interactive", async () => {
+    const normalized = { slug: "auth/consent_required" };
+    signInAnswers({
+      kind: "reauth_required",
+      error: `OAuth consent is required for ${mockRow.name}. Click Reconnect to continue.`,
+      normalized,
+    });
+    const { result } = renderWithMockRow();
+    let readiness:
+      Awaited<ReturnType<typeof result.current.ensureServersReady>> | undefined;
+    await act(async () => {
+      readiness = await result.current.ensureServersReady([mockRow.name], {
+        allowInteractiveOAuthFlow: false,
+      });
+    });
+    expectHostedSignIn(false);
+    expect(readiness?.reauthServerNames).toEqual([mockRow.name]);
+    expect(readiness?.failedServerNames).toEqual([]);
   });
 });
