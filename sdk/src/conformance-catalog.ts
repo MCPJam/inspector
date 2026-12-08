@@ -100,6 +100,18 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompt Image Data Base64",
     description: "Prompt image data uses standard Base64 encoding.",
   },
+  "prompt-audio-data-base64": {
+    title: "Prompt Audio Data Base64",
+    description: "Prompt audio data uses standard Base64 encoding.",
+  },
+  "prompt-image-mime-type-valid": {
+    title: "Prompt Image MIME Type Valid",
+    description: "Each prompt image has a valid MIME type.",
+  },
+  "prompt-audio-mime-type-valid": {
+    title: "Prompt Audio MIME Type Valid",
+    description: "Each prompt audio block has a valid MIME type.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
@@ -117,6 +129,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Invalid Method Error",
     description:
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
+  },
+  "error-response-echoes-request-id": {
+    title: "Error Response Echoes Request ID",
+    description:
+      "Server's error response to a readable request carries that request's id, not null or another value.",
+  },
+  "late-cancellation-tolerated": {
+    title: "Late Cancellation Tolerated",
+    description:
+      "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
   },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
@@ -175,6 +197,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
+  "modern-input-required-only-on-mrtr-methods": {
+    title: "Input Required Only On Supported Requests",
+    description:
+      "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
+  },
+  "modern-no-server-requests-on-stream": {
+    title: "No Server Requests On Answer Streams",
+    description:
+      "An SSE stream answering a request carries only notifications and the final response, never a request from the server. SSE answers the run already got are read too.",
+  },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
     description: "Cacheable modern results carry ttlMs and cacheScope.",
@@ -208,6 +240,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Mcp-Name Header Mismatch",
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-missing-rejected": {
+    title: "Missing Mcp-Param Header Rejected",
+    description:
+      "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "progress-values-increase": {
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
   },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
@@ -258,6 +300,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Logs Require A Log Level",
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
+  },
+  "modern-stream-notifications-relate-to-request": {
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
   },
   "modern-subscription-ack-precedes-notifications": {
     title: "Subscription Acknowledgement Ordering",

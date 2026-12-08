@@ -1,6 +1,7 @@
 import {
   drainFrames,
   parseSseEvents,
+  sseMessagePayloads,
   sseRetryMs,
   type RawSseEvent,
 } from "./raw-capture.js";
@@ -63,10 +64,9 @@ export function pollingOutcome(
 } {
   const unread = streams.flatMap(({ index, response }) => {
     const resumed = response.resumed;
-    const message =
-      resumed?.reconnectError !== undefined
-        ? `Could not reconnect to the SSE stream: ${resumed.reconnectError}`
-        : unreadPolledAnswerMessage(resumed);
+    const message = resumed?.reconnectError !== undefined
+      ? `Could not reconnect to the SSE stream: ${resumed.reconnectError}`
+      : unreadPolledAnswerMessage(resumed);
     return message === undefined ? [] : [{ index, message }];
   });
   const resumedStreams = streams
@@ -223,8 +223,7 @@ async function readCallBack(
     } catch (error) {
       // The stream broke or ran out of time; the frames read so far still count.
       ctx.config.signal?.throwIfAborted();
-      if (inspectAllMessages && !controller.signal.aborted)
-        bodyError = errorText(error);
+      if (inspectAllMessages && !controller.signal.aborted) bodyError = errorText(error);
       if (!events.some(isAnswer)) {
         status = `stream error: ${errorText(error)}`;
       }
@@ -286,6 +285,8 @@ export async function resumePolledStream(
   options: {
     sessionId?: string;
     protocolVersion?: string;
+    /** Recognize batched replies in the March 2025 protocol. */
+    acceptBatchedReplies?: boolean;
     /** Keep other requests' responses and handle March 2025 batches for the stream grader. */
     inspectAllMessages?: boolean;
   } = {}
@@ -295,10 +296,10 @@ export async function resumePolledStream(
   const requestId = request?.id;
   const requestMethod =
     typeof request?.method === "string" ? request.method : undefined;
-  const allowBatch =
-    options.inspectAllMessages && options.protocolVersion === "2025-03-26";
   const messagesIn = (event: RawSseEvent): readonly unknown[] =>
-    allowBatch && Array.isArray(event.json) ? event.json : [event.json];
+    options.inspectAllMessages || options.acceptBatchedReplies
+      ? sseMessagePayloads(event, options.protocolVersion)
+      : [event.json];
   if (
     requestMethod === undefined ||
     requestId === undefined ||
@@ -314,8 +315,7 @@ export async function resumePolledStream(
   if (lastEventId === undefined) return result;
   let retryMs = sseRetryMs(result.bodyText);
   const isAnswer = (event: RawSseEvent) =>
-    event.terminated &&
-    messagesIn(event).some((message) => answersRequest(message, requestId));
+    event.terminated && messagesIn(event).some((message) => answersRequest(message, requestId));
 
   const deadline = Date.now() + ctx.config.checkTimeout;
   const attempts: Array<number | string> = [];
@@ -401,8 +401,7 @@ export async function resumePolledStream(
       failures = 0;
       continue;
     }
-    if (typeof callBack.status === "number")
-      reconnectError = `HTTP ${callBack.status}`;
+    if (typeof callBack.status === "number") reconnectError = `HTTP ${callBack.status}`;
     failures += 1;
     if (failures >= RESUME_MAX_FAILED_ATTEMPTS) break;
   }
@@ -422,11 +421,13 @@ export async function resumePolledStream(
   // must not be graded as this one's answer.
   const answerEvents = options.inspectAllMessages
     ? resumedEvents
-    : resumedEvents.filter(
-        (event) =>
-          !isJsonRpcResponse(event.json) ||
-          answersRequest(event.json, requestId)
-      );
+    : resumedEvents.filter((event) => {
+        const messages = messagesIn(event);
+        return (
+          !messages.some(isJsonRpcResponse) ||
+          messages.some((message) => answersRequest(message, requestId))
+        );
+      });
   return {
     ...result,
     sse: [...result.sse, ...answerEvents],

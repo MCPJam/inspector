@@ -1,4 +1,5 @@
 import claudeCodeLogo from "/claude_code_logo.png";
+import claudeLogo from "/claude_logo.png";
 import codexLogo from "/codex-logo.svg";
 import cursorLogo from "/cursor_logo.png";
 import openaiLogo from "/openai_logo.png";
@@ -14,6 +15,10 @@ export const AGENT_ONBOARD_PROMPT =
 /** The MCPJam plugin for ChatGPT and the Codex app, as in the docs. */
 export const AGENT_PLUGIN_URL =
   "https://chatgpt.com/plugins/plugin_asdk_app_6ae3a54df10c8191b901cbadc1d0df56";
+
+/** The direct install link from Anthropic's MCPJam marketplace listing. */
+const CLAUDE_CONNECTOR_URL =
+  "https://claude.ai/directory/12c9a22d-7565-4fb6-994b-f41a42167e47";
 
 type Guide = { label: string; url: string };
 
@@ -39,7 +44,16 @@ export type AgentClient =
       after: string;
       guide: Guide;
     }
-  | { kind: "plugin"; id: string; label: string; icons: string[]; url: string }
+  | {
+      kind: "listing";
+      id: string;
+      label: string;
+      icons: string[];
+      url: string;
+      title: string;
+      description: string;
+      actionLabel: string;
+    }
   | { kind: "prompt"; id: string; label: string; icons: string[] };
 
 /** Dropdown groups; a group without a label sits under a bare divider. */
@@ -48,14 +62,29 @@ export const AGENT_CLIENT_GROUPS: readonly {
   clients: readonly AgentClient[];
 }[] = [
   {
-    label: "Install a plugin",
+    label: "Install a plugin or connector",
     clients: [
       {
-        kind: "plugin",
+        kind: "listing",
         id: "chatgpt-codex-plugin",
         label: "ChatGPT & Codex",
         icons: [openaiLogo, codexLogo],
         url: AGENT_PLUGIN_URL,
+        title: "Add the MCPJam plugin",
+        description:
+          "Works in ChatGPT and the Codex app, and signs in with your MCPJam account.",
+        actionLabel: "Open the plugin",
+      },
+      {
+        kind: "listing",
+        id: "claude-connector",
+        label: "Claude",
+        icons: [claudeLogo],
+        url: CLAUDE_CONNECTOR_URL,
+        title: "Add the MCPJam connector",
+        description:
+          "In Claude, click Connect and sign in with your MCPJam account.",
+        actionLabel: "Open the connector",
       },
     ],
   },

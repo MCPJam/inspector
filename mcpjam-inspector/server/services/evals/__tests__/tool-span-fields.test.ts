@@ -9,6 +9,7 @@ import {
 } from "../eval-trace-capture";
 import { createRunSetupObserver } from "../run-setup-signals";
 import { setupSpanFields } from "../tool-span-fields";
+import { refusedCallResult } from "@/shared/tool-approval";
 import { wrapToolsWithScopeStepUp } from "../../../utils/insufficient-scope-step-up.js";
 import { MrtrSuspendedSignal } from "../../../utils/mrtr-hosted-collector.js";
 import type { AuthChallengeChatObserver } from "../../../utils/auth-challenge-chat.js";
@@ -175,16 +176,22 @@ describe.each(ENGINES)("tool span fields on the %s engine", (engine) => {
     ).toMatchObject({ errorType: "cancelled", errorSource: "client" });
   });
 
-  it("records a pause for the user's input as identity only (K14)", async () => {
-    const { tool } = await traced(
+  it("records a pause for the user's input as ok, identity only (K14)", async () => {
+    const { tool, error } = await traced(
       engine,
       mcpTool(() => {
         throw new MrtrSuspendedSignal("cont-1", 1);
       }),
     );
-    expect(tool).toMatchObject({ status: "error", ...TARGET });
+    expect(tool).toMatchObject({
+      status: "ok",
+      ...TARGET,
+      pause: { reason: "question", paused: true },
+    });
     expect(tool?.errorType).toBeUndefined();
     expect(tool?.errorSource).toBeUndefined();
+    expect(tool).not.toHaveProperty("mcpErrorCode");
+    expect(error).toBeUndefined();
   });
 
   it("gives a tool that is not an MCP call no fields", async () => {
@@ -311,11 +318,19 @@ const metaResult = () => ({
 });
 
 describe.each(ENGINES)("chat sign-in on the %s engine", (engine) => {
-  it("prompt: a suspended 401 records the challenge", async () => {
+  it("prompt: a suspended 401 is a sign-in pause that keeps its challenge", async () => {
     const tool = signInTool(() => {
       throw http401();
     }, observer());
-    expect((await traced(engine, tool)).tool).toMatchObject(http401Cause);
+    const { tool: span, error } = await traced(engine, tool);
+    expect(span).toMatchObject({
+      status: "ok",
+      authChallenge: http401Cause.authChallenge,
+      pause: { reason: "sign_in", paused: true },
+    });
+    expect(span).not.toHaveProperty("errorType");
+    expect(span).not.toHaveProperty("errorSource");
+    expect(error).toBeUndefined();
   });
 
   it("notify on a 401: the replacement result keeps the challenge", async () => {
@@ -362,18 +377,31 @@ describe.each(ENGINES)("chat sign-in on the %s engine", (engine) => {
     expect((await traced(engine, tool)).tool).toMatchObject(http401Cause);
   });
 
-  it("a step-up pause records a 403", async () => {
+  it("a step-up pause records its 403 challenge, and no failure", async () => {
     const tool = signInTool(() => {
       throw Object.assign(new Error("insufficient scope"), {
         name: "InsufficientScopeError",
         requiredScope: "orders:write",
       });
     }, observer());
-    expect((await traced(engine, tool)).tool).toMatchObject({
-      errorType: "403",
-      errorSource: "transport",
+    const { tool: span, error } = await traced(engine, tool);
+    expect(span).toMatchObject({
+      status: "ok",
       authChallenge: { kind: "http_403_insufficient_scope", status: 403 },
+      pause: { reason: "scope_step_up", paused: true },
     });
+    expect(span).not.toHaveProperty("errorType");
+    expect(error).toBeUndefined();
+  });
+
+  it("a call that fails for real is still a failure with no pause", async () => {
+    const tool = signInTool(() => {
+      throw new Error("boom");
+    }, observer());
+    const { tool: span, error } = await traced(engine, tool);
+    expect(span).toMatchObject({ status: "error" });
+    expect(span).not.toHaveProperty("pause");
+    expect(error).toMatchObject({ category: "error", status: "error" });
   });
 });
 
@@ -439,5 +467,21 @@ describe("setup spans", () => {
     });
     expect(list).toMatchObject({ category: "discovery", ...TARGET });
     expect(list?.errorType).toBeUndefined();
+  });
+});
+
+describe.each(ENGINES)("a call refused for want of an approver on the %s engine", (engine) => {
+  it("marks the span so it is not read as the server's answer", async () => {
+    const { tool } = await traced(engine, mcpTool(async () => refusedCallResult(), []));
+    expect(tool).toMatchObject({ status: "error", clientDenial: "refused" });
+    expect(evalTraceSpanZ.parse(tool).clientDenial).toBe("refused");
+  });
+
+  it("leaves an ordinary failure unmarked", async () => {
+    const { tool } = await traced(
+      engine,
+      mcpTool(async () => ({ isError: true, content: [{ type: "text", text: "boom" }] }), []),
+    );
+    expect(tool?.clientDenial).toBeUndefined();
   });
 });

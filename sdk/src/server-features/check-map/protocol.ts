@@ -32,11 +32,18 @@ export const PROTOCOL_CHECK_FEATURES = {
   "prompt-embedded-resource-mime-type": ["prompts.message-content"],
   "prompt-embedded-resource-text-or-blob": ["prompts.message-content"],
   "prompt-image-data-base64": ["prompts.message-content"],
+  "prompt-audio-data-base64": ["prompts.message-content"],
+  "prompt-image-mime-type-valid": ["prompts.message-content"],
+  "prompt-audio-mime-type-valid": ["prompts.message-content"],
   "resources-list": ["resources.list"],
   "resource-uri-valid": ["resources.list"],
   "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
+  // Generic JSON-RPC response framing; no catalog row owns it either.
+  "error-response-echoes-request-id": "excluded",
+  // A late cancellation does not show the server stops work in progress.
+  "late-cancellation-tolerated": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
@@ -59,6 +66,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-declared-list-answered": ["lifecycle.server-discover"],
   "modern-result-type-present": ["tool-results.result-type"],
   "modern-result-type-known": ["tool-results.result-type"],
+  "modern-input-required-only-on-mrtr-methods": ["mrtr.supported-requests"],
+  "modern-no-server-requests-on-stream": ["transport.streamable-http"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-values-valid": ["caching.ttl-ms", "caching.cache-scope"],
@@ -68,6 +77,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   "modern-method-header-mismatch": ["transport-behavior.method-name-headers"],
   "modern-name-header-mismatch": ["transport-behavior.method-name-headers"],
+  "modern-param-header-missing-rejected": ["transport-behavior.x-mcp-header"],
+  "progress-values-increase": ["request-control.progress"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",
@@ -92,6 +103,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // passes too (sending logs is a MAY), so a pass shows neither the messages
   // nor the per-request level.
   "modern-logs-require-log-level": "excluded",
+  "modern-stream-notifications-relate-to-request": "excluded",
   "modern-subscription-ack-precedes-notifications": [
     "subscriptions.listen",
     "subscriptions.acknowledged",

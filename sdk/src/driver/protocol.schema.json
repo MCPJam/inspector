@@ -10072,10 +10072,15 @@
                             "prompt-embedded-resource-mime-type",
                             "prompt-embedded-resource-text-or-blob",
                             "prompt-image-data-base64",
+                            "prompt-audio-data-base64",
+                            "prompt-image-mime-type-valid",
+                            "prompt-audio-mime-type-valid",
                             "resources-list",
                             "resource-uri-valid",
                             "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
+                            "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -10088,6 +10093,8 @@
                             "modern-declared-list-answered",
                             "modern-result-type-present",
                             "modern-result-type-known",
+                            "modern-input-required-only-on-mrtr-methods",
+                            "modern-no-server-requests-on-stream",
                             "modern-cacheable-result-hints",
                             "modern-cache-hint-coverage",
                             "modern-cache-hint-values-valid",
@@ -10095,6 +10102,8 @@
                             "modern-protocol-version-header-mismatch",
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
+                            "modern-param-header-missing-rejected",
+                            "progress-values-increase",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
@@ -10105,6 +10114,7 @@
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "wire-schema-valid"
@@ -10145,6 +10155,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -10299,10 +10328,15 @@
                         "prompt-embedded-resource-mime-type",
                         "prompt-embedded-resource-text-or-blob",
                         "prompt-image-data-base64",
+                        "prompt-audio-data-base64",
+                        "prompt-image-mime-type-valid",
+                        "prompt-audio-mime-type-valid",
                         "resources-list",
                         "resource-uri-valid",
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
+                        "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -10315,6 +10349,8 @@
                         "modern-declared-list-answered",
                         "modern-result-type-present",
                         "modern-result-type-known",
+                        "modern-input-required-only-on-mrtr-methods",
+                        "modern-no-server-requests-on-stream",
                         "modern-cacheable-result-hints",
                         "modern-cache-hint-coverage",
                         "modern-cache-hint-values-valid",
@@ -10322,6 +10358,8 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-missing-rejected",
+                        "progress-values-increase",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -10332,6 +10370,7 @@
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "wire-schema-valid"
@@ -17051,10 +17090,15 @@
                             "prompt-embedded-resource-mime-type",
                             "prompt-embedded-resource-text-or-blob",
                             "prompt-image-data-base64",
+                            "prompt-audio-data-base64",
+                            "prompt-image-mime-type-valid",
+                            "prompt-audio-mime-type-valid",
                             "resources-list",
                             "resource-uri-valid",
                             "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
+                            "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -17067,6 +17111,8 @@
                             "modern-declared-list-answered",
                             "modern-result-type-present",
                             "modern-result-type-known",
+                            "modern-input-required-only-on-mrtr-methods",
+                            "modern-no-server-requests-on-stream",
                             "modern-cacheable-result-hints",
                             "modern-cache-hint-coverage",
                             "modern-cache-hint-values-valid",
@@ -17074,6 +17120,8 @@
                             "modern-protocol-version-header-mismatch",
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
+                            "modern-param-header-missing-rejected",
+                            "progress-values-increase",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
@@ -17084,6 +17132,7 @@
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "wire-schema-valid"
@@ -17124,6 +17173,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -17278,10 +17346,15 @@
                         "prompt-embedded-resource-mime-type",
                         "prompt-embedded-resource-text-or-blob",
                         "prompt-image-data-base64",
+                        "prompt-audio-data-base64",
+                        "prompt-image-mime-type-valid",
+                        "prompt-audio-mime-type-valid",
                         "resources-list",
                         "resource-uri-valid",
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
+                        "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -17294,6 +17367,8 @@
                         "modern-declared-list-answered",
                         "modern-result-type-present",
                         "modern-result-type-known",
+                        "modern-input-required-only-on-mrtr-methods",
+                        "modern-no-server-requests-on-stream",
                         "modern-cacheable-result-hints",
                         "modern-cache-hint-coverage",
                         "modern-cache-hint-values-valid",
@@ -17301,6 +17376,8 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-missing-rejected",
+                        "progress-values-increase",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -17311,6 +17388,7 @@
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "wire-schema-valid"
@@ -17400,10 +17478,15 @@
                               "prompt-embedded-resource-mime-type",
                               "prompt-embedded-resource-text-or-blob",
                               "prompt-image-data-base64",
+                              "prompt-audio-data-base64",
+                              "prompt-image-mime-type-valid",
+                              "prompt-audio-mime-type-valid",
                               "resources-list",
                               "resource-uri-valid",
                               "resource-custom-uri-scheme-rfc3986",
                               "protocol-invalid-method-error",
+                              "error-response-echoes-request-id",
+                              "late-cancellation-tolerated",
                               "localhost-host-rebinding-rejected",
                               "server-sse-polling-session",
                               "server-sse-streams-functional",
@@ -17416,6 +17499,8 @@
                               "modern-declared-list-answered",
                               "modern-result-type-present",
                               "modern-result-type-known",
+                              "modern-input-required-only-on-mrtr-methods",
+                              "modern-no-server-requests-on-stream",
                               "modern-cacheable-result-hints",
                               "modern-cache-hint-coverage",
                               "modern-cache-hint-values-valid",
@@ -17423,6 +17508,8 @@
                               "modern-protocol-version-header-mismatch",
                               "modern-method-header-mismatch",
                               "modern-name-header-mismatch",
+                              "modern-param-header-missing-rejected",
+                              "progress-values-increase",
                               "modern-unsupported-version-error",
                               "modern-missing-method-header-rejected",
                               "modern-header-names-case-insensitive",
@@ -17433,6 +17520,7 @@
                               "modern-resource-read-no-empty-contents",
                               "modern-tool-output-schema-conformant",
                               "modern-logs-require-log-level",
+                              "modern-stream-notifications-relate-to-request",
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
                               "wire-schema-valid"
@@ -17473,6 +17561,25 @@
                       ]
                     },
                     "inputRequiredProbe": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "progressProbe": {
                       "type": "object",
                       "properties": {
                         "toolName": {
@@ -17627,10 +17734,15 @@
                           "prompt-embedded-resource-mime-type",
                           "prompt-embedded-resource-text-or-blob",
                           "prompt-image-data-base64",
+                          "prompt-audio-data-base64",
+                          "prompt-image-mime-type-valid",
+                          "prompt-audio-mime-type-valid",
                           "resources-list",
                           "resource-uri-valid",
                           "resource-custom-uri-scheme-rfc3986",
                           "protocol-invalid-method-error",
+                          "error-response-echoes-request-id",
+                          "late-cancellation-tolerated",
                           "localhost-host-rebinding-rejected",
                           "server-sse-polling-session",
                           "server-sse-streams-functional",
@@ -17643,6 +17755,8 @@
                           "modern-declared-list-answered",
                           "modern-result-type-present",
                           "modern-result-type-known",
+                          "modern-input-required-only-on-mrtr-methods",
+                          "modern-no-server-requests-on-stream",
                           "modern-cacheable-result-hints",
                           "modern-cache-hint-coverage",
                           "modern-cache-hint-values-valid",
@@ -17650,6 +17764,8 @@
                           "modern-protocol-version-header-mismatch",
                           "modern-method-header-mismatch",
                           "modern-name-header-mismatch",
+                          "modern-param-header-missing-rejected",
+                          "progress-values-increase",
                           "modern-unsupported-version-error",
                           "modern-missing-method-header-rejected",
                           "modern-header-names-case-insensitive",
@@ -17660,6 +17776,7 @@
                           "modern-resource-read-no-empty-contents",
                           "modern-tool-output-schema-conformant",
                           "modern-logs-require-log-level",
+                          "modern-stream-notifications-relate-to-request",
                           "modern-subscription-ack-precedes-notifications",
                           "modern-subscription-filter-and-tagging",
                           "wire-schema-valid"
@@ -17823,10 +17940,15 @@
                         "prompt-embedded-resource-mime-type",
                         "prompt-embedded-resource-text-or-blob",
                         "prompt-image-data-base64",
+                        "prompt-audio-data-base64",
+                        "prompt-image-mime-type-valid",
+                        "prompt-audio-mime-type-valid",
                         "resources-list",
                         "resource-uri-valid",
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
+                        "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -17839,6 +17961,8 @@
                         "modern-declared-list-answered",
                         "modern-result-type-present",
                         "modern-result-type-known",
+                        "modern-input-required-only-on-mrtr-methods",
+                        "modern-no-server-requests-on-stream",
                         "modern-cacheable-result-hints",
                         "modern-cache-hint-coverage",
                         "modern-cache-hint-values-valid",
@@ -17846,6 +17970,8 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-missing-rejected",
+                        "progress-values-increase",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -17856,6 +17982,7 @@
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "wire-schema-valid"
@@ -17896,6 +18023,25 @@
                 ]
               },
               "inputRequiredProbe": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "toolName"
+                ],
+                "additionalProperties": false
+              },
+              "progressProbe": {
                 "type": "object",
                 "properties": {
                   "toolName": {
@@ -18050,10 +18196,15 @@
                     "prompt-embedded-resource-mime-type",
                     "prompt-embedded-resource-text-or-blob",
                     "prompt-image-data-base64",
+                    "prompt-audio-data-base64",
+                    "prompt-image-mime-type-valid",
+                    "prompt-audio-mime-type-valid",
                     "resources-list",
                     "resource-uri-valid",
                     "resource-custom-uri-scheme-rfc3986",
                     "protocol-invalid-method-error",
+                    "error-response-echoes-request-id",
+                    "late-cancellation-tolerated",
                     "localhost-host-rebinding-rejected",
                     "server-sse-polling-session",
                     "server-sse-streams-functional",
@@ -18066,6 +18217,8 @@
                     "modern-declared-list-answered",
                     "modern-result-type-present",
                     "modern-result-type-known",
+                    "modern-input-required-only-on-mrtr-methods",
+                    "modern-no-server-requests-on-stream",
                     "modern-cacheable-result-hints",
                     "modern-cache-hint-coverage",
                     "modern-cache-hint-values-valid",
@@ -18073,6 +18226,8 @@
                     "modern-protocol-version-header-mismatch",
                     "modern-method-header-mismatch",
                     "modern-name-header-mismatch",
+                    "modern-param-header-missing-rejected",
+                    "progress-values-increase",
                     "modern-unsupported-version-error",
                     "modern-missing-method-header-rejected",
                     "modern-header-names-case-insensitive",
@@ -18083,6 +18238,7 @@
                     "modern-resource-read-no-empty-contents",
                     "modern-tool-output-schema-conformant",
                     "modern-logs-require-log-level",
+                    "modern-stream-notifications-relate-to-request",
                     "modern-subscription-ack-precedes-notifications",
                     "modern-subscription-filter-and-tagging",
                     "wire-schema-valid"

@@ -14,13 +14,21 @@ describe("MCPConformanceTest", () => {
   // The output-schema check is a legacy-era check too, but this mock server's
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
+  // The progress check runs on every revision, but only with its own tool
+  // (`progressProbe`), and this run names none.
+  const PROGRESS_CHECK = "progress-values-increase";
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
   const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
   const PROMPT_MIME_CHECK = "prompt-embedded-resource-mime-type";
   const PROMPT_CONTENT_CHECK = "prompt-embedded-resource-text-or-blob";
   const PROMPT_IMAGE_CHECK = "prompt-image-data-base64";
+  const PROMPT_AUDIO_CHECK = "prompt-audio-data-base64";
+  const PROMPT_IMAGE_MIME_CHECK = "prompt-image-mime-type-valid";
+  const PROMPT_AUDIO_MIME_CHECK = "prompt-audio-mime-type-valid";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
-    CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
+    CHECK_ERAS[id].includes("legacy") &&
+    id !== OUTPUT_SCHEMA_CHECK &&
+    id !== PROGRESS_CHECK;
 
   it("passes the full conformance suite against the dedicated mock server", async () => {
     const mockServer = await startConformanceMockServer();
@@ -45,23 +53,37 @@ describe("MCPConformanceTest", () => {
           check.id !== PROMPT_RESOURCE_URI_CHECK &&
           check.id !== PROMPT_MIME_CHECK &&
           check.id !== PROMPT_CONTENT_CHECK &&
-          check.id !== PROMPT_IMAGE_CHECK
+          check.id !== PROMPT_IMAGE_CHECK &&
+          check.id !== PROMPT_AUDIO_CHECK &&
+          check.id !== PROMPT_IMAGE_MIME_CHECK &&
+          check.id !== PROMPT_AUDIO_MIME_CHECK
             ? "passed"
             : "skipped";
-        expect([check.id, check.status]).toEqual([check.id, expectedStatus]);
+        expect([check.id, check.status]).toEqual([
+          check.id,
+          expectedStatus,
+        ]);
       }
       expect(
-        result.checks.find((check) => check.id === LOGGING_CAPABILITY_CHECK)
+        result.checks.find((check) => check.id === LOGGING_CAPABILITY_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
       // The output-schema check runs on this revision, lists the tools, and
       // finds that none declares an outputSchema.
       expect(
-        result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK)
+        result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      // No progress tool is picked: a setup gap that costs nothing.
+      expect(
+        result.checks.find((check) => check.id === PROGRESS_CHECK),
+      ).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "progressProbe" },
+      });
       // No prompt is selected, so the embedded resource URI check is a setup
       // gap: it could not run, but it does not hold the verdict back.
       expect(
-        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK)
+        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK),
       ).toMatchObject({
         status: "skipped",
         skipReason: "could-not-run",
@@ -71,6 +93,9 @@ describe("MCPConformanceTest", () => {
         PROMPT_MIME_CHECK,
         PROMPT_CONTENT_CHECK,
         PROMPT_IMAGE_CHECK,
+        PROMPT_AUDIO_CHECK,
+        PROMPT_IMAGE_MIME_CHECK,
+        PROMPT_AUDIO_MIME_CHECK,
       ]) {
         expect(result.checks.find((check) => check.id === id)).toMatchObject({
           status: "skipped",
@@ -80,12 +105,12 @@ describe("MCPConformanceTest", () => {
       }
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
-        result.readiness.every((item) => item.severity === "warning")
+        result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
       expect(result.categorySummary.core.passed).toBe(6);
-      // `protocol-invalid-method-error` plus `wire-schema-valid`: the schema
-      // check is era-neutral, so it runs and passes on this legacy fixture too.
-      expect(result.categorySummary.protocol.passed).toBe(2);
+      // The three era-neutral protocol checks and late cancellation pass on
+      // this legacy fixture.
+      expect(result.categorySummary.protocol.passed).toBe(4);
       expect(result.categorySummary.tools.passed).toBe(2);
       expect(result.categorySummary.prompts.passed).toBe(1);
       // `resources-list`, `resource-uri-valid` and the URI scheme check: the
@@ -100,19 +125,23 @@ describe("MCPConformanceTest", () => {
         profileId: "mcp-protocol",
         profileVersion: profile.version,
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
-        pendingCheckIds: ["completions-capability-declared"],
+        pendingCheckIds: [
+          "completions-capability-declared",
+          "late-cancellation-tolerated",
+          "modern-no-server-requests-on-stream",
+        ],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(1);
-      // The new check remains pending; checks needing absent probes are
+      expect(score.pending).toBe(3);
+      // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(
         (check) =>
           appliesToThisServer(check.id) &&
-          check.id !== "completions-capability-declared" &&
-          check.skipReason !== "could-not-run"
+          !result.profile?.pendingCheckIds?.includes(check.id) &&
+          check.skipReason !== "could-not-run",
       ).length;
       expect(score.applicable).toBe(legacyScored);
     } finally {
@@ -142,7 +171,7 @@ describe("MCPConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status])
+        result.checks.map((check) => [check.id, check.status]),
       );
 
       expect(result.passed).toBe(true);
@@ -202,7 +231,7 @@ describe("MCPConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status])
+        result.checks.map((check) => [check.id, check.status]),
       );
 
       expect(result.passed).toBe(true);

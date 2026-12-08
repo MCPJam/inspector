@@ -190,9 +190,9 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     // Exit gate: no false failures, no crash.
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
     // These checks need setup this fixture does not give: the -32021 path and
-    // S132 need an `inputRequiredProbe`, both logging checks need a `logProbe`
-    // naming a tool that actually logs, and the prompt checks need a
-    // selected prompt. They are gray "Not run" at no cost. A
+    // S132 need an `inputRequiredProbe`, the logging checks and S494 need a
+    // `logProbe` naming a tool that actually logs, the prompt checks need a
+    // selected prompt, and S304 needs a `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -205,11 +205,16 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "logging-capability-declared",
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
+      "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
+      "progress-values-increase",
+      "prompt-audio-data-base64",
+      "prompt-audio-mime-type-valid",
       "prompt-embedded-resource-mime-type",
       "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-uri-valid",
       "prompt-image-data-base64",
+      "prompt-image-mime-type-valid",
     ]);
     expect(
       result.readiness.some(
@@ -330,9 +335,9 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
 
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
     // These checks need setup this fixture does not give: the -32021 path and
-    // S132 need an `inputRequiredProbe`, both logging checks need a `logProbe`
-    // naming a tool that actually logs, and the prompt checks need a
-    // selected prompt. They are gray "Not run" at no cost. A
+    // S132 need an `inputRequiredProbe`, the logging checks and S494 need a
+    // `logProbe` naming a tool that actually logs, the prompt checks need a
+    // selected prompt, and S304 needs a `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -345,11 +350,16 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "logging-capability-declared",
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
+      "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
+      "progress-values-increase",
+      "prompt-audio-data-base64",
+      "prompt-audio-mime-type-valid",
       "prompt-embedded-resource-mime-type",
       "prompt-embedded-resource-text-or-blob",
       "prompt-embedded-resource-uri-valid",
       "prompt-image-data-base64",
+      "prompt-image-mime-type-valid",
     ]);
     expect(
       result.readiness.some(

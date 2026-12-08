@@ -39,11 +39,13 @@ import {
   runModernChecks,
   subscriptionCloseAdvice,
 } from "./checks/modern.js";
-import { runProtocolChecks } from "./checks/protocol.js";
+import { PROTOCOL_CHECK_METADATA, runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
+import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
+import { withRecordedServerRequestsOnStream } from "./checks/server-requests-on-stream.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
 import { PROMPT_CHECKS } from "./checks/prompts.js";
 import {
@@ -108,7 +110,9 @@ const CLIENT_CHECKS = [
 const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
   readonly [MCPCheckId, MCPCheckCategory]
 > = [
-  ["protocol-invalid-method-error", "protocol"],
+  ...Object.values(PROTOCOL_CHECK_METADATA).map(
+    (check): readonly [MCPCheckId, MCPCheckCategory] => [check.id, check.category],
+  ),
   ["localhost-host-rebinding-rejected", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
@@ -211,13 +215,13 @@ function createServerConfig(
     // server keeps open (closing it is only a SHOULD).
     //
     // `skipStreamBodies` records those head-only — status and headers, no body
-    // — and hands the untouched stream to the transport. Nothing the graded
-    // checks read is lost: every wire member they inspect (`resultType`, the
-    // cache hints, the `_meta` envelope) rides the JSON responses, and the raw
-    // track captures its own SSE frames at a seam that owns the stream's
-    // lifetime.
+    // — and hands the stream to the transport. `onStreamFrame` records each
+    // frame as the transport reads it, so S233 sees a request on an SSE answer
+    // without waiting for the stream to close.
     const capture = createCapturingFetch(config.fetchFn, {
       skipStreamBodies: true,
+      onStreamFrame: (exchange, frame) =>
+        recorder.recordSseFrame(exchange, frame),
     });
     const response = await capture.fetch(input, init);
     for (const exchange of capture.exchanges) {
@@ -860,16 +864,23 @@ export class MCPConformanceTest {
       );
       if (advice) rawReadiness.push(advice);
     }
+    const wireVersion =
+      rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
     const checks = [
       ...clientRun.checks,
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,
-      // Checks 23 and S041 also grade the results the other checks got.
-      ...withRecordedResultTypes(
-        modernChecks,
+      // Checks 23, S041, S147 and S233 also grade what the other checks got.
+      ...withRecordedServerRequestsOnStream(
+        withRecordedInputRequiredMethods(
+          withRecordedResultTypes(modernChecks, recorder.observations, wireVersion),
+          recorder.observations,
+          wireVersion
+        ),
         recorder.observations,
-        rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION
+        wireVersion,
+        recorder.sseStreams
       ),
       ...wireSchema.results,
     ].map((check) =>
