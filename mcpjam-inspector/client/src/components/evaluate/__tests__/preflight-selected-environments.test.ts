@@ -6,7 +6,7 @@ import {
   scopePreflightToEnvironments,
   useSuiteRunPreflight,
 } from "../suite-run-preflight";
-import type { EvalSuite } from "../../evals/types";
+import type { EvalCase, EvalSuite } from "../../evals/types";
 
 // The org's Cursor key, as the run sheet reads it; the environment
 // resolutions stay empty.
@@ -99,6 +99,38 @@ const environments = [
   },
   { environmentId: "unsupported", hostId: "cursor", modelId: "cursor/auto" },
 ];
+const renderCase: EvalCase = {
+  _id: "render",
+  testSuiteId: suite._id,
+  createdBy: "user",
+  title: "Render",
+  query: 'Tool call: echo on "Fixture"',
+  models: [],
+  runs: 1,
+  expectedToolCalls: [],
+  steps: [
+    {
+      id: "call",
+      kind: "toolCall",
+      serverName: "Fixture",
+      toolName: "echo",
+      arguments: {},
+    },
+  ],
+  createdAt: 0,
+  updatedAt: 0,
+};
+const promptCase: EvalCase = {
+  ...renderCase,
+  _id: "prompt",
+  query: "Say hello.",
+  steps: [{ id: "prompt", kind: "prompt", prompt: "Say hello." }],
+};
+const echoCheck = {
+  kind: "assert",
+  id: "check",
+  assertion: { type: "toolCalledWith", toolName: "echo", args: { args: {} } },
+} satisfies NonNullable<EvalCase["steps"]>[number];
 
 it("blocks Cursor only when its environment is selected", () => {
   const { result } = renderHook(() =>
@@ -144,13 +176,142 @@ it("retains the required judge problem after deselecting Cursor", () => {
     useSuiteRunPreflight({
       projectId: "project",
       suite: { ...suite, judgeConfig: undefined },
-      cases: [],
+      cases: [renderCase, promptCase],
       environments,
     }),
   );
   const scoped = scopePreflightToEnvironments(result.current, ["supported"]);
   expect(scoped.orgConfigProblems).toEqual([CHOOSE_ORG_JUDGE_MODEL]);
   expect(hasBlockingPreflight(scoped)).toBe(true);
+});
+
+it("starts pinned tool calls without an org judge in both launch paths", () => {
+  const { result, rerender } = renderHook(
+    ({ planned }: { planned: boolean }) =>
+      useSuiteRunPreflight({
+        projectId: "project",
+        suite: { ...suite, judgeConfig: undefined },
+        cases: [renderCase],
+        environments,
+        planned: planned
+          ? { environmentIds: ["supported"], templateOnlyIds: [], targets: [] }
+          : undefined,
+      }),
+    { initialProps: { planned: false } },
+  );
+  expect(hasBlockingPreflight(result.current)).toBe(false);
+  expect(
+    hasBlockingPreflight(
+      scopePreflightToEnvironments(result.current, ["supported"]),
+    ),
+  ).toBe(false);
+  rerender({ planned: true });
+  expect(hasBlockingPreflight(result.current)).toBe(false);
+});
+
+it.each<{
+  anchor: string;
+  casePatch?: Partial<EvalCase>;
+  suitePatch?: Partial<EvalSuite>;
+}>([
+  {
+    anchor: "a saved query distinct from the tool-call label",
+    casePatch: { query: "Render a greeting." },
+  },
+  {
+    anchor: "an expected output",
+    casePatch: { expectedOutput: "Returns a greeting." },
+  },
+  {
+    anchor: "a negative-test expectation",
+    casePatch: { isNegativeTest: true },
+  },
+  {
+    anchor: "an authored required tool-call check",
+    casePatch: { steps: [...(renderCase.steps ?? []), echoCheck] },
+  },
+  {
+    anchor: "suite rubric criteria",
+    suitePatch: {
+      judgeRubric: { criteria: [{ id: "echo", label: "Echoes input" }] },
+    },
+  },
+  {
+    anchor: "suite rubric instructions",
+    suitePatch: {
+      judgeRubric: { instructions: "Check that the tool echoed the input." },
+    },
+  },
+  {
+    anchor: "custom judges",
+    suitePatch: {
+      judgeConfig: {
+        customJudges: {
+          judges: [
+            {
+              id: "echo",
+              label: "Echo",
+              prompt: "Check the result.",
+              output: { kind: "passfail" },
+            },
+          ],
+        },
+      },
+    },
+  },
+  {
+    anchor: "rubric check questions",
+    suitePatch: {
+      judgeConfig: {
+        rubricChecks: {
+          questions: [
+            {
+              id: "echo",
+              kind: "yesno",
+              label: "Echo",
+              instructions: "Does the result echo the input?",
+              pass: { answer: "yes" },
+            },
+          ],
+        },
+      },
+    },
+  },
+])("retains the org judge requirement for $anchor", ({ casePatch, suitePatch }) => {
+  const { result } = renderHook(() =>
+    useSuiteRunPreflight({
+      projectId: "project",
+      suite: { ...suite, judgeConfig: undefined, ...suitePatch },
+      cases: [{ ...renderCase, ...casePatch }],
+      environments,
+    }),
+  );
+  expect(result.current.orgConfigProblems).toEqual([CHOOSE_ORG_JUDGE_MODEL]);
+  expect(hasBlockingPreflight(result.current)).toBe(true);
+});
+
+it("does not treat an advisory tool-call check or its stored projection as a judge input", () => {
+  const { result } = renderHook(() =>
+    useSuiteRunPreflight({
+      projectId: "project",
+      suite: { ...suite, judgeConfig: undefined },
+      cases: [
+        {
+          ...renderCase,
+          steps: [
+            ...(renderCase.steps ?? []),
+            {
+              ...echoCheck,
+              assertion: { ...echoCheck.assertion, role: "advisory" },
+            },
+          ],
+          expectedToolCalls: [{ toolName: "echo", arguments: {} }],
+        },
+      ],
+      environments,
+    }),
+  );
+  expect(hasBlockingPreflight(result.current)).toBe(false);
 });
 
 it("blocks an Azure model with no deployment only when its environment is selected, without the key policy", () => {

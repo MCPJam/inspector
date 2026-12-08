@@ -15,6 +15,13 @@ import type { OrgVisibleConfig } from "@/components/chat-v2/shared/model-helpers
 import { isUsableOrgConnection } from "@/components/chat-v2/shared/org-ai-policy";
 import { MANAGED_DEFAULT_JUDGE_MODEL } from "@/components/shared/session-quality/judge-config";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
+import {
+  deriveExpectedToolCalls,
+  deriveQuery,
+  isModelFree,
+  normalizeSteps,
+} from "@/shared/steps";
+import { caseStepsForRun } from "@/lib/evals/case-run-steps";
 import { CHOOSE_ORG_JUDGE_MODEL } from "@/components/evals/judge-model-picker";
 import { ORG_KEYS_MODEL_REASON } from "@/lib/org-keys-refusal";
 import {
@@ -48,7 +55,7 @@ import {
   ORG_KEY_MISSING_MESSAGE,
   orgKeyHarnessName,
 } from "@/shared/org-key-surfaces";
-import type { EvalSuite } from "../evals/types";
+import type { EvalCase, EvalSuite } from "../evals/types";
 import type { OrgHarnessKeys } from "./use-org-harness-keys";
 
 export type PreflightModel = {
@@ -460,4 +467,46 @@ export function preflightJudgeOf(
     return { kind: "default" };
   }
   return { kind: "explicit", modelId, selection: selection ?? null };
+}
+
+/** Mirrors the case eligibility check in the backend's startTestSuiteRun. */
+export function suiteHasJudgeInputs(
+  { judgeConfig, judgeRubric }: Pick<EvalSuite, "judgeConfig" | "judgeRubric">,
+  cases: readonly EvalCase[],
+): boolean {
+  return cases.some((testCase) => {
+    const steps = caseStepsForRun(testCase);
+    if (!isModelFree(steps)) return true;
+    const authoredSteps = normalizeSteps(steps);
+    const query = testCase.query?.trim();
+    // The label derived from a pinned tool call is not a grading objective.
+    if (
+      (query && query !== deriveQuery(authoredSteps)) ||
+      testCase.expectedOutput?.trim() ||
+      testCase.isNegativeTest ||
+      (authoredSteps.length
+        ? deriveExpectedToolCalls(authoredSteps).length
+        : testCase.expectedToolCalls?.length) ||
+      judgeRubric?.criteria?.length
+    ) {
+      return true;
+    }
+
+    const override = testCase.judgeConfigOverride;
+    const goalEnabled =
+      override?.goalCompletion?.enabled ??
+      judgeConfig?.goalCompletion?.enabled ??
+      GOAL_COMPLETION_DEFAULTS.enabled;
+    const custom = judgeConfig?.customJudges;
+    const rubric = judgeConfig?.rubricChecks;
+    return (
+      goalEnabled &&
+      Boolean(
+        (custom?.enabled !== false && custom?.judges?.length) ||
+        ((override?.rubricChecks?.enabled ?? rubric?.enabled) !== false &&
+          rubric?.questions?.length) ||
+        judgeRubric?.instructions?.trim(),
+      )
+    );
+  });
 }

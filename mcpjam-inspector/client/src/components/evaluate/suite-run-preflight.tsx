@@ -19,6 +19,7 @@ import {
   hostsForPreflight,
   type PreflightHost,
   preflightJudgeOf,
+  suiteHasJudgeInputs,
   type PreflightJudge,
   type PreflightModel,
   type PreflightOrgConfig,
@@ -494,6 +495,9 @@ export function useSuiteRunPreflight({
     ...loadedOrgConfig,
     harnessKeys,
   };
+  const judge = suiteHasJudgeInputs(suite, cases)
+    ? preflightJudgeOf(suite)
+    : undefined;
   const preflight = runPreflight({
     ...targets,
     refused: environment.refusals,
@@ -504,7 +508,7 @@ export function useSuiteRunPreflight({
     availableModelIds: availableModels.map((model) => String(model.id)),
     // Pending reads as loading: nothing is judged before the policy is known.
     orgConfig: visibleOrgConfig,
-    judge: preflightJudgeOf(suite),
+    judge,
   });
   // The models are locked in `availableModels` only while the org is out.
   const creditsReasonFor = (models: typeof targets.models) =>
@@ -542,7 +546,7 @@ export function useSuiteRunPreflight({
             orgConfigProblemsOf(
               visibleOrgConfig,
               modelsForEnvironments(environmentIds),
-              preflightJudgeOf(suite),
+              judge,
             ),
         }),
     serverName: (ref) =>
