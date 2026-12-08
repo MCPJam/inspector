@@ -361,6 +361,7 @@ export async function runLegacyProgressCheck(
             protocolVersion,
             acceptBatchedReplies: true,
             inspectAllMessages: observeCompletion,
+            requireMatchingResponseId: observeCompletion,
           });
         },
         badArgs: async (toolName, args, httpStatus) => {

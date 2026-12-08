@@ -11,7 +11,7 @@
  */
 
 import { getWireField } from "../raw-capture.js";
-import type { RawHttpResult } from "../raw-http.js";
+import { dispatched, jsonRpcMessages, unbatched, type RawHttpResult } from "../raw-http.js";
 import type { MCPCheckResult } from "../types.js";
 import {
   couldNotRunResult,
@@ -54,13 +54,13 @@ export async function gradeProgressOrdering(
   let answer: unknown;
   let beforeAnswer = 0;
   let afterAnswer = 0;
-  const events = result.sse?.filter((event) => event.terminated);
-  const messages = protocolVersion === "2025-03-26"
-    ? events?.flatMap((event) => Array.isArray(event.json)
-        ? event.json
-        : [event.json])
-    : events?.map((event) => event.json);
-  for (const message of messages ?? [result.json]) {
+  const messages =
+    result.sse === undefined &&
+    protocolVersion === "2025-03-26" &&
+    Array.isArray(result.json)
+      ? result.json
+      : jsonRpcMessages(dispatched(unbatched(result)));
+  for (const message of messages) {
     if (isAnswer(message)) {
       answer ??= message;
     } else if (

@@ -4,13 +4,13 @@ import { MCPConformanceTest, type MCPCheckId } from "../../src/mcp-conformance/i
 const ID: MCPCheckId = "progress-only-while-in-progress";
 const VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const;
 type Version = (typeof VERSIONS)[number];
-type Frame = "progress" | "answer" | "error" | "tool-error" | "foreign-progress" | "foreign-answer" | "partial";
+type Frame = "progress" | "custom-progress" | "answer" | "error" | "tool-error" | "foreign-progress" | "foreign-answer" | "partial";
 
 function sse(body: BodyInit) {
   return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
 }
 
-async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "refused" | "polled" | "polled-error") {
+async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "refused" | "polled" | "polled-error" | "polled-foreign-answer" | "polled-string-id" | "json-batch") {
   const calls: Array<{ headers: Headers; params: Record<string, unknown> }> = [];
   const methods: string[] = [];
   let callBack: Response | undefined;
@@ -49,6 +49,7 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
         case "tools/call": {
           calls.push({ headers: new Headers(init.headers), params });
           const answer = reply({ content: [{ type: "text", text: "Done" }] });
+          if (frames === "json-batch") return Response.json([{ ...answer, id: "another request" }, answer]);
           if (frames === "refused") {
             return Response.json({ jsonrpc: "2.0", id, error: { code: -32020, message: "Header mismatch" } }, { status: 400 });
           }
@@ -58,7 +59,7 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
             callBack = sse(`data: ${JSON.stringify(error)}\n\ndata: ${JSON.stringify(foreignAnswer)}\n\n`);
             return sse("id: progress-1\nretry: 0\ndata: \n\n");
           }
-          if (frames === "polled") {
+          if (frames === "polled" || frames === "polled-foreign-answer" || frames === "polled-string-id") {
             const progressEvent = (progress: number) => `data: ${JSON.stringify({
               jsonrpc: "2.0",
               method: "notifications/progress",
@@ -73,7 +74,11 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
                 else controller.enqueue(encoder.encode(chunk));
               },
             }));
-            return sse(`id: progress-1\nretry: 0\n${progressEvent(1)}`);
+            const unrelated = frames === "polled" ? "" : `data: ${JSON.stringify({
+              ...answer,
+              id: frames === "polled-string-id" ? String(id) : "another request",
+            })}\n\n`;
+            return sse(`id: progress-1\nretry: 0\n${progressEvent(1)}${unrelated}`);
           }
           if (!frames.length) return Response.json(answer);
           let progress = 0;
@@ -85,17 +90,18 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
               case "tool-error": return reply({ isError: true, content: [{ type: "text", text: "Work failed" }] });
               case "partial": return undefined;
               case "progress":
+              case "custom-progress":
               case "foreign-progress": return {
                 jsonrpc: "2.0",
                 method: "notifications/progress",
-                params: { progressToken: frame === "progress" ? params._meta.progressToken : "foreign", progress: ++progress },
+                params: { progressToken: frame === "foreign-progress" ? "foreign" : params._meta.progressToken, progress: ++progress },
               };
             }
           };
           const events = frames.map((frame) => Array.isArray(frame) ? frame.map(message) : message(frame));
-          return sse(events.map((event) => event === undefined
+          return sse(events.map((event, index) => event === undefined
             ? 'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/prog'
-            : `event: message\ndata: ${JSON.stringify(event)}\n\n`
+            : `event: ${frames[index] === "custom-progress" ? "custom" : "message"}\ndata: ${JSON.stringify(event)}\n\n`
           ).join(""));
         }
         default:
@@ -170,6 +176,31 @@ it("fails when late progress arrives in a separate resumed chunk after the answe
     details: { beforeAnswer: 1, afterAnswer: 1 },
   });
   expect(calls).toHaveLength(1);
+});
+
+it.each(["polled-foreign-answer", "polled-string-id"] as const)(
+  "resumes despite an unrelated response on the initial stream (%s)",
+  async (scenario) => {
+    const { check, calls } = await run("2025-11-25", scenario);
+    expect(check).toMatchObject({
+      status: "failed",
+      details: { beforeAnswer: 1, afterAnswer: 1 },
+    });
+    expect(calls).toHaveLength(1);
+  }
+);
+
+it("ignores a custom SSE event containing late progress", async () => {
+  const { check } = await run("2026-07-28", ["progress", "answer", "custom-progress"]);
+  expect(check).toMatchObject({
+    status: "passed",
+    details: { beforeAnswer: 1, afterAnswer: 0 },
+  });
+});
+
+it("recognizes a matching answer in a March 2025 application/json batch", async () => {
+  const { check } = await run("2025-03-26", "json-batch");
+  expect(check).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
 });
 
 it("recognizes a batched answer and progress on March 2025 SSE", async () => {

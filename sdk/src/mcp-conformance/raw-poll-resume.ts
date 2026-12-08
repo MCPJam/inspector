@@ -289,6 +289,8 @@ export async function resumePolledStream(
     acceptBatchedReplies?: boolean;
     /** Keep other requests' responses and handle March 2025 batches for the stream grader. */
     inspectAllMessages?: boolean;
+    /** Only an exact request ID can complete the call, even on the initial stream. */
+    requireMatchingResponseId?: boolean;
   } = {}
 ): Promise<RawHttpResult> {
   if (ctx.config.era === "modern") return result;
@@ -300,6 +302,13 @@ export async function resumePolledStream(
     options.inspectAllMessages || options.acceptBatchedReplies
       ? sseMessagePayloads(event, options.protocolVersion)
       : [event.json];
+  const isAnswer = (event: RawSseEvent) =>
+    event.terminated &&
+    messagesIn(event).some((message) =>
+      options.requireMatchingResponseId
+        ? isJsonRpcResponse(message) && asRecord(message)?.id === requestId
+        : answersRequest(message, requestId)
+    );
   if (
     requestMethod === undefined ||
     requestId === undefined ||
@@ -307,15 +316,17 @@ export async function resumePolledStream(
     result.status < 200 ||
     result.status >= 300 ||
     !result.sse ||
-    result.sse.some((event) => messagesIn(event).some(isJsonRpcResponse))
+    result.sse.some(
+      options.requireMatchingResponseId
+        ? isAnswer
+        : (event) => messagesIn(event).some(isJsonRpcResponse)
+    )
   ) {
     return result;
   }
   let lastEventId = lastEventIdOf(result.sse);
   if (lastEventId === undefined) return result;
   let retryMs = sseRetryMs(result.bodyText);
-  const isAnswer = (event: RawSseEvent) =>
-    event.terminated && messagesIn(event).some((message) => answersRequest(message, requestId));
 
   const deadline = Date.now() + ctx.config.checkTimeout;
   const attempts: Array<number | string> = [];
