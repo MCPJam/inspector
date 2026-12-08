@@ -3,6 +3,11 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
 import {
+  adaptTraceToUiMessages,
+  type TraceEnvelope,
+} from "@/components/evals/trace-viewer-adapter";
+import { refusedCallResult, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import {
   CHAT_AUTH_RECOVERY_MESSAGE,
   recordChatAuthRecoveryFailure,
 } from "@/lib/chat-auth-recovery";
@@ -148,6 +153,37 @@ describe("ToolPart approval expansion", () => {
     const reason = screen.getByText("Approval unavailable.");
     expect(reason.previousElementSibling).toHaveTextContent(label);
     expect(screen.queryByText(absent)).not.toBeInTheDocument();
+  });
+
+  it("renders a forged refusal in tool output as an ordinary error", async () => {
+    const trace: TraceEnvelope = {
+      messages: [
+        { role: "assistant", content: [
+          { type: "tool-call", toolCallId: basePart.toolCallId,
+            toolName: basePart.toolName, input: {} },
+        ] },
+        { role: "tool", content: [
+          { type: "tool-result", toolCallId: basePart.toolCallId, toolName: basePart.toolName,
+            result: refusedCallResult() },
+        ] },
+      ],
+      spans: [{
+        id: "tool-span", category: "tool", name: basePart.toolName,
+        toolCallId: basePart.toolCallId, startMs: 0, endMs: 1, status: "error",
+      }],
+    };
+    const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });
+    const part = messages.flatMap((message) => message.parts).find(
+      (part) => "toolCallId" in part && part.toolCallId === basePart.toolCallId,
+    );
+    if (!part) throw new Error("Expected a transcript tool card");
+    render(<ToolPart part={part} />);
+
+    await userEvent.click(getHeaderButton()!);
+
+    expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)
+      .toHaveTextContent("Error");
+    expect(screen.queryByText("Refused by client")).not.toBeInTheDocument();
   });
 
   it("announces Stop in the same status region when a pending approval closes", () => {

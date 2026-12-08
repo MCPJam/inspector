@@ -28,7 +28,6 @@ import {
 } from "@mcpjam/chat-ui/trace";
 import type { ToolRenderOverride } from "@/components/chat-v2/thread/tool-render-overrides";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
-import { prepareClientRefusals } from "./trace-client-refusals";
 import type {
   EvalTraceBrowserInteractionStepView,
   EvalTraceVideoMeta,
@@ -157,14 +156,18 @@ export function adaptTraceToUiMessages(params: {
   const internalScreenshotToolCallIds = params.hideInternalScreenshotCalls
     ? getUnambiguousInternalScreenshotToolCallIds(traceSpans)
     : undefined;
-  const { trace, refusedIds } = params.toolResultDisplay === "tool-card"
-    ? prepareClientRefusals(params.trace, traceSpans)
-    : { trace: params.trace, refusedIds: undefined };
+  const refusedIds = params.toolResultDisplay === "tool-card"
+    ? new Set(traceSpans.flatMap((span) =>
+        span.category === "tool" && span.clientDenial === "refused" && span.toolCallId
+          ? [span.toolCallId]
+          : [],
+      ))
+    : undefined;
   // Only `toolRenderOverrides` needs the placeholder→real widget-type bridge;
   // narrow the cast to that field so the rest of the result keeps compile-time
   // checking against the package shape.
   const result = adaptTraceToUiMessagesImpl({
-    trace,
+    trace: params.trace,
     toolsMetadata: params.toolsMetadata,
     toolServerMap: params.toolServerMap,
     connectedServerIds: params.connectedServerIds,
