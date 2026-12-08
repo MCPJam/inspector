@@ -23,6 +23,7 @@ import {
 } from "../../src/server-features/check-intrusiveness.js";
 import { checkRef } from "../../src/server-features/check-map/index.js";
 import { conformanceCheckSourceUrl } from "../../src/conformance-sources.js";
+import { isTimedOutCheck } from "../../src/conformance-timeout.js";
 
 const ID: MCPCheckId = "progress-token-from-active-request";
 const TOOL = "hello";
@@ -56,6 +57,8 @@ interface ServerOptions {
   listenUnreachable?: boolean;
   /** Send the progress and the answer as one JSON-RPC batch in one event. */
   batch?: boolean;
+  /** Send the progress, then keep the call open with no answer. */
+  hang?: boolean;
 }
 
 interface Sent {
@@ -204,6 +207,23 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
               result: complete({ content: [{ type: "text", text: "Done" }] }),
             };
         const status = options.callError?.status ?? 200;
+        if (options.hang) {
+          // The progress arrives, then the tool works past the deadline.
+          const body = frames
+            .map((frame) => `event: message\ndata: ${JSON.stringify(frame)}\n\n`)
+            .join("");
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(body));
+                init?.signal?.addEventListener("abort", () =>
+                  controller.error(new DOMException("aborted", "AbortError"))
+                );
+              },
+            }),
+            { status, headers: { "Content-Type": "text/event-stream" } }
+          );
+        }
         return options.batch
           ? sse([[...frames, answer]], status)
           : sse([...frames, answer], status);
@@ -222,6 +242,7 @@ async function run(options: {
     toolName: string;
     arguments?: Record<string, unknown>;
   } | null;
+  checkTimeout?: number;
 }): Promise<{ check: MCPCheckResult; sent: Sent[] }> {
   const sent: Sent[] = [];
   const progressProbe =
@@ -233,7 +254,7 @@ async function run(options: {
     protocolVersion: options.version,
     checkIds: [ID],
     readinessIds: [],
-    checkTimeout: 5_000,
+    checkTimeout: options.checkTimeout ?? 5_000,
     ...(progressProbe ? { progressProbe } : {}),
     fetchFn: progressServer(options.server ?? {}, sent),
     __suppressTelemetry: true,
@@ -506,6 +527,41 @@ describe("audit-23a and JSON-RPC batches", () => {
 
     expect(verdict(check)).toBe("could-not-run");
   });
+});
+
+describe("audit-23a when the call outlasts the deadline", () => {
+  const versions = ["2025-03-26", "2025-11-25", "2026-07-28"] as const;
+
+  it.each(versions)(
+    "could not run when only the call's own token arrived in time (%s)",
+    async (version) => {
+      const { check, sent } = await run({
+        version,
+        server: { own: 1, hang: true },
+        checkTimeout: 300,
+      });
+
+      expect(verdict(check)).toBe("could-not-run");
+      expect(isTimedOutCheck(check)).toBe(true);
+      expect(check.details).toMatchObject({ progressTokens: [TOKEN] });
+      // A local deadline is not a server handoff to polling.
+      expect(sentOf(sent, "GET")).toHaveLength(0);
+    }
+  );
+
+  it.each(versions)(
+    "still fails on a foreign token that arrived in time (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { own: 1, others: ["nobody"], hang: true },
+        checkTimeout: 300,
+      });
+
+      expect(verdict(check)).toBe("failed");
+      expect(check.details).toMatchObject({ foreignTokens: ["nobody"] });
+    }
+  );
 });
 
 describe("audit-23a on the 2025 wire", () => {

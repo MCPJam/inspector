@@ -3076,6 +3076,7 @@ async function runProgressCheck(
       {
         tool,
         signal: ctx.config.signal,
+        checkTimeout: ctx.config.checkTimeout,
         callTool: (fixture, progressToken, callId, attempts) =>
           modernToolCall(
             ctx,

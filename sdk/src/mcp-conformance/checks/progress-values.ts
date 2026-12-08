@@ -17,6 +17,10 @@
 
 import { needsSetupDetails } from "../../conformance-input.js";
 import {
+  checkTimedOutDetails,
+  checkTimedOutMessage,
+} from "../../conformance-timeout.js";
+import {
   badToolArgsMessage,
   checkToolArgs,
 } from "../../conformance-tool-args.js";
@@ -57,6 +61,8 @@ export interface ProgressToolCall {
 export interface ProgressProbe {
   tool: ProgressToolCall;
   signal?: AbortSignal;
+  /** The run's `checkTimeout`, the deadline each request is read to. */
+  checkTimeout: number;
   /** Sends the call with `params._meta.progressToken` set to `progressToken`. */
   callTool: (
     tool: ProgressToolCall,
@@ -124,6 +130,22 @@ function firstNotIncreasing(values: readonly number[]): number | undefined {
 }
 
 /**
+ * Whether the check's own deadline ended the call before its answer arrived.
+ * Progress read before the cut can still show a violation, but it cannot pass
+ * the rule: more progress may have followed.
+ */
+export function cutOffByDeadline(result: RawHttpResult): boolean {
+  if (result.bodyTimedOut !== true && result.resumed?.timedOut !== true) {
+    return false;
+  }
+  const delivered = dispatched(unbatched(result));
+  return (
+    jsonRpcResult(delivered) === undefined &&
+    jsonRpcError(delivered) === undefined
+  );
+}
+
+/**
  * The verdict for a call that did not complete, or `undefined` when it
  * returned a result: a gateway answered, the arguments do not fit the tool,
  * the tool reported an error, or the server refused the call. Such a call may
@@ -146,6 +168,12 @@ export async function callProblemResult(
       `${inFrontOfServerMessage(`tools/call ${tool.toolName}`, result)}, so ${unknown}.`,
       details
     );
+  }
+  if (cutOffByDeadline(result)) {
+    return couldNotRunResult(meta, checkTimedOutMessage(probe.checkTimeout), {
+      ...details,
+      ...checkTimedOutDetails(probe.checkTimeout),
+    });
   }
   const delivered = dispatched(split);
   const payload = jsonRpcResult(delivered);
@@ -203,7 +231,9 @@ export async function gradeProgressValues(
     if (values.length < 2) continue;
     const at = firstNotIncreasing(values);
     if (at === undefined) {
-      pass = passedResult(meta, Date.now() - startedAt, details);
+      if (!cutOffByDeadline(attempt)) {
+        pass = passedResult(meta, Date.now() - startedAt, details);
+      }
       continue;
     }
     return failedResult(
@@ -297,26 +327,31 @@ export async function runLegacyProgressCheck(
       {
         tool,
         signal: ctx.config.signal,
-        callTool: async (fixture, progressToken, id) =>
-          await resumePolledStream(
-            ctx,
-            await rawRequest(ctx, {
-              headers: legacyHeaders({ protocolVersion, sessionId }),
-              observeSse: true,
-              body: {
-                jsonrpc: "2.0",
-                id,
-                method: "tools/call",
-                params: {
-                  name: fixture.toolName,
-                  arguments: fixture.arguments ?? {},
-                  _meta: { progressToken },
-                },
+        checkTimeout: ctx.config.checkTimeout,
+        callTool: async (fixture, progressToken, id) => {
+          const response = await rawRequest(ctx, {
+            headers: legacyHeaders({ protocolVersion, sessionId }),
+            observeSse: true,
+            body: {
+              jsonrpc: "2.0",
+              id,
+              method: "tools/call",
+              params: {
+                name: fixture.toolName,
+                arguments: fixture.arguments ?? {},
+                _meta: { progressToken },
               },
-            }),
-            // A 2025-03-26 answer may come inside a batch with the progress.
-            { sessionId, protocolVersion, acceptBatchedReplies: true }
-          ),
+            },
+          });
+          // A local deadline is not a server handoff to polling.
+          if (response.bodyTimedOut) return response;
+          // A 2025-03-26 answer may come inside a batch with the progress.
+          return await resumePolledStream(ctx, response, {
+            sessionId,
+            protocolVersion,
+            acceptBatchedReplies: true,
+          });
+        },
         badArgs: async (toolName, args, httpStatus) => {
           // On a 401 the login is the gap to report, not the arguments.
           if (httpStatus === 401) return undefined;

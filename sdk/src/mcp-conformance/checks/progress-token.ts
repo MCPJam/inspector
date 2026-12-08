@@ -32,7 +32,11 @@ import {
   notApplicableResult,
   passedResult,
 } from "./helpers.js";
-import { callProblemResult, type ProgressProbe } from "./progress-values.js";
+import {
+  callProblemResult,
+  cutOffByDeadline,
+  type ProgressProbe,
+} from "./progress-values.js";
 
 type CheckMetadata = Parameters<typeof passedResult>[0];
 
@@ -112,7 +116,7 @@ export async function gradeProgressToken(
         { ...details, foreignTokens: foreign }
       );
     }
-    if (details.progressTokens.length > 0) {
+    if (details.progressTokens.length > 0 && !cutOffByDeadline(attempt)) {
       pass ??= passedResult(meta, Date.now() - startedAt, details);
     }
   }
