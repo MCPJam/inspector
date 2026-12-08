@@ -30,6 +30,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   // Message encoding applies to every feature, so no single row owns it.
   "messages-utf8-encoded": "excluded",
+  // A key can appear on many different server messages and descriptors.
+  "meta-key-name-edges": "excluded",
   "tools-list": ["tools.list"],
   "tools-input-schemas-valid": ["tools.input-schema"],
   "tools-x-mcp-header-declarations-valid": ["transport-behavior.x-mcp-header"],

@@ -85,6 +85,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "UTF-8 Message Encoding",
     description: "The server sends every JSON-RPC message in UTF-8.",
   },
+  "meta-key-name-edges": {
+    title: "Metadata Key Names",
+    description:
+      "The server starts and ends each nonempty name in a _meta key with a letter (A–Z or a–z) or a digit (0–9).",
+  },
   "tools-list": {
     title: "Tools List",
     description: "Server lists tools with name, description, and input schema.",
