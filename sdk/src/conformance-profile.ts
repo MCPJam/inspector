@@ -133,10 +133,11 @@ export interface ConformanceProfile {
  * v2026-12-06.7 adds the Audit-32 prompt audio MIME type check.
  * v2026-12-06.8 adds the S231 error response id check.
  * v2026-12-06.9 adds the S126 missing Mcp-Param header check.
+ * v2026-12-06.10 adds the S147 input required only on supported requests check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-06.9",
+  version: "2026-12-06.10",
   scored: [
     "server-initialize",
     "ping",
@@ -172,6 +173,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-declared-list-answered",
     "modern-result-type-present",
     "modern-result-type-known",
+    "modern-input-required-only-on-mrtr-methods",
     "modern-cacheable-result-hints",
     "modern-protocol-version-header-mismatch",
     "modern-method-header-mismatch",

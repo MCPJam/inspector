@@ -102,6 +102,10 @@ import {
   seenResultTypeFailure,
 } from "./result-type.js";
 import {
+  runInputRequiredMethodsCheck,
+  unansweredInputRequiredResult,
+} from "./input-required-methods.js";
+import {
   templateMayMatch,
   walkResourceTemplates,
   type TemplateListing,
@@ -252,6 +256,13 @@ const MODERN_CHECK_METADATA = {
     title: "Known Result Types",
     description:
       "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
+  },
+  "modern-input-required-only-on-mrtr-methods": {
+    id: "modern-input-required-only-on-mrtr-methods",
+    category: "protocol",
+    title: "Input Required Only On Supported Requests",
+    description:
+      "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     id: "modern-cacheable-result-hints",
@@ -2933,6 +2944,34 @@ function blamedOnDiscover(
   });
 }
 
+/**
+ * S147; the grading lives in `input-required-methods.ts`. A probe that got no
+ * answer leaves its result unseen, so it is graded on what was seen before.
+ */
+async function runInputRequiredMethods(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  cacheableProbes: () => Promise<
+    Array<{ method: string; result: RawHttpResult }>
+  >,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta =
+    MODERN_CHECK_METADATA["modern-input-required-only-on-mrtr-methods"];
+  try {
+    const graded = runInputRequiredMethodsCheck(meta, await cacheableProbes(), startedAt);
+    return blamedOnDiscover(graded, state);
+  } catch (error) {
+    ctx.config.signal?.throwIfAborted();
+    const unreachable = isUnreachable(error);
+    if (!unreachable && !isUnansweredRequest(error)) throw error;
+    return unansweredInputRequiredResult(meta, state.cacheableSeen, startedAt, {
+      unreachable: unreachable ? errorMessage(error) : undefined,
+      checkTimeout: ctx.config.checkTimeout,
+    });
+  }
+}
+
 // These checks use discovery to decide whether there is anything to test.
 const capabilityGatedChecks = new Set<ModernCheckId>([
   "tools-x-mcp-header-declarations-valid",
@@ -3000,6 +3039,8 @@ async function runModernCheck(
       }
       return result;
     }
+    case "modern-input-required-only-on-mrtr-methods":
+      return await runInputRequiredMethods(ctx, state, cacheableProbes, startedAt);
     case "modern-result-type-known": {
       const result = blamedOnDiscover(
         runResultTypeKnownCheck(

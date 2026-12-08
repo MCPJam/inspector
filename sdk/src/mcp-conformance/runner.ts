@@ -44,6 +44,7 @@ import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
+import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
 import { PROMPT_CHECKS } from "./checks/prompts.js";
 import {
@@ -829,16 +830,18 @@ export class MCPConformanceTest {
       const advice = sessionIdOutcome(sessionProbe, recorder.sessionIdObservedOn);
       if (advice) rawReadiness.push(advice);
     }
+    const wireVersion =
+      rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
     const checks = [
       ...clientRun.checks,
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,
-      // Checks 23 and S041 also grade the results the other checks got.
-      ...withRecordedResultTypes(
-        modernChecks,
+      // Checks 23, S041 and S147 also grade the results the other checks got.
+      ...withRecordedInputRequiredMethods(
+        withRecordedResultTypes(modernChecks, recorder.observations, wireVersion),
         recorder.observations,
-        rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION
+        wireVersion
       ),
       ...wireSchema.results,
     ].map((check) =>

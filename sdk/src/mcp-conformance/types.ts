@@ -79,6 +79,7 @@ export const MCP_CHECK_IDS = [
   "modern-declared-list-answered",
   "modern-result-type-present",
   "modern-result-type-known",
+  "modern-input-required-only-on-mrtr-methods",
   "modern-cacheable-result-hints",
   // The caching utility as SHIPPED in 2026-07-28, which is deeper than the
   // original SEP-2549 reading `modern-cacheable-result-hints` encodes: six
@@ -114,10 +115,9 @@ export const MCP_CHECK_IDS = [
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   // The one check whose subject is the RUN rather than a probe of its own: it
-  // sends nothing and grades every message the other families already made the
-  // server say against the revision's published JSON Schema. Both eras — each
-  // revision ships its own schema, so the requirement is the same statement on
-  // either wire and only the document changes.
+  // sends nothing and grades every message the other families made the server
+  // say against the revision's published JSON Schema. Both eras: each revision
+  // ships its own schema, so only the document changes.
   "wire-schema-valid",
 ] as const;
 

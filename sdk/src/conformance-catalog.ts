@@ -193,6 +193,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
+  "modern-input-required-only-on-mrtr-methods": {
+    title: "Input Required Only On Supported Requests",
+    description:
+      "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
+  },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
     description: "Cacheable modern results carry ttlMs and cacheScope.",

@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-it("scores exactly the 55 checks of v2026-12-06.9", () => {
+  it("scores exactly the 56 checks of v2026-12-06.10", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -44,13 +44,17 @@ it("scores exactly the 55 checks of v2026-12-06.9", () => {
     // Base64 check; v2026-12-06.5 the Audit-30 prompt image MIME type check;
     // v2026-12-06.6 the Audit-31 prompt audio Base64 check; v2026-12-06.7 the
     // Audit-32 prompt audio MIME type check; v2026-12-06.8 the S231 error
-    // response id check; v2026-12-06.9 the S126 missing Mcp-Param header check.
-    expect(PROFILE.version).toBe("2026-12-06.9");
-    expect(PROFILE.scored).toHaveLength(55);
+    // response id check; v2026-12-06.9 the S126 missing Mcp-Param header check;
+    // v2026-12-06.10 the S147 input required only on supported requests check.
+    expect(PROFILE.version).toBe("2026-12-06.10");
+    expect(PROFILE.scored).toHaveLength(56);
     expect(PROFILE.scored).toContain("prompt-audio-mime-type-valid");
     expect(PROFILE.scored).toContain("prompt-audio-data-base64");
     expect(PROFILE.scored).toContain("error-response-echoes-request-id");
     expect(PROFILE.scored).toContain("modern-param-header-missing-rejected");
+    expect(PROFILE.scored).toContain(
+      "modern-input-required-only-on-mrtr-methods"
+    );
     expect(PROFILE.scored).toContain("modern-input-requests-known-kinds");
     expect(PROFILE.scored).toContain("prompt-image-data-base64");
     expect(PROFILE.scored).toContain("prompt-image-mime-type-valid");

@@ -64,6 +64,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-declared-list-answered": ["lifecycle.server-discover"],
   "modern-result-type-present": ["tool-results.result-type"],
   "modern-result-type-known": ["tool-results.result-type"],
+  "modern-input-required-only-on-mrtr-methods": ["mrtr.supported-requests"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-values-valid": ["caching.ttl-ms", "caching.cache-scope"],
