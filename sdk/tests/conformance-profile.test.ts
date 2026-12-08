@@ -91,6 +91,7 @@ describe("conformance profile manifest", () => {
     expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
       "completions-capability-declared",
       "late-cancellation-tolerated",
+      "messages-utf8-encoded",
       "meta-key-prefix-label-chars",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",

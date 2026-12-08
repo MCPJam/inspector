@@ -43,6 +43,7 @@ import {
 import { PROTOCOL_CHECK_METADATA, runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
+import { withRecordedUtf8 } from "./checks/messages-utf8.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { gradeMetaPrefixLabelEdges } from "./checks/meta-prefix-label-edges.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
@@ -545,6 +546,7 @@ async function runClientChecks(
         connectFailedCheck: handshake && { id: handshake.id, title: handshake.title },
       };
     }
+    negotiationProbes.settle();
     // Refused for credentials on an Auto run: the connection that would have
     // negotiated the era never completed, so the era is UNKNOWN — not the
     // legacy default. Gating against that default would report the other
@@ -839,13 +841,18 @@ export class MCPConformanceTest {
     }
     const wireVersion =
       rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
+    // Only a completed connect has a surface.
+    const connected = clientRun.surface !== undefined;
     const checks = [
       ...withRecordedMetaPrefixes(clientRun.checks, recorder.observations).map(
         (check) => {
           const grade = check.id === "meta-key-prefix-label-chars"
             ? gradeMetaPrefixes
             : gradeMetaPrefixLabelEdges;
-          return grade(check, recorder.observations, clientRun.config.protocolVersion);
+          const graded = grade(check, recorder.observations, clientRun.config.protocolVersion);
+          return clientRun.versionRefused
+            ? graded
+            : withRecordedUtf8(graded, recorder, connected);
         }
       ),
       ...protocolChecks,
