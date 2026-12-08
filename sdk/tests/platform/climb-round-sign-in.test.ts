@@ -200,7 +200,7 @@ describe("submit_climb_round sign-in link", () => {
     ["MOCK_SIGN_IN_SCOPES_MISSING", { missing: ["orders:write"] }],
     [
       "MOCK_REAL_ACCOUNT_UNAVAILABLE",
-      { serverName: "Acme Orders", reason: "needs-reconnect" },
+      { serverName: "Acme Orders", account: "needs-reconnect" },
     ],
   ])("adds the climb page's link to %s", async (code, extra) => {
     const details = {

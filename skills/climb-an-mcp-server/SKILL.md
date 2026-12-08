@@ -94,7 +94,7 @@ When a round is refused for the person's sign-in, no run started and nothing was
 |---|---|---|
 | `MOCK_SIGN_IN_REQUIRED` | The person has not signed in to the mock, or their sign-in ended | Give them the link and wait |
 | `MOCK_SIGN_IN_SCOPES_MISSING` | Their sign-in lacks scopes this version needs (`details.missing`) | Give them the link to sign in again, and wait |
-| `MOCK_REAL_ACCOUNT_UNAVAILABLE` | The mock makes live calls to the real server (`details.serverName`), and the account they use is missing, removed or needs reconnecting (`details.reason`: `none`, `removed` or `needs-reconnect`) | Give them the link to fix the account, and wait |
+| `MOCK_REAL_ACCOUNT_UNAVAILABLE` | The mock makes live calls to the real server (`details.serverName`), and the account they use is missing, removed or needs reconnecting (`details.account`: `none`, `removed` or `needs-reconnect`) | Give them the link to fix the account, and wait |
 | `CLIMB_MOCK_FAULTS_ON` | A sign-in fault is on in the mock (`details.faults`). Refused before the run starts | Faults break rounds for reasons other than your change. Tell the person, and save a version with `auth.faults` empty only if they agree |
 | `CLIMB_SIGN_IN_CHANGED` | This version's `auth` section differs from the baseline round's version's. Refused before the run starts | Save the baseline round's `auth` section back, then submit again |
 
