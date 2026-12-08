@@ -15,7 +15,9 @@ import {
   countModelSteps,
   insertStepAfter,
   isAssertStep,
+  isInteractStep,
   isToolCallStep,
+  isWidgetAssertion,
   newStepId,
   stepTurnIndices,
   type TestStep,
@@ -155,14 +157,23 @@ export function deleteActionPlan(
 /**
  * Whether this action can leave the case.
  *
- * Keep a prompt unless another model step or a direct tool call can start
- * the case. All other actions can be removed.
+ * Keep the last prompt unless a direct tool call can start the case before
+ * any step needs a mounted widget. All other actions can be removed.
  */
 export function canRemoveAction(steps: TestStep[], actionId: string): boolean {
   const target = steps.find((step) => step.id === actionId);
   if (!target) return false;
   if (target.kind !== "prompt") return true;
-  return countModelSteps(steps) > 1 || steps.some(isToolCallStep);
+  if (countModelSteps(steps) > 1) return true;
+  const firstWidgetRelatedStep = steps.find(
+    (step) =>
+      isToolCallStep(step) ||
+      isInteractStep(step) ||
+      (isAssertStep(step) &&
+        step.assertion &&
+        isWidgetAssertion(step.assertion)),
+  );
+  return firstWidgetRelatedStep?.kind === "toolCall";
 }
 
 /** Remove an action and every check nested under it. */

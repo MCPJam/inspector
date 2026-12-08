@@ -239,6 +239,27 @@ describe("canRemoveAction", () => {
     expect(canRemoveAction(steps, "s1")).toBe(false);
     expect(canRemoveAction(steps, "i1")).toBe(true);
   });
+
+  it("keeps the only prompt when a widget step precedes the first direct call", () => {
+    const call: TestStep = {
+      id: "call",
+      kind: "toolCall",
+      serverName: "stateless",
+      toolName: "cart_view",
+      arguments: {},
+    };
+    const widgetCheck: TestStep = {
+      id: "check",
+      kind: "assert",
+      assertion: { kind: "textVisible", toolName: "cart_view", text: "Cart" },
+    };
+    for (const widgetStep of [click("i1"), widgetCheck]) {
+      expect(canRemoveAction([prompt("s1"), widgetStep, call], "s1")).toBe(
+        false,
+      );
+      expect(canRemoveAction([prompt("s1"), call, widgetStep], "s1")).toBe(true);
+    }
+  });
 });
 
 describe("deleteActionPlan", () => {
