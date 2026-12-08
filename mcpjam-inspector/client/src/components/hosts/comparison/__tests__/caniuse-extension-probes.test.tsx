@@ -1,0 +1,221 @@
+import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import {
+  bundledHostCompatCatalog,
+  EXTENSION_SUPPORT_LEVELS,
+  type ExtensionProbeResult,
+} from "@mcpjam/sdk/host-compat";
+import type {
+  HostComparisonSubject,
+  HostConfigDtoWithCatalogFacts,
+} from "@/lib/host-config-field-schema";
+import { buildPresetCompareEntries } from "../host-compare-presets";
+import {
+  CANIUSE_CAPABILITIES,
+  getCaniuseCapabilityBySlug,
+  getCaniuseSupportLabel,
+  getCaniuseSupportLevel,
+} from "../caniuse-capability-catalog";
+import {
+  CANIUSE_EXTENSION_FIELDS,
+  extensionProbeEvidence,
+  extensionSupportLevel,
+  readExtensionProbe,
+} from "../caniuse-extension-probes";
+import {
+  cellPassesSupportFilter,
+  getCapabilityCaveats,
+  rowCoverage,
+  rowPassesSupportFilter,
+} from "../support-level";
+import { capabilityCoverage } from "../caniuse-coverage";
+import { ExtensionProbeCell } from "../caniuse-extension-cell";
+
+const [TASKS, SKILLS] = CANIUSE_EXTENSION_FIELDS;
+
+function result(overrides: Partial<ExtensionProbeResult>): ExtensionProbeResult {
+  return {
+    extension: "tasks",
+    specRevision: "modelcontextprotocol/modelcontextprotocol@abc1234",
+    client: { name: "claude-ai", version: "0.1.0" },
+    advertised: true,
+    checks: [],
+    level: "supported",
+    deviations: [],
+    betaFlag: null,
+    testedAt: "2026-12-08T12:00:00.000Z",
+    runUrl: "https://prober.mcpjam.com/runs/abc",
+    ...overrides,
+  };
+}
+
+const presets = buildPresetCompareEntries(bundledHostCompatCatalog());
+const claude = presets.subjects["preset:claude"];
+
+function withResults(
+  subject: HostComparisonSubject,
+  extensionProbeResults: ExtensionProbeResult[],
+): HostComparisonSubject {
+  const config: HostConfigDtoWithCatalogFacts = {
+    ...subject.config,
+    extensionProbeResults,
+  };
+  return { ...subject, config };
+}
+
+describe("extension probe level mapping", () => {
+  it.each([
+    ["supported", "supported"],
+    ["partial", "partial"],
+    ["beta", "beta"],
+    ["unsupported", "unsupported"],
+    ["untested", "untested"],
+  ] as const)("maps probe %s to the %s chip", (probe, chip) => {
+    expect(extensionSupportLevel(result({ level: probe }))).toBe(chip);
+  });
+
+  it("reads a missing result as untested, never as not supported", () => {
+    expect(extensionSupportLevel(undefined)).toBe("untested");
+    expect(getCaniuseSupportLabel("untested")).toBe("Not yet tested");
+  });
+
+  it("labels every tested level with a support word, not a plain yes/no", () => {
+    for (const level of EXTENSION_SUPPORT_LEVELS) {
+      const label = getCaniuseSupportLabel(
+        extensionSupportLevel(result({ level })),
+        TASKS.id,
+      );
+      expect(["Yes", "No"]).not.toContain(label);
+    }
+    expect(getCaniuseSupportLabel("beta")).toBe("Beta");
+  });
+
+  it("uses the newest result when a client has two for one extension", () => {
+    const subject = withResults(claude, [
+      result({ level: "unsupported", testedAt: "2026-11-01T00:00:00.000Z" }),
+      result({ level: "supported", testedAt: "2026-12-01T00:00:00.000Z" }),
+    ]);
+    expect(readExtensionProbe(subject.config, "tasks")?.level).toBe("supported");
+  });
+});
+
+describe("untested default", () => {
+  it("lists all four extensions on caniuse with stable slugs", () => {
+    const slugs = CANIUSE_CAPABILITIES.filter(({ field }) =>
+      field.id.startsWith("extensions."),
+    ).map(({ slug }) => slug);
+    expect(slugs).toEqual([
+      "mcp-tasks",
+      "skills-over-mcp",
+      "mcp-events",
+      "client-credentials",
+    ]);
+    expect(getCaniuseCapabilityBySlug("mcp-tasks")?.field.label).toBe("Tasks");
+  });
+
+  it("shows every bundled client as untested for every extension", () => {
+    const subjects = Object.values(presets.subjects);
+    expect(subjects.length).toBeGreaterThan(0);
+    for (const field of CANIUSE_EXTENSION_FIELDS) {
+      for (const subject of subjects) {
+        expect(
+          getCaniuseSupportLevel(field, subject.config),
+          `${field.id} ${subject.hostId}`,
+        ).toBe("untested");
+      }
+      const configs = subjects.map(({ config }) => config);
+      expect(rowCoverage(field, configs)).toBeNull();
+      for (const mode of ["missing", "partial", "supported"] as const) {
+        expect(rowPassesSupportFilter(field, configs, mode)).toBe(false);
+      }
+      expect(capabilityCoverage(field, subjects).score).toBeNull();
+    }
+  });
+});
+
+describe("support derivations with probe results", () => {
+  const subjects = [
+    withResults(claude, [result({ level: "supported" })]),
+    withResults(presets.subjects["preset:chatgpt"], [
+      result({ level: "beta", betaFlag: "Developer mode" }),
+    ]),
+    presets.subjects["preset:cursor"],
+  ];
+  const configs = subjects.map(({ config }) => config);
+
+  it("counts only measured clients in the coverage stat", () => {
+    expect(rowCoverage(TASKS, configs)).toEqual({ supported: 1, total: 2 });
+  });
+
+  it("puts beta in the partial filter and untested in no filter", () => {
+    expect(rowPassesSupportFilter(TASKS, configs, "partial")).toBe(true);
+    expect(rowPassesSupportFilter(TASKS, configs, "missing")).toBe(false);
+    expect(cellPassesSupportFilter(TASKS, configs[2], "missing")).toBe(false);
+  });
+
+  it("footnotes deviations for partial and the flag for beta", () => {
+    const partial = withResults(claude, [
+      result({ level: "partial", deviations: ["No tasks/cancel."] }),
+    ]);
+    expect(getCapabilityCaveats(TASKS, partial.config)).toEqual([
+      "No tasks/cancel.",
+    ]);
+    expect(getCapabilityCaveats(TASKS, configs[1])).toEqual([
+      "Needs Developer mode turned on.",
+    ]);
+  });
+
+  it("publishes tested clients on the capability page", () => {
+    const coverage = capabilityCoverage(TASKS, subjects);
+    expect(coverage.published).toBe(2);
+    expect(coverage.rows.map(({ status }) => status)).toEqual([
+      "supported",
+      "beta",
+      "untested",
+    ]);
+  });
+
+  it("keeps a result for one extension off the others", () => {
+    expect(getCaniuseSupportLevel(SKILLS, configs[0])).toBe("untested");
+  });
+});
+
+describe("ExtensionProbeCell", () => {
+  it("shows an untested cell as the chip alone", () => {
+    render(<ExtensionProbeCell field={TASKS} subject={claude} />);
+    expect(screen.getByText("Not yet tested").closest("[data-support-level]"))
+      .toHaveAttribute("data-support-level", "untested");
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("shows version and test date linked to the probe run", () => {
+    const subject = withResults(claude, [
+      result({ level: "partial", deviations: ["No tasks/cancel."] }),
+    ]);
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    expect(screen.getByText("Partial")).toBeVisible();
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      "https://prober.mcpjam.com/runs/abc",
+    );
+    expect(screen.getByRole("link")).toHaveTextContent("v0.1.0 · 2026-12-08");
+    expect(
+      screen.getByRole("button", { name: /differs from the spec/ }),
+    ).toBeVisible();
+  });
+
+  it("shows the date as text when no run is filed", () => {
+    const subject = withResults(claude, [
+      result({ level: "beta", betaFlag: "Labs", runUrl: null, client: null }),
+    ]);
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    expect(screen.getByText("Beta").closest("[data-support-level]"))
+      .toHaveAttribute("data-support-level", "beta");
+    expect(screen.getByText("Version unknown · 2026-12-08")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("has no evidence for an untested result record", () => {
+    expect(extensionProbeEvidence(result({ level: "untested" }))).toBeNull();
+  });
+});
