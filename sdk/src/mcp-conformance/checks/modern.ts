@@ -3009,7 +3009,12 @@ async function runModernCheck(
   >
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
-  if (capabilityGatedChecks.has(id)) {
+  if (
+    capabilityGatedChecks.has(id) ||
+    (id === "progress-values-increase" &&
+      ctx.config.era === "modern" &&
+      ctx.config.progressProbe)
+  ) {
     let discover: RawHttpResult;
     try {
       discover = await discoverOnce(ctx, state);
@@ -3167,27 +3172,25 @@ async function runModernCheck(
       if (!tool) return noProgressProbeResult(meta);
       return await couldNotRunOnTimeout(meta, ctx.config, async () => {
         const discover = await discoverOnce(ctx, state);
-        if (jsonRpcResult(discover) === undefined) {
-          return couldNotRunResult(
-            meta,
-            `server/discover did not return a usable result (HTTP ${discover.status}), so whether the server has tools to call is unknown`,
-            { httpStatus: discover.status }
-          );
-        }
         if (advertisedCapabilities(discover).tools === undefined) {
           return notApplicableResult(meta, "Server does not advertise the tools capability");
         }
         return await gradeProgressValues(meta, startedAt, {
           tool,
           signal: ctx.config.signal,
-          callTool: (fixture, progressToken, callId) =>
-            modernToolCall(ctx, state, {
-              id: callId,
-              method: "tools/call",
-              params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
-              name: fixture.toolName,
-              meta: { progressToken },
-            }),
+          callTool: (fixture, progressToken, callId, attempts) =>
+            modernToolCall(
+              ctx,
+              state,
+              {
+                id: callId,
+                method: "tools/call",
+                params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+                name: fixture.toolName,
+                meta: { progressToken },
+              },
+              attempts
+            ),
           badArgs: (toolName, args, httpStatus) =>
             badArgsResult(ctx, state, meta, toolName, args, "progressProbe", httpStatus),
         });

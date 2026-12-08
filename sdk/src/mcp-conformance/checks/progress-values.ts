@@ -59,7 +59,8 @@ export interface ProgressProbe {
   callTool: (
     tool: ProgressToolCall,
     progressToken: string,
-    id: number
+    id: number,
+    attempts: RawHttpResult[]
   ) => Promise<RawHttpResult>;
   /**
    * The setup-gap verdict when the arguments do not fit the tool's own
@@ -125,31 +126,34 @@ export async function gradeProgressValues(
 ): Promise<MCPCheckResult> {
   const { tool } = probe;
   const token = PROGRESS_TOKEN;
-  let result: RawHttpResult;
+  const attempts: RawHttpResult[] = [];
+  let result: RawHttpResult | undefined;
+  let callError: unknown;
   try {
-    result = await probe.callTool(tool, token, 8304);
+    result = await probe.callTool(tool, token, 8304, attempts);
   } catch (error) {
     probe.signal?.throwIfAborted();
-    return couldNotRunResult(
-      meta,
-      `tools/call ${tool.toolName} did not complete (${errorMessage(error)}), so whether the server's progress values increase is unknown.`,
-      { probedTool: tool.toolName }
-    );
+    callError = error;
   }
 
-  const values = progressValues(result, token);
-  const details = {
+  // Each retry starts a new sequence. A later answer (or transport error)
+  // cannot undo a violation already observed on a refused attempt.
+  const evidence = (response: RawHttpResult) => ({
     probedTool: tool.toolName,
     progressToken: token,
-    progressValues: values,
-    httpStatus: result.status,
-  };
-  // Two values are enough to judge, whatever the call's own answer was: the
-  // rule binds every notification the server sends.
-  if (values.length >= 2) {
+    progressValues: progressValues(response, token),
+    httpStatus: response.status,
+  });
+  if (result && attempts.length === 0) attempts.push(result);
+  let pass: MCPCheckResult | undefined;
+  for (const attempt of attempts) {
+    const details = evidence(attempt);
+    const values = details.progressValues;
+    if (values.length < 2) continue;
     const at = firstNotIncreasing(values);
     if (at === undefined) {
-      return passedResult(meta, Date.now() - startedAt, details);
+      pass = passedResult(meta, Date.now() - startedAt, details);
+      continue;
     }
     return failedResult(
       meta,
@@ -158,7 +162,17 @@ export async function gradeProgressValues(
       details
     );
   }
+  if (pass) return pass;
+  if (!result) {
+    return couldNotRunResult(
+      meta,
+      `tools/call ${tool.toolName} did not complete (${errorMessage(callError)}), so whether the server's progress values increase is unknown.`,
+      { probedTool: tool.toolName }
+    );
+  }
 
+  const details = evidence(result);
+  const values = details.progressValues;
   // A call that did not complete may have been the one to report progress,
   // so the rule went unchecked rather than not applying.
   if (answeredInFrontOfServer(result)) {

@@ -35,6 +35,9 @@ const VERSIONS = [
 type Version = (typeof VERSIONS)[number];
 
 interface ServerOptions {
+  discoveryFailure?: boolean;
+  headerMismatchOnce?: boolean;
+  retryFailure?: boolean;
   /** The `progress` values sent for the call's own token, per call, in order. */
   values?: unknown[] | ((call: number) => unknown[]);
   /** Send the notifications with this token instead of the call's own. */
@@ -109,6 +112,7 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
         );
       }
       case "server/discover":
+        if (options.discoveryFailure) throw new TypeError("fetch failed");
         return json({
           result: complete({ supportedVersions: ["2026-07-28"], capabilities }),
         });
@@ -137,11 +141,15 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
           method: "notifications/progress",
           params: { progressToken: token, progress },
         }));
-        const answer = options.callError
+        if (calls === 2 && options.retryFailure) throw new TypeError("fetch failed");
+        const callError = options.headerMismatchOnce && calls === 1
+          ? { status: 400, code: -32020 }
+          : options.callError;
+        const answer = callError
           ? {
               jsonrpc: "2.0",
               id: message.id,
-              error: { code: options.callError.code, message: "Tool failed" },
+              error: { code: callError.code, message: "Tool failed" },
             }
           : {
               jsonrpc: "2.0",
@@ -153,7 +161,7 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
             .map((frame) => `event: message\ndata: ${JSON.stringify(frame)}\n\n`)
             .join(""),
           {
-            status: options.callError?.status ?? 200,
+            status: callError?.status ?? 200,
             headers: { "Content-Type": "text/event-stream" },
           }
         );
@@ -339,6 +347,47 @@ describe("S304 on 2025-11-25 and 2026-07-28", () => {
 
     expect(verdict(check)).toBe("not-applicable");
     expect(calls(sent)).toHaveLength(0);
+  });
+});
+
+describe("S304 on the 2026 wire", () => {
+  const version = "2026-07-28";
+
+  it("cannot run when discovery fails before the call", async () => {
+    const { check, sent } = await run({ version, server: { discoveryFailure: true } });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("server/discover");
+    expect(calls(sent)).toHaveLength(0);
+  });
+
+  it.each([false, true])("keeps a decrease across a retry (retry fails: %s)", async (retryFailure) => {
+    const { check, sent } = await run({
+      version,
+      server: {
+        headerMismatchOnce: true,
+        retryFailure,
+        values: (call) => call === 1 ? [3, 2] : [1, 2],
+      },
+    });
+    expect(calls(sent)).toHaveLength(2);
+    expect(verdict(check)).toBe("failed");
+    expect(check.details).toMatchObject({ progressValues: [3, 2] });
+  });
+
+  it("compares progress only within each attempt", async () => {
+    const { check } = await run({
+      version,
+      server: { headerMismatchOnce: true, values: (call) => call === 1 ? [3, 4] : [1, 2] },
+    });
+    expect(verdict(check)).toBe("passed");
+  });
+
+  it("still grades the retry after an increasing first attempt", async () => {
+    const { check } = await run({
+      version,
+      server: { headerMismatchOnce: true, values: (call) => call === 1 ? [1, 2] : [3, 2] },
+    });
+    expect(verdict(check)).toBe("failed");
   });
 });
 
