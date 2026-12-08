@@ -135,8 +135,9 @@ export function ToolPart({
   /** Negotiated App display modes. If undefined, only the host restricts modes. */
   appSupportedDisplayModes?: DisplayMode[];
   approvalId?: string;
-  onApprove?: (id: string) => void;
-  onDeny?: (id: string) => void;
+  /** Resolving `false` means the answer wasn't given, so the card asks again. */
+  onApprove?: (id: string) => void | Promise<boolean>;
+  onDeny?: (id: string) => void | Promise<boolean>;
   /** Whether the inline Edit affordance is available for this card. */
   allowInlineEdit?: boolean;
   /** Whether the input/output editors are currently editable. */
@@ -943,7 +944,9 @@ export function ToolPart({
       onDecision={(approved) => {
         if (!approvalId) return;
         setApprovalVisualState(approved ? "approved" : "denied");
-        (approved ? onApprove : onDeny)?.(approvalId);
+        void Promise.resolve((approved ? onApprove : onDeny)?.(approvalId)).then(
+          (given) => given === false && setApprovalVisualState("pending"),
+        );
       }}
     />
   ) : null;

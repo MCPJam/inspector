@@ -7284,12 +7284,12 @@ export function PlaygroundMain({
                       restoringTarget === null &&
                       !studyComposerBlocked
                     }
-                    onToolApprovalResponse={(response) => {
-                      if (!conversationSendBlockedRef.current)
-                        return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
+                    onToolApprovalResponse={stoppedTurnSendBlock ? undefined : (response) =>
+                      conversationSendBlockedRef.current
+                        ? Promise.resolve(false)
+                        : playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
                           ...response, kind: "decide", request,
-                        }));
-                    }}
+                        }))}
                     toolRenderOverrides={mergedToolRenderOverrides}
                     mcpToolResultImageRendering={
                       effectiveMcpToolResultImageRendering
@@ -8331,9 +8331,11 @@ export function PlaygroundMain({
       <ElicitationRequestDialog
         key={pendingElicitations[0]?.rendezvousId ?? "none"}
         request={pendingElicitations[0] ?? null}
-        onRespond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
-          kind: "answer", request, action: answer.action, content: answer.content,
-        }))}
+        onRespond={async (answer) => {
+          await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+            kind: "answer", request, action: answer.action, content: answer.content,
+          }));
+        }}
         loading={elicitationResponding}
       />
       <PlaygroundLocalElicitation

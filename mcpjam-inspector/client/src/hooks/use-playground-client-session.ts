@@ -139,10 +139,10 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
     kind: "approval" | "question",
     requestId: string,
     makeDecision: (request: PendingItem) => ClientDecision,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const state = session.view();
     const matches = state.pending.filter((item) => item.kind === kind && item.requestId === requestId);
-    if (matches.length !== 1) return;
+    if (matches.length !== 1) return false;
     const id = `${kind}:${requestId}`;
     if (source?.decisionRecorder && source.sessionId && !contexts.has(id)) {
       contexts.set(id, {
@@ -155,7 +155,7 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
             source.messages, source.toolServerMap),
       });
     }
-    await session.dispatch({ ...makeDecision(matches[0]), target: expected, id });
+    return (await session.dispatch({ ...makeDecision(matches[0]), target: expected, id })).ok;
   }
 
   /**

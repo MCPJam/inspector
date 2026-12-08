@@ -58,6 +58,21 @@ describe("Playground approval dispatch", () => {
     expect(addToolApprovalResponse).toHaveBeenCalledOnce();
     expect(addToolApprovalResponse).toHaveBeenCalledWith({ id: "approval", approved: false, reason: "Wrong item" });
   });
+
+  it.each([true, false])("says whether the chat took the approval: %s", async (taken) => {
+    const adapter = createPlaygroundClientSession();
+    adapter.update({
+      sessionId: "chat", status: "ready", pendingElicitations: [],
+      addToolApprovalResponse: vi.fn(async () => taken), respondToElicitation: vi.fn(),
+      messages: [{
+        id: "assistant", role: "assistant",
+        parts: [{ type: "tool-reserve", input: {}, toolCallId: "call", state: "approval-requested", approval: { id: "approval" } }],
+      }],
+    });
+    await expect(adapter.decide(playgroundSelection("chat"), "approval", "approval", (request) => ({
+      kind: "decide", request, approved: true,
+    }))).resolves.toBe(taken);
+  });
 });
 
 describe("Playground decision recording", () => {
