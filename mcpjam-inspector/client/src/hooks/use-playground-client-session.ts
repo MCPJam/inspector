@@ -20,6 +20,8 @@ type ChatSource = Pick<UseChatSessionReturn, "messages" | "status" | "pendingEli
   projectId?: string | null;
   profileId?: string | null;
   profile?: Parameters<typeof resolveClientSessionCapabilities>[0]["profile"] | null;
+  /** True while the chat can't take a decision, such as behind a stopped write's warning. */
+  refusesDecisions?: () => boolean;
   /** Tool name to the server that serves it, as the chat's tool list has it. */
   toolServerMap?: Readonly<Record<string, string>>;
   /** Set while recording is on: keeps a receipt for each decision the person made. */
@@ -103,6 +105,7 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
     },
     async execute(intent) {
       if (!source) return { ok: false, reason: "stale" };
+      if (source.refusesDecisions?.()) return { ok: false, reason: "refused" };
       // Only a decision the server or the chat took counts: a refused or
       // failed one must not leave a receipt behind.
       let taken: boolean;

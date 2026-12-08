@@ -73,6 +73,28 @@ describe("Playground approval dispatch", () => {
       kind: "decide", request, approved: true,
     }))).resolves.toBe(taken);
   });
+
+  it("sends an approval it refused once the chat can take it", async () => {
+    const adapter = createPlaygroundClientSession();
+    let blocked = true;
+    const addToolApprovalResponse = vi.fn(async () => true);
+    adapter.update({
+      sessionId: "chat", status: "ready", pendingElicitations: [],
+      addToolApprovalResponse, respondToElicitation: vi.fn(), refusesDecisions: () => blocked,
+      messages: [{
+        id: "assistant", role: "assistant",
+        parts: [{ type: "tool-reserve", input: {}, toolCallId: "call", state: "approval-requested", approval: { id: "approval" } }],
+      }],
+    });
+    const approve = () => adapter.decide(playgroundSelection("chat"), "approval", "approval", (request) => ({
+      kind: "decide", request, approved: true,
+    }));
+    await expect(approve()).resolves.toBe(false);
+    expect(addToolApprovalResponse).not.toHaveBeenCalled();
+    blocked = false;
+    await expect(approve()).resolves.toBe(true);
+    expect(addToolApprovalResponse).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Playground decision recording", () => {
