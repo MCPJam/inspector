@@ -178,7 +178,7 @@ export function ClimbSignInNotice({
         signInButton("Sign in to the mock"),
         blocker.fromAgent
           ? "Your agent's round was refused because you haven't signed in to the mock. No credits were spent. Sign in, then ask your agent to submit the round again."
-          : "Rounds can't run until you sign in to the mock. They run unattended, so they use your sign-in.",
+          : "Sign in to the mock to run rounds.",
       );
     case "ended":
       return notice(
@@ -207,7 +207,7 @@ export function ClimbSignInNotice({
     case "no-account":
       return notice(
         serverButton(`Connect ${blocker.server}`),
-        `Rounds can't run because the mock makes live calls to ${blocker.server}, and you have no ${blocker.server} account in this project. Connect one, then sign in to the mock again.`,
+        `Rounds can't run without an account on ${blocker.server} in this project. Connect one, then sign in to the mock again.`,
       );
     case "fault":
       return notice(

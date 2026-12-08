@@ -173,7 +173,7 @@ describe("ClimbPage sign-in", () => {
     expect(runsAs()).toBeNull();
     const [notice] = notices();
     expect(notice.textContent).toContain(
-      "Rounds can't run until you sign in to the mock. They run unattended, so they use your sign-in.",
+      "Sign in to the mock to run rounds.",
     );
     fireEvent.click(within(notice).getByRole("button", { name: "Sign in to the mock" }));
     expect(state.signInToMock).toHaveBeenCalledWith("m1");
@@ -247,7 +247,7 @@ describe("ClimbPage sign-in", () => {
     show(yours({ realAccount: { name: null, serverName: "Acme Orders", state: "none" } }));
     const [notice] = notices();
     expect(notice.textContent).toContain(
-      "you have no Acme Orders account in this project. Connect one, then sign in to the mock again.",
+      "Rounds can't run without an account on Acme Orders in this project. Connect one, then sign in to the mock again.",
     );
     fireEvent.click(within(notice).getByRole("button", { name: "Connect Acme Orders" }));
     expect(state.navigateApp).toHaveBeenCalledWith("/servers/srv-acme");
