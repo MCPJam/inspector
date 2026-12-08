@@ -1033,6 +1033,12 @@ class MCPConformanceSuiteConfigDefaultsInputRequiredProbe(_Model):
     arguments: dict[str, Any] | None = Field(default=None)
 
 
+class MCPConformanceSuiteConfigDefaultsProgressProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
 class MCPConformanceSuiteConfigDefaultsLogProbe(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     tool_name: str = Field(alias="toolName")
@@ -1082,6 +1088,7 @@ class MCPConformanceSuiteConfigDefaults(_Model):
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
     input_required_probe: MCPConformanceSuiteConfigDefaultsInputRequiredProbe | None = Field(default=None, alias="inputRequiredProbe")
+    progress_probe: MCPConformanceSuiteConfigDefaultsProgressProbe | None = Field(default=None, alias="progressProbe")
     log_probe: MCPConformanceSuiteConfigDefaultsLogProbe | None = Field(default=None, alias="logProbe")
     log_level_filtering_probe: MCPConformanceSuiteConfigDefaultsLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
     fixtures: MCPConformanceSuiteConfigDefaultsFixtures | None = Field(default=None)
@@ -1089,6 +1096,12 @@ class MCPConformanceSuiteConfigDefaults(_Model):
 
 
 class MCPConformanceSuiteConfigRunsItemInputRequiredProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPConformanceSuiteConfigRunsItemProgressProbe(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     tool_name: str = Field(alias="toolName")
     arguments: dict[str, Any] | None = Field(default=None)
@@ -1143,6 +1156,7 @@ class MCPConformanceSuiteConfigRunsItem(_Model):
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
     input_required_probe: MCPConformanceSuiteConfigRunsItemInputRequiredProbe | None = Field(default=None, alias="inputRequiredProbe")
+    progress_probe: MCPConformanceSuiteConfigRunsItemProgressProbe | None = Field(default=None, alias="progressProbe")
     log_probe: MCPConformanceSuiteConfigRunsItemLogProbe | None = Field(default=None, alias="logProbe")
     log_level_filtering_probe: MCPConformanceSuiteConfigRunsItemLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
     fixtures: MCPConformanceSuiteConfigRunsItemFixtures | None = Field(default=None)
@@ -1159,6 +1173,12 @@ class MCPConformanceSuiteConfig(_Model):
 
 
 class MCPConformanceConfigInputRequiredProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class MCPConformanceConfigProgressProbe(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     tool_name: str = Field(alias="toolName")
     arguments: dict[str, Any] | None = Field(default=None)
@@ -1214,6 +1234,7 @@ class MCPConformanceConfig(_Model):
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
     input_required_probe: MCPConformanceConfigInputRequiredProbe | None = Field(default=None, alias="inputRequiredProbe")
+    progress_probe: MCPConformanceConfigProgressProbe | None = Field(default=None, alias="progressProbe")
     log_probe: MCPConformanceConfigLogProbe | None = Field(default=None, alias="logProbe")
     log_level_filtering_probe: MCPConformanceConfigLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
     fixtures: MCPConformanceConfigFixtures | None = Field(default=None)
@@ -2177,6 +2198,12 @@ class RunConformanceConfigProtocolInputRequiredProbe(_Model):
     arguments: dict[str, Any] | None = Field(default=None)
 
 
+class RunConformanceConfigProtocolProgressProbe(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
 class RunConformanceConfigProtocolLogProbe(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     tool_name: str = Field(alias="toolName")
@@ -2226,6 +2253,7 @@ class RunConformanceConfigProtocol(_Model):
     client_name: str | None = Field(default=None, alias="clientName")
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
     input_required_probe: RunConformanceConfigProtocolInputRequiredProbe | None = Field(default=None, alias="inputRequiredProbe")
+    progress_probe: RunConformanceConfigProtocolProgressProbe | None = Field(default=None, alias="progressProbe")
     log_probe: RunConformanceConfigProtocolLogProbe | None = Field(default=None, alias="logProbe")
     log_level_filtering_probe: RunConformanceConfigProtocolLogLevelFilteringProbe | None = Field(default=None, alias="logLevelFilteringProbe")
     fixtures: RunConformanceConfigProtocolFixtures | None = Field(default=None)

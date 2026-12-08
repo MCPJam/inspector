@@ -116,6 +116,7 @@ import {
 } from "./param-header-missing.js";
 import {
   gradeProgressValues,
+  noProgressProbeResult,
   runLegacyProgressValuesCheck,
 } from "./progress-values.js";
 import {
@@ -3162,6 +3163,8 @@ async function runModernCheck(
       if (ctx.config.era === "legacy") {
         return await runLegacyProgressValuesCheck(ctx, meta);
       }
+      const tool = ctx.config.progressProbe;
+      if (!tool) return noProgressProbeResult(meta);
       return await couldNotRunOnTimeout(meta, ctx.config, async () => {
         const discover = await discoverOnce(ctx, state);
         if (jsonRpcResult(discover) === undefined) {
@@ -3175,7 +3178,7 @@ async function runModernCheck(
           return notApplicableResult(meta, "Server does not advertise the tools capability");
         }
         return await gradeProgressValues(meta, startedAt, {
-          fixtures: ctx.config.fixtures.toolCalls,
+          tool,
           signal: ctx.config.signal,
           callTool: (fixture, progressToken, callId) =>
             modernToolCall(ctx, state, {
@@ -3186,7 +3189,7 @@ async function runModernCheck(
               meta: { progressToken },
             }),
           badArgs: (toolName, args, httpStatus) =>
-            badArgsResult(ctx, state, meta, toolName, args, "toolCallProbe", httpStatus),
+            badArgsResult(ctx, state, meta, toolName, args, "progressProbe", httpStatus),
         });
       });
     }

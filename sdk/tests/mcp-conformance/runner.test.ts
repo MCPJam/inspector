@@ -14,8 +14,8 @@ describe("MCPConformanceTest", () => {
   // The output-schema check is a legacy-era check too, but this mock server's
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
-  // The progress check runs on every revision, but only with a tool call to
-  // make, and this run names none.
+  // The progress check runs on every revision, but only with its own tool
+  // (`progressProbe`), and this run names none.
   const PROGRESS_CHECK = "progress-values-increase";
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
   const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
@@ -72,9 +72,14 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      // No progress tool is picked: a setup gap that costs nothing.
       expect(
         result.checks.find((check) => check.id === PROGRESS_CHECK),
-      ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      ).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "progressProbe" },
+      });
       // No prompt is selected, so the embedded resource URI check is a setup
       // gap: it could not run, but it does not hold the verdict back.
       expect(

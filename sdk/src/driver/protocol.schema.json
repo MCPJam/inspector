@@ -10170,6 +10170,25 @@
                     ],
                     "additionalProperties": false
                   },
+                  "progressProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
                   "logProbe": {
                     "type": "object",
                     "properties": {
@@ -17163,6 +17182,25 @@
                     ],
                     "additionalProperties": false
                   },
+                  "progressProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
                   "logProbe": {
                     "type": "object",
                     "properties": {
@@ -17508,6 +17546,25 @@
                       ]
                     },
                     "inputRequiredProbe": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "progressProbe": {
                       "type": "object",
                       "properties": {
                         "toolName": {
@@ -17945,6 +18002,25 @@
                 ]
               },
               "inputRequiredProbe": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "toolName"
+                ],
+                "additionalProperties": false
+              },
+              "progressProbe": {
                 "type": "object",
                 "properties": {
                   "toolName": {

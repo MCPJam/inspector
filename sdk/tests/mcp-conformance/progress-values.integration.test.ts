@@ -167,17 +167,22 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
 async function run(options: {
   version: Version;
   server?: ServerOptions;
+  /** The check's own tool; `null` picks none. */
+  progressProbe?: { toolName: string; arguments?: Record<string, unknown> } | null;
+  /** The output-schema check's tools, which this check must not use. */
   toolCalls?: Array<{ toolName: string; arguments?: Record<string, unknown> }>;
 }): Promise<{ check: MCPCheckResult; sent: Sent[] }> {
   const sent: Sent[] = [];
-  const toolCalls = options.toolCalls ?? [{ toolName: TOOL }];
+  const progressProbe =
+    options.progressProbe === undefined ? { toolName: TOOL } : options.progressProbe;
   const result = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
     protocolVersion: options.version,
     checkIds: [ID],
     readinessIds: [],
     checkTimeout: 5_000,
-    ...(toolCalls.length > 0 ? { fixtures: { toolCalls } } : {}),
+    ...(progressProbe ? { progressProbe } : {}),
+    ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
     fetchFn: progressServer(options.server ?? {}, sent),
     __suppressTelemetry: true,
   }).run();
@@ -221,7 +226,29 @@ describe.each(VERSIONS)("S304 progress values increase (%s)", (version) => {
     const { check } = await run({ version, server: { values: [1] } });
 
     expect(verdict(check)).toBe("not-applicable");
-    expect(check.error?.message).toContain("hello-progress (1)");
+    expect(check.error?.message).toContain(
+      "hello-progress brought 1 progress notification for its token."
+    );
+  });
+
+  it("could not run with no tool picked, asks for one, and calls nothing", async () => {
+    const { check, sent } = await run({ version, progressProbe: null });
+
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("No progressProbe was given");
+    expect(check.details).toMatchObject({ missingInput: "progressProbe" });
+    expect(calls(sent)).toHaveLength(0);
+  });
+
+  it("does not borrow the output-schema check's tool calls", async () => {
+    const { check, sent } = await run({
+      version,
+      progressProbe: null,
+      toolCalls: [{ toolName: TOOL }],
+    });
+
+    expect(verdict(check)).toBe("could-not-run");
+    expect(calls(sent)).toHaveLength(0);
   });
 
   it("W1: could not run behind a login wall", async () => {
@@ -255,14 +282,6 @@ describe("S304 on 2025-11-25 and 2026-07-28", () => {
     expect(check.details).toMatchObject({ progressValues: [1, 3] });
   });
 
-  it.each(both)("is not applicable with no tool call, and calls nothing (%s)", async (version) => {
-    const { check, sent } = await run({ version, toolCalls: [] });
-
-    expect(verdict(check)).toBe("not-applicable");
-    expect(check.error?.message).toContain("No tool call was given");
-    expect(calls(sent)).toHaveLength(0);
-  });
-
   it.each(both)("ignores notifications for another token (%s)", async (version) => {
     const { check } = await run({
       version,
@@ -272,20 +291,16 @@ describe("S304 on 2025-11-25 and 2026-07-28", () => {
     expect(verdict(check)).toBe("not-applicable");
   });
 
-  it.each(both)("grades the first call with two values, and sends no more (%s)", async (version) => {
+  it.each(both)("calls the picked tool once, with its arguments (%s)", async (version) => {
     const { check, sent } = await run({
       version,
-      server: { values: (call) => (call === 1 ? [] : [5, 7]) },
-      toolCalls: [{ toolName: TOOL }, { toolName: TOOL }, { toolName: TOOL }],
+      server: { values: [5, 7] },
+      progressProbe: { toolName: TOOL, arguments: { steps: 2 } },
     });
 
     expect(verdict(check)).toBe("passed");
-    expect(check.details).toMatchObject({ progressToken: "mcpjam-progress-2" });
-    expect(calls(sent)).toHaveLength(2);
-    const tokens = calls(sent).map(
-      (call) => (call.params?._meta as Record<string, unknown>).progressToken
-    );
-    expect(tokens).toEqual(["mcpjam-progress-1", "mcpjam-progress-2"]);
+    expect(calls(sent)).toHaveLength(1);
+    expect(calls(sent)[0]!.params?.arguments).toEqual({ steps: 2 });
   });
 
   it.each(both)("grades the values even when the call ends in an error (%s)", async (version) => {

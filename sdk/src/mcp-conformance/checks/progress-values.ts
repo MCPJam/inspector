@@ -6,10 +6,9 @@
  *
  * A server only sends progress for a request that carries a `progressToken`,
  * and only while it works on it. Nothing in a tool's metadata says which call
- * is safe to make, so the check sends the operator's `fixtures.toolCalls`, in
- * order, each with its own token, and reads the `notifications/progress` the
- * server sends on that call's response. The first call that brings two or more
- * values for its token is graded, and no further call is sent.
+ * is safe to make, so the check calls the tool the operator picked for it
+ * (`progressProbe`) once, with a `progressToken`, and reads the
+ * `notifications/progress` the server sends on that call's response.
  *
  * Progress that a 2025 server sends on its standalone GET stream instead of
  * the call's response is not seen. The check then finds fewer than two values
@@ -46,7 +45,7 @@ import { terminateSession } from "./transport.js";
 
 type CheckMetadata = Parameters<typeof passedResult>[0];
 
-/** One `tools/call` the operator said is safe to make. */
+/** The `tools/call` the operator picked for this check. */
 export interface ProgressToolCall {
   toolName: string;
   arguments?: Record<string, unknown>;
@@ -54,11 +53,11 @@ export interface ProgressToolCall {
 
 /** What the grading needs from the revision it runs on. */
 export interface ProgressProbe {
-  fixtures: readonly ProgressToolCall[];
+  tool: ProgressToolCall;
   signal?: AbortSignal;
   /** Sends the call with `params._meta.progressToken` set to `progressToken`. */
   callTool: (
-    fixture: ProgressToolCall,
+    tool: ProgressToolCall,
     progressToken: string,
     id: number
   ) => Promise<RawHttpResult>;
@@ -73,12 +72,19 @@ export interface ProgressProbe {
   ) => Promise<MCPCheckResult | undefined>;
 }
 
-export const NO_PROGRESS_TOOL_CALL =
-  "No tool call was given, so MCPJam has no request to ask progress for. To run this check, add a fixtures.toolCalls entry for a tool that reports progress while it works.";
+export const NO_PROGRESS_PROBE =
+  "No progressProbe was given, so MCPJam has no request to ask progress for. To run this check, set progressProbe.toolName to a tool that reports progress while it works.";
 
-/** The token for the `index`th call: unique within the run, as the spec asks. */
-export function progressTokenFor(index: number): string {
-  return `mcpjam-progress-${index + 1}`;
+/** The token the call carries. One call per run, so one token. */
+export const PROGRESS_TOKEN = "mcpjam-progress-1";
+
+/** No tool picked: a setup gap on the caller's side, not the server's. */
+export function noProgressProbeResult(meta: CheckMetadata): MCPCheckResult {
+  return couldNotRunResult(
+    meta,
+    NO_PROGRESS_PROBE,
+    needsSetupDetails("progressProbe")
+  );
 }
 
 /**
@@ -112,117 +118,77 @@ function firstNotIncreasing(values: readonly number[]): number | undefined {
   return undefined;
 }
 
-/** A call that brought fewer than two values, and why. */
-interface UngradedCall {
-  toolName: string;
-  values: number;
-  /** Set when the call itself did not complete; the tool may not have run. */
-  problem?: string;
-  httpStatus?: number;
-  args?: Record<string, unknown>;
-}
-
 export async function gradeProgressValues(
   meta: CheckMetadata,
   startedAt: number,
   probe: ProgressProbe
 ): Promise<MCPCheckResult> {
-  if (probe.fixtures.length === 0) {
-    return notApplicableResult(meta, NO_PROGRESS_TOOL_CALL);
-  }
-
-  const ungraded: UngradedCall[] = [];
-  let id = 8304;
-  for (const [index, fixture] of probe.fixtures.entries()) {
-    const token = progressTokenFor(index);
-    let result: RawHttpResult;
-    try {
-      result = await probe.callTool(fixture, token, id++);
-    } catch (error) {
-      probe.signal?.throwIfAborted();
-      ungraded.push({
-        toolName: fixture.toolName,
-        values: 0,
-        problem: `tools/call ${fixture.toolName} did not complete (${errorMessage(error)})`,
-      });
-      continue;
-    }
-
-    const values = progressValues(result, token);
-    const details = {
-      probedTool: fixture.toolName,
-      progressToken: token,
-      progressValues: values,
-      httpStatus: result.status,
-    };
-    // Two values are enough to judge, whatever the call's own answer was: the
-    // rule binds every notification the server sends.
-    if (values.length >= 2) {
-      const at = firstNotIncreasing(values);
-      if (at === undefined) {
-        return passedResult(meta, Date.now() - startedAt, details);
-      }
-      return failedResult(
-        meta,
-        Date.now() - startedAt,
-        `MCPJam called ${fixture.toolName} with progressToken "${token}". The server sent progress ${values.join(", ")}: ${values[at]} after ${values[at - 1]} does not increase. Each progress notification must carry a higher progress value than the one before.`,
-        details
-      );
-    }
-
-    if (answeredInFrontOfServer(result)) {
-      ungraded.push({
-        toolName: fixture.toolName,
-        values: values.length,
-        problem: inFrontOfServerMessage(`tools/call ${fixture.toolName}`, result),
-        httpStatus: result.status,
-      });
-      continue;
-    }
-    if (jsonRpcResult(result) === undefined) {
-      const error = jsonRpcError(result);
-      ungraded.push({
-        toolName: fixture.toolName,
-        values: values.length,
-        problem: error
-          ? `tools/call ${fixture.toolName} was refused with HTTP ${result.status} and ${error.code} (${error.message})`
-          : `tools/call ${fixture.toolName} returned HTTP ${result.status} with no JSON-RPC result`,
-        httpStatus: result.status,
-        args: fixture.arguments,
-      });
-      continue;
-    }
-    ungraded.push({ toolName: fixture.toolName, values: values.length });
-  }
-
-  const counts = Object.fromEntries(
-    ungraded.map((call) => [call.toolName, call.values])
-  );
-  // A call that did not complete may have been the one to report progress,
-  // so the rule went unchecked rather than not applying.
-  const failedCall = ungraded.find((call) => call.problem !== undefined);
-  if (failedCall) {
-    if (failedCall.httpStatus !== undefined) {
-      const setup = await probe.badArgs(
-        failedCall.toolName,
-        failedCall.args,
-        failedCall.httpStatus
-      );
-      if (setup) return setup;
-    }
+  const { tool } = probe;
+  const token = PROGRESS_TOKEN;
+  let result: RawHttpResult;
+  try {
+    result = await probe.callTool(tool, token, 8304);
+  } catch (error) {
+    probe.signal?.throwIfAborted();
     return couldNotRunResult(
       meta,
-      `${failedCall.problem}, so whether the server's progress values increase is unknown.`,
-      { progressNotifications: counts }
+      `tools/call ${tool.toolName} did not complete (${errorMessage(error)}), so whether the server's progress values increase is unknown.`,
+      { probedTool: tool.toolName }
     );
   }
-  const calls = ungraded
-    .map((call) => `${call.toolName} (${call.values})`)
-    .join(", ");
+
+  const values = progressValues(result, token);
+  const details = {
+    probedTool: tool.toolName,
+    progressToken: token,
+    progressValues: values,
+    httpStatus: result.status,
+  };
+  // Two values are enough to judge, whatever the call's own answer was: the
+  // rule binds every notification the server sends.
+  if (values.length >= 2) {
+    const at = firstNotIncreasing(values);
+    if (at === undefined) {
+      return passedResult(meta, Date.now() - startedAt, details);
+    }
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      `MCPJam called ${tool.toolName} with progressToken "${token}". The server sent progress ${values.join(", ")}: ${values[at]} after ${values[at - 1]} does not increase. Each progress notification must carry a higher progress value than the one before.`,
+      details
+    );
+  }
+
+  // A call that did not complete may have been the one to report progress,
+  // so the rule went unchecked rather than not applying.
+  if (answeredInFrontOfServer(result)) {
+    return couldNotRunResult(
+      meta,
+      `${inFrontOfServerMessage(`tools/call ${tool.toolName}`, result)}, so whether the server's progress values increase is unknown.`,
+      details
+    );
+  }
+  if (jsonRpcResult(result) === undefined) {
+    const setup = await probe.badArgs(
+      tool.toolName,
+      tool.arguments,
+      result.status
+    );
+    if (setup) return setup;
+    const error = jsonRpcError(result);
+    const problem = error
+      ? `tools/call ${tool.toolName} was refused with HTTP ${result.status} and ${error.code} (${error.message})`
+      : `tools/call ${tool.toolName} returned HTTP ${result.status} with no JSON-RPC result`;
+    return couldNotRunResult(
+      meta,
+      `${problem}, so whether the server's progress values increase is unknown.`,
+      details
+    );
+  }
   return notApplicableResult(
     meta,
-    `No tool call brought two or more progress notifications for its token: ${calls}. With fewer than two there is no sequence to check. To run this check, add a fixtures.toolCalls entry for a tool that reports progress at least twice.`,
-    { progressNotifications: counts }
+    `${tool.toolName} brought ${values.length} progress notification${values.length === 1 ? "" : "s"} for its token. With fewer than two there is no sequence to check. To run this check, pick a tool that reports progress at least twice.`,
+    details
   );
 }
 
@@ -237,9 +203,8 @@ export async function runLegacyProgressValuesCheck(
   const startedAt = Date.now();
   const protocolVersion =
     ctx.config.protocolVersion ?? DEFAULT_LEGACY_PROTOCOL_VERSION;
-  if (ctx.config.fixtures.toolCalls.length === 0) {
-    return notApplicableResult(meta, NO_PROGRESS_TOOL_CALL);
-  }
+  const tool = ctx.config.progressProbe;
+  if (!tool) return noProgressProbeResult(meta);
 
   let sessionId: string | undefined;
   let negotiatedVersion: string | undefined;
@@ -274,7 +239,7 @@ export async function runLegacyProgressValuesCheck(
     }
 
     return await gradeProgressValues(meta, startedAt, {
-      fixtures: ctx.config.fixtures.toolCalls,
+      tool,
       signal: ctx.config.signal,
       callTool: async (fixture, progressToken, id) =>
         await resumePolledStream(
@@ -304,7 +269,7 @@ export async function runLegacyProgressValuesCheck(
         return couldNotRunResult(meta, text, {
           probedTool: toolName,
           argsProblem: verdict.message,
-          ...needsSetupDetails("toolCallProbe", text),
+          ...needsSetupDetails("progressProbe", text),
         });
       },
     });

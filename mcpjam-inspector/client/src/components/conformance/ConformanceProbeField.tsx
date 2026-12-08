@@ -68,6 +68,10 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
     label: "Tool to check output",
     hint: "Called once. Its result is checked against the output schema it declares.",
   },
+  progressProbe: {
+    label: "Tool that reports progress",
+    hint: "Called once, with a progress token. Pick one that sends at least two progress updates while it works.",
+  },
   tasksProbe: {
     label: "Tool that creates a task",
     hint: "Creates tasks for the selected checks. Checks that change a task use separate tasks.",
