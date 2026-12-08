@@ -5,6 +5,7 @@ import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elic
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
 import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { isHarness } from "@mcpjam/sdk/host-config/internal";
 import { createTurnAuthorizationRenewal } from "@/lib/turn-authorization-renewal";
@@ -643,6 +644,7 @@ export interface UseChatSessionOptions {
    */
   localHarnessExecution?: {
     requested: boolean;
+    consentRevoked?: boolean;
     resolveSendTarget: () => {
       serverAuthorized?: boolean;
       target: LocalHarnessTargetIds;
@@ -7425,6 +7427,8 @@ export function useChatSession(
    */
   const { canStopApproval, stopApproval, stopActiveTurn, stopping: stoppingHarness, stopFailed } = useHarnessApprovalStop({
     owner: directHarnessOwner,
+    localConsentRevoked: localHarnessExecution?.consentRevoked === true,
+    consentRevokedError: formatErrorMessage(error)?.code === LOCAL_FOLDER_CONSENT_REVOKED,
     dispatchBlocked: harnessStopBlockedRef,
     messages,
     setMessages,
