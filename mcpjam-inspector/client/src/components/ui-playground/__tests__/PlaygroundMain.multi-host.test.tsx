@@ -1663,6 +1663,11 @@ describe("PlaygroundMain — multi-host render path", () => {
     const byColumn = requestedByColumn();
     expect(byColumn.get("h-cc")).toBe(true);
     expect(byColumn.get("h-codex")).toBe(false);
+    const propsByColumn = new Map(
+      mockMultiModelPlaygroundCard.mock.calls.map(([props]) => [props.compareId, props]),
+    );
+    expect(propsByColumn.get("h-cc")?.secondaryLocalConsent).toBeUndefined();
+    expect(propsByColumn.get("h-codex")?.secondaryLocalConsent).toMatchObject({ harnessId: "codex" });
   });
 
   it("gives the local target to the Codex column when Codex is previewed", () => {
