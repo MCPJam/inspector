@@ -213,19 +213,20 @@ type TraceTurnRuntime = {
   harness?: string;
 };
 
-function aggregateLlmTokenTotals(spans: EvalTraceSpan[]): {
+type TraceTokenTotals = {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
-} {
-  const llm = spans.filter((s) => s.category === "llm");
+};
+
+function aggregateTokenTotals(usages: TraceTokenTotals[]): TraceTokenTotals {
   let inputSum = 0;
   let inputN = 0;
   let outputSum = 0;
   let outputN = 0;
   let totalSum = 0;
   let totalN = 0;
-  for (const s of llm) {
+  for (const s of usages) {
     if (typeof s.inputTokens === "number") {
       inputSum += s.inputTokens;
       inputN++;
@@ -2301,9 +2302,14 @@ export function TraceTimeline({
         group.messageEndIndex,
       );
 
-      const aggTokens = turnSummaries?.find(
-        (turn) => turn.promptIndex === group.promptIndex,
-      )?.usage ?? aggregateLlmTokenTotals(group.spans);
+      const reportedTurnUsage = turnSummaries?.flatMap((turn) =>
+        turn.promptIndex === group.promptIndex && turn.usage ? [turn.usage] : [],
+      );
+      const aggTokens = aggregateTokenTotals(
+        reportedTurnUsage?.length
+          ? reportedTurnUsage
+          : group.spans.filter((span) => span.category === "llm"),
+      );
       const turnEvent = turnEventByPromptIndex?.get(group.promptIndex);
 
       nextRows.push({
