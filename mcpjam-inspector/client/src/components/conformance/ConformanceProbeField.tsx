@@ -70,7 +70,7 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
   },
   absentParamHeaderProbe: {
     label: "Tool with an optional header argument",
-    hint: "Pick a tool that is safe to call once. Leave out an argument marked x-mcp-header, or set it to null if the tool accepts null.",
+    hint: "Pick a tool that is safe to call once. Leave out an optional argument that maps to a header.",
   },
   tasksProbe: {
     label: "Tool that creates a task",
