@@ -3120,7 +3120,8 @@ async function runModernCheck(
   const startedAt = Date.now();
   if (
     capabilityGatedChecks.has(id) ||
-    (id === "progress-values-increase" &&
+    ((id === "progress-values-increase" ||
+      id === "progress-token-from-active-request") &&
       ctx.config.era === "modern" &&
       ctx.config.progressProbe)
   ) {
