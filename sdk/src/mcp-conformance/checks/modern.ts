@@ -3273,7 +3273,8 @@ async function runModernCheck(
         ctx,
         state,
         meta,
-        (probe, at) => gradeProgressOrdering(meta, at, probe),
+        (probe, at) =>
+          gradeProgressOrdering(meta, at, probe, ctx.config.protocolVersion),
         true
       );
     }

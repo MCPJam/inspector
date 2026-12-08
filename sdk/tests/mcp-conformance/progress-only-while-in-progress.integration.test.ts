@@ -10,7 +10,7 @@ function sse(body: BodyInit) {
   return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
 }
 
-async function run(version: Version, frames: Frame[] | "login" | "refused" | "polled") {
+async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "refused" | "polled") {
   const calls: Array<{ headers: Headers; params: Record<string, unknown> }> = [];
   const methods: string[] = [];
   let callBack: Response | undefined;
@@ -71,7 +71,7 @@ async function run(version: Version, frames: Frame[] | "login" | "refused" | "po
           }
           if (!frames.length) return Response.json(answer);
           let progress = 0;
-          const events = frames.map((frame) => {
+          const message = (frame: Frame) => {
             switch (frame) {
               case "answer": return answer;
               case "foreign-answer": return { ...answer, id: "another request" };
@@ -83,7 +83,8 @@ async function run(version: Version, frames: Frame[] | "login" | "refused" | "po
                 params: { progressToken: frame === "progress" ? params._meta.progressToken : "foreign", progress: ++progress },
               };
             }
-          });
+          };
+          const events = frames.map((frame) => Array.isArray(frame) ? frame.map(message) : message(frame));
           return sse(events.map((event) => `event: message\ndata: ${JSON.stringify(event)}\n\n`).join(""));
         }
         default:
@@ -148,6 +149,19 @@ it("fails when late progress arrives in a separate resumed chunk after the answe
     details: { beforeAnswer: 1, afterAnswer: 1 },
   });
   expect(calls).toHaveLength(1);
+});
+
+it("recognizes a batched answer and progress on March 2025 SSE", async () => {
+  const { check } = await run("2025-03-26", [["progress", "progress"], ["answer"], "progress"]);
+  expect(check).toMatchObject({
+    status: "failed",
+    details: { beforeAnswer: 2, afterAnswer: 1 },
+  });
+});
+
+it("skips a successful March 2025 batched answer with no progress", async () => {
+  const { check } = await run("2025-03-26", [["answer"]]);
+  expect(check).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
 });
 
 it("does not treat a response for a different request as completion", async () => {

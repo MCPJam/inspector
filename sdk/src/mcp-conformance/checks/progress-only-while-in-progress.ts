@@ -29,7 +29,8 @@ const UNKNOWN = "whether progress stopped when the tool call completed is unknow
 export async function gradeProgressOrdering(
   meta: Parameters<typeof passedResult>[0],
   startedAt: number,
-  probe: ProgressProbe
+  probe: ProgressProbe,
+  protocolVersion?: string
 ): Promise<MCPCheckResult> {
   const { tool } = probe;
   const request = `tools/call ${tool.toolName}`;
@@ -53,8 +54,14 @@ export async function gradeProgressOrdering(
   let answered = false;
   let beforeAnswer = 0;
   let afterAnswer = 0;
-  for (const message of result.sse
-    ? result.sse.filter((event) => event.terminated).map((event) => event.json)
+  const events = result.sse?.filter((event) => event.terminated);
+  const messages = protocolVersion === "2025-03-26"
+    ? events?.flatMap((event) => Array.isArray(event.json)
+        ? event.json.map((json: unknown) => ({ ...event, json }))
+        : [event])
+    : events;
+  for (const message of messages
+    ? messages.map((event) => event.json)
     : [result.json]) {
     if (isAnswer(message)) {
       answered = true;
@@ -90,7 +97,7 @@ export async function gradeProgressOrdering(
   if (answered && beforeAnswer > 0) {
     return passedResult(meta, Date.now() - startedAt, details);
   }
-  const problem = await callProblemResult(meta, probe, result, details, UNKNOWN);
+  const problem = await callProblemResult(meta, probe, { ...result, sse: messages }, details, UNKNOWN);
   if (problem) return problem;
   if (!answered) {
     return couldNotRunResult(meta, `${request} returned no JSON-RPC response for its request ID, so ${UNKNOWN}.`, details);
