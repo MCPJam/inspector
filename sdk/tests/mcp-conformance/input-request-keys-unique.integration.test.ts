@@ -250,6 +250,27 @@ describe("S500: inputRequests keys are unique", () => {
     expect(check.details?.inputRequestKeys).toEqual(["q"]);
   });
 
+  it.each([
+    ["id: null", (m: Record<string, unknown>) => ({ ...m, id: null })],
+    ["no id", ({ id: _id, ...m }: Record<string, unknown>) => m],
+    [
+      "another id and no jsonrpc",
+      ({ jsonrpc: _v, ...m }: Record<string, unknown>) => ({ ...m, id: 9999 }),
+    ],
+  ])(
+    "does not grade an SSE result with %s before its own reply",
+    async (_name, reshape) => {
+      const { check } = await run({
+        sse: true,
+        before: (text) => [
+          prepend(ROOTS)(JSON.stringify(reshape(JSON.parse(text)))),
+        ],
+      });
+      expect(verdict(check)).toBe("passed");
+      expect(check.details?.inputRequestKeys).toEqual(["q"]);
+    }
+  );
+
   it("fails a repeat in its own reply after another id's clean reply", async () => {
     const { check } = await run({
       sse: true,

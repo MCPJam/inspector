@@ -44,20 +44,22 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * The answer with only the reply to `id`. A JSON-RPC reply to another id (a
- * `result` or `error` with a different `id`) is dropped, so it is never
- * graded as this call's answer: "It MUST be the same as the value of the id
- * member in the Request Object" (JSON-RPC 2.0, Response object). A JSON body
- * that answers another id leaves no reply, so the check cannot run.
+ * The answer with only the reply to `id`. A `result` whose `id` is not `id`
+ * (another id, `null`, or none) is dropped, so it is never graded as this
+ * call's answer: "It MUST be the same as the value of the id member in the
+ * Request Object" (JSON-RPC 2.0, Response object). An `error` is dropped
+ * only when it names another string or number id, because an error with
+ * `id: null` can still be the answer to this call. A JSON body that answers
+ * another id leaves no reply, so the check cannot run.
  */
 export function replyTo(result: RawHttpResult, id: number): RawHttpResult {
   const toOther = (json: unknown) => {
     const message = asRecord(json);
+    if (!message || message.id === id) return false;
+    if ("result" in message) return true;
     return (
-      message?.jsonrpc === "2.0" &&
-      ("result" in message || "error" in message) &&
-      (typeof message.id === "string" || typeof message.id === "number") &&
-      message.id !== id
+      "error" in message &&
+      (typeof message.id === "string" || typeof message.id === "number")
     );
   };
   if (result.sse) {
