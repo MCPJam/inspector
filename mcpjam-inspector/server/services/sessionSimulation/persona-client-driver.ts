@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import type { ToolSet } from "ai";
 import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
-import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { refusedCallResult } from "@/shared/tool-approval";
 import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 
 type InputReply = ReturnType<typeof inputAnswerResult>;
@@ -99,12 +99,7 @@ export function withPersonaToolApprovals(
                 input,
               ))
             ) {
-              return {
-                isError: true,
-                content: [
-                  { type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL },
-                ],
-              };
+              return refusedCallResult();
             }
             options?.abortSignal?.throwIfAborted();
             return driver.withInvocation(
@@ -174,10 +169,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
 }
 
 export function widgetToolApprovalDenied() {
-  return {
-    isError: true,
-    content: [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }],
-  };
+  return refusedCallResult();
 }
 
 function inactiveWidgetAction() {

@@ -197,7 +197,7 @@ import {
   emitToolOutputError,
 } from "../chat-stream-chunks.js";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
-import { approvalAnswerOf, needsApprovalFor } from "@/shared/tool-approval";
+import { approvalAnswerOf, clientDenialOf, needsApprovalFor } from "@/shared/tool-approval";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
   pluginOriginByServerId,
@@ -4549,6 +4549,7 @@ export async function runHarnessTurn(
                 promptIndex,
                 stepIndex,
                 status: isError ? "error" : "ok",
+                ...(clientDenialOf(output) === "refused" ? { clientDenial: "refused" as const } : {}),
                 toolCallId,
                 toolName: meta.toolName,
                 toolOrigin:

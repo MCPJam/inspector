@@ -23,6 +23,7 @@
  *     reads — invoking it with a representative input when it is a function.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import type { ToolSet } from "ai";
 import { hasUnresolvedToolCalls } from "@/shared/http-tool-calls";
 
@@ -1040,7 +1041,7 @@ describe("a server skill in use", () => {
       );
       expect(denial?.output).toMatchObject({
         type: "error-text",
-        value: "approval-denied (synthetic session)",
+        value: SYNTHETIC_SESSION_APPROVAL_DENIAL,
       });
     });
   }

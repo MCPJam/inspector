@@ -149,10 +149,12 @@ export function approvalAnswerOf(
   return approvalMode === "auto-deny" ? "deny" : "person";
 }
 
-/** What the model reads when MCPJam denies a call nobody can answer, on
- *  every engine, so a run reads the same whichever one ran it. */
+/** What the model and the transcript read when MCPJam denies a call nobody
+ *  can answer, on every engine, so a run reads the same whichever one ran it. */
 export const SYNTHETIC_SESSION_APPROVAL_DENIAL =
-  "approval-denied (synthetic session)";
+  "This tool call needs human approval, but no one was present to approve it, " +
+  "so MCPJam blocked it and nothing ran. To run it, use the Playground where " +
+  "you can approve it, or turn off Require tool approval for this client.";
 
 /**
  * The key a tool result carries when a case's saved client decisions, not its
@@ -162,10 +164,10 @@ export const SYNTHETIC_SESSION_APPROVAL_DENIAL =
  *  - `denied`  The case denied it, as the recording did. It is not a tool span
  *              or a tool error: the model reads the AI SDK's `execution-denied`
  *              output, as for a call the person denied in the Playground.
- *  - `refused` Nothing in the case let it run: no rule fits, the rule's
- *              limit is used up, or the approval couldn't be shown. The call
- *              still fails, since the run no longer did what the recording
- *              did.
+ *  - `refused` Nothing let it run: no rule fits, the rule's limit is used
+ *              up, the approval couldn't be shown, or no one was present to
+ *              approve it. The call still fails, since the run did not do what
+ *              was asked.
  */
 export const CLIENT_DENIAL_MARKER = "mcpjamClientDenial";
 
@@ -176,4 +178,22 @@ export function clientDenialOf(result: unknown): ClientDenial | undefined {
   if (typeof result !== "object" || result === null) return undefined;
   const value = (result as Record<string, unknown>)[CLIENT_DENIAL_MARKER];
   return value === "denied" || value === "refused" ? value : undefined;
+}
+
+/** The result of a call MCPJam refused because no one could approve it. */
+export function refusedCallResult(text = SYNTHETIC_SESSION_APPROVAL_DENIAL) {
+  return {
+    isError: true,
+    content: [{ type: "text" as const, text }],
+    [CLIENT_DENIAL_MARKER]: "refused" as const,
+  };
+}
+
+/** What a refused call's result says, for a transcript that shows its text. */
+export function refusedCallText(result: unknown): string | undefined {
+  if (clientDenialOf(result) !== "refused") return undefined;
+  const { content } = result as { content?: unknown };
+  const first: unknown = Array.isArray(content) ? content[0] : undefined;
+  const text = (first as { text?: unknown } | undefined)?.text;
+  return typeof text === "string" ? text : undefined;
 }

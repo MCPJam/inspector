@@ -32,6 +32,8 @@ import {
   type JourneyStageId,
 } from "./journey-stages";
 import {
+  MISSING_APPROVER_NEXT_STEP,
+  goalNeededApprover,
   selectLeadWireMechanism,
   wireSignalTotals,
   type GoalFindingsModel,
@@ -276,16 +278,24 @@ function composeLines(
     const goal = firstFailingGoal(lead)!;
     const stage = journeyStageTitle(goal.diagnosisStage!).toLowerCase();
 
-    lines.push(
-      diagnosisIsGoalSpecific(goal)
-        ? `"${shortenGoalTitle(goal.title)}" broke at ${stage} for ${
-            lead.name
-          }.`
-        : `The ${stage} stage broke for ${lead.name}.`,
-    );
-
-    const cause = diagnosisCause(goal);
-    if (cause) lines.push(cause);
+    if (goalNeededApprover(goal)) {
+      lines.push(
+        `"${shortenGoalTitle(goal.title)}" needed human approval for ${
+          lead.name
+        }, but no approver was present.`,
+        MISSING_APPROVER_NEXT_STEP,
+      );
+    } else {
+      lines.push(
+        diagnosisIsGoalSpecific(goal)
+          ? `"${shortenGoalTitle(goal.title)}" broke at ${stage} for ${
+              lead.name
+            }.`
+          : `The ${stage} stage broke for ${lead.name}.`,
+      );
+      const cause = diagnosisCause(goal);
+      if (cause) lines.push(cause);
+    }
 
     // A failing persona usually still has goals that landed, so "did not land
     // either" would overclaim. Only the broken goal is established.

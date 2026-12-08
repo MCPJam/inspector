@@ -4,7 +4,10 @@ import type {
   HarnessV1PromptControl,
   HarnessV1PromptTurnOptions,
 } from "@ai-sdk/harness";
-import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import {
+  SYNTHETIC_SESSION_APPROVAL_DENIAL,
+  refusedCallResult,
+} from "@/shared/tool-approval";
 import { coerceToolInput } from "./tool-input.js";
 import type { ToolExecutionOptions } from "ai";
 
@@ -17,12 +20,29 @@ export interface NativeRequestCall {
 }
 
 /** MCPJam's answer to a native request: run the call, refuse it with a
- *  reason the model reads, or leave it to the person in the conversation. */
+ *  reason the model reads, or leave it to the person in the conversation.
+ *  `unanswered` marks a refusal made because no one could approve the call:
+ *  its result is reported as MCPJam's refusal, never a person's. */
 export type NativeRequestDecision =
-  { kind: "approve" } | { kind: "deny"; reason: string } | { kind: "ask" };
+  | { kind: "approve" }
+  | { kind: "deny"; reason: string; unanswered?: true }
+  | { kind: "ask" };
 
 type Answer = Exclude<NativeRequestDecision, { kind: "ask" }>;
 type ApprovalRequest = { approvalId: string; toolCallId: string };
+
+/** The runtime words a refused call's result as the user's rejection; the
+ *  turn reports what happened instead. */
+function reportUnansweredRefusal<P extends { type: string }>(
+  part: P,
+  refusals: ReadonlyMap<string, string>,
+): P {
+  if (part.type !== "tool-result") return part;
+  const reason = refusals.get((part as { toolCallId?: string }).toolCallId ?? "");
+  return reason === undefined
+    ? part
+    : { ...part, result: refusedCallResult(reason), isError: true };
+}
 
 /**
  * Answer a runtime's native requests in MCPJam. `decide` sees the call each
@@ -63,7 +83,8 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
             ) => {
               const seen = new Set<string>();
               const toolCalls = new Map<string, NativeRequestCall>();
-              const queued: Array<{ approvalId: string; answer: Answer | Promise<Answer> }> = [];
+              const refusals = new Map<string, string>();
+              const queued: Array<{ request: ApprovalRequest; answer: Answer | Promise<Answer> }> = [];
               let control: HarnessV1PromptControl | undefined;
               let pending = Promise.resolve();
               let fail!: (error: unknown) => void;
@@ -72,13 +93,18 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
               });
               // Startup may emit before the caller can attach to done.
               void failure.catch(() => {});
-              const submit = (approvalId: string, proposed: Answer | Promise<Answer>) => {
+              const submit = (
+                { approvalId, toolCallId }: ApprovalRequest,
+                proposed: Answer | Promise<Answer>,
+              ) => {
                 pending = pending.then(async () => {
                   const answer = await proposed;
                   if (!control?.submitToolApproval)
                     throw new Error(
                       "Runtime cannot answer its native approval request",
                     );
+                  if (answer.kind === "deny" && answer.unanswered)
+                    refusals.set(toolCallId, answer.reason);
                   await control.submitToolApproval({
                     approvalId,
                     approved: answer.kind === "approve",
@@ -100,7 +126,7 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
                   });
                 }
                 if (part.type !== "tool-approval-request") {
-                  options.emit(part);
+                  options.emit(reportUnansweredRefusal(part, refusals));
                   return;
                 }
                 if (seen.has(part.approvalId)) return;
@@ -113,12 +139,8 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
                 }
                 seen.add(part.approvalId);
                 if (decision instanceof Promise) void decision.catch(fail);
-                if (control) submit(part.approvalId, decision);
-                else
-                  queued.push({
-                    approvalId: part.approvalId,
-                    answer: decision,
-                  });
+                if (control) submit(part, decision);
+                else queued.push({ request: part, answer: decision });
               };
               control = await (method === "doPromptTurn"
                 ? sessionTarget.doPromptTurn({
@@ -126,8 +148,8 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
                     emit,
                   } as HarnessV1PromptTurnOptions)
                 : sessionTarget.doContinueTurn({ ...options, emit }));
-              for (const { approvalId, answer } of queued)
-                submit(approvalId, answer);
+              for (const { request, answer } of queued)
+                submit(request, answer);
               return {
                 ...control,
                 submitToolResult: control.submitToolResult?.bind(control),
@@ -153,6 +175,7 @@ export const APPROVE_NATIVE_REQUEST: Answer = { kind: "approve" };
 export const DENY_UNANSWERED: Answer = {
   kind: "deny",
   reason: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+  unanswered: true,
 };
 
 /**
@@ -207,7 +230,7 @@ export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
           options.abortSignal?.throwIfAborted();
           return execute(input, options);
         }
-        return { error: SYNTHETIC_SESSION_APPROVAL_DENIAL };
+        return refusedCallResult();
       },
     };
   }

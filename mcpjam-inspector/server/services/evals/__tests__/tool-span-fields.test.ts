@@ -9,6 +9,7 @@ import {
 } from "../eval-trace-capture";
 import { createRunSetupObserver } from "../run-setup-signals";
 import { setupSpanFields } from "../tool-span-fields";
+import { refusedCallResult } from "@/shared/tool-approval";
 import { wrapToolsWithScopeStepUp } from "../../../utils/insufficient-scope-step-up.js";
 import { MrtrSuspendedSignal } from "../../../utils/mrtr-hosted-collector.js";
 import type { AuthChallengeChatObserver } from "../../../utils/auth-challenge-chat.js";
@@ -466,5 +467,21 @@ describe("setup spans", () => {
     });
     expect(list).toMatchObject({ category: "discovery", ...TARGET });
     expect(list?.errorType).toBeUndefined();
+  });
+});
+
+describe.each(ENGINES)("a call refused for want of an approver on the %s engine", (engine) => {
+  it("marks the span so it is not read as the server's answer", async () => {
+    const { tool } = await traced(engine, mcpTool(async () => refusedCallResult(), []));
+    expect(tool).toMatchObject({ status: "error", clientDenial: "refused" });
+    expect(evalTraceSpanZ.parse(tool).clientDenial).toBe("refused");
+  });
+
+  it("leaves an ordinary failure unmarked", async () => {
+    const { tool } = await traced(
+      engine,
+      mcpTool(async () => ({ isError: true, content: [{ type: "text", text: "boom" }] }), []),
+    );
+    expect(tool?.clientDenial).toBeUndefined();
   });
 });

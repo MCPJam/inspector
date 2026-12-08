@@ -11,8 +11,11 @@ import { describe, expect, it } from "vitest";
 import {
   SYNTHETIC_SESSION_APPROVAL_DENIAL,
   appliedToolApproval,
+  clientDenialOf,
   engineApprovalMode,
   needsApprovalFor,
+  refusedCallResult,
+  refusedCallText,
   turnApprovalPolicy,
   type ApprovalFloor,
   type ApprovalOrigin,
@@ -96,9 +99,18 @@ describe("turnApprovalPolicy", () => {
     ]);
   });
 
-  it("denies with the engine's synthetic-session result", () => {
-    expect(SYNTHETIC_SESSION_APPROVAL_DENIAL).toBe(
-      "approval-denied (synthetic session)",
-    );
+  it("says approval was needed, no one gave it, and what to do next", () => {
+    expect(SYNTHETIC_SESSION_APPROVAL_DENIAL).toMatch(/needs human approval/);
+    expect(SYNTHETIC_SESSION_APPROVAL_DENIAL).toMatch(/no one was present/);
+    expect(SYNTHETIC_SESSION_APPROVAL_DENIAL).toMatch(/Require tool approval/);
+    expect(SYNTHETIC_SESSION_APPROVAL_DENIAL).not.toMatch(/user rejected/i);
+  });
+
+  it("marks a refused call so readers can tell it from a person's denial", () => {
+    const result = refusedCallResult();
+    expect(clientDenialOf(result)).toBe("refused");
+    expect(result.isError).toBe(true);
+    expect(refusedCallText(result)).toBe(SYNTHETIC_SESSION_APPROVAL_DENIAL);
+    expect(refusedCallText({ content: [{ type: "text", text: "x" }] })).toBeUndefined();
   });
 });
