@@ -5,6 +5,7 @@ import {
   isJSONRPCErrorResponse,
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
+import { META_PREFIX_LABEL_EDGES_CHECK } from "./meta-prefix-label-edges.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
@@ -177,6 +178,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       }
     },
   },
+  META_PREFIX_LABEL_EDGES_CHECK,
   {
     id: "logging-set-level",
     category: "core",

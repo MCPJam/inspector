@@ -23,7 +23,9 @@ describe("MCPConformanceTest", () => {
   const PROMPT_IMAGE_MIME_CHECK = "prompt-image-mime-type-valid";
   const PROMPT_AUDIO_MIME_CHECK = "prompt-audio-mime-type-valid";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
-    CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
+    CHECK_ERAS[id].includes("legacy") &&
+    id !== OUTPUT_SCHEMA_CHECK &&
+    id !== "meta-key-prefix-label-edges";
 
   it("passes the full conformance suite against the dedicated mock server", async () => {
     const mockServer = await startConformanceMockServer();
@@ -67,6 +69,11 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      // The mock sends no prefixed metadata keys.
+      expect(result.checks.find((check) => check.id === "meta-key-prefix-label-edges")).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+      });
       // No prompt is selected, so the embedded resource URI check is a setup
       // gap: it could not run, but it does not hold the verdict back.
       expect(
