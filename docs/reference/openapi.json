@@ -21564,6 +21564,7 @@
                   "hosted",
                   "org",
                   "local",
+                  "account",
                   "legacy"
                 ]
               },
@@ -24620,12 +24621,12 @@
           },
           "source": {
             "type": "string",
-            "enum": ["hosted", "org", "local"],
-            "description": "Whose credentials pay for and serve the call."
+            "enum": ["hosted", "org", "local", "account"],
+            "description": "Whose credentials pay for and serve the call. `account` is the client runtime's own account (a Cursor key, a signed-in claude.ai): it has no `connectionRef` and its `fallback.provider` is `none`."
           },
           "connectionRef": {
             "type": "object",
-            "description": "Required for `org` (`kind: orgProvider`) and `local` (`kind: localProvider`), absent for `hosted`.",
+            "description": "Required for `org` (`kind: orgProvider`) and `local` (`kind: localProvider`), absent for `hosted` and `account`.",
             "required": ["kind"],
             "additionalProperties": false,
             "properties": {

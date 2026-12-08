@@ -153,6 +153,7 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
     return {
       chunks: writtenChunks,
       history: onConversationComplete.mock.calls[0]?.[0] as any[] | undefined,
+      spans: (onConversationComplete.mock.calls[0]?.[1]?.spans ?? []) as any[],
     };
   };
 
@@ -245,6 +246,25 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
     expect(JSON.stringify(done.chunks)).not.toContain("Not run");
     expect(global.fetch).toHaveBeenCalled();
     expect(repliedAllDone(done.history ?? [])).toBe(true);
+  });
+
+  it("the approved call's span says it waited for approval; a call that then asks keeps that pause (KES-1101)", async () => {
+    const approvalId = await askForApproval();
+    const span = (spans: any[]) =>
+      spans.find((s) => s.category === "tool" && s.toolCallId === "write-1");
+
+    const paused = await turn(historyWithApproval(approvalId));
+    expect(span(paused.spans)?.pause).toEqual({ reason: "question", paused: true });
+
+    // A fresh approval (each one runs its call once), for a call that finishes.
+    const second = await askForApproval();
+    execute.mockImplementationOnce(async () => ({ content: [] }) as never);
+    const ran = await turn(historyWithApproval(second));
+    expect(span(ran.spans)?.pause).toEqual({
+      reason: "approval",
+      resumed: true,
+      waitMs: expect.any(Number),
+    });
   });
 
   it("finishes the call when the answer comes after the approval's lifetime", async () => {
