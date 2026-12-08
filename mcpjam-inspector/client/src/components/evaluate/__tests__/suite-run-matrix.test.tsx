@@ -761,7 +761,7 @@ it("runs render checks on their configured environments without a model picker",
       projectId="project"
       suite={{ ...suite, environmentIds: ["env", "env-2"] }}
       cases={renderCases}
-      environments={[...environments, alternate]}
+      environments={[{ ...environments[0], modelId: undefined }, alternate]}
       hostNamesById={new Map([["claude", "Claude"]])}
       onStart={onStart}
       onClose={vi.fn()}
@@ -778,6 +778,24 @@ it("runs render checks on their configured environments without a model picker",
     ),
   );
   expect(ensure).not.toHaveBeenCalled();
+});
+
+it("keeps the one-run override for a render setup with no launchable model", () => {
+  render(
+    <SuiteRunReview
+      projectId="project"
+      suite={suite}
+      cases={renderCases}
+      environments={[
+        { ...environments[0], hostId: "mcpjam", modelId: undefined },
+      ]}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByTestId("matrix")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
 });
 
 it("blocks Start when an attached environment has no server group", () => {

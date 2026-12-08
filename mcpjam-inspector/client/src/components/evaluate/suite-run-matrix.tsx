@@ -455,11 +455,19 @@ export function ConfiguredSuiteRunReview(
   // models. The suite itself is never changed.
   const withoutSetups = !suite.environmentIds?.length;
   const sdkSuite = withoutSetups && suite.source === "sdk";
-  // Render checks can use the suite's own launch without composing a model cell.
-  // A suite without configured servers still needs a launch setup picked here.
+  const attachedSetupNeedsModel = environments.some(
+    (environment) =>
+      suite.environmentIds?.includes(environment.environmentId) &&
+      !environment.modelId?.trim() &&
+      !hosts.find((host) => host.hostId === environment.hostId)?.modelId?.trim(),
+  );
+  // Environment launch still requires a configured model, even when a case
+  // doesn't use it. Keep the one-run override for setups missing that model.
   const useSavedSetup =
     onlyModelFreeCases(cases) &&
-    (!withoutSetups || (!sdkSuite && getEffectiveSuiteServers(suite).length > 0));
+    (withoutSetups
+      ? !sdkSuite && getEffectiveSuiteServers(suite).length > 0
+      : !attachedSetupNeedsModel);
   const { serverAttachments: groups, isLoading: groupsLoading } =
     useProjectServerAttachments({
       isAuthenticated,
