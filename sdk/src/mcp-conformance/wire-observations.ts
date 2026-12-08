@@ -220,7 +220,9 @@ export class WireObservationRecorder {
     // Ignore HTTP login pages and gateway errors. A JSON-RPC error is still
     // a protocol message, even when it comes with a non-2xx status.
     const { status, utf8, json, sse, headers } = exchange.response;
-    const isJson = headers["content-type"]?.split(";")[0]?.trim().toLowerCase() === "application/json";
+    const isJson =
+      headers["content-type"]?.split(";")[0]?.trim().toLowerCase() ===
+      "application/json";
     if (
       utf8 &&
       status !== 401 &&

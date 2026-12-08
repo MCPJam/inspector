@@ -283,9 +283,9 @@ export function decodeResponseBody(
 // The normal decoder replaces bad bytes with U+FFFD, which is also valid
 // text. Check the original chunks separately, including a partial final code
 // point only on a clean EOF. Never change the bytes delivered to the client.
-function validateStream(utf8: {
-  invalid: boolean;
-}): TransformStream<Uint8Array, Uint8Array> {
+function validateStream(
+  utf8: { invalid: boolean }
+): TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   function read(chunk?: Uint8Array) {
     if (utf8.invalid) return;
