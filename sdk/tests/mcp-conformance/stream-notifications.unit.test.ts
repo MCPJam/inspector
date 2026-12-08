@@ -315,6 +315,32 @@ describe("S494 stream notifications belong to the request", () => {
     expect(check.status).toBe("failed");
   });
 
+  it("does not judge an event with a custom event type", async () => {
+    const { fetchFn } = server(
+      (body) =>
+        new Response(
+          `event: diagnostic\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n\ndata: ${JSON.stringify(log())}\n\nevent: message\ndata: ${JSON.stringify(result(body.id))}\n\n`,
+          { headers: { "Content-Type": "text/event-stream" } }
+        )
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("passed");
+    expect(check.details?.notificationCount).toBe(1);
+  });
+
+  it("does not end the stream at a response frame with no jsonrpc marker", async () => {
+    const { fetchFn } = server((body) =>
+      sse(
+        log(),
+        { id: body.id, result: { resultType: "complete" } },
+        { jsonrpc: "2.0", method: "notifications/tools/list_changed" },
+        result(body.id)
+      )
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("failed");
+  });
+
   it("keeps the verdict when the stream breaks after the response", async () => {
     let sent = false;
     const { fetchFn } = server(

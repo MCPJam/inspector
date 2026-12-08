@@ -79,15 +79,33 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** The answer with every SSE event cut off before its blank line left out: those were never dispatched. */
+/**
+ * The answer with only the SSE events a client dispatches as JSON-RPC: an
+ * event cut off before its blank line was never dispatched, and a custom
+ * `event:` type is not a JSON-RPC message (only the default type, `message`,
+ * is).
+ */
 function dispatched(result: RawHttpResult): RawHttpResult {
   return result.sse
-    ? { ...result, sse: result.sse.filter((event) => event.terminated) }
+    ? {
+        ...result,
+        sse: result.sse.filter(
+          (event) =>
+            event.terminated &&
+            (event.event === undefined ||
+              event.event === "" ||
+              event.event === "message")
+        ),
+      }
     : result;
 }
 
 function isResponse(record: Record<string, unknown>): boolean {
-  return record.id !== undefined && ("result" in record || "error" in record);
+  return (
+    record.jsonrpc === "2.0" &&
+    record.id !== undefined &&
+    ("result" in record || "error" in record)
+  );
 }
 
 /**
