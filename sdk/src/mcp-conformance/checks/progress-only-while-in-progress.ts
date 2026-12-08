@@ -20,7 +20,11 @@ import {
   notApplicableResult,
   passedResult,
 } from "./helpers.js";
-import { callProblemResult, type ProgressProbe } from "./progress-values.js";
+import {
+  callProblemResult,
+  cutOffByDeadline,
+  type ProgressProbe,
+} from "./progress-values.js";
 
 const TOKEN = "mcpjam-progress-order-1";
 const CALL_ID = 8231;
@@ -89,11 +93,22 @@ export async function gradeProgressOrdering(
       details
     );
   }
+  // Only this call's own answer is graded. A refusal (non-2xx) may leave the
+  // request ID out, so its body is read as it came.
+  const refused =
+    answer === undefined && (result.status < 200 || result.status >= 300);
+  const own: RawHttpResult = refused
+    ? result
+    : { ...result, sse: undefined, json: answer };
+  // The check's deadline, or a call-back wait it had no time for, ended the
+  // call before its answer. `callProblemResult` below says which.
+  const cutOff = answer === undefined && cutOffByDeadline(own);
   if (
-    result.bodyError ||
-    result.resumed?.bodyError ||
-    result.resumed?.timedOut ||
-    result.sse?.some((event) => !event.terminated)
+    !cutOff &&
+    (result.bodyError ||
+      result.resumed?.bodyError ||
+      result.resumed?.timedOut ||
+      result.sse?.some((event) => !event.terminated))
   ) {
     return couldNotRunResult(meta, `The ${request} response stream could not be read to the end, so ${UNKNOWN}.`, details);
   }
@@ -110,12 +125,12 @@ export async function gradeProgressOrdering(
   const problem = await callProblemResult(
     meta,
     probe,
-    { ...result, sse: undefined, json: answer },
+    own,
     details,
     UNKNOWN,
     `without reporting progress, so ${UNKNOWN}`
   );
-  if (answer === undefined && result.status >= 200 && result.status < 300 && !problem?.details?.missingInput) {
+  if (answer === undefined && !cutOff && !refused && !problem?.details?.missingInput) {
     return couldNotRunResult(meta, `${request} returned no JSON-RPC response for its request ID, so ${UNKNOWN}.`, details);
   }
   if (problem) return problem;

@@ -353,8 +353,8 @@ export async function runLegacyProgressCheck(
               },
             },
           });
-          // Only the ordering check keeps looking for post-response progress.
-          if (response.bodyTimedOut && !observeCompletion) return response;
+          // A local deadline is not a server handoff to polling.
+          if (response.bodyTimedOut) return response;
           // A 2025-03-26 answer may come inside a batch with the progress.
           return await resumePolledStream(ctx, response, {
             sessionId,

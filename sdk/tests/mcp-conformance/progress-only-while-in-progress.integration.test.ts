@@ -10,9 +10,10 @@ function sse(body: BodyInit) {
   return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
 }
 
-async function run(version: Version, frames: (Frame | Frame[])[] | { jsonBatch: Frame[] } | "login" | "refused" | "polled" | "polled-error" | "polled-foreign-answer" | "polled-string-id" | "json-batch") {
+async function run(version: Version, frames: (Frame | Frame[])[] | { jsonBatch: Frame[] } | "login" | "refused" | "polled" | "polled-error" | "polled-foreign-answer" | "polled-string-id" | "json-batch" | "slow" | "wait-too-long" | "null-id-refusal", checkTimeout?: number) {
   const calls: Array<{ headers: Headers; params: Record<string, unknown> }> = [];
   const methods: string[] = [];
+  let gets = 0;
   let callBack: Response | undefined;
   const modern = version === "2026-07-28";
   const complete = (result: Record<string, unknown>) =>
@@ -24,7 +25,9 @@ async function run(version: Version, frames: (Frame | Frame[])[] | { jsonBatch: 
     readinessIds: [],
     progressProbe: { toolName: "work" },
     __suppressTelemetry: true,
+    ...(checkTimeout === undefined ? {} : { checkTimeout }),
     fetchFn: async (_input, init) => {
+      if (init?.method === "GET") gets += 1;
       if (init?.method === "GET" && new Headers(init.headers).get("last-event-id") === "progress-1" && callBack) {
         return callBack;
       }
@@ -50,6 +53,25 @@ async function run(version: Version, frames: (Frame | Frame[])[] | { jsonBatch: 
           calls.push({ headers: new Headers(init.headers), params });
           const answer = reply({ content: [{ type: "text", text: "Done" }] });
           if (frames === "json-batch") return Response.json([{ ...answer, id: "another request" }, answer]);
+          if (frames === "null-id-refusal") {
+            return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Bad session" } }, { status: 400 });
+          }
+          if (frames === "wait-too-long") return sse("id: progress-1\nretry: 600000\ndata: \n\n");
+          if (frames === "slow") {
+            // One progress event with an ID, then the stream stays open past the check's deadline.
+            const first = `id: progress-1\nretry: 0\ndata: ${JSON.stringify({
+              jsonrpc: "2.0",
+              method: "notifications/progress",
+              params: { progressToken: params._meta.progressToken, progress: 1 },
+            })}\n\n`;
+            const signal = init.signal;
+            return sse(new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(first));
+                signal?.addEventListener("abort", () => controller.error(signal?.reason));
+              },
+            }));
+          }
           if (frames === "refused") {
             return Response.json({ jsonrpc: "2.0", id, error: { code: -32020, message: "Header mismatch" } }, { status: 400 });
           }
@@ -110,7 +132,7 @@ async function run(version: Version, frames: (Frame | Frame[])[] | { jsonBatch: 
       }
     },
   }).run();
-  return { check: run.checks.find(({ id }) => id === ID), calls, methods };
+  return { check: run.checks.find(({ id }) => id === ID), calls, methods, gets };
 }
 
 describe.each(VERSIONS)("audit-23b progress ordering (%s)", (version) => {
@@ -308,3 +330,42 @@ it("does not retry the modern tool call after a header refusal", async () => {
   expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
   expect(calls).toHaveLength(1);
 });
+
+it.each(["2025-11-25", "2026-07-28"] as const)(
+  "reports a call the check's deadline cut off as timed out, without calling back (%s)",
+  async (version) => {
+    const { check, calls, gets } = await run(version, "slow", 250);
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { beforeAnswer: 1, afterAnswer: 0, timedOut: true, timeoutMs: 250 },
+      error: { message: expect.stringContaining("did not answer within") },
+    });
+    expect(calls).toHaveLength(1);
+    expect(gets).toBe(0);
+  }
+);
+
+it("says how long the server asked to wait when the call-back does not fit the check's time", async () => {
+  const { check, calls, gets } = await run("2025-11-25", "wait-too-long");
+  expect(check).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    error: { message: expect.stringContaining("asked to be called back after 600000 ms") },
+  });
+  expect(calls).toHaveLength(1);
+  expect(gets).toBe(0);
+});
+
+it.each(["2025-11-25", "2026-07-28"] as const)(
+  "reports a refusal without the request ID as the server's own error (%s)",
+  async (version) => {
+    const { check, calls } = await run(version, "null-id-refusal");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: expect.stringContaining("-32600 (Bad session)") },
+    });
+    expect(calls).toHaveLength(1);
+  }
+);
