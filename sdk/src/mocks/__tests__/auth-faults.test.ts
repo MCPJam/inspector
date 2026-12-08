@@ -163,6 +163,11 @@ describe("SDK-layer sign-in faults", () => {
     );
     expect(challenge.status).toBe(401);
     expect(challenge.wwwAuthenticate).toBe('Bearer scope="orders:write"');
+    // With no parameter left, the challenge is the bare scheme.
+    const bare = challengeOf(
+      decide(["no-resource-metadata", "no-scope-in-challenge"], "cancel_order")
+    );
+    expect(bare.wwwAuthenticate).toBe("Bearer");
   });
 
   it("wrong-resource-in-metadata: resource is a sibling of the mock's URL, not a prefix", () => {

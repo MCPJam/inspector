@@ -53,7 +53,9 @@ function bearer(
       on("no-resource-metadata") ? undefined : input.resourceMetadata,
     ],
   ];
-  return `Bearer ${params.flatMap(([key, value]) => (value ? [`${key}=${quote(value)}`] : [])).join(", ")}`;
+  const sent = params.flatMap(([key, value]) => (value ? [`${key}=${quote(value)}`] : []));
+  // A challenge with no parameters is the bare scheme, as `bare-challenge` sends it.
+  return sent.length ? `Bearer ${sent.join(", ")}` : "Bearer";
 }
 
 function http(status: 401 | 403, input: MockChallengeInput, error?: string): MockHttpChallenge {
