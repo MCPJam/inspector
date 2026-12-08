@@ -226,10 +226,11 @@ describe("/api/web/harness-mcp", () => {
   });
 
   it("evaluates compact Eval case references on the backend without sealing rules", async () => {
+    const scope = { plane: "hosted" as const, turnId: crypto.randomUUID(), serverId: "srv-a", toolName: "create_item" };
     const token = sealHarnessProxyToken({
       token: webToken("srv-a"),
       serverId: "srv-a",
-      scopeTurn: crypto.randomUUID(),
+      scopeTurn: scope.turnId,
       expiresAtMs: Date.now() + 60_000,
       policy: {
         mode: "default",
@@ -276,7 +277,7 @@ describe("/api/web/harness-mcp", () => {
           jsonrpc: "2.0",
           id,
           method: "tools/call",
-          params: { name, arguments: args },
+          params: { name, arguments: args, _meta: { "claudecode/toolUseId": `call-${id}` } },
         }),
       });
       expect(response.status).toBe(200);
@@ -293,7 +294,7 @@ describe("/api/web/harness-mcp", () => {
 
       // Denied gated tool blocks without executing.
       expect(
-        clientDenialOf(await call("create_item", { payload: largeArg }, 2)),
+        clientDenialOf(clientDenialResultOf(await call("create_item", { payload: largeArg }, 2), { ...scope, toolCallId: "call-2" })),
       ).toBe("denied");
       expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 1);
 
@@ -313,7 +314,7 @@ describe("/api/web/harness-mcp", () => {
 
       // Refused response blocks as refused.
       expect(
-        clientDenialOf(await call("create_item", { payload: "blocked" }, 5)),
+        clientDenialOf(clientDenialResultOf(await call("create_item", { payload: "blocked" }, 5), { ...scope, toolCallId: "call-5" })),
       ).toBe("refused");
       expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 3);
 
