@@ -158,7 +158,7 @@ function resolveRetiredReadinessIds(
 
 /** Unlike check ids, an empty list stays empty: it means no advice at all. */
 function normalizeReadinessIds(
-  readinessIds: MCPConformanceConfig["readinessIds"]
+  readinessIds: MCPReadinessId[] | undefined
 ): MCPReadinessId[] | undefined {
   if (readinessIds === undefined) {
     return undefined;

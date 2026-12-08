@@ -10143,7 +10143,12 @@
                             "readiness-subscription-graceful-close"
                           ]
                         },
-                        {}
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-protocol-version-header-required"
+                          ]
+                        }
                       ]
                     }
                   },
@@ -17167,7 +17172,12 @@
                             "readiness-subscription-graceful-close"
                           ]
                         },
-                        {}
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-protocol-version-header-required"
+                          ]
+                        }
                       ]
                     }
                   },
@@ -17561,7 +17571,12 @@
                               "readiness-subscription-graceful-close"
                             ]
                           },
-                          {}
+                          {
+                            "type": "string",
+                            "enum": [
+                              "readiness-protocol-version-header-required"
+                            ]
+                          }
                         ]
                       }
                     },
@@ -18029,7 +18044,12 @@
                         "readiness-subscription-graceful-close"
                       ]
                     },
-                    {}
+                    {
+                      "type": "string",
+                      "enum": [
+                        "readiness-protocol-version-header-required"
+                      ]
+                    }
                   ]
                 }
               },

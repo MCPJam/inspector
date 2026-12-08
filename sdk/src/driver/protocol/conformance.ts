@@ -87,8 +87,11 @@ const checkId = z.union([
 /** A current advice id, or a retired one the engine swaps for its check. */
 const readinessId = z.union([
   z.enum(MCP_READINESS_IDS),
-  z.custom<RetiredMCPReadinessId>(
-    (id) => typeof id === "string" && id in RETIRED_MCP_READINESS_IDS
+  z.enum(
+    Object.keys(RETIRED_MCP_READINESS_IDS) as [
+      RetiredMCPReadinessId,
+      ...RetiredMCPReadinessId[],
+    ]
   ),
 ]);
 
