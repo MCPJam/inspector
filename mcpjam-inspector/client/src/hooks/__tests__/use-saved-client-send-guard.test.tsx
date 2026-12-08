@@ -42,4 +42,18 @@ describe("saved client send preparation", () => {
     expect(aCurrent()).toBe(false);
     expect(bCurrent()).toBe(true);
   });
+
+  it("lets a reopened conversation continue but not a send prepared before", () => {
+    const { result, rerender } = renderHook(
+      ({ signature, conversation }) => useSavedClientSendGuard(signature, conversation),
+      { initialProps: { signature: "a:chat-a", conversation: "chat-a" } },
+    );
+    const prepared = result.current.begin();
+    rerender({ signature: "a:chat-b", conversation: "chat-b" });
+    rerender({ signature: "a:chat-a", conversation: "chat-a" });
+    expect(prepared()).toBe(false);
+    expect(() => result.current.assertCurrent()).not.toThrow();
+    rerender({ signature: "b:chat-a", conversation: "chat-a" });
+    expect(() => result.current.assertCurrent()).toThrow("settings changed");
+  });
 });

@@ -373,6 +373,27 @@ describe("useChatSession fork preservation", () => {
       });
       expect(mockState.sendMessage).toHaveBeenCalledTimes(2);
     });
+
+    it("lets a chat's pending approval continue after visiting another chat", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })));
+      const { result } = renderHook(() => useChatSession(options));
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      for (const chatSessionId of ["other-chat", staged]) {
+        act(() => {
+          void result.current.loadChatSession({ chatSessionId, messagesBlobUrl: null, version: 1 });
+        });
+        await waitFor(() => expect(result.current.chatSessionId).toBe(chatSessionId));
+      }
+      expect(() => mockState.lastTransportOptions.body()).not.toThrow();
+      act(() => result.current.stop());
+      expect(() => mockState.lastTransportOptions.body()).toThrow("settings changed");
+    });
   });
 
   describe("bounded auto-resume", () => {

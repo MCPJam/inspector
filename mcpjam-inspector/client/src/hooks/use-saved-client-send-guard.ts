@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useRef } from "react";
 
 /** Refuse stale preparation and continuations without caching credentials. */
-export function useSavedClientSendGuard(signature: string | undefined) {
-  const state = useRef({ signature, generation: 0, mounted: true });
+export function useSavedClientSendGuard(signature: string | undefined, conversation?: string) {
+  const state = useRef({ signature, conversation, generation: 0, mounted: true });
   const accepted = useRef<number | null>(null);
   if (state.current.signature !== signature) {
     state.current.signature = signature;
     state.current.generation += 1;
+    // A newly opened conversation's pending turns continue under the identity
+    // it opened with; only a later change or Stop refuses them.
+    if (state.current.conversation !== conversation) {
+      state.current.conversation = conversation;
+      accepted.current = state.current.generation;
+    }
   }
   useEffect(() => {
     state.current.mounted = true;
