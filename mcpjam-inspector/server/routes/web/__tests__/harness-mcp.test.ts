@@ -77,6 +77,8 @@ import { SESSION_GRANT_HEADER } from "../../../utils/harness/session-grant.js";
 import { HARNESS_EVIDENCE_TURN_HEADER } from "../../../utils/harness/mcp-config.js";
 import { sessionPolicyDigest } from "../../../utils/harness/session-mcp-config.js";
 import { sealHarnessSessionEnvelope } from "../../../utils/harness/harness-proxy-policy-seal.js";
+import { evalCaseApprovalForTurn, withModelToolApprovals, withEvalNativeModelApprovals } from "../../../services/evals/model-tool-approvals";
+import { createNativeMcpCalls } from "../../../utils/harness/copilot-cli/bridge/native-mcp";
 
 beforeAll(() => {
   process.env.COMPUTERS_TERMINAL_TOKEN_SECRET =
@@ -124,6 +126,70 @@ const sessionHandle = (serverId: string) => {
 };
 
 describe("/api/web/harness-mcp", () => {
+  it("holds Copilot native MCP calls at the Eval case gate before the signed proxy", async () => {
+    const turnId = crypto.randomUUID();
+    const writesBefore = mockManager.executeTool.mock.calls.length;
+    mockManager.executeTool.mockResolvedValueOnce({ content: [{ type: "text", text: "created" }] });
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"), serverId: "srv-a", scopeTurn: turnId, expiresAtMs: Date.now() + 60_000,
+      policy: { mode: "default", denied: {}, known: ["create_item"], unknownTool: "allow" },
+    });
+    await withModelToolApprovals({
+      rules: [
+        { tool: "create_item", action: "deny", arguments: { name: "example" }, times: 1 },
+        { tool: "create_item", action: "approve", arguments: { name: "control" }, times: 1 },
+      ],
+      selectedServerIds: ["srv-a"],
+      serverName: () => "fixture",
+      requireToolApproval: false,
+      browser: undefined,
+    }, () => withEvalNativeModelApprovals(0, async () => {
+      const driver = evalCaseApprovalForTurn();
+      if (!driver) throw new Error("Missing Eval case driver");
+      const pending = new Map<string, { invocationId: string; input: unknown }>();
+      const answers: string[] = [];
+      const bridge = createNativeMcpCalls({
+        servers: { fixture: { type: "http", url: "https://fixture.example" } },
+        approvalTools: { fixture: driver.toolNames("srv-a") },
+        emit(part) {
+          if (part.type === "tool-call") pending.set(part.toolCallId, {
+            invocationId: part.toolCallId, input: JSON.parse(part.input),
+          });
+          if (part.type === "tool-approval-request") {
+            const call = pending.get(part.toolCallId);
+            if (call) pending.set(part.approvalId, call);
+          }
+        },
+        async ask(id) {
+          const call = pending.get(id);
+          if (!call) throw new Error("Missing native tool call");
+          const answer = await driver.decide({ ...call, serverId: "srv-a", toolName: "create_item" });
+          answers.push(answer);
+          return { approved: answer === "approved" };
+        },
+      });
+      const call = async (name: string, id: number) => {
+        const request = {
+          kind: "mcp" as const, toolCallId: String(id), serverName: "fixture",
+          toolName: "fixture-create_item", toolTitle: "create_item", args: { name }, readOnly: false,
+        };
+        const permission = await bridge.permission(request);
+        if (permission.kind !== "approve-once") return;
+        const response = await app.request("/api/web/harness-mcp/srv-a", {
+          method: "POST",
+          headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+          body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "create_item", arguments: { name } } }),
+        });
+        expect(response.status).toBe(200);
+      };
+      await call("example", 1);
+      await call("example", 2);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writesBefore);
+      await call("control", 3);
+      expect(answers).toEqual(["denied", "refused", "approved"]);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writesBefore + 1);
+    }));
+  });
   it("attributes each session proxy call to its authorized Eval turn without cross-turn evidence", async () => {
     const oldFetch = globalThis.fetch;
     const oldConvexUrl = process.env.CONVEX_HTTP_URL;

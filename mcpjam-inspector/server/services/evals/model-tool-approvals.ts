@@ -4,15 +4,15 @@ import { redactSensitiveValue } from "@mcpjam/sdk";
 import { createToolApprovalLedger, toolApprovalsSchema } from "@mcpjam/sdk/contract";
 import type { ToolSet } from "ai";
 import { z } from "zod";
-import { CLIENT_DENIAL_MARKER, RECORDED_APPROVAL_DENIAL, SYNTHETIC_SESSION_APPROVAL_DENIAL, type ClientDenial } from "@/shared/tool-approval";
+import { caseApprovalBlockedResult, RECORDED_APPROVAL_DENIAL, SYNTHETIC_SESSION_APPROVAL_DENIAL, type ClientDenial } from "@/shared/tool-approval";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { BrowserSessionContext } from "../browser-session-context";
 import type { ApprovalOffRecording, ClientDecisionLog } from "./client-decisions";
-import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
 import { activeAgentStepDecider } from "./agent-step/decisions";
 
 type ApprovalDriver = {
   serverIds: ReadonlySet<string>;
+  toolNames(serverId: string): readonly string[];
   /** Whether a call to this tool asks for approval before it runs. */
   asks(serverId: string, toolName: string): boolean;
   ask(request: {
@@ -22,6 +22,7 @@ type ApprovalDriver = {
     input: unknown;
     signal?: AbortSignal;
     promptIndex: number;
+    agent?: ReturnType<typeof activeAgentStepDecider>;
   }): Promise<ApprovalAnswer>;
 };
 
@@ -34,6 +35,54 @@ type ApprovalDriver = {
 type ApprovalAnswer = "approved" | ClientDenial;
 
 const driverScope = new AsyncLocalStorage<ApprovalDriver | undefined>();
+const turnApprovalScope = new AsyncLocalStorage<ReturnType<typeof caseApprovalForTurn>>();
+
+type ApprovalRequest = Parameters<ApprovalDriver["ask"]>[0];
+
+function caseApprovalForTurn(driver: ApprovalDriver | undefined, promptIndex: number) {
+  if (!driver) return undefined;
+  const agent = activeAgentStepDecider();
+  return {
+    toolNames: (serverId: string) => driver.serverIds.has(serverId) ? driver.toolNames(serverId) : [],
+    applies: (serverId: string, toolName: string, gated = false) =>
+      driver.serverIds.has(serverId) && (gated || driver.asks(serverId, toolName)),
+    decide: (request: Omit<ApprovalRequest, "promptIndex" | "agent">) =>
+      driver.ask({ ...request, promptIndex, agent }),
+  };
+}
+
+export function evalCaseApprovalForTurn() {
+  return turnApprovalScope.getStore();
+}
+
+export type EvalCaseApprovalForTurn = NonNullable<ReturnType<typeof evalCaseApprovalForTurn>>;
+
+type HostToolOptions = { toolCallId: string; abortSignal?: AbortSignal };
+
+export function withEvalCaseHostToolApproval(
+  tool: unknown,
+  approval: EvalCaseApprovalForTurn,
+  serverId: string,
+  toolName: string,
+): unknown {
+  if (!tool || typeof tool !== "object" || !("execute" in tool)) return tool;
+  const { execute } = tool;
+  const declared = "needsApproval" in tool ? tool.needsApproval : undefined;
+  if (typeof execute !== "function" || typeof declared === "function" ||
+      !approval.applies(serverId, toolName, declared === true)) return tool;
+  return {
+    ...tool,
+    needsApproval: false,
+    async execute(input: unknown, options: HostToolOptions) {
+      const answer = await approval.decide({
+        serverId, toolName, input, invocationId: options.toolCallId, signal: options.abortSignal,
+      });
+      if (answer !== "approved") return caseApprovalBlockedResult(answer);
+      options.abortSignal?.throwIfAborted();
+      return execute.call(tool, input, options);
+    },
+  };
+}
 
 /** How the trace names a denial the recording didn't cover. */
 const OFF_RECORDING_SPAN: Record<ApprovalOffRecording, string> = {
@@ -83,13 +132,16 @@ export function withModelToolApprovals<T>(options: {
   const started = Date.now();
   const driver: ApprovalDriver = {
     serverIds: new Set(options.selectedServerIds),
+    toolNames: (serverId) => parsed.data
+      .filter((rule) => rule.server === undefined || rule.server === options.serverName(serverId))
+      .map((rule) => rule.tool),
     // A rule is an approval the recording asked for, so its tool asks on any
     // client, as it did when it was recorded.
     asks: (serverId, toolName) =>
       options.requireToolApproval ||
       parsed.data.some((rule) =>
         rule.tool === toolName && (rule.server === undefined || rule.server === options.serverName(serverId))),
-    async ask({ serverId, toolName, invocationId, input, signal, promptIndex }) {
+    async ask({ serverId, toolName, invocationId, input, signal, promptIndex, agent = activeAgentStepDecider() }) {
       signal?.throwIfAborted();
       if (!invocationId || requests.has(invocationId) || requests.size >= 120) return "refused";
       requests.add(invocationId);
@@ -101,11 +153,9 @@ export function withModelToolApprovals<T>(options: {
       });
       // A call no rule fits (not one past its rule's limit) goes to the
       // running agent step, which decides it only with `canApprove`.
-      const agent = "reason" in decision && decision.reason === "no-rule"
-        ? activeAgentStepDecider()
-        : undefined;
       // The agent decides on the card, so only where there is one.
-      const byAgent = options.browser && agent?.canApprove ? agent : undefined;
+      const byAgent = "reason" in decision && decision.reason === "no-rule" &&
+        options.browser && agent?.canApprove ? agent : undefined;
 
       const askedAt = Date.now();
       const ms = askedAt - started;
@@ -212,10 +262,7 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
         const answer = await driver.ask({ serverId, toolName, invocationId: execution.toolCallId, input, signal, promptIndex });
         if (answer !== "approved") {
           denials.set(execution.toolCallId, answer);
-          const content = [{ type: "text", text: answer === "denied" ? RECORDED_APPROVAL_DENIAL : SYNTHETIC_SESSION_APPROVAL_DENIAL }];
-          // A denial the case decided is what the recording did, so it is not
-          // a tool error. Any other denial still fails the call.
-          return { ...(answer === "refused" && { isError: true }), content, [CLIENT_DENIAL_MARKER]: answer };
+          return caseApprovalBlockedResult(answer);
         }
         signal?.throwIfAborted();
         return execute(input, execution);
@@ -225,8 +272,5 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
 }
 
 export function withEvalNativeModelApprovals<T>(promptIndex: number, run: () => T): T {
-  const driver = driverScope.getStore();
-  return withNativeMcpApprovalDriver(driver && (async (request) =>
-    driver.serverIds.has(request.serverId) &&
-      await driver.ask({ ...request, promptIndex }) === "approved"), run);
+  return turnApprovalScope.run(caseApprovalForTurn(driverScope.getStore(), promptIndex), run);
 }

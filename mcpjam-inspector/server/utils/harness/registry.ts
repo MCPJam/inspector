@@ -26,6 +26,7 @@ import { withClaudeForwardingResume } from "./forwarding/claude-resume.js";
 import { hasOnlyRelayProxyEntries } from "./forwarding/paused-proxy-relay.js";
 import { createClaudeCodeHarness } from "./claude-code-bootstrap.js";
 import { createHostedClaudeCodeHarness } from "./claude-code-typed-errors.js";
+import { runtimeToolNameSegment } from "./harness-tool-names.js";
 export { patchClaudeCodeHarnessBootstrap } from "./claude-code-bootstrap.js";
 import { createCursor } from "@ai-sdk/harness-cursor";
 import { createCursorHarness } from "./cursor-harness.js";
@@ -536,6 +537,7 @@ export type HarnessCreateArgs = {
   elicitationHandler?: boolean;
   /** Present only after shared forwarding admission and owner authorization. */
   forwardingMcpJson?: HarnessMcpJson;
+  caseApprovalTools?: Record<string, readonly string[]>;
   /** Only set after exact-route discovery admission. */
   requireNativeToolDiscovery?: boolean;
   /**
@@ -986,8 +988,14 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     forwardingMcpJson,
     requireNativeToolDiscovery,
     quietStartup,
+    caseApprovalTools,
   }) {
     const env = claudeCodeTurnEnv(permissionMode, modelId, upstream);
+    if (caseApprovalTools) env.MCPJAM_CASE_APPROVAL_TOOLS = JSON.stringify(
+      Object.entries(caseApprovalTools).flatMap(([key, tools]) =>
+        tools.map((tool) => `mcp__${runtimeToolNameSegment(key)}__${runtimeToolNameSegment(tool)}`),
+      ),
+    );
     // Telemetry, error reports, auto-update, feature flags and availability
     // checks (https://code.claude.com/docs/en/network-config).
     if (quietStartup) env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
@@ -1362,12 +1370,13 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
   modelSupport: modelSupportFor("copilot-cli"),
   supportsModel: supportsModelFor("copilot-cli"),
   toNativeModel: (modelId, upstream) => upstream?.nativeModelId ?? modelId,
-  createHarness: ({ modelId, upstream, auth, startupTimeoutMs, mcpJson, forwardingMcpJson }) =>
+  createHarness: ({ modelId, upstream, auth, startupTimeoutMs, mcpJson, forwardingMcpJson, caseApprovalTools }) =>
     createCopilotCli({
       model: upstream?.nativeModelId ?? modelId,
       auth,
       startupTimeoutMs,
       nativeMcpServers: mcpJson.mcpServers,
+      caseApprovalTools,
       ...(forwardingMcpJson ? { correlateNativeMcp: true } : {}),
     }),
 };

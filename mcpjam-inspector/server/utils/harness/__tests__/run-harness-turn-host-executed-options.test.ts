@@ -192,6 +192,8 @@ import { mcpToolOptionsFor } from "../../mcp-tool-options.js";
 import { markServerVerifiedApproval } from "../../tool-approval-token.js";
 import { getHarnessAdapter } from "../registry.js";
 import { HOSTED_APPROVAL_SANDBOX_POLICY } from "../codex-appserver/hosted-sandbox-policy.js";
+import { withModelToolApprovals, withEvalNativeModelApprovals } from "../../../services/evals/model-tool-approvals";
+import { engineApprovalMode } from "@/shared/tool-approval";
 
 function baseOptions(overrides: Record<string, unknown> = {}) {
   const messages: ModelMessage[] = [
@@ -241,6 +243,42 @@ function forwardedToolOptions() {
 }
 
 describe("runHarnessTurn forwards host tool-construction options", () => {
+  it.each(["codex", "opencode"])("enforces a case deny on the %s host executor without a runtime approval request", async (harness) => {
+    const actual = await vi.importActual<typeof import("../host-executed-mcp-tools.js")>("../host-executed-mcp-tools.js");
+    projectSpy.mockImplementationOnce(actual.projectSelectedMcpServersAsHostTools);
+    const options = baseOptions({ harness, approvalMode: engineApprovalMode("eval") });
+    const execute = vi.fn(async () => ({ content: [{ type: "text", text: "created" }] }));
+    const manager = {
+      ...options.mcpClientManager,
+      getToolsForAiSdk: async () => ({ create_item: { execute, needsApproval: false } }),
+    };
+    await withModelToolApprovals({
+      rules: [
+        { server: "fixture", tool: "create_item", action: "deny", arguments: { name: "example" }, times: 1 },
+        { server: "fixture", tool: "create_item", action: "approve", arguments: { name: "control" }, times: 1 },
+      ],
+      selectedServerIds: ["srv-a"],
+      serverName: () => "fixture",
+      requireToolApproval: false,
+      browser: undefined,
+    }, () => withEvalNativeModelApprovals(0, async () => {
+      await runHarnessTurn({ ...options, mcpClientManager: manager } as never, "none");
+      const { tools } = agentConstruction.last as { tools: Record<string, {
+        execute(input: unknown, options: { toolCallId: string; messages: [] }): Promise<unknown>;
+      }> };
+      const entries = Object.entries(tools);
+      expect(entries.map(([name]) => name)).toEqual([expect.stringMatching(/create_item$/)]);
+      const tool = entries[0]?.[1];
+      if (!tool) throw new Error("Missing projected tool");
+      expect(await tool.execute({ name: "example" }, { toolCallId: "call-1", messages: [] }))
+        .toMatchObject({ mcpjamClientDenial: "denied" });
+      expect(execute).not.toHaveBeenCalled();
+      expect(await tool.execute({ name: "example" }, { toolCallId: "call-2", messages: [] }))
+        .toMatchObject({ mcpjamClientDenial: "refused", isError: true });
+      await tool.execute({ name: "control" }, { toolCallId: "call-3", messages: [] });
+    }));
+    expect(execute).toHaveBeenCalledExactlyOnceWith({ name: "control" }, expect.anything());
+  });
   it("projects the admitted app generation into actual Codex host tools", async () => {
     const entries = [{ alias: "app_01234567", bridgeId: "generation", appName: "CAD", rawName: "read_view", parentToolCallId: "parent", serverId: "server", readOnly: true }];
     await runHarnessTurn(baseOptions({ harnessAppTools: entries, chatSessionId: "chat", selectedServers: [] }) as never, "none");
