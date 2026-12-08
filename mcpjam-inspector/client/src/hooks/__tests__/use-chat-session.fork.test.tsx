@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { useChatSession } from "../use-chat-session";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
 import { invalidateChatHistoryPrefetch } from "@/components/chat-v2/history/chat-history-prefetch";
 
 const mockState = vi.hoisted(() => ({
@@ -393,6 +394,23 @@ describe("useChatSession fork preservation", () => {
       expect(() => mockState.lastTransportOptions.body()).not.toThrow();
       act(() => result.current.stop());
       expect(() => mockState.lastTransportOptions.body()).toThrow("settings changed");
+    });
+
+    it("refuses a pending approval after the chat switches to another client", async () => {
+      const { result, rerender } = renderHook(
+        ({ hostId }: { hostId: string }) => useChatSession({
+          ...options,
+          hostedContext: { ...options.hostedContext, executionTarget: { kind: "host" as const, hostId } },
+        }),
+        { initialProps: { hostId: "codex-host" } },
+      );
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      rerender({ hostId: "opencode-host" });
+      expect(result.current.chatSessionId).toBe(staged);
+      expect(() => mockState.lastTransportOptions.body()).toThrow(ContinuationChangedError);
     });
   });
 
