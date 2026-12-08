@@ -43,9 +43,11 @@ import {
   promptOverridesForRun,
   type ConformancePromptOverrides,
 } from "./conformance-prompt-overrides";
+import { protocolProbeFields } from "./conformance-protocol-probe-fields";
 
 export { promptSelectionInputStatus } from "./conformance-prompt-overrides";
 export type { ConformancePromptOverride } from "./conformance-prompt-overrides";
+export { protocolProbeFields };
 
 /** "auto" ⇒ no pin: the run adopts whatever version the server negotiates. */
 export type ProtocolVersionPin = "auto" | McpProtocolVersion;
@@ -78,6 +80,7 @@ export interface ConformanceProbes {
   logProbe?: ConformanceProbe;
   inputRequiredProbe?: ConformanceProbe;
   toolCallProbe?: ConformanceProbe;
+  absentParamHeaderProbe?: ConformanceProbe;
   progressProbe?: ConformanceProbe;
   tasksProbe?: ConformanceProbe;
   tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
@@ -201,6 +204,7 @@ export const PROBE_KEYS = [
   "logProbe",
   "inputRequiredProbe",
   "toolCallProbe",
+  "absentParamHeaderProbe",
   "progressProbe",
   "tasksProbe",
 ] as const;
@@ -222,6 +226,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-input-requests-known-kinds",
   ],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
+  absentParamHeaderProbe: ["modern-param-header-not-expected-when-absent"],
   progressProbe: [
     "progress-values-increase",
     "progress-token-from-active-request",
@@ -657,30 +662,6 @@ export function storedSelection(
   );
 }
 
-/**
- * The protocol probes as both conformance routes accept them. The advice's
- * own log tool travels as `logLevelFilteringProbe`.
- */
-export function protocolProbeFields(probes: ConformanceProbes | undefined) {
-  return {
-    ...(probes?.logProbe ? { logProbe: probes.logProbe } : {}),
-    ...(probes?.loggingCapabilityProbe
-      ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
-      : {}),
-    ...(probes?.streamNotificationsProbe
-      ? { streamNotificationsProbe: probes.streamNotificationsProbe }
-      : {}),
-    ...(probes?.logLevelOverride
-      ? { logLevelFilteringProbe: probes.logLevelOverride }
-      : {}),
-    ...(probes?.inputRequiredProbe
-      ? { inputRequiredProbe: probes.inputRequiredProbe }
-      : {}),
-    ...(probes?.toolCallProbe ? { toolCallProbe: probes.toolCallProbe } : {}),
-    ...(probes?.progressProbe ? { progressProbe: probes.progressProbe } : {}),
-  };
-}
-
 /** The protocol suite's checks, advice and probes, as a run request carries them. */
 export type ProtocolSuiteRequest = Pick<
   MCPConformanceConfig,
@@ -691,6 +672,7 @@ export type ProtocolSuiteRequest = Pick<
   | "streamNotificationsProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "absentParamHeaderProbe"
   | "progressProbe"
   | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
@@ -710,6 +692,7 @@ export function protocolSdkFields(
   | "streamNotificationsProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "absentParamHeaderProbe"
   | "progressProbe"
   | "fixtures"
   | "promptOverrides"
@@ -730,6 +713,12 @@ export function protocolSdkFields(
     ...(request.inputRequiredProbe
       ? { inputRequiredProbe: request.inputRequiredProbe }
       : {}),
+    ...(request.absentParamHeaderProbe
+      ? { absentParamHeaderProbe: request.absentParamHeaderProbe }
+      : request.toolCallProbe && (request.checkIds === undefined ||
+          request.checkIds.includes("modern-param-header-not-expected-when-absent"))
+        ? { absentParamHeaderProbe: null }
+        : {}),
     ...(request.progressProbe ? { progressProbe: request.progressProbe } : {}),
     ...(request.promptOverrides
       ? { promptOverrides: request.promptOverrides }

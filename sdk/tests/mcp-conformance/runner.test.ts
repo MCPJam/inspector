@@ -133,6 +133,7 @@ describe("MCPConformanceTest", () => {
           "completions-capability-declared",
           "late-cancellation-tolerated",
           "modern-no-server-requests-on-stream",
+          "modern-param-header-not-expected-when-absent",
           "progress-only-while-in-progress",
           "progress-token-from-active-request",
         ],
@@ -140,7 +141,7 @@ describe("MCPConformanceTest", () => {
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(5);
+      expect(score.pending).toBe(6);
       // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(

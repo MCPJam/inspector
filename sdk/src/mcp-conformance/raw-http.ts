@@ -99,6 +99,8 @@ export type ToolsListWalk = {
   pagesRead: number;
   /** True when a page came back without a `tools` array (malformed response). */
   malformedPage: boolean;
+  /** HTTP status of the page that failed to return a tools array. */
+  failedPageStatus?: number;
 };
 
 /**
@@ -148,8 +150,7 @@ export async function walkToolsList(options: {
     const payload = jsonRpcResult(result);
     const pageTools = payload?.tools;
     if (!Array.isArray(pageTools)) {
-      malformedPage = true;
-      break;
+      return { tools, termination, pagesRead, malformedPage: true, failedPageStatus: result.status };
     }
     for (const entry of pageTools) {
       // Entries come off the wire and can be anything; a non-object one is
