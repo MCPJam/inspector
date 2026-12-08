@@ -324,6 +324,7 @@ import {
   caseHasOwnAssertion,
   initialToolsChoice,
   isToolCalledWithAssert,
+  modelFreeAssertionBlockReason,
   readSimpleCase,
   readStepChecks,
   writeSimpleCase,
@@ -2339,6 +2340,11 @@ export function TestTemplateEditor({
     );
   }, [useWorkspace, editForm]);
 
+  const caseSaveBlock =
+    simpleToolsBlock ??
+    (useWorkspace && editForm && arePromptTurnsValid
+      ? modelFreeAssertionBlockReason(editForm)
+      : null);
   const savePrimaryDisabled =
     hasInvalidFieldDraft ||
     !arePromptTurnsValid ||
@@ -2346,7 +2352,7 @@ export function TestTemplateEditor({
     !areStepChecksValid ||
     isRunningCompare ||
     isSavingDraft ||
-    Boolean(simpleToolsBlock);
+    Boolean(caseSaveBlock);
 
   const saveDisabledTooltip = useMemo(() => {
     if (hasInvalidFieldDraft)
@@ -2357,8 +2363,8 @@ export function TestTemplateEditor({
     if (isRunningCompare) {
       return "Wait for the current run to finish before saving.";
     }
-    if (simpleToolsBlock) {
-      return simpleToolsBlock;
+    if (caseSaveBlock) {
+      return caseSaveBlock;
     }
     if (!arePromptTurnsValid && editForm) {
       return getStepsBlockReason(editForm.steps);
@@ -2374,7 +2380,7 @@ export function TestTemplateEditor({
     arePromptTurnsValid,
     arePredicatesValid,
     editForm,
-    simpleToolsBlock,
+    caseSaveBlock,
   ]);
 
   // Pre-run credit estimate for the editor's Run / Run compare button. Priced
@@ -2774,9 +2780,9 @@ export function TestTemplateEditor({
       return false;
     }
 
-    if (simpleToolsBlock) {
+    if (caseSaveBlock) {
       setSimpleValidationAttempted(true);
-      toast.error(simpleToolsBlock);
+      toast.error(caseSaveBlock);
       return false;
     }
 
@@ -2852,9 +2858,9 @@ export function TestTemplateEditor({
     if (isDraft) return handleCreateFromDraft(quiet);
     if (!editForm || !currentTestCase) return false;
 
-    if (simpleToolsBlock) {
+    if (caseSaveBlock) {
       setSimpleValidationAttempted(true);
-      return refuseInvalidCaseSave(simpleToolsBlock, quiet);
+      return refuseInvalidCaseSave(caseSaveBlock, quiet);
     }
 
     if (!validateSteps(editForm.steps)) {

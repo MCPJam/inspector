@@ -378,7 +378,7 @@ describe("CaseStepsPage for a New case", () => {
     );
   });
 
-  it("saves a configured Call tool step without the starter prompt", async () => {
+  it("saves a direct call and assertion without the starter prompt", async () => {
     state.suite = { ...suite, environment: { servers: ["stateless"] } };
     const props = renderPage({ testCaseId: "draft:prompt" });
     const user = userEvent.setup();
@@ -392,8 +392,8 @@ describe("CaseStepsPage for a New case", () => {
       screen.queryByRole("textbox", { name: "What does the user ask?" }),
     ).not.toBeInTheDocument();
 
-    const save = screen.getByRole("button", { name: "Save case" });
-    await user.click(save);
+    const save = () => screen.getByRole("button", { name: "Save case" });
+    await user.click(save());
     expect(state.create).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(
       "Pick a server and tool for the render check.",
@@ -403,7 +403,16 @@ describe("CaseStepsPage for a New case", () => {
       screen.getByRole("textbox", { name: "Tool", exact: true }),
       "echo",
     );
-    await user.click(save);
+    expect(save()).toBeDisabled();
+    expect(state.create).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: "Add assertion after step 1" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /^No tool errors/ }),
+    );
+    expect(save()).toBeEnabled();
+    await user.click(save());
     expect(state.create).toHaveBeenCalledWith(
       expect.objectContaining({
         isNegativeTest: false,
@@ -414,6 +423,11 @@ describe("CaseStepsPage for a New case", () => {
             serverName: "stateless",
             toolName: "echo",
             arguments: {},
+          },
+          {
+            id: expect.any(String),
+            kind: "assert",
+            assertion: { type: "noToolErrors" },
           },
         ],
       }),

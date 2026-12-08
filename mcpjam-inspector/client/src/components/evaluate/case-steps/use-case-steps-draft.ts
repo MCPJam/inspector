@@ -31,6 +31,7 @@ import { isModelFree } from "@/shared/steps";
 import {
   caseHasOwnAssertion,
   isToolCalledWithAssert,
+  modelFreeAssertionBlockReason,
   resolveToolsQuestion,
   UNSET_TOOLS_BLOCK_REASON,
 } from "../simple-case/simple-case-model";
@@ -152,6 +153,12 @@ export function useCaseStepsDraft({
     [draft, suite, capabilities],
   );
 
+  const stepsBlockReason = draft ? getStepsBlockReason(draft.steps) : null;
+  const assertionBlockReason =
+    draft && draft.toolsChoice !== "noTool" && !stepsBlockReason
+      ? modelFreeAssertionBlockReason(draft)
+      : null;
+
   const saveDraft = async (quiet: boolean): Promise<SaveResult> => {
     if (!draft || readOnly) return { ok: false };
     if (invalidField) {
@@ -159,7 +166,8 @@ export function useCaseStepsDraft({
       return { ok: false };
     }
     const blocked =
-      getStepsBlockReason(draft.steps) ??
+      stepsBlockReason ??
+      assertionBlockReason ??
       (testCaseId === null ? newCaseBlockReason(draft) : null);
     if (blocked) {
       refuseInvalidCaseSave(blocked, quiet);
@@ -258,6 +266,7 @@ export function useCaseStepsDraft({
     capabilities,
     save,
     saving,
+    assertionBlockReason,
     invalidField,
     setInvalidField,
   };

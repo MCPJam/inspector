@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Allow removing the starter prompt and saving an evaluation case with only a direct tool call.
+Allow saving an evaluation case with a direct tool call and an assertion, without a user prompt.

@@ -18,6 +18,7 @@ import {
   insertStepAfter,
   isAssertStep,
   isInteractStep,
+  isModelFree,
   isPromptStep,
   isToolCallStep,
   isWidgetAssertion,
@@ -89,6 +90,12 @@ export function resolveToolsQuestion(input: {
   return "unset";
 }
 
+type CaseAssertionInput = {
+  steps: TestStep[];
+  expectedOutput?: string;
+  predicates?: CasePredicates;
+};
+
 /**
  * The client mirror of the backend's `caseHasAssertion` (convex
  * `testSuites.ts`): a positive case must assert something or it passes
@@ -98,17 +105,21 @@ export function resolveToolsQuestion(input: {
  * override only. An `inherit`-mode list does not count either: the editor
  * blanks that list on save, so it is not an assertion the case carries.
  */
-export function caseHasOwnAssertion(input: {
-  steps: TestStep[];
-  expectedOutput?: string;
-  predicates?: CasePredicates;
-}): boolean {
+export function caseHasOwnAssertion(input: CaseAssertionInput): boolean {
   if (input.steps.some(isAssertStep)) return true;
   if ((input.expectedOutput?.trim().length ?? 0) > 0) return true;
   const predicates = input.predicates;
   return Boolean(
     predicates && predicates.mode !== "inherit" && predicates.list.length > 0,
   );
+}
+
+export function modelFreeAssertionBlockReason(
+  input: CaseAssertionInput,
+): string | null {
+  return isModelFree(input.steps) && !caseHasOwnAssertion(input)
+    ? "Add an assertion to say what this case checks."
+    : null;
 }
 
 export function initialToolsChoice(input: {
