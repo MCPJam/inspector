@@ -338,9 +338,8 @@ export function ToolsTab({
   const extensionTaskDefaultAppliedRef = useRef<string | undefined>(undefined);
   const [isSidebarVisible, setIsSidebarVisible] = useState(true);
   // Task capabilities from server (MCP Tasks spec 2025-11-25)
-  const [taskCapabilities, setTaskCapabilities] = useState<TasksSupport | null>(
-    null,
-  );
+  const [taskCapabilities, setTaskCapabilities] =
+    useState<TasksSupport | null>();
   // TTL for task execution (milliseconds, 0 = no expiration)
   const [taskTtl, setTaskTtl] = useState<number>(0);
   // Infinite scroll state
@@ -433,6 +432,11 @@ export function ToolsTab({
   const selectedToolReady =
     Object.hasOwn(tools, selectedTool) &&
     restoringInputs?.toolName !== selectedTool;
+  const waitingForRestoredTaskCapabilities =
+    restoringInputs?.restoreOnly &&
+    (restoringInputs.taskOptions !== undefined ||
+      restoringInputs.allowTaskResult !== undefined) &&
+    taskCapabilities === undefined;
   const executeDisabledReason = taskRequiredButTasksOff
     ? "This tool requires task execution, and tasks are disabled by the host configuration."
     : selectedToolUnlisted
@@ -484,7 +488,7 @@ export function ToolsTab({
       setActiveElicitation(null);
     }
     if (clearTaskCapabilities) {
-      setTaskCapabilities(null);
+      setTaskCapabilities(undefined);
     }
     setCursor(undefined);
     // SEP-2549 provenance describes the currently displayed list; once that
@@ -628,6 +632,11 @@ export function ToolsTab({
   }, [serverConfig, serverKey]);
 
   useEffect(() => {
+    if (
+      restoringInputs?.toolName === selectedTool &&
+      waitingForRestoredTaskCapabilities
+    )
+      return;
     if (selectedTool && tools[selectedTool]) {
       const sameTool = formSelectionRef.current === selectedTool;
       const restoredParameters =
@@ -659,7 +668,7 @@ export function ToolsTab({
         );
       });
     }
-  }, [selectedTool, tools, restoringInputs]);
+  }, [selectedTool, tools, restoringInputs, waitingForRestoredTaskCapabilities]);
 
   useEffect(() => {
     track("tools_tab_viewed", {
@@ -1248,6 +1257,14 @@ export function ToolsTab({
     });
     if (!pending) return;
     if (pending.descriptor.kind === "tool" && pending.descriptor.restoreOnly) {
+      const { allowTaskResult, taskOptions } = pending.descriptor;
+      if (allowTaskResult !== undefined) {
+        extensionTaskDefaultAppliedRef.current = serverName;
+        setExecuteAsTask(allowTaskResult);
+      } else if (taskOptions) {
+        setExecuteAsTask(true);
+      }
+      setTaskTtl(taskOptions?.ttl ?? 0);
       restoreReplaySelection(pending.descriptor);
       clearPendingDirectScopeStepUpReplay(pending);
       return;

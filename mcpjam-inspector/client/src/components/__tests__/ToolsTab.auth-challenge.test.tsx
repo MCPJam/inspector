@@ -14,6 +14,7 @@ import {
   useAuthChallengeCardStore,
 } from "@/lib/auth-challenge-lifecycle";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import type { TasksSupport } from "@/lib/apis/mcp-tasks-api";
 
 // Mock posthog
 vi.mock("posthog-js/react", () => ({
@@ -314,7 +315,8 @@ describe("ToolsTab mid-session sign-in", () => {
       state: "member-sign-in",
       credentialId: "member-credential",
     });
-    const toolList = await mockListTools.mock.results[0].value;
+    const toolList: { tools: unknown[] } =
+      await mockListTools.mock.results[0].value;
     const deferredTools = Promise.withResolvers<typeof toolList>();
     mockListTools.mockReturnValueOnce(deferredTools.promise);
     render(
@@ -341,6 +343,85 @@ describe("ToolsTab mid-session sign-in", () => {
       "update_order",
       { orderId: "order-123" },
     ]);
+  });
+
+  it.each([
+    { wire: "legacy", taskOptions: { ttl: 10_000 }, allowTaskResult: undefined },
+    { wire: "extension", taskOptions: undefined, allowTaskResult: false },
+  ] satisfies Array<{
+    wire: TasksSupport["wire"];
+    taskOptions?: { ttl?: number };
+    allowTaskResult?: boolean;
+  }>)("restores saved $wire task settings for manual Run", async ({
+    wire,
+    taskOptions,
+    allowTaskResult,
+  }) => {
+    savePendingDirectScopeStepUpReplay({
+      operation: {
+        resourceUrl: "https://orders.example/mcp",
+        method: "tools/call",
+        operation: "update_order",
+      },
+      descriptor: {
+        kind: "tool",
+        surface: "tools",
+        serverName: "orders",
+        toolName: "update_order",
+        parameters: {},
+        restoreOnly: true,
+        taskOptions,
+        allowTaskResult,
+      },
+    });
+    markPendingDirectScopeStepUpReplayReady("orders");
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "update_order",
+          inputSchema: { type: "object" },
+          execution: { taskSupport: "optional" },
+        },
+      ],
+    });
+    const deferredCapabilities = Promise.withResolvers<TasksSupport>();
+    mockGetTaskCapabilities.mockReturnValueOnce(deferredCapabilities.promise);
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
+    await act(async () => {
+      render(
+        <ToolsTab
+          serverConfig={serverConfig}
+          serverName="orders"
+          server={{ ...server, hasClientSecret: true }}
+        />,
+      );
+    });
+
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run).toBeDisabled();
+    await act(async () => {
+      deferredCapabilities.resolve({
+        wire,
+        toolCalls: true,
+        list: false,
+        cancel: false,
+        update: false,
+        inlineResult: false,
+      });
+    });
+    expect(mockExecuteToolApi).not.toHaveBeenCalled();
+    expect(run).toBeEnabled();
+    fireEvent.click(run);
+    expect(mockExecuteToolApi).toHaveBeenLastCalledWith(
+      "orders",
+      "update_order",
+      {},
+      taskOptions,
+      allowTaskResult,
+    );
   });
 
   it("shows only the card for a hosted sign-in refusal, not a 403 error panel", async () => {
