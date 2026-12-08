@@ -129,7 +129,10 @@ import {
   answerRecorder,
   runServerRequestsUseMrtrCheck,
 } from "./server-requests-use-mrtr.js";
-import { runInputRequestKeysUniqueCheck } from "./input-request-keys-unique.js";
+import {
+  replyTo,
+  runInputRequestKeysUniqueCheck,
+} from "./input-request-keys-unique.js";
 import {
   STREAM_NOTIFICATIONS_LOG_LEVEL,
   STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
@@ -704,6 +707,25 @@ async function modernToolCall(
       attempts?.push(result);
       return result;
     },
+  });
+}
+
+/**
+ * One `tools/call` with the `Mcp-Param-*` headers the listed `inputSchema`
+ * asks for, never sent again: no schema refresh, so a header refusal
+ * (`-32020`) stands as the answer. For a check whose tool may have side
+ * effects and that grades a refusal as could-not-run anyway.
+ */
+async function modernToolCallOnce(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  options: Parameters<typeof modernProbe>[1] & { name: string }
+): Promise<RawHttpResult> {
+  return await mirroredToolCall({
+    args: options.params?.arguments,
+    inputSchema: () => toolInputSchema(ctx, state, options.name),
+    refreshInputSchema: async () => undefined,
+    send: (paramHeaders) => modernProbe(ctx, { ...options, paramHeaders }),
   });
 }
 
@@ -1715,7 +1737,16 @@ async function runInputRequestKeysUnique(
     // S500's own tool, else the shared one the other input checks call.
     const probe =
       ctx.config.inputRequestKeysProbe ?? ctx.config.inputRequiredProbe;
-    const discover = probe && (await discoverOnce(ctx, state));
+    let discover: RawHttpResult | undefined;
+    try {
+      discover = probe && (await discoverOnce(ctx, state));
+    } catch (error) {
+      if (!isUnreachable(error)) throw error;
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached, so its inputRequests keys were not seen: ${errorMessage(error)}`
+      );
+    }
     if (discover && jsonRpcResult(discover) === undefined) {
       const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
       return blamedOnDiscover(couldNotRunResult(meta, reason), state);
@@ -1726,14 +1757,21 @@ async function runInputRequestKeysUnique(
       probe,
       capabilities: discovered?.capabilities,
       signal: ctx.config.signal,
-      send: (params, round) =>
-        modernToolCall(ctx, state, {
-          id: 8500 + round * 10,
-          method: "tools/call",
-          params,
-          name: String(params.name),
-          clientCapabilities: INPUT_REQUEST_CAPABILITIES,
-        }),
+      // Sent once per round (a `requestState` retry is a new call), and only
+      // the reply to that round's id is graded.
+      send: async (params, round) => {
+        const id = 8500 + round * 10;
+        return replyTo(
+          await modernToolCallOnce(ctx, state, {
+            id,
+            method: "tools/call",
+            params,
+            name: String(params.name),
+            clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+          }),
+          id
+        );
+      },
       badArgs: (tool, args, status) =>
         badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
     });

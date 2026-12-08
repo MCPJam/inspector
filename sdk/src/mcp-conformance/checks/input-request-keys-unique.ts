@@ -13,7 +13,8 @@
  *
  * It calls the operator's `inputRequestKeysProbe` (else the shared
  * `inputRequiredProbe`) the way S132 does: declaring elicitation, sampling and
- * roots, and retrying a state-only answer with its `requestState`.
+ * roots, and retrying a state-only answer with its `requestState`. Only the
+ * reply to each call's own id is read (`replyTo`).
  */
 
 import type { MCPCheckResult } from "../types.js";
@@ -24,7 +25,13 @@ import {
   readInputRequests,
   type InputRequestDeps,
 } from "./input-request-kinds.js";
-import { couldNotRunResult, failedResult, passedResult } from "./helpers.js";
+import {
+  couldNotRunResult,
+  errorMessage,
+  failedResult,
+  passedResult,
+} from "./helpers.js";
+import { isUnreachable } from "./request-errors.js";
 
 type CheckMetadata = Parameters<typeof passedResult>[0];
 
@@ -34,6 +41,32 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+/**
+ * The answer with only the reply to `id`. A JSON-RPC reply to another id (a
+ * `result` or `error` with a different `id`) is dropped, so it is never
+ * graded as this call's answer: "It MUST be the same as the value of the id
+ * member in the Request Object" (JSON-RPC 2.0, Response object). A JSON body
+ * that answers another id leaves no reply, so the check cannot run.
+ */
+export function replyTo(result: RawHttpResult, id: number): RawHttpResult {
+  const toOther = (json: unknown) => {
+    const message = asRecord(json);
+    return (
+      message?.jsonrpc === "2.0" &&
+      ("result" in message || "error" in message) &&
+      (typeof message.id === "string" || typeof message.id === "number") &&
+      message.id !== id
+    );
+  };
+  if (result.sse) {
+    return {
+      ...result,
+      sse: result.sse.filter((event) => !toOther(event.json)),
+    };
+  }
+  return toOther(result.json) ? { ...result, json: undefined } : result;
 }
 
 /**
@@ -56,7 +89,20 @@ export async function runInputRequestKeysUniqueCheck(
   startedAt: number,
   deps: InputRequestDeps
 ): Promise<MCPCheckResult> {
-  const called = await callInputRequestProbe(meta, deps);
+  let called: Awaited<ReturnType<typeof callInputRequestProbe>>;
+  try {
+    called = await callInputRequestProbe(meta, deps);
+  } catch (error) {
+    // A cancelled run ends here, without a grade.
+    deps.signal?.throwIfAborted();
+    if (isUnreachable(error)) {
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached, so its inputRequests keys were not seen: ${errorMessage(error)}`
+      );
+    }
+    throw error;
+  }
   if ("done" in called) return called.done;
   const read = await readInputRequests(meta, called.answer, deps.badArgs);
   if ("done" in read) return read.done;

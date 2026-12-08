@@ -39,8 +39,10 @@ const prepend = (entry: string) => (text: string) =>
 /**
  * Run S500 against the MRTR fixture. `rewrite` changes the result of every
  * `tools/call`; `raw` changes the JSON text of its answer; `sse` sends that
- * answer as an SSE frame after a log notification; `status` answers
- * everything with that HTTP status and no JSON-RPC body.
+ * answer as an SSE frame after a log notification (`before` replaces that
+ * notification with other frames); `status` answers everything with that
+ * HTTP status and no JSON-RPC body; `refuseHeaders` answers the first
+ * `tools/call` with a header refusal (-32020).
  */
 async function run(
   options: {
@@ -50,7 +52,12 @@ async function run(
     rewrite?: (result: Json, round: number) => Json;
     raw?: (text: string, round: number) => string;
     sse?: boolean;
+    /** The SSE frames sent before the answer, given its JSON text. */
+    before?: (text: string) => string[];
     status?: number;
+    refuseHeaders?: boolean;
+    /** Requests with this method never reach the server. */
+    unreachable?: "tools/call" | "server/discover";
     protocolVersion?: string;
     noTools?: boolean;
   } = {}
@@ -75,9 +82,23 @@ async function run(
         });
       }
       const method = request.headers.get("Mcp-Method");
+      if (method === options.unreachable) {
+        throw new TypeError("fetch failed");
+      }
       const round = calls.length;
       if (method === "tools/call") {
-        calls.push((await request.clone().json()).params);
+        const body = await request.clone().json();
+        calls.push(body.params);
+        if (options.refuseHeaders && round === 0) {
+          return Response.json(
+            {
+              jsonrpc: "2.0",
+              id: body.id,
+              error: { code: -32020, message: "Header mismatch" },
+            },
+            { status: 400 }
+          );
+        }
       }
       const response = await handler.fetch(request);
       if (method === "server/discover" && options.noTools) {
@@ -93,7 +114,8 @@ async function run(
       const json = JSON.stringify(answer);
       const text = options.raw ? options.raw(json, round) : json;
       if (options.sse) {
-        const frames = [JSON.stringify(LOG), text]
+        const before = options.before?.(json) ?? [JSON.stringify(LOG)];
+        const frames = [...before, text]
           .map((data) => `event: message\ndata: ${data}\n\n`)
           .join("");
         return new Response(frames, {
@@ -111,6 +133,10 @@ async function run(
 }
 
 const ROOTS = '"q":{"method":"roots/list"}';
+
+/** The same answer, as a reply to another request id. */
+const toOtherId = (text: string) =>
+  JSON.stringify({ ...JSON.parse(text), id: 9999 });
 
 describe("S500: inputRequests keys are unique", () => {
   it("P1: passes input_required whose inputRequests keys are all different", async () => {
@@ -214,6 +240,48 @@ describe("S500: inputRequests keys are unique", () => {
     expect(verdict(check)).toBe("passed");
     expect(check.details?.inputRequestKeys).toEqual(["a", "b", "q"]);
   });
+
+  it("grades only the SSE reply to its own call's id", async () => {
+    const { check } = await run({
+      sse: true,
+      before: (text) => [prepend(ROOTS)(toOtherId(text))],
+    });
+    expect(verdict(check)).toBe("passed");
+    expect(check.details?.inputRequestKeys).toEqual(["q"]);
+  });
+
+  it("fails a repeat in its own reply after another id's clean reply", async () => {
+    const { check } = await run({
+      sse: true,
+      before: (text) => [toOtherId(text)],
+      raw: prepend(ROOTS),
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details?.repeatedKeys).toEqual({ q: 2 });
+  });
+
+  it("could not run, not failed, when the JSON body answers another id", async () => {
+    const { check } = await run({
+      raw: (text) => prepend(ROOTS)(toOtherId(text)),
+    });
+    expect(verdict(check)).toBe("could-not-run");
+  });
+
+  it("could not run on a header refusal, and calls the tool only once", async () => {
+    const { check, calls } = await run({ refuseHeaders: true });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("-32020");
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each(["tools/call", "server/discover"] as const)(
+    "could not run, not failed, when %s cannot reach the server",
+    async (unreachable) => {
+      const { check } = await run({ unreachable });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.error?.message).toContain("could not be reached");
+    }
+  );
 
   it("could not run, as a setup gap, without an inputRequiredProbe", async () => {
     const { check, calls } = await run({ probe: null });
