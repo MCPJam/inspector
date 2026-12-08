@@ -3,11 +3,11 @@
  * "Parameter value is `null`" / "Parameter not in arguments" →
  * "Client MUST omit the header" and "Server MUST NOT expect the header".
  */
+import { absentParamHeaderDeclarations } from "../../conformance-absent-param-header.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { checkToolArgs } from "../../conformance-tool-args.js";
 import {
   buildMcpParamHeaders,
-  scanXMcpHeaderDeclarations,
 } from "../../mcp-client-manager/mcp-header-mirror.js";
 import {
   answeredInFrontOfServer,
@@ -57,15 +57,6 @@ function matchingReply(response: RawHttpResult) {
   return undefined;
 }
 
-function mayBeAbsent(schema: unknown, path: readonly string[]): boolean {
-  for (const key of path) {
-    const required = property(schema, "required");
-    if (!Array.isArray(required) || !required.includes(key)) return true;
-    schema = property(property(schema, "properties"), key);
-  }
-  return false;
-}
-
 export async function runParamHeaderNotExpectedWhenAbsentCheck(
   meta: Parameters<typeof passedResult>[0],
   startedAt: number,
@@ -86,12 +77,9 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
   let available = false;
   for (const { name, inputSchema } of deps.listing.tools) {
     if (typeof name !== "string") continue;
-    const scan = scanXMcpHeaderDeclarations(inputSchema);
-    if (!scan.valid || scan.declarations.some(({ type }) => type === "number")) continue;
-    const optional = scan.declarations.filter(({ path }) =>
-      mayBeAbsent(inputSchema, path)
-    );
-    if (optional.length === 0) continue;
+    const scan = absentParamHeaderDeclarations(inputSchema);
+    if (!scan) continue;
+    const { optional } = scan;
     available = true;
     for (const fixture of deps.fixtures) {
       if (fixture.toolName !== name) continue;

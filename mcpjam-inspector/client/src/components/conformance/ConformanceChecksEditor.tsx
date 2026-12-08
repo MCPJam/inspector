@@ -1,4 +1,4 @@
-import { isTasksToolCheck } from "@mcpjam/sdk/browser";
+import { absentParamHeaderDeclarations, isTasksToolCheck } from "@mcpjam/sdk/browser";
 import { TasksSuiteDefaults, TasksCheckOverride } from "./TasksCheckOverride";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -153,21 +153,18 @@ export function ConformanceChecksEditor({
       ? "missing"
       : probeInputStatus(checkId, usedProbes);
   };
-  // With no output schema declared, the output check has nothing to grade, so
-  // it does not apply. A cut-off list cannot show that: a later tool may
-  // declare one.
-  const noOutputSchemas =
-    probeTools.status === "ready" &&
-    !probeTools.truncated &&
-    !probeTools.tools.some((tool) => tool.hasOutputSchema);
-  // A saved output tool still gets called, so its field stays shown until the
-  // user clears it.
-  const outputCheckNotApplicable = (suite: string, checkId: string) =>
-    suite === "protocol" &&
-    protocolProbes &&
-    noOutputSchemas &&
-    !probes.toolCallProbe &&
-    probeKeyFor(checkId) === "toolCallProbe";
+  const hasHeaderTool = useMemo(
+    () => probeTools.tools.some((tool) => absentParamHeaderDeclarations(tool.inputSchema)),
+    [probeTools.tools],
+  );
+  const checkNotApplicable = (suite: string, checkId: string) => {
+    if (suite !== "protocol" || !protocolProbes || probeTools.status !== "ready" || probeTools.truncated) return;
+    const key = probeKeyFor(checkId);
+    if (key === "toolCallProbe" && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
+      return "No tool on this server declares an output schema, so this check does not apply.";
+    if (key === "absentParamHeaderProbe" && !probes.absentParamHeaderProbe && !hasHeaderTool)
+      return "No tool on this server has an optional argument that maps to a header.";
+  };
   // A connected server's tools are on their way: the first render is "idle"
   // before the fetch starts. Until they land, a check's input status (a task
   // tool picked automatically, an output check that does not apply) is a
@@ -263,7 +260,7 @@ export function ConformanceChecksEditor({
                 />
               ) : suite === "protocol" &&
                 protocolProbes &&
-                !outputCheckNotApplicable(suite, checkId) ? (
+                !checkNotApplicable(suite, checkId) ? (
                 <ProbeCheckExtra
                   checkId={checkId}
                   checkTitle={checkTitle}
@@ -322,7 +319,7 @@ export function ConformanceChecksEditor({
           );
         }
         if (suite === "protocol" && protocolProbes) {
-          return outputCheckNotApplicable(suite, checkId)
+          return checkNotApplicable(suite, checkId)
             ? undefined
             : inputStatusFor(checkId);
         }
@@ -354,11 +351,7 @@ export function ConformanceChecksEditor({
         return Boolean(own && !own.toolName.trim());
       }}
       inputsSettling={inputsSettling}
-      checkNotApplicable={(suite, checkId) =>
-        outputCheckNotApplicable(suite, checkId)
-          ? "No tool on this server declares an output schema, so this check does not apply."
-          : undefined
-      }
+      checkNotApplicable={checkNotApplicable}
     />
   );
 }

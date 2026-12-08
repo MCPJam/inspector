@@ -2426,7 +2426,7 @@ describe("ConformanceTab", () => {
             annotations: { readOnlyHint: true },
             inputSchema: {
               type: "object",
-              properties: { message: { type: "string" } },
+              properties: { message: { type: "string", "x-mcp-header": "Message" } },
             },
           },
           {
@@ -2484,8 +2484,8 @@ describe("ConformanceTab", () => {
         suite: "Protocol",
         field: "Tool that emits logs",
         row: "Logs Require A Log Level",
-        missing: "7 optional checks need input",
-        ready: "4 optional checks need input",
+        missing: "6 optional checks need input",
+        ready: "3 optional checks need input",
       },
       {
         suite: "Tasks",
@@ -2608,7 +2608,7 @@ describe("ConformanceTab", () => {
         else
           expect(
             within(header).getByText(
-              inputBadge("4 optional checks need input"),
+              inputBadge("3 optional checks need input"),
             ),
           ).toBeInTheDocument();
       },
@@ -2905,6 +2905,10 @@ describe("ConformanceTab", () => {
         name: "Run No Mcp-Param Header for Absent Arguments",
       });
       expect(absentHeader).toBeDisabled();
+      await user.click(screen.getByRole("combobox", { name: /Tool with an optional header argument/ }));
+      expect(screen.getByRole("option", { name: toolOption("echo", "read-only") })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: toolOption("weather", "read-only") })).toBeNull();
+      await user.keyboard("{Escape}");
       await waitFor(() =>
         expect(
           screen.getByRole("combobox", { name: "Tool that emits logs" }),
@@ -3026,6 +3030,9 @@ describe("ConformanceTab", () => {
         name: "Run Tool Output Schema Honored",
       });
       expect(box).toBeChecked();
+      const absentHeader = screen.getByRole("checkbox", { name: "Run No Mcp-Param Header for Absent Arguments" });
+      expect(absentHeader).toBeChecked();
+      expect(absentHeader.closest("label")!.parentElement).toHaveClass("opacity-50");
       const row = box.closest("label")!.parentElement!;
       expect(row).toHaveClass("opacity-50");
       await user.hover(within(row).getByText("Tool Output Schema Honored"));
@@ -3033,7 +3040,7 @@ describe("ConformanceTab", () => {
         "No tool on this server declares an output schema, so this check does not apply.",
       );
       expect(
-        within(header).getByText(inputBadge("7 optional checks need input")),
+        within(header).getByText(inputBadge("6 optional checks need input")),
       ).toBeInTheDocument();
     });
 

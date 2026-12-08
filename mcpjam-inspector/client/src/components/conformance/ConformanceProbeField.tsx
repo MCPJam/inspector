@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
-import { MCP_LOG_LEVELS, type MCPLogLevel } from "@mcpjam/sdk/browser";
+import { absentParamHeaderDeclarations, MCP_LOG_LEVELS, type MCPLogLevel } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import {
   useServerToolsData,
@@ -361,7 +361,9 @@ export function ConformanceProbeField({
   const options =
     probeKey === "toolCallProbe"
       ? allTools.filter((tool) => tool.hasOutputSchema)
-      : allTools;
+      : probeKey === "absentParamHeaderProbe"
+        ? allTools.filter((tool) => absentParamHeaderDeclarations(tool.inputSchema))
+        : allTools;
   // With no output schema declared at all, the editor shades the output check
   // and shows no field, so this field never has to say it does not apply.
   const unsetHint =
