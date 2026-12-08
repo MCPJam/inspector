@@ -1573,6 +1573,7 @@ browser:XAA_ENTERPRISE_POLICY_EXTENSION	not-applicable JavaScript runtime entry 
 browser:XAA_ENTERPRISE_POLICY_IDPS	not-applicable JavaScript runtime entry point
 browser:XAA_IDP_KID	not-applicable JavaScript runtime entry point
 browser:XAA_MCP_EXTENSION	not-applicable JavaScript runtime entry point
+browser:absentParamHeaderDeclarations	not-applicable JavaScript runtime entry point
 browser:aggregateModelCallCosts	not-applicable JavaScript runtime entry point
 browser:aiRefusalClass	not-applicable JavaScript runtime entry point
 browser:aiRequestHeaders	not-applicable JavaScript runtime entry point

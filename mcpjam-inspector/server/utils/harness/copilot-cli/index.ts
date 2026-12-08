@@ -16,6 +16,7 @@ export function createCopilotCli(settings: {
   nativeMcpServers?: HarnessMcpJson["mcpServers"];
   /** The servers are forwarded, so each call carries the correlation id. */
   correlateNativeMcp?: boolean;
+  caseApprovalTools?: Record<string, readonly string[]>;
 }) {
   return createRetainedBridgeHarness(settings, {
     id: harnessId,

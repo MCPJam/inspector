@@ -90,7 +90,10 @@ describe("conformance profile manifest", () => {
     // New checks stay pending until a deliberate profile version promotes them.
     expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
       "completions-capability-declared",
+      "late-cancellation-tolerated",
       "modern-no-server-requests-on-stream",
+      "modern-param-header-not-expected-when-absent",
+      "progress-token-from-active-request",
     ]);
   });
 

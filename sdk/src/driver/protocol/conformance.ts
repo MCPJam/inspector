@@ -117,15 +117,16 @@ const mcpOptions = {
 /**
  * Not carried: `signal` and `fetchFn` can't cross a process boundary;
  * `__suppressTelemetry` is set by hosts that count the run themselves;
- * `loggingCapabilityProbe` and `streamNotificationsProbe`, the tools the
- * logging-capability and stream-notifications checks call, are undocumented.
+ * `loggingCapabilityProbe`, `streamNotificationsProbe`, and
+ * `absentParamHeaderProbe` are Inspector inputs.
  */
 type JsOnly =
   | "signal"
   | "fetchFn"
   | "__suppressTelemetry"
   | "loggingCapabilityProbe"
-  | "streamNotificationsProbe";
+  | "streamNotificationsProbe"
+  | "absentParamHeaderProbe";
 
 export const mcpConformanceConfig = z
   .object({ serverUrl: z.string(), ...mcpOptions })

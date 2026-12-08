@@ -115,11 +115,14 @@ import {
   runParamHeaderMissingCheck,
   withoutCustomHeader,
 } from "./param-header-missing.js";
+import { runParamHeaderNotExpectedWhenAbsentCheck } from "./param-header-not-expected-when-absent.js";
 import {
   gradeProgressValues,
   noProgressProbeResult,
-  runLegacyProgressValuesCheck,
+  runLegacyProgressCheck,
+  type ProgressGrader,
 } from "./progress-values.js";
+import { gradeProgressToken } from "./progress-token.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
@@ -316,12 +319,26 @@ const MODERN_CHECK_METADATA = {
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-not-expected-when-absent": {
+    id: "modern-param-header-not-expected-when-absent",
+    category: "protocol",
+    title: "No Mcp-Param Header for Absent Arguments",
+    description:
+      "The server does not reject a tool call for omitting an Mcp-Param header when its argument is omitted or null.",
+  },
   "progress-values-increase": {
     id: "progress-values-increase",
     category: "protocol",
     title: "Progress Values Increase",
     description:
       "Each progress notification for a request carries a higher progress value than the one before.",
+  },
+  "progress-token-from-active-request": {
+    id: "progress-token-from-active-request",
+    category: "protocol",
+    title: "Progress Token From Active Request",
+    description:
+      "Every progress notification uses a progress token that an open request gave.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -2645,6 +2662,8 @@ type SubscriptionProbe =
        */
       skipReason: MCPCheckSkipReason;
       details?: Record<string, unknown>;
+      /** Messages read before the stream broke. */
+      messages?: Array<Record<string, unknown>>;
     };
 
 /**
@@ -2756,6 +2775,7 @@ async function probeSubscription(
       skipReason: "could-not-run",
       reason: `The ${LISTEN_METHOD} stream could not be read to a stopping point (${observation.streamError}); reported as a skip rather than a conformance failure`,
       details: { httpStatus: observation.status },
+      messages: observation.messages,
     };
   }
 
@@ -3033,7 +3053,71 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   "modern-param-header-missing-rejected",
+  "modern-param-header-not-expected-when-absent",
 ]);
+
+/**
+ * A check that calls the operator's progress tool once. Every revision has
+ * the progress rules; the 2025 ones get a probe that speaks their wire. A call
+ * the check's timer ended is not retried.
+ */
+async function runProgressCheck(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  meta: CheckMeta,
+  grade: ProgressGrader
+): Promise<MCPCheckResult> {
+  if (ctx.config.era === "legacy") {
+    return await runLegacyProgressCheck(ctx, meta, grade);
+  }
+  const startedAt = Date.now();
+  const tool = ctx.config.progressProbe;
+  if (!tool) return noProgressProbeResult(meta);
+  return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+    const discover = await discoverOnce(ctx, state);
+    if (advertisedCapabilities(discover).tools === undefined) {
+      return notApplicableResult(
+        meta,
+        "Server does not advertise the tools capability"
+      );
+    }
+    return await grade(
+      {
+        tool,
+        signal: ctx.config.signal,
+        checkTimeout: ctx.config.checkTimeout,
+        callTool: (fixture, progressToken, callId, attempts) =>
+          modernToolCall(
+            ctx,
+            state,
+            {
+              id: callId,
+              method: "tools/call",
+              params: {
+                name: fixture.toolName,
+                arguments: fixture.arguments ?? {},
+              },
+              name: fixture.toolName,
+              progressToken,
+              observeSse: true,
+            },
+            attempts
+          ),
+        badArgs: (toolName, args, httpStatus) =>
+          badArgsResult(
+            ctx,
+            state,
+            meta,
+            toolName,
+            args,
+            "progressProbe",
+            httpStatus
+          ),
+      },
+      startedAt
+    );
+  });
+}
 
 async function runModernCheck(
   id: ModernCheckId,
@@ -3049,7 +3133,8 @@ async function runModernCheck(
   const startedAt = Date.now();
   if (
     capabilityGatedChecks.has(id) ||
-    (id === "progress-values-increase" &&
+    ((id === "progress-values-increase" ||
+      id === "progress-token-from-active-request") &&
       ctx.config.era === "modern" &&
       ctx.config.progressProbe)
   ) {
@@ -3181,6 +3266,43 @@ async function runModernCheck(
         })
       );
     }
+    case "modern-param-header-not-expected-when-absent": {
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+        try {
+          const walk = await walkToolsOnce(ctx, state);
+          if (walk.failedPageStatus === 401) {
+            return couldNotRunResult(meta, "tools/list returned HTTP 401.", {
+              httpStatus: walk.failedPageStatus,
+            });
+          }
+          const probe = ctx.config.absentParamHeaderProbe;
+          return await runParamHeaderNotExpectedWhenAbsentCheck(meta, startedAt, {
+            fixtures: probe === undefined ? ctx.config.fixtures.toolCalls : probe ? [probe] : [],
+            listing: {
+              tools: walk.tools,
+              complete: walk.termination === "complete" && !walk.malformedPage,
+            },
+            send: (id, fixture, paramHeaders, omitted) =>
+              modernProbe(omitted.reduce(withoutCustomHeader, ctx), {
+                id,
+                method: "tools/call",
+                params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+                name: fixture.toolName,
+                paramHeaders,
+              }),
+          });
+        } catch (error) {
+          ctx.config.signal?.throwIfAborted();
+          if (!isUnreachable(error)) throw error;
+          return couldNotRunResult(meta, `The server could not be reached: ${errorMessage(error)}`);
+        }
+      });
+    }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
     case "modern-header-names-case-insensitive":
@@ -3207,39 +3329,33 @@ async function runModernCheck(
           )
         : await runToolOutputSchemaCheck(ctx, state);
     case "progress-values-increase": {
-      // Every revision has the rule; the 2025 ones get a probe that speaks
-      // their wire. A call the check's timer ended is not retried.
       const meta = MODERN_CHECK_METADATA[id];
-      if (ctx.config.era === "legacy") {
-        return await runLegacyProgressValuesCheck(ctx, meta);
-      }
-      const tool = ctx.config.progressProbe;
-      if (!tool) return noProgressProbeResult(meta);
-      return await couldNotRunOnTimeout(meta, ctx.config, async () => {
-        const discover = await discoverOnce(ctx, state);
-        if (advertisedCapabilities(discover).tools === undefined) {
-          return notApplicableResult(meta, "Server does not advertise the tools capability");
+      return await runProgressCheck(ctx, state, meta, (probe, at) =>
+        gradeProgressValues(meta, at, probe)
+      );
+    }
+    case "progress-token-from-active-request": {
+      // Progress on the listen stream, which carries no token, counts too.
+      const meta = MODERN_CHECK_METADATA[id];
+      return await runProgressCheck(ctx, state, meta, async (probe, at) => {
+        let listen: SubscriptionProbe | undefined;
+        try {
+          if (ctx.config.era === "modern") {
+            listen = await subscriptionOnce(ctx, state);
+          }
+        } catch (error) {
+          ctx.config.signal?.throwIfAborted();
+          if (!isUnreachable(error)) throw error;
+          return couldNotRunResult(
+            meta,
+            `${LISTEN_METHOD} did not reach the server (${errorMessage(error)}), so which progress tokens the server uses is unknown.`
+          );
         }
-        return await gradeProgressValues(meta, startedAt, {
-          tool,
-          signal: ctx.config.signal,
-          callTool: (fixture, progressToken, callId, attempts) =>
-            modernToolCall(
-              ctx,
-              state,
-              {
-                id: callId,
-                method: "tools/call",
-                params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
-                name: fixture.toolName,
-                progressToken,
-                observeSse: true,
-              },
-              attempts
-            ),
-          badArgs: (toolName, args, httpStatus) =>
-            badArgsResult(ctx, state, meta, toolName, args, "progressProbe", httpStatus),
-        });
+        const messages =
+          listen?.kind === "observed"
+            ? listen.observation.messages
+            : (listen?.messages ?? []);
+        return await gradeProgressToken(meta, at, probe, messages);
       });
     }
     case "modern-logs-require-log-level":

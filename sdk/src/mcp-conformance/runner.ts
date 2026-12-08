@@ -40,7 +40,7 @@ import {
   runModernChecks,
   subscriptionCloseAdvice,
 } from "./checks/modern.js";
-import { runProtocolChecks } from "./checks/protocol.js";
+import { PROTOCOL_CHECK_METADATA, runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
@@ -108,8 +108,9 @@ const CLIENT_CHECKS = [
 const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
   readonly [MCPCheckId, MCPCheckCategory]
 > = [
-  ["protocol-invalid-method-error", "protocol"],
-  ["error-response-echoes-request-id", "protocol"],
+  ...Object.values(PROTOCOL_CHECK_METADATA).map(
+    (check): readonly [MCPCheckId, MCPCheckCategory] => [check.id, check.category],
+  ),
   ["localhost-host-rebinding-rejected", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
