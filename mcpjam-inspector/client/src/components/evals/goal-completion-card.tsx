@@ -20,6 +20,7 @@ import {
 } from "./goal-completion-presentation";
 import { groupRunIterationsByTestCase } from "./run-case-groups";
 import { JudgeModelPicker } from "./judge-model-picker";
+import { useSelectedRun } from "./use-selected-run";
 import { findModelForStoredChoice } from "@/components/chat-v2/shared/model-selection";
 import { judgeModelOptions } from "@/components/chat-v2/shared/available-models";
 import { judgeModelPatch } from "./judges-section";
@@ -41,7 +42,8 @@ import {
 
 export interface GoalCompletionCardProps {
   run: EvalSuiteRun;
-  iterations: EvalIteration[];
+  iterations: readonly EvalIteration[];
+  label?: string;
   goalCompletion: EvalSuiteRun["goalCompletion"] | null;
   availableModels: ModelDefinition[];
   pending: boolean;
@@ -82,6 +84,7 @@ export function SavedRunJudgeRecovery(
     GoalCompletionCardProps,
     | "run"
     | "iterations"
+    | "label"
     | "availableModels"
     | "currentSuiteJudgeConfig"
     | "onEditJudge"
@@ -90,17 +93,22 @@ export function SavedRunJudgeRecovery(
     | "onAddProvider"
   >,
 ) {
-  const request = useGoalCompletion(props.run);
   const [recovering, setRecovering] = useState(false);
+  const trackRun = recovering || goalJudgeNeedsOrgModel(props.run);
+  const live = useSelectedRun(props.run.suiteId, trackRun ? props.run._id : null);
+  const run = live.run ?? props.run;
+  const request = useGoalCompletion(trackRun ? run : null);
   if (
     request.unavailable ||
-    (!recovering && !goalJudgeNeedsOrgModel(props.run))
+    live.isUnavailable ||
+    (!recovering && !goalJudgeNeedsOrgModel(run))
   ) {
     return null;
   }
   return (
     <GoalCompletionCard
       {...props}
+      run={run}
       goalCompletion={request.result ?? null}
       pending={request.pending}
       requested={request.requested}
@@ -117,6 +125,7 @@ export function SavedRunJudgeRecovery(
 export function GoalCompletionCard({
   run,
   iterations,
+  label,
   goalCompletion,
   availableModels,
   pending,
@@ -357,6 +366,7 @@ export function GoalCompletionCard({
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-sm font-medium text-foreground">
             {embedded ? "Goal judge" : "LLM as Judge"}
+            {label ? ` · ${label}` : null}
           </span>
           <span className="truncate text-xs text-muted-foreground">
             {headerSubtitle}

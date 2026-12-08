@@ -2616,11 +2616,12 @@ export function SuiteIterationsView({
                         : {})}
                       onEditScripts={editScripts}
                       onEditJudge={editJudge}
-                      judgeRecovery={
+                      renderJudgeRecovery={(run, iterations, label) => (
                         <SavedRunJudgeRecovery
-                          key={selectedRunDetails._id}
-                          run={selectedRunDetails}
-                          iterations={caseGroupsForSelectedRun}
+                          key={run._id}
+                          run={run}
+                          iterations={iterations}
+                          label={label}
                           availableModels={availableModels}
                           currentSuiteJudgeConfig={suite.judgeConfig}
                           onEditJudge={editJudge}
@@ -2628,7 +2629,7 @@ export function SuiteIterationsView({
                           onManageOrgProviders={onManageOrgProviders}
                           onAddProvider={onAddProvider}
                         />
-                      }
+                      )}
                       fallbackBody={runDetailView}
                     />
                   ) : (

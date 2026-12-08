@@ -211,6 +211,29 @@ beforeEach(() => {
 });
 
 describe("combined run report", () => {
+  it("renders judge recovery against the affected sibling and its iterations", () => {
+    const refused = {
+      ...runs[0],
+      goalCompletionStatus: "failed" as const,
+      goalCompletionErrorCode: "org_keys_required",
+    };
+    mocks.history.details.set(refused._id, {
+      run: refused,
+      iterations: [iterations[0]],
+    });
+    render(
+      <CombinedRunContent
+        {...props}
+        renderJudgeRecovery={(run, rows, label) =>
+          run.goalCompletionErrorCode === "org_keys_required" ? (
+            <p key={run._id}>{`Recover ${label}: ${rows[0]?._id}`}</p>
+          ) : null
+        }
+      />,
+    );
+    expect(screen.getByText("Recover Cursor · anthropic/sonnet: a")).toBeVisible();
+  });
+
   it("shows each case's live state, not the rows the history read fetched", () => {
     // The history read is a one-time fetch: it still holds run 3's case as
     // queued, while the page's live rows say it has started.

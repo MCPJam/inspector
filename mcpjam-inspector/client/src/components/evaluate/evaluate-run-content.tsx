@@ -92,7 +92,7 @@ export function SingleRunContent({
   onEditEvaluator,
   onEditScripts,
   onEditJudge,
-  judgeRecovery,
+  renderJudgeRecovery,
 }: {
   projectId: string | null | undefined;
   run: EvalSuiteRun;
@@ -114,7 +114,11 @@ export function SingleRunContent({
   /** Opens suite settings from a failed run setup or cleanup script's card. */
   onEditScripts?: () => void;
   onEditJudge?: () => void;
-  judgeRecovery?: ReactNode;
+  renderJudgeRecovery?: (
+    run: EvalSuiteRun,
+    iterations: readonly EvalIteration[],
+    label?: string,
+  ) => ReactNode;
   fallbackBody?: ReactNode;
 }) {
   // Terminal only, matching `RunDecisionSummarySection`: a running row has no
@@ -443,7 +447,7 @@ export function SingleRunContent({
         }
       />
       <RunScriptNotices run={run} onEditScripts={onEditScripts} />
-      {judgeRecovery}
+      {renderJudgeRecovery?.(run, iterations)}
 
       {changeSummary ? (
         <p

@@ -83,7 +83,7 @@ export function CombinedRunContent({
   onEditEvaluator,
   onEditScripts,
   onEditJudge,
-  judgeRecovery,
+  renderJudgeRecovery,
   onOpenIteration,
 }: Parameters<typeof SingleRunContent>[0] & { runs: EvalSuiteRunListItem[] }) {
   const [findingsRunId, setFindingsRunId] = useState(routeRun._id);
@@ -113,8 +113,7 @@ export function CombinedRunContent({
   }, []);
   const hydratedRuns = runs.flatMap((run) => {
     const full =
-      history.details.get(run._id)?.run ??
-      (run._id === routeRun._id ? routeRun : undefined);
+      run._id === routeRun._id ? routeRun : history.details.get(run._id)?.run;
     return full ? [full] : [];
   });
   // The grid reads the rows the page subscribes to whenever it has them. The
@@ -336,7 +335,16 @@ export function CombinedRunContent({
             headerVerdict={fullVerdict}
             explanation={null}
           />
-          {judgeRecovery}
+          {renderJudgeRecovery &&
+            selectedRuns.map((run) =>
+              renderJudgeRecovery(
+                run,
+                liveRows.get(run._id) ??
+                  history.details.get(run._id)?.iterations ??
+                  [],
+                selectedRuns.length > 1 ? findingRunLabel(run._id) : undefined,
+              ),
+            )}
           {/* Each member ran its own scripts; filtered-out members stay hidden. */}
           {selectedRuns.map((run) => (
             <RunScriptNotices
