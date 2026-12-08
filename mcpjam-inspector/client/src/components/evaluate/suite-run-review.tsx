@@ -18,7 +18,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@mcpjam/design-system/sheet";
-import { compactModelIdTail } from "@/lib/environment-label";
+import {
+  compactModelIdTail,
+  disambiguateLabels,
+  trimOrUndefined,
+} from "@/lib/environment-label";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
 import {
@@ -106,7 +110,7 @@ export function suiteReviewTargets(
                 : ""
             }`
           : "Client default",
-        detail: environment?.name,
+        detail: trimOrUndefined(environment?.name),
       };
     });
   if (suite.hostAttachments?.length)
@@ -199,7 +203,14 @@ export function SuiteRunReviewContent({
 }) {
   const isCaseRun = caseTitle !== undefined;
   const modelFree = !matrix && onlyModelFreeCases(cases);
-  const targets = suiteReviewTargets(suite, environments, hostNamesById);
+  const reviewTargets = suiteReviewTargets(suite, environments, hostNamesById);
+  const labeledTargets = reviewTargets.map((target) => ({
+    ...target,
+    label: [target.client, modelFree ? undefined : target.model, target.detail]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  const targets = modelFree ? disambiguateLabels(labeledTargets) : labeledTargets;
   const [writesChecked, setWritesChecked] = useState(false);
   const [selected, setSelected] = useState(() =>
     targets.map((target) => target.id),
@@ -447,15 +458,13 @@ export function SuiteRunReviewContent({
                             : current.filter((id) => id !== target.id),
                         )
                       }
-                      aria-label={`${target.client}${modelFree ? "" : ` · ${target.model}`}${
-                        target.detail ? ` · ${target.detail}` : ""
-                      }`}
+                      aria-label={target.label}
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium">
-                        {target.client}
+                        {modelFree ? target.label : target.client}
                       </span>
-                      {target.detail && (
+                      {!modelFree && target.detail && (
                         <span className="mt-0.5 block text-xs text-muted-foreground">
                           {target.detail}
                         </span>
