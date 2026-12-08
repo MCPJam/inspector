@@ -73,6 +73,7 @@ export const conformanceProbeFields = {
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
   toolCallProbe: conformanceProbeSchema.optional(),
+  absentParamHeaderProbe: conformanceProbeSchema.optional(),
 };
 
 /**
@@ -95,6 +96,7 @@ export type ConformanceProbes = Pick<
   | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "absentParamHeaderProbe"
   | "promptOverrides"
 > & {
   toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"];

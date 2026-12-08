@@ -68,6 +68,10 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
     label: "Tool to check output",
     hint: "Called once. Its result is checked against the output schema it declares.",
   },
+  absentParamHeaderProbe: {
+    label: "Tool with an optional header argument",
+    hint: "Pick a tool that is safe to call once. Leave out an argument marked x-mcp-header, or set it to null if the tool accepts null.",
+  },
   tasksProbe: {
     label: "Tool that creates a task",
     hint: "Creates tasks for the selected checks. Checks that change a task use separate tasks.",
@@ -518,7 +522,7 @@ export function CheckToolField({
   tools: ProbeTools;
   inherited: ConformanceProbe | undefined;
   override: ConformanceProbe | undefined;
-  inheritLabel: string;
+  inheritLabel?: string;
   /** The row's title, so its dropdown has its own accessible name. */
   checkTitle?: string;
   hint?: string;
@@ -556,7 +560,9 @@ export function CheckToolField({
     }
     // "Not set" on this check alone leaves it waiting for a tool, rather
     // than quietly falling back to the inherited one.
-    onOverrideChange(next ? own(next) : { toolName: "" });
+    onOverrideChange(
+      next ? own(next) : inheritLabel ? { toolName: "" } : undefined,
+    );
   };
   const [draftValid, setDraftValid] = useState(true);
   const valid = draftValid && (!override || override.toolName.trim() !== "");
@@ -570,17 +576,19 @@ export function CheckToolField({
   useEffect(() => () => onValidChangeRef.current(true), []);
   return (
     <div className="space-y-2">
-      <label className="flex items-center gap-2 text-xs">
-        <Checkbox
-          checked={!override}
-          onCheckedChange={(inherit) =>
-            onOverrideChange(
-              inherit ? undefined : own(effective ?? { toolName: "" }),
-            )
-          }
-        />
-        {inheritLabel}
-      </label>
+      {inheritLabel ? (
+        <label className="flex items-center gap-2 text-xs">
+          <Checkbox
+            checked={!override}
+            onCheckedChange={(inherit) =>
+              onOverrideChange(
+                inherit ? undefined : own(effective ?? { toolName: "" }),
+              )
+            }
+          />
+          {inheritLabel}
+        </label>
+      ) : null}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       <ConformanceProbeField
         probeKey={probeKey}
@@ -646,6 +654,19 @@ export function ProbeCheckExtra({
     else delete all[key];
     onProbesChange(all);
   };
+  if (key === "absentParamHeaderProbe") {
+    return (
+      <CheckToolField
+        probeKey={key}
+        tools={tools}
+        inherited={undefined}
+        override={probe}
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={setProbe}
+        onValidChange={(valid) => onValidChange?.(key, valid)}
+      />
+    );
+  }
   if (checkId === LOGGING_CAPABILITY_CHECK) {
     return (
       <CheckToolField

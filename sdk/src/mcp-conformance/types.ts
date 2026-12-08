@@ -95,6 +95,7 @@ export const MCP_CHECK_IDS = [
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
   "modern-param-header-missing-rejected",
+  "modern-param-header-not-expected-when-absent",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
@@ -237,6 +238,8 @@ export interface MCPConformanceConfig {
   };
   /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** Tool call for S488; otherwise S488 searches `fixtures.toolCalls`. */
+  absentParamHeaderProbe?: MCPConformanceConfig["inputRequiredProbe"];
   /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
@@ -317,6 +320,8 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.absentParamHeaderProbe}. */
+  absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;

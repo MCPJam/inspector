@@ -242,6 +242,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-not-expected-when-absent": {
+    title: "No Mcp-Param Header for Absent Arguments",
+    description:
+      "The server does not reject a tool call for omitting an Mcp-Param header when its argument is omitted or null.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:

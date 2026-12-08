@@ -174,6 +174,7 @@ function normalizeToolProbe(
     | "inputRequiredProbe"
     | "logProbe"
     | "loggingCapabilityProbe"
+    | "absentParamHeaderProbe"
     | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
@@ -394,6 +395,10 @@ export function normalizeMCPConformanceConfig(
     loggingCapabilityProbe: normalizeToolProbe(
       config.loggingCapabilityProbe,
       "loggingCapabilityProbe",
+    ),
+    absentParamHeaderProbe: normalizeToolProbe(
+      config.absentParamHeaderProbe,
+      "absentParamHeaderProbe",
     ),
     ...(config.logLevelFilteringProbe
       ? {

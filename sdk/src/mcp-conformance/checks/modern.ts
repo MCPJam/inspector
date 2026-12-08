@@ -115,6 +115,7 @@ import {
   runParamHeaderMissingCheck,
   withoutCustomHeader,
 } from "./param-header-missing.js";
+import { runParamHeaderNotExpectedWhenAbsentCheck } from "./param-header-not-expected-when-absent.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
@@ -305,6 +306,13 @@ const MODERN_CHECK_METADATA = {
     title: "Missing Mcp-Param Header Rejected",
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-not-expected-when-absent": {
+    id: "modern-param-header-not-expected-when-absent",
+    category: "protocol",
+    title: "No Mcp-Param Header for Absent Arguments",
+    description:
+      "The server does not reject a tool call for omitting an Mcp-Param header when its argument is omitted or null.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -2968,6 +2976,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   "modern-param-header-missing-rejected",
+  "modern-param-header-not-expected-when-absent",
 ]);
 
 async function runModernCheck(
@@ -3110,6 +3119,38 @@ async function runModernCheck(
           }),
         })
       );
+    }
+    case "modern-param-header-not-expected-when-absent": {
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+        try {
+          const walk = await walkToolsOnce(ctx, state);
+          const probe = ctx.config.absentParamHeaderProbe;
+          return await runParamHeaderNotExpectedWhenAbsentCheck(meta, startedAt, {
+            fixtures: probe ? [probe] : ctx.config.fixtures.toolCalls,
+            listing: {
+              tools: walk.tools,
+              complete: walk.termination === "complete" && !walk.malformedPage,
+            },
+            send: (fixture, paramHeaders, omitted) =>
+              modernProbe(omitted.reduce(withoutCustomHeader, ctx), {
+                id: 8488,
+                method: "tools/call",
+                params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+                name: fixture.toolName,
+                paramHeaders,
+              }),
+          });
+        } catch (error) {
+          ctx.config.signal?.throwIfAborted();
+          if (!isUnreachable(error)) throw error;
+          return couldNotRunResult(meta, `The server could not be reached: ${errorMessage(error)}`);
+        }
+      });
     }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);

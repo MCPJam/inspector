@@ -77,6 +77,7 @@ export interface ConformanceProbes {
   logProbe?: ConformanceProbe;
   inputRequiredProbe?: ConformanceProbe;
   toolCallProbe?: ConformanceProbe;
+  absentParamHeaderProbe?: ConformanceProbe;
   tasksProbe?: ConformanceProbe;
   tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
   /**
@@ -196,6 +197,7 @@ export const PROBE_KEYS = [
   "logProbe",
   "inputRequiredProbe",
   "toolCallProbe",
+  "absentParamHeaderProbe",
   "tasksProbe",
 ] as const;
 
@@ -215,6 +217,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-input-requests-known-kinds",
   ],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
+  absentParamHeaderProbe: ["modern-param-header-not-expected-when-absent"],
 };
 
 /**
@@ -633,6 +636,9 @@ export function protocolProbeFields(probes: ConformanceProbes | undefined) {
       ? { inputRequiredProbe: probes.inputRequiredProbe }
       : {}),
     ...(probes?.toolCallProbe ? { toolCallProbe: probes.toolCallProbe } : {}),
+    ...(probes?.absentParamHeaderProbe
+      ? { absentParamHeaderProbe: probes.absentParamHeaderProbe }
+      : {}),
   };
 }
 
@@ -645,6 +651,7 @@ export type ProtocolSuiteRequest = Pick<
   | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "absentParamHeaderProbe"
   | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
 
@@ -662,6 +669,7 @@ export function protocolSdkFields(
   | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "absentParamHeaderProbe"
   | "fixtures"
   | "promptOverrides"
 > {
@@ -677,6 +685,9 @@ export function protocolSdkFields(
       : {}),
     ...(request.inputRequiredProbe
       ? { inputRequiredProbe: request.inputRequiredProbe }
+      : {}),
+    ...(request.absentParamHeaderProbe
+      ? { absentParamHeaderProbe: request.absentParamHeaderProbe }
       : {}),
     ...(request.promptOverrides
       ? { promptOverrides: request.promptOverrides }
