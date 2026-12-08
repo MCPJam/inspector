@@ -103,7 +103,8 @@ export function createStreamTranslator(input: {
   const items = new Map<string, ItemState>();
   let usageAtTurnStart: TokenUsageBreakdown | undefined;
   let latestTotal: TokenUsageBreakdown | undefined;
-  let latestLast: TokenUsageBreakdown | undefined;
+  let stepUsage: TokenUsageBreakdown | undefined;
+  let awaitingToolStepUsage = false;
   let summedLast: TokenUsageBreakdown = {};
   let sawUsage = false;
   let finished = false;
@@ -149,8 +150,10 @@ export function createStreamTranslator(input: {
     emit({
       type: "finish-step",
       finishReason: { unified: reason },
-      usage: toHarnessUsage(latestLast),
+      usage: toHarnessUsage(stepUsage),
     });
+    stepUsage = undefined;
+    awaitingToolStepUsage = false;
   };
 
   /** Total usage for the TURN: the cumulative delta when trustworthy, the sum
@@ -329,6 +332,7 @@ export function createStreamTranslator(input: {
   };
 
   const onItemStarted = (item: ThreadItem) => {
+    if (awaitingToolStepUsage) emitStepFinish("tool-calls");
     const tracked = state(item.id, item.type);
     tracked.type = item.type;
     steps.itemStarted(item.id, item.type);
@@ -403,7 +407,11 @@ export function createStreamTranslator(input: {
       emitToolResult(toolCallId, seed.toolName, result, isError);
     }
 
-    if (steps.itemCompleted(item.id, item.type)) emitStepFinish("tool-calls");
+    if (steps.itemCompleted(item.id, item.type)) {
+      // Even if an earlier request reported usage, the tool request can
+      // report its own usage after this boundary.
+      awaitingToolStepUsage = true;
+    }
   };
 
   const handleNotification: Translator["handleNotification"] = (
@@ -510,8 +518,9 @@ export function createStreamTranslator(input: {
           tokensBeforeCompaction = usage.total.totalTokens;
         }
         if (usage.last) {
-          latestLast = usage.last;
+          stepUsage = addBreakdowns(stepUsage ?? {}, usage.last);
           summedLast = addBreakdowns(summedLast, usage.last);
+          if (awaitingToolStepUsage) emitStepFinish("tool-calls");
         }
         return;
       }
@@ -606,7 +615,8 @@ export function createStreamTranslator(input: {
       );
     }
     closeAllBlocks();
-    if (steps.closeStep()) emitStepFinish("stop");
+    if (awaitingToolStepUsage) emitStepFinish("tool-calls");
+    if (steps.closeStep() || stepUsage) emitStepFinish("stop");
     if (outcome.error && outcome.error.message !== lastTerminalError) {
       emitError({ error: outcome.error.message });
     }

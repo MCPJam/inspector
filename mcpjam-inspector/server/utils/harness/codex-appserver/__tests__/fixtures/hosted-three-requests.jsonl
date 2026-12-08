@@ -1,0 +1,18 @@
+{"method":"item/started","params":{"item":{"id":"u","type":"userMessage"}}}
+{"method":"item/completed","params":{"item":{"id":"u","type":"userMessage"}}}
+{"method":"item/started","params":{"item":{"id":"r1","type":"reasoning"}}}
+{"method":"item/completed","params":{"item":{"id":"r1","type":"reasoning"}}}
+{"method":"item/started","params":{"item":{"id":"a1","type":"agentMessage"}}}
+{"method":"item/completed","params":{"item":{"id":"a1","type":"agentMessage","text":"I'll use the tool."}}}
+{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"inputTokens":10147,"outputTokens":126,"totalTokens":10273,"cachedInputTokens":0,"cacheWriteInputTokens":10144,"reasoningOutputTokens":59},"total":{"inputTokens":10147,"outputTokens":126,"totalTokens":10273,"cachedInputTokens":0,"cacheWriteInputTokens":10144,"reasoningOutputTokens":59}}}}
+{"method":"item/started","params":{"item":{"id":"r2","type":"reasoning"}}}
+{"method":"item/completed","params":{"item":{"id":"r2","type":"reasoning"}}}
+{"method":"item/started","params":{"item":{"id":"m1","type":"mcpToolCall","server":"stateless","tool":"echo","arguments":{}}}}
+{"method":"item/completed","params":{"item":{"id":"m1","type":"mcpToolCall","server":"stateless","tool":"echo","status":"completed","result":{}}}}
+{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"inputTokens":10411,"outputTokens":125,"totalTokens":10536,"cachedInputTokens":10144,"cacheWriteInputTokens":264,"reasoningOutputTokens":63},"total":{"inputTokens":20558,"outputTokens":251,"totalTokens":20809,"cachedInputTokens":10144,"cacheWriteInputTokens":10408,"reasoningOutputTokens":122}}}}
+{"method":"item/started","params":{"item":{"id":"r3","type":"reasoning"}}}
+{"method":"item/completed","params":{"item":{"id":"r3","type":"reasoning"}}}
+{"method":"item/started","params":{"item":{"id":"a2","type":"agentMessage"}}}
+{"method":"item/completed","params":{"item":{"id":"a2","type":"agentMessage","text":"Done."}}}
+{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"inputTokens":10596,"outputTokens":81,"totalTokens":10677,"cachedInputTokens":10408,"cacheWriteInputTokens":185,"reasoningOutputTokens":65},"total":{"inputTokens":31154,"outputTokens":332,"totalTokens":31486,"cachedInputTokens":20552,"cacheWriteInputTokens":10593,"reasoningOutputTokens":187}}}}
+{"method":"turn/completed","params":{"turn":{"status":"completed"}}}
