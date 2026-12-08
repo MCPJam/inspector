@@ -253,7 +253,7 @@ const METHOD_NOT_FOUND = -32601;
 async function safeListResourceTemplates(
   ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
   signal?: AbortSignal,
-  onFailed?: () => void
+  onFailed?: (error: unknown) => void
 ): Promise<string[]> {
   try {
     // Conformance is a raw-evidence surface: bypass the SEP-2549 response
@@ -271,7 +271,7 @@ async function safeListResourceTemplates(
     // sends it with HTTP 404, and words like "unsupported" also fit an
     // unrelated HTTP failure.
     if ((rpcErrorCode(error) ?? httpRpcErrorCode(error)) !== METHOD_NOT_FOUND) {
-      onFailed?.();
+      onFailed?.(error);
     }
     return [];
   }
@@ -428,9 +428,10 @@ async function runClientChecks(
           readListing("tools", listTools),
           readListing("prompts", listPrompts),
           readListing("resources", listResources),
-          safeListResourceTemplates({ manager, serverId }, config.signal, () =>
-            unlisted.push("resourceTemplates")
-          ),
+          safeListResourceTemplates({ manager, serverId }, config.signal, (error) => {
+            listingErrors.set("resourceTemplates", error);
+            unlisted.push("resourceTemplates");
+          }),
         ]);
 
         config.signal?.throwIfAborted();
@@ -839,7 +840,11 @@ export class MCPConformanceTest {
     const checks = [
       ...withRecordedMetaPrefixes(clientRun.checks, recorder.observations).map(
         (check) =>
-          gradeMetaPrefixLabelEdges(check, recorder.observations, clientRun.config)
+          gradeMetaPrefixLabelEdges(
+            check,
+            recorder.observations,
+            clientRun.config.protocolVersion
+          )
       ),
       ...protocolChecks,
       ...securityChecks,

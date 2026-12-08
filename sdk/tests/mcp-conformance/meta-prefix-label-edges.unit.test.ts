@@ -25,7 +25,7 @@ function grade(...messages: unknown[]) {
       origin: "POST tools/list",
       requestMethod: "tools/list",
     })),
-    { era: "legacy", protocolVersion: VERSION }
+    VERSION
   );
 }
 
@@ -98,10 +98,7 @@ describe("audit 5 metadata prefix labels", () => {
       gradeMetaPrefixLabelEdges(
         metadata,
         [{ message, origin: "POST tools/call" }],
-        {
-          era: "modern",
-          protocolVersion: "2026-07-28",
-        }
+        "2026-07-28"
       ).skipReason
     ).toBe("not-applicable");
   });
@@ -117,7 +114,7 @@ describe("audit 5 metadata prefix labels", () => {
             message: { result: { _meta: { "1bad/x": true } } },
           },
         ],
-        { era: "legacy", protocolVersion: VERSION }
+        VERSION
       )
     ).toMatchObject({ skipReason: "not-applicable" });
   });
@@ -131,6 +128,7 @@ async function run(
     badList?: boolean;
     login?: boolean;
     failPing?: boolean;
+    templateError?: 401 | "method-not-found";
     timeoutPing?: boolean;
   } = {}
 ) {
@@ -165,7 +163,19 @@ async function run(
       }
       if (method === "ping" && options.failPing)
         return new Response(null, { status: 503 });
-      const capabilities = { tools: {} };
+      if (method === "resources/templates/list" && options.templateError) {
+        if (options.templateError === 401)
+          return new Response(null, { status: 401 });
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32601, message: "Method not found" },
+        });
+      }
+      const capabilities = {
+        tools: {},
+        ...(options.templateError ? { resources: {} } : {}),
+      };
       const replies: Record<string, unknown> = {
         initialize: {
           protocolVersion,
@@ -190,6 +200,7 @@ async function run(
             : {}),
           ...(options.badList ? { _meta: { "1com.example-/x": true } } : {}),
         },
+        "resources/list": { resources: [] },
         ping: { _meta: { "com.example/pong": true } },
       };
       return Response.json({
@@ -230,7 +241,11 @@ describe("audit 5 in the protocol runner", () => {
   it.each(MCP_PROTOCOL_VERSIONS)(
     "handles a login wall on %s",
     async (version) => {
-      const { check } = await run(version, { login: true });
+      const { check, passed } = await run(version, {
+        login: true,
+        withPing: true,
+      });
+      expect(passed).toBe(false);
       expect(check).toMatchObject({
         status: "skipped",
         skipReason:
@@ -238,6 +253,25 @@ describe("audit 5 in the protocol runner", () => {
       });
     }
   );
+
+  it("keeps the login refusal when this is the only selected check on March 2025", async () => {
+    const { check, passed } = await run("2025-03-26", { login: true });
+    expect(passed).toBe(false);
+    expect(check).toMatchObject({
+      skipReason: "could-not-run",
+      details: { missingInput: "login" },
+    });
+  });
+
+  it("distinguishes a protected template list from an unsupported one", async () => {
+    const denied = await run(VERSION, { templateError: 401 });
+    expect(denied.check).toMatchObject({
+      skipReason: "could-not-run",
+      details: { missingInput: "login", unlisted: ["resourceTemplates"] },
+    });
+    const absent = await run(VERSION, { templateError: "method-not-found" });
+    expect(absent.check?.status).toBe("passed");
+  });
 
   it("reuses a selected ping", async () => {
     const { check, methods } = await run(VERSION, { withPing: true });

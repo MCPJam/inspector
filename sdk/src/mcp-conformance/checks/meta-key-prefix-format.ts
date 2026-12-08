@@ -103,27 +103,23 @@ function grade(
 // recorded reply, so remember the attempt for the lifetime of this run.
 const metadataPings = new WeakMap<WireObservationRecorder, Promise<unknown>>();
 
-export async function pingForMetadata(
-  ctx: MCPClientCheckContext
-): Promise<void> {
-  const { recorder, config } = ctx;
-  if (config.era !== "legacy") return;
-  const previous = recorder && metadataPings.get(recorder);
-  if (previous) {
-    await previous;
-    return;
-  }
-  if (
-    recorder?.observations.some(
+export function needsMetadataPing(ctx: MCPClientCheckContext): boolean {
+  return (
+    ctx.config.era === "legacy" &&
+    !ctx.recorder?.observations.some(
       ({ requestMethod, message }) =>
         requestMethod === "ping" && isObject(message) && isObject(message.result)
     )
-  ) {
-    return;
-  }
+  );
+}
+
+export function pingForMetadata(ctx: MCPClientCheckContext): Promise<unknown> {
+  const { recorder, config } = ctx;
+  const previous = recorder && metadataPings.get(recorder);
+  if (previous) return previous;
   const ping = ctx.manager.pingServer(ctx.serverId, { signal: config.signal });
   if (recorder) metadataPings.set(recorder, ping);
-  await ping;
+  return ping;
 }
 
 export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
@@ -131,17 +127,21 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
   async run(ctx) {
     const startedAt = Date.now();
     const observations = ctx.recorder?.observations ?? [];
-    try {
-      await pingForMetadata(ctx);
-    } catch (error) {
-      ctx.config.signal?.throwIfAborted();
-      const observed = grade(observations, Date.now() - startedAt);
-      if (observed.status === "failed") return observed;
-      return couldNotRunResult(
-        metadata,
-        "The server did not return a usable ping reply to check for metadata.",
-        { pingFailed: true, reason: errorMessage(error), status: getNumericStatus(error) }
-      );
+    if (needsMetadataPing(ctx)) {
+      const existing = grade(observations, Date.now() - startedAt);
+      if (existing.status === "failed") return existing;
+      try {
+        await pingForMetadata(ctx);
+      } catch (error) {
+        ctx.config.signal?.throwIfAborted();
+        const observed = grade(observations, Date.now() - startedAt);
+        if (observed.status === "failed") return observed;
+        return couldNotRunResult(
+          metadata,
+          "The server did not return a usable ping reply to check for metadata.",
+          { pingFailed: true, reason: errorMessage(error), status: getNumericStatus(error) }
+        );
+      }
     }
     return grade(observations, Date.now() - startedAt);
   },
