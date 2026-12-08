@@ -3,10 +3,6 @@
  * "Parameter value is `null`" / "Parameter not in arguments" →
  * "Client MUST omit the header" and "Server MUST NOT expect the header".
  */
-import {
-  isJSONRPCErrorResponse,
-  isJSONRPCResultResponse,
-} from "@modelcontextprotocol/client";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { checkToolArgs } from "../../conformance-tool-args.js";
 import {
@@ -38,6 +34,22 @@ function property(object: unknown, key: string): unknown {
     Object.hasOwn(object, key)
     ? Reflect.get(object, key)
     : undefined;
+}
+
+function matchingReply(response: RawHttpResult) {
+  for (const message of jsonRpcMessages(response)) {
+    if (property(message, "jsonrpc") !== "2.0" || property(message, "id") !== REQUEST_ID) {
+      continue;
+    }
+    const error = property(message, "error");
+    const code = property(error, "code");
+    if (typeof code === "number") {
+      const message = property(error, "message");
+      return { error: { code, message: typeof message === "string" ? message : undefined } };
+    }
+    if (property(message, "result") !== undefined) return { hasResult: true };
+  }
+  return undefined;
 }
 
 function mayBeAbsent(schema: unknown, path: readonly string[]): boolean {
@@ -93,10 +105,8 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
         buildMcpParamHeaders(scan.declarations, args),
         absentHeaders,
       );
-      const reply = jsonRpcMessages(result)
-        .filter((message) => isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message))
-        .find(({ id }) => id === REQUEST_ID);
-      const error = reply && "error" in reply ? reply.error : undefined;
+      const reply = matchingReply(result);
+      const error = reply?.error;
       const details = {
         probedTool: name,
         omittedHeaders: absentHeaders,
@@ -111,7 +121,7 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
           details,
         );
       }
-      if (reply && "result" in reply) {
+      if (reply?.hasResult) {
         return passedResult(meta, Date.now() - startedAt, details);
       }
       const headers = absentHeaders.join(", ");

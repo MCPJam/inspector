@@ -150,6 +150,30 @@ describe("S488: absent tool parameter headers", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("passes a matching result with an extra top-level member", async () => {
+    const { check, calls } = await run({
+      toolReply: (id) => ({ jsonrpc: "2.0", id, result: {}, traceId: "trace-1" }),
+    });
+    expect(check?.status).toBe("passed");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("fails a matching HeaderMismatch with an extra top-level member", async () => {
+    const { check, calls } = await run({
+      toolReply: (id) => ({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32020, message: "Header missing" },
+        traceId: "trace-1",
+      }),
+    });
+    expect(check).toMatchObject({
+      status: "failed",
+      details: { jsonRpcCode: -32020, jsonRpcMessage: "Header missing" },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
   it("warns when the one tool call times out", async () => {
     const { check, calls } = await run({ hangs: true });
     expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
