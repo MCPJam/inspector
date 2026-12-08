@@ -1677,9 +1677,12 @@ export function SuiteIterationsView({
   const editScripts = editingDisabled
     ? undefined
     : () => navigation.toSuiteEdit(suite._id);
-  const editJudge = editingDisabled
-    ? undefined
-    : () => navigation.toSuiteEdit(suite._id, undefined, "evaluators");
+  const editJudge =
+    editingDisabled ||
+    capabilitiesState === "loading" ||
+    (capabilitiesReady && capabilities.permissions?.["suite.configure"] === false)
+      ? undefined
+      : () => navigation.toSuiteEdit(suite._id, undefined, "evaluators");
 
   // ── The three rows that used to vanish ─────────────────────────────────
   //
@@ -2378,6 +2381,7 @@ export function SuiteIterationsView({
                   onCloseCaseChecks={() =>
                     navigation.toTestEdit(suite._id, selectedTestId)
                   }
+                  onEditJudge={editJudge}
                   onOpenSuiteSettings={() =>
                     navigation.toSuiteEdit(
                       suite._id,

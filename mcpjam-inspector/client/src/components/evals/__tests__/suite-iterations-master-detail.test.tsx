@@ -54,8 +54,9 @@ vi.mock("@/hooks/useProjectEnvironments", () => ({
 }));
 
 vi.mock("../test-template-editor", () => ({
-  TestTemplateEditor: ({ readOnly, openCompareIterationId, onRunCase, launchReview }: any) => (
+  TestTemplateEditor: ({ readOnly, openCompareIterationId, onRunCase, launchReview, onEditJudge }: any) => (
     <div data-testid="case-workspace" data-readonly={String(readOnly)} data-iteration={openCompareIterationId} data-run-block={launchReview?.disabledReason} data-run-clients={JSON.stringify(Array.from(launchReview?.hostNamesById ?? []))} data-run-environments={JSON.stringify(launchReview?.environments)}>
+      {onEditJudge && <button onClick={onEditJudge}>Open suite settings</button>}
       <button onClick={() => onRunCase("case-1", {
         suiteOverride: { _id: "suite-1", environmentIds: ["one-run"] },
         iterationOverride: 3, ephemeralEnvironment: true, throwOnFailure: true,
@@ -1213,6 +1214,56 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
     expect(screen.queryByText(/All runs/i)).toBeNull();
     expect(screen.queryByTestId("suite-header")).toBeNull();
   });
+
+  it.each([true, false])(
+    "only links to judge settings when suite.configure is allowed (%s)",
+    async (canConfigure) => {
+      capabilitiesResult.current = {
+        state: "ready",
+        capabilities: { permissions: { "suite.configure": canConfigure } },
+      };
+      const navigation = { ...noopNav, toSuiteEdit: vi.fn() };
+      try {
+        const { unmount } = renderOverview(
+          {
+            projectId: "project-1",
+            suiteDetailOverview: true,
+            runs: [detailRun],
+            route: { type: "run-detail", suiteId: "suite-1", runId: "run-1" },
+          },
+          navigation,
+        );
+        const { onEditJudge } = mocks.evaluateRunContent.mock.calls.at(-1)![0];
+        expect(onEditJudge).toEqual(
+          canConfigure ? expect.any(Function) : undefined,
+        );
+        unmount();
+
+        renderOverview(
+          {
+            suiteDetailOverview: true,
+            evaluateCaseEditor: true,
+            route: { type: "test-edit", suiteId: "suite-1", testId: "case-1" },
+          },
+          navigation,
+        );
+        if (canConfigure) {
+          await userEvent.click(screen.getByRole("button", { name: "Open suite settings" }));
+          expect(navigation.toSuiteEdit).toHaveBeenCalledWith(
+            "suite-1",
+            undefined,
+            "evaluators",
+          );
+        } else {
+          expect(
+            screen.queryByRole("button", { name: "Open suite settings" }),
+          ).not.toBeInTheDocument();
+        }
+      } finally {
+        capabilitiesResult.current = { state: "unavailable", capabilities: null };
+      }
+    },
+  );
 
   it("reads only the open run's rows when history comes from run metrics", () => {
     const row = { _id: "iter-1", suiteRunId: "run-1", testCaseId: "case-1" };

@@ -479,6 +479,7 @@ interface TestTemplateEditorProps {
   onDraftSaved?: (newTestCaseId: string) => void;
   /** Open suite overview / settings from the simple-case read-only chips. */
   onOpenSuiteSettings?: () => void;
+  onEditJudge?: () => void;
   checksPage?: boolean;
   onOpenCaseChecks?: () => void;
   onCloseCaseChecks?: () => void;
@@ -1022,6 +1023,7 @@ export function TestTemplateEditor({
   projectServers,
   onDraftSaved,
   onOpenSuiteSettings,
+  onEditJudge,
   checksPage = false,
   onOpenCaseChecks,
 }: TestTemplateEditorProps) {
@@ -6180,6 +6182,7 @@ export function TestTemplateEditor({
                                       editForm?.judgeConfigOverride
                                         ?.goalCompletion?.enabled === false
                                     }
+                                    onOpenSuiteSettings={onEditJudge}
                                     hidden={Boolean(
                                       ctx.reviewActive && ctx.judgeHidden,
                                     )}
