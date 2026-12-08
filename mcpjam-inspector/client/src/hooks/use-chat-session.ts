@@ -3796,7 +3796,7 @@ export function useChatSession(
     // placeholder, and its default must not be written back as a choice.
     if (hostedOrgModelConfig?.pending) return false;
     if (savedSelection) return !selectedModel.disabled;
-    if (isUsingOpenCodeDefault) return true;
+    if (useOpenCodeDefault) return isUsingOpenCodeDefault;
     // Nothing to offer at all: the placeholder is not a choice either.
     if (selectedModel === NO_ORG_MODEL_PLACEHOLDER) return false;
     if (!selectedModelId) return true;
@@ -3815,6 +3815,7 @@ export function useChatSession(
     selectedModelId,
     savedSelection,
     isUsingOpenCodeDefault,
+    useOpenCodeDefault,
   ]);
 
   // Whether the organization's AI key policy leaves this chat no model to

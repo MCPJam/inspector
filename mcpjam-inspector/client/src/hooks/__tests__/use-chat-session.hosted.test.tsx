@@ -1147,6 +1147,29 @@ describe("useChatSession hosted mode", () => {
     expect(result.current.isUsingOpenCodeDefault).toBe(false);
   });
 
+  it("does not resolve a shared Haiku 5.5 preference when OpenCode inherits a Haiku 4.5 model ID", () => {
+    mockState.includeHaiku55 = true;
+    mockState.selectedModelId = haiku55.id;
+    const selection = {
+      modelId: haiku55.id,
+      source: "hosted",
+      fallback: { provider: "none", model: "none" },
+    } as const;
+    mockState.selectedModelSelection = selection;
+    const { result } = renderHook(() => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", executionTarget: { kind: "environment", environmentId: "env-a" } },
+      harnessModelTarget: { harnessId: "opencode" },
+      preferredModelId: guestModel.id,
+      selectionIntent: "inherit",
+      inheritedEnvironmentModel: { modelId: guestModel.id },
+    }));
+    expect(result.current.selectedModel.id).toBe(guestModel.id);
+    expect(result.current.selectedModelIds).toEqual([haiku55.id]);
+    expect(result.current.hasPickedModel).toBe(false);
+    expect(result.current.isSelectedModelResolved).toBe(false);
+  });
+
   it("sends an OpenCode temperature edit on the verified default without picking a model", () => {
     mockState.stoppedTurnBlocksSend = false;
     mockState.includeHaiku55 = true;
