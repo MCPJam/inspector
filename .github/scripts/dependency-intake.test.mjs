@@ -8,6 +8,13 @@ import {
 } from "./dependency-intake.mjs";
 
 const HEAD = "h".repeat(40);
+const at = (manifest, path = "package.json") => ({ path, manifest });
+// `head` against `bases`, all at the repository root.
+const added = (bases, head) =>
+  addedDependencies(
+    bases.map((m) => at(m)),
+    at(head),
+  );
 const review = (
   login,
   state,
@@ -30,12 +37,12 @@ test("a new name in any section counts; a bump or a move between sections does n
     dependencies: { zod: "^4.0.0", "gray-matter": "^4.0.3", vitest: "^2.0.0" },
     peerDependencies: { react: "^19.0.0" },
   };
-  assert.deepEqual(addedDependencies([base], head), ["gray-matter", "react"]);
+  assert.deepEqual(added([base], head), ["gray-matter", "react"]);
 });
 
 test("our own @mcpjam packages are not intake", () => {
   assert.deepEqual(
-    addedDependencies([], {
+    added([], {
       dependencies: { "@mcpjam/sdk": "*", ms: "^2.0.0" },
     }),
     ["ms"],
@@ -112,7 +119,7 @@ test("an approval only counts once its reviewer is confirmed to have write acces
 
 test("an @mcpjam name aliased to a third-party package is intake", () => {
   assert.deepEqual(
-    addedDependencies([], {
+    added([], {
       dependencies: {
         "@mcpjam/parser": "npm:gray-matter@4.0.3",
         "@mcpjam/sdk-alias": "npm:@mcpjam/sdk@1.0.0",
@@ -154,7 +161,7 @@ test("an @mcpjam name is ours only with a registry range, dist-tag, workspace li
   const deps = (specs, prefix) =>
     Object.fromEntries(specs.map((spec, i) => [`@mcpjam/${prefix}${i}`, spec]));
   assert.deepEqual(
-    addedDependencies([], {
+    added([], {
       dependencies: { ...deps(intake, "x"), ...deps(own, "o") },
     }),
     Object.keys(deps(intake, "x")).sort(),
@@ -204,7 +211,7 @@ test("an existing name repointed at other code is intake; a bump is not", () => 
       chalk: "github:chalk/chalk#v5",
     },
   };
-  assert.deepEqual(addedDependencies([base], head), ["chalk", "yaml", "zod"]);
+  assert.deepEqual(added([base], head), ["chalk", "yaml", "zod"]);
 });
 
 test("an override that changes a package's source is intake; a version pin is not", () => {
@@ -219,11 +226,7 @@ test("an override that changes a package's source is intake; a version pin is no
       "@scope/bar@^1": "file:../bar",
     },
   };
-  assert.deepEqual(addedDependencies([base], head), [
-    "@scope/bar",
-    "left-pad",
-    "yaml",
-  ]);
+  assert.deepEqual(added([base], head), ["@scope/bar", "left-pad", "yaml"]);
 });
 
 test("a package any base manifest already installs is not new in another one", () => {
@@ -235,7 +238,28 @@ test("a package any base manifest already installs is not new in another one", (
     dependencies: { react: "^19.1.0", zod: "npm:zod-fork@3", ms: "^2.0.0" },
     devDependencies: { vite: "^7.1.0" },
   };
-  assert.deepEqual(addedDependencies(bases, head), ["ms", "zod"]);
+  assert.deepEqual(added(bases, head), ["ms", "zod"]);
+});
+
+test("an empty spec is the registry range `*`", () => {
+  assert.deepEqual(
+    added([{ dependencies: { ms: "*" } }], { dependencies: { ms: "" } }),
+    [],
+  );
+});
+
+test("a literal spec only matches the same spec in the same directory", () => {
+  const vendored = { dependencies: { parser: "file:./vendor/parser.tgz" } };
+  const git = { dependencies: { chalk: "github:chalk/chalk#v5" } };
+  assert.deepEqual(
+    addedDependencies([at(vendored)], at(vendored, "labeler/package.json")),
+    ["parser"],
+  );
+  assert.deepEqual(addedDependencies([at(vendored)], at(vendored)), []);
+  assert.deepEqual(
+    addedDependencies([at(git, "a/package.json")], at(git, "a/package.json")),
+    [],
+  );
 });
 
 test("manifests are read from NUL-separated ls-tree output", () => {

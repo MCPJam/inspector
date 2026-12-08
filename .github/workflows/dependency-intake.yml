@@ -88,4 +88,9 @@ jobs:
         if: >-
           needs.intake.outputs.count == '0' &&
           contains(github.event.pull_request.labels.*.name, 'new-dependency')
-        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/new-dependency"
+        # A rerun replays the old event's labels, so check the live ones first.
+        run: |
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name')
+          if grep -qx new-dependency <<< "$labels"; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/new-dependency"
+          fi
