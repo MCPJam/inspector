@@ -477,20 +477,19 @@ export function ConfiguredSuiteRunReview(
   const [pickedGroup, setPickedGroup] = useState<string | null>(null);
   const [runSaved, setRunSaved] = useState(false);
   const [savedId, setSavedId] = useState<string>();
-  const defaults = withoutSetups
-    ? seedSuiteRunMatrix(
-        suite,
-        cases,
-        hosts,
-        projectDefault?.id,
-        new Set(availableModels.map((model) => String(model.id))),
-      )
-    : seedRunMatrix(suite, environments);
   const [selections, setDraft] = useSuiteRunModelDraft(
     reviewProps.caseTitle === undefined
       ? `mcpjam:eval-run-models:v2:${projectId}:${suite._id}`
       : null,
-    defaults,
+    withoutSetups
+      ? seedSuiteRunMatrix(
+          suite,
+          cases,
+          hosts,
+          projectDefault?.id,
+          new Set(availableModels.map((model) => String(model.id))),
+        )
+      : seedRunMatrix(suite, environments),
   );
   const group = withoutSetups
     ? (pickedGroup ?? seedSuiteRunGroup(suite, groups))
