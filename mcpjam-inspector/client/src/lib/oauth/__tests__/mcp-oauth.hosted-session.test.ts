@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { OAUTH_CONNECTIONS_CHANGED } from "@/lib/apis/web/oauth-connections";
 
 const { authFetchMock, getConvexSiteUrlMock } = vi.hoisted(() => ({
   authFetchMock: vi.fn(),
@@ -84,6 +85,10 @@ describe("mcp-oauth hosted callback sessions", () => {
     });
 
     const { completeHostedOAuthCallback } = await import("../mcp-oauth");
+    const accountsChanged = vi.fn();
+    window.addEventListener(OAUTH_CONNECTIONS_CHANGED, accountsChanged, {
+      once: true,
+    });
     const result = await completeHostedOAuthCallback(
       {
         surface: "project",
@@ -105,6 +110,7 @@ describe("mcp-oauth hosted callback sessions", () => {
     );
 
     expect(result.success).toBe(true);
+    expect(accountsChanged).toHaveBeenCalledOnce();
     expect(result.expiresAt).toBe(123);
     expect(result.serverConfig?.mcpProtocolVersion).toBe("2026-07-28");
     expect(authFetchMock).toHaveBeenCalledWith(

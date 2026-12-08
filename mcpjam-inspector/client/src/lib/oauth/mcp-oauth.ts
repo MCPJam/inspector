@@ -1,6 +1,9 @@
 import { recordDesktopActivity } from "@/lib/desktop-diagnostics";
 import { persistRequestedScopes } from "./requested-scopes";
-import { captureHostedOAuthConnection } from "@/lib/apis/web/oauth-connections";
+import {
+  captureHostedOAuthConnection,
+  notifyOAuthConnectionsChanged,
+} from "@/lib/apis/web/oauth-connections";
 /**
  * Production OAuth implementation using the SDK state-machine runner with trace support.
  */
@@ -3420,6 +3423,7 @@ export async function completeHostedOAuthCallback(
       storedSession?.protocolVersion ??
       storedOAuthConfig.protocolVersion;
 
+    if (context.surface === "project") notifyOAuthConnectionsChanged();
     void captureHostedOAuthConnection(
       context.projectId,
       context.serverId,

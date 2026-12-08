@@ -472,10 +472,12 @@ export function ConformanceContent({
   };
   // The Overview of a started run shows the run's own header, not the tabs.
   const liveRun = hasStarted && view === "overview";
+  const ciServerId =
+    liveRun && !isRunning && !isConnecting ? persist?.serverId : undefined;
   const hasSavedHostedOAuthLogin = useConformanceHostedOAuthLogin(
     server,
     persist?.projectId,
-    persist?.serverId,
+    ciServerId,
   );
 
   const tasksUpdateCheck = useTasksUpdateCheckEnabled();
@@ -536,7 +538,7 @@ export function ConformanceContent({
           onRunAgain={onRunAgain ? () => onRunAgain(versionPin) : handleRun}
           runDisabled={runDisabled}
           ciTarget={
-            persist?.serverId && hasStarted && !isRunning && !isConnecting
+            ciServerId
               ? conformanceCiTarget(
                   server,
                   Object.entries({ protocol, apps, tasks, oauth })

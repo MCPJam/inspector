@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import type { ConformanceRunListItem } from "../ConformanceHistory";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import { notifyOAuthConnectionsChanged } from "@/lib/apis/web/oauth-connections";
 
 const getHostedOAuthLoginStatus = vi.hoisted(() => vi.fn());
 const runtimeConfig = vi.hoisted(() => ({ hosted: true }));
@@ -378,6 +379,15 @@ describe("ConformanceRunDetailPage", () => {
     });
     if (shown) expect(ciButton()).toBeVisible();
     else expect(ciButton()).toBeNull();
+
+    if (shown) {
+      const refreshed = Promise.withResolvers<boolean>();
+      getHostedOAuthLoginStatus.mockReturnValue(refreshed.promise);
+      act(() => notifyOAuthConnectionsChanged());
+      expect(ciButton()).toBeNull();
+      await act(async () => refreshed.resolve(true));
+      expect(ciButton()).toBeNull();
+    }
   });
 
   it("opens the server's Settings from the run, and Back returns to it", async () => {
