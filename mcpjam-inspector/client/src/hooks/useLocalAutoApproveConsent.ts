@@ -72,7 +72,10 @@ export function useLocalAutoApproveConsent(args: {
         if (currentScope.current !== scope || !enabled.current) return false;
         const result = await fetchLocalHarnessAvailability(args.projectId, harnessId);
         if (currentScope.current !== scope || !enabled.current) return false;
-        if (!result.ok) throw new Error(result.message);
+        if (!result.ok) {
+          if (compare && result.kind === "not-found") continue;
+          throw new Error(result.message);
+        }
         if (compare && result.availability.consentRevoked) return false;
         if (compare && result.availability.preferredVenue !== "local") continue;
         if (result.availability.autoApproveAcknowledged !== true && !(await request(harnessId))) return false;

@@ -2384,6 +2384,50 @@ describe("PlaygroundMain — multi-host render path", () => {
     }
   });
 
+  it.each([
+    { status: 404, kind: "not-found", shouldSend: true },
+    { status: 503, kind: "unavailable", shouldSend: false },
+  ])("checks shared sends when local availability returns $status", async ({ status, kind, shouldSend }) => {
+    const projectId = "convex-shared-id";
+    mockSharedAppState.projects = { default: { sharedProjectId: projectId } };
+    const clients = [
+      makeHost("h-mcpjam", "MCPJam", { harness: null }),
+      makeHost("h-cc", "Claude Code", {
+        harness: "claude-code",
+        modelId: "anthropic/claude-sonnet-4.5",
+        requireToolApproval: false,
+      }),
+    ];
+    multiHostFixture.hosts = Object.fromEntries(clients.map((host) => [host.hostId, host]));
+    multiHostFixture.hostList = clients.map(({ hostId, name }) => ({ hostId, name }));
+    multiHostFixture.selectedHostIds = clients.map(({ hostId }) => hostId);
+    previewedHostFixture.resolve = true;
+    savePreviewedHostId(projectId, "h-mcpjam");
+    localHarnessFixture.requestedTarget = null;
+    autoApproveConsent.availability.mockResolvedValue({
+      ok: false, status, kind, message: status === 404 ? "Not found" : "Unavailable",
+    });
+    const getInput = () => mockChatInput.mock.calls.at(-1)![0];
+
+    render(<PlaygroundMain {...defaultProps} />);
+    await act(async () => getInput().onChange("hello comparison"));
+    await act(async () => getInput().onSubmit(new Event("submit")));
+
+    expect(autoApproveConsent.availability).toHaveBeenCalledWith(projectId, "claude-code");
+    expect(screen.queryByRole("dialog", { name: "Run commands without asking?" })).not.toBeInTheDocument();
+    expect(autoApproveConsent.acknowledge).not.toHaveBeenCalled();
+    const broadcast = mockMultiModelPlaygroundCard.mock.calls
+      .map(([props]) => props.broadcastRequest)
+      .filter(Boolean)
+      .at(-1);
+    if (shouldSend) {
+      expect(broadcast?.text).toBe("hello comparison");
+    } else {
+      expect(broadcast).toBeUndefined();
+      expect(getInput().value).toBe("hello comparison");
+    }
+  });
+
   it("auto-runs its prompt as one broadcast to the compare cards", async () => {
     multiHostFixture.hostList = [
       { hostId: "h-A", name: "Host A" },
