@@ -33,6 +33,7 @@ describe("MCPConformanceTest", () => {
     CHECK_ERAS[id].includes("legacy") &&
     id !== OUTPUT_SCHEMA_CHECK &&
     id !== META_PREFIX_CHECK &&
+    id !== "meta-key-prefix-label-edges" &&
     !PROGRESS_CHECKS.includes(id);
 
   it("passes the full conformance suite against the dedicated mock server", async () => {
@@ -78,9 +79,12 @@ describe("MCPConformanceTest", () => {
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
       // The mock sends no prefixed metadata keys.
-      expect(result.checks.find((check) => check.id === META_PREFIX_CHECK)).toMatchObject({
-        status: "skipped", skipReason: "not-applicable",
-      });
+      for (const id of [META_PREFIX_CHECK, "meta-key-prefix-label-edges"]) {
+        expect(result.checks.find((check) => check.id === id)).toMatchObject({
+          status: "skipped",
+          skipReason: "not-applicable",
+        });
+      }
       // No progress tool is picked: a setup gap that costs nothing.
       for (const id of PROGRESS_CHECKS) {
         expect(result.checks.find((check) => check.id === id)).toMatchObject({

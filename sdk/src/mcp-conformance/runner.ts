@@ -45,6 +45,7 @@ import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { withRecordedUtf8 } from "./checks/messages-utf8.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
+import { gradeMetaPrefixLabelEdges } from "./checks/meta-prefix-label-edges.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
 import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
 import { withRecordedServerRequestsOnStream } from "./checks/server-requests-on-stream.js";
@@ -254,7 +255,7 @@ const METHOD_NOT_FOUND = -32601;
 async function safeListResourceTemplates(
   ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
   signal?: AbortSignal,
-  onFailed?: () => void
+  onFailed?: (error: unknown) => void
 ): Promise<string[]> {
   try {
     // Conformance is a raw-evidence surface: bypass the SEP-2549 response
@@ -272,7 +273,7 @@ async function safeListResourceTemplates(
     // sends it with HTTP 404, and words like "unsupported" also fit an
     // unrelated HTTP failure.
     if ((rpcErrorCode(error) ?? httpRpcErrorCode(error)) !== METHOD_NOT_FOUND) {
-      onFailed?.();
+      onFailed?.(error);
     }
     return [];
   }
@@ -429,9 +430,10 @@ async function runClientChecks(
           readListing("tools", listTools),
           readListing("prompts", listPrompts),
           readListing("resources", listResources),
-          safeListResourceTemplates({ manager, serverId }, config.signal, () =>
-            unlisted.push("resourceTemplates")
-          ),
+          safeListResourceTemplates({ manager, serverId }, config.signal, (error) => {
+            listingErrors.set("resourceTemplates", error);
+            unlisted.push("resourceTemplates");
+          }),
         ]);
 
         config.signal?.throwIfAborted();
@@ -843,10 +845,16 @@ export class MCPConformanceTest {
     const connected = clientRun.surface !== undefined;
     const checks = [
       ...withRecordedMetaPrefixes(clientRun.checks, recorder.observations).map(
-        (check) =>
-          clientRun.versionRefused
-            ? check
-            : withRecordedUtf8(check, recorder, connected)
+        (check) => {
+          const graded = gradeMetaPrefixLabelEdges(
+            check,
+            recorder.observations,
+            clientRun.config.protocolVersion
+          );
+          return clientRun.versionRefused
+            ? graded
+            : withRecordedUtf8(graded, recorder, connected);
+        }
       ),
       ...protocolChecks,
       ...securityChecks,

@@ -117,6 +117,7 @@ describe("CHECK_ERAS map", () => {
       "meta-key-prefix-format",
       "capabilities-consistent",
       "messages-utf8-encoded",
+      "meta-key-prefix-label-edges",
       "logging-capability-declared",
       // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
       "localhost-host-rebinding-rejected",
