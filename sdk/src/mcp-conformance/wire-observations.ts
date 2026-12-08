@@ -184,6 +184,7 @@ function idEchoMismatchOf(
 
 export class WireObservationRecorder {
   private readonly entries: ObservedWireMessage[] = [];
+  private readonly streams: SseStreamOrigin[] = [];
 
   /** First response with a session header. Keep the method, never the ID itself. */
   sessionIdObservedOn?: string;
@@ -221,6 +222,7 @@ export class WireObservationRecorder {
             protocolVersion: exchange.request.headers["mcp-protocol-version"],
           }
         : undefined;
+    if (sseStream) this.streams.push(sseStream);
 
     for (const message of responseMessages(exchange)) {
       const record = asRecord(message);
@@ -323,6 +325,11 @@ export class WireObservationRecorder {
 
   get observations(): readonly ObservedWireMessage[] {
     return this.entries;
+  }
+
+  /** Every SSE answer to a POST, recorded even when it closed before any frame. */
+  get sseStreams(): readonly SseStreamOrigin[] {
+    return this.streams;
   }
 
   get size(): number {

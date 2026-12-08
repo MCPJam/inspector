@@ -730,7 +730,11 @@ async function badArgsResult(
 export function probeServerDiscover(
   ctx: RawHttpCheckContext
 ): Promise<RawHttpResult> {
-  return modernProbe(ctx, { id: 7001, method: "server/discover" });
+  return modernProbe(ctx, {
+    id: 7001,
+    method: "server/discover",
+    observeSse: true,
+  });
 }
 
 async function discoverOnce(
@@ -3035,15 +3039,7 @@ async function runModernCheck(
       return await runNoServerRequestsOnStream(
         MODERN_CHECK_METADATA[id],
         ctx.config,
-        {
-          discover: () => discoverOnce(ctx, state),
-          observeDiscover: () =>
-            modernProbe(ctx, {
-              id: 7233,
-              method: "server/discover",
-              observeSse: true,
-            }),
-        },
+        { discover: () => discoverOnce(ctx, state) },
         startedAt
       );
     case "modern-result-type-known": {

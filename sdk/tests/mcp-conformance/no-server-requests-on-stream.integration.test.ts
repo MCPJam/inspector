@@ -67,6 +67,8 @@ async function run(
     noAnswer?: string[];
     /** Keep these streams open after `before`, as a server awaiting a reply does. */
     holdOpen?: string[];
+    /** Hold only the first of these streams open; answer later calls with JSON. */
+    holdOpenOnce?: string[];
     /** Answer these methods under an id the client never sent. */
     wrongId?: string[];
     status?: number;
@@ -78,6 +80,7 @@ async function run(
 ): Promise<{ check: MCPCheckResult; sent: Sent[] }> {
   const handler = createFixtureHandler();
   const sent: Sent[] = [];
+  const heldOnce = new Set<string>();
   const result = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
     protocolVersion: options.protocolVersion ?? VERSION,
@@ -104,9 +107,12 @@ async function run(
       }
       const response = await handler.fetch(request);
       if (!options.stream?.includes(method)) return response;
+      const holdOnce = options.holdOpenOnce?.includes(method);
+      if (holdOnce && heldOnce.has(method)) return response;
+      if (holdOnce) heldOnce.add(method);
       const answer = (await response.json()) as Json;
       if (options.wrongId?.includes(method)) answer.id = "not-the-request";
-      if (options.holdOpen?.includes(method)) {
+      if (holdOnce || options.holdOpen?.includes(method)) {
         const frames = (options.before?.[method] ?? []).map(event).join("");
         const signal = init?.signal;
         const body = new ReadableStream<Uint8Array>({
@@ -266,6 +272,31 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
     ]);
   });
 
+  it("fails a request seen only on a first stream held open, when the server later answers JSON", async () => {
+    const { check } = await run({
+      stream: ["server/discover"],
+      before: { "server/discover": [ELICIT] },
+      holdOpenOnce: ["server/discover"],
+      checkTimeout: 300,
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details?.serverRequests).toEqual([
+      { method: "elicitation/create", id: "srv-1", answering: "server/discover" },
+    ]);
+  });
+
+  it("could not run when another SSE answer closes before any frame", async () => {
+    const { check } = await run({
+      stream: ["tools/list"],
+      noAnswer: ["tools/list"],
+      others: ["modern-result-type-present"],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toBe(
+      "The SSE stream answering tools/list ended before its final response, so no complete SSE answer could be checked for server requests"
+    );
+  });
+
   it("could not run when the stream answers under another request's id", async () => {
     const { check } = await run({
       stream: ["server/discover"],
@@ -412,6 +443,33 @@ describe("withRecordedServerRequestsOnStream", () => {
     expect(check!.error?.message).toBe(
       "The SSE stream answering tools/list ended before its final response, so no complete SSE answer could be checked for server requests"
     );
+  });
+
+  it("could not run when the only SSE answer carried no frame", () => {
+    const recorder = new WireObservationRecorder();
+    recorder.recordExchange({
+      request: {
+        method: "POST",
+        url: "http://localhost/mcp",
+        headers: { "mcp-protocol-version": VERSION },
+        bodyText: "",
+        json: { jsonrpc: "2.0", id: 9, method: "tools/list" },
+      },
+      response: {
+        status: 200,
+        statusText: "OK",
+        headers: { "content-type": "text/event-stream" },
+        bodyText: "",
+        sse: [],
+      },
+    } as never);
+    const [check] = withRecordedServerRequestsOnStream(
+      [jsonOnly],
+      recorder.observations,
+      VERSION,
+      recorder.sseStreams
+    );
+    expect(verdict(check!)).toBe("could-not-run");
   });
 
   it("leaves a check it did not grade alone", () => {

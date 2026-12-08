@@ -148,18 +148,15 @@ export function runNoServerRequestsOnStreamCheck(
 
 /** The probes S233 sends; `modern.ts` frames them. */
 export interface NoServerRequestsProbes {
-  /** The run's shared `server/discover`. */
+  /**
+   * The run's shared `server/discover`. Its SSE frames read before the
+   * deadline are kept, so a request on a stream the server holds open awaiting
+   * the reply is graded, not lost.
+   */
   discover(): Promise<RawHttpResult>;
-  /** `server/discover` again, keeping the SSE frames read before the deadline. */
-  observeDiscover(): Promise<RawHttpResult>;
 }
 
-/**
- * The shared `server/discover` is graded as it came back, a JSON-RPC error
- * included. When its SSE body broke off, as it does when the server holds the
- * stream open awaiting a reply to its own request, it is asked again keeping
- * the frames read before the deadline.
- */
+/** The shared `server/discover` is graded as it came back, a JSON-RPC error included. */
 export async function runNoServerRequestsOnStream(
   meta: CheckMetadata,
   config: Pick<RawHttpCheckContext["config"], "signal" | "checkTimeout">,
@@ -167,12 +164,7 @@ export async function runNoServerRequestsOnStream(
   startedAt: number
 ): Promise<MCPCheckResult> {
   try {
-    const shared = await probes.discover();
-    const discover =
-      shared.sse && shared.bodyError !== undefined
-        ? await probes.observeDiscover()
-        : shared;
-    return runNoServerRequestsOnStreamCheck(meta, discover, startedAt);
+    return runNoServerRequestsOnStreamCheck(meta, await probes.discover(), startedAt);
   } catch (error) {
     config.signal?.throwIfAborted();
     if (isUnreachable(error)) {
@@ -204,7 +196,9 @@ export async function runNoServerRequestsOnStream(
 export function withRecordedServerRequestsOnStream(
   checks: MCPCheckResult[],
   observations: readonly ObservedWireMessage[],
-  protocolVersion: string
+  protocolVersion: string,
+  /** Every SSE answer recorded, those that closed before any frame included. */
+  sseStreams: readonly SseStreamOrigin[] = []
 ): MCPCheckResult[] {
   const index = checks.findIndex((check) => check.id === CHECK_ID);
   const check = checks[index];
@@ -214,6 +208,9 @@ export function withRecordedServerRequestsOnStream(
   if (!Array.isArray(own) && check.skipReason !== "could-not-run") return checks;
 
   const streams = new Map<SseStreamOrigin, ObservedWireMessage[]>();
+  for (const stream of sseStreams) {
+    if (stream.protocolVersion === protocolVersion) streams.set(stream, []);
+  }
   for (const entry of observations) {
     const stream = entry.sseStream;
     if (stream?.protocolVersion !== protocolVersion) continue;
@@ -230,7 +227,8 @@ export function withRecordedServerRequestsOnStream(
   let answered = 0;
   const brokenOff: string[] = [];
   for (const [stream, entries] of streams) {
-    const answering = stream.requestMethod ?? entries[0]!.origin;
+    const answering =
+      stream.requestMethod ?? entries[0]?.origin ?? "an unnamed request";
     for (const entry of entries) {
       const request = serverRequest(entry.message, answering);
       if (request) add(request);

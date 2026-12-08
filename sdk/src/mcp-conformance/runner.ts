@@ -846,7 +846,8 @@ export class MCPConformanceTest {
           wireVersion
         ),
         recorder.observations,
-        wireVersion
+        wireVersion,
+        recorder.sseStreams
       ),
       ...wireSchema.results,
     ].map((check) =>
