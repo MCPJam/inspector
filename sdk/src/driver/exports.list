@@ -913,6 +913,7 @@
 .:mapMcpContentBlocksForModel	not-applicable undocumented
 .:mapObservationsToFindings	not-applicable undocumented
 .:mapOpenAIObservationsToFindings	not-applicable undocumented
+.:markAuthRefreshDeclined	app-internal
 .:markRejectedCalls	app-internal
 .:matchAnyToolCall	python
 .:matchNoToolCalls	python
