@@ -835,9 +835,13 @@ export class MCPConformanceTest {
     }
     const wireVersion =
       rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
+    // Only a completed connect has a surface.
+    const connected = clientRun.surface !== undefined;
     const checks = [
       ...clientRun.checks.map((check) =>
-        clientRun.versionRefused ? check : withRecordedUtf8(check, recorder)
+        clientRun.versionRefused
+          ? check
+          : withRecordedUtf8(check, recorder, connected)
       ),
       ...protocolChecks,
       ...securityChecks,

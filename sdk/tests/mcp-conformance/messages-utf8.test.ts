@@ -150,6 +150,74 @@ it("does not call a connection failure an encoding violation", async () => {
   expect(checks[0]).toMatchObject({
     status: "skipped",
     skipReason: "could-not-run",
+    error: { message: expect.stringContaining("offline") },
+  });
+});
+
+// The connect fails after a good reply: HTTP 500 on the initialized
+// notification, or an incomplete discovery result on 2026-07-28.
+async function brokenConnect(
+  protocolVersion: McpProtocolVersion,
+  initialize = async (response: Response) => response
+) {
+  const handler = createFixtureHandler();
+  const { checks } = await new MCPConformanceTest({
+    serverUrl: "http://localhost/mcp",
+    protocolVersion,
+    checkIds: [ID],
+    readinessIds: [],
+    fetchFn: async (input, init) => {
+      const request = new Request(input, init);
+      const body =
+        request.method === "POST" ? await request.clone().json() : null;
+      if (body?.method === "notifications/initialized") {
+        return new Response("down", { status: 500 });
+      }
+      if (body?.method === "server/discover") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { resultType: "complete" },
+        });
+      }
+      const response = await handler.fetch(request);
+      return body?.method === "initialize" ? initialize(response) : response;
+    },
+  }).run();
+  return checks[0];
+}
+
+it.each([
+  ["2025-03-26", "Failed to connect"],
+  ["2025-06-18", "Failed to connect"],
+  ["2025-11-25", "Failed to connect"],
+  ["2026-07-28", "server/discover result is incomplete"],
+] as const)(
+  "keeps the connect error on %s instead of passing",
+  async (version, error) => {
+    expect(await brokenConnect(version)).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: expect.stringContaining(error) },
+    });
+  }
+);
+
+it("fails bad bytes that arrived before the connect failed", async () => {
+  const check = await brokenConnect(
+    "2025-11-25",
+    async (response) =>
+      new Response(
+        Buffer.from(
+          (await response.text()).replace('"name":"', '"name":"ñ'),
+          "latin1"
+        ),
+        response
+      )
+  );
+  expect(check).toMatchObject({
+    status: "failed",
+    details: { method: "initialize" },
   });
 });
 
@@ -211,7 +279,8 @@ function context(protocolVersion: McpProtocolVersion, fetchFn: typeof fetch) {
 function grade(recorder: WireObservationRecorder) {
   return withRecordedUtf8(
     couldNotRunResult(UTF8_CHECK, "Ping timed out"),
-    recorder
+    recorder,
+    true
   );
 }
 
