@@ -119,12 +119,16 @@ export function goalLineageArgs(body: object): LineageInput {
   };
 }
 
-/** The lineage fields a goal row (or a run snapshot) has set, and no others. */
-export function goalLineageFields(row: GoalLineage): GoalLineage {
+/**
+ * The lineage fields a goal row (or a run snapshot) has set, and no others.
+ * A cleared field is absent; `null` is read as cleared too, so a read never
+ * returns one.
+ */
+export function goalLineageFields(row: LineageInput): GoalLineage {
   return {
-    ...(row.judgeNote !== undefined ? { judgeNote: row.judgeNote } : {}),
-    ...(row.sources !== undefined ? { sources: row.sources } : {}),
-    ...(row.possibleGap !== undefined ? { possibleGap: row.possibleGap } : {}),
+    ...(row.judgeNote != null ? { judgeNote: row.judgeNote } : {}),
+    ...(row.sources != null ? { sources: row.sources } : {}),
+    ...(row.possibleGap != null ? { possibleGap: row.possibleGap } : {}),
   };
 }
 
@@ -142,17 +146,19 @@ export type FrozenGoal = GoalLineage & {
 
 /**
  * The goal as the run launched it. Runs older than the lineage fields carry
- * the text alone and return `{ goal }`. The rubric appears when the goal had
+ * the text alone and return `{ goal }`. A run with no goal text returns
+ * nothing rather than an empty goal. The rubric appears when the goal had
  * one, which only the app can set (KES-1222).
  */
 export function frozenGoalDto(
   snapshot:
-    | (GoalLineage & { goal?: string; rubric?: FrozenGoalCriterion[] })
+    | (LineageInput & { goal?: string; rubric?: FrozenGoalCriterion[] })
     | undefined,
-): FrozenGoal {
+): FrozenGoal | undefined {
+  if (!snapshot?.goal) return undefined;
   return {
-    goal: snapshot?.goal ?? "",
-    ...goalLineageFields(snapshot ?? {}),
-    ...(snapshot?.rubric?.length ? { rubric: snapshot.rubric } : {}),
+    goal: snapshot.goal,
+    ...goalLineageFields(snapshot),
+    ...(snapshot.rubric?.length ? { rubric: snapshot.rubric } : {}),
   };
 }

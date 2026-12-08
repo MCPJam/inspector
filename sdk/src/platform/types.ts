@@ -807,8 +807,10 @@ export interface PlatformChatSessionDetail {
   projectId: string | null;
   origin: string | null;
   /**
-   * The goal run, and its goal, that produced a swarm session; null for any
-   * other session. Absent on servers that predate the fields.
+   * The goal run, and its goal, that produced a goal-run session, in a swarm
+   * run or not; null for any other session. `goalId` is also null when the run
+   * can't be read, so check `goalRunId` to tell the kind of session. Absent on
+   * servers that predate the fields.
    */
   goalRunId?: string | null;
   goalId?: string | null;
