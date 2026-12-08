@@ -44,6 +44,9 @@ it("publishes the pinned plugin into an empty config under concurrent starts", a
   expect(manifest.dependencies["@opencode-ai/plugin"]).toBe("1.18.34");
   expect(lock.packages["node_modules/@opencode-ai/plugin"].version).toBe("1.18.34");
   expect(lock.packages["node_modules/cross-spawn"].version).toBe("7.1.2");
+  expect(lock.packages["node_modules/effect"].version).toBe("4.0.0-beta.103");
+  expect(lock.packages["node_modules/toml"].version).toBe("5.0.1");
+  expect(lock.packages["node_modules/zod"].version).toBe("4.6.7");
   expect(await readdir(configRoot)).toEqual([".mcpjam-api-plugin-1.18.34", "opencode"]);
 });
 

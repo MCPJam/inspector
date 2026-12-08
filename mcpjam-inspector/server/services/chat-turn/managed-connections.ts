@@ -677,7 +677,7 @@ export async function prepareManagedConnections(args: {
       : mrtrResumeRequest && later
         ? {
             toolCallId: mrtrResumeRequest.toolCallId,
-            resolve: (emit) =>
+            resolve: (emit, run) =>
               resolveMrtrChatResume({
                 manager,
                 bearer: later,
@@ -694,6 +694,7 @@ export async function prepareManagedConnections(args: {
                   ? { modelVisibleMcpToolResults }
                   : {}),
                 emit,
+                ...(run?.paused ? { onPause: run.paused } : {}),
               }),
           }
         : undefined;

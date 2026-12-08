@@ -76,12 +76,13 @@ function selectCompletionReference(ctx: Parameters<
   return undefined;
 }
 
-function rpcErrorCode(error: unknown): number | undefined {
+export function rpcErrorCode(error: unknown): number | undefined {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "number" ? code : undefined;
 }
 
-function s006HttpRpcErrorCode(error: unknown): number | undefined {
+/** The JSON-RPC error code in the body an HTTP transport error kept. */
+export function httpRpcErrorCode(error: unknown): number | undefined {
   if (!(error instanceof SdkHttpError) || typeof error.data.text !== "string") {
     return undefined;
   }
@@ -465,7 +466,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
 
         return passedResult(this, Date.now() - startedAt, details);
       } catch (error) {
-        const httpErrorCode = s006HttpRpcErrorCode(error);
+        const httpErrorCode = httpRpcErrorCode(error);
         const errorCode = rpcErrorCode(error) ?? httpErrorCode;
         const serverAnswered =
           (error instanceof ProtocolError && !isRequestTimeoutError(error)) ||

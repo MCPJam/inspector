@@ -133,6 +133,11 @@ describe("the bridge a local session runs", () => {
     expect(patchOpenCodeLocalLaunch(bridge)).toBe(bridge);
   });
 
+  it("gives only the macOS x64 server a minute to cold-start", async () => {
+    const bridge = await bridgeOf();
+    expect(bridge).toMatch(/createOpencodeServer\(\{\s*hostname: "127\.0\.0\.1",\s*port: 0,\s*timeout: process\.platform === "darwin" && process\.arch === "x64" \? 60_000 : 30_000,/);
+  });
+
   it("refuses a bridge whose launch code moved", async () => {
     const hosted = (await bridgeOf()).replace("command: [process.execPath, `${mcpjamLayerDir}/host-tool-mcp.mjs`],", "command: [\"bun\"],");
     expect(() => patchOpenCodeLocalLaunch(hosted)).toThrow(/anchor changed/);

@@ -1,7 +1,8 @@
 import { isTasksToolCheck } from "@mcpjam/sdk/browser";
 import { TasksSuiteDefaults, TasksCheckOverride } from "./TasksCheckOverride";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import { isPromptOverrideCheck } from "@/shared/conformance-prompt-overrides";
 import {
   isHttpServer,
   type ConformanceSelection,
@@ -11,6 +12,7 @@ import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   probeInputStatus,
+  promptSelectionInputStatus,
   PROBE_KEYS,
   probeKeyFor,
   probesApply,
@@ -20,16 +22,17 @@ import {
 } from "@/hooks/use-conformance-probes";
 import { ConformanceCheckPicker } from "./ConformanceCheckPicker";
 import { ProbeCheckExtra, useProbeTools } from "./ConformanceProbeField";
+import { PromptCheckOverride } from "./PromptCheckOverride";
 import {
   INSUFFICIENT_SCOPE_CHECK,
   InsufficientScopeField,
 } from "./InsufficientScopeField";
 import { OAUTH_CATALOG } from "./conformance-catalogs";
+import { acceptsToolArguments } from "./conformance-tool-input";
 
 const OAUTH_CHECK_TITLE = OAUTH_CATALOG.find(
   (entry) => entry.id === INSUFFICIENT_SCOPE_CHECK,
 )?.title;
-import { acceptsToolArguments } from "./conformance-tool-input";
 
 /** One editor for setup drafts and server defaults. */
 export function ConformanceChecksEditor({
@@ -95,6 +98,10 @@ export function ConformanceChecksEditor({
       (!protocolAdvice || (protocolAdvice as string[]).includes(id))
     );
   };
+  const promptValidationContext = `prompt:${probeServer?.name ?? ""}:${probeServer?.connectionStatus ?? ""}:`;
+  const previousPromptValidationContext = useRef(promptValidationContext);
+  const promptValidationContextChanged =
+    previousPromptValidationContext.current !== promptValidationContext;
   // The parts whose draft blocks Run. A protocol field reports as
   // "row|part", and only a picked row's report counts: an off row's field,
   // shown while it is open, is not used. Opened beside the picked log level
@@ -102,6 +109,14 @@ export function ConformanceChecksEditor({
   // own report.
   const blocking = Object.entries(probeValid).flatMap(([report, ok]) => {
     if (ok) return [];
+    if (report.startsWith("prompt:")) {
+      const id = report.slice(promptValidationContext.length);
+      return !promptValidationContextChanged &&
+        report.startsWith(promptValidationContext) &&
+        protocolPicked(id)
+        ? [id]
+        : [];
+    }
     // OAuth runs every check as one flow, so its field counts whenever the
     // suite runs.
     if (report === INSUFFICIENT_SCOPE_CHECK)
@@ -159,8 +174,24 @@ export function ConformanceChecksEditor({
     (probeTools.status === "idle" || probeTools.status === "loading");
   const valid = blocking.length === 0;
   useEffect(() => {
+    if (promptValidationContextChanged) {
+      previousPromptValidationContext.current = promptValidationContext;
+      setProbeValid((current) => {
+        const next = Object.fromEntries(
+          Object.entries(current).filter(([report]) => !report.startsWith("prompt:")),
+        );
+        return Object.keys(next).length === Object.keys(current).length
+          ? current
+          : next;
+      });
+    }
     onValidChange(valid);
-  }, [valid, onValidChange]);
+  }, [
+    valid,
+    onValidChange,
+    promptValidationContextChanged,
+    promptValidationContext,
+  ]);
   return (
     <ConformanceCheckPicker
       versionPin={versionPin}
@@ -196,6 +227,35 @@ export function ConformanceChecksEditor({
                   onChange={onProbesChange}
                   onValidChange={(part, valid) =>
                     setProbeValid((prev) => ({ ...prev, [part]: valid }))
+                  }
+                />
+              ) : suite === "protocol" &&
+                isPromptOverrideCheck(checkId) &&
+                isHttpServer(probeServer) ? (
+                // The Protocol suite runs only over HTTP, so a stdio pick
+                // would never be used.
+                <PromptCheckOverride
+                  key={`${promptValidationContext}${checkId}:${probes.promptOverrides?.[checkId]?.promptName ?? ""}`}
+                  server={probeServer}
+                  picked={shown(checkId)}
+                  override={probes.promptOverrides?.[checkId]}
+                  onChange={(override) => {
+                    const promptOverrides = { ...(probes.promptOverrides ?? {}) };
+                    if (override) promptOverrides[checkId] = override;
+                    else delete promptOverrides[checkId];
+                    onProbesChange({
+                      ...probes,
+                      promptOverrides:
+                        Object.keys(promptOverrides).length > 0
+                          ? promptOverrides
+                          : undefined,
+                    });
+                  }}
+                  onInvalidChange={(valid) =>
+                    setProbeValid((prev) => ({
+                      ...prev,
+                      [`${promptValidationContext}${checkId}`]: valid,
+                    }))
                   }
                 />
               ) : suite === "protocol" &&
@@ -247,6 +307,17 @@ export function ConformanceChecksEditor({
           : undefined
       }
       checkInputStatus={(suite, checkId) => {
+        if (suite === "protocol" && isPromptOverrideCheck(checkId)) {
+          if (!probeServer || !isHttpServer(probeServer)) return undefined;
+          const promptsCapability =
+            probeServer?.connectionStatus === "connected"
+              ? probeServer.initializationInfo?.serverCapabilities?.prompts
+              : undefined;
+          return promptSelectionInputStatus(
+            Boolean(probes.promptOverrides?.[checkId]),
+            promptsCapability,
+          );
+        }
         if (suite === "protocol" && protocolProbes) {
           return outputCheckNotApplicable(suite, checkId)
             ? undefined
