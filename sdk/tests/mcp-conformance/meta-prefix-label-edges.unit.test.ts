@@ -126,8 +126,9 @@ async function run(
     withPing?: boolean;
     withFormat?: boolean;
     badList?: boolean;
+    validList?: boolean;
     login?: boolean;
-    failPing?: boolean;
+    failPing?: 503 | -32603;
     templateError?: 401 | "method-not-found";
     timeoutPing?: boolean;
   } = {}
@@ -161,8 +162,14 @@ async function run(
           );
         });
       }
-      if (method === "ping" && options.failPing)
+      if (method === "ping" && options.failPing === 503)
         return new Response(null, { status: 503 });
+      if (method === "ping" && options.failPing === -32603)
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32603, message: "Internal error" },
+        });
       if (method === "resources/templates/list" && options.templateError) {
         if (options.templateError === 401)
           return new Response(null, { status: 401 });
@@ -199,6 +206,7 @@ async function run(
             ? { resultType: "complete", ttlMs: 0, cacheScope: "private" }
             : {}),
           ...(options.badList ? { _meta: { "1com.example-/x": true } } : {}),
+          ...(options.validList ? { _meta: { "com.example/ok": true } } : {}),
         },
         "resources/list": { resources: [] },
         ping: { _meta: { "com.example/pong": true } },
@@ -279,12 +287,12 @@ describe("audit 5 in the protocol runner", () => {
     expect(check?.status).toBe("passed");
   });
 
-  it("shares one ping and grades separators and label edges independently", async () => {
+  it("grades separators and label edges independently without a fallback ping", async () => {
     const { methods, check, format } = await run(VERSION, {
       withFormat: true,
       badList: true,
     });
-    expect(methods.filter((m) => m === "ping")).toHaveLength(1);
+    expect(methods).not.toContain("ping");
     expect(format?.status).toBe("passed");
     expect(check?.status).toBe("failed");
   });
@@ -292,14 +300,44 @@ describe("audit 5 in the protocol runner", () => {
   it("shares a failed ping between the two metadata checks", async () => {
     const { methods, check, format } = await run(VERSION, {
       withFormat: true,
-      failPing: true,
+      failPing: 503,
     });
     expect(methods.filter((m) => m === "ping")).toHaveLength(1);
     expect(format?.skipReason).toBe("could-not-run");
     expect(check?.skipReason).toBe("could-not-run");
   });
 
-  it("keeps a bad list key when the selected ping times out first", async () => {
+  describe.each(["2025-06-18", "2025-11-25"] as const)("on %s", (version) => {
+    it.each([503, -32603] as const)(
+      "uses valid list labels without a fallback ping that would fail (%s)",
+      async (failPing) => {
+        const { check, methods } = await run(version, {
+          validList: true,
+          failPing,
+        });
+        expect(check).toMatchObject({
+          status: "passed",
+          details: { labelsChecked: 2 },
+        });
+        expect(methods).not.toContain("ping");
+
+        const selected = await run(version, {
+          validList: true,
+          failPing,
+          withPing: true,
+        });
+        expect(selected.check).toMatchObject({
+          status: "passed",
+          details: { labelsChecked: 2 },
+        });
+        expect(
+          selected.methods.filter((method) => method === "ping")
+        ).toHaveLength(1);
+      }
+    );
+  });
+
+  it("grades observed labels when the selected ping times out", async () => {
     const options = { withPing: true, timeoutPing: true };
     const partial = await run(VERSION, options);
     expect(partial.check).toMatchObject({
@@ -311,12 +349,17 @@ describe("audit 5 in the protocol runner", () => {
       status: "failed",
       details: { key: "1com.example-/x" },
     });
+    const valid = await run(VERSION, { ...options, validList: true });
+    expect(valid.check).toMatchObject({
+      status: "passed",
+      details: { labelsChecked: 2 },
+    });
   });
 
   it("keeps a known violation when a different reply is missing", async () => {
-    const partial = await run(VERSION, { failPing: true });
+    const partial = await run(VERSION, { failPing: 503 });
     expect(partial.check?.skipReason).toBe("could-not-run");
-    const bad = await run(VERSION, { badList: true, failPing: true });
+    const bad = await run(VERSION, { badList: true, failPing: 503 });
     expect(bad.check?.status).toBe("failed");
   });
 });

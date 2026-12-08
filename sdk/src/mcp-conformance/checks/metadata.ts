@@ -27,22 +27,26 @@ function needsLogin(error: unknown): boolean {
 // several checks are selected and the request fails without a reply.
 export async function collectMetadata(
   ctx: MCPClientCheckContext,
-  metadata: Parameters<typeof passedResult>[0]
+  metadata: Parameters<typeof passedResult>[0],
+  { skipFallbackPing = false }: { skipFallbackPing?: boolean } = {}
 ): Promise<MCPCheckResult> {
   const start = Date.now();
+  const { answers } = gradeDeclaredListings(ctx, {
+    ...ctx.initializationInfo?.serverCapabilities,
+  });
+  const incompleteListings =
+    Boolean(ctx.unlisted?.length) || Object.keys(answers).length > 0;
   try {
-    if (needsMetadataPing(ctx)) await pingForMetadata(ctx);
+    if (!skipFallbackPing && needsMetadataPing(ctx)) await pingForMetadata(ctx);
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
     return couldNotRunResult(metadata, "Could not read the ping reply.", {
       incomplete: true,
+      pingFailed: !incompleteListings,
       ...(needsLogin(error) ? { status: 401 } : {}),
     });
   }
-  const { answers } = gradeDeclaredListings(ctx, {
-    ...ctx.initializationInfo?.serverCapabilities,
-  });
-  if (ctx.unlisted?.length || Object.keys(answers).length) {
+  if (incompleteListings) {
     const login = [...(ctx.listingErrors?.values() ?? [])].some(needsLogin);
     return couldNotRunResult(metadata, "Could not read all server lists.", {
       incomplete: true,

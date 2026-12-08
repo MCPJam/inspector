@@ -141,7 +141,7 @@ describe("audit 6 metadata prefix labels", () => {
     ]);
   });
 
-  it("keeps the observed format grade when the shared Ping fails", async () => {
+  it("keeps the observed format and edge grades when the shared Ping fails", async () => {
     const { methods, checks } = await run(
       "2025-11-25",
       {
@@ -154,9 +154,10 @@ describe("audit 6 metadata prefix labels", () => {
     expect(checks.find((c) => c.id === "meta-key-prefix-format")?.status).toBe(
       "passed"
     );
-    for (const id of ["meta-key-prefix-label-edges", ID]) {
-      expect(checks.find((c) => c.id === id)?.skipReason).toBe("could-not-run");
-    }
+    expect(checks.find((c) => c.id === "meta-key-prefix-label-edges")?.status).toBe(
+      "passed"
+    );
+    expect(checks.find((c) => c.id === ID)?.skipReason).toBe("could-not-run");
   });
 
   it("warns when a declared list refuses the request", async () => {
