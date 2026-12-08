@@ -199,6 +199,123 @@ describe("/api/web/harness-mcp", () => {
     }
   });
 
+  it("evaluates compact Eval case references on the backend without sealing rules", async () => {
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"),
+      serverId: "srv-a",
+      scopeTurn: crypto.randomUUID(),
+      expiresAtMs: Date.now() + 60_000,
+      policy: {
+        mode: "default",
+        denied: {},
+        known: ["create_item", "read_item"],
+        unknownTool: "allow",
+      },
+      caseToolScope: {
+        iterationId: "iteration_compact",
+        attemptId: "attempt_1",
+        serverName: "fixture",
+        gatedTools: ["create_item"],
+        requireToolApproval: false,
+      },
+    });
+    expect(token).toMatch(/^mcpjps12\./);
+    const writes = mockManager.executeTool.mock.calls.length;
+    const largeArg = `payload-${"x".repeat(3000)}`;
+    const consume = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ answer: "denied", replayed: false, ruleIndex: 0, matched: true }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ answer: "approved", replayed: false, ruleIndex: 1, matched: true }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ answer: "unmanaged", replayed: false, matched: false }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ answer: "refused", replayed: false, matched: false }),
+      );
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "inspector-service-token-for-tests");
+    vi.stubGlobal("fetch", consume);
+    const call = async (name: string, args: Record<string, unknown>, id: number) => {
+      const response = await app.request("/api/web/harness-mcp/srv-a", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-MCPJam-Proxy-Token": token,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()).result;
+    };
+    try {
+      // Ungated tool skips the backend decision route.
+      mockManager.executeTool.mockResolvedValueOnce({
+        content: [{ type: "text", text: "ok" }],
+      });
+      await call("read_item", { id: 1 }, 1);
+      expect(consume).not.toHaveBeenCalled();
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 1);
+
+      // Denied gated tool blocks without executing.
+      expect(
+        clientDenialOf(await call("create_item", { payload: largeArg }, 2)),
+      ).toBe("denied");
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 1);
+
+      // Approved gated tool executes.
+      mockManager.executeTool.mockResolvedValueOnce({
+        content: [{ type: "text", text: "created" }],
+      });
+      await call("create_item", { payload: largeArg }, 3);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 2);
+
+      // Unmanaged response lets the tool execute.
+      mockManager.executeTool.mockResolvedValueOnce({
+        content: [{ type: "text", text: "created-2" }],
+      });
+      await call("create_item", { payload: "other" }, 4);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 3);
+
+      // Refused response blocks as refused.
+      expect(
+        clientDenialOf(await call("create_item", { payload: "blocked" }, 5)),
+      ).toBe("refused");
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 3);
+
+      const posted = consume.mock.calls.map(([url, init]) => ({
+        path: new URL(url).pathname,
+        body: JSON.parse(init.body),
+      }));
+      expect(posted).toHaveLength(4);
+      expect(posted[0]).toMatchObject({
+        path: "/internal/harness/case-tool-decision",
+        body: {
+          iterationId: "iteration_compact",
+          attemptId: "attempt_1",
+          call: {
+            serverName: "fixture",
+            tool: "create_item",
+            input: { payload: largeArg },
+            requireToolApproval: false,
+          },
+        },
+      });
+      expect(posted[0]?.body.orderedMatchingRules).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("refuses signed unattended Swarm MCP calls without dispatching", async () => {
     const token = sealHarnessProxyToken({
       token: webToken("srv-a"), serverId: "srv-a", scopeTurn: crypto.randomUUID(),

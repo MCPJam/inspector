@@ -254,9 +254,9 @@ describe("runHarnessTurn forwards host tool-construction options", () => {
       ...(hosted && { harnessMcpProxy: { plane: "web-authorized" } }),
     });
     const consume = vi.fn()
-      .mockResolvedValueOnce(Response.json({ answer: "denied", ruleIndex: 0, replayed: false }))
-      .mockResolvedValueOnce(Response.json({ answer: "refused", replayed: false }))
-      .mockResolvedValueOnce(Response.json({ answer: "approved", ruleIndex: 1, replayed: false }));
+      .mockResolvedValueOnce(Response.json({ answer: "denied", ruleIndex: 0, replayed: false, matched: true }))
+      .mockResolvedValueOnce(Response.json({ answer: "refused", replayed: false, matched: true }))
+      .mockResolvedValueOnce(Response.json({ answer: "approved", ruleIndex: 1, replayed: false, matched: true }));
     if (hosted) {
       vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example");
       vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "inspector-service-token-for-tests");
@@ -300,10 +300,20 @@ describe("runHarnessTurn forwards host tool-construction options", () => {
     expect(execute).toHaveBeenCalledExactlyOnceWith({ name: "control" }, expect.anything());
     if (hosted) {
       expect(consume.mock.calls.map(([url, init]) => ({
-        path: new URL(url).pathname, rules: JSON.parse(init.body).orderedMatchingRules,
+        path: new URL(url).pathname,
+        call: JSON.parse(init.body).call,
+        orderedMatchingRules: JSON.parse(init.body).orderedMatchingRules,
         authorization: init.headers.authorization,
-      }))).toEqual([[0], [0], [1]].map((rules) => ({
-        path: "/internal/harness/case-tool-decision", rules, authorization: "Bearer test",
+      }))).toEqual(["example", "example", "control"].map((name) => ({
+        path: "/internal/harness/case-tool-decision",
+        call: {
+          serverName: "fixture",
+          tool: "create_item",
+          input: { name },
+          requireToolApproval: false,
+        },
+        orderedMatchingRules: undefined,
+        authorization: "Bearer test",
       })));
     }
     } finally {

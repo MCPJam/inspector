@@ -14,7 +14,7 @@ import type { CaseToolScope } from "../../utils/harness/case-tool-decision";
 type ApprovalDriver = {
   serverIds: ReadonlySet<string>;
   toolNames(serverId: string): readonly string[];
-  proxyScope(serverId: string): Omit<CaseToolScope, "iterationId" | "attemptId">;
+  proxyScope(serverId: string): Omit<CaseToolScope, "iterationId" | "attemptId"> | undefined;
   /** Whether a call to this tool asks for approval before it runs. */
   asks(serverId: string, toolName: string): boolean;
   ask(request: {
@@ -43,7 +43,7 @@ const turnApprovalScope = new AsyncLocalStorage<ReturnType<typeof caseApprovalFo
 type ApprovalRequest = Parameters<ApprovalDriver["ask"]>[0];
 type HostedDecision = (
   request: Pick<ApprovalRequest, "serverId" | "toolName" | "invocationId" | "input" | "signal">,
-  scope: ReturnType<ApprovalDriver["proxyScope"]>,
+  scope: Omit<CaseToolScope, "iterationId" | "attemptId">,
 ) => Promise<ToolApprovalDecision | undefined>;
 
 function caseApprovalForTurn(driver: ApprovalDriver | undefined, promptIndex: number) {
@@ -140,11 +140,27 @@ export function withModelToolApprovals<T>(options: {
   const started = Date.now();
   const driver: ApprovalDriver = {
     serverIds: new Set(options.selectedServerIds),
-    proxyScope: (serverId) => ({
-      rules: parsed.data,
-      serverName: options.serverName(serverId),
-      requireToolApproval: options.requireToolApproval,
-    }),
+    proxyScope: (serverId) => {
+      const serverName = options.serverName(serverId);
+      const gatedTools = Array.from(
+        new Set(
+          parsed.data
+            .filter(
+              (rule) =>
+                rule.server === undefined || rule.server === serverName,
+            )
+            .map((rule) => rule.tool),
+        ),
+      );
+      if (!options.requireToolApproval && gatedTools.length === 0) {
+        return undefined;
+      }
+      return {
+        ...(serverName !== undefined ? { serverName } : {}),
+        ...(gatedTools.length > 0 ? { gatedTools } : {}),
+        requireToolApproval: options.requireToolApproval,
+      };
+    },
     toolNames: (serverId) => parsed.data
       .filter((rule) => rule.server === undefined || rule.server === options.serverName(serverId))
       .map((rule) => rule.tool),
@@ -160,7 +176,11 @@ export function withModelToolApprovals<T>(options: {
       requests.add(invocationId);
       const server = options.serverName(serverId);
       const decision = hostedDecision ? await hostedDecision(
-        { serverId, toolName, invocationId, input, signal }, driver.proxyScope(serverId),
+        { serverId, toolName, invocationId, input, signal },
+        driver.proxyScope(serverId) ?? {
+          ...(server !== undefined ? { serverName: server } : {}),
+          requireToolApproval: true,
+        },
       ) : ledger.decide({
         ...(server !== undefined && { server }),
         tool: toolName,
