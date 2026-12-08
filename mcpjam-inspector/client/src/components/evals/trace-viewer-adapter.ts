@@ -144,6 +144,7 @@ export function adaptTraceToUiMessages(params: {
   toolServerMap?: ToolServerMap;
   connectedServerIds?: string[];
   toolResultDisplay?: ToolResultDisplay;
+  showClientRefusals?: boolean;
   hideInternalScreenshotCalls?: boolean;
 }): AdaptedTraceResult {
   const traceSpans =
@@ -156,7 +157,8 @@ export function adaptTraceToUiMessages(params: {
   const internalScreenshotToolCallIds = params.hideInternalScreenshotCalls
     ? getUnambiguousInternalScreenshotToolCallIds(traceSpans)
     : undefined;
-  const refusedIds = params.toolResultDisplay === "tool-card"
+  const toolResultDisplay = params.toolResultDisplay ?? "sibling-text";
+  const refusedIds = toolResultDisplay === "tool-card" || params.showClientRefusals
     ? new Set(traceSpans.flatMap((span) =>
         span.category === "tool" &&
         (span.clientRefused === true || span.clientDenial === "refused") &&
@@ -173,7 +175,9 @@ export function adaptTraceToUiMessages(params: {
     toolsMetadata: params.toolsMetadata,
     toolServerMap: params.toolServerMap,
     connectedServerIds: params.connectedServerIds,
-    toolResultDisplay: params.toolResultDisplay,
+    toolResultDisplay: refusedIds?.size && toolResultDisplay !== "tool-card"
+      ? (toolCallId) => (refusedIds.has(toolCallId) ? "tool-card" : toolResultDisplay)
+      : toolResultDisplay,
     internalScreenshotToolCallIds,
   });
   // Stabilize message React keys across the streaming-trace → persisted-blob
