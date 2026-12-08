@@ -530,14 +530,14 @@ export function GoalCompletionCard({
                 ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
                 : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
             </div>
+          ) : error ? (
+            <div className="px-3 py-4 text-sm text-destructive">{error}</div>
           ) : isJudgeConfigured && needsOrgModel && requireOrgKeys ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
               {judgeUnset
                 ? "Grading needs an organization judge model. Choose one above to grade this run."
                 : "The previous judge could not run. Grade this run with the selected model."}
             </div>
-          ) : error ? (
-            <div className="px-3 py-4 text-sm text-destructive">{error}</div>
           ) : failedGeneration &&
             cases.length === 0 &&
             ungraded.length === 0 ? (

@@ -1215,12 +1215,21 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
     expect(screen.queryByTestId("suite-header")).toBeNull();
   });
 
-  it.each([true, false])(
-    "only links to judge settings when suite.configure is allowed (%s)",
-    async (canConfigure) => {
+  it.each([
+    { state: "ready", canConfigure: true },
+    { state: "ready", canConfigure: false },
+    { state: "ready", canConfigure: undefined },
+    { state: "loading", canConfigure: undefined },
+    { state: "unavailable", canConfigure: undefined },
+  ])(
+    "only links to judge settings with confirmed access ($state, $canConfigure)",
+    async ({ state, canConfigure }) => {
       capabilitiesResult.current = {
-        state: "ready",
-        capabilities: { permissions: { "suite.configure": canConfigure } },
+        state,
+        capabilities:
+          state === "ready"
+            ? { permissions: { "suite.configure": canConfigure } }
+            : null,
       };
       const navigation = { ...noopNav, toSuiteEdit: vi.fn() };
       try {

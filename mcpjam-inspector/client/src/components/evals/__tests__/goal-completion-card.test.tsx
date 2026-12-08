@@ -728,6 +728,24 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     );
   });
 
+  it("shows a replacement request error instead of the saved refusal guidance", () => {
+    const error = "The judge request failed. Try again.";
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        failedGeneration
+        error={error}
+        run={makeRun({
+          goalCompletionStatus: "failed",
+          goalCompletionErrorCode: "org_keys_required",
+        })}
+      />,
+    );
+    expect(screen.getByText(error)).toBeVisible();
+    expect(screen.queryByText(/Grading needs an organization judge model/)).toBeNull();
+  });
+
   it("requires a new run rather than offering to regrade a finalized required judge", () => {
     const onEditJudge = vi.fn();
     render(
