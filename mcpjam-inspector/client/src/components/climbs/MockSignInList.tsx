@@ -34,18 +34,24 @@ const Mono = ({ children }: { children: ReactNode }) => (
 function SignInRow({
   row,
   canEndOthers,
+  refreshTokens,
   signIn,
   onExpire,
   onEnd,
 }: {
   row: MockSignInRow;
   canEndOthers: boolean;
+  refreshTokens: boolean;
   signIn: MockSignInAction;
   onExpire: (row: MockSignInRow) => void;
   onEnd: (row: MockSignInRow) => void;
 }) {
   const { identity, realAccount: account, lastRefusal: refused } = row;
   const ended = row.endedAt !== undefined;
+  // Without refresh tokens, an expired token leaves the sign-in live but
+  // unusable, so your runs row offers a new sign-in even before it ends.
+  const canSignInAgain =
+    row.mine && row.runSignIn && (ended || !refreshTokens);
   return (
     <li className="space-y-2 py-3">
       <div className="min-w-0 space-y-1">
@@ -103,7 +109,7 @@ function SignInRow({
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {ended && row.mine && row.runSignIn && signIn.start ? (
+        {canSignInAgain && signIn.start ? (
           <Button
             size="sm"
             disabled={signIn.busy}
@@ -246,6 +252,7 @@ export function MockSignInList({
             key={row.id}
             row={row}
             canEndOthers={list.canEndOthers}
+            refreshTokens={refreshTokens}
             signIn={signIn}
             onExpire={(target) => void onExpire(target)}
             onEnd={setPending}

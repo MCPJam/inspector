@@ -168,6 +168,17 @@ describe("Sign-in details", () => {
     expect(state.toast.success).toHaveBeenCalledWith(
       "The access token for MCPJam runs expired. Rounds can't run until you sign in to the mock again.",
     );
+    const runsRow = section(sheet, "Sign-ins").getAllByRole("listitem")[0];
+    await act(async () => {
+      fireEvent.click(within(runsRow).getByRole("button", { name: "Sign in again" }));
+    });
+    expect(state.signInToMock).toHaveBeenCalled();
+  });
+
+  it("offers no new sign-in on a live runs row when the mock issues refresh tokens", () => {
+    const sheet = open(signIn(), { canEndOthers: false, signIns: [runs] });
+    const runsRow = section(sheet, "Sign-ins").getAllByRole("listitem")[0];
+    expect(within(runsRow).queryByRole("button", { name: "Sign in again" })).toBeNull();
   });
 
   it("says when the access token couldn't be expired", async () => {
