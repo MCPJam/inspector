@@ -66,6 +66,10 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
   },
+  "messages-utf8-encoded": {
+    title: "UTF-8 Message Encoding",
+    description: "The server sends every JSON-RPC message in UTF-8.",
+  },
   "tools-list": {
     title: "Tools List",
     description: "Server lists tools with name, description, and input schema.",

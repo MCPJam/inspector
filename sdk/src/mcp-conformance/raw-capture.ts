@@ -58,6 +58,8 @@ export interface RawResponse {
   status: number;
   statusText: string;
   headers: Record<string, string>;
+  /** Updated as a live SSE body is consumed. Never retain the bytes. */
+  utf8?: { invalid: boolean };
   /** Full response body as text ("" for a body-less response). */
   bodyText: string;
   /** Parsed body when the payload is a single JSON document, else undefined. */
@@ -278,11 +280,39 @@ export function decodeResponseBody(
   return parsed === undefined ? {} : { json: parsed };
 }
 
+// The normal decoder replaces bad bytes with U+FFFD, which is also valid
+// text. Check the original chunks separately, including a partial final code
+// point only on a clean EOF. Never change the bytes delivered to the client.
+function validateStream(utf8: {
+  invalid: boolean;
+}): TransformStream<Uint8Array, Uint8Array> {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  function read(chunk?: Uint8Array) {
+    if (utf8.invalid) return;
+    try {
+      decoder.decode(chunk, { stream: chunk !== undefined });
+    } catch {
+      utf8.invalid = true;
+    }
+  }
+  return new TransformStream({
+    transform(chunk, controller) {
+      read(chunk);
+      controller.enqueue(chunk);
+    },
+    flush() {
+      read();
+    },
+  });
+}
+
 async function captureSseBody(
   body: NonNullable<Response["body"]>,
   signal?: AbortSignal
-): Promise<Pick<RawResponse, "bodyText" | "bodyError" | "sse">> {
+): Promise<Pick<RawResponse, "bodyText" | "bodyError" | "sse" | "utf8">> {
+  const utf8 = { invalid: false };
   const reader = body
+    .pipeThrough(validateStream(utf8))
     .pipeThrough(new TextDecoderStream(), { signal })
     .getReader();
   const sse: RawSseEvent[] = [];
@@ -305,7 +335,7 @@ async function captureSseBody(
   }
   // Keep the incomplete tail as evidence, but it was never delivered as an event.
   sse.push(...parseSseEvents(buffer));
-  return { bodyText, sse, ...(bodyError === undefined ? {} : { bodyError }) };
+  return { bodyText, sse, utf8, ...(bodyError === undefined ? {} : { bodyError }) };
 }
 
 interface CaptureOptions {
@@ -382,11 +412,18 @@ async function captureResponse(
   }
 
   const clone = response.clone();
+  const utf8 = { invalid: false };
   // Keep the status line even when the body cannot be read to completion.
   let bodyText = "";
   let bodyError: string | undefined;
   try {
-    bodyText = await clone.text();
+    const bytes = await clone.arrayBuffer();
+    try {
+      bodyText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      utf8.invalid = true;
+      bodyText = new TextDecoder().decode(bytes);
+    }
   } catch (error) {
     bodyError = error instanceof Error ? error.message : String(error);
   }
@@ -395,6 +432,7 @@ async function captureResponse(
     statusText: response.statusText,
     headers: headersToObject(response.headers),
     bodyText,
+    utf8,
   };
   if (bodyError !== undefined) raw.bodyError = bodyError;
   const decoded = decodeResponseBody(contentType, bodyText);
@@ -430,7 +468,9 @@ export function createCapturingFetch(
     }
     const sse: RawSseEvent[] = [];
     captured.sse = sse;
-    const tapped = response.body.pipeThrough(
+    const utf8 = { invalid: false };
+    captured.utf8 = utf8;
+    const tapped = response.body.pipeThrough(validateStream(utf8)).pipeThrough(
       sseFrameTap((frame) => {
         sse.push(frame);
         onFrame(exchange, frame);

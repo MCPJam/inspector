@@ -34,6 +34,7 @@ export const MCP_CHECK_IDS = [
   "completion-complete",
   "completions-capability-declared",
   "capabilities-consistent",
+  "messages-utf8-encoded",
   "tools-list",
   "tools-input-schemas-valid",
   // SEP-2243 (2026-07-28): `x-mcp-header` declarations are part of the tool
@@ -575,6 +576,8 @@ export interface MCPConformanceSuiteResult {
 }
 
 export interface MCPClientCheckContext {
+  /** The handshake and listings already captured by the client. */
+  recorder?: WireObservationRecorder;
   manager: MCPClientManager;
   client: ManagedMcpClient;
   serverId: string;

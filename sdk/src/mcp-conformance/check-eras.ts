@@ -96,6 +96,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "server-initialize": ["legacy"],
   ping: ["legacy"],
   "capabilities-consistent": ["legacy", "modern"],
+  "messages-utf8-encoded": ["legacy", "modern"],
   "server-sse-polling-session": ["legacy"],
   "server-sse-streams-functional": ["legacy"],
   // Client-to-server notifications, the GET stream endpoint and sessions were

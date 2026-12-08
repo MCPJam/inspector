@@ -75,6 +75,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "completion-complete": "side-effecting",
   "completions-capability-declared": "side-effecting",
   "capabilities-consistent": "read-only",
+  "messages-utf8-encoded": "read-only",
   "tools-list": "read-only",
   "tools-input-schemas-valid": "read-only",
   "tools-x-mcp-header-declarations-valid": "passive",

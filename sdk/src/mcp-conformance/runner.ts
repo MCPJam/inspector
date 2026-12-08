@@ -42,6 +42,7 @@ import {
 import { runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
+import { withRecordedUtf8 } from "./checks/messages-utf8.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
 import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
@@ -453,6 +454,7 @@ async function runClientChecks(
         };
 
         const ctx: MCPClientCheckContext = {
+          recorder,
           manager,
           client,
           serverId,
@@ -834,7 +836,7 @@ export class MCPConformanceTest {
     const wireVersion =
       rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
     const checks = [
-      ...clientRun.checks,
+      ...clientRun.checks.map((check) => withRecordedUtf8(check, recorder)),
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,

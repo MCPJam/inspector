@@ -5,6 +5,7 @@ import {
   isJSONRPCErrorResponse,
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
+import { UTF8_CHECK } from "./messages-utf8.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
@@ -611,4 +612,5 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     },
   },
   DECLARED_LIST_ANSWERED_CHECK,
+  UTF8_CHECK,
 ];

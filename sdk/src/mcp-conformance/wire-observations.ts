@@ -183,6 +183,15 @@ function idEchoMismatchOf(
 }
 
 export class WireObservationRecorder {
+  private readonly encodings: Array<{
+    method: string;
+    utf8: { invalid: boolean };
+  }> = [];
+
+  get invalidUtf8On(): string | undefined {
+    return this.encodings.find(({ utf8 }) => utf8.invalid)?.method;
+  }
+
   private readonly entries: ObservedWireMessage[] = [];
   private readonly streams: SseStreamOrigin[] = [];
   private readonly liveStreams = new WeakMap<
@@ -208,6 +217,22 @@ export class WireObservationRecorder {
     const request = asRecord(exchange.request.json);
     const requestMethod =
       typeof request?.method === "string" ? request.method : undefined;
+    // Ignore HTTP login pages and gateway errors. A JSON-RPC error is still
+    // a protocol message, even when it comes with a non-2xx status.
+    const { status, utf8, json, sse, headers } = exchange.response;
+    const isJson = headers["content-type"]?.split(";")[0]?.trim().toLowerCase() === "application/json";
+    if (
+      utf8 &&
+      status !== 401 &&
+      ((status >= 200 && status < 300 && ((requestMethod && isJson) || sse)) ||
+        asRecord(json)?.jsonrpc === "2.0" ||
+        sse?.some((event) => asRecord(event.json)?.jsonrpc === "2.0"))
+    ) {
+      this.encodings.push({
+        method: requestMethod ?? exchange.request.method,
+        utf8,
+      });
+    }
     this.recordResponseHeaders(requestMethod ?? exchange.request.method, exchange.response.headers);
     const requestId = request?.id as ObservedRequestId;
     const sseStream: SseStreamOrigin | undefined =
