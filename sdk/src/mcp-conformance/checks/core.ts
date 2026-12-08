@@ -6,6 +6,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
+import { META_KEY_NAME_CHECK } from "./meta-key-name-edges.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
 import type {
@@ -611,4 +612,5 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     },
   },
   DECLARED_LIST_ANSWERED_CHECK,
+  META_KEY_NAME_CHECK,
 ];

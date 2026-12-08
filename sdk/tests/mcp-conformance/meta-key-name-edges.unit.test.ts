@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
+import { withRecordedMetaKeys } from "../../src/mcp-conformance/checks/meta-key-name-edges.js";
+
+const ID = "meta-key-name-edges";
+
+async function run(
+  listing: Record<string, unknown>,
+  protocolVersion: "2025-03-26" | "2025-06-18" | "2025-11-25" = "2025-11-25"
+) {
+  const result = await new MCPConformanceTest({
+    checkIds: [ID],
+    protocolVersion,
+    serverUrl: "https://example.test/mcp",
+    async fetchFn(input, init) {
+      const request = new Request(input, init);
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const { id, method }: { id?: number | string; method: string } =
+        await request.json();
+      if (id === undefined) return new Response(null, { status: 202 });
+      const replies: Record<string, unknown> = {
+        initialize: {
+          protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: "metadata", version: "1" },
+        },
+        "tools/list": { tools: [], ...listing },
+        "resources/list": { resources: [] },
+        "resources/templates/list": { resourceTemplates: [] },
+        "prompts/list": { prompts: [] },
+      };
+      return Response.json({ jsonrpc: "2.0", id, result: replies[method] });
+    },
+  }).run();
+  expect(result.checks).toHaveLength(1);
+  return result.checks[0]!;
+}
+
+describe(ID, () => {
+  it("grades only the first and last characters of a nonempty name", async () => {
+    const keys = [
+      "",
+      "com.example/",
+      "a",
+      "7",
+      "com.example/A-_.9",
+      "-prefix/x",
+      "a!b",
+    ];
+    const _meta = Object.fromEntries(keys.map((key) => [key, true]));
+    expect(await run({ _meta }, "2025-06-18")).toMatchObject({
+      status: "passed",
+      details: { keysChecked: keys.length },
+    });
+  });
+
+  it.each(["com.example/-x_", "-x", "a.", "x_", "é1", "1中", "x\n"])(
+    "identifies the offending key %j even beside a valid key",
+    async (key) => {
+      expect(await run({ _meta: { ui: {}, [key]: true } })).toMatchObject({
+        status: "failed",
+        details: { key, method: "tools/list" },
+      });
+    }
+  );
+
+  it("checks tool metadata without treating schema properties or metadata values as MCP fields", async () => {
+    const tool = {
+      name: "example",
+      inputSchema: { type: "object", properties: { _meta: { "-x": {} } } },
+      _meta: { ui: { _meta: { "-x": 1 } } },
+    };
+    expect(await run({ tools: [tool] })).toMatchObject({
+      status: "passed",
+      details: { keysChecked: 1 },
+    });
+    expect(
+      await run({ tools: [{ ...tool, _meta: { "-x": 1 } }] })
+    ).toMatchObject({
+      status: "failed",
+      details: { key: "-x" },
+    });
+  });
+
+  it("skips a run without keys and checks later prompt content when present", async () => {
+    const check = await run({ _meta: {} });
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
+    const later = {
+      origin: "POST prompts/get",
+      requestMethod: "prompts/get",
+      message: {
+        result: {
+          messages: [{ content: { resource: { _meta: { "x-": 1 } } } }],
+        },
+      },
+    };
+    const earlier = Array.from(
+      { length: Number(check.details?.messagesChecked) },
+      () => ({ origin: "POST", message: {} })
+    );
+    expect(withRecordedMetaKeys(check, [...earlier, later])).toMatchObject({
+      status: "failed",
+      details: { key: "x-", method: "prompts/get" },
+    });
+  });
+
+  it("skips 2025-03-26 even when the reply contains a bad name", async () => {
+    expect(await run({ _meta: { "-x": true } }, "2025-03-26")).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
+  });
+
+  it("reports a login wall as could-not-run", async () => {
+    const result = await new MCPConformanceTest({
+      serverUrl: "https://example.test/mcp",
+      protocolVersion: "2025-11-25",
+      checkIds: [ID],
+      fetchFn: async () => new Response(null, { status: 401 }),
+    }).run();
+    expect(result.checks[0]).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { missingInput: "login" },
+    });
+  });
+});

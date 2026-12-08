@@ -134,10 +134,11 @@ export interface ConformanceProfile {
  * v2026-12-06.8 adds the S231 error response id check.
  * v2026-12-06.9 adds the S126 missing Mcp-Param header check.
  * v2026-12-06.10 adds the S147 input required only on supported requests check.
+ * v2026-12-07.1 adds the Audit-7 metadata key name check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-06.10",
+  version: "2026-12-07.1",
   scored: [
     "server-initialize",
     "ping",
@@ -145,6 +146,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "logging-capability-declared",
     "completion-complete",
     "capabilities-consistent",
+    "meta-key-name-edges",
     "tools-list",
     "tools-input-schemas-valid",
     "tools-x-mcp-header-declarations-valid",

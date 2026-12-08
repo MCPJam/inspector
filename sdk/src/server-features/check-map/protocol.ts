@@ -24,6 +24,8 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.initialize",
     "lifecycle.server-discover",
   ],
+  // A key can appear on many different server messages and descriptors.
+  "meta-key-name-edges": "excluded",
   "tools-list": ["tools.list"],
   "tools-input-schemas-valid": ["tools.input-schema"],
   "tools-x-mcp-header-declarations-valid": ["transport-behavior.x-mcp-header"],

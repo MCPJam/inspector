@@ -96,6 +96,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "server-initialize": ["legacy"],
   ping: ["legacy"],
   "capabilities-consistent": ["legacy", "modern"],
+  "meta-key-name-edges": ["legacy", "modern"],
   "server-sse-polling-session": ["legacy"],
   "server-sse-streams-functional": ["legacy"],
   // Client-to-server notifications, the GET stream endpoint and sessions were
@@ -173,6 +174,7 @@ export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
 > = {
   "modern-tool-output-schema-conformant": "2025-06-18",
   "resource-custom-uri-scheme-rfc3986": "2025-06-18",
+  "meta-key-name-edges": "2025-06-18",
 };
 
 /**

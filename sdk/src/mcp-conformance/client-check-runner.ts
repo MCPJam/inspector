@@ -50,6 +50,7 @@ const CONNECTION_DATA_CHECK_IDS = new Set<MCPCheckId>([
   "server-initialize",
   "modern-client-handshake",
   "capabilities-consistent",
+  "meta-key-name-edges",
 ]);
 
 /**

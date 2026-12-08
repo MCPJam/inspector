@@ -94,7 +94,8 @@ describe("MCPConformanceTest", () => {
       expect(
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
-      expect(result.categorySummary.core.passed).toBe(6);
+      // The mock's dashboard tool carries a valid _meta.ui key.
+      expect(result.categorySummary.core.passed).toBe(7);
       // `protocol-invalid-method-error`, `error-response-echoes-request-id`
       // and `wire-schema-valid`: all three are era-neutral, so they run and
       // pass on this legacy fixture too.

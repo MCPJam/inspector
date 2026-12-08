@@ -44,6 +44,7 @@ import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
+import { withRecordedMetaKeys } from "./checks/meta-key-name-edges.js";
 import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
 import { withRecordedServerRequestsOnStream } from "./checks/server-requests-on-stream.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
@@ -460,6 +461,7 @@ async function runClientChecks(
           initializationInfo,
           connectDurationMs,
           listingErrors,
+          observations: recorder.observations,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
           promptArguments: Object.fromEntries(
@@ -748,10 +750,7 @@ export class MCPConformanceTest {
       void captureConformanceRun("sdk", { suite: "protocol", mode: "single" });
     const startedAt = Date.now();
     const selectedCheckIds = buildCheckSelection(this.config);
-    // ONE record for the whole run, opened before the first byte moves. The
-    // raw families run concurrently and each builds its own requests, so
-    // "everything this run observed" only exists if something collects it —
-    // which is what the wire-schema check reads.
+    // The schema and metadata checks share one record across all families.
     const recorder = new WireObservationRecorder();
     const clientRun = await runClientChecks(
       this.config,
@@ -818,9 +817,7 @@ export class MCPConformanceTest {
       if (advice) rawReadiness.push(advice);
     }
 
-    // LAST, and deliberately not inside the `Promise.all` above: its subject is
-    // everything the other families made the server say, so it has to run after
-    // all of them or it would grade a partial record and call it complete.
+    // Wait for every family so the schema check sees the whole record.
     const wireSchema = await runWireSchemaCheck(
       rawContext,
       rawSelection,
@@ -834,7 +831,9 @@ export class MCPConformanceTest {
     const wireVersion =
       rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
     const checks = [
-      ...clientRun.checks,
+      ...clientRun.checks.map((check) =>
+        withRecordedMetaKeys(check, recorder.observations)
+      ),
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,

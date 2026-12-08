@@ -69,6 +69,7 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#capability-negotiation`,
     modern: `${MODERN_SPEC}/server/discover`,
   },
+  "meta-key-name-edges": bothEras("/basic/index#_meta"),
   "tools-list": bothEras("/server/tools#listing-tools"),
   "tools-input-schemas-valid": bothEras("/server/tools#tool"),
   "tools-x-mcp-header-declarations-valid": {

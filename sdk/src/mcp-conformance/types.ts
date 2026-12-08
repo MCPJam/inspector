@@ -34,6 +34,7 @@ export const MCP_CHECK_IDS = [
   "completion-complete",
   "completions-capability-declared",
   "capabilities-consistent",
+  "meta-key-name-edges",
   "tools-list",
   "tools-input-schemas-valid",
   // SEP-2243 (2026-07-28): `x-mcp-header` declarations are part of the tool
@@ -583,6 +584,8 @@ export interface MCPClientCheckContext {
   /** How long the connect (the initialize handshake) took, in ms. */
   connectDurationMs?: number;
   listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
+  /** Server messages before the client strips protocol metadata. */
+  observations?: WireObservationRecorder["observations"];
   availableTools: string[];
   availablePrompts: string[];
   /** Argument names each listed prompt declares, and the ones it marks `required`, keyed by prompt name. */

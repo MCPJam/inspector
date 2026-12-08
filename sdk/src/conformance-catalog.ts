@@ -66,6 +66,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
   },
+  "meta-key-name-edges": {
+    title: "Metadata Key Names",
+    description:
+      "The server starts and ends each nonempty name in a _meta key with a letter (A–Z or a–z) or a digit (0–9).",
+  },
   "tools-list": {
     title: "Tools List",
     description: "Server lists tools with name, description, and input schema.",
