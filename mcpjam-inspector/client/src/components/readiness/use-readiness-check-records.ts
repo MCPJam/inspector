@@ -69,6 +69,7 @@ export function useResultHistory(
   readinessKind: DirectoryFlow["directory"],
   submissionId?: string,
   resultsRunId?: string,
+  packageVersions?: readonly { pluginVersionId: string }[],
 ): RunHistory | undefined {
   const load = useCallback(
     async (signal: AbortSignal): Promise<RunHistory> => {
@@ -77,16 +78,18 @@ export function useResultHistory(
         SCAN_LIMIT,
         signal,
       );
-      const completed = rows.filter(
-        (row) =>
-          row.submissionId === submissionId && row.status === "completed",
+      const completed = rows.filter((row) =>
+        row.submissionId === submissionId && row.status === "completed" &&
+        (readinessKind !== "openai" || packageVersions?.some(
+          (version) => version.pluginVersionId === row.pluginVersionId,
+        )),
       );
       const current = completed.find((run) => run.id === resultsRunId);
       // The oldest run on a full page is not a confirmed baseline.
-      const baseline = completed.at(-1);
-      if (rows.length === SCAN_LIMIT || !current || !baseline) {
+      if (rows.length === SCAN_LIMIT || !current) {
         return { checkedAt: current?.updatedAt, unavailable: true };
       }
+      const baseline = completed.at(-1) ?? current;
       try {
         const original =
           baseline.id === current.id
@@ -98,7 +101,7 @@ export function useResultHistory(
         return { checkedAt: current.updatedAt, unavailable: true };
       }
     },
-    [projectId, serverId, readinessKind, submissionId, resultsRunId],
+    [projectId, serverId, readinessKind, submissionId, resultsRunId, packageVersions],
   );
   const history = useReadinessResource(
     submissionId && resultsRunId ? load : undefined,

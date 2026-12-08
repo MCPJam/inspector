@@ -99,7 +99,9 @@ export function DirectoryChecks({
     (entry) => entry.pluginVersionId === selectedVersion,
   )?.pluginVersionId;
   const resultsRunId = view?.resultsRunId ?? undefined;
-  const history = useResultHistory(projectId, server.id, flow.directory, submissionId, resultsRunId);
+  const history = useResultHistory(
+    projectId, server.id, flow.directory, submissionId, resultsRunId, plugin?.versions,
+  );
   const windowRun = run.run;
   const running =
     launching ||
@@ -294,7 +296,7 @@ export function DirectoryChecks({
         <ReadinessCheckProgress
           blockers={totals.blockers}
           progress={progress}
-          unavailable={history?.unavailable}
+          unavailable={!history || history.unavailable}
           status={progressStatus}
           onBack={() => setShowProgress(false)}
         />
