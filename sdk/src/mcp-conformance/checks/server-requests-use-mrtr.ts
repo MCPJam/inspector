@@ -19,6 +19,7 @@
 
 import type { MCPCheckResult } from "../types.js";
 import {
+  dispatched,
   jsonRpcError,
   jsonRpcMessages,
   jsonRpcResult,
@@ -61,24 +62,9 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/**
- * One answer as a client gets it. An SSE event counts once its blank line
- * closed it (SSE drops a cut-off tail), and only as a message event: the
- * client SDK skips other named events.
- */
-function delivered(result: RawHttpResult): RawHttpResult {
-  if (!result.sse) return result;
-  return {
-    ...result,
-    sse: result.sse.filter(
-      (event) => event.terminated && (!event.event || event.event === "message")
-    ),
-  };
-}
-
 /** The messages the server sent on one answer. */
 function messagesOn(result: RawHttpResult): unknown[] {
-  return jsonRpcMessages(delivered(result));
+  return jsonRpcMessages(dispatched(result));
 }
 
 /**
@@ -158,7 +144,7 @@ export async function runServerRequestsUseMrtrCheck(
   // as sent.
   const probeDeps: InputRequestDeps = {
     ...deps,
-    send: async (params, round) => delivered(await deps.send(params, round)),
+    send: async (params, round) => dispatched(await deps.send(params, round)),
   };
   let called: Awaited<ReturnType<typeof callInputRequestProbe>>;
   try {
@@ -211,7 +197,7 @@ export async function runServerRequestsUseMrtrCheck(
 
   // The stream ended (or the timer did) before the answer to the call, and
   // carried no request before that: nothing to grade either way. An answer
-  // cut off before its blank line is missing here too (see `delivered`).
+  // cut off before its blank line is missing here too (see `dispatched`).
   if (
     result.sse &&
     result.status >= 200 &&
