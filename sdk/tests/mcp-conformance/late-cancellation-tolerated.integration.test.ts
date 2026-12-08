@@ -32,6 +32,7 @@ async function run(
     | "cancel-rejected"
     | "cancel-error-200"
     | "cancel-batch-error-200"
+    | "cancel-undelimited-error"
     | "unrelated"
     | "sse"
     | "sse-batch"
@@ -111,6 +112,16 @@ async function run(
         case "notifications/initialized":
           return new Response(null, { status: 202 });
         case "notifications/cancelled":
+          if (mode === "cancel-undelimited-error") {
+            return new Response(
+              `data: ${JSON.stringify({
+                jsonrpc: "2.0",
+                id: null,
+                error: { code: -32602, message: "Cancellation rejected" },
+              })}\n`,
+              { headers: { "Content-Type": "text/event-stream" } }
+            );
+          }
           if (mode === "cancel-batch-error-200") {
             return new Response(
               `data: ${JSON.stringify([
@@ -350,6 +361,16 @@ describe(ID, () => {
       error: {
         message: "The server rejected the cancellation notification (HTTP 200).",
       },
+    });
+    expect(sent.filter(({ body }) => body?.method === "ping")).toHaveLength(1);
+  });
+
+  it("does not grade a follow-up after an undelimited cancellation error", async () => {
+    const { check, sent } = await run("2025-11-25", "cancel-undelimited-error");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: expect.stringContaining("empty acknowledgment") },
     });
     expect(sent.filter(({ body }) => body?.method === "ping")).toHaveLength(1);
   });

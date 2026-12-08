@@ -170,6 +170,13 @@ export async function runLateCancellationCheck(ctx: RawHttpCheckContext) {
         { status: cancellation.status }
       );
     }
+    if (cancellation.bodyText !== "" || cancellation.bodyError !== undefined) {
+      return couldNotRunResult(
+        meta,
+        `The cancellation notification did not return a confirmed empty acknowledgment (HTTP ${cancellation.status}).`,
+        { status: cancellation.status }
+      );
+    }
 
     const followUpId = 3;
     step = "The follow-up ping";
