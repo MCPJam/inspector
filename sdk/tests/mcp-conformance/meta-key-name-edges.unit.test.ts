@@ -6,7 +6,8 @@ const ID = "meta-key-name-edges";
 
 async function run(
   listing: Record<string, unknown>,
-  protocolVersion: "2025-03-26" | "2025-06-18" | "2025-11-25" = "2025-11-25"
+  protocolVersion: "2025-03-26" | "2025-06-18" | "2025-11-25" = "2025-11-25",
+  refused?: "tools/list" | "resources/templates/list" | "prompts/list"
 ) {
   const result = await new MCPConformanceTest({
     checkIds: [ID],
@@ -18,10 +19,20 @@ async function run(
       const { id, method }: { id?: number | string; method: string } =
         await request.json();
       if (id === undefined) return new Response(null, { status: 202 });
+      if (method === refused) {
+        if (method === "resources/templates/list") {
+          return new Response(null, { status: 401 });
+        }
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32601, message: "Method not found" },
+        });
+      }
       const replies: Record<string, unknown> = {
         initialize: {
           protocolVersion,
-          capabilities: { tools: {} },
+          capabilities: { tools: {}, resources: {} },
           serverInfo: { name: "metadata", version: "1" },
         },
         "tools/list": { tools: [], ...listing },
@@ -112,6 +123,69 @@ describe(ID, () => {
       status: "skipped",
       skipReason: "not-applicable",
     });
+  });
+
+  it("warns for a refused declared list and accepts a missing optional one", async () => {
+    expect(await run({}, "2025-11-25", "tools/list")).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(await run({}, "2025-11-25", "prompts/list")).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
+  });
+
+  it("retains the login marker for a template list behind a login wall", async () => {
+    const check = await run({}, "2025-11-25", "resources/templates/list");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { missingInput: "login" },
+    });
+  });
+
+  it("checks URL elicitation parameters only in the defined error and revision", async () => {
+    const check = await run({});
+    const earlier = Array.from(
+      { length: Number(check.details?.messagesChecked) },
+      () => ({ origin: "POST", message: {} })
+    );
+    const data = { elicitations: [{ _meta: { "com.example/_order": true } }] };
+    const reply = (code: number, version: string) =>
+      withRecordedMetaKeys(
+        check,
+        [
+          ...earlier,
+          { origin: "POST tools/call", message: { error: { code, data } } },
+        ],
+        version
+      );
+    expect(reply(-32042, "2025-11-25")).toMatchObject({
+      status: "failed",
+      details: { key: "com.example/_order" },
+    });
+    expect(reply(-32603, "2025-11-25").skipReason).toBe("not-applicable");
+    expect(reply(-32042, "2026-07-28").skipReason).toBe("not-applicable");
+  });
+
+  it("keeps a violation seen before a timeout, while preserving setup skips", async () => {
+    const base = await run({});
+    const blocked = {
+      ...base,
+      skipReason: "could-not-run" as const,
+      details: { blockedBy: "ping" },
+    };
+    const observations = [
+      {
+        origin: "POST initialize",
+        message: { result: { _meta: { "x-": true } } },
+      },
+    ];
+    expect(withRecordedMetaKeys(blocked, observations).status).toBe("failed");
+    expect(withRecordedMetaKeys(blocked, [])).toBe(blocked);
+    const login = { ...blocked, details: { missingInput: "login" } };
+    expect(withRecordedMetaKeys(login, observations)).toBe(login);
   });
 
   it("reports a login wall as could-not-run", async () => {

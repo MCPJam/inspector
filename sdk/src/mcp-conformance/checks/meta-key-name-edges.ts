@@ -1,8 +1,12 @@
+import { SdkHttpError } from "@modelcontextprotocol/client";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import { isAuthorizationRefusal } from "../../conformance-authorization.js";
+import { BLOCKED_BY_DETAIL } from "../../conformance-blocked.js";
+import { MCP_ERROR_CODES } from "../../mcp-client-manager/mcp-error-codes.js";
 import { CHECK_FIRST_PROTOCOL_VERSION } from "../check-eras.js";
 import type { MCPCheckResult, MCPClientCheckDefinition } from "../types.js";
 import type { ObservedWireMessage } from "../wire-observations.js";
+import { gradeDeclaredListings } from "./capability-listings.js";
 import {
   couldNotRunResult,
   failedResult,
@@ -35,9 +39,20 @@ const CHILD_FIELDS = [
   "params",
 ] as const;
 
-function* metadataKeys(message: unknown): Generator<string> {
+function* metadataKeys(message: unknown, version?: string): Generator<string> {
   if (!isRecord(message)) return;
   const pending = [message.result, message.params];
+  // Only 2025-11-25 defines this error payload as MCP request parameters.
+  const error = message.error;
+  if (
+    version === "2025-11-25" &&
+    isRecord(error) &&
+    error.code === MCP_ERROR_CODES.UrlElicitationRequired &&
+    isRecord(error.data) &&
+    Array.isArray(error.data.elicitations)
+  ) {
+    for (const request of error.data.elicitations) pending.push(request);
+  }
   while (pending.length) {
     const item = pending.pop();
     if (!isRecord(item)) continue;
@@ -61,6 +76,7 @@ function* metadataKeys(message: unknown): Generator<string> {
 // graded here. An empty name is allowed, even after a slash.
 function grade(
   observations: readonly ObservedWireMessage[],
+  protocolVersion?: string,
   offset = 0,
   previousCount = 0
 ): MCPCheckResult {
@@ -69,9 +85,11 @@ function grade(
   let keysChecked = previousCount;
   for (const entry of observations.slice(offset)) {
     const version =
-      entry.requestProtocolVersion ?? entry.sseStream?.protocolVersion;
+      entry.requestProtocolVersion ??
+      entry.sseStream?.protocolVersion ??
+      protocolVersion;
     if (version && first && version < first) continue;
-    for (const key of metadataKeys(entry.message)) {
+    for (const key of metadataKeys(entry.message, version)) {
       keysChecked++;
       const name = key.slice(key.indexOf("/") + 1);
       if (!name || (/^[A-Za-z0-9]/.test(name) && /[A-Za-z0-9]$/.test(name))) {
@@ -100,11 +118,16 @@ export const META_KEY_NAME_CHECK: MCPClientCheckDefinition = {
         "No server messages were available to check."
       );
     }
-    const result = grade(ctx.observations);
+    const result = grade(ctx.observations, ctx.config.protocolVersion);
     if (result.status === "failed") return result;
-    if (ctx.unlisted?.length) {
+    const { answers } = gradeDeclaredListings(ctx, {
+      ...ctx.initializationInfo?.serverCapabilities,
+    });
+    if (ctx.unlisted?.length || Object.keys(answers).length) {
       const login = [...(ctx.listingErrors?.values() ?? [])].some(
-        isAuthorizationRefusal
+        (error) =>
+          isAuthorizationRefusal(error) ||
+          (error instanceof SdkHttpError && error.data.status === 401)
       );
       return couldNotRunResult(
         meta,
@@ -119,9 +142,18 @@ export const META_KEY_NAME_CHECK: MCPClientCheckDefinition = {
 /** Include later replies and notifications without changing version or setup skips. */
 export function withRecordedMetaKeys(
   check: MCPCheckResult,
-  observations: readonly ObservedWireMessage[]
+  observations: readonly ObservedWireMessage[],
+  protocolVersion?: string
 ): MCPCheckResult {
   if (check.id !== ID) return check;
+  // The session can break after a bad key has already arrived.
+  if (
+    check.skipReason === "could-not-run" &&
+    check.details?.[BLOCKED_BY_DETAIL]
+  ) {
+    const observed = grade(observations, protocolVersion);
+    return observed.status === "failed" ? observed : check;
+  }
   const { messagesChecked, keysChecked } = check.details ?? {};
   if (
     typeof messagesChecked !== "number" ||
@@ -130,7 +162,12 @@ export function withRecordedMetaKeys(
   ) {
     return check;
   }
-  const result = grade(observations, messagesChecked, keysChecked);
+  const result = grade(
+    observations,
+    protocolVersion,
+    messagesChecked,
+    keysChecked
+  );
   if (check.skipReason === "could-not-run" && result.status !== "failed") {
     return check;
   }
