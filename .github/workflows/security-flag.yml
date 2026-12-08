@@ -1,8 +1,9 @@
 name: Security Flag Triage
 
 # A `security` label on a PR, or a security keyword in a PR comment or review
-# from a person, opens a `security-triage` issue with an owner and the
-# remediation SLA (.github/scripts/security-flag.mjs, STI-293).
+# from a person (posted, or added by an edit), opens a `security-triage` issue
+# with an owner and the remediation SLA (.github/scripts/security-flag.mjs,
+# STI-293).
 #
 # The script always runs from the default branch: nothing from the PR is
 # checked out. The label uses `pull_request_target` so it works on fork PRs
@@ -13,11 +14,11 @@ on:
   pull_request_target:
     types: [labeled]
   issue_comment:
-    types: [created]
+    types: [created, edited]
   pull_request_review_comment:
-    types: [created]
+    types: [created, edited]
   pull_request_review:
-    types: [submitted]
+    types: [submitted, edited]
 
 permissions: {}
 

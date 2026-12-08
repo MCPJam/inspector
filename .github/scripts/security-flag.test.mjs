@@ -157,3 +157,67 @@ test("a failed move leaves the duplicate issue open", () => {
   assert.throws(() => routeFlag("o/r", flag, gh.run), /HTTP 502/);
   assert.ok(!gh.calls.includes("close 31"));
 });
+
+// The comment Snyk posted on MCPJam/mcpjam-backend#3349 from a member's account.
+const SNYK_PASSED = [
+  "### :white_check_mark: **Snyk checks have passed. No issues have been found so far.**",
+  "",
+  "| Status | Scan Engine | Critical | High | Medium | Low | Total (0) |",
+  "|---|---|---|---|---|---|---|",
+  "| :white_check_mark: | Open Source Security| 0 | 0 | 0 | 0 | [ 0 issues](https://app.snyk.io/org/o/pr-checks/1?source=prChecksComment) |",
+  "",
+  ":computer: Catch issues earlier using the plugins for [VS Code](https://marketplace.visualstudio.com/items?itemName=snyk-security.snyk-vulnerability-scanner).",
+].join("\n");
+
+test("Snyk's check summary from a member's account raises nothing", () => {
+  const snyk = {
+    issue: { number: 3349 },
+    comment: comment(SNYK_PASSED).comment,
+  };
+  assert.equal(flagFrom("issue_comment", snyk), null);
+  assert.equal(
+    flagFrom("issue_comment", {
+      ...snyk,
+      action: "edited",
+      changes: { body: { from: "" } },
+    }),
+    null,
+  );
+});
+
+const edited = (from, to) => ({
+  ...comment(to),
+  action: "edited",
+  changes: from === undefined ? {} : { body: { from } },
+});
+
+test("an edit flags only when it adds the keyword", () => {
+  assert.equal(
+    flagFrom(
+      "pull_request_review_comment",
+      edited("LGTM", "Wait, this route is SSRF-able"),
+    ).how,
+    'the keyword "SSRF"',
+  );
+  assert.equal(
+    flagFrom(
+      "pull_request_review_comment",
+      edited("Possible SSRF", "Possible SSRF here"),
+    ),
+    null,
+  );
+  assert.equal(
+    flagFrom("pull_request_review_comment", edited(undefined, "Possible SSRF")),
+    null,
+  );
+  const review = {
+    pull_request: { number: 13 },
+    review: comment("Blocking: XSS").comment,
+    action: "edited",
+    changes: { body: { from: null } },
+  };
+  assert.equal(
+    flagFrom("pull_request_review", review).how,
+    'the keyword "XSS"',
+  );
+});

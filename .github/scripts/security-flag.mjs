@@ -20,7 +20,15 @@ const OWNER = "chelojimenez";
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]);
 const KEYWORDS =
   /\b(security|vulnerab\w*|exploit\w*|CVE-\d{4}-\d+|GHSA(-[a-z0-9]{4}){3}|RCE|SSRF|XSS|code execution|auth bypass|privilege escalation)\b/i;
+// Snyk's PR check summary comes from a member's own account and names
+// "Open Source Security", so it would flag nearly every PR.
+const SNYK_CHECK = /^#+[^\n]*Snyk checks have /;
 const DAY = 24 * 60 * 60 * 1000;
+
+function keywordIn(body) {
+  if (!body || SNYK_CHECK.test(body)) return null;
+  return KEYWORDS.exec(body);
+}
 
 /** The flag an event raises, or null when it raises none. */
 export function flagFrom(eventName, payload) {
@@ -40,8 +48,13 @@ export function flagFrom(eventName, payload) {
       : payload.pull_request.number;
   if (item.user.type === "Bot" || !TRUSTED.has(item.author_association))
     return null;
-  const match = KEYWORDS.exec(item.body ?? "");
+  const match = keywordIn(item.body);
   if (!match) return null;
+  // An edit flags only when it adds the keyword, so editing a flagged comment
+  // posts nothing new.
+  const before = payload.changes?.body;
+  if (payload.action === "edited" && (!before || keywordIn(before.from)))
+    return null;
   return {
     pr,
     url: item.html_url,
