@@ -156,6 +156,20 @@ describe("S494 stream notifications belong to the request", () => {
     expect(check.error?.message).toContain('"someone-else"');
   });
 
+  it("keeps a long token and many tokens short in the report", async () => {
+    const long = "x".repeat(10_000);
+    const tokens = [long, ...Array.from({ length: 14 }, (_, i) => `t${i}`)];
+    const { fetchFn } = server((body) =>
+      sse(...tokens.map((token) => progress(token)), result(body.id))
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("carried 15 notification(s)");
+    expect(check.error?.message.length).toBeLessThan(1_000);
+    expect(check.details?.unrelatedNotifications).toHaveLength(11);
+    expect(check.details?.unrelatedNotifications).toContain("and 5 more");
+  });
+
   it("leaves a progress notification with no token to the schema check", async () => {
     const { fetchFn } = server((body) =>
       sse(

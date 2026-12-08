@@ -207,6 +207,15 @@ function unfinishedCall(
   };
 }
 
+/** Server text kept in a report is cut to this many characters. */
+const MAX_TEXT = 80;
+/** At most this many distinct reasons are listed; the count covers the rest. */
+const MAX_REASONS = 10;
+
+function shortText(text: string): string {
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text;
+}
+
 /** Why one notification is not about this request, or undefined when it may be. */
 export function unrelatedReason(
   notification: Record<string, unknown>,
@@ -220,7 +229,7 @@ export function unrelatedReason(
     const token = asRecord(notification.params)?.progressToken;
     // A missing token is the schema's to grade (Wire Schema Valid).
     if (token !== undefined && token !== progressToken) {
-      return `notifications/progress for token ${JSON.stringify(token)}`;
+      return `notifications/progress for token ${shortText(JSON.stringify(token) ?? String(token))}`;
     }
   }
   return undefined;
@@ -276,7 +285,11 @@ export async function runStreamNotificationsCheck(
     )
     .filter((reason): reason is string => reason !== undefined);
   if (unrelated.length > 0) {
-    const reasons = [...new Set(unrelated)];
+    const distinct = [...new Set(unrelated)];
+    const reasons = distinct.slice(0, MAX_REASONS);
+    if (distinct.length > reasons.length) {
+      reasons.push(`and ${distinct.length - reasons.length} more`);
+    }
     return failedResult(
       meta,
       Date.now() - startedAt,
