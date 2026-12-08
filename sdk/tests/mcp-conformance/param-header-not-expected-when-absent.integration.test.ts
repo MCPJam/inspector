@@ -7,6 +7,8 @@ const FIXTURE = { toolName: REGION_TOOL };
 
 async function run(options: {
   required?: boolean;
+  listUnauthorized?: boolean;
+  integerZone?: boolean;
   args?: Record<string, unknown>;
   refusal?: { status: number; code?: number };
   gatewayResult?: boolean;
@@ -34,9 +36,13 @@ async function run(options: {
       const body = JSON.parse(String(init?.body));
       requests.push(body.method);
       if (body.method === "tools/list") {
+        if (options.listUnauthorized) return new Response(null, { status: 401 });
         const listing = await (await server(input, init)).json();
         const schema = listing.result.tools[0].inputSchema;
-        schema.properties.zone = { type: "string", "x-mcp-header": "Zone" };
+        schema.properties.zone = {
+          type: options.integerZone ? "integer" : "string",
+          "x-mcp-header": "Zone",
+        };
         if (options.required) schema.required = ["region", "zone"];
         return Response.json(listing);
       }
@@ -101,6 +107,29 @@ describe("S488: absent tool parameter headers", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("asks for login when tools/list returns 401", async () => {
+    const { check, calls } = await run({ listUnauthorized: true });
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { missingInput: "login", httpStatus: 401 },
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("skips a fixture when a supplied integer cannot be mirrored", async () => {
+    const { check, calls } = await run({
+      integerZone: true,
+      args: { zone: Number.MAX_SAFE_INTEGER + 1 },
+    });
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { missingInput: "absentParamHeaderProbe" },
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   it("W1: a 401 from the tool endpoint is not a server failure", async () => {
     const { check, calls } = await run({ refusal: { status: 401 } });
     expect(check).toMatchObject({
@@ -139,6 +168,12 @@ describe("S488: absent tool parameter headers", () => {
   });
 
   it.each([
+    ["both a result and a header error", (id: number) => ({
+      jsonrpc: "2.0", id, result: {}, error: { code: -32020, message: "Header missing" },
+    })],
+    ["a result with a null error", (id: number) => ({
+      jsonrpc: "2.0", id, result: {}, error: null,
+    })],
     ["a bare result", () => ({ result: {} })],
     ["a result without an id", () => ({ jsonrpc: "2.0", result: {} })],
     ["a result with the wrong id", (id: number) => ({ jsonrpc: "2.0", id: id + 1, result: {} })],
