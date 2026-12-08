@@ -1,4 +1,6 @@
 import type { Context } from "hono";
+import { getCookie } from "hono/cookie";
+import { ANALYTICS_CONSENT_COOKIE } from "../../shared/analytics-consent-cookie.js";
 import { getAttestedCountry } from "./client-ip";
 
 // Visitors from the EU, the rest of the EEA and the UK must opt in before
@@ -24,4 +26,17 @@ export function analyticsConsentRequired(country: string | null): boolean {
 export function buildAnalyticsConsentScript(c: Context): string {
   const required = analyticsConsentRequired(getAttestedCountry(c));
   return `<script>window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__=${required};</script>`;
+}
+
+/**
+ * Whether the server may send its own analytics events for this request. The
+ * visitor's choice, mirrored into a cookie by the client, decides; without
+ * one, the request's location decides as it does for the browser, so a caller
+ * who must opt in and has not is not tracked from the server either.
+ */
+export function requestAllowsAnalytics(c: Context): boolean {
+  const choice = getCookie(c, ANALYTICS_CONSENT_COOKIE);
+  if (choice === "granted") return true;
+  if (choice === "denied") return false;
+  return !analyticsConsentRequired(getAttestedCountry(c));
 }

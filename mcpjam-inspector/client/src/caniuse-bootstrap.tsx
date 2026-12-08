@@ -1,6 +1,6 @@
 // The caniuse.dev pages are public and fetch only public endpoints, so they
 // boot without the app's auth, Convex and project providers.
-import { StrictMode } from "react";
+import { StrictMode, useSyncExternalStore, type ReactNode } from "react";
 import { createBrowserRouter, useParams, useRouteError } from "react-router";
 // The DOM provider, so `setSearchParams(..., { flushSync })` commits inside
 // the input event and controlled search inputs keep their caret.
@@ -45,10 +45,41 @@ const router = createBrowserRouter([
   },
 ]);
 
+// The consent banner and footer arrive with analytics, after first paint.
+let consentControls: ReactNode = null;
+const consentListeners = new Set<() => void>();
+
+function showConsentControls(controls: ReactNode): void {
+  consentControls = controls;
+  for (const listener of consentListeners) listener();
+}
+
+function subscribeConsentControls(listener: () => void): () => void {
+  consentListeners.add(listener);
+  return () => consentListeners.delete(listener);
+}
+
+// The same layout the app gives these pages full-bleed: the page scrolls
+// above, and the "Privacy choices" footer sits below it.
+function CaniuseShell() {
+  const controls = useSyncExternalStore(
+    subscribeConsentControls,
+    () => consentControls,
+  );
+  return (
+    <div className="flex h-full min-w-0 max-w-full flex-col overflow-hidden bg-background">
+      <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+        <RouterProvider router={router} />
+      </div>
+      {controls}
+    </div>
+  );
+}
+
 appRoot.render(
   <StrictMode>
     <ErrorBoundary name="caniuse">
-      <RouterProvider router={router} />
+      <CaniuseShell />
     </ErrorBoundary>
   </StrictMode>,
 );
@@ -59,14 +90,31 @@ void Promise.all([
   import("./lib/PosthogUtils"),
   import("./lib/posthog-bundled-extensions"),
   import("./lib/server-feature-flags"),
+  import("./lib/analytics-consent"),
+  import("./components/legal/StandaloneAnalyticsConsent"),
 ])
-  .then(async ([{ default: posthog }, utils, extensions, flags]) => {
-    const [, serverFlags] = await Promise.all([
-      extensions.preloadPosthogBundledExtensions(),
-      flags.loadBootstrapFeatureFlags(),
-    ]);
-    posthog.init(utils.getPostHogKey(), utils.getPostHogOptions(serverFlags));
-  })
+  .then(
+    async ([
+      { default: posthog },
+      utils,
+      extensions,
+      flags,
+      consent,
+      { StandaloneAnalyticsConsent },
+    ]) => {
+      const [, serverFlags] = await Promise.all([
+        extensions.preloadPosthogBundledExtensions(),
+        flags.loadBootstrapFeatureFlags(),
+      ]);
+      // Before init, as in app-bootstrap.tsx: posthog-js must not read back
+      // a stale grant or tab id while this visitor has not answered.
+      if (!utils.isPostHogDisabled) {
+        consent.prepareAnalyticsConsentStorage(utils.getPostHogKey());
+      }
+      posthog.init(utils.getPostHogKey(), utils.getPostHogOptions(serverFlags));
+      showConsentControls(<StandaloneAnalyticsConsent client={posthog} />);
+    },
+  )
   .catch((error: unknown) =>
     reportCaught(error, { source: "caniuse_analytics_bootstrap" }),
   );

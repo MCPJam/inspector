@@ -59,3 +59,30 @@ it("reports a crashing page and shows the error fallback", async () => {
     logged.mockRestore();
   }
 });
+
+it("clears stale consent before PostHog starts and offers the consent controls", async () => {
+  const order: string[] = [];
+  const init = vi.fn(() => order.push("init"));
+  vi.doMock("posthog-js", () => ({ default: { init } }));
+  vi.doMock("../lib/PosthogUtils", () => ({
+    getPostHogKey: () => "phc_test",
+    getPostHogOptions: () => ({}),
+    isPostHogDisabled: false,
+  }));
+  const prepareAnalyticsConsentStorage = vi.fn(() => order.push("prepare"));
+  vi.doMock("../lib/analytics-consent", () => ({
+    prepareAnalyticsConsentStorage,
+  }));
+  vi.doMock("../components/legal/StandaloneAnalyticsConsent", () => ({
+    StandaloneAnalyticsConsent: (props: { client: unknown }) => (
+      <p>{props.client ? "Consent controls" : "No client"}</p>
+    ),
+  }));
+  window.history.replaceState({}, "", "/capabilities/elicitation");
+  await act(async () => {
+    await import("../caniuse-bootstrap");
+  });
+  expect(await screen.findByText("Consent controls")).toBeTruthy();
+  expect(prepareAnalyticsConsentStorage).toHaveBeenCalledWith("phc_test");
+  expect(order).toEqual(["prepare", "init"]);
+});

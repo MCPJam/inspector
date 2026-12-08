@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { ANALYTICS_CONSENT_COOKIE } from "../../../shared/analytics-consent-cookie";
 import { POSTHOG_TAB_STORAGE_KEY } from "./posthog-tab-storage";
 
 declare global {
@@ -80,6 +81,7 @@ export function setAnalyticsConsent(
   try {
     window.localStorage.setItem(STORAGE_KEY, consent);
     pageChoice = null;
+    mirrorChoiceToServer(consent, true);
   } catch (error) {
     // The choice still applies to this page; it is asked again next visit.
     pageChoice = consent;
@@ -87,9 +89,32 @@ export function setAnalyticsConsent(
     // Storage that refuses writes may still allow removal. Dropping the earlier
     // grant keeps it from deciding the next visit.
     if (consent === "denied") forgetStoredChoice();
+    mirrorChoiceToServer(consent, false);
   }
   applyToClient(client, consent);
   notify();
+}
+
+/**
+ * The server sends its own events for some actions (`captureServerEvent`) and
+ * reads the choice from this cookie (server/utils/analytics-consent.ts).
+ * Without a choice it is removed, and the server applies the location's
+ * default as this page does. A choice the browser would not store lasts only
+ * for this browser session.
+ */
+function mirrorChoiceToServer(
+  consent: AnalyticsConsent | null,
+  persist: boolean,
+): void {
+  if (typeof document === "undefined") return;
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  const lifetime =
+    consent === null ? "; Max-Age=0" : persist ? "; Max-Age=31536000" : "";
+  try {
+    document.cookie = `${ANALYTICS_CONSENT_COOKIE}=${consent ?? ""}; Path=/; SameSite=Lax${lifetime}${secure}`;
+  } catch (error) {
+    console.debug("[analytics-consent] could not share the choice with the server", error);
+  }
 }
 
 function forgetStoredChoice(): void {
@@ -218,10 +243,14 @@ if (
   typeof window !== "undefined" &&
   typeof window.addEventListener === "function"
 ) {
+  // A choice stored before the server read it, or storage cleared since,
+  // reaches the server's events from this page load on.
+  mirrorChoiceToServer(getAnalyticsConsent(), true);
   window.addEventListener("storage", (event) => {
     // `key` is null when another tab cleared all of storage.
     if (event.key !== STORAGE_KEY && event.key !== null) return;
     pageChoice = null;
+    mirrorChoiceToServer(getAnalyticsConsent(), true);
     // A cleared store applies this location's default without storing it as
     // a choice: off where the visitor must opt in, on where they need not.
     if (followedClient) applyToClient(followedClient, getAnalyticsConsent());
