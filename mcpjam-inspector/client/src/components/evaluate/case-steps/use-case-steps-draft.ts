@@ -154,10 +154,10 @@ export function useCaseStepsDraft({
   );
 
   const stepsBlockReason = draft ? getStepsBlockReason(draft.steps) : null;
+  const isNegativeTest =
+    draft?.toolsChoice === "noTool" && !isModelFree(draft.steps);
   const assertionBlockReason =
-    draft && draft.toolsChoice !== "noTool" && !stepsBlockReason
-      ? modelFreeAssertionBlockReason(draft)
-      : null;
+    draft && !stepsBlockReason ? modelFreeAssertionBlockReason(draft) : null;
 
   const saveDraft = async (quiet: boolean): Promise<SaveResult> => {
     if (!draft || readOnly) return { ok: false };
@@ -176,7 +176,7 @@ export function useCaseStepsDraft({
     if (testCaseId === null) return create(draft, quiet);
     if (!testCase) return { ok: false };
     const payload = buildCaseUpdatePayload(draft, {
-      isNegativeTest: draft.toolsChoice === "noTool",
+      isNegativeTest,
       storedAdvancedConfig: testCase.advancedConfig,
     });
     try {
@@ -216,9 +216,7 @@ export function useCaseStepsDraft({
         models,
         caseId: mintCaseId(),
         requireUniqueTitle: true,
-        ...buildCaseSavePayload(form, {
-          isNegativeTest: form.toolsChoice === "noTool",
-        }),
+        ...buildCaseSavePayload(form, { isNegativeTest }),
       });
       track("eval_test_case_created", {
         location: LOCATION,
