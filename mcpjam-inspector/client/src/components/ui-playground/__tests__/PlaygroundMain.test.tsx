@@ -836,6 +836,7 @@ vi.mock("../playground-helpers", () => ({
 
 // Mock preferences store
 const mockPreferencesState = {
+  autoConnectServersEnabled: false,
   themeMode: "light",
   themePreset: "soft-pop",
   hostStyle: "claude",
@@ -966,6 +967,7 @@ describe("PlaygroundMain", () => {
   };
 
   beforeEach(() => {
+    mockPreferencesState.autoConnectServersEnabled = false;
     useActiveChatSessionStore.setState({ restoredSession: null, restorationPending: false, browserLocation: null });
     vi.clearAllMocks();
     mockEnvironmentReadiness.enabled = false;
@@ -6035,6 +6037,63 @@ describe("PlaygroundMain", () => {
           "Try a prompt that could call your tools..."
         )
       ).toBeInTheDocument();
+    });
+
+    it("keeps the first draft until the auto-connecting server is selected", async () => {
+      mockConvexAuthState.isAuthenticated = true;
+      mockPreferencesState.autoConnectServersEnabled = true;
+      mockSharedAppState.projects = { default: { sharedProjectId: "project-1" } };
+      mockSharedAppState.servers["test-server"] = {
+        connectionStatus: "connecting",
+      };
+      const selector = {
+        serverConfigs: {},
+        selectedServer: "none",
+        selectedMultipleServers: [] as string[],
+        isMultiSelectEnabled: true,
+        onServerChange: vi.fn(),
+        onConnect: vi.fn(),
+      };
+      const playground = () => (
+        <PlaygroundMain
+          {...defaultProps}
+          serverName=""
+          playgroundServerSelectorProps={{ ...selector }}
+        />
+      );
+      try {
+        const { rerender } = render(playground());
+        const input = screen.getByTestId("chat-input-field");
+        const send = screen.getByTestId("chat-submit-button");
+        fireEvent.change(input, { target: { value: "Use the MCP tool" } });
+        expect(send).toBeDisabled();
+        await act(async () => {
+          fireEvent.submit(screen.getByTestId("chat-input"));
+        });
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+
+        mockSharedAppState.servers["test-server"] = {
+          connectionStatus: "connected",
+        };
+        rerender(playground());
+        expect(send).toBeDisabled();
+
+        selector.selectedMultipleServers = ["test-server"];
+        rerender(playground());
+        expect(input).toHaveValue("Use the MCP tool");
+        expect(send).toBeEnabled();
+        expect(capturedChatSessionOptions.selectedServers).toEqual([
+          "test-server",
+        ]);
+        fireEvent.click(send);
+        await waitFor(() =>
+          expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ text: "Use the MCP tool" }),
+          ),
+        );
+      } finally {
+        mockSharedAppState.projects = {};
+      }
     });
 
     it("auto-connects the selected server before sending a message", async () => {
