@@ -4,6 +4,7 @@ import {
   savePendingDirectScopeStepUpReplay,
 } from "@/lib/scope-step-up-replay";
 import { CHAT_AUTH_RECOVERY_MESSAGE } from "@/lib/chat-auth-recovery";
+import { saveRequest } from "@/lib/request-storage";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ToolsTab } from "../ToolsTab";
@@ -385,7 +386,7 @@ describe("ToolsTab mid-session sign-in", () => {
         surface: "tools",
         serverName: "orders",
         toolName: "update_order",
-        parameters: {},
+        parameters: { orderId: "order-123" },
         restoreOnly: true,
         taskOptions,
         allowTaskResult,
@@ -396,7 +397,11 @@ describe("ToolsTab mid-session sign-in", () => {
       tools: [
         {
           name: "update_order",
-          inputSchema: { type: "object" },
+          inputSchema: {
+            type: "object",
+            properties: { orderId: { type: "string" } },
+            required: ["orderId"],
+          },
           execution: { taskSupport },
         },
         { name: "get_order", inputSchema: { type: "object" } },
@@ -422,7 +427,9 @@ describe("ToolsTab mid-session sign-in", () => {
     });
 
     const run = screen.getByRole("button", { name: "Run" });
+    const save = screen.getByTitle("Save request");
     expect(run).toBeDisabled();
+    expect(save).toBeDisabled();
     if (retry) {
       expect(run).toHaveAttribute(
         "title",
@@ -432,6 +439,7 @@ describe("ToolsTab mid-session sign-in", () => {
       expect(mockExecuteToolApi).not.toHaveBeenCalled();
       fireEvent.click(screen.getByTitle("Refresh tools"));
       expect(run).toBeDisabled();
+      expect(save).toBeDisabled();
     }
     await act(async () => {
       deferredCapabilities.resolve({
@@ -445,14 +453,23 @@ describe("ToolsTab mid-session sign-in", () => {
     });
     expect(mockExecuteToolApi).not.toHaveBeenCalled();
     expect(run).toBeEnabled();
+    expect(save).toBeEnabled();
     fireEvent.click(run);
     expect(mockExecuteToolApi).toHaveBeenLastCalledWith(
       "orders",
       "update_order",
-      {},
+      { orderId: "order-123" },
       taskOptions,
       allowTaskResult,
     );
+    if (retry) {
+      fireEvent.click(save);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(saveRequest).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ parameters: { orderId: "order-123" } }),
+      );
+    }
     if (taskSupport === "required") {
       fireEvent.click(screen.getByTitle("Show full tool list"));
       fireEvent.click(await screen.findByText("get_order"));

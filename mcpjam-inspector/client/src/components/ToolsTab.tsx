@@ -1574,7 +1574,7 @@ export function ToolsTab({
       loading={loadingExecuteTool}
       waitingOnElicitation={!!activeElicitation}
       onExecute={executeTool}
-      onSave={selectedToolUnlisted ? undefined : handleSaveCurrent}
+      onSave={selectedToolReady ? handleSaveCurrent : undefined}
       executeAsTask={
         serverSupportsTaskToolCalls &&
         (tasksWire === "extension" || selectedToolTaskSupport !== "forbidden")
@@ -1716,8 +1716,7 @@ export function ToolsTab({
             return;
           }
 
-          // The tool can leave the list while the dialog is open.
-          if (!selectedTool) {
+          if (!selectedToolReady) {
             setIsSaveDialogOpen(false);
             return;
           }
