@@ -15,6 +15,7 @@ import {
   engineApprovalMode,
   needsApprovalFor,
   refusedCallResult,
+  refusedCallResultOf,
   refusedCallText,
   turnApprovalPolicy,
   type ApprovalFloor,
@@ -112,5 +113,13 @@ describe("turnApprovalPolicy", () => {
     expect(result.isError).toBe(true);
     expect(refusedCallText(result)).toBe(SYNTHETIC_SESSION_APPROVAL_DENIAL);
     expect(refusedCallText({ content: [{ type: "text", text: "x" }] })).toBeUndefined();
+  });
+
+  it("reads a refusal Claude Code handed back as its JSON text", () => {
+    const result = refusedCallResult();
+    expect(refusedCallResultOf(JSON.stringify(result))).toEqual(result);
+    expect(refusedCallResultOf(result)).toBe(result);
+    expect(refusedCallResultOf('mcpjamClientDenial: "refused" {')).toBeUndefined();
+    expect(refusedCallResultOf(JSON.stringify({ mcpjamClientDenial: "denied" }))).toBeUndefined();
   });
 });

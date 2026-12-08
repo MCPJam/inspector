@@ -197,7 +197,7 @@ import {
   emitToolOutputError,
 } from "../chat-stream-chunks.js";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
-import { approvalAnswerOf, clientDenialOf, needsApprovalFor } from "@/shared/tool-approval";
+import { approvalAnswerOf, clientDenialOf, needsApprovalFor, refusedCallResultOf } from "@/shared/tool-approval";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
   pluginOriginByServerId,
@@ -4384,8 +4384,7 @@ export async function runHarnessTurn(
               ? harnessToolErrorText(part)
               : hasRawHostExecuted
               ? rawHostExecuted
-              : (part as { output?: unknown }).output ??
-                (part as { result?: unknown }).result;
+              : (refusedCallResultOf(modelOutput) ?? modelOutput);
             // Surface tool failures the harness reports so eval/trace consumers
             // that key off isError classify them correctly.
             const outputError = errorEvent ? undefined : harnessToolOutputError(output);

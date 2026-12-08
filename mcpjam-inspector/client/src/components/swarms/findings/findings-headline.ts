@@ -630,6 +630,8 @@ export function composeWireFindingsSummary(
       wire.findings.filter((row) => row.signal === signal.signal),
     );
     if (persona) lines.push(persona);
+    if (signal.signal === "approvalUnanswered")
+      lines.push(MISSING_APPROVER_NEXT_STEP);
     return { kind, lines };
   }
   const composed = composeFindingsSummary(model, {

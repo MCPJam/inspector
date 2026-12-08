@@ -331,6 +331,9 @@ function detectorEvidence(
 
 // ── Sentiment + diagnosis ───────────────────────────────────────────────────
 
+/** A goal's sentiment when it stopped for want of an approver. */
+export const NEEDS_APPROVAL_LABEL = "Needs approval";
+
 /** What a reader can do about a goal that needed an approver nobody gave. */
 export const MISSING_APPROVER_NEXT_STEP =
   "Turn off Require tool approval for this client, or run it in the Playground.";
@@ -649,7 +652,7 @@ export function deriveSwarmFindingsModel(args: {
           sessions: run.summary.total,
           notRun,
           sentiment: goalNeededApprover({ diagnosisStage, stages })
-            ? { label: "Needs approval", tone: "fail" }
+            ? { label: NEEDS_APPROVAL_LABEL, tone: "fail" }
             : goalSentiment(
                 stages,
                 notRun,

@@ -5,6 +5,7 @@
  * `run-harness-turn-provenance.test.ts` drives a turn with.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { refusedCallResult } from "@/shared/tool-approval";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const CAPTURED = vi.hoisted(() => ({
@@ -233,6 +234,30 @@ describe("runHarnessTurn skill-tool spans", () => {
     expect(spans.find((s) => s.toolCallId === "bash-1")).not.toHaveProperty(
       "skill",
     );
+  });
+
+  it("marks a refusal Claude Code handed back as JSON text", async () => {
+    harnessState.streamParts = [
+      {
+        type: "tool-call",
+        toolCallId: "echo-1",
+        toolName: "echo",
+        input: { text: "hi" },
+      },
+      {
+        type: "tool-result",
+        toolCallId: "echo-1",
+        toolName: "echo",
+        isError: true,
+        output: JSON.stringify(refusedCallResult()),
+      },
+      { type: "finish", finishReason: "stop" },
+    ];
+    harnessState.finalText = "";
+    const result = await runHarnessTurn(baseOptions() as never, "none");
+    expect(
+      result.turnTrace?.spans.find((s) => s.toolCallId === "echo-1"),
+    ).toMatchObject({ status: "error", clientDenial: "refused" });
   });
 
   it("names nothing when the call addresses no skill", async () => {

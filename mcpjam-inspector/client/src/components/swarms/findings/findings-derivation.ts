@@ -25,6 +25,11 @@ import type {
   StageState,
   PersonaFindingsModel,
 } from "./findings-derivation-legacy";
+import {
+  goalNeededApprover,
+  MISSING_APPROVER_NEXT_STEP,
+  NEEDS_APPROVAL_LABEL,
+} from "./findings-derivation-legacy";
 export * from "./findings-derivation-legacy";
 
 /**
@@ -356,8 +361,13 @@ export function deriveSwarmFindingsModelFromWire({
       for (const row of rows) {
         if (!row.chainStage) continue;
         const stage = stages[JOURNEY_STAGE_BY_CHAIN[row.chainStage]];
-        stage.state = worseStage(stage.state, stageStateOf(row));
-        const tone = toneOfDisposition(row.disposition);
+        // A call nobody could approve was blocked, whatever the goal's verdict.
+        const unanswered = row.signal === "approvalUnanswered";
+        stage.state = worseStage(
+          stage.state,
+          unanswered ? "fail" : stageStateOf(row),
+        );
+        const tone = unanswered ? "fail" : toneOfDisposition(row.disposition);
         if (tone !== "muted")
           stage.evidence.push({
             tone,
@@ -371,11 +381,13 @@ export function deriveSwarmFindingsModelFromWire({
               SWARM_FINDING_DISPOSITION_LABELS[row.disposition],
             meta: `${row.population.count} of ${row.population.total} sessions`,
             sessionId: row.sessionIds[0],
+            ...(unanswered ? { detector: "approval_unanswered" as const } : {}),
           });
       }
       const diagnosisStage =
         JOURNEY_STAGES.find((stage) => stages[stage.id].state === "fail")?.id ??
         null;
+      const needsApprover = goalNeededApprover({ diagnosisStage, stages });
       const disposition = lead?.disposition ?? "notMeasured";
       const reportUnavailable = sessionReportUnavailableMessage(
         rows.flatMap((row) => row.coverageNotes),
@@ -387,32 +399,39 @@ export function deriveSwarmFindingsModelFromWire({
         title: lead?.goal.title ?? run?.journeyName ?? "Untitled goal",
         sessions: new Set(rows.flatMap((row) => row.sessionIds)).size,
         notRun: disposition === "notRun",
-        sentiment: {
-          label: SWARM_FINDING_DISPOSITION_LABELS[disposition],
-          tone: toneOfDisposition(disposition),
-        },
+        sentiment: needsApprover
+          ? { label: NEEDS_APPROVAL_LABEL, tone: "fail" }
+          : {
+              label: SWARM_FINDING_DISPOSITION_LABELS[disposition],
+              tone: toneOfDisposition(disposition),
+            },
         stages,
         diagnosisStage,
-        diagnosis: {
-          title: SWARM_FINDING_DISPOSITION_LABELS[disposition],
-          // A goal that never ran has no evidence to be missing: "No session
-          // evidence available" read as an analysis gap on a goal whose
-          // sessions were refused before they started (#5188). Same sentence
-          // the legacy derivation uses.
-          detail:
-            (lead?.mechanismPhrase?.trim() || undefined) ??
-            (lead?.reportExcerpt?.actual?.trim() || undefined) ??
-            (report?.reportExcerpt?.actual?.trim() || undefined) ??
-            (disposition === "notRun"
-              ? "No session launched for this goal, so nothing about the server was tested."
-              : !report && lead?.verdictSeen === "passed"
-                ? `The grader recorded this goal as met. ${reportStatus}`
-                : !report && lead?.verdictSeen === "failed"
-                  ? `The grader recorded this goal as missed. ${reportStatus}`
-                  : reportUnavailable
-                    ? reportStatus
-                    : "No session evidence available."),
-        },
+        diagnosis: needsApprover
+          ? {
+              title: NEEDS_APPROVAL_LABEL,
+              detail: `A tool call needed human approval, but no approver was present. ${MISSING_APPROVER_NEXT_STEP}`,
+            }
+          : {
+              title: SWARM_FINDING_DISPOSITION_LABELS[disposition],
+              // A goal that never ran has no evidence to be missing: "No session
+              // evidence available" read as an analysis gap on a goal whose
+              // sessions were refused before they started (#5188). Same sentence
+              // the legacy derivation uses.
+              detail:
+                (lead?.mechanismPhrase?.trim() || undefined) ??
+                (lead?.reportExcerpt?.actual?.trim() || undefined) ??
+                (report?.reportExcerpt?.actual?.trim() || undefined) ??
+                (disposition === "notRun"
+                  ? "No session launched for this goal, so nothing about the server was tested."
+                  : !report && lead?.verdictSeen === "passed"
+                    ? `The grader recorded this goal as met. ${reportStatus}`
+                    : !report && lead?.verdictSeen === "failed"
+                      ? `The grader recorded this goal as missed. ${reportStatus}`
+                      : reportUnavailable
+                        ? reportStatus
+                        : "No session evidence available."),
+            },
         defaultStage: diagnosisStage ?? "value",
       };
     });

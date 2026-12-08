@@ -202,6 +202,29 @@ export function personaDeniedCallResult() {
   };
 }
 
+/** A refused call's result, also when the runtime hands it back as its JSON
+ *  text, as Claude Code does. */
+export function refusedCallResultOf(
+  output: unknown,
+): Record<string, unknown> | undefined {
+  const result =
+    typeof output === "string" && output.includes(CLIENT_DENIAL_MARKER)
+      ? parsedJson(output)
+      : output;
+  return clientDenialOf(result) === "refused"
+    ? (result as Record<string, unknown>)
+    : undefined;
+}
+
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Text that only mentions the marker is not a refused call's result.
+    return undefined;
+  }
+}
+
 /** What a refused call's result says, for a transcript that shows its text. */
 export function refusedCallText(result: unknown): string | undefined {
   if (clientDenialOf(result) !== "refused") return undefined;

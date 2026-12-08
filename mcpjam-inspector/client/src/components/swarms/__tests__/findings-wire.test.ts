@@ -240,6 +240,47 @@ describe("wireRecommendation", () => {
   });
 });
 
+describe("a call nobody could approve", () => {
+  function approvalWire(): SwarmJourneyFindings {
+    const value = brokenWire();
+    const [lead, report] = value.findings;
+    value.findings = [
+      report!,
+      goalRow(lead!, {
+        id: "signal:approvalUnanswered",
+        basis: "populationFact",
+        citations: [],
+        chainStage: "call",
+        chainStageState: null,
+        disposition: "blockedCallingTool",
+        outcomePhrase: "No approver for a tool call",
+        mechanismPhrase: null,
+        fixPhrase: null,
+        mechanismId: null,
+        signal: "approvalUnanswered",
+      }),
+    ];
+    return value;
+  }
+
+  it("names the missing approver and the next step, not a generic stall", () => {
+    const value = approvalWire();
+    const model = derive(value);
+    const goal = model.personas[0]!.goals[0]!;
+    expect(goal.sentiment).toEqual({ label: "Needs approval", tone: "fail" });
+    expect(goal.diagnosisStage).toBe("call");
+    expect(goal.diagnosis.detail).toMatch(/no approver was present/);
+    expect(goal.diagnosis.detail).toMatch(/Require tool approval/);
+    expect(
+      composeWireFindingsSummary(value, model, { terminal: true }).lines,
+    ).toEqual([
+      "No one could approve a tool call in 1 session.",
+      `"${WIRE_GOAL.title}" for ${WIRE_PERSONA.name}.`,
+      "Turn off Require tool approval for this client, or run it in the Playground.",
+    ]);
+  });
+});
+
 describe("composeWireFindingsSummary", () => {
   it("states the read counts for an unread wave and footnotes its coverage", () => {
     const value = brokenWire();
