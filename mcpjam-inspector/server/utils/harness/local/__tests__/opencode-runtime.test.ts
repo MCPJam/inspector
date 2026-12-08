@@ -62,6 +62,13 @@ const bridgeOf = async () =>
   (await localOpenCodeBootstrapRecipe()).files.find((file) => file.path.endsWith("/bridge.mjs"))!.content as string;
 
 describe("the OpenCode runtime's definition", () => {
+  it("seeds the local config from pinned dependencies before launching OpenCode", async () => {
+    const bridge = await bridgeOf();
+    const seed = bridge.indexOf("await seedConfig(");
+    expect(seed).toBeGreaterThan(-1);
+    expect(seed).toBeLessThan(bridge.indexOf("const server = await createOpencodeServer("));
+  });
+
   it("names exactly the bootstrap commands and bridge files of the adapter it pins", async () => {
     const recipe = await localOpenCodeBootstrapRecipe();
     expect(recipe.bootstrapDir).toBe(runtime.manifest.adapterBootstrapDir);

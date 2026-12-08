@@ -29,11 +29,30 @@ beforeEach(async () => {
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-const seed = (workdir?: string) => promisify(execFile)(process.execPath, [
+const seed = (workdir?: string, localSource?: string) => promisify(execFile)(process.execPath, [
   "--input-type=module", "-e",
-  "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1])); await m.seedConfig(process.argv[2], process.argv[3]);",
-  moduleFile, configRoot, ...(workdir ? [workdir] : []),
+  "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1])); await m.seedConfig(process.argv[2], process.argv[3] || undefined, process.argv[4]);",
+  moduleFile, configRoot, workdir ?? "", ...(localSource ? [localSource] : []),
 ]);
+
+it("copies the local pack's pinned kit into a clean synthetic home and reuses it", async () => {
+  const kit = join(dirname(moduleFile), "mcpjam-plugin-config");
+  const target = join(configRoot, "opencode");
+  await Promise.all([seed(undefined, kit), seed(undefined, kit)]);
+  await writeFile(join(target, "opencode.json"), "{}");
+  await seed(undefined, kit);
+  expect(await readdir(configRoot)).toEqual(["opencode"]);
+  expect(JSON.parse(await readFile(join(target, "node_modules/@opencode-ai/plugin/package.json"), "utf8")).version)
+    .toBe("1.18.34");
+  expect(await readFile(join(target, "opencode.json"), "utf8")).toBe("{}");
+});
+
+it("rejects an incomplete local pack kit before creating the config directory", async () => {
+  const kit = join(root, "incomplete-kit");
+  await mkdir(kit);
+  await expect(seed(undefined, kit)).rejects.toThrow(/Install and lock that dependency/);
+  await expect(readdir(configRoot)).rejects.toMatchObject({ code: "ENOENT" });
+});
 
 it("publishes the pinned plugin into an empty config under concurrent starts", async () => {
   const target = join(configRoot, "opencode");
