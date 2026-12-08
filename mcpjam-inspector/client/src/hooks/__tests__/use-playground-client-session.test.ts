@@ -80,7 +80,7 @@ describe("Playground approval dispatch", () => {
     const addToolApprovalResponse = vi.fn(async () => true);
     adapter.update({
       sessionId: "chat", status: "ready", pendingElicitations: [],
-      addToolApprovalResponse, respondToElicitation: vi.fn(), refusesDecisions: () => blocked,
+      addToolApprovalResponse, respondToElicitation: vi.fn(), refusesApprovals: () => blocked,
       messages: [{
         id: "assistant", role: "assistant",
         parts: [{ type: "tool-reserve", input: {}, toolCallId: "call", state: "approval-requested", approval: { id: "approval" } }],
@@ -94,6 +94,22 @@ describe("Playground approval dispatch", () => {
     blocked = false;
     await expect(approve()).resolves.toBe(true);
     expect(addToolApprovalResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("still answers a server question while approvals are refused", async () => {
+    const adapter = createPlaygroundClientSession(() => 1_000);
+    const respondToElicitation = vi.fn(async () => true);
+    adapter.update({
+      sessionId: "chat", status: "ready", messages: [], refusesApprovals: () => true,
+      addToolApprovalResponse: vi.fn(async () => true), respondToElicitation,
+      pendingElicitations: [{
+        kind: "request", mode: "form", rendezvousId: "q1", serverId: "srv", message: "Which city?", expiresAt: 99_999,
+      }],
+    });
+    await expect(adapter.decide(playgroundSelection("chat"), "question", "q1", (request) => ({
+      kind: "answer", request, action: "cancel",
+    }))).resolves.toBe(true);
+    expect(respondToElicitation).toHaveBeenCalledTimes(1);
   });
 });
 

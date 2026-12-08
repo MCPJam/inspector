@@ -2515,7 +2515,7 @@ export function PlaygroundMain({
       profile: previewedHost?.config, messages, status, pendingElicitations,
       respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
       appStepRecorder: appStepRecording,
-      refusesDecisions: () => Boolean(stoppedTurnSendBlock) || conversationSendBlockedRef.current,
+      refusesApprovals: () => Boolean(stoppedTurnSendBlock) || conversationSendBlockedRef.current,
     });
   }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
     playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, stoppedTurnSendBlock, toolServerMap]);
