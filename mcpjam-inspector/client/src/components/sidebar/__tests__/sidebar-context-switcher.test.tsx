@@ -14,6 +14,7 @@ const mockUseConvexAuth = vi.fn();
 const mockUseProjectMembers = vi.fn();
 const mockUseOrganizationQueries = vi.fn();
 const mockUseAuth = vi.fn();
+const mockUseSidebar = vi.fn();
 
 vi.mock("convex/react", () => ({
   useConvexAuth: (...args: unknown[]) => mockUseConvexAuth(...args),
@@ -45,7 +46,7 @@ vi.mock("@/components/ui/sidebar", () => ({
       {children}
     </button>
   ),
-  useSidebar: () => ({ isMobile: false }),
+  useSidebar: () => mockUseSidebar(),
 }));
 
 vi.mock("@/lib/config", async (importOriginal) => ({
@@ -172,6 +173,7 @@ function openOrgList() {
 describe("SidebarContextSwitcher", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUseSidebar.mockReturnValue({ isMobile: false });
     mockUseConvexAuth.mockReturnValue({
       isAuthenticated: true,
       isLoading: false,
@@ -213,6 +215,27 @@ describe("SidebarContextSwitcher", () => {
     // Close: clicking the trigger again hides it.
     openMainDropdown();
     expect(screen.queryByTestId("org-header-button")).not.toBeInTheDocument();
+  });
+
+  it("keeps the mobile picker inside the sidebar for scroll locking", () => {
+    mockUseSidebar.mockReturnValue({ isMobile: true });
+    render(
+      <aside aria-label="Mobile sidebar">
+        <SidebarContextSwitcher
+          activeProjectId="p1"
+          activeOrganizationId="org_a"
+          projects={projects}
+          onSwitchProject={vi.fn()}
+          onCreateProject={vi.fn(async () => "")}
+          onDeleteProject={vi.fn()}
+        />
+      </aside>,
+    );
+    openMainDropdown();
+    expect(
+      within(screen.getByRole("complementary", { name: "Mobile sidebar" }))
+        .getByRole("dialog", { name: "Switch project or organization" }),
+    ).toBeInTheDocument();
   });
 
   it("trigger leads with the organization and puts the project beneath it", () => {

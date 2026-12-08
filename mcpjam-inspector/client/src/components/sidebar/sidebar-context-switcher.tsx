@@ -549,6 +549,7 @@ export function SidebarContextSwitcher({
             </SidebarItemHoverCard>
             <PopoverContent
               aria-label="Switch project or organization"
+              portalled={!isMobile}
               className="flex w-max max-w-[min(calc(100vw-1rem),var(--radix-popover-content-available-width))] flex-wrap items-start gap-3 border-0 bg-transparent p-1 shadow-none max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
               side={isMobile ? "bottom" : "right"}
               align="start"
