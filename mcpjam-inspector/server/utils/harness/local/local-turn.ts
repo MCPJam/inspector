@@ -124,6 +124,7 @@ export interface LocalHarnessExecutionTarget {
 
 export interface PreparedLocalHarnessTurn {
   plan: LocalHarnessLaunchPlan;
+  firstGeneration?: NonNullable<LocalHarnessSessionRecord["gateway"]>["firstGeneration"];
   bindMcpPlane: (args: LocalHarnessMcpPlaneArgs) => Promise<Awaited<ReturnType<typeof startLocalHarnessMcpPlane>>>;
   /** The AI SDK sandbox provider the turn assembles its harness over. */
   sandbox: ReturnType<typeof createSupervisedLocalHarnessProvider>;
@@ -731,6 +732,7 @@ async function prepareWithReservedRuntime(outer: {
         sessionRecord.grantId = grantId;
       },
       restartWallClock: () => supervisor.restartWallClock(args.sessionId),
+      resetFirstGeneration: started?.resetFirstGeneration,
       rebindLease: (next) => {
         credential.rebind(next);
         sessionRecord.brokerRunId = next.runId;
@@ -782,6 +784,7 @@ async function prepareWithReservedRuntime(outer: {
       permissionMode,
       brokerRunId: credential.brokerRunId,
       ...(credential.orgUpstream ? { orgUpstream: credential.orgUpstream } : {}),
+      ...(started?.firstGeneration ? { firstGeneration: started.firstGeneration } : {}),
       timings: { localRuntimeVerifyMs, localGatewayReadyMs },
       teardown: teardownOnce,
       discardState: onceAsync(async () => {

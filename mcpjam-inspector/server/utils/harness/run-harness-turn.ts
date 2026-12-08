@@ -2,6 +2,11 @@ import type { PersistChatOutcome } from "../chat-ingestion.js";
 import { createHash, randomBytes } from "node:crypto";
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
 import {
+  liveChatTraceUsageFromAiSdk,
+  mergeLiveChatTraceUsage,
+  type LiveChatTraceUsage,
+} from "@/shared/live-chat-trace";
+import {
   assertHarnessPromptAllowed,
   classifyFinalizedHarnessTurn,
   harnessTurnHasUncommittedAction,
@@ -1149,9 +1154,7 @@ export async function runHarnessTurn(
   // A later lease failure must not turn a deliberate user Stop into an error.
   const isLivenessFailure = () => livenessAbort.signal.aborted &&
     effectiveAbortSignal.reason === livenessAbort.signal.reason;
-  let usage:
-    | { inputTokens?: number; outputTokens?: number; totalTokens?: number }
-    | undefined;
+  let usage: LiveChatTraceUsage | undefined;
   let turnFinishReason: FinishReason = "stop";
   // Tool calls that returned a NON-error result this turn. Read only by the
   // external-account entitlement-wall check, which must never fire on a turn
@@ -1554,9 +1557,7 @@ export async function runHarnessTurn(
     //    that carries the turn total.
     let splitNextText = false;
     let backgroundDrainActive = false;
-    let drainStepUsage:
-      | { inputTokens?: number; outputTokens?: number; totalTokens?: number }
-      | undefined;
+    let drainStepUsage: LiveChatTraceUsage | undefined;
     let drainKeepalive: ReturnType<typeof setInterval> | undefined;
     // Live command output already sent, per tool call (Codex).
     const liveOutputChars = new Map<string, number>();
@@ -3988,26 +3989,25 @@ export async function runHarnessTurn(
             assistantParts.push({ type: "text", text });
           }
         };
+        let stepUsage: LiveChatTraceUsage | undefined;
+        let nextNativeStep = false;
+        let firstModelSpan: EvalTraceSpan | undefined;
         const flushSegment = (interrupted = false) => {
+          let assistantMsgIndex: number | undefined;
           if (assistantParts.length > 0) {
-            const assistantMsgIndex = messageHistory.length;
+            assistantMsgIndex = messageHistory.length;
             messageHistory.push({
               role: "assistant",
               content: [...assistantParts],
             } as unknown as ModelMessage);
             assistantParts.length = 0;
-            // Synthetic agent span: renders the "Agent:" row (llm category) and
-            // guarantees non-empty trace spans even when the step produced only
-            // text. The harness can't observe genuine LLM latency/tokens, so the
-            // span is a wall-clock envelope; cumulative usage is attached once
-            // the final flush runs after `await res.text` settles it.
-            if (!interrupted) capturedSpans.push({
+          }
+          // Turn-relative wall time, not provider latency.
+          if (!interrupted && (assistantMsgIndex !== undefined || stepUsage)) {
+            const span: EvalTraceSpan = {
               id: crypto.randomUUID(),
               name: modelId,
               category: "llm",
-              // Span times are turn-relative offsets (ms from traceBaseMs), not
-              // absolute epoch — the timeline treats endMs as an offset
-              // (getTraceSpansDurationMs = max(endMs)) and rebases turns end-to-end.
               ...createOffsetInterval(traceBaseMs, stepStartedAt, Date.now()),
               promptIndex,
               stepIndex,
@@ -4016,20 +4016,10 @@ export async function runHarnessTurn(
               messageEndIndex: assistantMsgIndex,
               modelId,
               finishReason: turnFinishReason,
-              ...(usage
-                ? {
-                    ...(typeof usage.inputTokens === "number"
-                      ? { inputTokens: usage.inputTokens }
-                      : {}),
-                    ...(typeof usage.outputTokens === "number"
-                      ? { outputTokens: usage.outputTokens }
-                      : {}),
-                    ...(typeof usage.totalTokens === "number"
-                      ? { totalTokens: usage.totalTokens }
-                      : {}),
-                  }
-                : {}),
-            });
+              ...stepUsage,
+            };
+            firstModelSpan ??= span;
+            capturedSpans.push(span);
           }
           const flushedToolCallIds = new Set(
             pendingResults.map((tr) => tr.toolCallId),
@@ -4088,8 +4078,13 @@ export async function runHarnessTurn(
         const toolStartMs = new Map<string, number>();
         const failedToolCallIds = new Set<string>();
         const finishStep = () => {
-          // Usage is only known at the harness `finish`, so intermediate steps
-          // carry what's settled (driver reads its cumulative `usage`).
+          stepUsage = undefined;
+          nextNativeStep = false;
+          if (firstModelSpan) {
+            firstModelSpan.harnessFirstRequest =
+              localPrepared?.firstGeneration?.() ?? null;
+          }
+          activeDriver.usage = usage ?? drainStepUsage;
           activeDriver.fireStepFinish(stepIndex, false);
           // Stream the cumulative spans + messages to the live Trace tab. This
           // is the event that flips the tab off its "Sample trace" placeholder.
@@ -4155,11 +4150,17 @@ export async function runHarnessTurn(
           const type = part.type;
           lastPartWasStop = type === "finish" && part.finishReason === "stop";
           if (typeof type === "string") seenHarnessPartTypes.add(type);
-          if (
+          if (type === "start-step") {
+            nextNativeStep = stepUsage !== undefined;
+          } else if (
             type === "reasoning-start" ||
             type === "reasoning-delta" ||
             type === "reasoning-end"
           ) {
+            if (nextNativeStep && type !== "reasoning-end") {
+              flushSegment();
+              finishStep();
+            }
             // Surface the harness's reasoning as a live UI reasoning part (the
             // emulated engine forwards the identical chunks from Convex).
             if (type === "reasoning-end") {
@@ -4189,7 +4190,7 @@ export async function runHarnessTurn(
             );
             if (!delta) continue;
             // Assistant text after tool results begins the next step.
-            if (pendingResults.length > 0) {
+            if (pendingResults.length > 0 || nextNativeStep) {
               flushSegment();
               finishStep();
             }
@@ -4225,7 +4226,7 @@ export async function runHarnessTurn(
             if (toolMeta.has(toolCallId)) continue;
             closeReasoning();
             // A tool-call after tool results begins the next step.
-            if (pendingResults.length > 0) {
+            if (pendingResults.length > 0 || nextNativeStep) {
               flushSegment();
               finishStep();
             }
@@ -4821,21 +4822,11 @@ export async function runHarnessTurn(
             const evidence = codexProviderEvidenceFromNotification(rawValue);
             if (evidence) rawProviderEvidence = evidence;
           } else if (type === "finish-step") {
-            const u = (part as { usage?: unknown }).usage;
-            if (u && typeof u === "object") {
-              const ur = u as Record<string, unknown>;
-              const next = { ...drainStepUsage };
-              for (const key of [
-                "inputTokens",
-                "outputTokens",
-                "totalTokens",
-              ] as const) {
-                const value = ur[key];
-                if (typeof value === "number") {
-                  next[key] = (next[key] ?? 0) + value;
-                }
-              }
-              drainStepUsage = next;
+            const reported = liveChatTraceUsageFromAiSdk(part.usage);
+            // Some bridges synthesize an all-zero finish when no usage arrived.
+            if (reported && Object.values(reported).some((value) => value > 0)) {
+              stepUsage = stepUsage ? mergeLiveChatTraceUsage(stepUsage, reported) : reported;
+              drainStepUsage = drainStepUsage ? mergeLiveChatTraceUsage(drainStepUsage, reported) : reported;
             }
           } else if (type === "finish") {
             const fr = (part as { finishReason?: unknown }).finishReason;
@@ -4844,20 +4835,8 @@ export async function runHarnessTurn(
             const u =
               (part as { totalUsage?: unknown; usage?: unknown }).totalUsage ??
               (part as { usage?: unknown }).usage;
-            if (u && typeof u === "object") {
-              const ur = u as Record<string, unknown>;
-              usage = {
-                ...(typeof ur.inputTokens === "number"
-                  ? { inputTokens: ur.inputTokens }
-                  : {}),
-                ...(typeof ur.outputTokens === "number"
-                  ? { outputTokens: ur.outputTokens }
-                  : {}),
-                ...(typeof ur.totalTokens === "number"
-                  ? { totalTokens: ur.totalTokens }
-                  : {}),
-              };
-            }
+            const reported = liveChatTraceUsageFromAiSdk(u);
+            if (reported && Object.values(reported).some((value) => value > 0)) usage = reported;
           }
         }
         nativeStreamClosed = lastPartWasStop;
