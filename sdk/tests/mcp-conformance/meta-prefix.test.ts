@@ -14,7 +14,8 @@ type Version = (typeof VERSIONS)[number] | "2025-03-26";
 async function run(
   version: Version,
   replies: Record<string, object>,
-  checkIds: MCPCheckId[] = [ID]
+  checkIds: MCPCheckId[] = [ID],
+  failure?: "ping" | "timeout" | "tools/list"
 ) {
   const methods: string[] = [];
   const results: Record<string, object> = {
@@ -35,6 +36,7 @@ async function run(
     protocolVersion: version,
     checkIds,
     readinessIds: [],
+    ...(failure === "timeout" ? { checkTimeout: 500 } : {}),
     __suppressTelemetry: true,
     fetchFn: async (input, init) => {
       const request = new Request(input, init);
@@ -45,6 +47,23 @@ async function run(
       };
       methods.push(method);
       if (id === undefined) return new Response(null, { status: 202 });
+      if (method === "ping" && failure === "timeout") {
+        return new Promise<Response>((_, reject) => {
+          request.signal.throwIfAborted();
+          request.signal.addEventListener(
+            "abort",
+            () => reject(request.signal.reason),
+            { once: true }
+          );
+        });
+      }
+      if (method === failure) {
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32601, message: "Method not found" },
+        });
+      }
       return Response.json({
         jsonrpc: "2.0",
         id,
@@ -57,7 +76,11 @@ async function run(
       });
     },
   }).run();
-  return { check: result.checks.find((check) => check.id === ID), methods };
+  return {
+    checks: result.checks,
+    check: result.checks.find((check) => check.id === ID),
+    methods,
+  };
 }
 
 describe("audit 6 metadata prefix labels", () => {
@@ -83,6 +106,59 @@ describe("audit 6 metadata prefix labels", () => {
       );
     }
   );
+
+  const prefixChecks: MCPCheckId[] = [
+    "meta-key-prefix-format",
+    "meta-key-prefix-label-edges",
+    ID,
+  ];
+
+  it("grades the same ping independently across all prefix checks", async () => {
+    const { methods, checks } = await run(
+      "2025-11-25",
+      {
+        ping: { _meta: { "com.exa_mple/x": true } },
+      },
+      prefixChecks
+    );
+    expect(methods.filter((m) => m === "ping")).toHaveLength(1);
+    expect(checks.map((c) => c.status)).toEqual(["passed", "passed", "failed"]);
+  });
+
+  it("shares a rejected Ping without passing on partial evidence", async () => {
+    const { methods, checks } = await run(
+      "2025-11-25",
+      {
+        "tools/list": { tools: [], _meta: { "com.example/x": true } },
+      },
+      ["ping", ...prefixChecks],
+      "ping"
+    );
+    expect(methods.filter((m) => m === "ping")).toHaveLength(1);
+    expect(
+      checks.filter((c) => c.id !== "ping").map((c) => c.skipReason)
+    ).toEqual(prefixChecks.map(() => "could-not-run"));
+  });
+
+  it("warns when a declared list refuses the request", async () => {
+    const { check } = await run("2025-11-25", {}, [ID], "tools/list");
+    expect(check?.skipReason).toBe("could-not-run");
+  });
+
+  it("keeps a bad list key when Ping times out", async () => {
+    const { check } = await run(
+      "2025-11-25",
+      {
+        "tools/list": { tools: [], _meta: { "bad_label/x": true } },
+      },
+      ["ping", ID],
+      "timeout"
+    );
+    expect(check).toMatchObject({
+      status: "failed",
+      details: { key: "bad_label/x" },
+    });
+  });
 
   it("shares the ping reply with Ping", async () => {
     const { check, methods } = await run(

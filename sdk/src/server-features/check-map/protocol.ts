@@ -12,7 +12,9 @@ export const PROTOCOL_CHECK_FEATURES = {
     "server-info.name-version",
   ],
   ping: ["request-control.ping"],
-  // A prefix can occur on any message, independently of the feature in use.
+  // Metadata can appear on any message and proves no single feature works.
+  "meta-key-prefix-format": "excluded",
+  "meta-key-prefix-label-edges": "excluded",
   "meta-key-prefix-label-chars": "excluded",
   "logging-set-level": ["request-control.logging-set-level"],
   "logging-capability-declared": ["request-control.logging"],

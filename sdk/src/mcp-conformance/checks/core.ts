@@ -5,6 +5,8 @@ import {
   isJSONRPCErrorResponse,
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
+import { META_KEY_PREFIX_CHECK, pingForMetadata } from "./meta-key-prefix-format.js";
+import { META_PREFIX_LABEL_EDGES_CHECK } from "./meta-prefix-label-edges.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
 import { META_PREFIX_CHECK } from "./meta-prefix.js";
 import { needsSetupDetails } from "../../conformance-input.js";
@@ -162,9 +164,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     async run(ctx) {
       const startedAt = Date.now();
       try {
-        const result = await ctx.manager.pingServer(ctx.serverId, {
-          signal: ctx.config.signal,
-        });
+        const result = await pingForMetadata(ctx);
         return passedResult(this, Date.now() - startedAt, {
           result: result as Record<string, unknown>,
         });
@@ -178,6 +178,8 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       }
     },
   },
+  META_KEY_PREFIX_CHECK,
+  META_PREFIX_LABEL_EDGES_CHECK,
   META_PREFIX_CHECK,
   {
     id: "logging-set-level",

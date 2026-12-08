@@ -29,6 +29,8 @@ export {
 export const MCP_CHECK_IDS = [
   "server-initialize",
   "ping",
+  "meta-key-prefix-format",
+  "meta-key-prefix-label-edges",
   "meta-key-prefix-label-chars",
   "logging-set-level",
   "logging-capability-declared",
@@ -584,6 +586,8 @@ export interface MCPClientCheckContext {
   /** How long the connect (the initialize handshake) took, in ms. */
   connectDurationMs?: number;
   listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
+  /** Server messages before the client consumes protocol metadata. */
+  recorder?: WireObservationRecorder;
   availableTools: string[];
   availablePrompts: string[];
   /** Argument names each listed prompt declares, and the ones it marks `required`, keyed by prompt name. */
