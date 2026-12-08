@@ -81,6 +81,8 @@ export type UpgradeReturnTicket = {
   tier: UpgradeTier;
   fromPlan: string;
   paid?: { total: string; tax: string | null; taxMinor: number | null };
+  // A bank redirect can return after the 30-minute session reuse entry has
+  // expired, so the ticket carries the session it resumes.
   session?: StoredCheckoutSession;
 };
 
