@@ -192,6 +192,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-logs-require-log-level": {
     modern: `${MODERN_SPEC}/server/utilities/logging#per-request-log-level`,
   },
+  "modern-stream-notifications-relate-to-request": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
+  },
   "modern-subscription-ack-precedes-notifications": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#acknowledgment`,
   },

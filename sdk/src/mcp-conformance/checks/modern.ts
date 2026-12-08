@@ -120,6 +120,11 @@ import {
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
 import {
+  STREAM_NOTIFICATIONS_LOG_LEVEL,
+  STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+  runStreamNotificationsCheck,
+} from "./stream-notifications.js";
+import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
   isSubscriptionNotificationMethod,
@@ -389,6 +394,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
   },
+  "modern-stream-notifications-relate-to-request": {
+    id: "modern-stream-notifications-relate-to-request",
+    category: "transport",
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server only sends notifications about that request, not unrelated ones like a tool list change.",
+  },
   "modern-subscription-ack-precedes-notifications": {
     id: "modern-subscription-ack-precedes-notifications",
     category: "transport",
@@ -451,6 +463,8 @@ async function modernProbe(
     name?: string;
     clientCapabilities?: Record<string, unknown>;
     logLevel?: string;
+    /** `_meta.progressToken`; absent ⇒ the request carries none. */
+    progressToken?: string | number;
     /** `Mcp-Param-*` headers for a `tools/call`. See {@link modernToolCall}. */
     paramHeaders?: Record<string, string>;
     headerOverrides?: Record<string, string>;
@@ -498,6 +512,7 @@ async function modernProbe(
       protocolVersion: options.envelopeVersion ?? version,
       clientCapabilities: options.clientCapabilities,
       logLevel: options.logLevel,
+      progressToken: options.progressToken,
     }),
   });
 }
@@ -2534,6 +2549,32 @@ async function runLogLevelCheck(
   return passedResult(meta, Date.now() - startedAt, details);
 }
 
+/** S494; the grading lives in `stream-notifications.ts`. */
+async function runStreamNotifications(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<MCPCheckResult> {
+  const meta =
+    MODERN_CHECK_METADATA["modern-stream-notifications-relate-to-request"];
+  const startedAt = Date.now();
+  return await runStreamNotificationsCheck(meta, startedAt, {
+    probe: ctx.config.streamNotificationsProbe ?? ctx.config.logProbe,
+    call: (probe) =>
+      captureLogProbe(ctx, state, meta, {
+        id: 7910,
+        method: "tools/call",
+        params: { name: probe.toolName, arguments: probe.arguments ?? {} },
+        name: probe.toolName,
+        logLevel: STREAM_NOTIFICATIONS_LOG_LEVEL,
+        progressToken: STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+      }),
+    unavailable: (response, toolName) =>
+      unavailableLogProbe(meta, response, toolName),
+    badArgs: (tool, args, status) =>
+      badArgsResult(ctx, state, meta, tool, args, "logProbe", status),
+  });
+}
+
 /**
  * Outcome of the shared subscription probe: either an observed stream, or a
  * reason none could be observed. A reason is always a SKIP for both
@@ -3143,6 +3184,8 @@ async function runModernCheck(
         : await runToolOutputSchemaCheck(ctx, state);
     case "modern-logs-require-log-level":
       return await runLogLevelCheck(ctx, state);
+    case "modern-stream-notifications-relate-to-request":
+      return await runStreamNotifications(ctx, state);
     case "modern-subscription-ack-precedes-notifications":
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":

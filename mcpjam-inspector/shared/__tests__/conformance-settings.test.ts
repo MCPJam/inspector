@@ -166,6 +166,18 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("round-trips the stream notifications check's own probe", () => {
+    const probes: ConformanceProbes = {
+      streamNotificationsProbe: { toolName: "hello-log", arguments: { n: 2 } },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.streamNotificationsProbe).toEqual({
+      toolName: "hello-log",
+      arguments: '{"n":2}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
   it("stores prompt picks with JSON text arguments, keeping any argument name", () => {
     const args = Object.fromEntries([
       ["__proto__", "x"],
@@ -515,5 +527,56 @@ describe("the logging capability check's own tool", () => {
       "2026-07-28",
     );
     expect(protocol).toMatchObject({ logProbe, loggingCapabilityProbe });
+  });
+});
+
+describe("the stream notifications check's own tool", () => {
+  const S494 = "modern-stream-notifications-relate-to-request";
+  const logProbe = { toolName: "modern-log" };
+  const streamNotificationsProbe = { toolName: "stream-log" };
+
+  it("routes its probe separately from the shared logging probe", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S494, "modern-logs-require-log-level"] },
+        probes: { logProbe, streamNotificationsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ logProbe, streamNotificationsProbe });
+  });
+
+  it("sends the shared log tool when it has none of its own", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: [S494], protocolAdvice: [] }, probes: { logProbe } },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [S494],
+      readinessIds: [],
+      logProbe,
+    });
+  });
+
+  it("does not send its tool when it is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-logs-require-log-level"] },
+        probes: { logProbe, streamNotificationsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).not.toHaveProperty("streamNotificationsProbe");
+  });
+
+  it("does not send its tool on a 2025 run, where it does not apply", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S494] },
+        probes: { logProbe, streamNotificationsProbe },
+      },
+      "2025-11-25",
+    );
+    expect(protocol).not.toHaveProperty("streamNotificationsProbe");
   });
 });
