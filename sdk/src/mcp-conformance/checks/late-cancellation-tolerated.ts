@@ -42,18 +42,27 @@ export const LATE_CANCELLATION_METADATA = {
     "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
 } as const;
 
-function matchingReply(response: RawHttpResult, id: number) {
-  return jsonRpcMessages(response).find(
-    (message): message is Record<string, unknown> => {
-      if (message === null || typeof message !== "object") return false;
-      const reply = message as Record<string, unknown>;
-      return reply.jsonrpc === "2.0" && reply.id === id;
-    }
+function hasResult(reply: Record<string, unknown> | undefined) {
+  return reply !== undefined && "result" in reply && !("error" in reply);
+}
+
+function isReplyTo(
+  message: unknown,
+  id: number
+): message is Record<string, unknown> {
+  if (message === null || typeof message !== "object") return false;
+  const reply = message as Record<string, unknown>;
+  return (
+    reply.jsonrpc === "2.0" &&
+    reply.id === id &&
+    (hasResult(reply) || jsonRpcError({ json: reply }) !== undefined)
   );
 }
 
-function hasResult(reply: Record<string, unknown> | undefined) {
-  return reply !== undefined && "result" in reply && !("error" in reply);
+function matchingReply(response: RawHttpResult, id: number) {
+  return jsonRpcMessages(response).find(
+    (message): message is Record<string, unknown> => isReplyTo(message, id)
+  );
 }
 
 export async function runLateCancellationCheck(ctx: RawHttpCheckContext) {
@@ -97,7 +106,7 @@ export async function runLateCancellationCheck(ctx: RawHttpCheckContext) {
       const captured = await rawRequest(ctx, {
         headers,
         body: { jsonrpc: "2.0", id, method: "ping" },
-        observeSse: true,
+        observeSse: (frame) => isReplyTo(frame.json, id),
       });
       const response = captured.sse
         ? { ...captured, sse: captured.sse.filter((event) => event.terminated) }

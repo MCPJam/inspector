@@ -280,7 +280,8 @@ export function decodeResponseBody(
 
 async function captureSseBody(
   body: NonNullable<Response["body"]>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  stopOnFrame?: (frame: RawSseEvent) => boolean
 ): Promise<Pick<RawResponse, "bodyText" | "bodyError" | "sse">> {
   const reader = body
     .pipeThrough(new TextDecoderStream(), { signal })
@@ -297,6 +298,10 @@ async function captureSseBody(
       const { frames, rest } = drainFrames(buffer + value);
       sse.push(...frames);
       buffer = rest;
+      if (stopOnFrame && frames.some(stopOnFrame)) {
+        await reader.cancel();
+        break;
+      }
     }
   } catch (error) {
     bodyError = error instanceof Error ? error.message : String(error);
@@ -316,9 +321,9 @@ interface CaptureOptions {
   skipStreamBodies?: boolean;
   /**
    * Read the SSE body itself rather than a clone. Only for raw probes that do
-   * not read the returned response body.
+   * not read the returned response body. A predicate stops at a complete frame.
    */
-  consumeSseBody?: boolean;
+  consumeSseBody?: boolean | ((frame: RawSseEvent) => boolean);
   /**
    * With `skipStreamBodies`: report each complete SSE frame as the consumer
    * reads it, so a stream the server holds open is still observed.
@@ -371,12 +376,16 @@ async function captureResponse(
   // A clone keeps the original body intact for the real consumer.
   if (isEventStream(contentType) && response.body) {
     const body = options.consumeSseBody ? response.body : response.clone().body;
+    const stopOnFrame =
+      typeof options.consumeSseBody === "function"
+        ? options.consumeSseBody
+        : undefined;
     if (body) {
       return {
         status: response.status,
         statusText: response.statusText,
         headers: headersToObject(response.headers),
-        ...(await captureSseBody(body, signal)),
+        ...(await captureSseBody(body, signal, stopOnFrame)),
       };
     }
   }

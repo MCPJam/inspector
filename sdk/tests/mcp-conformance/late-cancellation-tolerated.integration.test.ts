@@ -22,6 +22,7 @@ async function run(
     | "cancel-rejected"
     | "unrelated"
     | "sse"
+    | "sse-open"
     | "sse-truncated-baseline"
     | "sse-truncated-follow-up"
     | "timeout" = "normal"
@@ -35,13 +36,14 @@ async function run(
   }> = [];
   let completed: number | undefined;
   let cancelled = false;
+  const streams: Array<{ signal: AbortSignal; released: boolean }> = [];
   const discover = createFixtureHandler();
   const { checks } = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
     protocolVersion: version,
     checkIds: [ID],
     readinessIds: [],
-    checkTimeout: mode === "timeout" ? 250 : 5_000,
+    checkTimeout: mode === "timeout" ? 250 : mode === "sse-open" ? 500 : 5_000,
     fetchFn: async (input, init) => {
       const req = new Request(input, init);
       const body = req.method === "POST" ? await req.clone().json() : undefined;
@@ -111,6 +113,24 @@ async function run(
             });
           }
           completed = body.id;
+          if (mode === "sse-open") {
+            const stream = { signal: req.signal, released: false };
+            streams.push(stream);
+            const frame = (value: unknown) =>
+              new TextEncoder().encode(`data: ${JSON.stringify(value)}\n\n`);
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(frame({ ...reply({}), id: body.id + 100 }));
+                  controller.enqueue(frame(reply({})));
+                },
+                cancel() {
+                  stream.released = true;
+                },
+              }),
+              { headers: { "Content-Type": "text/event-stream" } }
+            );
+          }
           if (
             mode === "sse" ||
             mode === "sse-truncated-baseline" ||
@@ -131,7 +151,7 @@ async function run(
     },
   }).run();
   expect(checks.map((check) => check.id)).toEqual([ID]);
-  return { check: checks[0]!, sent };
+  return { check: checks[0]!, sent, streams };
 }
 
 describe(ID, () => {
@@ -202,6 +222,14 @@ describe(ID, () => {
   it("reads successful pings carried as SSE", async () => {
     const { check } = await run("2025-11-25", "sse");
     expect(check.status).toBe("passed");
+  });
+
+  it("releases each open SSE stream after its matching reply without waiting for timeout", async () => {
+    const { check, streams } = await run("2025-11-25", "sse-open");
+    expect(check.status).toBe("passed");
+    expect(
+      streams.map(({ signal, released }) => [signal.aborted, released])
+    ).toEqual([[false, true], [false, true]]);
   });
 
   it.each([
