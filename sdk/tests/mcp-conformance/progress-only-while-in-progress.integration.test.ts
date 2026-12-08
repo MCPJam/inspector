@@ -4,7 +4,7 @@ import { MCPConformanceTest, type MCPCheckId } from "../../src/mcp-conformance/i
 const ID: MCPCheckId = "progress-only-while-in-progress";
 const VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const;
 type Version = (typeof VERSIONS)[number];
-type Frame = "progress" | "answer" | "error" | "foreign-progress" | "foreign-answer";
+type Frame = "progress" | "answer" | "error" | "foreign-progress" | "foreign-answer" | "partial";
 
 function sse(body: BodyInit) {
   return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
@@ -76,6 +76,7 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
               case "answer": return answer;
               case "foreign-answer": return { ...answer, id: "another request" };
               case "error": return { jsonrpc: "2.0", id, error: { code: -32000, message: "Work failed" } };
+              case "partial": return undefined;
               case "progress":
               case "foreign-progress": return {
                 jsonrpc: "2.0",
@@ -85,7 +86,10 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
             }
           };
           const events = frames.map((frame) => Array.isArray(frame) ? frame.map(message) : message(frame));
-          return sse(events.map((event) => `event: message\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+          return sse(events.map((event) => event === undefined
+            ? 'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/prog'
+            : `event: message\ndata: ${JSON.stringify(event)}\n\n`
+          ).join(""));
         }
         default:
           return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
@@ -162,6 +166,16 @@ it("recognizes a batched answer and progress on March 2025 SSE", async () => {
 it("skips a successful March 2025 batched answer with no progress", async () => {
   const { check } = await run("2025-03-26", [["answer"]]);
   expect(check).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+});
+
+it("cannot judge ordering when the stream ends mid-event after the answer", async () => {
+  const { check } = await run("2026-07-28", ["progress", "answer", "partial"]);
+  expect(check).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    details: { beforeAnswer: 1, afterAnswer: 0 },
+    error: { message: expect.stringContaining("response stream could not be read to the end") },
+  });
 });
 
 it("does not treat a response for a different request as completion", async () => {

@@ -91,7 +91,12 @@ export async function gradeProgressOrdering(
       details
     );
   }
-  if (result.bodyError) {
+  if (
+    result.bodyError ||
+    result.resumed?.bodyError ||
+    result.resumed?.timedOut ||
+    result.sse?.some((event) => !event.terminated)
+  ) {
     return couldNotRunResult(meta, `The ${request} response stream could not be read to the end, so ${UNKNOWN}.`, details);
   }
   if (answered && beforeAnswer > 0) {
