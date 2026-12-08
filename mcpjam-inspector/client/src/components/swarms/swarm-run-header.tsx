@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { SwarmOverviewTarget } from "@/lib/swarm-api";
+import type { SwarmMcpTraffic } from "@/shared/swarm-launch";
 import {
   formatWaveModelLabel,
   WaveClientLogoStrip,
@@ -59,6 +60,7 @@ export function SwarmRunMetadata({
   environments,
   hostStyleByName,
   sessions,
+  mcpTraffic,
   goalJudge,
 }: {
   name?: string;
@@ -66,6 +68,7 @@ export function SwarmRunMetadata({
   environments: readonly string[];
   hostStyleByName: ReadonlyMap<string, string | null | undefined>;
   sessions?: { succeeded: number; total: number };
+  mcpTraffic?: SwarmMcpTraffic;
   goalJudge?: { passedCount: number; gradedCount: number };
 }) {
   return (
@@ -95,6 +98,14 @@ export function SwarmRunMetadata({
       )}
       {environments.length > 0 && (
         <Metadata label="Environment">{environments.join(", ")}</Metadata>
+      )}
+      {mcpTraffic && (
+        <Metadata label="MCP request limits">
+          {mcpTraffic.requestsPerMinute === undefined
+            ? "No custom request limit"
+            : `${mcpTraffic.requestsPerMinute} requests/min per server`}
+          {mcpTraffic.backoff ? " · Backoff on" : " · Backoff off"}
+        </Metadata>
       )}
     </dl>
   );

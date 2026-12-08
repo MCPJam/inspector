@@ -463,6 +463,7 @@ cut off is never filed under the tool error that preceded it.
 
 | Wire value | Label | Meaning |
 | --- | --- | --- |
+| `approvalUnanswered` | No one could approve a tool call | A tool call needed human approval, but no approver was present, so MCPJam blocked it and nothing ran. |
 | `outputTruncated` | Reply cut off | A turn stopped because it reached its output limit, so whatever it had not written yet was never sent. |
 | `hallucinatedTool` | Called a tool that does not exist | The assistant called a tool name the server does not provide. |
 | `toolErrored` | A tool errored | At least one tool call returned an error. |

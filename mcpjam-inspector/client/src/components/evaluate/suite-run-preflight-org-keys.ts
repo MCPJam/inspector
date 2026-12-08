@@ -21,6 +21,7 @@ import {
   classifyModelIdProvider,
   isRuntimeAccountModel,
 } from "@/shared/model-provider";
+import { claudeWebOrgKeysRefusal } from "@/shared/claude-web-models";
 import { isMCPJamProvidedModel } from "@/shared/types";
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import {
@@ -379,9 +380,9 @@ export function orgConfigProblemsOf(
 
 /**
  * Every required dependency of a launch that can't run on the organization's
- * providers, once each: each model (a harness client's first: its vendor
- * key, a harness with no organization-key path, else the vendor it needs),
- * then the judge.
+ * providers, once each: each model (Claude web, on a claude.ai account,
+ * first; then a harness client's: its vendor key, a harness with no
+ * organization-key path, else the vendor it needs), then the judge.
  */
 export function orgKeyProblemsOf(
   orgConfig: PreflightOrgConfig,
@@ -390,6 +391,17 @@ export function orgKeyProblemsOf(
 ): string[] {
   const problems = new Set<string>();
   for (const model of models) {
+    // A Claude web client, or a claude.ai model, runs on a claude.ai account,
+    // never on an organization's key: the same rule the Playground reads.
+    const claudeWeb = claudeWebOrgKeysRefusal({
+      requireOrgKeys: true,
+      modelId: model.model,
+      harnessId: model.harness,
+    });
+    if (claudeWeb) {
+      problems.add(claudeWeb);
+      continue;
+    }
     // Before the sentinel skip below: Cursor Auto names no model, and the
     // key decides it all the same.
     if (model.harness && orgKeyHarnessName(model.harness)) {

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SwarmFindingsTab } from "../swarm-findings-tab";
 import { waveOf } from "../../__tests__/swarm-run-fixtures";
 import {
@@ -13,6 +13,19 @@ vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
   useQuery: () => undefined,
 }));
+
+const summaryVisibility = vi.hoisted(() => ({ enabled: false }));
+vi.mock(
+  "@/components/shared/actionable-insights/run-report-findings-visibility",
+  () => ({
+    get SHOW_RUN_REPORT_FINDINGS() {
+      return summaryVisibility.enabled;
+    },
+  }),
+);
+afterEach(() => {
+  summaryVisibility.enabled = false;
+});
 
 const run: SwarmOverviewRun = {
   runId: "run-1",
@@ -75,8 +88,8 @@ describe("unread swarm findings", () => {
       });
       render(<SwarmFindingsTab {...props} journeyFindings={wire} />);
       expect(
-        screen.getAllByText("AI explanations are unavailable for this session.").length,
-      ).toBeGreaterThan(0);
+        screen.queryByTestId("findings-summary-card"),
+      ).not.toBeInTheDocument();
       const detail = within(screen.getByRole("complementary"));
       expect(
         detail.getByText(/AI explanations are unavailable for this session/),
@@ -166,6 +179,7 @@ describe("unread swarm findings", () => {
   });
 
   it("shows coverage notes when the wire result has no personas", () => {
+    summaryVisibility.enabled = true;
     const wire = unreadWire("notEstablished");
     wire.personas = [];
     wire.findings = [];
@@ -267,6 +281,7 @@ describe("unread swarm findings", () => {
   );
 
   it("shows repeated coverage caveats only once", () => {
+    summaryVisibility.enabled = true;
     const wire = brokenWire();
     wire.coverageNotes = ["budgetExhausted", "partialRead", "partialRead"];
     render(<SwarmFindingsTab {...props} journeyFindings={wire} />);

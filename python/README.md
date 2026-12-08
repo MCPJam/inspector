@@ -102,9 +102,9 @@ test_weather = eval_suite(suite, executor="runner", run={"iterations": 25},
 however many items it has. If the run fails, every item reports a setup error.
 A gate that can't be decided fails, marked inconclusive in JUnit XML.
 
-With pytest-xdist, use `--dist loadfile` or `--dist loadscope`. These keep a
-suite on one worker, so it makes one MCPJam run. The plugin refuses modes that
-would split or repeat a suite.
+With pytest-xdist, use `--dist loadfile`, `--dist loadscope`, or
+`--dist loadgroup`. These keep a suite on one worker, so it makes one MCPJam
+run. The plugin refuses modes that would split or repeat a suite.
 
 ## Servers in your test process
 

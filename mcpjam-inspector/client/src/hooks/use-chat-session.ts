@@ -1,7 +1,12 @@
 import { useCursorModels } from "./use-cursor-models";
+import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
+import { isClaudeWebModelId } from "@/shared/claude-web-models";
+import { harnessModelSupport, harnessPinnedVersion } from "@/shared/harness-model-support";
+import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elicitation";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
 import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { isHarness } from "@mcpjam/sdk/host-config/internal";
 import { createTurnAuthorizationRenewal } from "@/lib/turn-authorization-renewal";
@@ -42,6 +47,10 @@ import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
+import {
+  LOCAL_PLAYGROUND_MRTR_VERSION,
+  type LocalPlaygroundElicitationEvent,
+} from "@/shared/local-playground-elicitation";
 /**
  * useChatSession
  *
@@ -293,6 +302,10 @@ import {
 } from "@/shared/live-chat-trace";
 import { readEventAtTurn, type EventAtTurn } from "@/shared/event-at-turn";
 import {
+  readAppMessageAtTurn,
+  type AppMessageAtTurn,
+} from "@/shared/app-message-at-turn";
+import {
   applyPreviewSpansUserMessageIndices,
   buildLiveChatPreviewSpans,
   pickTranscriptForLiveTracePreview,
@@ -421,6 +434,10 @@ const HARNESS_RESET_MESSAGES: Record<HarnessResetReason, string | null> = {
   "sandbox-restored":
     "This conversation's computer was replaced. The agent still has the conversation, but files from earlier turns are gone.",
   "legacy-cold-resume": null,
+  "web-chat-gone":
+    "Started a new chat on the client's site because the earlier one couldn't be reopened, so earlier messages aren't in its context.",
+  "web-chat-not-continued":
+    "Started a new chat on the client's site because this Inspector doesn't have the earlier one, so earlier messages aren't in its context.",
 };
 
 // User-facing copy for a scenario ephemeral-sandbox notice, keyed by reason.
@@ -535,6 +552,7 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
+  onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /**
    * Called after the person's answers to a suspended server question round are
    * sent, with the chat and the messages as they were when the person submitted.
@@ -627,6 +645,7 @@ export interface UseChatSessionOptions {
    */
   localHarnessExecution?: {
     requested: boolean;
+    consentRevoked?: boolean;
     resolveSendTarget: () => {
       serverAuthorized?: boolean;
       target: LocalHarnessTargetIds;
@@ -844,6 +863,8 @@ export interface UseChatSessionReturn {
      * turn, its continuations included, until the next send in this session.
      */
     eventAtTurn?: EventAtTurn;
+    /** The MCP App whose `ui/message` this send is; carried like `eventAtTurn`. */
+    appMessageAtTurn?: AppMessageAtTurn;
     /**
      * Resolves `true` once the message was actually dispatched, `false` on
      * every fail-closed preflight path (server-id resolution failed, or the
@@ -908,6 +929,7 @@ export interface UseChatSessionReturn {
         | "extraParts"
         | "widgetModelContext"
         | "eventAtTurn"
+        | "appMessageAtTurn"
         | "isCurrent"
       > & {
         /** Attached prompt and skill messages, copied in after the transcript. */
@@ -941,9 +963,10 @@ export interface UseChatSessionReturn {
    * `availableModels` — notably during the first renders after a load, when
    * an org-managed provider config is still in flight. `selectedModel` is a
    * derived fallback in that window; callers must not write it back to
-   * storage. See BACK2-628.
+   * storage. A verified OpenCode default can also resolve the model.
    */
   isSelectedModelResolved: boolean;
+  isUsingOpenCodeDefault: boolean;
   selectedModelIds: string[];
   setSelectedModelIds: (modelIds: string[]) => void;
   multiModelEnabled: boolean;
@@ -1149,6 +1172,9 @@ export interface UseChatSessionReturn {
   canStopApproval: boolean;
   disableForAuthentication: boolean;
   stoppedTurnSendBlock: string | null;
+  /** Records that the owner checked the unknown results from their other chats. */
+  confirmOtherChatsChecked: () => Promise<void>;
+  confirmingOtherChatsChecked: boolean;
   submitBlocked: boolean;
   inputDisabled: boolean;
   /**
@@ -2352,6 +2378,10 @@ export function useChatSession(
   const [configuredSystemPrompt, setSystemPrompt] = useState(executionConfig?.systemPrompt ?? "");
   const systemPrompt = resolveSystemPrompt(configuredSystemPrompt, defaultSystemPrompt);
   const [temperatureOverride, setTemperatureOverride] = useState<number | undefined>(undefined);
+  const [openCodeDefaultTemperature, setOpenCodeDefaultTemperature] = useState<{
+    target: string;
+    value: number;
+  }>();
   /**
    * The scenario whose transcript this surface may resume across a refresh, or
    * null for every other surface.
@@ -2903,8 +2933,18 @@ export function useChatSession(
   );
 
   const paidFallbackNotices = useRef(new Set<string>());
+  const hasLocalElicitationConsumer = !!options.onLocalElicitationEvent;
+  const {
+    handleDataPart: handleLocalElicitationDataPart,
+    disposeOwners: disposeLocalElicitationOwners,
+    setActiveChatSessionId,
+  } = usePlaygroundLocalElicitationStream(
+    chatSessionId,
+    options.onLocalElicitationEvent,
+  );
   const handleStreamDataPart = useCallback(
     (part: unknown) => {
+      if (handleLocalElicitationDataPart(part, chatSessionIdRef.current)) return;
       if (turnAuthorizationRenewal.accept(part)) return;
       const appToolEvent = appToolInvocationEvent(part);
       if (appToolEvent) {
@@ -3297,6 +3337,7 @@ export function useChatSession(
       hostedHostId,
       hostedPresentationHostId,
       appState,
+      handleLocalElicitationDataPart,
       handleMrtrInputRequired,
       presentChatAuthRequiredEvent,
       convexClient,
@@ -3446,7 +3487,17 @@ export function useChatSession(
       savedModelIds,
     ],
   );
-  const composedModels = useMemo(() => [...baseModels, ...cursorCatalog.models], [baseModels, cursorCatalog.models]);
+  const claudeWebRows = useMemo(
+    () =>
+      harnessModelTarget?.harnessId === "claude-web"
+        ? claudeWebModelRows([...savedModelIds, initialModelId ?? "", preferredModelId ?? ""])
+        : [],
+    [harnessModelTarget?.harnessId, savedModelIds, initialModelId, preferredModelId],
+  );
+  const composedModels = useMemo(
+    () => withClaudeWebRows([...baseModels, ...cursorCatalog.models], claudeWebRows),
+    [baseModels, cursorCatalog.models, claudeWebRows],
+  );
   // A harness client offers only what its runtime can run; see
   // `harnessPickerModels`. Everything below (selection, fallback, the picker
   // and every caller that mirrors the selection back) reads this list. Under
@@ -3500,22 +3551,43 @@ export function useChatSession(
     [availableModels],
   );
   const environmentModel = hostedEnvironmentId ? options.inheritedEnvironmentModel : undefined;
+  const harnessFallback = useMemo(
+    () => harnessId ? harnessDefaultModel(
+      availableModels,
+      { harnessId, runtimeVersion: harnessRuntimeVersion },
+      preferredModelId,
+    ) : undefined,
+    [availableModels, harnessId, harnessRuntimeVersion, preferredModelId],
+  );
+  const useOpenCodeDefault = useMemo(() => {
+    if (harnessId !== "opencode" || pickedTarget === hostedTargetKeyValue ||
+        !harnessFallback || !isMCPJamProvidedModelMenuItem(harnessFallback)) return false;
+    const sharedId = savedLeadSelection?.modelId ?? selectedModelId;
+    if (!sharedId || (savedLeadSelection && savedLeadSelection.source !== "hosted") ||
+        (!savedLeadSelection && !availableModels.some((row) =>
+          row.id === sharedId && isMCPJamProvidedModelMenuItem(row)))) return false;
+    const target = { harnessId, runtimeVersion: harnessRuntimeVersion ?? harnessPinnedVersion(harnessId) };
+    return harnessModelSupport({ ...target, modelId: sharedId }).status !== "supported" &&
+      harnessModelSupport({ ...target, modelId: String(harnessFallback.id) }).status === "supported";
+  }, [availableModels, harnessFallback, harnessId, harnessRuntimeVersion, hostedTargetKeyValue,
+    pickedTarget, savedLeadSelection, selectedModelId]);
   // The lead preference is shared across Playground clients. If the new
   // harness refuses that hosted model, use its ordinary fallback only when
   // it can keep the turn on MCPJam's key. Explicit selections stay pinned.
   const sharedLead = useMemo(() => {
+    if (useOpenCodeDefault) return undefined;
     if (savedLeadSelection?.source !== "hosted" || !harnessId ||
         pickedTarget === hostedTargetKeyValue) return savedLeadSelection;
     const target = { harnessId, runtimeVersion: harnessRuntimeVersion };
     if (!harnessChoiceRefusalReason(savedLeadSelection, target, "chat")) return savedLeadSelection;
-    const fallback = harnessDefaultModel(availableModels, target, preferredModelId);
-    return fallback && !fallback.disabled && isMCPJamProvidedModelMenuItem(fallback)
+    return harnessFallback && !harnessFallback.disabled && isMCPJamProvidedModelMenuItem(harnessFallback)
       ? undefined : savedLeadSelection;
   }, [savedLeadSelection, harnessId, harnessRuntimeVersion, pickedTarget,
-    hostedTargetKeyValue, availableModels, preferredModelId]);
+    hostedTargetKeyValue, harnessFallback, useOpenCodeDefault]);
   const savedSelection = (restoredChoice?.target === hostedTargetKeyValue
     ? restoredChoice.selection : undefined) ?? pickedModelSelection ?? environmentModel?.modelSelection ??
     (!initialModelId && !environmentModel ? sharedLead : undefined);
+  const isUsingOpenCodeDefault = useOpenCodeDefault && !savedSelection && !initialModelId && !environmentModel;
   const selectedModel = useMemo<ModelDefinition>(() => {
     if (savedSelection) {
       const candidates = initialModelId
@@ -3530,13 +3602,7 @@ export function useChatSession(
         createLockedInitialModel(environmentModel.modelId);
     }
     const fallback =
-      (harnessId
-        ? harnessDefaultModel(
-            availableModels,
-            { harnessId, runtimeVersion: harnessRuntimeVersion },
-            preferredModelId,
-          )
-        : undefined) ??
+      harnessFallback ??
       // A harness host lists the rows it can't run, disabled; none is a
       // default.
       getDefaultModel(
@@ -3578,6 +3644,7 @@ export function useChatSession(
           // stay unselectable.
           !model.disabled ||
           isRuntimeAccountModel(String(model.id)) ||
+          isClaudeWebModelId(String(model.id)) ||
           model.disabledReason === OUT_OF_CREDITS_MODEL_REASON ||
           isOrgPolicyLockReason(model.disabledReason),
       );
@@ -3588,24 +3655,29 @@ export function useChatSession(
         createLockedInitialModel(initialModelId)
       );
     }
-    if (environmentModel || !selectedModelId) return fallback;
+    if (environmentModel || !selectedModelId || useOpenCodeDefault) return fallback;
     return resolveSelectableModel(selectedModelId) ?? fallback;
   }, [
     availableModels,
+    harnessFallback,
     harnessId,
-    harnessRuntimeVersion,
     initialModelId,
     leadProviderHint,
-    preferredModelId,
     pinnedModelProvider,
     requireOrgKeys,
     selectableModels,
     selectedModelId,
+    useOpenCodeDefault,
     savedSelection,
     environmentModel,
     hostedOrgModelConfig,
   ]);
-  const temperature = temperatureOverride ??
+  const defaultTemperatureEdit = !hostedScenarioId && isUsingOpenCodeDefault &&
+    openCodeDefaultTemperature?.target === hostedTargetKeyValue
+    ? openCodeDefaultTemperature.value
+    : undefined;
+  const requestTemperature = defaultTemperatureEdit ?? temperatureOverride;
+  const temperature = requestTemperature ??
     (savedSelection?.source !== "legacy" ? savedSelection?.settings?.temperature : undefined) ?? initialTemperature;
 
   // Reasoning effort, per model. The state holds only what this hook session
@@ -3672,13 +3744,17 @@ export function useChatSession(
     [effortKey, hostedTargetKeyValue, setPickedTarget, initialModelId, selectedModel, hostedOrgModelConfig],
   );
   const setTemperature = useCallback((value: number, userInitiated = false) => {
-    setTemperatureOverride(value);
+    if (userInitiated && isUsingOpenCodeDefault) {
+      setOpenCodeDefaultTemperature({ target: hostedTargetKeyValue, value });
+    } else {
+      setTemperatureOverride(value);
+      if (userInitiated) setPickedTarget(hostedTargetKeyValue);
+    }
     if (userInitiated) {
-      setPickedTarget(hostedTargetKeyValue);
       setEffortByModel((prev) => ({ ...prev, [effortKey]: undefined }));
       saveRememberedReasoningEffort(effortKey, undefined);
     }
-  }, [effortKey, hostedTargetKeyValue, setPickedTarget]);
+  }, [effortKey, hostedTargetKeyValue, isUsingOpenCodeDefault, setPickedTarget]);
   const setReasoningEffortForModel = useCallback(
     (model: ModelDefinition, effort: ModelReasoningEffort | undefined) => {
       const key = reasoningEffortMemoryKey(model);
@@ -3720,6 +3796,7 @@ export function useChatSession(
     // placeholder, and its default must not be written back as a choice.
     if (hostedOrgModelConfig?.pending) return false;
     if (savedSelection) return !selectedModel.disabled;
+    if (useOpenCodeDefault) return isUsingOpenCodeDefault;
     // Nothing to offer at all: the placeholder is not a choice either.
     if (selectedModel === NO_ORG_MODEL_PLACEHOLDER) return false;
     if (!selectedModelId) return true;
@@ -3737,6 +3814,8 @@ export function useChatSession(
     selectedModel,
     selectedModelId,
     savedSelection,
+    isUsingOpenCodeDefault,
+    useOpenCodeDefault,
   ]);
 
   // Whether the organization's AI key policy leaves this chat no model to
@@ -3759,11 +3838,13 @@ export function useChatSession(
     blocked: orgPolicyBlocksSend,
     pending: orgPolicyPending,
     model: selectedModel,
+    requireOrgKeys,
   });
   orgPolicySendRef.current = {
     blocked: orgPolicyBlocksSend,
     pending: orgPolicyPending,
     model: selectedModel,
+    requireOrgKeys,
   };
 
   const tokenCountSelectionKey = useMemo(() => {
@@ -3870,26 +3951,28 @@ export function useChatSession(
   const isHostedTransport = HOSTED_MODE || hostedRequiresWebChatApi || Boolean(hostedProjectId);
   const directHarnessOwner = useMemo(() => isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
     ? { projectId: hostedProjectId, harnessId, chatSessionId } : null, [isHostedTransport, isAuthenticated, hostedProjectId, harnessId, hostedScenarioId, chatSessionId]);
-  const { reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner } =
-    useStoppedTurnSendBlock(directHarnessOwner, isMemberActor, workOsUserId);
+  const {
+    reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner,
+    confirmOtherChatsChecked, confirming: confirmingOtherChatsChecked,
+  } = useStoppedTurnSendBlock(directHarnessOwner, isMemberActor, workOsUserId);
   // Managed setup uses stable server IDs on either ingress. Endpoint choice
   // remains a deployment decision below, independent of this request shape.
   const shouldUseOrgAwareChatApi = isHostedTransport;
   const requestChoice = useMemo(() => chatRequestSelection({
-    intent: effectiveSelectionIntent,
+    intent: defaultTemperatureEdit === undefined ? effectiveSelectionIntent : "picked",
     selection: savedSelection,
     model: selectedModel,
     orgConfig: hostedOrgModelConfig,
     allowLocal: !HOSTED_MODE,
     harnessId,
-    temperature: temperatureOverride,
+    temperature: requestTemperature,
     effortLevels: reasoningEffortOptions(selectedModel,
       reasoningEffortRouteForRow(selectedModel, hostedOrgModelConfig), reasoningEffortHarness),
     effort: fixedReasoningEffort !== undefined ? fixedReasoningEffort :
       effortKey in effortByModel ? effortByModel[effortKey] ?? null : undefined,
-  }), [effectiveSelectionIntent, savedSelection, selectedModel, hostedOrgModelConfig, harnessId,
+  }), [defaultTemperatureEdit, effectiveSelectionIntent, savedSelection, selectedModel, hostedOrgModelConfig, harnessId,
     shouldUseOrgAwareChatApi, fixedReasoningEffort, effortKey, effortByModel,
-    temperatureOverride, reasoningEffortHarness]);
+    requestTemperature, reasoningEffortHarness]);
   const requestChoiceRef = useRef(requestChoice);
   requestChoiceRef.current = requestChoice;
   const requestEffort = requestChoice.kind === "picked" && requestChoice.selection.source !== "legacy"
@@ -4091,6 +4174,8 @@ export function useChatSession(
   // restored session's latest turn records (`loadChatSession`). Unlike widget
   // context it is not drained: a continuation of that turn carries it too.
   const turnEventAtTurnRef = useRef<{ chatSessionId: string; event: EventAtTurn } | null>(null);
+  // The App whose `ui/message` the last admitted send was, kept the same way.
+  const turnAppMessageRef = useRef<{ chatSessionId: string; app: AppMessageAtTurn } | null>(null);
   // Convex server ids resolved by the hosted preflight (`hostedEnsureServerIds`)
   // in `sendMessage`, consumed once by the (synchronous) transport body so the
   // hosted send carries real ids for ad-hoc/App servers, not display names.
@@ -4135,6 +4220,7 @@ export function useChatSession(
         ? { ...sendIdentity, selectedServers, requestChoice }
         : sendIdentity,
     ),
+    chatSessionId,
   );
   // Preparing a send waits on server-id preflight; a selection or model change
   // in that window refuses the send.
@@ -4419,6 +4505,9 @@ export function useChatSession(
               ? { reasoningEffort: requestEffort }
               : { temperature }),
           systemPrompt,
+          ...(!HOSTED_MODE && hasLocalElicitationConsumer
+            ? { localPlaygroundMrtrVersion: LOCAL_PLAYGROUND_MRTR_VERSION }
+            : {}),
           ...(shouldUseOrgAwareChatApi
             ? buildHostedBody()
             : {
@@ -4555,6 +4644,10 @@ export function useChatSession(
           chatSessionIdRef.current
             ? { eventAtTurn: turnEventAtTurnRef.current.event }
             : {}),
+          ...(turnAppMessageRef.current?.chatSessionId ===
+          chatSessionIdRef.current
+            ? { appMessageAtTurn: turnAppMessageRef.current.app }
+            : {}),
           // MCPJam UI tools are agent-surface-only; the only uiTools sender
           // is agent-chat-instances.ts (/api/web/mcpjam-agent).
           ...(widgetModelContext && widgetModelContext.length > 0
@@ -4616,6 +4709,7 @@ export function useChatSession(
     getAzureBaseUrl,
     hostStyle,
     chatFetch,
+    hasLocalElicitationConsumer,
     // Local computer engine: rebuild the transport when the resolved engine or
     // consent token changes, so the header/body reflect a grant or toggle on
     // the very next turn.
@@ -4666,7 +4760,11 @@ export function useChatSession(
     experimental_throttle: 50,
     transport: proxyTransport,
     onData: handleStreamDataPart,
-    onError: (error) => { turnAuthorizationRenewal.stop(); handleChatError(error); },
+    onError: (error) => {
+      turnAuthorizationRenewal.stop();
+      disposeLocalElicitationOwners(chatSessionId);
+      handleChatError(error);
+    },
     // Records whether the turn was aborted, for `consumeTurnAborted`. Runs in
     // the SDK's `finally` — after `setStatus({ status: "ready" })` but before
     // React renders that status — so a post-stream effect reading it on the
@@ -4675,6 +4773,7 @@ export function useChatSession(
     onFinish: ({ isAbort, message, finishReason }) => {
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
+      disposeLocalElicitationOwners(chatSessionId);
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
         finishReason,
@@ -5149,6 +5248,9 @@ export function useChatSession(
               scopeStepUpResume: {
                 continuationId: claimed.event.continuationId,
                 toolCallId: claimed.event.toolCallId,
+                ...(claimed.event.kind === "auth_required"
+                  ? { serverId: claimed.event.serverId }
+                  : {}),
               },
             }),
       },
@@ -5350,7 +5452,7 @@ export function useChatSession(
       const refuseIfPolicyBlocks = () => {
         const orgPolicy = orgPolicySendRef.current;
         if (!orgPolicy.blocked) return;
-        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending);
+        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys);
         toast.error(refusal);
         throw new Error(refusal);
       };
@@ -5844,6 +5946,7 @@ export function useChatSession(
       extraParts?: UIMessage["parts"];
       widgetModelContext?: WidgetModelContextEntry[];
       eventAtTurn?: EventAtTurn;
+      appMessageAtTurn?: AppMessageAtTurn;
     }) => {
       if (stoppedTurnBlockRef.current) {
         toast.error(stoppedTurnBlockRef.current);
@@ -5861,6 +5964,7 @@ export function useChatSession(
         pluginMentions,
         extraParts,
         eventAtTurn,
+        appMessageAtTurn,
       } = options;
 
       // SEP-2350 turn boundary: a new user turn spins up a fresh per-turn MCP
@@ -5883,7 +5987,7 @@ export function useChatSession(
       // here, not only in the composer, so no caller can send around it.
       const orgPolicy = orgPolicySendRef.current;
       if (orgPolicy.blocked) {
-        toast.error(orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending));
+        toast.error(orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending, orgPolicy.requireOrgKeys));
         return Promise.resolve(false);
       }
       if (requestChoiceRef.current.kind === "blocked") {
@@ -6071,6 +6175,12 @@ export function useChatSession(
           appMessageTurnRef.current = pluginMessage !== undefined;
           turnEventAtTurnRef.current = eventAtTurn
             ? { chatSessionId: sessionAtSend, event: eventAtTurn }
+            : null;
+          // A value the backend would refuse is left out, never sent: the
+          // record is for export, and the chat must not fail on it.
+          const app = readAppMessageAtTurn(appMessageAtTurn);
+          turnAppMessageRef.current = app
+            ? { chatSessionId: sessionAtSend, app }
             : null;
           activeSendSessions.current.add(sessionAtSend);
           admitted = true;
@@ -6493,6 +6603,7 @@ export function useChatSession(
           extraParts: options.extraParts,
           widgetModelContext: options.widgetModelContext,
           eventAtTurn: options.eventAtTurn,
+          appMessageAtTurn: options.appMessageAtTurn,
           isCurrent: options.isCurrent,
         });
       } catch {
@@ -7352,6 +7463,8 @@ export function useChatSession(
    */
   const { canStopApproval, stopApproval, stopActiveTurn, stopping: stoppingHarness, stopFailed } = useHarnessApprovalStop({
     owner: directHarnessOwner,
+    localConsentRevoked: localHarnessExecution?.consentRevoked === true,
+    consentRevokedError: formatErrorMessage(error)?.code === LOCAL_FOLDER_CONSENT_REVOKED,
     dispatchBlocked: harnessStopBlockedRef,
     messages,
     setMessages,
@@ -7408,10 +7521,19 @@ export function useChatSession(
     }
   }, [status]);
   useEffect(() => {
+    setActiveChatSessionId(chatSessionId);
     setHarnessStartupPhase(null);
     turnAuthorizationRenewal.stop();
-      harnessStartupRequestRef.current = null;
-  }, [chatSessionId]);
+    harnessStartupRequestRef.current = null;
+    return () => {
+      setActiveChatSessionId(null);
+      disposeLocalElicitationOwners(chatSessionId);
+    };
+  }, [
+    chatSessionId,
+    disposeLocalElicitationOwners,
+    setActiveChatSessionId,
+  ]);
 
   // What the Send would run against (`buildHostedBody`), for a hosted chat on
   // a client or an environment. A plugin chat's hidden environment is left out.
@@ -7462,6 +7584,7 @@ export function useChatSession(
     selectedModel,
     setSelectedModel,
     isSelectedModelResolved,
+    isUsingOpenCodeDefault,
     selectedModelIds,
     setSelectedModelIds,
     multiModelEnabled,
@@ -7555,6 +7678,8 @@ export function useChatSession(
     isStreaming,
     disableForAuthentication,
     stoppedTurnSendBlock,
+    confirmOtherChatsChecked,
+    confirmingOtherChatsChecked,
     submitBlocked,
     inputDisabled,
     hiddenEnvironmentActive,

@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
-import { handleJsonRpc, parseAndValidateJsonRpc, type ToolCallEvidenceHook } from "../../../services/mcp-http-bridge.js";
+import { handleJsonRpc, parseAndValidateJsonRpc, type JsonRpcBridgeOptions, type ToolCallEvidenceHook } from "../../../services/mcp-http-bridge.js";
 import { downstreamProtocolVersionOf } from "../../../services/bridge-protocol-version.js";
 import { evaluateHarnessProxyToolPolicy } from "../harness-proxy-policy-enforcement.js";
 import { publishHarnessPolicyBlock } from "../harness-policy-block-channel.js";
@@ -23,6 +23,7 @@ export interface LocalHarnessMcpPlaneArgs {
   turnId: string;
   toolPolicy?: Record<string, ToolPolicySnapshot>;
   evidence?: () => ToolCallEvidenceHook;
+  caseApproval?: JsonRpcBridgeOptions["caseApproval"];
   failureReporter?: StreamFailureReporter;
 }
 
@@ -84,6 +85,8 @@ export async function startLocalHarnessMcpPlane(args: LocalHarnessMcpPlaneArgs) 
       const result = await handleJsonRpc(serverId, parsed.body, manager, "adapter", {
         downstreamProtocolVersion: downstreamProtocolVersionOf(parsed.body),
         failureReporter: current.failureReporter,
+        caseApproval: current.caseApproval,
+        proxyDenialScope: { plane: "local", turnId: current.turnId },
         ...(current.evidence ? { toolCallEvidence: current.evidence() } : {}),
         onToolCallError: context => publishHarnessScopeStepUpFromToolError(current.turnId, context, current.turnId),
       });
