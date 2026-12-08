@@ -42,96 +42,96 @@
     },
     "codex": {
       "conformance": {
-        "version": "published-codex-1.0.5-e85c42f1c943",
-        "evidence": "https://github.com/MCPJam/inspector/actions/runs/46363541618"
+        "version": "published-codex-1.0.6-a34945eb1c5c",
+        "evidence": "https://github.com/MCPJam/inspector/actions/runs/48040610188"
       },
       "targets": {
         "darwin-arm64": {
           "desired": {
-            "packVersion": "1.0.5",
-            "treeDigest": "sha256:46a13e8143d057c301cc5f948940c47925d4542aad2b1b2f51c7a909b4f08e6b"
+            "packVersion": "1.0.6",
+            "treeDigest": "sha256:7f34eb4d5aea27b3cfc0a9f4db1a2eb481712847e07f63853965bff29c39699d"
           }
         },
         "darwin-x64": {
           "desired": {
-            "packVersion": "1.0.5",
-            "treeDigest": "sha256:77c1caff3b1cef3e4f11977cb20b8c232a4a4e7e77684183da9cef3b4931b2b9"
+            "packVersion": "1.0.6",
+            "treeDigest": "sha256:f9bd3d599373595cfcf2d715e195b1ab749244b1488e4f0dd957740a143593bd"
           }
         },
         "linux-arm64": {
           "desired": {
-            "packVersion": "1.0.5",
-            "treeDigest": "sha256:aa696cd4c90ab3a91707d2da63a242ea03cc84435606f1e883b4a8b4121c94ad"
+            "packVersion": "1.0.6",
+            "treeDigest": "sha256:29ce242e060f128827e2f856b79c9e8389c1604fdc40d646def18a6375a94242"
           }
         },
         "linux-x64": {
           "desired": {
-            "packVersion": "1.0.5",
-            "treeDigest": "sha256:078a5f24f28c072154760b83998a9ca48e01b57b22867f25aead528b70a1813d"
+            "packVersion": "1.0.6",
+            "treeDigest": "sha256:0c360aad24f868a43422f9a87ae364eadcef3fa32ff0260c93fd60387025720e"
           }
         },
         "win32-x64": {
           "desired": {
-            "packVersion": "1.0.5",
-            "treeDigest": "sha256:e3a057401fdf455a25bb53073957a3978191971d17d0a99cc4fbf96aa7aa925a"
+            "packVersion": "1.0.6",
+            "treeDigest": "sha256:9c7325591b6fa0ff0b12aaca6560e11fcf7275b2075da3c4a138420fad2bbd96"
           }
         }
       }
     },
     "copilot-cli": {
       "conformance": {
-        "version": "published-copilot-cli-1.0.1-e85c42f1c943",
-        "evidence": "https://github.com/MCPJam/inspector/actions/runs/46363541618"
+        "version": "published-copilot-cli-1.0.2-a34945eb1c5c",
+        "evidence": "https://github.com/MCPJam/inspector/actions/runs/48040610188"
       },
       "targets": {
         "darwin-arm64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:ad6032cb9e3399807d70fd664eab4753f735530dd6277eac62b84d7f4b965f00"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:44c6be24d382affcfcf42e724cdf666235229103f75cc4b5e0babd27b8a2f546"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:9c5acb29545d85eea75ea8080a2d3a76078605c412cf6b2f538e293aa07b3a81"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:ad6032cb9e3399807d70fd664eab4753f735530dd6277eac62b84d7f4b965f00"
           }
         },
         "darwin-x64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:dc6c61e3b994ecdfaf665f15ea71aac7489e8ef421f7cdd8edbafff009717c39"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:777dd84bd53cab960cdc351a56bdbfaf45d90396051e4ac18816c971914ef197"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:17119f71cb64ad40e50a2f563ab6a234c1bba20e29c4554b5f10ed7d4debb9e6"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:dc6c61e3b994ecdfaf665f15ea71aac7489e8ef421f7cdd8edbafff009717c39"
           }
         },
         "linux-arm64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:c3aca0a453987d27391327cf3610e8a3a1e517ff1d089822c5634bcf691c53de"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:2220d5274c906d35dd2d694f73dd06a41b3b41ebd9c033a5ef775d404eb71945"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:9f448f9da4fcc0046cc8b1e9597040d9887c6e466a68970267ea42dcb62a0ef4"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:c3aca0a453987d27391327cf3610e8a3a1e517ff1d089822c5634bcf691c53de"
           }
         },
         "linux-x64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:4e177fb1b8fed275f725bfc75e82c5a71837bb1251c8a8113b291cda022d02de"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:5a8229b7bf568f86ed867b7cb7741bf25c7d6003f72a225896b407294f4f9249"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:18d7f34b11471d100596513401dec3fd337a42bf9d2a5e7632678bd2182ce1e6"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:4e177fb1b8fed275f725bfc75e82c5a71837bb1251c8a8113b291cda022d02de"
           }
         },
         "win32-x64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:69c8932968888d90ba1cc66ec5e1d837c8e813581bec84e96544edd72b338a58"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:a8bc97509a0b43ed62791e501998cd6cf6a3ef3790a97d351aa9f0e303fdd46a"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:6be4ea3c18a63736c62c4f0f419d71a7712518066751862c0676040e08029910"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:69c8932968888d90ba1cc66ec5e1d837c8e813581bec84e96544edd72b338a58"
           }
         }
       }
