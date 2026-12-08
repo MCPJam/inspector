@@ -402,6 +402,33 @@ describe("hosted sign-in continuations", () => {
       expect(tools.get_my_orders.execute).toHaveBeenCalledTimes(1);
     });
 
+    it("halts when sign-in resume names a different server", async () => {
+      const saved = await saveAndClaim({});
+      const orders = tool(() => ({ content: [] }), "new-personal");
+      const other = tool(() => ({ content: [] }), "other-personal");
+      other.get_my_orders._serverId = "server-2";
+
+      const resolution = await buildHostedScopeStepUpResume({
+        request: {
+          continuationId: saved.continuationId,
+          toolCallId: BASE.toolCallId,
+          serverId: "server-2",
+        },
+        bearer: BASE.bearer,
+        authPrincipal: BASE.authPrincipal,
+        projectId: BASE.projectId,
+        chatSessionId: BASE.chatSessionId,
+        manager: manager(),
+        messages: MESSAGES,
+        tools: orders,
+        replayTools: other,
+      }).resolve(() => undefined);
+
+      expect(resolution.kind).toBe("halted");
+      expect(orders.get_my_orders.execute).not.toHaveBeenCalled();
+      expect(other.get_my_orders.execute).not.toHaveBeenCalled();
+    });
+
     it.each([
       {
         name: "replays on the challenged server but routes a fresh same-name call to the usual winner",
