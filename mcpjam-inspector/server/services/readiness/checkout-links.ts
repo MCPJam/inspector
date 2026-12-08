@@ -10,7 +10,7 @@ const MAX_TEXT_LENGTH = 16384;
 
 function looksLikeCheckout(text: string): boolean {
   for (const [url] of text.matchAll(/https?:\/\/[^\s<>"'`\])}]+/gi)) {
-    const parsed = URL.parse(url);
+    const parsed = URL.parse(url.replace(/[.,;:!?]+$/, ""));
     if (!parsed) continue;
     if (
       parsed.hostname === "checkout.stripe.com" ||
