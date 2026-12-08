@@ -5,6 +5,7 @@ import {
   isJSONRPCErrorResponse,
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
+import { UTF8_CHECK } from "./messages-utf8.js";
 import { META_KEY_PREFIX_CHECK, pingForMetadata } from "./meta-key-prefix-format.js";
 import { META_PREFIX_LABEL_EDGES_CHECK } from "./meta-prefix-label-edges.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
@@ -615,4 +616,5 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     },
   },
   DECLARED_LIST_ANSWERED_CHECK,
+  UTF8_CHECK,
 ];

@@ -99,6 +99,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "meta-key-prefix-label-edges": ["legacy", "modern"],
   "meta-key-prefix-label-chars": ["legacy", "modern"],
   "capabilities-consistent": ["legacy", "modern"],
+  "messages-utf8-encoded": ["legacy", "modern"],
   "server-sse-polling-session": ["legacy"],
   "server-sse-streams-functional": ["legacy"],
   // Client-to-server notifications, the GET stream endpoint and sessions were
