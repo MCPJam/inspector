@@ -983,7 +983,6 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     permissionMode,
     upstream,
     elicitationHandler,
-    forwardingMcpJson,
     requireNativeToolDiscovery,
     quietStartup,
   }) {
@@ -992,12 +991,7 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     // checks (https://code.claude.com/docs/en/network-config).
     if (quietStartup) env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
     // This pin disables discovery behind a gateway unless explicitly enabled.
-    // Preserve the existing eager route; small forwarded catalogs stay eager.
-    if (
-      requireNativeToolDiscovery ||
-      (forwardingMcpJson && Object.keys(forwardingMcpJson.mcpServers).length > 0)
-    )
-      env.ENABLE_TOOL_SEARCH = "auto";
+    if (requireNativeToolDiscovery || Object.keys(mcpJson.mcpServers).length > 0) env.ENABLE_TOOL_SEARCH = "auto";
     if (elicitationHandler) env.MCPJAM_HARNESS_ELICITATION = "1";
     // The HOSTED recipe: shared bootstrap + typed terminal errors, so a
     // provider failure reaches an eval as fields rather than a sentence. A
