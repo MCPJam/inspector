@@ -73,7 +73,7 @@ export type SuiteRunReviewProps = {
   initialIterations?: number;
   environments?: readonly ReviewEnvironment[];
   hostNamesById: ReadonlyMap<string, string | null>;
-  onClose: () => void;
+  onClose: (options?: { preserveDraft: boolean }) => void;
   onStart: (
     suite: EvalSuite,
     options: CaseRunLaunchOptions & { iterationOverride: number },
@@ -436,7 +436,7 @@ export function SuiteRunReviewContent({
                   size="sm"
                   disabled={starting}
                   onClick={() => {
-                    onClose();
+                    onClose({ preserveDraft: true });
                     onEditSettings();
                   }}
                 >
@@ -548,7 +548,7 @@ export function SuiteRunReviewContent({
               onEditSettings={
                 onEditSettings
                   ? () => {
-                      onClose();
+                      onClose({ preserveDraft: true });
                       onEditSettings();
                     }
                   : undefined

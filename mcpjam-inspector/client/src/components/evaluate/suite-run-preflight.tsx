@@ -8,6 +8,7 @@ import { shouldQueryProjectId, useProjectServers } from "@/hooks/useProjects";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { useHostList } from "@/hooks/useClients";
 import { useAvailableModels } from "@/hooks/use-available-models";
+import { evalModelRows } from "@/lib/org-keys-model-target";
 import {
   loadedOrgModelConfig,
   useHostedOrgModelConfig,
@@ -70,6 +71,8 @@ export type RunPreflight = {
    * Absent when there are none.
    */
   orgConfigProblems?: string[];
+  /** A blocked target whose recovery already appears in its model picker. */
+  modelPickerBlocked?: boolean;
 } & AccountPreflight;
 
 export type RunPreflightState = RunPreflight & {
@@ -107,6 +110,7 @@ export function runPreflight(input: {
   availableModelIds?: readonly string[];
   /** The loaded model picker offers no selectable organization model. */
   noOrgModels?: boolean;
+  modelPickerCanReplace?: boolean;
   /** Absent while loading: no provider reads as disabled. */
   orgConfig?: PreflightOrgConfig;
   /** The suite's judge, when grading is required for this launch. */
@@ -139,11 +143,12 @@ export function runPreflight(input: {
   if (orgConfig && orgRequiresOwnKeys(orgConfig)) {
     // Under the policy the organization's own connections are the only
     // source; "is the provider enabled" is subsumed by these problems.
-    const problems = orgConfigProblemsOf(
+    const { messages, modelPickerBlocked } = orgConfigProblemsOf(
       orgConfig,
       input.models,
       input.judge,
       input.noOrgModels,
+      input.modelPickerCanReplace,
     );
     return {
       disconnected,
@@ -153,7 +158,8 @@ export function runPreflight(input: {
         ? { refusalByEnvironment: input.refusalByEnvironment }
         : {}),
       disabledProviders: [],
-      ...(problems.length > 0 ? { orgConfigProblems: problems } : {}),
+      ...(messages.length > 0 ? { orgConfigProblems: messages } : {}),
+      ...(modelPickerBlocked ? { modelPickerBlocked } : {}),
     };
   }
   const disabledProviders = new Set<string>();
@@ -173,7 +179,7 @@ export function runPreflight(input: {
     )
       disabledProviders.add(provider);
   }
-  const problems = orgConfigProblemsOf(orgConfig, input.models, input.judge);
+  const { messages } = orgConfigProblemsOf(orgConfig, input.models, input.judge);
   return {
     disconnected,
     removed,
@@ -182,7 +188,7 @@ export function runPreflight(input: {
       ? { refusalByEnvironment: input.refusalByEnvironment }
       : {}),
     disabledProviders: [...disabledProviders],
-    ...(problems.length > 0 ? { orgConfigProblems: problems } : {}),
+    ...(messages.length > 0 ? { orgConfigProblems: messages } : {}),
   };
 }
 
@@ -439,11 +445,13 @@ export function useSuiteRunPreflight({
   cases,
   environments = [],
   planned,
+  editableModels,
 }: {
   projectId: string;
   suite: EvalSuite;
   cases: readonly EvalCase[];
   environments?: readonly PreflightEnvironment[];
+  editableModels?: boolean;
   /** What the sheet will launch, when it plans cells of its own. */
   planned?: {
     environmentIds: readonly string[];
@@ -517,6 +525,13 @@ export function useSuiteRunPreflight({
     knownOnly: Boolean(planned ?? suite.environmentIds?.length),
     availableModelIds: availableModels.map((model) => String(model.id)),
     noOrgModels,
+    modelPickerCanReplace:
+      editableModels === true &&
+      Boolean(visibleOrgConfig && orgRequiresOwnKeys(visibleOrgConfig)) &&
+      modelsPending === false &&
+      evalModelRows(availableModels, [], true).some(
+        (model) => model.orgProvider?.id && !model.disabled,
+      ),
     // Pending reads as loading: nothing is judged before the policy is known.
     orgConfig: visibleOrgConfig,
     judge: preflightJudgeOf(suite),
@@ -559,7 +574,7 @@ export function useSuiteRunPreflight({
               modelsForEnvironments(environmentIds),
               preflightJudgeOf(suite),
               noOrgModels,
-            ),
+            ).messages,
         }),
     serverName: (ref) =>
       getMcpServerDisplayName(ref, { remoteServers: projectServers }),
@@ -667,13 +682,15 @@ export function connectOutcome(
   if (result.readyServerNames.length) return null;
   return result.reauthServerNames.length
     ? `${name} needs authorizing before it can connect.`
-    : `${name} didn't connect.`;
+    : `Couldn't connect to ${name}. Check that the server is running.`;
 }
 
 export function hasBlockingPreflight(preflight?: RunPreflight): boolean {
   return Boolean(
     preflight?.removed.length ||
     preflight?.refused.length ||
-    preflight?.orgConfigProblems?.length || preflight?.accountProblems?.length,
+    preflight?.orgConfigProblems?.length ||
+    preflight?.modelPickerBlocked ||
+    preflight?.accountProblems?.length,
   );
 }

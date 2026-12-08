@@ -363,7 +363,7 @@ describe("connectOutcome", () => {
 
   it("names a server that didn't connect", () => {
     expect(connectOutcome("crm", result({ failedServerNames: ["crm"] }))).toBe(
-      "crm didn't connect.",
+      "Couldn't connect to crm. Check that the server is running.",
     );
   });
 });
@@ -975,6 +975,7 @@ describe("runPreflight while the organization requires its own keys", () => {
             ...base,
             orgConfig: available ? policy : { ...policy, providers: [] },
             noOrgModels: !available,
+            modelPickerCanReplace: available,
           }),
           serverNames: ["crm"],
           serverConnection: () => ({ connected: false }),
@@ -992,11 +993,25 @@ describe("runPreflight while the organization requires its own keys", () => {
     expect(manageModels).toHaveBeenCalledOnce();
 
     rerender(review(true));
-    expect(screen.getAllByTestId("preflight-notice")).toHaveLength(2);
-    expect(screen.getByText(/is an MCPJam-provided model/)).toBeVisible();
+    expect(screen.getAllByTestId("preflight-notice")).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: "Manage AI providers" }),
+    ).not.toBeInTheDocument();
     expect(screen.getByText(CHOOSE_ORG_JUDGE_MODEL)).toBeVisible();
     expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
     expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("still blocks launch until the editable target is replaced after the judge is fixed", () => {
+    const preflight = runPreflight({
+      serverRefs: [],
+      servers: {},
+      models: [{ model: "openai/gpt-5", provider: "openai" }],
+      orgConfig: policy,
+      modelPickerCanReplace: true,
+    });
+    expect(preflight.orgConfigProblems).toBeUndefined();
+    expect(hasBlockingPreflight(preflight)).toBe(true);
   });
 
   it("blocks a hosted target, a personal-key target and a hosted judge", () => {

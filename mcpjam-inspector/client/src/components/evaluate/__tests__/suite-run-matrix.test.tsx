@@ -641,7 +641,39 @@ it("resolves changed combinations only at launch without modifying the suite", a
   expect(suite.environmentIds).toEqual(["env"]);
 });
 
+it("restores run model picks after visiting Suite settings and clears them on dismissal", () => {
+  const onEditSettings = vi.fn();
+  const review = (
+    <SuiteRunReview
+      projectId="project"
+      suite={suite}
+      cases={cases}
+      environments={environments}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+      onEditSettings={onEditSettings}
+    />
+  );
+
+  const first = render(review);
+  fireEvent.click(screen.getByRole("button", { name: "Change model" }));
+  expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"opus"');
+  fireEvent.click(screen.getByRole("button", { name: "Suite settings" }));
+  expect(onEditSettings).toHaveBeenCalledOnce();
+  first.unmount();
+
+  const reopened = render(review);
+  expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"opus"');
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  reopened.unmount();
+
+  render(review);
+  expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"sonnet"');
+});
+
 beforeEach(() => {
+  sessionStorage.clear();
   useQueries.mockImplementation(() => ({}));
   useQueries.mockClear();
   projectServers.value = undefined;

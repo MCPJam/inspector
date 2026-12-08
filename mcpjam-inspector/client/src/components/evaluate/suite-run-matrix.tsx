@@ -52,6 +52,7 @@ import {
   type SuiteRunReviewProps,
 } from "./suite-run-review";
 import { useSuiteRunPreflight } from "./suite-run-preflight";
+import { useSuiteRunModelDraft } from "./use-suite-run-model-draft";
 import { SuiteRunVenues } from "./suite-run-venues";
 import { useLocalHarnessEvalVenues } from "./use-local-harness-eval-venues";
 import { asLocalHarnessClientId, type LocalHarnessClientId } from "@/lib/local-harness-consent";
@@ -450,8 +451,10 @@ export function ConfiguredSuiteRunReview(
   const lossless = capabilities?.environmentDerivation === true;
   const ensure = useEnsureAdhocEnvironments();
   const convex = useConvex();
-  const [draft, setDraft] = useState<Record<string, ModelSelection> | null>(
-    null,
+  const [draft, setDraft] = useSuiteRunModelDraft(
+    reviewProps.caseTitle === undefined
+      ? `mcpjam:eval-run-models:v1:${projectId}:${suite._id}`
+      : null,
   );
   // A suite WITHOUT environments (made before "Where it runs", or reported by
   // an SDK) runs one-run cells composed here: a server group, clients and
@@ -545,8 +548,13 @@ export function ConfiguredSuiteRunReview(
   // environments, the server group picked here.
   const props = {
     ...reviewProps,
+    onClose: (options?: { preserveDraft: boolean }) => {
+      if (!options?.preserveDraft) setDraft(null);
+      reviewProps.onClose();
+    },
     preflight: useSuiteRunPreflight({
       ...reviewProps,
+      editableModels: capable && !ownLaunch && !runInSaved,
       ...(!withoutSetups
         ? { planned: plannedPreflight(plan, environments) }
         : (!capable && !pending) || ownLaunch
