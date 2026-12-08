@@ -51,27 +51,25 @@ export async function gradeProgressOrdering(
     (getWireField(message, "result") !== undefined ||
       (typeof getWireField(message, ["error", "code"]) === "number" &&
         typeof getWireField(message, ["error", "message"]) === "string"));
-  let answered = false;
+  let answer: unknown;
   let beforeAnswer = 0;
   let afterAnswer = 0;
   const events = result.sse?.filter((event) => event.terminated);
   const messages = protocolVersion === "2025-03-26"
     ? events?.flatMap((event) => Array.isArray(event.json)
-        ? event.json.map((json: unknown) => ({ ...event, json }))
-        : [event])
-    : events;
-  for (const message of messages
-    ? messages.map((event) => event.json)
-    : [result.json]) {
+        ? event.json
+        : [event.json])
+    : events?.map((event) => event.json);
+  for (const message of messages ?? [result.json]) {
     if (isAnswer(message)) {
-      answered = true;
+      answer ??= message;
     } else if (
       getWireField(message, "jsonrpc") === "2.0" &&
       getWireField(message, "method") === "notifications/progress" &&
       getWireField(message, "id") === undefined &&
       getWireField(message, ["params", "progressToken"]) === TOKEN
     ) {
-      if (answered) afterAnswer += 1;
+      if (answer !== undefined) afterAnswer += 1;
       else beforeAnswer += 1;
     }
   }
@@ -99,13 +97,19 @@ export async function gradeProgressOrdering(
   ) {
     return couldNotRunResult(meta, `The ${request} response stream could not be read to the end, so ${UNKNOWN}.`, details);
   }
-  if (answered && beforeAnswer > 0) {
+  if (answer !== undefined && beforeAnswer > 0) {
     return passedResult(meta, Date.now() - startedAt, details);
   }
-  const problem = await callProblemResult(meta, probe, { ...result, sse: messages }, details, UNKNOWN);
-  if (problem) return problem;
-  if (!answered) {
+  const problem = await callProblemResult(
+    meta,
+    probe,
+    { ...result, sse: undefined, json: answer },
+    details,
+    UNKNOWN
+  );
+  if (answer === undefined && result.status >= 200 && result.status < 300 && !problem?.details?.missingInput) {
     return couldNotRunResult(meta, `${request} returned no JSON-RPC response for its request ID, so ${UNKNOWN}.`, details);
   }
+  if (problem) return problem;
   return notApplicableResult(meta, `${request} sent no progress notification for its token. Pick a tool that reports progress to run this check.`, details);
 }

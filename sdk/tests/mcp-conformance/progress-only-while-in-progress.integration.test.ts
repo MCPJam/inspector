@@ -10,7 +10,7 @@ function sse(body: BodyInit) {
   return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
 }
 
-async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "refused" | "polled") {
+async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "refused" | "polled" | "polled-error") {
   const calls: Array<{ headers: Headers; params: Record<string, unknown> }> = [];
   const methods: string[] = [];
   let callBack: Response | undefined;
@@ -51,6 +51,12 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
           const answer = reply({ content: [{ type: "text", text: "Done" }] });
           if (frames === "refused") {
             return Response.json({ jsonrpc: "2.0", id, error: { code: -32020, message: "Header mismatch" } }, { status: 400 });
+          }
+          if (frames === "polled-error") {
+            const error = { jsonrpc: "2.0", id, error: { code: -32000, message: "Work failed" } };
+            const foreignAnswer = { ...answer, id: "another request" };
+            callBack = sse(`data: ${JSON.stringify(error)}\n\ndata: ${JSON.stringify(foreignAnswer)}\n\n`);
+            return sse("id: progress-1\nretry: 0\ndata: \n\n");
           }
           if (frames === "polled") {
             const progressEvent = (progress: number) => `data: ${JSON.stringify({
@@ -160,6 +166,15 @@ it("recognizes a batched answer and progress on March 2025 SSE", async () => {
   expect(check).toMatchObject({
     status: "failed",
     details: { beforeAnswer: 2, afterAnswer: 1 },
+  });
+});
+
+it("reports the matching error rather than a foreign success on a resumed stream", async () => {
+  const { check } = await run("2025-11-25", "polled-error");
+  expect(check).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    error: { message: expect.stringContaining("-32000 (Work failed)") },
   });
 });
 
