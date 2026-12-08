@@ -204,6 +204,7 @@ import {
 } from "../chat-stream-chunks.js";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import { approvalAnswerOf, clientDenialOf, clientDenialResultOf, needsApprovalFor, RECORDED_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { consumeCaseToolDecision, type CaseToolScope } from "./case-tool-decision";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
   pluginOriginByServerId,
@@ -419,6 +420,8 @@ export const HARNESS_EMPTY_VISIBLE_OUTPUT_TEXT =
  * selected id with no live config is skipped.
  */
 export async function buildHarnessProxyMcpJsonFromManager(args: {
+  caseToolScope?: (serverId: string) => CaseToolScope | undefined;
+  refuseUnattendedTools?: true;
   manager: MCPJamHandlerOptions["mcpClientManager"];
   selectedServerIds: string[];
   unavailableServerIds?: readonly string[];
@@ -485,6 +488,8 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   let mintedHarnessEvidence: HarnessEvidenceDecision | undefined;
   if (configured.length > 0 && strategy.plane === "web-authorized" && args.session) {
     const sessionInputs = await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
+      caseToolScope: args.caseToolScope,
+      refuseUnattendedTools: args.refuseUnattendedTools,
       ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
     inputs.push(...sessionInputs.servers);
@@ -532,6 +537,8 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         proxyUrl: url,
         // The sealed profile carries connection behavior and the tool policy together.
         sealedProxyToken: sealHarnessProxyToken({
+          caseToolScope: args.caseToolScope?.(id),
+          refuseUnattendedTools: args.refuseUnattendedTools,
           turn: args.proxyTurn,
           scopeTurn: scopeStepUpCorrelationId,
           token,
@@ -1840,7 +1847,18 @@ export async function runHarnessTurn(
           turnId,
         });
       }
+      const proxyDecidesCaseTools = caseApproval && evalIterationId && !harnessExecutionTarget &&
+        harnessMcpProxy?.plane === "web-authorized";
       const buildNativeProxyConfig = (proxyTurn?: { laneId: string; leaseId: string }, session?: HarnessSessionTurn) => buildHarnessProxyMcpJsonFromManager({
+        ...((sourceType === "swarm" || sourceType === "scenario") && requireToolApproval &&
+          approvalAnswerOf(approvalMode) === "deny" && !nativeMcpApprovalDriver()
+          ? { refuseUnattendedTools: true } : {}),
+        ...(proxyDecidesCaseTools ? {
+          caseToolScope: (serverId: string) => {
+            const scope = caseApproval.proxyScope(serverId);
+            return scope && { ...scope, iterationId: evalIterationId, attemptId: options.evalExecutionAttemptId };
+          },
+        } : {}),
         proxyTurn,
         session,
         ...(session && harnessAdapter.fingerprintsMcpConfig ? { fingerprintedSession: true } : {}),
@@ -2002,7 +2020,25 @@ export async function runHarnessTurn(
               // IN-PROCESS instead of by a sealed proxy token — same decision
               // function, same block envelope.
               ...(harnessToolPolicy ? { toolPolicy: harnessToolPolicy } : {}),
-              caseApproval,
+              caseApproval: caseApproval && (proxyDecidesCaseTools ? {
+                ...caseApproval,
+                decide: (request) => caseApproval.decide({
+                  ...request,
+                  hostedDecision: async (call, scope) => {
+                    const result = await consumeCaseToolDecision({
+                      ...call, tool: call.toolName, projectId, turnId,
+                      authorization: await currentAuthorization(),
+                      scope: { ...scope, iterationId: evalIterationId, attemptId: options.evalExecutionAttemptId },
+                    });
+                    if (!result || result.replayed) return;
+                    if (result.ruleIndex !== undefined) return {
+                      action: result.answer === "approved" ? "approve" : "deny",
+                      index: result.ruleIndex,
+                    };
+                    if (result.answer === "refused") return { action: "deny", reason: result.matched ? "over-cap" : "no-rule" };
+                  },
+                }),
+              } : caseApproval),
               // The plugin executor an emulated turn wraps its tools with:
               // a server's OpenAI form reaches the composer card, and an App
               // result becomes an owned model App with its own context.
@@ -3391,6 +3427,7 @@ export async function runHarnessTurn(
                 : call.input;
               const decision = { serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal };
               if (caseApproval && nativeMcpDelivery && !localMcpPlane) {
+                if (proxyDecidesCaseTools && caseApproval.applies(serverId, toolName)) return APPROVE_NATIVE_REQUEST;
                 return nativeCaseApprovalAnswer(await caseApproval.decide(decision));
               }
               const answer = await savedApprovalDriver?.(decision);

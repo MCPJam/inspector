@@ -72,7 +72,7 @@ export type JsonRpcBridgeOptions = {
    */
   toolCallEvidence?: ToolCallEvidenceHook;
   caseApproval?: (call: {
-    serverId: string;
+    invocationId: JsonRpcId; serverId: string;
     toolName: string;
     input: Record<string, unknown>;
     signal?: AbortSignal;
@@ -507,9 +507,9 @@ export async function handleJsonRpc(
 
           if (options.caseApproval) {
             const denial = await options.caseApproval({
-              serverId: targetServerId, toolName, input: toolArguments, signal: options.signal,
+              invocationId: normalizeJsonRpcId(body.id), serverId: targetServerId, toolName, input: toolArguments, signal: options.signal,
             });
-            if (denial) return respond({ result: caseApprovalBlockedResult(denial) });
+            if (denial) return respond({ result: caseApprovalBlockedResult(denial, true) });
             options.signal?.throwIfAborted();
           }
 

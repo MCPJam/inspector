@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { redactSensitiveValue } from "@mcpjam/sdk";
-import { createToolApprovalLedger, toolApprovalsSchema } from "@mcpjam/sdk/contract";
+import { createToolApprovalLedger, toolApprovalsSchema, type ToolApprovalDecision } from "@mcpjam/sdk/contract";
 import type { ToolSet } from "ai";
 import { z } from "zod";
 import { caseApprovalBlockedResult, RECORDED_APPROVAL_DENIAL, SYNTHETIC_SESSION_APPROVAL_DENIAL, type ClientDenial } from "@/shared/tool-approval";
@@ -9,10 +9,12 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { BrowserSessionContext } from "../browser-session-context";
 import type { ApprovalOffRecording, ClientDecisionLog } from "./client-decisions";
 import { activeAgentStepDecider } from "./agent-step/decisions";
+import type { CaseToolScope } from "../../utils/harness/case-tool-decision";
 
 type ApprovalDriver = {
   serverIds: ReadonlySet<string>;
   toolNames(serverId: string): readonly string[];
+  proxyScope(serverId: string): Omit<CaseToolScope, "iterationId" | "attemptId">;
   /** Whether a call to this tool asks for approval before it runs. */
   asks(serverId: string, toolName: string): boolean;
   ask(request: {
@@ -23,6 +25,7 @@ type ApprovalDriver = {
     signal?: AbortSignal;
     promptIndex: number;
     agent?: ReturnType<typeof activeAgentStepDecider>;
+    hostedDecision?: HostedDecision;
   }): Promise<ApprovalAnswer>;
 };
 
@@ -38,12 +41,17 @@ const driverScope = new AsyncLocalStorage<ApprovalDriver | undefined>();
 const turnApprovalScope = new AsyncLocalStorage<ReturnType<typeof caseApprovalForTurn>>();
 
 type ApprovalRequest = Parameters<ApprovalDriver["ask"]>[0];
+type HostedDecision = (
+  request: Pick<ApprovalRequest, "serverId" | "toolName" | "invocationId" | "input" | "signal">,
+  scope: ReturnType<ApprovalDriver["proxyScope"]>,
+) => Promise<ToolApprovalDecision | undefined>;
 
 function caseApprovalForTurn(driver: ApprovalDriver | undefined, promptIndex: number) {
   if (!driver) return undefined;
   const agent = activeAgentStepDecider();
   return {
     toolNames: (serverId: string) => driver.serverIds.has(serverId) ? driver.toolNames(serverId) : [],
+    proxyScope: (serverId: string) => driver.serverIds.has(serverId) ? driver.proxyScope(serverId) : undefined,
     applies: (serverId: string, toolName: string, gated = false) =>
       driver.serverIds.has(serverId) && (gated || driver.asks(serverId, toolName)),
     decide: (request: Omit<ApprovalRequest, "promptIndex" | "agent">) =>
@@ -132,6 +140,11 @@ export function withModelToolApprovals<T>(options: {
   const started = Date.now();
   const driver: ApprovalDriver = {
     serverIds: new Set(options.selectedServerIds),
+    proxyScope: (serverId) => ({
+      rules: parsed.data,
+      serverName: options.serverName(serverId),
+      requireToolApproval: options.requireToolApproval,
+    }),
     toolNames: (serverId) => parsed.data
       .filter((rule) => rule.server === undefined || rule.server === options.serverName(serverId))
       .map((rule) => rule.tool),
@@ -141,16 +154,19 @@ export function withModelToolApprovals<T>(options: {
       options.requireToolApproval ||
       parsed.data.some((rule) =>
         rule.tool === toolName && (rule.server === undefined || rule.server === options.serverName(serverId))),
-    async ask({ serverId, toolName, invocationId, input, signal, promptIndex, agent = activeAgentStepDecider() }) {
+    async ask({ serverId, toolName, invocationId, input, signal, promptIndex, agent = activeAgentStepDecider(), hostedDecision }) {
       signal?.throwIfAborted();
       if (!invocationId || requests.has(invocationId) || requests.size >= 120) return "refused";
       requests.add(invocationId);
       const server = options.serverName(serverId);
-      const decision = ledger.decide({
+      const decision = hostedDecision ? await hostedDecision(
+        { serverId, toolName, invocationId, input, signal }, driver.proxyScope(serverId),
+      ) : ledger.decide({
         ...(server !== undefined && { server }),
         tool: toolName,
         arguments: input,
       });
+      if (!decision) return "refused";
       // A call no rule fits (not one past its rule's limit) goes to the
       // running agent step, which decides it only with `canApprove`.
       // The agent decides on the card, so only where there is one.
