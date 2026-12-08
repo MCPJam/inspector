@@ -422,6 +422,25 @@ describe("MockConsentPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("asks the person to wait when the client document's host can't be reached", async () => {
+    serve(
+      refused(502, {
+        reason: "client_document_unreadable",
+        clientName: "Claude",
+        clientDocument: { host: "claude.ai", problem: "unreachable" },
+      }),
+    );
+    await openPage();
+    expect(
+      screen.getByText(
+        /MCPJam couldn't connect to claude\.ai\. Wait a few minutes, then try again\. MCPJam sent no code\./,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Start sign-in again from Claude\./),
+    ).toBeInTheDocument();
+  });
+
   it("offers Switch account without project access", async () => {
     serve(refused(403, { reason: "no_project_access" }));
     expect(await openPage()).toHaveTextContent(

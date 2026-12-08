@@ -70,7 +70,9 @@ export type ConsentRefusal = {
 /** The backend's answer about this request. Retrying will not change it. */
 export class ConsentRefusedError extends Error {
   constructor(readonly refusal: ConsentRefusal) {
-    super("MCPJam refused this sign-in request.");
+    super(
+      "MCPJam couldn't complete this sign-in request. Start sign-in again from the app.",
+    );
   }
 }
 

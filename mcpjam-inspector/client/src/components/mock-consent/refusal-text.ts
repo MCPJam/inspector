@@ -8,7 +8,8 @@ import type { ConsentRefusal } from "./consent-api";
 const PROBLEMS: Record<string, (host: string) => string> = {
   timeout: (host) => `${host} didn't answer within 5 seconds.`,
   too_large: (host) => `The document at ${host} is larger than 64 KB.`,
-  unreachable: (host) => `MCPJam couldn't connect to ${host}.`,
+  unreachable: (host) =>
+    `MCPJam couldn't connect to ${host}. Wait a few minutes, then try again.`,
   bad_status: (host) =>
     `${host} answered with an error instead of the document.`,
   malformed: (host) => `${host} sent app details MCPJam can't read.`,
