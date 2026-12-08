@@ -982,6 +982,7 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
   const PROMOTE = { projectId: "proj-1", canPromote: true };
   const drawerShareTarget = {
     projectId: "projectsource1234",
+    resourceType: "swarm session" as const,
     resourceName: "Swarm session",
     path: "/swarms/run-1?tab=sessions&session=thread-1",
   };
@@ -1736,7 +1737,12 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
         >
           <ShareUsageThreadDetail
             threadId="thread-1"
-            shareTarget={{ projectId, resourceName: "Swarm session", path }}
+            shareTarget={{
+              projectId,
+              resourceName: "Swarm session",
+              resourceType: "swarm session",
+              path,
+            }}
           />
         </AppRouteReactContext.Provider>,
       );

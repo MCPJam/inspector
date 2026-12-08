@@ -37,6 +37,7 @@ export const MCP_CHECK_IDS = [
   "completion-complete",
   "completions-capability-declared",
   "capabilities-consistent",
+  "messages-utf8-encoded",
   "meta-key-name-edges",
   "tools-list",
   "tools-input-schemas-valid",

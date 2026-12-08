@@ -117,6 +117,7 @@ describe("CHECK_ERAS map", () => {
       "meta-key-prefix-format",
       "meta-key-prefix-label-chars",
       "capabilities-consistent",
+      "messages-utf8-encoded",
       "meta-key-prefix-label-edges",
       "meta-key-name-edges",
       "logging-capability-declared",

@@ -5,6 +5,7 @@ import {
   isJSONRPCErrorResponse,
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
+import { UTF8_CHECK } from "./messages-utf8.js";
 import { META_KEY_PREFIX_CHECK, pingForMetadata, withRecordedMetaPrefixes } from "./meta-key-prefix-format.js";
 import { META_PREFIX_LABEL_EDGES_CHECK, gradeMetaPrefixLabelEdges } from "./meta-prefix-label-edges.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
@@ -619,6 +620,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     },
   },
   DECLARED_LIST_ANSWERED_CHECK,
+  UTF8_CHECK,
 ];
 
 // Wait for every probe before grading keys in later replies and notifications.

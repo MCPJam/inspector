@@ -208,6 +208,7 @@ export function RunResultPage({
     <ProjectLinkShareButton
       target={{
         projectId: target.run.projectId ?? run?.projectId ?? projectId,
+        resourceType: iterationNumber === null ? "eval result" : "eval iteration",
         resourceName:
           iterationNumber === null
             ? row.title

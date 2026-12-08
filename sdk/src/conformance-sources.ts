@@ -68,6 +68,7 @@ export const PROTOCOL_CHECK_SOURCES = {
   "logging-capability-declared": bothEras("/server/utilities/logging"),
   "completion-complete": bothEras("/server/utilities/completion"),
   "completions-capability-declared": bothEras("/server/utilities/completion"),
+  "messages-utf8-encoded": bothEras("/basic/transports"),
   "capabilities-consistent": {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#capability-negotiation`,
     modern: `${MODERN_SPEC}/server/discover`,
