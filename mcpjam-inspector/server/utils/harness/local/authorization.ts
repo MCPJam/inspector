@@ -1,9 +1,6 @@
 import { revokeLocalHarnessGrants } from "./grants.js";
 import { DEFAULT_LOCAL_HARNESS_ID } from "../../../../shared/harness-descriptors.js";
-import {
-  stopLocalHarnessWorkspace,
-  stopLocalHarnessProject,
-} from "./session-registry.js";
+import { stopLocalHarnessProject } from "./session-registry.js";
 /** Durable user intent, independent of per-run credentials and runtime updates. */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -119,19 +116,21 @@ export async function authorizeLocalHarness(args: Pick<LocalHarnessAuthorization
 export async function revokeLocalHarnessAuthorization(
   userId: string,
   projectId?: string,
-) {
-  await lock(async () => {
+): Promise<number> {
+  return lock(async () => {
     const state = await read();
-    const revoked = state.authorizations.filter(a => a.userId === userId && (projectId === undefined || a.projectId === projectId));
-    state.authorizations = state.authorizations.filter(a => !revoked.includes(a));
-    state.kept = state.kept.filter((record) => keptField(record, ["userId"]) !== userId ||
-      (projectId !== undefined && keptField(record, ["projectId"]) !== projectId));
-    await write(state);
-    await revokeLocalHarnessGrants({ userId, projectId });
-    await stopLocalHarnessProject(userId, projectId);
-    await Promise.all(
-      revoked.map((a) => stopLocalHarnessWorkspace(a.workspaceGrantId)),
+    const keep = (owner: unknown, project: unknown) =>
+      owner !== userId || (projectId !== undefined && project !== projectId);
+    state.authorizations = state.authorizations.filter((a) =>
+      keep(a.userId, a.projectId),
     );
+    state.kept = state.kept.filter((record) =>
+      keep(keptField(record, ["userId"]), keptField(record, ["projectId"])),
+    );
+    await write(state);
+    const removed = await revokeLocalHarnessGrants({ userId, projectId });
+    await stopLocalHarnessProject(userId, projectId);
+    return removed;
   });
 }
 
