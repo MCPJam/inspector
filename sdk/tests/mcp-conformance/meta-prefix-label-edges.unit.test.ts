@@ -131,6 +131,7 @@ async function run(
     badList?: boolean;
     login?: boolean;
     failPing?: boolean;
+    timeoutPing?: boolean;
   } = {}
 ) {
   const methods: string[] = [];
@@ -143,6 +144,7 @@ async function run(
       ID,
     ],
     readinessIds: [],
+    ...(options.timeoutPing ? { checkTimeout: 500 } : {}),
     fetchFn: async (input, init) => {
       const request = new Request(input, init);
       if (options.login) return new Response(null, { status: 401 });
@@ -151,6 +153,16 @@ async function run(
         await request.json();
       methods.push(method);
       if (id === undefined) return new Response(null, { status: 202 });
+      if (method === "ping" && options.timeoutPing) {
+        return new Promise<Response>((_, reject) => {
+          request.signal.throwIfAborted();
+          request.signal.addEventListener(
+            "abort",
+            () => reject(request.signal.reason),
+            { once: true }
+          );
+        });
+      }
       if (method === "ping" && options.failPing)
         return new Response(null, { status: 503 });
       const capabilities = { tools: {} };
@@ -251,6 +263,20 @@ describe("audit 5 in the protocol runner", () => {
     expect(methods.filter((m) => m === "ping")).toHaveLength(1);
     expect(format?.skipReason).toBe("could-not-run");
     expect(check?.skipReason).toBe("could-not-run");
+  });
+
+  it("keeps a bad list key when the selected ping times out first", async () => {
+    const options = { withPing: true, timeoutPing: true };
+    const partial = await run(VERSION, options);
+    expect(partial.check).toMatchObject({
+      skipReason: "could-not-run",
+      details: { blockedBy: "ping" },
+    });
+    const bad = await run(VERSION, { ...options, badList: true });
+    expect(bad.check).toMatchObject({
+      status: "failed",
+      details: { key: "1com.example-/x" },
+    });
   });
 
   it("keeps a known violation when a different reply is missing", async () => {

@@ -2,6 +2,8 @@ import {
   isAuthorizationRefusal,
   isAuthorizationRequiredCheck,
 } from "../../conformance-authorization.js";
+import { BLOCKED_BY_DETAIL } from "../../conformance-blocked.js";
+import { isTimedOutCheck } from "../../conformance-timeout.js";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import { MCP_ERROR_CODES } from "../../mcp-client-manager/mcp-error-codes.js";
 import { metadataKeys, pingForMetadata } from "./meta-key-prefix-format.js";
@@ -90,7 +92,13 @@ export function gradeMetaPrefixLabelEdges(
     const skip = notApplicableMessage(ID, config.era, config.protocolVersion);
     return skip ? notApplicableResult(metadata, skip) : check;
   }
-  if (check.status !== "passed" && !check.details?.incomplete) return check;
+  // Lists arrive before ping. Its deadline can block this check even when
+  // a list has already shown a bad key.
+  const incomplete =
+    check.details?.incomplete ||
+    check.details?.[BLOCKED_BY_DETAIL] === "ping" ||
+    isTimedOutCheck(check);
+  if (check.status !== "passed" && !incomplete) return check;
 
   let labelsChecked = 0;
   for (const entry of observations) {
