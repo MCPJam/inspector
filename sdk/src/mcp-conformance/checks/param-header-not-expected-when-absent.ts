@@ -38,6 +38,10 @@ function property(object: unknown, key: string): unknown {
 
 function mayBeAbsent(schema: unknown, path: readonly string[]): boolean {
   for (const key of path) {
+    const type = property(schema, "type");
+    if (type === "null" || (Array.isArray(type) && type.includes("null"))) {
+      return true;
+    }
     const required = property(schema, "required");
     if (!Array.isArray(required) || !required.includes(key)) return true;
     schema = property(property(schema, "properties"), key);
