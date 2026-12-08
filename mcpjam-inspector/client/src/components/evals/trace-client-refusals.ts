@@ -12,6 +12,32 @@ import {
 } from "@/shared/tool-approval";
 import type { TraceEnvelope } from "./trace-viewer-adapter";
 
+function isPersonaDenialResult(output: unknown): boolean {
+  let result = output;
+  if (
+    result && typeof result === "object" &&
+    "type" in result && result.type === "error-text" &&
+    "value" in result && typeof result.value === "string" &&
+    result.value.startsWith("{")
+  ) {
+    try {
+      result = JSON.parse(result.value);
+    } catch {
+      return false;
+    }
+  }
+  if (!result || typeof result !== "object" ||
+      !("isError" in result) || result.isError !== true ||
+      !("content" in result) || !Array.isArray(result.content) ||
+      result.content.length !== 1) {
+    return false;
+  }
+  const [block]: unknown[] = result.content;
+  return !!block && typeof block === "object" &&
+    "type" in block && block.type === "text" &&
+    "text" in block && block.text === PERSONA_APPROVAL_DENIAL;
+}
+
 function clientRefusalReason(
   part: TraceContentPart,
   spanRefused: boolean,
@@ -19,6 +45,7 @@ function clientRefusalReason(
   for (const output of [part.output, part.result, part.error]) {
     const marked = clientDenialResultOf(output);
     if (marked) return refusedCallText(marked) ?? RECORDED_APPROVAL_DENIAL;
+    if (isPersonaDenialResult(output)) return PERSONA_APPROVAL_DENIAL;
     if (!output || typeof output !== "object" || !("type" in output)) {
       if (
         typeof output === "string" &&

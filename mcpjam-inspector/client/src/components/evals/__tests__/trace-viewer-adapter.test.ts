@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  PERSONA_APPROVAL_DENIAL,
   RECORDED_APPROVAL_DENIAL,
   SYNTHETIC_SESSION_APPROVAL_DENIAL,
+  personaDeniedCallResult,
   refusedCallResult,
 } from "@/shared/tool-approval";
 import {
@@ -72,6 +74,18 @@ describe("adaptTraceToUiMessages", () => {
       name: "recorded denial",
       result: { output: { type: "execution-denied", reason: RECORDED_APPROVAL_DENIAL } },
       reason: RECORDED_APPROVAL_DENIAL,
+    },
+    {
+      name: "simulated-user denial",
+      result: { result: personaDeniedCallResult() },
+      reason: PERSONA_APPROVAL_DENIAL,
+    },
+    {
+      name: "persisted simulated-user denial",
+      result: {
+        output: { type: "error-text", value: JSON.stringify(personaDeniedCallResult()) },
+      },
+      reason: PERSONA_APPROVAL_DENIAL,
     },
   ])("preserves client-denial attribution for a $name", ({ result, span, reason }) => {
     const trace: TraceEnvelope = {
