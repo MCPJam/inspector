@@ -113,13 +113,16 @@ describe("MCPConformanceTest", () => {
         profileId: "mcp-protocol",
         profileVersion: profile.version,
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
-        pendingCheckIds: ["completions-capability-declared"],
+        pendingCheckIds: [
+          "completions-capability-declared",
+          "modern-server-requests-use-mrtr",
+        ],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(1);
-      // The new check remains pending; checks needing absent probes are
+      expect(score.pending).toBe(2);
+      // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(
         (check) =>
