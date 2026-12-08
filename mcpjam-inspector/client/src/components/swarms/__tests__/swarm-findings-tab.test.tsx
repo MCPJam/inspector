@@ -711,7 +711,7 @@ describe("SwarmFindingsTab", () => {
         errorMessage:
           "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.",
         guidance:
-          "The session couldn't start because this client requires tool approval. Ask your admin to enable persona approvals for Swarms.",
+          "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.",
       },
       {
         errorCode: "sandbox_at_capacity",
@@ -747,7 +747,9 @@ describe("SwarmFindingsTab", () => {
       const reason = screen.getByTestId("findings-launch-reason");
       expect(reason).toHaveTextContent(guidance);
       expect(reason).not.toHaveTextContent("Try running the session again.");
-      expect(reason).not.toHaveTextContent(errorMessage);
+      if (errorMessage !== guidance) {
+        expect(reason).not.toHaveTextContent(errorMessage);
+      }
     });
 
     it("names the refusal the attempts recorded", () => {

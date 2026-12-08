@@ -26,7 +26,7 @@ const CODE_ONLY_FAILURES = [
   },
   {
     code: "persona_approval_unavailable",
-    guidance: "Ask your admin to enable persona approvals for Swarms.",
+    guidance: "Ask your administrator to enable persona approvals for Swarms.",
   },
 ];
 

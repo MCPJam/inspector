@@ -477,7 +477,7 @@ export function humanizeSwarmAttemptError(
       code: errorCode,
       hasUserFacingMessage: true,
       message:
-        "The session couldn't start because this client requires tool approval. Ask your admin to enable persona approvals for Swarms.",
+        "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.",
     };
   }
   if (errorCode && isOrgKeyPolicyRefusalCode(errorCode)) {
