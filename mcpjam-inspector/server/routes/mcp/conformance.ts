@@ -34,6 +34,7 @@ import {
   conformanceInputResponsesSchema,
   conformanceTaskOverridesSchema,
   conformanceProbeFields,
+  oauthInsufficientScopeProbeSchema,
 } from "../shared/conformance-probes";
 import { reportRouteFailure, readRequestJson } from "../../utils/route-error-report.js";
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
@@ -181,10 +182,15 @@ conformance.post("/protocol", async (c) => {
       protocolVersion: parsed.data.protocolVersion,
       checkIds: parsed.data.checkIds,
       readinessIds: parsed.data.readinessIds,
+      promptOverrides: parsed.data.promptOverrides,
       logProbe: parsed.data.logProbe,
+      loggingCapabilityProbe: parsed.data.loggingCapabilityProbe,
+      streamNotificationsProbe: parsed.data.streamNotificationsProbe,
       logLevelFilteringProbe: parsed.data.logLevelFilteringProbe,
       inputRequiredProbe: parsed.data.inputRequiredProbe,
       toolCallProbe: parsed.data.toolCallProbe,
+      absentParamHeaderProbe: parsed.data.absentParamHeaderProbe,
+      progressProbe: parsed.data.progressProbe,
     });
     return c.json({ success: true, result });
   } catch (error) {
@@ -348,6 +354,7 @@ const oauthStartSchema = z.object({
   callbackOrigin: z.string().optional(),
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds: z.array(z.enum(MCP_OAUTH_READINESS_IDS)).optional(),
+  insufficientScopeProbe: oauthInsufficientScopeProbeSchema.optional(),
 });
 
 conformance.post("/oauth/start", async (c) => {
@@ -397,6 +404,7 @@ conformance.post("/oauth/start", async (c) => {
       redirectUrl: `${callbackOrigin.replace(/\/$/, "")}/oauth/callback/debug`,
       oauthProfile,
       readinessIds,
+      insufficientScopeProbe: parsed.data.insufficientScopeProbe,
     });
     return c.json(result);
   } catch (error) {

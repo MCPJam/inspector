@@ -607,6 +607,7 @@ export type EvalIteration = {
   projectId?: string;
   testCaseSnapshot?: {
     caseKey?: string;
+    judgeConfigOverride?: EvalJudgeConfigOverride;
     title: string;
     query: string;
     provider: string;
@@ -651,6 +652,9 @@ export type EvalIteration = {
     probeConfig?: import("@/shared/probe-config").ProbeConfig;
   };
   suiteRunId?: string;
+  environmentRef?: { environmentId: string; revision: number };
+  quickRunEnvironment?: { hostId: string; effectiveModelId: string };
+  executionVenue?: "hosted" | "local";
   /**
    * `comparisonKey` of the selection this iteration ran with: the bare model
    * id for a default selection. Absent on older backends — read it through
@@ -666,6 +670,8 @@ export type EvalIteration = {
   startedAt?: number;
   iterationNumber: number;
   updatedAt: number;
+  /** When execution ended; read it through `iterationFinishedAt`. */
+  finishedAt?: number;
   blob?: string;
   /**
    * PR-4 R6: present on iterations whose transcript was written via the
@@ -1390,6 +1396,8 @@ export type EvalSuiteRun = {
     skipped: number;
   };
   goalCompletionStatus?: "pending" | "completed" | "failed";
+  goalCompletionStageFanout?: "pending" | "completed" | "failed";
+  metadataAttributionStageFanout?: "pending" | "completed" | "failed";
   goalCompletion?: {
     summary: string;
     generatedAt: number;
@@ -1726,6 +1734,8 @@ export type EvalSuiteRunListItem = Pick<
   | "runInsightsStatus"
   | "serverQualityStatus"
   | "goalCompletionStatus"
+  | "goalCompletionStageFanout"
+  | "metadataAttributionStageFanout"
 > & {
   configSnapshot: Pick<
     EvalSuiteRun["configSnapshot"],

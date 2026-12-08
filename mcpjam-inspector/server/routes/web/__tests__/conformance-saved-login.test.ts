@@ -43,6 +43,7 @@ vi.mock("../auth.js", async () => {
 vi.mock("../../shared/conformance", () => ({
   runProtocolConformance: runProtocolConformanceMock,
   runAppsConformance: runAppsConformanceMock,
+  createConformanceFetch: vi.fn(() => fetch),
   runTasksConformance: runTasksConformanceMock,
   startOAuthConformance: startOAuthConformanceMock,
   completeOAuthConformance: vi.fn(),
