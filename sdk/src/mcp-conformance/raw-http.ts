@@ -318,6 +318,8 @@ export function modernRequestBody(options: {
   protocolVersion: string;
   clientCapabilities?: Record<string, unknown>;
   logLevel?: string;
+  /** More `_meta` keys, such as `progressToken`. The envelope's keys win. */
+  meta?: Record<string, unknown>;
 }): Record<string, unknown> {
   return {
     jsonrpc: "2.0",
@@ -325,7 +327,7 @@ export function modernRequestBody(options: {
     method: options.method,
     params: {
       ...(options.params ?? {}),
-      _meta: modernEnvelope(options),
+      _meta: { ...(options.meta ?? {}), ...modernEnvelope(options) },
     },
   };
 }

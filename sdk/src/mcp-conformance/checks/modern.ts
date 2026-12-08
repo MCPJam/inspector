@@ -115,6 +115,10 @@ import {
   withoutCustomHeader,
 } from "./param-header-missing.js";
 import {
+  gradeProgressValues,
+  runLegacyProgressValuesCheck,
+} from "./progress-values.js";
+import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
@@ -298,6 +302,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "progress-values-increase": {
+    id: "progress-values-increase",
+    category: "protocol",
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
+  },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
     category: "protocol",
@@ -469,6 +480,8 @@ async function modernProbe(
      */
     headerNameTransform?: (name: string) => string;
     envelopeVersion?: string;
+    /** More `_meta` keys for the body, such as `progressToken`. */
+    meta?: Record<string, unknown>;
   }
 ): Promise<RawHttpResult> {
   const version = protocolVersion(ctx);
@@ -498,6 +511,7 @@ async function modernProbe(
       protocolVersion: options.envelopeVersion ?? version,
       clientCapabilities: options.clientCapabilities,
       logLevel: options.logLevel,
+      meta: options.meta,
     }),
   });
 }
@@ -3141,6 +3155,41 @@ async function runModernCheck(
             MODERN_CHECK_METADATA["modern-tool-output-schema-conformant"]
           )
         : await runToolOutputSchemaCheck(ctx, state);
+    case "progress-values-increase": {
+      // Every revision has the rule; the 2025 ones get a probe that speaks
+      // their wire. A call the check's timer ended is not retried.
+      const meta = MODERN_CHECK_METADATA[id];
+      if (ctx.config.era === "legacy") {
+        return await runLegacyProgressValuesCheck(ctx, meta);
+      }
+      return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+        const discover = await discoverOnce(ctx, state);
+        if (jsonRpcResult(discover) === undefined) {
+          return couldNotRunResult(
+            meta,
+            `server/discover did not return a usable result (HTTP ${discover.status}), so whether the server has tools to call is unknown`,
+            { httpStatus: discover.status }
+          );
+        }
+        if (advertisedCapabilities(discover).tools === undefined) {
+          return notApplicableResult(meta, "Server does not advertise the tools capability");
+        }
+        return await gradeProgressValues(meta, startedAt, {
+          fixtures: ctx.config.fixtures.toolCalls,
+          signal: ctx.config.signal,
+          callTool: (fixture, progressToken, callId) =>
+            modernToolCall(ctx, state, {
+              id: callId,
+              method: "tools/call",
+              params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+              name: fixture.toolName,
+              meta: { progressToken },
+            }),
+          badArgs: (toolName, args, httpStatus) =>
+            badArgsResult(ctx, state, meta, toolName, args, "toolCallProbe", httpStatus),
+        });
+      });
+    }
     case "modern-logs-require-log-level":
       return await runLogLevelCheck(ctx, state);
     case "modern-subscription-ack-precedes-notifications":
