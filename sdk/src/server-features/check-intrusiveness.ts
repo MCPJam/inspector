@@ -146,6 +146,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Both call tools.
   "modern-tool-output-schema-conformant": "side-effecting",
   "modern-logs-require-log-level": "side-effecting",
+  "modern-stream-notifications-relate-to-request": "side-effecting",
   // Open a subscriptions/listen stream.
   "modern-subscription-ack-precedes-notifications": "side-effecting",
   "modern-subscription-filter-and-tagging": "side-effecting",

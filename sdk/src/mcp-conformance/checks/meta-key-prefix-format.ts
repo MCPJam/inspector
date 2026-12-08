@@ -129,7 +129,8 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
     const observations = ctx.recorder?.observations ?? [];
     if (needsMetadataPing(ctx)) {
       const existing = grade(observations, Date.now() - startedAt);
-      if (existing.status === "failed") return existing;
+      // Ping is a fallback for missing evidence. Later checks can still reveal a bad key.
+      if (existing.status !== "skipped") return existing;
       try {
         await pingForMetadata(ctx);
       } catch (error) {

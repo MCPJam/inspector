@@ -125,7 +125,7 @@ describe("audit 6 metadata prefix labels", () => {
     expect(checks.map((c) => c.status)).toEqual(["passed", "passed", "failed"]);
   });
 
-  it("shares a rejected Ping without passing on partial evidence", async () => {
+  it("keeps the observed format grade when the shared Ping fails", async () => {
     const { methods, checks } = await run(
       "2025-11-25",
       {
@@ -135,9 +135,12 @@ describe("audit 6 metadata prefix labels", () => {
       "ping"
     );
     expect(methods.filter((m) => m === "ping")).toHaveLength(1);
-    expect(
-      checks.filter((c) => c.id !== "ping").map((c) => c.skipReason)
-    ).toEqual(prefixChecks.map(() => "could-not-run"));
+    expect(checks.find((c) => c.id === "meta-key-prefix-format")?.status).toBe(
+      "passed"
+    );
+    for (const id of ["meta-key-prefix-label-edges", ID]) {
+      expect(checks.find((c) => c.id === id)?.skipReason).toBe("could-not-run");
+    }
   });
 
   it("warns when a declared list refuses the request", async () => {

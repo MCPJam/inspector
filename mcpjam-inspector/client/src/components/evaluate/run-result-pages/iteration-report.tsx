@@ -96,7 +96,6 @@ export function IterationReport({
       isQuickRun: false,
       skippedForCase,
     }),
-    iterationStatus: iteration.status,
     run: fullRun,
   });
 
