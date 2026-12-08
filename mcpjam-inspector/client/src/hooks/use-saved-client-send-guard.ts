@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
 
 /** Refuse stale preparation and continuations without caching credentials. */
 export function useSavedClientSendGuard(signature: string | undefined, conversation?: string) {
@@ -33,7 +34,7 @@ export function useSavedClientSendGuard(signature: string | undefined, conversat
     assertCurrent() {
       if (state.current.signature === undefined) return;
       if (!state.current.mounted || (accepted.current !== null && accepted.current !== state.current.generation)) {
-        throw new Error("The client or its settings changed. Send a new message to continue.");
+        throw new ContinuationChangedError();
       }
     },
   }), []);

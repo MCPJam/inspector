@@ -6486,6 +6486,31 @@ describe("PlaygroundMain", () => {
       );
     });
 
+    it("offers Retry for a pending turn its changed client can't continue and resends the last user message", async () => {
+      mockUseChatSession.messages = [
+        {
+          id: "1",
+          role: "user",
+          parts: [{ type: "text", text: "Increment the counter" }],
+        },
+      ];
+      mockUseChatSession.error = Object.assign(
+        new Error("The client or its settings changed, so this turn can't continue."),
+        { formatted: { code: "continuation_changed", isRetryable: true } }
+      );
+
+      render(<PlaygroundMain {...defaultProps} />);
+
+      fireEvent.click(screen.getByTestId("error-box-retry"));
+
+      await waitFor(() => {
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+      });
+      expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "Increment the counter" })
+      );
+    });
+
     it("offers Retry for a temporary organization policy refusal and resends the last user message", async () => {
       // The organization's AI-key policy couldn't be read, or its provider
       // was briefly down. Both lift on their own, so the playground must hand

@@ -320,6 +320,7 @@ import {
 } from "@/lib/billing-entitlements";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import { isRetryableOrgKeysRefusal } from "@/lib/org-keys-refusal";
+import { CONTINUATION_CHANGED_CODE } from "@/lib/continuation-changed";
 import { useAgentToolPromptBridge } from "@/stores/agent-tool-prompt-bridge";
 import { useComparePanes } from "@/hooks/use-compare-panes";
 import { useCompareEnvironmentPanes } from "@/hooks/use-compare-environment-panes";
@@ -6352,7 +6353,8 @@ export function PlaygroundMain({
   ]);
   // The study chat used to retry a gateway error page and a concurrency
   // throttle. Both lift on their own. A spent allowance does not, and the
-  // Playground still offers Retry only for a temporary organization-key refusal.
+  // Playground still offers Retry only for a temporary organization-key refusal
+  // or a pending turn its changed client can't continue, which a resend restarts.
   const studyTransientFailure =
     !!tester &&
     (errorMessage?.code === UPSTREAM_ERROR_PAGE_CODE ||
@@ -6361,7 +6363,9 @@ export function PlaygroundMain({
   const errorRetryHandler =
     !isCompareMode &&
     lastUserMessageText &&
-    (isRetryableOrgKeysRefusal(errorMessage?.code) || studyTransientFailure)
+    (isRetryableOrgKeysRefusal(errorMessage?.code) ||
+      errorMessage?.code === CONTINUATION_CHANGED_CODE ||
+      studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
 
