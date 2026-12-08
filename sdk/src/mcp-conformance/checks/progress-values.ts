@@ -120,6 +120,52 @@ function firstNotIncreasing(values: readonly number[]): number | undefined {
   return undefined;
 }
 
+/**
+ * The verdict for a call that did not complete, or `undefined` when it
+ * returned a result: a gateway answered, the arguments do not fit the tool,
+ * the tool reported an error, or the server refused the call. Such a call may
+ * have been the one to send progress, so the rule went unchecked rather than
+ * not applying.
+ */
+export async function callProblemResult(
+  meta: CheckMetadata,
+  probe: ProgressProbe,
+  result: RawHttpResult,
+  details: Record<string, unknown>,
+  unknown: string,
+  toolErrorWhen: string
+): Promise<MCPCheckResult | undefined> {
+  const { tool } = probe;
+  if (answeredInFrontOfServer(result)) {
+    return couldNotRunResult(
+      meta,
+      `${inFrontOfServerMessage(`tools/call ${tool.toolName}`, result)}, so ${unknown}.`,
+      details
+    );
+  }
+  const delivered = dispatched(result);
+  const payload = jsonRpcResult(delivered);
+  if (payload !== undefined && payload.isError !== true) return undefined;
+  const setup = await probe.badArgs(
+    tool.toolName,
+    tool.arguments,
+    result.status
+  );
+  if (setup) return setup;
+  if (payload?.isError === true) {
+    return couldNotRunResult(
+      meta,
+      `tools/call ${tool.toolName} reported a tool error ${toolErrorWhen}.`,
+      { ...details, toolError: true }
+    );
+  }
+  const error = jsonRpcError(delivered);
+  const problem = error
+    ? `tools/call ${tool.toolName} was refused with HTTP ${result.status} and ${error.code} (${error.message})`
+    : `tools/call ${tool.toolName} returned HTTP ${result.status} with no JSON-RPC result`;
+  return couldNotRunResult(meta, `${problem}, so ${unknown}.`, details);
+}
+
 export async function gradeProgressValues(
   meta: CheckMetadata,
   startedAt: number,
@@ -174,41 +220,15 @@ export async function gradeProgressValues(
 
   const details = evidence(result);
   const values = details.progressValues;
-  // A call that did not complete may have been the one to report progress,
-  // so the rule went unchecked rather than not applying.
-  if (answeredInFrontOfServer(result)) {
-    return couldNotRunResult(
-      meta,
-      `${inFrontOfServerMessage(`tools/call ${tool.toolName}`, result)}, so whether the server's progress values increase is unknown.`,
-      details
-    );
-  }
-  const delivered = dispatched(result);
-  const payload = jsonRpcResult(delivered);
-  if (payload === undefined || payload.isError === true) {
-    const setup = await probe.badArgs(
-      tool.toolName,
-      tool.arguments,
-      result.status
-    );
-    if (setup) return setup;
-    if (payload?.isError === true) {
-      return couldNotRunResult(
-        meta,
-        `tools/call ${tool.toolName} reported a tool error before two progress updates arrived.`,
-        { ...details, toolError: true }
-      );
-    }
-    const error = jsonRpcError(delivered);
-    const problem = error
-      ? `tools/call ${tool.toolName} was refused with HTTP ${result.status} and ${error.code} (${error.message})`
-      : `tools/call ${tool.toolName} returned HTTP ${result.status} with no JSON-RPC result`;
-    return couldNotRunResult(
-      meta,
-      `${problem}, so whether the server's progress values increase is unknown.`,
-      details
-    );
-  }
+  const problem = await callProblemResult(
+    meta,
+    probe,
+    result,
+    details,
+    "whether the server's progress values increase is unknown",
+    "before two progress updates arrived"
+  );
+  if (problem) return problem;
   return notApplicableResult(
     meta,
     `${tool.toolName} brought ${values.length} progress notification${values.length === 1 ? "" : "s"} for its token. With fewer than two there is no sequence to check. To run this check, pick a tool that reports progress at least twice.`,
@@ -216,13 +236,20 @@ export async function gradeProgressValues(
   );
 }
 
+/** Grades one probe of the operator's progress tool. */
+export type ProgressGrader = (
+  probe: ProgressProbe,
+  startedAt: number
+) => Promise<MCPCheckResult>;
+
 /**
  * The 2025 probe: a session of its own (`initialize`, `initialized`), the
- * calls, and the DELETE that ends the session.
+ * calls `grade` makes, and the DELETE that ends the session.
  */
-export async function runLegacyProgressValuesCheck(
+export async function runLegacyProgressCheck(
   ctx: RawHttpCheckContext,
-  meta: CheckMetadata
+  meta: CheckMetadata,
+  grade: ProgressGrader
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
   const protocolVersion =
@@ -262,48 +289,53 @@ export async function runLegacyProgressValuesCheck(
       );
     }
 
-    return await gradeProgressValues(meta, startedAt, {
-      tool,
-      signal: ctx.config.signal,
-      callTool: async (fixture, progressToken, id) =>
-        await resumePolledStream(
-          ctx,
-          await rawRequest(ctx, {
-            headers: legacyHeaders({ protocolVersion, sessionId }),
-            observeSse: true,
-            body: {
-              jsonrpc: "2.0",
-              id,
-              method: "tools/call",
-              params: {
-                name: fixture.toolName,
-                arguments: fixture.arguments ?? {},
-                _meta: { progressToken },
+    return await grade(
+      {
+        tool,
+        signal: ctx.config.signal,
+        callTool: async (fixture, progressToken, id) =>
+          await resumePolledStream(
+            ctx,
+            await rawRequest(ctx, {
+              headers: legacyHeaders({ protocolVersion, sessionId }),
+              observeSse: true,
+              body: {
+                jsonrpc: "2.0",
+                id,
+                method: "tools/call",
+                params: {
+                  name: fixture.toolName,
+                  arguments: fixture.arguments ?? {},
+                  _meta: { progressToken },
+                },
               },
-            },
-          }),
-          { sessionId, protocolVersion }
-        ),
-      badArgs: async (toolName, args, httpStatus) => {
-        // On a 401 the login is the gap to report, not the arguments.
-        if (httpStatus === 401) return undefined;
-        const tool = ctx.surface?.tools.find((entry) => entry.name === toolName);
-        const verdict = checkToolArgs(tool?.inputSchema, args ?? {});
-        if (verdict.verdict !== "invalid") return undefined;
-        const text = badToolArgsMessage(toolName, verdict.message);
-        return couldNotRunResult(meta, text, {
-          probedTool: toolName,
-          argsProblem: verdict.message,
-          ...needsSetupDetails("progressProbe", text),
-        });
+            }),
+            { sessionId, protocolVersion }
+          ),
+        badArgs: async (toolName, args, httpStatus) => {
+          // On a 401 the login is the gap to report, not the arguments.
+          if (httpStatus === 401) return undefined;
+          const tool = ctx.surface?.tools.find(
+            (entry) => entry.name === toolName
+          );
+          const verdict = checkToolArgs(tool?.inputSchema, args ?? {});
+          if (verdict.verdict !== "invalid") return undefined;
+          const text = badToolArgsMessage(toolName, verdict.message);
+          return couldNotRunResult(meta, text, {
+            probedTool: toolName,
+            argsProblem: verdict.message,
+            ...needsSetupDetails("progressProbe", text),
+          });
+        },
       },
-    });
+      startedAt
+    );
   } catch (error) {
     // A cancelled run is not a verdict.
     ctx.config.signal?.throwIfAborted();
     return couldNotRunResult(
       meta,
-      `A request this check sent did not complete (${errorMessage(error)}), so no progress values could be read`
+      `A request this check sent did not complete (${errorMessage(error)}), so no progress notifications could be read`
     );
   } finally {
     // The session was this check's own: it is ended whatever the verdict.

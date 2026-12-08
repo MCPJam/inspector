@@ -247,6 +247,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Each progress notification for a request carries a higher progress value than the one before.",
   },
+  "progress-token-from-active-request": {
+    title: "Progress Token From Active Request",
+    description:
+      "Every progress notification uses a progress token that an open request gave.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:

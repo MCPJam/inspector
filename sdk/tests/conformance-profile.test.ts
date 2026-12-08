@@ -87,6 +87,7 @@ describe("conformance profile manifest", () => {
     expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
       "completions-capability-declared",
       "modern-no-server-requests-on-stream",
+      "progress-token-from-active-request",
     ]);
   });
 
