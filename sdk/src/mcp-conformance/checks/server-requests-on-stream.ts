@@ -148,11 +148,7 @@ export function runNoServerRequestsOnStreamCheck(
 
 /** The probes S233 sends; `modern.ts` frames them. */
 export interface NoServerRequestsProbes {
-  /**
-   * The run's shared `server/discover`. Its SSE frames read before the
-   * deadline are kept, so a request on a stream the server holds open awaiting
-   * the reply is graded, not lost.
-   */
+  /** The run's shared `server/discover`. */
   discover(): Promise<RawHttpResult>;
 }
 

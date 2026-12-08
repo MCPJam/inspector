@@ -313,8 +313,8 @@ interface CaptureOptions {
    */
   skipStreamBodies?: boolean;
   /**
-   * Read SSE incrementally, retaining complete events even if the read aborts.
-   * Only for raw probes that do not read the returned response body.
+   * Read the SSE body itself rather than a clone. Only for raw probes that do
+   * not read the returned response body.
    */
   consumeSseBody?: boolean;
 }
@@ -341,16 +341,21 @@ async function captureResponse(
     };
   }
 
-  if (options.consumeSseBody && isEventStream(contentType) && response.body) {
-    return {
-      status: response.status,
-      statusText: response.statusText,
-      headers: headersToObject(response.headers),
-      ...(await captureSseBody(response.body, signal)),
-    };
+  // Read an event-stream frame by frame, so the frames already read survive a
+  // read that aborts (a server holding the stream open awaiting a reply).
+  // A clone keeps the original body intact for the real consumer.
+  if (isEventStream(contentType) && response.body) {
+    const body = options.consumeSseBody ? response.body : response.clone().body;
+    if (body) {
+      return {
+        status: response.status,
+        statusText: response.statusText,
+        headers: headersToObject(response.headers),
+        ...(await captureSseBody(body, signal)),
+      };
+    }
   }
 
-  // Read a clone so the original body stays intact for the real consumer.
   const clone = response.clone();
   // Keep the status line even when the body cannot be read to completion.
   let bodyText = "";

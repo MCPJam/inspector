@@ -477,8 +477,6 @@ async function modernProbe(
      */
     headerNameTransform?: (name: string) => string;
     envelopeVersion?: string;
-    /** Keep the SSE frames read before the deadline. See `rawRequest`. */
-    observeSse?: boolean;
   }
 ): Promise<RawHttpResult> {
   const version = protocolVersion(ctx);
@@ -509,7 +507,6 @@ async function modernProbe(
       clientCapabilities: options.clientCapabilities,
       logLevel: options.logLevel,
     }),
-    observeSse: options.observeSse,
   });
 }
 
@@ -730,11 +727,7 @@ async function badArgsResult(
 export function probeServerDiscover(
   ctx: RawHttpCheckContext
 ): Promise<RawHttpResult> {
-  return modernProbe(ctx, {
-    id: 7001,
-    method: "server/discover",
-    observeSse: true,
-  });
+  return modernProbe(ctx, { id: 7001, method: "server/discover" });
 }
 
 async function discoverOnce(

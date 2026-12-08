@@ -285,6 +285,20 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
     ]);
   });
 
+  it("fails a request on another check's SSE answer held open awaiting the reply", async () => {
+    const { check } = await run({
+      stream: ["tools/list"],
+      before: { "tools/list": [ELICIT] },
+      holdOpen: ["tools/list"],
+      others: ["modern-result-type-present"],
+      checkTimeout: 300,
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details?.serverRequests).toEqual([
+      { method: "elicitation/create", id: "srv-1", answering: "tools/list" },
+    ]);
+  });
+
   it("could not run when another SSE answer closes before any frame", async () => {
     const { check } = await run({
       stream: ["tools/list"],
