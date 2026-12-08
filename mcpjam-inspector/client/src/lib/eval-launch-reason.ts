@@ -12,6 +12,16 @@ import {
 
 type WithReason = Error & { reason?: string; rule?: string };
 
+export class EvalServerConnectionError extends Error {
+  constructor(
+    message: string,
+    readonly serverRefs: readonly string[],
+    readonly detail?: string,
+  ) {
+    super(message);
+  }
+}
+
 /** The same origin the server relays to; staging and self-hosted set both. */
 const MCPJAM_ORIGIN =
   (import.meta.env.VITE_MCPJAM_HOSTED_ORIGIN as string | undefined)?.replace(/\/+$/, "") ||

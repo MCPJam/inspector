@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
+import * as appNavigation from "@/lib/app-navigation";
+import { EvalServerConnectionError } from "@/lib/eval-launch-reason";
 import {
   CHOOSE_ORG_JUDGE_MODEL,
   connectOutcome,
@@ -351,6 +353,47 @@ const connectionSuite = {
 const connectionCases = [{ _id: "one", runs: 1, models: [] }] as unknown as EvalCase[];
 
 describe("Run review server actions", () => {
+  it("disconnects with the switch and opens the selected server's configuration", async () => {
+    const navigate = vi.spyOn(appNavigation, "navigateApp").mockImplementation(() => {});
+    const disconnect = vi.fn();
+    try {
+      render(
+        <SuiteRunReviewContent
+          suite={connectionSuite}
+          cases={connectionCases}
+          hostNamesById={new Map()}
+          onStart={vi.fn()}
+          onClose={vi.fn()}
+          preflight={{
+            disconnected: [],
+            serverNames: ["crm"],
+            serverConnection: () => ({
+              connected: true,
+              configurePath: "/servers/crm-id",
+            }),
+            removed: [],
+            refused: [],
+            disabledProviders: [],
+            serverName: (ref) => ref,
+            connect: vi.fn(),
+            disconnect,
+          }}
+        />,
+      );
+      const connectionSwitch = screen.getByRole("switch", { name: "crm connection" });
+      expect(connectionSwitch).toBeChecked();
+      connectionSwitch.focus();
+      await userEvent.keyboard(" ");
+      expect(disconnect).toHaveBeenCalledWith("crm");
+      screen.getByRole("button", { name: "Actions for crm" }).focus();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.click(screen.getByRole("menuitem", { name: "Configure" }));
+      expect(navigate).toHaveBeenCalledWith("/servers/crm-id");
+    } finally {
+      navigate.mockRestore();
+    }
+  });
+
   it("connects a disconnected server from the sheet", async () => {
     const connect = vi.fn().mockResolvedValue(undefined);
     render(
@@ -363,6 +406,8 @@ describe("Run review server actions", () => {
         preflight={{
           disconnected: ["crm"],
           serverNames: ["crm"],
+          serverConnection: () => ({ connected: false }),
+          disconnect: vi.fn(),
           removed: [],
           refused: [],
           disabledProviders: [],
@@ -373,12 +418,12 @@ describe("Run review server actions", () => {
     );
     expect(screen.queryByTestId("preflight-notice")).toBeNull();
     expect(screen.queryByText("Connect")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "crm" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Connect" }));
+    await userEvent.click(screen.getByRole("switch", { name: "crm connection" }));
     expect(connect).toHaveBeenCalledWith("crm");
   });
 
-  it("says why a connect failed, with a way to fix it", async () => {
+  it("offers Connect in the notice and clears the failure on a successful retry", async () => {
+    const connect = vi.fn().mockResolvedValueOnce("crm didn't connect.").mockResolvedValueOnce(null);
     render(
       <SuiteRunReviewContent
         suite={connectionSuite}
@@ -389,26 +434,29 @@ describe("Run review server actions", () => {
         preflight={{
           disconnected: ["crm"],
           serverNames: ["crm"],
+          serverConnection: () => ({ connected: false }),
+          disconnect: vi.fn(),
           removed: [],
           refused: [],
           disabledProviders: [],
           serverName: (ref) => ref,
-          connect: vi.fn().mockResolvedValue("crm didn't connect."),
+          connect,
         }}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "crm" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Connect" }));
+    await userEvent.click(screen.getByRole("switch", { name: "crm connection" }));
     expect(screen.getByRole("alert")).toHaveTextContent("crm didn't connect.");
-    expect(
-      screen.getByRole("button", { name: "Open Servers" }),
-    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("drops a connect failure once the server connects some other way", async () => {
     const preflight = {
       disconnected: ["crm"],
       serverNames: ["crm"],
+      serverConnection: () => ({ connected: false }),
+      disconnect: vi.fn(),
       removed: [],
       refused: [],
       disabledProviders: ["anthropic"],
@@ -426,12 +474,11 @@ describe("Run review server actions", () => {
       />
     );
     const { rerender } = render(review(preflight));
-    await userEvent.click(screen.getByRole("button", { name: "crm" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Connect" }));
+    await userEvent.click(screen.getByRole("switch", { name: "crm connection" }));
     expect(screen.getByRole("alert")).toHaveTextContent("crm didn't connect.");
     // Connected from the Servers page; the provider notice keeps the box up.
     rerender(
-      review({ ...preflight, disconnected: [] }),
+      review({ ...preflight, disconnected: [], serverConnection: () => ({ connected: true }) }),
     );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -669,6 +716,8 @@ describe("Set up run with a preflight", () => {
         preflight={{
           disconnected: ["crm"],
           serverNames: ["crm"],
+          serverConnection: () => ({ connected: false }),
+          disconnect: vi.fn(),
           removed: [],
           refused: [],
           disabledProviders: [],
@@ -677,8 +726,7 @@ describe("Set up run with a preflight", () => {
         }}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "crm" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Connect" }));
+    await userEvent.click(screen.getByRole("switch", { name: "crm connection" }));
     expect(screen.getByRole("button", { name: /Start run/ })).toBeDisabled();
     await act(async () => finish(null));
     expect(screen.getByRole("button", { name: /Start run/ })).toBeEnabled();
@@ -745,8 +793,10 @@ describe("Set up run with a preflight", () => {
   });
 
   it("attempts the run with a disconnected server and reports a failure inline", async () => {
-    const message = "We couldn't connect to crm. Try again to run this suite.";
-    const start = vi.fn().mockRejectedValue(new Error(message));
+    const detail = "The server is unreachable.";
+    const start = vi.fn().mockRejectedValue(
+      new EvalServerConnectionError("Unable to start the run.", ["crm"], detail),
+    );
     const close = vi.fn();
     const connect = vi.fn();
     render(
@@ -759,6 +809,8 @@ describe("Set up run with a preflight", () => {
         preflight={{
           disconnected: ["crm"],
           serverNames: ["crm"],
+          serverConnection: () => ({ connected: false }),
+          disconnect: vi.fn(),
           removed: [],
           refused: [],
           disabledProviders: [],
@@ -775,7 +827,11 @@ describe("Set up run with a preflight", () => {
     );
     expect(connect).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
-    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(connect).toHaveBeenCalledWith("crm");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(start).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -852,6 +908,8 @@ describe("runPreflight while the organization requires its own keys", () => {
             noOrgModels: !available,
           }),
           serverNames: ["crm"],
+          serverConnection: () => ({ connected: false }),
+          disconnect: vi.fn(),
           serverName: (ref) => ref,
           manageModels,
         }}

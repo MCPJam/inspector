@@ -1,6 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { convexErrMessage } from "@/lib/convex-error";
-import { runsOnMcpjamInstead, suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
+import {
+  EvalServerConnectionError,
+  runsOnMcpjamInstead,
+  suiteOnMcpjamUrl,
+} from "@/lib/eval-launch-reason";
 import {
   aiLaunchRefusalOf,
   type AiLaunchProblem,
@@ -219,6 +223,7 @@ export function SuiteRunReviewContent({
   const modeOption = mode === "frozen" ? { mode } : {};
   const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<EvalServerConnectionError | null>(null);
   // The backend's launch refusal under the org's AI key policy lists every
   // dependency that can't run on the organization's providers.
   const [launchProblems, setLaunchProblems] = useState<AiLaunchProblem[]>([]);
@@ -228,6 +233,7 @@ export function SuiteRunReviewContent({
   // fresh try.
   useEffect(() => {
     setError(null);
+    setConnectionError(null);
     setLaunchProblems([]);
     setCloudOnly(false);
   }, [iterations, selected, runAccounts, mode, matrix?.signature]);
@@ -280,6 +286,7 @@ export function SuiteRunReviewContent({
     )
       return;
     lock.current = true;
+    setConnectionError(null);
     if (isCaseRun) {
       try {
         const selectedSuite = matrix
@@ -306,9 +313,11 @@ export function SuiteRunReviewContent({
           modeOption,
         );
       } catch (failure) {
-        setError(
-          convexErrMessage(failure, "Could not prepare this run. Try again."),
-        );
+        if (failure instanceof EvalServerConnectionError) {
+          setConnectionError(failure);
+        } else {
+          setError(convexErrMessage(failure, "Could not prepare this run. Try again."));
+        }
       } finally {
         lock.current = false;
       }
@@ -337,6 +346,10 @@ export function SuiteRunReviewContent({
       if (!isCaseRun) rememberIterations(suite._id, count);
       onClose();
     } catch (failure) {
+      if (failure instanceof EvalServerConnectionError) {
+        setConnectionError(failure);
+        return;
+      }
       // A refusal under the organization's AI key policy shows the backend's
       // full list of problems under one headline. Anything else: a ConvexError
       // keeps its reason in `data`; its message is the raw
@@ -354,6 +367,14 @@ export function SuiteRunReviewContent({
       setStarting(false);
     }
   };
+  const visibleServerNames = new Set(scopedPreflight?.serverNames);
+  const connectionFailureIsInline = Boolean(
+    connectionError?.serverRefs.length &&
+    connectionError.serverRefs.every((ref) =>
+      visibleServerNames.has(scopedPreflight?.serverName(ref) ?? ""),
+    ),
+  );
+  const footerError = error ?? (!connectionFailureIsInline ? connectionError?.message : null);
   return (
     <Sheet
       open
@@ -385,8 +406,24 @@ export function SuiteRunReviewContent({
               {scopedPreflight?.serverNames?.length ? (
                 <RunReviewServers
                   preflight={scopedPreflight}
+                  launchFailure={connectionFailureIsInline ? connectionError : null}
                   disabled={starting}
                   onConnectingChange={setConnecting}
+                  onRetry={(name) => {
+                    if (!connectionError) return;
+                    const remaining = connectionError.serverRefs.filter(
+                      (ref) => scopedPreflight.serverName(ref) !== name,
+                    );
+                    setConnectionError(
+                      remaining.length
+                        ? new EvalServerConnectionError(
+                            connectionError.message,
+                            remaining,
+                            connectionError.detail,
+                          )
+                        : null,
+                    );
+                  }}
                 />
               ) : null}
               {onEditSettings && (
@@ -566,10 +603,10 @@ export function SuiteRunReviewContent({
               onCheckedChange={setWritesChecked}
             />
           ) : null}
-          {error ? (
+          {footerError ? (
             <PreflightNotice tone="error">
               <div role="alert">
-                <p className="whitespace-pre-line">{error}</p>
+                <p className="whitespace-pre-line">{footerError}</p>
                 <AiLaunchProblemsList problems={launchProblems} />
                 {cloudOnly && (
                   <Button variant="link" size="sm" className="h-auto p-0 text-xs" asChild>

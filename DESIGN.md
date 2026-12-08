@@ -556,9 +556,9 @@ and a missing judge both depend on adding an eligible organization provider
 when the organization requires its own keys and has no eligible models.
 Show one blocker with **Manage AI providers**. Once eligible models exist,
 show the remaining model and judge corrections next to their controls. Since
-**Start run** can attempt to connect a disconnected server, show the server
-name with **Connect** in its menu. If the attempt fails, show an inline
-message with the next step. Omit “Fix the setup problem above before running” when
+**Start run** can attempt to connect a disconnected server, show its connection
+switch and put **Configure** in the overflow menu. If the attempt fails, show
+an inline message with **Connect**. Omit “Fix the setup problem above before running” when
 the visible messages already explain what needs to change.
 
 **One notice per independent prerequisite.** When unresolved prerequisites

@@ -33,6 +33,7 @@ import {
 import { useOrgModelsHandoff } from "@/hooks/use-org-models-handoff";
 import { convexErrMessage } from "@/lib/convex-error";
 import { getMcpServerDisplayName } from "@/lib/mcp-server-display-name";
+import { buildProjectServerPath } from "@/lib/app-navigation";
 import {
   classifyModelIdProvider,
   isVendorAccountModel,
@@ -84,7 +85,12 @@ export type RunPreflightState = RunPreflight & {
     environmentIds: readonly string[],
   ) => string[];
   serverName: (ref: string) => string;
-  connect?: (ref: string) => Promise<string | null>;
+  serverConnection?: (name: string) => {
+    connected: boolean;
+    configurePath?: string;
+  } | undefined;
+  connect?: (ref: string, options?: { reconnect: boolean }) => Promise<string | null>;
+  disconnect?: (name: string) => void;
   manageModels?: () => void;
 };
 
@@ -559,15 +565,31 @@ export function useSuiteRunPreflight({
         }),
     serverName: (ref) =>
       getMcpServerDisplayName(ref, { remoteServers: projectServers }),
+    serverConnection: (name) => {
+      const saved = projectServers?.find((server) => server.name === name);
+      const runtime = appState?.servers[name];
+      if (!runtime && !saved) return undefined;
+      return {
+        connected: runtime?.connectionStatus === "connected",
+        configurePath: saved ? buildProjectServerPath(saved._id) : undefined,
+      };
+    },
     ...(actions
       ? {
-          connect: async (ref: string) => {
+          disconnect: actions.runtimeDisconnectServer,
+          connect: async (ref: string, options?: { reconnect: boolean }) => {
             const name = getMcpServerDisplayName(ref, {
               remoteServers: projectServers,
             });
+            if (options?.reconnect) {
+              await actions.reconnectServer(name);
+              return null;
+            }
             return connectOutcome(
               name,
-              await actions.ensureServersReady([ref]),
+              await actions.ensureServersReady([ref], {
+                allowInteractiveOAuthFlow: true,
+              }),
             );
           },
         }

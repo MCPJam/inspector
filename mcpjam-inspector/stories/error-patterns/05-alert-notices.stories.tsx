@@ -7,6 +7,8 @@ import {
 } from "@mcpjam/design-system/alert";
 import { OrgProviderSetupNotice } from "@/components/evaluate/run-preflight-notices";
 import { RunReviewServers } from "@/components/evaluate/run-review-servers";
+import { buildProjectServerPath } from "@/lib/app-navigation";
+import { EvalServerConnectionError } from "@/lib/eval-launch-reason";
 import { ErrorCard } from "@/components/ui/error-card";
 import { BeforeAfter, Panel, SurfaceFrame } from "./_support/layout";
 import { normalizedError } from "./_support/specimens";
@@ -190,7 +192,12 @@ function RunSetupNoticeExample() {
     refused: [],
     disabledProviders: [],
     serverName: (ref: string) => ref,
+    serverConnection: () => ({
+      connected: false,
+      configurePath: buildProjectServerPath("excalidraw"),
+    }),
     connect: async () => "Couldn't connect to Excalidraw (App).",
+    disconnect: () => {},
     manageModels: () => {},
   };
   return (
@@ -201,6 +208,16 @@ function RunSetupNoticeExample() {
         onConnectingChange={() => {}}
       />
       <OrgProviderSetupNotice preflight={preflight} disabled={false} />
+      <RunReviewServers
+        preflight={preflight}
+        launchFailure={
+          new EvalServerConnectionError("Couldn't connect to Excalidraw (App).", [
+            "Excalidraw (App)",
+          ])
+        }
+        disabled={false}
+        onConnectingChange={() => {}}
+      />
     </div>
   );
 }

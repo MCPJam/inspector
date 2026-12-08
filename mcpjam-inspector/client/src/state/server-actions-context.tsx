@@ -10,7 +10,7 @@ export interface ServerActions {
    */
   ensureServersReady: (
     serverNames: string[],
-    options?: { automatic?: boolean },
+    options?: { automatic?: boolean; allowInteractiveOAuthFlow?: boolean },
   ) => Promise<EnsureServersReadyResult>;
   /**
    * Flip a server's runtime state to "disconnected" WITHOUT going through
