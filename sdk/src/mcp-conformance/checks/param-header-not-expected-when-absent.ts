@@ -26,7 +26,7 @@ import {
 import type { ParamHeaderToolCall } from "./param-header-missing.js";
 
 const INPUT_HINT =
-  "Select a tool with an optional x-mcp-header argument and leave that argument out or set it to null if its schema allows null.";
+  "Pick a tool with an optional x-mcp-header argument, and leave that argument out.";
 const REQUEST_ID = 8488;
 
 function property(object: unknown, key: string): unknown {
