@@ -23,6 +23,7 @@ import {
 } from "./helpers.js";
 import { isRfc3986Uri } from "./uri-format.js";
 import { isStandardBase64 } from "../../base64.js";
+import { isMediaType } from "./mime-type-format.js";
 
 const PROMPT_RESOURCE_URI_CHECK_ID =
   "prompt-embedded-resource-uri-valid" as const;
@@ -31,6 +32,9 @@ const PROMPT_EMBEDDED_RESOURCE_MIME_CHECK_ID =
 const PROMPT_RESOURCE_CONTENT_CHECK_ID =
   "prompt-embedded-resource-text-or-blob" as const;
 const PROMPT_IMAGE_DATA_CHECK_ID = "prompt-image-data-base64" as const;
+const PROMPT_AUDIO_DATA_CHECK_ID = "prompt-audio-data-base64" as const;
+const PROMPT_IMAGE_MIME_CHECK_ID = "prompt-image-mime-type-valid" as const;
+const PROMPT_AUDIO_MIME_CHECK_ID = "prompt-audio-mime-type-valid" as const;
 
 type PromptRequestFailure = { promptName: string; message: string };
 type MissingPromptArguments = { promptName: string; argumentNames: string[] };
@@ -76,11 +80,20 @@ const gradeResourceContent: ResourceGrade = (resource) => {
 
 // Standard Base64 (RFC 4648) with its padding, the same rule as the
 // text-or-blob check. Empty data is valid Base64; the image is not decoded.
+// Audio blocks use it too: the spec gives audio the same rule.
 const gradeImageData: ResourceGrade = (image) => {
   if (typeof image.data === "string" && isStandardBase64(image.data)) {
     return undefined;
   }
   return "data" in image ? "invalid" : "missing";
+};
+
+// "A valid MIME type": `type/subtype` by RFC 6838, so `png` or `image/` fails.
+// Any well-formed type passes; we don't check that it names an image format.
+// Audio blocks use it too: the spec gives audio the same rule.
+const gradeImageMimeType: ResourceGrade = (image) => {
+  if (isMediaType(image.mimeType)) return undefined;
+  return "mimeType" in image ? "invalid" : "missing";
 };
 
 /**
@@ -111,7 +124,8 @@ function missingArgumentsMessage(missing: MissingPromptArguments[]): string {
  * Reads the raw `prompts/get` result, so a block the SDK rejected (for example
  * a resource with no `uri`, a `null` `mimeType`, or no text and no blob, or an
  * image whose data is not Base64) is still graded. `blockType` picks the
- * blocks the rule grades: each embedded `resource`, or each `image` block.
+ * blocks the rule grades: each embedded `resource`, or each `image` or
+ * `audio` block.
  * Anything malformed that the rule doesn't cover is a request failure: it
  * can't be graded, and it is not a Fail.
  */
@@ -151,7 +165,7 @@ function inspectPromptResources(
       return;
     }
     if (content.type !== blockType) return;
-    if (blockType === "image") {
+    if (blockType !== "resource") {
       const problem = gradeResource(content);
       if (problem) {
         invalidResources.push({ promptName, messageIndex, problem });
@@ -178,7 +192,14 @@ function inspectPromptResources(
   return { invalidResources, requestFailures, validResourceCount };
 }
 
-type GradedBlockType = "resource" | "image";
+type GradedBlockType = "resource" | "image" | "audio";
+
+/** The details key that counts the blocks a passing rule graded. */
+function countKey(blockType: GradedBlockType | undefined) {
+  if (blockType === "image") return "imageCount";
+  if (blockType === "audio") return "audioCount";
+  return "resourceCount";
+}
 
 interface EmbeddedResourceRule {
   gradeResource: ResourceGrade;
@@ -189,7 +210,10 @@ interface EmbeddedResourceRule {
     | "invalidUris"
     | "missingMimeType"
     | "invalidResources"
-    | "invalidImages";
+    | "invalidImages"
+    | "invalidAudio"
+    | "invalidImageMimeTypes"
+    | "invalidAudioMimeTypes";
   failMessage: string;
   notApplicableMessage: string;
 }
@@ -326,8 +350,7 @@ async function runEmbeddedResourceCheck(
   }
   if (validResourceCount > 0) {
     return passedResult(check, Date.now() - startedAt, {
-      [rule.blockType === "image" ? "imageCount" : "resourceCount"]:
-        validResourceCount,
+      [countKey(rule.blockType)]: validResourceCount,
       prompts,
     });
   }
@@ -444,6 +467,57 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           "Encode the data of each image listed below as standard Base64.",
         notApplicableMessage:
           "Select a prompt that returns an image to check its Base64 data.",
+      });
+    },
+  },
+  {
+    id: PROMPT_AUDIO_DATA_CHECK_ID,
+    category: "prompts",
+    capability: "prompts",
+    ...PROTOCOL_CHECK_CATALOG[PROMPT_AUDIO_DATA_CHECK_ID],
+    run(ctx) {
+      return runEmbeddedResourceCheck(this, ctx, {
+        gradeResource: gradeImageData,
+        blockType: "audio",
+        detailsKey: "invalidAudio",
+        failMessage:
+          "Encode the data of each audio block listed below as standard Base64.",
+        notApplicableMessage:
+          "Select a prompt that returns audio to check its Base64 data.",
+      });
+    },
+  },
+  {
+    id: PROMPT_IMAGE_MIME_CHECK_ID,
+    category: "prompts",
+    capability: "prompts",
+    ...PROTOCOL_CHECK_CATALOG[PROMPT_IMAGE_MIME_CHECK_ID],
+    run(ctx) {
+      return runEmbeddedResourceCheck(this, ctx, {
+        gradeResource: gradeImageMimeType,
+        blockType: "image",
+        detailsKey: "invalidImageMimeTypes",
+        failMessage:
+          "Give each image listed below a valid MIME type, such as image/png.",
+        notApplicableMessage:
+          "Select a prompt that returns an image to check its MIME type.",
+      });
+    },
+  },
+  {
+    id: PROMPT_AUDIO_MIME_CHECK_ID,
+    category: "prompts",
+    capability: "prompts",
+    ...PROTOCOL_CHECK_CATALOG[PROMPT_AUDIO_MIME_CHECK_ID],
+    run(ctx) {
+      return runEmbeddedResourceCheck(this, ctx, {
+        gradeResource: gradeImageMimeType,
+        blockType: "audio",
+        detailsKey: "invalidAudioMimeTypes",
+        failMessage:
+          "Give each audio block listed below a valid MIME type, such as audio/wav.",
+        notApplicableMessage:
+          "Select a prompt that returns audio to check its MIME type.",
       });
     },
   },

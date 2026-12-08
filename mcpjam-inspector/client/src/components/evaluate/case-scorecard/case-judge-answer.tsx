@@ -1,7 +1,7 @@
 /** The selected trial’s judge answer and explicit retry control. */
 
 import { useContext, type ReactNode } from "react";
-import type { EvalSuiteRun } from "@/components/evals/types";
+import type { EvalIteration, EvalSuiteRun } from "@/components/evals/types";
 import { resolveIterationJudge } from "@/components/evals/goal-completion-presentation";
 import {
   ModelDisplayNamesContext,
@@ -9,8 +9,69 @@ import {
 } from "@/lib/model-display-name";
 import { useGoalCompletion } from "@/components/evals/use-goal-completion";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
-import { JudgeAnswerRow, judgeAnswerState } from "./judge-answer-row";
+import {
+  JudgeAnswerRow,
+  judgeAnswerState,
+  type JudgeAnswerState,
+} from "./judge-answer-row";
 import { isRequiredRole } from "@mcpjam/sdk/predicates";
+
+type JudgedIteration = {
+  _id?: string;
+  suiteRunId?: string | null;
+  iterationNumber?: number;
+  testCaseSnapshot?: { caseKey?: string } | null;
+};
+
+/** What the judge row says about one trial. Shared with `awaitingJudgeEvidence`. */
+export function caseJudgeAnswerState(input: {
+  run: EvalSuiteRun | null;
+  iteration: JudgedIteration | null | undefined;
+  isQuickRun: boolean;
+  skippedForCase: boolean;
+  hidden?: boolean;
+}): JudgeAnswerState {
+  const { run } = input;
+  const judgeConfig = run?.configSnapshot?.judgeConfig?.goalCompletion;
+  return judgeAnswerState({
+    hidden: input.hidden,
+    isQuickRun: input.isQuickRun,
+    judgeEnabledOnSuite: judgeConfig?.enabled !== false,
+    skippedForCase: input.skippedForCase,
+    runJudgeStatus: run?.goalCompletionStatus,
+    judgeCase: resolveIterationJudge(input.iteration, run ? [run] : []),
+    threshold:
+      run?.goalCompletion?.threshold ??
+      judgeConfig?.threshold ??
+      GOAL_COMPLETION_DEFAULTS.threshold,
+    // Either spelling: storage said `"gating"` before the rename and says
+    // `"required"` after it, and this row renders both old and new runs.
+    gating: isRequiredRole(judgeConfig?.role),
+  });
+}
+
+/** The judge grades these; it never writes evidence for the other statuses. */
+const JUDGED_STATUSES: ReadonlySet<EvalIteration["status"]> = new Set([
+  "completed",
+  "failed",
+]);
+
+/**
+ * Whether this trial's User value still waits on the goal judge: the judge
+ * has not answered it yet, or answered and its stage evidence has not landed.
+ */
+export function awaitingJudgeEvidence(input: {
+  answer: JudgeAnswerState;
+  iterationStatus: EvalIteration["status"];
+  run: Pick<EvalSuiteRun, "goalCompletionStageFanout"> | null | undefined;
+}): boolean {
+  if (!JUDGED_STATUSES.has(input.iterationStatus)) return false;
+  if (input.answer.kind === "judging") return true;
+  return (
+    input.answer.kind === "scored" &&
+    input.run?.goalCompletionStageFanout === "pending"
+  );
+}
 
 export function CaseJudgeAnswer({
   run,
@@ -22,15 +83,7 @@ export function CaseJudgeAnswer({
   children,
 }: {
   run: EvalSuiteRun | null;
-  iteration:
-    | {
-        _id?: string;
-        suiteRunId?: string | null;
-        iterationNumber?: number;
-        testCaseSnapshot?: { caseKey?: string } | null;
-      }
-    | null
-    | undefined;
+  iteration: JudgedIteration | null | undefined;
   isQuickRun: boolean;
   skippedForCase: boolean;
   /** True while a reviewer is labelling and has not revealed the verdict. */
@@ -46,28 +99,12 @@ export function CaseJudgeAnswer({
 }) {
   const { requestGoalCompletion, canRequest } = useGoalCompletion(run);
   const models = useContext(ModelDisplayNamesContext);
-
-  const judgeConfig = run?.configSnapshot?.judgeConfig?.goalCompletion;
-  const enabled = judgeConfig?.enabled !== false;
-  const threshold =
-    run?.goalCompletion?.threshold ??
-    judgeConfig?.threshold ??
-    GOAL_COMPLETION_DEFAULTS.threshold;
-  // Either spelling: storage said `"gating"` before the rename and says
-  // `"required"` after it, and this row renders both old and new runs.
-  const gating = isRequiredRole(judgeConfig?.role);
-  const status = run?.goalCompletionStatus;
-
-  const judgeCase = resolveIterationJudge(iteration, run ? [run] : []);
-  const state = judgeAnswerState({
-    hidden,
+  const state = caseJudgeAnswerState({
+    run,
+    iteration,
     isQuickRun,
-    judgeEnabledOnSuite: enabled,
     skippedForCase,
-    runJudgeStatus: status,
-    judgeCase,
-    threshold,
-    gating,
+    hidden,
   });
 
   const modelUsed = run?.goalCompletion?.modelUsed;
