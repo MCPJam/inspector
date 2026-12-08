@@ -5,12 +5,17 @@ import { Label } from "@mcpjam/design-system/label";
 import { cn } from "@/lib/utils";
 import type { ModelDefinition } from "@/shared/types";
 import type { EvalIteration, EvalJudgeConfig, EvalSuiteRun } from "./types";
-import type { GoalCompletionRequestArgs } from "./use-goal-completion";
+import {
+  useGoalCompletion,
+  type GoalCompletionRequestArgs,
+} from "./use-goal-completion";
 import {
   ScoreBadge,
   caseKeyForGroup,
   deterministicCasePassed,
   formatScore,
+  goalJudgeIsRequired,
+  goalJudgeNeedsOrgModel,
   judgeDisagreesWithVerdict,
 } from "./goal-completion-presentation";
 import { groupRunIterationsByTestCase } from "./run-case-groups";
@@ -44,6 +49,7 @@ export interface GoalCompletionCardProps {
   failedGeneration: boolean;
   error: string | null;
   onRun: (args: GoalCompletionRequestArgs, force?: boolean) => void;
+  onEditJudge?: () => void;
   /**
    * Current suite-level judge config (live, not snapshotted on the run).
    * When the suite has the judge enabled NOW, the card lets the user re-run
@@ -71,6 +77,43 @@ export interface GoalCompletionCardProps {
   onAddProvider: (() => void) | null;
 }
 
+export function SavedRunJudgeRecovery(
+  props: Pick<
+    GoalCompletionCardProps,
+    | "run"
+    | "iterations"
+    | "availableModels"
+    | "currentSuiteJudgeConfig"
+    | "onEditJudge"
+    | "requireOrgKeys"
+    | "onManageOrgProviders"
+    | "onAddProvider"
+  >,
+) {
+  const request = useGoalCompletion(props.run);
+  const [recovering, setRecovering] = useState(false);
+  if (
+    request.unavailable ||
+    (!recovering && !goalJudgeNeedsOrgModel(props.run))
+  ) {
+    return null;
+  }
+  return (
+    <GoalCompletionCard
+      {...props}
+      goalCompletion={request.result ?? null}
+      pending={request.pending}
+      requested={request.requested}
+      failedGeneration={request.failedGeneration}
+      error={request.error}
+      onRun={(args, force) => {
+        setRecovering(true);
+        request.requestGoalCompletion(args, force);
+      }}
+    />
+  );
+}
+
 export function GoalCompletionCard({
   run,
   iterations,
@@ -81,6 +124,7 @@ export function GoalCompletionCard({
   failedGeneration,
   error,
   onRun,
+  onEditJudge,
   currentSuiteJudgeConfig,
   embedded = false,
   requireOrgKeys = false,
@@ -215,19 +259,22 @@ export function GoalCompletionCard({
       !judgeOptions?.current ||
       judgeOptions.currentIneligible ||
       judgeOptions.current.disabled === true);
+  const needsOrgModel = goalJudgeNeedsOrgModel(run);
+  const requiresNewRun = needsOrgModel && goalJudgeIsRequired(run);
 
   const handleRun = (force: boolean) => {
-    // Only send a runOverride when the user's model selection DIFFERS from the
-    // suite config. Threshold is no longer adjustable from this card — it
-    // always inherits the suite default.
-    // ...or when the judge's selection (its effort) differs from the suite's.
+    // A saved refusal needs an explicit replacement selection even when it
+    // matches the suite default. Threshold always inherits the suite default.
     const modelDiffers =
       Boolean(selectedModelId) && selectedModelId !== suiteModel;
     const selectionDiffers =
       (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
       (suiteSelection ? selectionConfigKey(suiteSelection) : "");
+    const replacingRefusedJudge =
+      needsOrgModel && selectedSelection?.source === "org";
     const runOverride =
-      modelDiffers || (saveSelections && selectionDiffers)
+      modelDiffers ||
+      (saveSelections && (selectionDiffers || replacingRefusedJudge))
         ? {
             judgeModel: selectedModelId,
             ...(saveSelections && selectedSelection
@@ -315,7 +362,11 @@ export function GoalCompletionCard({
             {headerSubtitle}
           </span>
         </div>
-        {error || failedGeneration ? (
+        {requiresNewRun && onEditJudge ? (
+          <Button type="button" variant="ghost" size="sm" onClick={onEditJudge}>
+            Open suite settings
+          </Button>
+        ) : (error || failedGeneration) && !requiresNewRun ? (
           <Button
             type="button"
             variant="ghost"
@@ -330,7 +381,7 @@ export function GoalCompletionCard({
         ) : null}
       </header>
 
-      {isJudgeConfigured ? (
+      {requiresNewRun ? null : isJudgeConfigured ? (
         <>
           {/* Controls: judge model + threshold + run. Only shown when the
               suite has goal completion enabled — otherwise we render the
@@ -444,7 +495,8 @@ export function GoalCompletionCard({
       {/* Skip the bottom body band entirely in the quiet "disabled, no
           prior result" state — the CTA above is the whole story, no need
           for an empty bordered strip below it. */}
-      {!isJudgeConfigured &&
+      {!requiresNewRun &&
+      !isJudgeConfigured &&
       !goalCompletion &&
       !inFlight &&
       !error &&
@@ -461,13 +513,27 @@ export function GoalCompletionCard({
                 ? `Processed ${run.goalCompletionProgress.completed} of ${run.goalCompletionProgress.total} iterations…`
                 : "Grading recorded traces…"}
             </div>
+          ) : requiresNewRun ? (
+            <div className="px-3 py-4 text-sm text-muted-foreground">
+              {onEditJudge
+                ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
+                : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
+            </div>
+          ) : isJudgeConfigured && needsOrgModel && requireOrgKeys ? (
+            <div className="px-3 py-4 text-sm text-muted-foreground">
+              {judgeUnset
+                ? "Grading needs an organization judge model. Choose one above to grade this run."
+                : "The previous judge could not run. Grade this run with the selected model."}
+            </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
           ) : failedGeneration &&
             cases.length === 0 &&
             ungraded.length === 0 ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
-              We could not finish grading. Retry the ungraded iterations.
+              {isJudgeConfigured && judgeUnset
+                ? "Choose an organization judge model above to grade this run."
+                : "We could not finish grading. Retry the ungraded iterations."}
             </div>
           ) : !goalCompletion ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">

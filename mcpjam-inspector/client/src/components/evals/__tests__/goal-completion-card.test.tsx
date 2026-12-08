@@ -614,28 +614,95 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     expect(screen.getByRole("button", { name: /Run judge/i })).toBeDisabled();
   });
 
-  it("keeps Retry disabled under the org key policy until an organization judge is chosen", () => {
+  it("explains the refusal and retries with the chosen organization judge", async () => {
+    const user = userEvent.setup();
+    const onRun = vi.fn();
+    const orgJudge: ModelDefinition = {
+      id: "claude-sonnet-4-5",
+      name: "Claude Sonnet 4.5",
+      provider: "anthropic",
+      hosted: false,
+      orgProvider: { providerKey: "anthropic", id: "orgprov_anthropic" },
+      judgeEligible: true,
+    };
     render(
       <GoalCompletionCard
         {...baseProps}
+        onRun={onRun}
         requireOrgKeys
         failedGeneration
         run={makeRun({
+          goalCompletionStatus: "failed",
+          goalCompletionErrorCode: "org_keys_required",
           configSnapshot: {
             tests: [],
             environment: { servers: [] },
             judgeConfig: {
               goalCompletion: {
                 enabled: true,
-                judgeModel: "anthropic/claude-haiku-4.5",
+                judgeModel: "anthropic/claude-sonnet-4.5",
+                judgeSelection: {
+                  modelId: "anthropic/claude-sonnet-4.5",
+                  source: "org",
+                  connectionRef: { kind: "orgProvider", id: "orgprov_anthropic" },
+                  nativeModelId: "claude-sonnet-4-5",
+                  fallback: { provider: "none", model: "none" },
+                },
               },
             },
           },
+          judgeConfigOverride: {
+            goalCompletion: { judgeModel: "anthropic/claude-haiku-4.5" },
+          },
         })}
-        availableModels={[hosted]}
+        availableModels={[hosted, orgJudge]}
       />,
     );
-    expect(screen.getByRole("button", { name: /Retry/i })).toBeDisabled();
+    expect(screen.getByText(/Choose one above to grade this run/)).toBeVisible();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(retry).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Judge model" }));
+    await user.click(screen.getByRole("option", { name: /Claude Sonnet 4.5/ }));
+    await user.click(retry);
+    expect(onRun).toHaveBeenCalledOnce();
+    expect(onRun).toHaveBeenCalledWith(
+      {
+        runOverride: {
+          judgeModel: "anthropic/claude-sonnet-4.5",
+          judgeSelection: expect.objectContaining({
+            source: "org",
+            connectionRef: { kind: "orgProvider", id: "orgprov_anthropic" },
+          }),
+        },
+      },
+      true,
+    );
+  });
+
+  it("requires a new run rather than offering to regrade a finalized required judge", () => {
+    const onEditJudge = vi.fn();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        failedGeneration
+        onEditJudge={onEditJudge}
+        run={makeRun({
+          goalCompletionStatus: "failed",
+          goalCompletionErrorCode: "org_keys_required",
+          configSnapshot: {
+            tests: [],
+            environment: { servers: [] },
+            judgeConfig: { goalCompletion: { role: "required" } },
+          },
+        })}
+      />,
+    );
+    expect(screen.getByText(/then start a new run/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Judge model" })).toBeNull();
+    screen.getByRole("button", { name: "Open suite settings" }).click();
+    expect(onEditJudge).toHaveBeenCalledOnce();
   });
 
   it("shows the suite judge's effort; running it unchanged sends no override", async () => {

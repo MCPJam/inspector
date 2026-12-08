@@ -91,6 +91,8 @@ export function SingleRunContent({
   onEditCase,
   onEditEvaluator,
   onEditScripts,
+  onEditJudge,
+  judgeRecovery,
 }: {
   projectId: string | null | undefined;
   run: EvalSuiteRun;
@@ -111,6 +113,8 @@ export function SingleRunContent({
   onEditEvaluator?: (testCaseId: string) => void;
   /** Opens suite settings from a failed run setup or cleanup script's card. */
   onEditScripts?: () => void;
+  onEditJudge?: () => void;
+  judgeRecovery?: ReactNode;
   fallbackBody?: ReactNode;
 }) {
   // Terminal only, matching `RunDecisionSummarySection`: a running row has no
@@ -439,6 +443,7 @@ export function SingleRunContent({
         }
       />
       <RunScriptNotices run={run} onEditScripts={onEditScripts} />
+      {judgeRecovery}
 
       {changeSummary ? (
         <p
@@ -455,6 +460,7 @@ export function SingleRunContent({
         <RunResultsMatrix
           onEditCase={onEditCase}
           onEditEvaluator={onEditEvaluator}
+          onEditJudge={onEditJudge}
           {...caseResultLinks}
           key={run._id}
           run={run}

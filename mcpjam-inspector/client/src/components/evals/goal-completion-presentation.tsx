@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Gavel, Wrench } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
+import { isRequiredRole } from "@mcpjam/sdk/predicates";
 import type { EvalSuiteRun } from "./types";
 import type { RunCaseGroup } from "./run-case-groups";
 import {
@@ -34,6 +35,25 @@ export type WorkflowInsight = NonNullable<
  */
 
 export type JudgeCase = NonNullable<EvalSuiteRun["goalCompletion"]>["cases"][number];
+
+export function goalJudgeNeedsOrgModel(
+  run: Pick<
+    EvalSuiteRun,
+    "goalCompletionStatus" | "goalCompletionErrorCode"
+  > | null,
+): boolean {
+  return (
+    run?.goalCompletionStatus === "failed" &&
+    run.goalCompletionErrorCode === "org_keys_required"
+  );
+}
+
+export function goalJudgeIsRequired(run: EvalSuiteRun | null): boolean {
+  return isRequiredRole(
+    run?.judgeConfigOverride?.goalCompletion?.role ??
+      run?.configSnapshot?.judgeConfig?.goalCompletion?.role,
+  );
+}
 
 /**
  * Build a `caseKey → judge verdict` map from a run's goal-completion result.

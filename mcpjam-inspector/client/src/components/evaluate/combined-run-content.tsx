@@ -82,6 +82,8 @@ export function CombinedRunContent({
   onEditCase,
   onEditEvaluator,
   onEditScripts,
+  onEditJudge,
+  judgeRecovery,
   onOpenIteration,
 }: Parameters<typeof SingleRunContent>[0] & { runs: EvalSuiteRunListItem[] }) {
   const [findingsRunId, setFindingsRunId] = useState(routeRun._id);
@@ -334,6 +336,7 @@ export function CombinedRunContent({
             headerVerdict={fullVerdict}
             explanation={null}
           />
+          {judgeRecovery}
           {/* Each member ran its own scripts; filtered-out members stay hidden. */}
           {selectedRuns.map((run) => (
             <RunScriptNotices
@@ -385,6 +388,7 @@ export function CombinedRunContent({
             <RunResultsMatrix
               onEditCase={onEditCase}
               onEditEvaluator={onEditEvaluator}
+              onEditJudge={onEditJudge}
               {...caseResultLinks}
               run={selectedRuns[0]}
               suiteName={suiteName}
