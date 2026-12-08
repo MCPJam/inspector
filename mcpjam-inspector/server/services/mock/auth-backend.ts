@@ -13,7 +13,8 @@
 import { MOCK_AUTH_ASK, MOCK_AUTH_CHALLENGES } from "@mcpjam/sdk/mocks";
 import { logger } from "../../utils/logger.js";
 import { serviceCredentialHeaders } from "../service-credential.js";
-import { asResolved, postResolve, type MockRealAccount, type ResolvedMock } from "./backend.js";
+import { readAnonymousLiveCalls, type AnonymousLiveCalls } from "./anonymous-forward.js";
+import { asResolved, postResolve, type MockRealAccount, type PinnedDiscovery, type ResolvedMock } from "./backend.js";
 import { MockRefusal } from "./refusal.js";
 
 const ISSUER_TIMEOUT_MS = 10_000;
@@ -120,15 +121,40 @@ async function resolveAsService(body: Obj): Promise<Obj> {
   return obj(await postResolve({ ...headers, "Content-Type": "application/json" }, body));
 }
 
-/** The anonymous door: the descriptor always, and for `when-needed` the version to serve. */
+/**
+ * The real server's lists as anyone sees them, saved on the version (D9), as
+ * the listing an anonymous caller is served from with no network read. Each
+ * non-empty family is declared, so its methods reach the mock.
+ */
+export function anonymousDiscovery(raw: unknown): PinnedDiscovery | undefined {
+  const lists = obj(raw);
+  const family = (name: string) => (Array.isArray(lists[name]) ? (lists[name] as Obj[]) : []);
+  const [tools, prompts, resources] = [family("tools"), family("prompts"), family("resources")];
+  if (tools.length + prompts.length + resources.length === 0) return undefined;
+  const capabilities = {
+    ...(tools.length > 0 && { tools: {} }),
+    ...(prompts.length > 0 && { prompts: {} }),
+    ...(resources.length > 0 && { resources: {} }),
+  };
+  return { capabilities, tools: tools as PinnedDiscovery["tools"], prompts, resources };
+}
+
+/**
+ * The anonymous door: the descriptor always; for `when-needed` the version to
+ * serve, and the tools the backend allows to make live calls, if any (I9).
+ */
 export async function resolveAnonymous(
   mockId: string,
-): Promise<{ descriptor: MockSignInDescriptor; resolved?: ResolvedMock }> {
+): Promise<{ descriptor: MockSignInDescriptor; resolved?: ResolvedMock; liveCalls?: AnonymousLiveCalls }> {
   const body = await resolveAsService({ mockId, anonymous: true });
   const descriptor = readDescriptor(body.descriptor, mockId);
   if (!descriptor) throw new MockRefusal("invalid_definition");
   const servable = descriptor.signIn && descriptor.ask === "when-needed" && body.definition !== undefined;
-  return { descriptor, ...(servable && { resolved: asResolved(body) }) };
+  if (!servable) return { descriptor };
+  const liveCalls = readAnonymousLiveCalls(body);
+  const discovery = anonymousDiscovery(body.anonymousLists);
+  const resolved = { ...asResolved(body), ...(discovery && { discovery }) };
+  return { descriptor, resolved, ...(liveCalls && { liveCalls }) };
 }
 
 export interface TokenAnswer {

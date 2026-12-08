@@ -22,6 +22,7 @@ import type {
 } from "@mcpjam/sdk/platform";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { bearerOf, createConvexClient, fn, readMock, readRealServer, saved, staleHead } from "./mock-server-io.js";
+import { assertLiveCallsAllowed } from "./mock-live-calls.js";
 import {
   assertCallable,
   discoveryOf,
@@ -78,6 +79,7 @@ export async function patchMock(
   const listing = head.discovery?.listingJson;
   const { definition, warnings } = validatedDefinition(applied.definition, listedToolNames(head.baseServerId, listing));
   assertCallable(definition, savedTools(listing));
+  await assertLiveCallsAllowed(c, mockId, definition, head.definitionJson);
   let result: SaveResult;
   try {
     result = await createConvexClient(await bearerOf(c)).mutation(fn.save, {

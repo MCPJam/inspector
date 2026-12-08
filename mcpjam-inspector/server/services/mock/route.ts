@@ -15,7 +15,8 @@
  *
  * A mock with sign-in has two more doors over HTTP (`sign-in-door.ts`): a mock
  * token, and no bearer at all. An anonymous caller is served with inert
- * record and task stores, no outcome reports and no live calls.
+ * record and task stores, no outcome reports, and live calls only for the
+ * tools the backend allows, without credentials (`anonymous-forward.ts`).
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -33,6 +34,7 @@ import { logger } from "../../utils/logger.js";
 import type { MockCallMark } from "../../../shared/mock-answer-span.js";
 import { MOCK_CALLS_HEADER, formatMockCalls } from "./answer-marks.js";
 import { actorDigest, resolveMock, type ResolvedMock } from "./backend.js";
+import { anonymousLiveReal } from "./anonymous-forward.js";
 import { openAuthorizedReal, type OpenReal } from "./connection.js";
 import { acquireSharedBus, createEventBus, sharedBusKey, withFeed } from "./event-bus.js";
 import { reportMockOutcome } from "./call-outcomes.js";
@@ -244,7 +246,7 @@ export async function serveMock(
   const bearer = async () => (door.kind === "http" && door.convexBearer ? door.convexBearer() : bearerToken);
 
   const check = async (signal?: AbortSignal): Promise<ForwardVerdict> =>
-    // No live call for an anonymous caller until an editor lists the tool (I9).
+    // Never as a person for an anonymous caller: its live calls go out on their own connection, below.
     anonymous
       ? { allowed: false, reason: "blocked_by_policy" }
       : deps.check
@@ -264,6 +266,7 @@ export async function serveMock(
     : { scope: "version" };
   let forwarding: ForwardingReal | undefined;
   let real: MockRealServer = NO_REAL_SERVER;
+  let anonymousLive: ReturnType<typeof anonymousLiveReal> | undefined;
   if (resolved.baseServerId) {
     forwarding = forwardingRealServer({
       resolved: { ...resolved, baseServerId: resolved.baseServerId },
@@ -280,6 +283,11 @@ export async function serveMock(
       }),
     });
     real = forwarding.real;
+    if (anonymous && admitted.liveCalls) {
+      const { liveCalls } = admitted;
+      anonymousLive = anonymousLiveReal({ mockId, base: real, liveCalls, profile: door.profile, signal: request.signal });
+      real = anonymousLive.real;
+    }
   }
   // One bus per caller and mock version, so a stream on one request hears a
   // change a saved case raised on another; a stream also hears, privately, what
@@ -303,6 +311,7 @@ export async function serveMock(
     await stopFeed?.();
     sharedBus.release();
     await forwarding?.close();
+    await anonymousLive?.close();
   };
   const marks: MockCallMark[] = [];
   const observer = (event: MockCallEvent) => {

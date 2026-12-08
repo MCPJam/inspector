@@ -16,6 +16,7 @@ import { requireProjectIdArg } from "./convex-id-param.js";
 import { v1Resource } from "./envelope.js";
 import { bearerOf, createConvexClient, fn, readMock, readRealServer, saved } from "./mock-server-io.js";
 import { patchBody, patchMock, refreshBody, refreshMock } from "./mock-server-edits.js";
+import { assertLiveCallsAllowed, refuseLiveCallsAtCreate } from "./mock-live-calls.js";
 import { readMockPage, readQuery, writeSummary } from "./mock-server-reads.js";
 import { readMockPolicy, readProjectPolicy, writeProjectPolicy } from "./mock-policy-backend.js";
 import {
@@ -74,6 +75,7 @@ mockServers.post("/projects/:projectId/mock-servers", async (c) => {
   await policyOf(async () => readProjectPolicy(await bearerOf(c), projectId));
   const input = keepStoredAuth(body.definition, undefined).definition;
   const first = validatedDefinition(input, body.serverId ? undefined : []);
+  refuseLiveCallsAtCreate(first.definition);
   // The base's listing is captured now and saved with the version, so a mock
   // can list it later while forwarding is blocked, without contacting the base.
   const real = body.serverId ? await readRealServer(c, projectId, body.serverId) : undefined;
@@ -139,6 +141,7 @@ mockServers.post("/projects/:projectId/mock-servers/:mockId/versions", async (c)
   // check of callability, and its caller learns of the newer head first.
   if (body.expectedVersion === head.headVersion) {
     assertCallable(definition, savedTools(head.discovery?.listingJson));
+    await assertLiveCallsAllowed(c, mockId, definition, head.definitionJson);
   }
   let result: { version: number; contentHash: string; created: boolean; loosened?: PlatformMockLoosened[] };
   try {
