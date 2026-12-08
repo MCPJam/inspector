@@ -104,7 +104,14 @@ export async function runInvalidTokenChecks(
   }
 
   const challenge = hasBearerChallenge(headers.get("www-authenticate") ?? undefined);
-  if (response.status === 401 || (response.status === 403 && challenge)) {
+  const invalidTokenError =
+    response.status >= 400 &&
+    response.status < 500 &&
+    typeof body === "object" &&
+    body !== null &&
+    "error" in body &&
+    body.error === "invalid_token";
+  if (response.status === 401 || (response.status === 403 && challenge) || invalidTokenError) {
     return [
       verdict(VALIDATION, "passed"),
       response.status !== 401

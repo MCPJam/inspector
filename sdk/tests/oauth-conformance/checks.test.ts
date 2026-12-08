@@ -204,6 +204,21 @@ describe("oauth conformance unit checks", () => {
     });
   });
 
+  it("passes validation but fails the rejection format for HTTP 400 with an OAuth invalid_token error", async () => {
+    const [validation, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      jest.fn().mockResolvedValue({
+        status: 400,
+        body: { error: "invalid_token" },
+      }),
+    );
+    expect(validation.status).toBe("passed");
+    expect(rejection).toMatchObject({
+      status: "failed",
+      error: { message: "The server refused the invalid access token with HTTP 400; expected HTTP 401." },
+    });
+  });
+
   it("reports a probe timeout as could-not-run, not as a violation", async () => {
     const [validation, rejection] = await runInvalidTokenChecks(
       normalizeOAuthConformanceConfig(baseNegativeInput.config),
