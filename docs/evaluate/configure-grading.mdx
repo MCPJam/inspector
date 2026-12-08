@@ -198,7 +198,7 @@ The **Evaluators** table lists what grades each iteration, grouped by **Stage of
 | --- | --- |
 | Model | `openai/gpt-5.4-mini` |
 | Threshold | 0.7 (an iteration passes the judge at or above it) |
-| When it runs | Automatically |
+| When it runs | Automatically, for completed iterations only |
 | Role | Advisory: the score is shown and never fails the iteration |
 
 Set the role to Required to let the judge fail an iteration; a judge error then counts toward **Any required evaluator errored** and **Maximum evaluator error rate**. Judge scores are not comparable across suites, so choose the threshold per suite. The judge sends the recorded conversation and trace to a model provider; see [What a run can access](/evaluate/what-a-run-can-access).
