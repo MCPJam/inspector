@@ -7,12 +7,14 @@ import type { checkProgress } from "./check-progress";
 export function ReadinessCheckProgress({
   blockers,
   progress,
+  comparisonPending,
   unavailable,
   status,
   onBack,
 }: {
   blockers: number;
   progress?: ReturnType<typeof checkProgress>;
+  comparisonPending: boolean;
   unavailable?: boolean;
   status: ReactNode;
   onBack: () => void;
@@ -27,7 +29,7 @@ export function ReadinessCheckProgress({
             ? "No blockers found"
             : `${blockers} ${blockers === 1 ? "blocker" : "blockers"} remaining`}
         </h2>
-        {!unavailable && original > 0 && (
+        {!comparisonPending && !unavailable && original > 0 && (
           <>
             <p className="text-xs text-muted-foreground">
               {cleared} of {original} original blockers cleared

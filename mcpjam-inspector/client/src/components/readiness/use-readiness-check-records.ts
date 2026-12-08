@@ -90,8 +90,10 @@ export function useResultHistory(
   const rows = history.state === "ready" ? history.value : undefined;
   const current = rows?.current;
   const isChatgpt = readinessKind === "openai";
-  const resultPackage = usePluginVersion(isChatgpt ? current?.pluginVersionId : null)?.pluginId;
-  const plugin = useProjectPlugin(plugins?.find(({ pluginId }) => pluginId === resultPackage)?.pluginId);
+  const versionId = isChatgpt && !rows?.capped ? current?.pluginVersionId : undefined;
+  const resultPackage = usePluginVersion(plugins?.length ? versionId : undefined)?.pluginId;
+  const packageId = plugins?.find(({ pluginId }) => pluginId === resultPackage)?.pluginId;
+  const plugin = useProjectPlugin(packageId);
   // The oldest run on a full page is not a confirmed baseline.
   const baselineId = rows?.capped ? undefined : rows?.completed.filter((run) =>
     !isChatgpt || plugin?.versions.some(({ pluginVersionId }) => pluginVersionId === run.pluginVersionId),
@@ -100,10 +102,14 @@ export function useResultHistory(
     (signal: AbortSignal) => getHostedReadinessReport(baselineId ?? "", signal, projectId),
     [baselineId, projectId],
   );
-  const report = useReadinessResource(
-    current && baselineId && baselineId !== current.id ? loadReport : undefined,
-  );
-  if (history.state === "loading") return undefined;
+  const needsReport = current && baselineId && baselineId !== current.id;
+  const report = useReadinessResource(needsReport ? loadReport : undefined);
+  if (
+    (submissionId && resultsRunId && history.state === "loading") ||
+    (versionId && (!plugins || (plugins.length > 0 && !resultPackage))) ||
+    (packageId && !plugin) ||
+    (needsReport && report.state === "loading")
+  ) return undefined;
   const checkedAt = current?.updatedAt;
   if (current && baselineId === current.id) return { checkedAt };
   if (current && report.state === "ready") return { checkedAt, original: report.value.findings };

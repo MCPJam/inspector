@@ -401,11 +401,13 @@ describe("ReadinessRoute", () => {
   });
 
   it("keeps the displayed ChatGPT comparison when the next package is selected", async () => {
+    const blocker = finding("openai.tools.descriptions", "violated");
     const checked = {
       ...pluginSubmission(),
       resultsRunId: "current_a",
       pluginId: "plugin_one",
       pluginVersionId: "version_7",
+      steps: placeDirectoryResults({ flow: CHATGPT_PLUGIN_FLOW, answers: [], findings: [blocker] }),
     };
     api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
     api.getDirectorySubmission.mockResolvedValue(checked);
@@ -416,11 +418,16 @@ describe("ReadinessRoute", () => {
       { ...completed, id: "original_a", pluginVersionId: "version_6", updatedAt: 2 },
       { ...completed, id: "original_b", pluginVersionId: "version_b", updatedAt: 1 },
     ]);
-    history.getHostedReadinessReport.mockResolvedValue({ findings: [] });
+    const baseline = Promise.withResolvers<{ findings: PlacedFinding["finding"][] }>();
+    history.getHostedReadinessReport.mockReturnValue(baseline.promise);
     renderRoute("");
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
     await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
+    expect(screen.getByRole("heading", { name: "1 blocker remaining" })).toBeVisible();
+    expect(screen.queryByText("The original run is unavailable for comparison.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar", { name: "Original blockers cleared" })).not.toBeInTheDocument();
+    baseline.resolve({ findings: [blocker] });
     expect(await screen.findByText("0 new blockers")).toBeVisible();
     await userEvent.click(screen.getByRole("combobox", { name: "Saved package" }));
     await userEvent.click(await screen.findByRole("option", { name: "Other QA plugin" }));
