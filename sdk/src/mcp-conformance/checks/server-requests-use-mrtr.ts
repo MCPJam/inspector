@@ -152,13 +152,18 @@ export async function runServerRequestsUseMrtrCheck(
   if (failed) return failed;
 
   // The stream ended (or the timer did) before the answer to the call, and
-  // carried no request before that: nothing to grade either way.
+  // carried no request before that: nothing to grade either way. An answer
+  // cut off before its blank line counts as missing: SSE drops that event.
+  const finished = result.sse && {
+    ...result,
+    sse: result.sse.filter((event) => event.terminated),
+  };
   if (
-    result.sse &&
+    finished &&
     result.status >= 200 &&
     result.status < 300 &&
-    !jsonRpcResult(result) &&
-    !jsonRpcError(result)
+    !jsonRpcResult(finished) &&
+    !jsonRpcError(finished)
   ) {
     return couldNotRunResult(
       meta,

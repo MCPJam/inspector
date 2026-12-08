@@ -1708,7 +1708,15 @@ async function runServerRequestsUseMrtr(
           seen
         ),
       badArgs: (tool, args, status) =>
-        badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+        badArgsResult(
+          ctx,
+          state,
+          meta,
+          tool,
+          args,
+          "inputRequiredProbe",
+          status
+        ),
     });
   });
 }

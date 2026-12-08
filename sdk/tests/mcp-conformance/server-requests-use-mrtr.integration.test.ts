@@ -56,6 +56,8 @@ interface Stream {
   hold?: boolean;
   /** Answer with this JSON-RPC error and HTTP status instead of the result. */
   refuse?: { status: number; code: number; message: string };
+  /** Close the stream before the blank line that ends the answer's event. */
+  cutAnswer?: boolean;
 }
 
 /**
@@ -161,7 +163,10 @@ async function run(
             error: { code: refuse.code, message: refuse.message },
           }
         : answer;
-      const body = stream.noAnswer ? frames : frames + event(reply);
+      const answerEvent = stream.cutAnswer
+        ? event(reply).trimEnd()
+        : event(reply);
+      const body = stream.noAnswer ? frames : frames + answerEvent;
       return new Response(body, { status: refuse?.status, headers: sse });
     },
   }).run();
@@ -297,6 +302,16 @@ describe("S501: the server asks for input inside an input_required answer", () =
   it("could not run when the stream ends before its answer and carried no request", async () => {
     const { check } = await run({
       stream: () => ({ before: [LOG], noAnswer: true }),
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("ended before its final response");
+  });
+
+  it("could not run when the stream is cut before its answer's event ends", async () => {
+    // SSE drops an event the stream never finished, so no client gets this
+    // input_required answer.
+    const { check } = await run({
+      stream: () => ({ before: [LOG], cutAnswer: true }),
     });
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain("ended before its final response");
