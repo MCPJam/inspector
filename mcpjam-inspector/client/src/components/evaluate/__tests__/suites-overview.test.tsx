@@ -117,7 +117,8 @@ describe("SuitesOverview", () => {
     expect(screen.queryByRole("button", { name: "Share Local suite" })).toBeNull();
     const share = screen.getByRole("button", { name: "Share Refunds" });
     await user.click(share);
-    const popover = screen.getByRole("dialog", { name: "Share Refunds" });
+    const popover = screen.getByRole("dialog", { name: "Share eval suite" });
+    expect(within(popover).getByText("Refunds")).toBeVisible();
     await user.click(within(popover).getByRole("button", { name: "Copy link" }));
     expect(copyToClipboard).toHaveBeenCalledWith(
       `${window.location.origin}/p/${projectId}/evaluate/suite/refund-suite`,

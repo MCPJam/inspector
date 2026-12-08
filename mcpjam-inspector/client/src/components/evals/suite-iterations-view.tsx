@@ -1985,6 +1985,7 @@ export function SuiteIterationsView({
           <ProjectLinkShareButton
             target={{
               projectId: selectedRunDetails.projectId ?? projectId,
+              resourceType: "eval run",
               resourceName: `${suite.name} · Run #${selectedRunDetails.runNumber}`,
               path: buildEvaluatePath({
                 type: "run-detail",
@@ -2183,6 +2184,7 @@ export function SuiteIterationsView({
               <ProjectLinkShareButton
                 target={{
                   projectId,
+                  resourceType: "eval suite",
                   resourceName: suite.name,
                   path: buildEvaluatePath({
                     type: "suite-overview",

@@ -5,6 +5,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { copyToClipboard } from "@/lib/clipboard";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,64 +48,11 @@ vi.mock("@/components/ui/sidebar", () => ({
   useSidebar: () => ({ isMobile: false }),
 }));
 
-// Realistic dropdown mock: tracks open state via context so tests exercise
-// the real open/close behavior. DropdownMenuContent only renders when open.
-vi.mock("@mcpjam/design-system/dropdown-menu", async () => {
-  const React = await import("react");
-  const Ctx = React.createContext<{
-    open: boolean;
-    setOpen: (next: boolean) => void;
-  } | null>(null);
-  return {
-    DropdownMenu: ({
-      open,
-      onOpenChange,
-      children,
-    }: {
-      open?: boolean;
-      onOpenChange?: (next: boolean) => void;
-      children: ReactNode;
-    }) => {
-      const [internalOpen, setInternalOpen] = React.useState(false);
-      const isControlled = open !== undefined;
-      const isOpen = isControlled ? !!open : internalOpen;
-      const setOpen = (next: boolean) => {
-        if (!isControlled) setInternalOpen(next);
-        onOpenChange?.(next);
-      };
-      return (
-        <Ctx.Provider value={{ open: isOpen, setOpen }}>
-          {children}
-        </Ctx.Provider>
-      );
-    },
-    DropdownMenuTrigger: ({
-      children,
-      asChild,
-    }: {
-      children: ReactNode;
-      asChild?: boolean;
-    }) => {
-      const ctx = React.useContext(Ctx);
-      const handleClick = () => ctx?.setOpen(!ctx.open);
-      if (asChild && React.isValidElement(children)) {
-        return React.cloneElement(
-          children as React.ReactElement<{ onClick?: () => void }>,
-          { onClick: handleClick },
-        );
-      }
-      return (
-        <button type="button" onClick={handleClick}>
-          {children}
-        </button>
-      );
-    },
-    DropdownMenuContent: ({ children }: { children: ReactNode }) => {
-      const ctx = React.useContext(Ctx);
-      return ctx?.open ? <div>{children}</div> : null;
-    },
-  };
-});
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  HOSTED_MODE: true,
+}));
+vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
 
 vi.mock("@mcpjam/design-system/tooltip", () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -360,11 +309,9 @@ describe("SidebarContextSwitcher", () => {
       screen.queryByTestId("project-active-check-p2"),
     ).not.toBeInTheDocument();
     // The check is decorative, so this is what a screen reader actually reads.
-    const rows = screen.getAllByRole("menuitem");
-    const activeRow = rows.find((row) =>
-      row.textContent?.includes("Inspector"),
-    );
-    const otherRow = rows.find((row) => row.textContent?.includes("Sandbox"));
+    const switcher = within(screen.getByRole("dialog"));
+    const activeRow = switcher.getByRole("button", { name: /Inspector/ });
+    const otherRow = switcher.getByRole("button", { name: /Sandbox/ });
     expect(activeRow).toHaveAttribute("aria-current", "true");
     expect(otherRow).not.toHaveAttribute("aria-current");
   });
@@ -616,6 +563,53 @@ describe("SidebarContextSwitcher", () => {
     ).toBeInTheDocument();
   });
 
+  it("copies an inactive project's Home link while keeping the switcher open", async () => {
+    const user = userEvent.setup();
+    const onSwitchProject = vi.fn();
+    const activeId = "projectactive1234";
+    const sandboxId = "projectsandbox1234";
+    vi.mocked(copyToClipboard).mockResolvedValue(true);
+    render(
+      <SidebarContextSwitcher
+        activeProjectId="p1"
+        activeOrganizationId="org_a"
+        projects={{
+          ...projects,
+          p1: { ...projects.p1, sharedProjectId: activeId },
+          p2: { ...projects.p2, sharedProjectId: sandboxId },
+          local: { ...projects.p2, id: "local", name: "Local project" },
+        }}
+        onSwitchProject={onSwitchProject}
+        onCreateProject={vi.fn(async () => "")}
+        onDeleteProject={vi.fn()}
+        onNavigateToSettings={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /^Switch context:/ }));
+    const switcher = within(screen.getByRole("dialog"));
+    const activeShare = switcher.getByRole("button", { name: "Share Inspector" });
+    const share = switcher.getByRole("button", { name: "Share Sandbox" });
+    expect(switcher.queryByRole("button", { name: "Share Local project" })).toBeNull();
+    await user.click(share);
+    const pane = switcher.getByRole("region", { name: "Share project" });
+    expect(pane).toHaveAccessibleDescription("Sandbox");
+    expect(within(pane).getByRole("heading")).toHaveFocus();
+    expect(switcher.getByTestId("project-active-check-p1")).toBeVisible();
+    await user.click(within(pane).getByRole("button", { name: "Copy link" }));
+    expect(copyToClipboard).toHaveBeenCalledWith(
+      `${window.location.origin}/p/${sandboxId}/home`,
+    );
+    await user.click(activeShare);
+    expect(switcher.getByRole("region", { name: "Share project" })).toHaveAccessibleDescription("Inspector");
+    expect(switcher.getByRole("textbox", { name: "Link to share" })).toHaveValue(
+      `${window.location.origin}/p/${activeId}/home`,
+    );
+    await user.keyboard("{Escape}");
+    expect(switcher.queryByRole("region", { name: "Share project" })).toBeNull();
+    expect(activeShare).toHaveFocus();
+    expect(onSwitchProject).not.toHaveBeenCalled();
+  });
+
   it("clicking the per-row gear opens THAT project's settings, with no pre-switch", async () => {
     // The gear used to switch the active project and then navigate. One URL
     // does both now (`/p/<id>/project-settings`), so there is no window in
@@ -681,7 +675,7 @@ describe("SidebarContextSwitcher", () => {
       />,
     );
     expect(
-      screen.queryByRole("menuitem", { name: "Project Settings" }),
+      screen.queryByRole("button", { name: "Project Settings" }),
     ).not.toBeInTheDocument();
   });
 

@@ -378,6 +378,7 @@ function OverviewBody({
                 <ProjectLinkRowActions
                   target={{
                     projectId: entry.suite.projectId ?? projectId,
+                    resourceType: "eval suite",
                     resourceName: entry.suite.name || "Untitled suite",
                     path: buildEvaluatePath({
                       type: "suite-overview",

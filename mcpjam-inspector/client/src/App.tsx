@@ -2978,9 +2978,7 @@ export function ServersRedirectRoute() {
 
 export function HomeRoute() {
   const {
-    activeProject,
     activeProjectId,
-    convexProjectId,
     homeOrganizationId,
     isHomeContextResolving,
   } = useAppRouteContext();
@@ -2991,13 +2989,6 @@ export function HomeRoute() {
       // App). Null → the welcome "Get started" state.
       organizationId={homeOrganizationId ?? null}
       projectId={activeProjectId ?? null}
-      shareTarget={
-        activeProject && {
-          projectId: convexProjectId,
-          resourceName: activeProject.name,
-          path: routePaths.home,
-        }
-      }
       isContextLoading={isHomeContextResolving}
     />
   );

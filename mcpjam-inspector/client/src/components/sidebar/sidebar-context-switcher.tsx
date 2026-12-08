@@ -1,5 +1,5 @@
 import { useAppNavigate, buildOrganizationPath } from "@/lib/app-navigation";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useId, useRef } from "react";
 import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
 import {
   Check,
@@ -9,6 +9,7 @@ import {
   LogIn,
   Plus,
   Settings,
+  Share2,
 } from "lucide-react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import {
@@ -17,10 +18,15 @@ import {
   AvatarImage,
 } from "@mcpjam/design-system/avatar";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@mcpjam/design-system/dropdown-menu";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
+import { Button } from "@mcpjam/design-system/button";
+import {
+  getProjectHomeLink,
+  ProjectLinkPane,
+} from "@/components/sharing/project-link-share";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -70,6 +76,10 @@ interface SidebarContextSwitcherProps {
   onSwitchOrganization?: (organizationId: string) => void;
 }
 
+function focusShareHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus();
+}
+
 /**
  * The organization and project picker.
  *
@@ -107,6 +117,9 @@ export function SidebarContextSwitcher({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [view, setView] = useState<"projects" | "organizations">("projects");
+  const [sharedProjectId, setSharedProjectId] = useState<string | null>(null);
+  const shareHeadingId = useId();
+  const shareTrigger = useRef<HTMLButtonElement>(null);
   const [showCreateOrgDialog, setShowCreateOrgDialog] = useState(false);
   const [showCreateProjectDialog, setShowCreateProjectDialog] = useState(false);
   // Deleting a project takes everything in it. The switcher used to do that
@@ -116,6 +129,7 @@ export function SidebarContextSwitcher({
   // Switching orgs is rare; start every menu open on the common case (projects).
   useEffect(() => {
     setView("projects");
+    setSharedProjectId(null);
   }, [menuOpen]);
 
   const activeProject = projects[activeProjectId];
@@ -152,6 +166,16 @@ export function SidebarContextSwitcher({
       if (b.isDefault) return 1;
       return a.name.localeCompare(b.name);
     });
+
+  const canShare = isAuthenticated && !!user;
+  const sharedProject = activeOrgProjects.find(
+    (project) => project.id === sharedProjectId,
+  );
+  const shareLink =
+    sharedProject && view === "projects"
+      ? getProjectHomeLink(sharedProject, canShare)
+      : null;
+  const sharePaneId = `${shareHeadingId}-pane`;
 
   // "Project", "Project 2", "Project 3" — the first name not already taken.
   // The dialog prefills it and the user is free to replace it.
@@ -330,7 +354,10 @@ export function SidebarContextSwitcher({
             type="button"
             data-testid="org-header-button"
             aria-label={`Switch organization. Current: ${organizationName}`}
-            onClick={() => setView("organizations")}
+            onClick={() => {
+              setSharedProjectId(null);
+              setView("organizations");
+            }}
             className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-accent transition-colors"
           >
             <OrgIconBadge org={activeOrg} size={6} />
@@ -366,6 +393,21 @@ export function SidebarContextSwitcher({
                 project={project}
                 isActive={project.id === activeProjectId}
                 isAuthenticated={isAuthenticated}
+                sharePaneId={
+                  project.id === sharedProjectId && shareLink
+                    ? sharePaneId
+                    : undefined
+                }
+                onShare={
+                  getProjectHomeLink(project, canShare)
+                    ? (button) => {
+                        shareTrigger.current = button;
+                        setSharedProjectId(
+                          project.id === sharedProjectId ? null : project.id,
+                        );
+                      }
+                    : undefined
+                }
                 onClick={() => {
                   onSwitchProject(project.id);
                   setMenuOpen(false);
@@ -420,71 +462,64 @@ export function SidebarContextSwitcher({
             // query for this org, so the row is shown but not openable.
             const isSeatPending = org.seatPending === true;
             const isActive = org._id === activeOrganizationId;
-            const row = (
+            if (isSeatPending) {
+              return (
+                <Tooltip key={org._id}>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-disabled="true"
+                      data-testid={`org-row-${org._id}`}
+                      className="flex w-full cursor-not-allowed items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] opacity-50"
+                    >
+                      <OrgIconBadge org={org} size={5} />
+                      <span className="truncate font-medium">{org.name}</span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">Seat not paid yet</TooltipContent>
+                </Tooltip>
+              );
+            }
+
+            return (
               <div
                 key={org._id}
-                role="menuitem"
-                tabIndex={isSeatPending ? -1 : 0}
-                aria-disabled={isSeatPending || undefined}
-                // The check is decorative, so without this a screen reader
-                // reads every row identically and the active one is invisible.
-                aria-current={isActive ? "true" : undefined}
-                data-testid={`org-row-${org._id}`}
-                onClick={() => {
-                  if (isSeatPending) return;
-                  switchOrganization(org._id);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    if (isSeatPending) return;
-                    switchOrganization(org._id);
-                  }
-                }}
                 className={cn(
-                  "group/org flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px]",
-                  isSeatPending
-                    ? "cursor-not-allowed opacity-50"
-                    : "cursor-pointer",
-                  isActive
-                    ? "bg-accent"
-                    : !isSeatPending && "hover:bg-accent/60",
+                  "group/org flex items-center gap-2.5 rounded-md pr-2 text-[13px]",
+                  isActive ? "bg-accent" : "hover:bg-accent/60",
                 )}
               >
-                <OrgIconBadge org={org} size={5} />
-                <span className="flex-1 truncate font-medium">{org.name}</span>
-                {isActive ? (
-                  <Check
-                    aria-hidden="true"
-                    data-testid={`org-active-check-${org._id}`}
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                  />
-                ) : null}
-                {!isSeatPending && (
-                  <button
-                    type="button"
-                    aria-label={`Open ${org.name} settings`}
-                    title="Organization general settings"
-                    className="invisible group-hover/org:visible group-focus-within/org:visible [@media(hover:none)]:visible shrink-0 rounded p-0.5 text-muted-foreground/70 hover:text-foreground hover:bg-muted transition-colors"
-                    onKeyDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setMenuOpen(false);
-                      navigate(buildOrganizationPath(org._id, "overview"));
-                    }}
-                  >
-                    <Settings aria-hidden="true" className="size-3.5" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-current={isActive ? "true" : undefined}
+                  data-testid={`org-row-${org._id}`}
+                  onClick={() => switchOrganization(org._id)}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left"
+                >
+                  <OrgIconBadge org={org} size={5} />
+                  <span className="flex-1 truncate font-medium">{org.name}</span>
+                  {isActive && (
+                    <Check
+                      aria-hidden="true"
+                      data-testid={`org-active-check-${org._id}`}
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Open ${org.name} settings`}
+                  title="Organization general settings"
+                  className="invisible group-hover/org:visible group-focus-within/org:visible [@media(hover:none)]:visible shrink-0 rounded p-0.5 text-muted-foreground/70 hover:text-foreground hover:bg-muted transition-colors"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate(buildOrganizationPath(org._id, "overview"));
+                  }}
+                >
+                  <Settings aria-hidden="true" className="size-3.5" />
+                </button>
               </div>
-            );
-
-            if (!isSeatPending) return row;
-            return (
-              <Tooltip key={org._id}>
-                <TooltipTrigger asChild>{row}</TooltipTrigger>
-                <TooltipContent side="right">Seat not paid yet</TooltipContent>
-              </Tooltip>
             );
           })}
         </div>
@@ -499,7 +534,7 @@ export function SidebarContextSwitcher({
     <>
       <SidebarMenu>
         <SidebarMenuItem>
-          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
             {/* Never labelVisible: the name truncates in the expanded rail,
                 and this card is the only place it shows in full. */}
             <SidebarItemHoverCard
@@ -510,17 +545,42 @@ export function SidebarContextSwitcher({
               // would otherwise animate over the open menu.
               suppressed={menuOpen}
             >
-              <DropdownMenuTrigger asChild>{triggerButton}</DropdownMenuTrigger>
+              <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
             </SidebarItemHoverCard>
-            <DropdownMenuContent
-              className="w-[300px] rounded-xl p-0 shadow-md bg-sidebar"
+            <PopoverContent
+              aria-label="Switch project or organization"
+              className="flex w-max max-w-[min(calc(100vw-1rem),var(--radix-popover-content-available-width))] flex-wrap items-start gap-3 border-0 bg-transparent p-1 shadow-none max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
               side={isMobile ? "bottom" : "right"}
               align="start"
               sideOffset={4}
+              collisionPadding={4}
+              onEscapeKeyDown={(event) => {
+                if (!shareLink) return;
+                event.preventDefault();
+                setSharedProjectId(null);
+                shareTrigger.current?.focus();
+              }}
             >
-              {view === "organizations" ? organizationsView : projectsView}
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <div className="w-[300px] max-w-full rounded-xl border bg-sidebar text-sidebar-foreground shadow-md">
+                {view === "organizations" ? organizationsView : projectsView}
+              </div>
+              {shareLink && (
+                <section
+                  id={sharePaneId}
+                  aria-labelledby={shareHeadingId}
+                  aria-describedby={`${shareHeadingId}-resource`}
+                  className="grid w-[25rem] max-w-full min-w-0 gap-4 rounded-md border bg-popover p-4 text-popover-foreground shadow-md"
+                >
+                  <ProjectLinkPane
+                    key={shareLink.url}
+                    link={shareLink}
+                    headingId={shareHeadingId}
+                    headingRef={focusShareHeading}
+                  />
+                </section>
+              )}
+            </PopoverContent>
+          </Popover>
         </SidebarMenuItem>
       </SidebarMenu>
       <CreateOrganizationDialog
@@ -543,68 +603,77 @@ function ProjectRow({
   project,
   isActive,
   isAuthenticated,
+  sharePaneId,
+  onShare,
   onClick,
   onOpenSettings,
 }: {
   project: Project;
   isActive: boolean;
   isAuthenticated: boolean;
+  sharePaneId?: string;
+  onShare?: (button: HTMLButtonElement) => void;
   onClick: () => void;
   onOpenSettings?: () => void;
 }) {
   return (
     <div
-      role="menuitem"
-      tabIndex={0}
-      // The check beside the name is decorative; this is what actually tells a
-      // screen reader which row is the one you are in.
-      aria-current={isActive ? "true" : undefined}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onClick();
-        }
-      }}
       className={cn(
-        "group/proj flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] cursor-pointer",
+        "flex items-center gap-1 rounded-md pr-1.5 text-[13px]",
         isActive ? "bg-accent" : "hover:bg-accent/60",
       )}
     >
-      <ProjectIconBadge
-        icon={project.icon}
-        fallback={project.name.charAt(0).toUpperCase()}
-      />
-      <span className="flex-1 truncate font-medium">{project.name}</span>
-      {isActive ? (
-        <Check
-          aria-hidden="true"
-          data-testid={`project-active-check-${project.id}`}
-          className="size-3.5 shrink-0 text-muted-foreground"
+      <button
+        type="button"
+        aria-current={isActive ? "true" : undefined}
+        onClick={onClick}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left"
+      >
+        <ProjectIconBadge
+          icon={project.icon}
+          fallback={project.name.charAt(0).toUpperCase()}
         />
-      ) : null}
-      <ProjectRowMembers
-        projectId={project.sharedProjectId ?? null}
-        isAuthenticated={isAuthenticated}
-      />
-      {/* Keep the cluster in flow (invisible, not display:none) so revealing it
-          on hover doesn't shove the member avatars sideways. */}
-      <div className="invisible group-hover/proj:visible group-focus-within/proj:visible flex items-center gap-0.5 shrink-0">
-        {onOpenSettings ? (
-          <button
-            type="button"
-            aria-label={`Open ${project.name} settings`}
-            title="Edit project"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenSettings();
-            }}
-            className="p-0.5 rounded text-muted-foreground/70 hover:text-foreground hover:bg-muted transition-colors"
-          >
-            <Settings className="size-3.5" />
-          </button>
+        <span className="flex-1 truncate font-medium">{project.name}</span>
+        {isActive ? (
+          <Check
+            aria-hidden="true"
+            data-testid={`project-active-check-${project.id}`}
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
         ) : null}
-      </div>
+        <ProjectRowMembers
+          projectId={project.sharedProjectId ?? null}
+          isAuthenticated={isAuthenticated}
+        />
+      </button>
+      {onShare && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0 text-muted-foreground aria-expanded:bg-chrome-control"
+          aria-label={`Share ${project.name}`}
+          title={`Share ${project.name}`}
+          aria-expanded={!!sharePaneId}
+          aria-controls={sharePaneId}
+          onClick={(event) => onShare(event.currentTarget)}
+        >
+          <Share2 className="size-3.5" aria-hidden />
+        </Button>
+      )}
+      {onOpenSettings && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0 text-muted-foreground"
+          aria-label={`Open ${project.name} settings`}
+          title="Edit project"
+          onClick={onOpenSettings}
+        >
+          <Settings className="size-3.5" aria-hidden />
+        </Button>
+      )}
     </div>
   );
 }
