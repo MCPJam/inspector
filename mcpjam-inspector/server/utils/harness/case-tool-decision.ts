@@ -52,6 +52,12 @@ type ConsumeArgs = {
   signal?: AbortSignal;
 };
 
+export function caseToolInvocationId(
+  { turnId, serverId, invocationId, tool, input }: Pick<ConsumeArgs, "turnId" | "serverId" | "invocationId" | "tool" | "input">,
+) {
+  return createHash("sha256").update(canonicalJson([turnId, serverId, invocationId, tool, input])).digest("hex");
+}
+
 export async function consumeCaseToolDecision(args: ConsumeArgs) {
   const { scope, userId, projectId, tool, input } = args;
   const orderedMatchingRules = scope.rules
@@ -63,9 +69,7 @@ export async function consumeCaseToolDecision(args: ConsumeArgs) {
           : [],
       )
     : undefined;
-  const invocationId = createHash("sha256").update(canonicalJson([
-    args.turnId, args.serverId, args.invocationId, tool, input,
-  ])).digest("hex");
+  const invocationId = caseToolInvocationId(args);
   const base = process.env.CONVEX_HTTP_URL;
   const service = getServiceCredential();
   if (!base || !service) return;

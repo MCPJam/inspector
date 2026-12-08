@@ -204,7 +204,7 @@ import {
 } from "../chat-stream-chunks.js";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import { approvalAnswerOf, clientDenialOf, clientDenialResultOf, needsApprovalFor, RECORDED_APPROVAL_DENIAL } from "@/shared/tool-approval";
-import { consumeCaseToolDecision, type CaseToolScope } from "./case-tool-decision";
+import { caseToolInvocationId, consumeCaseToolDecision, type CaseToolScope } from "./case-tool-decision";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
   pluginOriginByServerId,
@@ -2821,8 +2821,11 @@ export async function runHarnessTurn(
             toolPolicy: harnessToolPolicy, evidence: localEvidence?.evidence, failureReporter,
             caseApproval: caseApproval && (async (call) => {
               if (!caseApproval.applies(call.serverId, call.toolName)) return;
+              if (call.invocationId === null) return "refused";
               const answer = await caseApproval.decide({
-                ...call, invocationId: crypto.randomUUID(), signal: effectiveAbortSignal,
+                ...call,
+                invocationId: caseToolInvocationId({ ...call, invocationId: call.invocationId, turnId, tool: call.toolName }),
+                signal: effectiveAbortSignal,
               });
               return answer === "approved" ? undefined : answer;
             }),
