@@ -69,9 +69,16 @@ export async function mockBearerGate(c: Context, next: Next) {
     parsed = undefined; // not JSON: the status alone decides
   }
   if (parsed?.jsonrpc === "2.0") return;
+  // A 401 that carries the mock's sign-in challenge is a mock that asks for
+  // sign-in, which no API key opens: say so, and keep the challenge.
+  const challenged = response.headers
+    .get("www-authenticate")
+    ?.includes("resource_metadata=");
   const kind: MockRefusalKind =
     response.status === 401
-      ? "unauthorized"
+      ? challenged
+        ? "sign_in_required"
+        : "unauthorized"
       : response.status === 403
         ? "forbidden"
         : response.status === 429
@@ -117,9 +124,24 @@ const mockMcp = new Hono();
 // handler asks the backend anything. `serverId` is the name the limiter reads.
 // A mock token is keyed on the token itself; anonymous callers have their own.
 const perCaller = mcpOperationRateLimit("mock-mcp");
-mockMcp.use("/:serverId", (c, next) =>
-  c.get("mockSignInDoor") === "anonymous" ? mockAnonymousLimit(c, next) : perCaller(c, next),
-);
+/** The gate does not rewrite the mock-token door's responses, so its 429 is made JSON-RPC here. */
+async function perMockToken(c: Context, next: Next): Promise<Response | void> {
+  const refused = await perCaller(c, next);
+  // Within the limit, `next()` resolves to the context, not a response.
+  if (!(refused instanceof Response)) return;
+  const retryAfter = Number(refused.headers.get("retry-after"));
+  return mockRefusalResponse(
+    "rate_limited",
+    Number.isFinite(retryAfter) && retryAfter > 0
+      ? { retryAfterSeconds: retryAfter }
+      : {},
+  );
+}
+mockMcp.use("/:serverId", (c, next) => {
+  const door = c.get("mockSignInDoor");
+  if (door === "anonymous") return mockAnonymousLimit(c, next);
+  return door === "mock-token" ? perMockToken(c, next) : perCaller(c, next);
+});
 
 mockMcp.all("/:mockId", (c) => {
   const profile = { ...DEFAULT_MOCK_PROFILE, xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE) };

@@ -39,7 +39,10 @@ vi.mock("../auth.js", () => ({
 }));
 
 import { resetMockDoorSourceLimitForTests, MOCK_ANONYMOUS_SOURCE_LIMIT } from "../../../middleware/mock-door-source-limit.js";
-import { resetMcpOperationRateLimitForTests } from "../../../middleware/mcp-operation-rate-limit.js";
+import {
+  MCP_OPERATION_CALL_BURST,
+  resetMcpOperationRateLimitForTests,
+} from "../../../middleware/mcp-operation-rate-limit.js";
 import { flushMockOutcomes } from "../../../services/mock/call-outcomes.js";
 import { resetSignInDescriptorsForTests } from "../../../services/mock/sign-in-descriptor.js";
 import mockMcp, { mockDoorMiddleware } from "../mock-mcp.js";
@@ -235,6 +238,33 @@ describe("a request with no bearer, to a mock that asks when needed", () => {
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
     expect((await rpc("oc", { method: "tools/list" }, { address: "198.51.100.9" })).status).toBe(401);
   }, 30_000);
+
+  it("holds the addresses of one IPv6 /64 to one anonymous limit", async () => {
+    for (let i = 0; i < MOCK_ANONYMOUS_SOURCE_LIMIT; i += 1) {
+      const address = `2001:db8:1:2::${(i + 1).toString(16)}`;
+      expect(
+        (await rpc("oc", { method: "tools/list" }, { address })).status,
+      ).toBe(401);
+    }
+    expect(
+      (
+        await rpc(
+          "oc",
+          { method: "tools/list" },
+          { address: "2001:db8:1:2::ffff" },
+        )
+      ).status,
+    ).toBe(429);
+    expect(
+      (
+        await rpc(
+          "oc",
+          { method: "tools/list" },
+          { address: "2001:db8:1:3::1" },
+        )
+      ).status,
+    ).toBe(401);
+  }, 30_000);
 });
 
 describe("a mock token", () => {
@@ -253,11 +283,33 @@ describe("a mock token", () => {
     expect(JSON.stringify(elsewhere)).not.toContain(TOKEN_ANN);
   });
 
+  it("is refused in JSON-RPC when it goes over the per-token limit", async () => {
+    let limited: Response | undefined;
+    for (let i = 0; i <= MCP_OPERATION_CALL_BURST && !limited; i += 1) {
+      const response = await rpc("wn", call("list_orders"), {
+        token: TOKEN_ANN,
+      });
+      if (response.status === 429) limited = response;
+    }
+    expect(limited?.status).toBe(429);
+    expect(Number(limited?.headers.get("retry-after"))).toBeGreaterThan(0);
+    const body = (await limited?.json()) as {
+      jsonrpc: string;
+      error: { data: { mockCode: string } };
+    };
+    expect(body.jsonrpc).toBe("2.0");
+    expect(body.error.data.mockCode).toBe("mock_rate_limited");
+  });
+
   it("gets an invalid_token challenge when the backend refuses the token", async () => {
     tokenAnswer = () => Response.json({ code: "MOCK_TOKEN_INVALID", message: "bad" }, { status: 401 });
     const response = await rpc("wn", call("list_orders"), { token: TOKEN_ANN });
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toMatch(/^Bearer error="invalid_token", error_description="[^"]+", scope="orders:read", resource_metadata=/);
+    expect(await response.json()).toMatchObject({
+      error: "invalid_token",
+      error_description: "This mock didn't accept your sign-in. Sign in again.",
+    });
   });
 
   it("is told the hosted address on a local Inspector, and the backend is never asked", async () => {
@@ -272,10 +324,33 @@ describe("a mock token", () => {
 });
 
 describe("a person's own key on a mock that asks for sign-in", () => {
-  it("is challenged on the hosted Inspector", async () => {
+  it("is challenged on the hosted Inspector, and told the mock asks for sign-in", async () => {
     const response = await rpc("oc", { method: "tools/list" }, { token: "sk_ann" });
     expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toContain("resource_metadata=");
+    expect(response.headers.get("www-authenticate")).toContain(
+      "resource_metadata=",
+    );
+    const body = (await response.json()) as {
+      error: { message: string; data: { mockCode: string } };
+    };
+    expect(body.error.data.mockCode).toBe("mock_sign_in_required");
+    expect(body.error.message).toBe(
+      "This mock asks for sign-in. Connect to it at its address on MCPJam and sign in when your client asks.",
+    );
+  });
+
+  it("keeps the API key advice for a refused credential with no challenge", async () => {
+    const response = await rpc(
+      "plain",
+      { method: "tools/list" },
+      { token: "not-a-key" },
+    );
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBeNull();
+    const body = (await response.json()) as {
+      error: { data: { mockCode: string } };
+    };
+    expect(body.error.data.mockCode).toBe("mock_unauthorized");
   });
 
   it("is told the hosted address on a local Inspector", async () => {

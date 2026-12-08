@@ -99,7 +99,9 @@ export async function admitAnonymous(
   );
 }
 
-const INVALID_TOKEN = "Your sign-in to this mock expired or ended. Sign in again.";
+// The token door's refusal does not tell a token for another mock from an
+// expired or ended one, so this holds for each.
+const INVALID_TOKEN = "This mock didn't accept your sign-in. Sign in again.";
 
 /** A refusal a client outside MCPJam can act on: a challenge when hosted, the hosted address when local. */
 export async function signInRefusal(mockId: string, kind: MockRefusalKind): Promise<Response> {

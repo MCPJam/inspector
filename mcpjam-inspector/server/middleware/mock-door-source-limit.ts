@@ -1,6 +1,6 @@
 import type { Context, Next } from "hono";
 import { HOSTED_MODE } from "../config.js";
-import { getAttestedClientIp } from "../utils/client-ip.js";
+import { getAttestedClientIp, ipRateLimitKey } from "../utils/client-ip.js";
 import { mockRefusalResponse } from "../services/mock/refusal.js";
 import { createFixedWindowMap } from "./passthrough-rate-limit.js";
 
@@ -52,7 +52,9 @@ const anonymousMockWindows = createFixedWindowMap(ANONYMOUS_PER_MOCK_PER_MINUTE,
 export async function mockAnonymousLimit(c: Context, next: Next): Promise<Response | void> {
   if (!HOSTED_MODE) return next();
   const mockId = c.req.param("serverId") ?? "";
-  const source = getAttestedClientIp(c) ?? "_unattested";
+  // An IPv6 caller is keyed by its /64, so rotating addresses in it shares one window.
+  const ip = getAttestedClientIp(c);
+  const source = ip ? ipRateLimitKey(ip) : "_unattested";
   const waitMs =
     anonymousSourceWindows.charge(`${source}|${mockId}`) ?? anonymousMockWindows.charge(mockId);
   if (waitMs !== null) {
