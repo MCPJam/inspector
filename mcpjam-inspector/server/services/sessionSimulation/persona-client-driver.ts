@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import type { ToolSet } from "ai";
 import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
-import { refusedCallResult } from "@/shared/tool-approval";
+import { personaDeniedCallResult, refusedCallResult } from "@/shared/tool-approval";
 import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 
 type InputReply = ReturnType<typeof inputAnswerResult>;
@@ -99,7 +99,9 @@ export function withPersonaToolApprovals(
                 input,
               ))
             ) {
-              return refusedCallResult();
+              return driver.deniedByPersona(options?.toolCallId)
+                ? personaDeniedCallResult()
+                : refusedCallResult();
             }
             options?.abortSignal?.throwIfAborted();
             return driver.withInvocation(
@@ -154,7 +156,9 @@ export function createPersonaWidgetToolCallPolicy(options: {
           input,
         )))
     ) {
-      return widgetToolApprovalDenied();
+      return options.driver?.deniedByPersona(invocationId)
+        ? personaDeniedCallResult()
+        : widgetToolApprovalDenied();
     }
     signal?.throwIfAborted();
     if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
@@ -190,6 +194,7 @@ export function createPersonaClientDriver(options: {
   let order = 0;
   let dispatched = 0;
   const seenApprovals = new Set<string>();
+  const personaDenials = new Set<string>();
   const receipts: ClientActionReceipt[] = [];
   const invocationContext = new AsyncLocalStorage<Invocation>();
   const active = new Set<Invocation>();
@@ -433,9 +438,14 @@ export function createPersonaClientDriver(options: {
           const decision = approvalSchema.safeParse(value);
           if (!decision.success) return;
           const approved = decision.data.action === "approve";
+          if (!approved) personaDenials.add(invocationId);
           return { value: approved, outcome: approved ? "approved" : "denied" };
         },
       });
+    },
+    /** The persona was asked and said no, rather than never answering. */
+    deniedByPersona(invocationId: string | undefined): boolean {
+      return invocationId !== undefined && personaDenials.has(invocationId);
     },
     takeReceipts() {
       return receipts.splice(0).sort((left, right) => left.order - right.order);

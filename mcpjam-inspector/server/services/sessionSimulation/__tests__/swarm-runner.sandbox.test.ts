@@ -1659,7 +1659,7 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
         expect(startWorkspace).toHaveBeenCalledWith(
           expect.objectContaining({ hasClientDecisions: true }),
         );
-        expect(decisions).toEqual([true, false]);
+        expect(decisions).toEqual([true, "denied"]);
         expect(performClientAction).toHaveBeenCalledTimes(2);
         const [terminal] = terminalReports();
         expect(terminal.status, String(terminal.errorMessage)).toBe("succeeded");

@@ -58,7 +58,7 @@ import {
   diskResumeState,
   sessionResumeStateFrom,
 } from "./local/resume-state.js";
-import { APPROVE_NATIVE_REQUEST, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
+import { APPROVE_NATIVE_REQUEST, DENIED_BY_PERSONA, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
 import { nativeMcpApprovalDriver } from "./scoped-native-approval.js";
 import { withHarnessElicitation } from "./with-harness-elicitation.js";
 import { isNativeElicitationProfile } from "./forwarding/native-elicitation-profile.js";
@@ -3359,9 +3359,8 @@ export async function runHarnessTurn(
                 "providerIdentifier" in call.input && "toolName" in call.input && "args" in call.input
                 ? call.input.args
                 : call.input;
-              return await savedApprovalDriver({ serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal })
-                ? APPROVE_NATIVE_REQUEST
-                : DENY_UNANSWERED;
+              const answer = await savedApprovalDriver({ serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal });
+              return answer === true ? APPROVE_NATIVE_REQUEST : answer === "denied" ? DENIED_BY_PERSONA : DENY_UNANSWERED;
             }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver") })
           : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson });
       }

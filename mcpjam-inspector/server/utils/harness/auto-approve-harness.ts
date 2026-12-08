@@ -5,7 +5,9 @@ import type {
   HarnessV1PromptTurnOptions,
 } from "@ai-sdk/harness";
 import {
+  PERSONA_APPROVAL_DENIAL,
   SYNTHETIC_SESSION_APPROVAL_DENIAL,
+  personaDeniedCallResult,
   refusedCallResult,
 } from "@/shared/tool-approval";
 import { coerceToolInput } from "./tool-input.js";
@@ -178,6 +180,12 @@ export const DENY_UNANSWERED: Answer = {
   unanswered: true,
 };
 
+/** The simulated user was asked and said no: an answer, not a missing one. */
+export const DENIED_BY_PERSONA: Answer = {
+  kind: "deny",
+  reason: PERSONA_APPROVAL_DENIAL,
+};
+
 /**
  * Answer native requests with one answer: approve (the person pre-approved,
  * or a later gate decides) or deny (nobody can answer). `covers` picks the
@@ -214,7 +222,7 @@ export function withAnsweredNativeRequests<T extends HarnessV1>(
  */
 export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
   tools: T,
-  authorize?: (name: string, input: unknown, options: ToolExecutionOptions<unknown>) => Promise<boolean>,
+  authorize?: (name: string, input: unknown, options: ToolExecutionOptions<unknown>) => Promise<boolean | "denied">,
 ): T {
   const out: Record<string, unknown> = { ...tools };
   for (const [name, tool] of Object.entries(tools)) {
@@ -226,11 +234,16 @@ export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
       ...(tool as object),
       needsApproval: false,
       execute: async (input: unknown, options: ToolExecutionOptions<unknown>) => {
-        if (declared === true && execute && await authorize?.(name, input, options)) {
+        const answer = declared === true && execute
+          ? await authorize?.(name, input, options)
+          : undefined;
+        if (answer === true && execute) {
           options.abortSignal?.throwIfAborted();
           return execute(input, options);
         }
-        return refusedCallResult();
+        return answer === "denied"
+          ? personaDeniedCallResult()
+          : refusedCallResult();
       },
     };
   }

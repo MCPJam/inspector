@@ -14,6 +14,7 @@ import {
 import {
   SYNTHETIC_SESSION_APPROVAL_DENIAL,
   clientDenialOf,
+  personaDeniedCallResult,
   refusedCallResult,
 } from "@/shared/tool-approval";
 
@@ -266,5 +267,17 @@ describe("a turn nobody can answer", () => {
     expect(execute).not.toHaveBeenCalled();
     await expect(tools.write.execute(input, options)).resolves.toBe("wrote");
     expect(execute).toHaveBeenCalledExactlyOnceWith(input, options);
+  });
+
+  it("reports a persona's denial as a denial, not a missing approver", async () => {
+    const execute = vi.fn(async () => "wrote");
+    const tools = withDeniedGatedHostTools(
+      { write: { needsApproval: true, execute } },
+      async () => "denied" as const,
+    );
+    await expect(
+      tools.write.execute({}, { toolCallId: "call", messages: [] }),
+    ).resolves.toEqual(personaDeniedCallResult());
+    expect(execute).not.toHaveBeenCalled();
   });
 });

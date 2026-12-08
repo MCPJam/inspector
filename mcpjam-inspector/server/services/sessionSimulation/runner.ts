@@ -1507,8 +1507,9 @@ export async function runSyntheticHostSession(
           return await withAdmissionRetry(
             () => withNativeMcpApprovalDriver(
           harness && presentClientDecisions && clientDriver
-            ? ({ serverId, toolName, invocationId, signal, input }) =>
-                clientDriver.approve(toolName, serverId, invocationId, signal, input)
+            ? async ({ serverId, toolName, invocationId, signal, input }) =>
+                await clientDriver.approve(toolName, serverId, invocationId, signal, input) ||
+                (clientDriver.deniedByPersona(invocationId) ? "denied" as const : false)
             : undefined,
           () => drainAssistantTurn({
             messages,

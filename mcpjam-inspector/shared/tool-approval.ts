@@ -156,6 +156,10 @@ export const SYNTHETIC_SESSION_APPROVAL_DENIAL =
   "so MCPJam blocked it and nothing ran. To run it, use the Playground where " +
   "you can approve it, or turn off Require tool approval for this client.";
 
+/** What the model reads when the simulated user, asked to approve, said no. */
+export const PERSONA_APPROVAL_DENIAL =
+  "The simulated user denied this tool call, so nothing ran.";
+
 /**
  * The key a tool result carries when a case's saved client decisions, not its
  * server, kept the call from running. Neither kind reached the server, so
@@ -186,6 +190,15 @@ export function refusedCallResult(text = SYNTHETIC_SESSION_APPROVAL_DENIAL) {
     isError: true,
     content: [{ type: "text" as const, text }],
     [CLIENT_DENIAL_MARKER]: "refused" as const,
+  };
+}
+
+/** The result of a call the simulated user was asked about and denied. It
+ *  carries no marker: someone answered, so the run reads it as a denial. */
+export function personaDeniedCallResult() {
+  return {
+    isError: true,
+    content: [{ type: "text" as const, text: PERSONA_APPROVAL_DENIAL }],
   };
 }
 
