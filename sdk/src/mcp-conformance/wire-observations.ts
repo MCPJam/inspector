@@ -116,7 +116,9 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 /** Whether a request's `_meta` client capabilities declare the tasks extension. */
 function declaresTasks(request: Record<string, unknown> | undefined): boolean {
   const meta = asRecord(asRecord(request?.params)?._meta);
-  const extensions = asRecord(asRecord(meta?.[CLIENT_CAPABILITIES_META_KEY])?.extensions);
+  const extensions = asRecord(
+    asRecord(meta?.[CLIENT_CAPABILITIES_META_KEY])?.extensions
+  );
   return extensions !== undefined && MCP_TASKS_EXTENSION_ID in extensions;
 }
 
@@ -174,7 +176,7 @@ function sameId(a: ObservedRequestId, b: ObservedRequestId): boolean {
  */
 function idEchoMismatchOf(
   sent: ObservedRequestId,
-  echoed: ObservedRequestId,
+  echoed: ObservedRequestId
 ): ObservedWireMessage["idEchoMismatch"] {
   if (sent === undefined || echoed === undefined) return undefined;
   if (sent === null || echoed === null) return undefined;
@@ -208,7 +210,10 @@ export class WireObservationRecorder {
     const request = asRecord(exchange.request.json);
     const requestMethod =
       typeof request?.method === "string" ? request.method : undefined;
-    this.recordResponseHeaders(requestMethod ?? exchange.request.method, exchange.response.headers);
+    this.recordResponseHeaders(
+      requestMethod ?? exchange.request.method,
+      exchange.response.headers
+    );
     const requestId = request?.id as ObservedRequestId;
     const sseStream: SseStreamOrigin | undefined =
       exchange.request.method === "POST" && exchange.response.sse
@@ -222,7 +227,12 @@ export class WireObservationRecorder {
       this.streams.push(sseStream);
       this.liveStreams.set(exchange, { sseStream, origin });
     }
-    this.recordMessages(exchange, responseMessages(exchange), sseStream, origin);
+    this.recordMessages(
+      exchange,
+      responseMessages(exchange),
+      sseStream,
+      origin
+    );
   }
 
   /** A frame read off an SSE answer after its exchange was recorded. */
@@ -312,7 +322,7 @@ export class WireObservationRecorder {
       requestMethod?: string;
       requestId?: ObservedRequestId;
       sseStream?: SseStreamOrigin;
-    },
+    }
   ): void {
     for (const message of messages) {
       const record = asRecord(message);

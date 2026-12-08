@@ -66,7 +66,10 @@ function server(answer: (body: Body) => Response | Promise<Response>) {
         result: {
           resultType: "complete",
           tools: [
-            { name: "emit-log", inputSchema: { type: "object", properties: {} } },
+            {
+              name: "emit-log",
+              inputSchema: { type: "object", properties: {} },
+            },
           ],
         },
       });
@@ -173,7 +176,11 @@ describe("S494 stream notifications belong to the request", () => {
   it("leaves a progress notification with no token to the schema check", async () => {
     const { fetchFn } = server((body) =>
       sse(
-        { jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } },
+        {
+          jsonrpc: "2.0",
+          method: "notifications/progress",
+          params: { progress: 1 },
+        },
         result(body.id)
       )
     );
@@ -190,11 +197,10 @@ describe("S494 stream notifications belong to the request", () => {
 
   it("ignores a notification sent after the response", async () => {
     const { fetchFn } = server((body) =>
-      sse(
-        log(),
-        result(body.id),
-        { jsonrpc: "2.0", method: "notifications/tools/list_changed" }
-      )
+      sse(log(), result(body.id), {
+        jsonrpc: "2.0",
+        method: "notifications/tools/list_changed",
+      })
     );
     expect((await runCheck(fetchFn)).status).toBe("passed");
   });
@@ -285,10 +291,12 @@ describe("S494 stream notifications belong to the request", () => {
   });
 
   it("ignores a notification cut off before its blank line", async () => {
-    const cut = `event: message\ndata: ${JSON.stringify(log())}\n\nevent: message\ndata: ${JSON.stringify({
-      jsonrpc: "2.0",
-      method: "notifications/tools/list_changed",
-    })}`;
+    const cut = `event: message\ndata: ${JSON.stringify(log())}\n\nevent: message\ndata: ${JSON.stringify(
+      {
+        jsonrpc: "2.0",
+        method: "notifications/tools/list_changed",
+      }
+    )}`;
     const { fetchFn } = server(
       () =>
         new Response(cut, {
@@ -304,7 +312,11 @@ describe("S494 stream notifications belong to the request", () => {
     const { fetchFn } = server((body) =>
       sse(
         log(),
-        { jsonrpc: "2.0", id: "someone-else", result: { resultType: "complete" } },
+        {
+          jsonrpc: "2.0",
+          id: "someone-else",
+          result: { resultType: "complete" },
+        },
         { jsonrpc: "2.0", method: "notifications/tools/list_changed" },
         result(body.id)
       )
@@ -370,7 +382,10 @@ describe("S494 stream notifications belong to the request", () => {
               controller.enqueue(
                 new TextEncoder().encode(
                   [log(), result(body.id)]
-                    .map((message) => `event: message\ndata: ${JSON.stringify(message)}\n\n`)
+                    .map(
+                      (message) =>
+                        `event: message\ndata: ${JSON.stringify(message)}\n\n`
+                    )
                     .join("")
                 )
               );

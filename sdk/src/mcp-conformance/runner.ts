@@ -39,7 +39,10 @@ import {
   runModernChecks,
   subscriptionCloseAdvice,
 } from "./checks/modern.js";
-import { PROTOCOL_CHECK_METADATA, runProtocolChecks } from "./checks/protocol.js";
+import {
+  PROTOCOL_CHECK_METADATA,
+  runProtocolChecks,
+} from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
@@ -111,7 +114,10 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
   readonly [MCPCheckId, MCPCheckCategory]
 > = [
   ...Object.values(PROTOCOL_CHECK_METADATA).map(
-    (check): readonly [MCPCheckId, MCPCheckCategory] => [check.id, check.category],
+    (check): readonly [MCPCheckId, MCPCheckCategory] => [
+      check.id,
+      check.category,
+    ]
   ),
   ["localhost-host-rebinding-rejected", "security"],
   ["server-sse-polling-session", "transport"],
@@ -874,7 +880,11 @@ export class MCPConformanceTest {
       // Checks 23, S041, S147 and S233 also grade what the other checks got.
       ...withRecordedServerRequestsOnStream(
         withRecordedInputRequiredMethods(
-          withRecordedResultTypes(modernChecks, recorder.observations, wireVersion),
+          withRecordedResultTypes(
+            modernChecks,
+            recorder.observations,
+            wireVersion
+          ),
           recorder.observations,
           wireVersion
         ),

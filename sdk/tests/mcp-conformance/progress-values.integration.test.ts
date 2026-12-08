@@ -90,10 +90,13 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
     const modern = headers.get("mcp-protocol-version") === "2026-07-28";
     const capabilities = options.noTools ? {} : { tools: {} };
     const json = (body: Record<string, unknown>, extra: HeadersInit = {}) =>
-      new Response(JSON.stringify({ jsonrpc: "2.0", id: message.id, ...body }), {
-        status: 200,
-        headers: { "Content-Type": "application/json", ...extra },
-      });
+      new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: message.id, ...body }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json", ...extra },
+        }
+      );
     const complete = (result: Record<string, unknown>) =>
       modern
         ? { resultType: "complete", ttlMs: 0, cacheScope: "public", ...result }
@@ -121,7 +124,9 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
       case "tools/list":
         return json({
           result: complete({
-            tools: [{ name: TOOL, inputSchema: { type: "object", properties: {} } }],
+            tools: [
+              { name: TOOL, inputSchema: { type: "object", properties: {} } },
+            ],
           }),
         });
       case "tools/call": {
@@ -143,10 +148,12 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
           method: "notifications/progress",
           params: { progressToken: token, progress },
         }));
-        if (calls === 2 && options.retryFailure) throw new TypeError("fetch failed");
-        const callError = options.headerMismatchOnce && calls === 1
-          ? { status: 400, code: -32020 }
-          : options.callError;
+        if (calls === 2 && options.retryFailure)
+          throw new TypeError("fetch failed");
+        const callError =
+          options.headerMismatchOnce && calls === 1
+            ? { status: 400, code: -32020 }
+            : options.callError;
         const answer = callError
           ? {
               jsonrpc: "2.0",
@@ -181,9 +188,10 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
             { headers }
           );
         }
-        const body = options.streamEnd === "cut-progress"
-          ? updates
-          : updates + encode(answer);
+        const body =
+          options.streamEnd === "cut-progress"
+            ? updates
+            : updates + encode(answer);
         return new Response(options.streamEnd ? body.trimEnd() : body, {
           status: callError?.status ?? 200,
           headers,
@@ -199,13 +207,18 @@ async function run(options: {
   version: Version;
   server?: ServerOptions;
   /** The check's own tool; `null` picks none. */
-  progressProbe?: { toolName: string; arguments?: Record<string, unknown> } | null;
+  progressProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  } | null;
   /** The output-schema check's tools, which this check must not use. */
   toolCalls?: Array<{ toolName: string; arguments?: Record<string, unknown> }>;
 }): Promise<{ check: MCPCheckResult; sent: Sent[] }> {
   const sent: Sent[] = [];
   const progressProbe =
-    options.progressProbe === undefined ? { toolName: TOOL } : options.progressProbe;
+    options.progressProbe === undefined
+      ? { toolName: TOOL }
+      : options.progressProbe;
   const result = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
     protocolVersion: options.version,
@@ -213,7 +226,9 @@ async function run(options: {
     readinessIds: [],
     checkTimeout: 5_000,
     ...(progressProbe ? { progressProbe } : {}),
-    ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
+    ...(options.toolCalls
+      ? { fixtures: { toolCalls: options.toolCalls } }
+      : {}),
     fetchFn: progressServer(options.server ?? {}, sent),
     __suppressTelemetry: true,
   }).run();
@@ -222,11 +237,15 @@ async function run(options: {
   return { check, sent };
 }
 
-const calls = (sent: Sent[]) => sent.filter((entry) => entry.method === "tools/call");
+const calls = (sent: Sent[]) =>
+  sent.filter((entry) => entry.method === "tools/call");
 
 describe.each(VERSIONS)("S304 progress values increase (%s)", (version) => {
   it("P1: passes when the values rise, and sends the call's own token", async () => {
-    const { check, sent } = await run({ version, server: { values: [1, 2, 3] } });
+    const { check, sent } = await run({
+      version,
+      server: { values: [1, 2, 3] },
+    });
 
     expect(verdict(check)).toBe("passed");
     expect(check.details).toMatchObject({
@@ -240,7 +259,9 @@ describe.each(VERSIONS)("S304 progress values increase (%s)", (version) => {
     expect(meta.progressToken).toBe("mcpjam-progress-1");
     if (version === "2026-07-28") {
       // The token rides next to the request envelope, which stays whole.
-      expect(meta["io.modelcontextprotocol/protocolVersion"]).toBe("2026-07-28");
+      expect(meta["io.modelcontextprotocol/protocolVersion"]).toBe(
+        "2026-07-28"
+      );
     }
   });
 
@@ -300,135 +321,197 @@ describe("S304 on 2025-11-25 and 2026-07-28", () => {
   });
 
   it.each(both)("passes rising floating point values (%s)", async (version) => {
-    const { check } = await run({ version, server: { values: [0.25, 0.5, 1] } });
+    const { check } = await run({
+      version,
+      server: { values: [0.25, 0.5, 1] },
+    });
 
     expect(verdict(check)).toBe("passed");
   });
 
-  it.each(both)("leaves out values that are not numbers (%s)", async (version) => {
-    // wire-schema-valid grades the shape; this check grades the order.
-    const { check } = await run({ version, server: { values: [1, "2", 3] } });
+  it.each(both)(
+    "leaves out values that are not numbers (%s)",
+    async (version) => {
+      // wire-schema-valid grades the shape; this check grades the order.
+      const { check } = await run({ version, server: { values: [1, "2", 3] } });
 
-    expect(verdict(check)).toBe("passed");
-    expect(check.details).toMatchObject({ progressValues: [1, 3] });
-  });
+      expect(verdict(check)).toBe("passed");
+      expect(check.details).toMatchObject({ progressValues: [1, 3] });
+    }
+  );
 
-  it.each(both)("ignores notifications for another token (%s)", async (version) => {
-    const { check } = await run({
-      version,
-      server: { values: [3, 2, 1], otherToken: "someone-else" },
-    });
+  it.each(both)(
+    "ignores notifications for another token (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { values: [3, 2, 1], otherToken: "someone-else" },
+      });
 
-    expect(verdict(check)).toBe("not-applicable");
-  });
+      expect(verdict(check)).toBe("not-applicable");
+    }
+  );
 
-  it.each(both)("calls the picked tool once, with its arguments (%s)", async (version) => {
-    const { check, sent } = await run({
-      version,
-      server: { values: [5, 7] },
-      progressProbe: { toolName: TOOL, arguments: { steps: 2 } },
-    });
+  it.each(both)(
+    "calls the picked tool once, with its arguments (%s)",
+    async (version) => {
+      const { check, sent } = await run({
+        version,
+        server: { values: [5, 7] },
+        progressProbe: { toolName: TOOL, arguments: { steps: 2 } },
+      });
 
-    expect(verdict(check)).toBe("passed");
-    expect(calls(sent)).toHaveLength(1);
-    expect(calls(sent)[0]!.params?.arguments).toEqual({ steps: 2 });
-  });
+      expect(verdict(check)).toBe("passed");
+      expect(calls(sent)).toHaveLength(1);
+      expect(calls(sent)[0]!.params?.arguments).toEqual({ steps: 2 });
+    }
+  );
 
-  it.each(both)("grades the values even when the call ends in an error (%s)", async (version) => {
-    const { check } = await run({
-      version,
-      server: { values: [2, 1], callError: { status: 200, code: -32603 } },
-    });
+  it.each(both)(
+    "grades the values even when the call ends in an error (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { values: [2, 1], callError: { status: 200, code: -32603 } },
+      });
 
-    expect(verdict(check)).toBe("failed");
-  });
+      expect(verdict(check)).toBe("failed");
+    }
+  );
 
-  it.each(both)("could not run when the call fails before two values (%s)", async (version) => {
-    const { check } = await run({
-      version,
-      server: { values: [1], callError: { status: 200, code: -32603 } },
-    });
+  it.each(both)(
+    "could not run when the call fails before two values (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { values: [1], callError: { status: 200, code: -32603 } },
+      });
 
-    expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain(
-      "tools/call hello-progress was refused with HTTP 200 and -32603"
-    );
-  });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.error?.message).toContain(
+        "tools/call hello-progress was refused with HTTP 200 and -32603"
+      );
+    }
+  );
 
-  it.each(both)("reports a tool error before two updates as could not run (%s)", async (version) => {
-    const { check } = await run({ version, server: { values: [1], toolError: true } });
-    expect(verdict(check)).toBe("could-not-run");
-    expect(check.details).toMatchObject({ toolError: true });
-  });
+  it.each(both)(
+    "reports a tool error before two updates as could not run (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { values: [1], toolError: true },
+      });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.details).toMatchObject({ toolError: true });
+    }
+  );
 
-  it.each(both)("keeps a decrease even when the tool reports an error (%s)", async (version) => {
-    const { check } = await run({ version, server: { values: [3, 2], toolError: true } });
-    expect(verdict(check)).toBe("failed");
-  });
+  it.each(both)(
+    "keeps a decrease even when the tool reports an error (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { values: [3, 2], toolError: true },
+      });
+      expect(verdict(check)).toBe("failed");
+    }
+  );
 
-  it.each(both)("keeps completed progress updates before a reset (%s)", async (version) => {
-    const { check } = await run({ version, server: { values: [3, 2], streamEnd: "reset" } });
-    expect(verdict(check)).toBe("failed");
-    expect(check.details).toMatchObject({ progressValues: [3, 2] });
-  });
+  it.each(both)(
+    "keeps completed progress updates before a reset (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { values: [3, 2], streamEnd: "reset" },
+      });
+      expect(verdict(check)).toBe("failed");
+      expect(check.details).toMatchObject({ progressValues: [3, 2] });
+    }
+  );
 
-  it.each(both)("ignores an unterminated progress event (%s)", async (version) => {
-    const { check } = await run({ version, server: { values: [3, 2], streamEnd: "cut-progress" } });
-    expect(verdict(check)).toBe("could-not-run");
-    expect(check.details).toMatchObject({ progressValues: [3] });
-  });
+  it.each(both)(
+    "ignores an unterminated progress event (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { values: [3, 2], streamEnd: "cut-progress" },
+      });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.details).toMatchObject({ progressValues: [3] });
+    }
+  );
 
   it.each(both)("ignores an unterminated tool result (%s)", async (version) => {
-    const { check } = await run({ version, server: { values: [1], streamEnd: "cut-result" } });
-    expect(verdict(check)).toBe("could-not-run");
-  });
-
-  it.each(both)("could not run when a gateway answers the call (%s)", async (version) => {
-    const { check } = await run({ version, server: { callGateway: 502 } });
-
-    expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("something in front of the server");
-  });
-
-  it.each(both)("is not applicable without the tools capability, and calls nothing (%s)", async (version) => {
-    const { check, sent } = await run({
+    const { check } = await run({
       version,
-      server: { values: [1, 2], noTools: true },
+      server: { values: [1], streamEnd: "cut-result" },
     });
-
-    expect(verdict(check)).toBe("not-applicable");
-    expect(calls(sent)).toHaveLength(0);
+    expect(verdict(check)).toBe("could-not-run");
   });
+
+  it.each(both)(
+    "could not run when a gateway answers the call (%s)",
+    async (version) => {
+      const { check } = await run({ version, server: { callGateway: 502 } });
+
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.error?.message).toContain(
+        "something in front of the server"
+      );
+    }
+  );
+
+  it.each(both)(
+    "is not applicable without the tools capability, and calls nothing (%s)",
+    async (version) => {
+      const { check, sent } = await run({
+        version,
+        server: { values: [1, 2], noTools: true },
+      });
+
+      expect(verdict(check)).toBe("not-applicable");
+      expect(calls(sent)).toHaveLength(0);
+    }
+  );
 });
 
 describe("S304 on the 2026 wire", () => {
   const version = "2026-07-28";
 
   it("cannot run when discovery fails before the call", async () => {
-    const { check, sent } = await run({ version, server: { discoveryFailure: true } });
+    const { check, sent } = await run({
+      version,
+      server: { discoveryFailure: true },
+    });
     expect(verdict(check)).toBe("could-not-run");
     expect(check.error?.message).toContain("server/discover");
     expect(calls(sent)).toHaveLength(0);
   });
 
-  it.each([false, true])("keeps a decrease across a retry (retry fails: %s)", async (retryFailure) => {
-    const { check, sent } = await run({
-      version,
-      server: {
-        headerMismatchOnce: true,
-        retryFailure,
-        values: (call) => call === 1 ? [3, 2] : [1, 2],
-      },
-    });
-    expect(calls(sent)).toHaveLength(2);
-    expect(verdict(check)).toBe("failed");
-    expect(check.details).toMatchObject({ progressValues: [3, 2] });
-  });
+  it.each([false, true])(
+    "keeps a decrease across a retry (retry fails: %s)",
+    async (retryFailure) => {
+      const { check, sent } = await run({
+        version,
+        server: {
+          headerMismatchOnce: true,
+          retryFailure,
+          values: (call) => (call === 1 ? [3, 2] : [1, 2]),
+        },
+      });
+      expect(calls(sent)).toHaveLength(2);
+      expect(verdict(check)).toBe("failed");
+      expect(check.details).toMatchObject({ progressValues: [3, 2] });
+    }
+  );
 
   it("compares progress only within each attempt", async () => {
     const { check } = await run({
       version,
-      server: { headerMismatchOnce: true, values: (call) => call === 1 ? [3, 4] : [1, 2] },
+      server: {
+        headerMismatchOnce: true,
+        values: (call) => (call === 1 ? [3, 4] : [1, 2]),
+      },
     });
     expect(verdict(check)).toBe("passed");
   });
@@ -436,7 +519,10 @@ describe("S304 on the 2026 wire", () => {
   it("still grades the retry after an increasing first attempt", async () => {
     const { check } = await run({
       version,
-      server: { headerMismatchOnce: true, values: (call) => call === 1 ? [1, 2] : [3, 2] },
+      server: {
+        headerMismatchOnce: true,
+        values: (call) => (call === 1 ? [1, 2] : [3, 2]),
+      },
     });
     expect(verdict(check)).toBe("failed");
   });
@@ -444,7 +530,10 @@ describe("S304 on the 2026 wire", () => {
 
 describe("S304 on the 2025 wire", () => {
   it("opens a session of its own, calls on it, and ends it", async () => {
-    const { sent } = await run({ version: "2025-11-25", server: { values: [1, 2] } });
+    const { sent } = await run({
+      version: "2025-11-25",
+      server: { values: [1, 2] },
+    });
 
     expect(sent.map((entry) => entry.method)).toEqual([
       "initialize",

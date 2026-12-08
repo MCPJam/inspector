@@ -185,7 +185,10 @@ export function createRegionServer(
               body: {
                 jsonrpc: "2.0",
                 id: request.id,
-                error: { code: -32602, message: "Missing Mcp-Param-Region header" },
+                error: {
+                  code: -32602,
+                  message: "Missing Mcp-Param-Region header",
+                },
               },
             };
           }
@@ -196,7 +199,9 @@ export function createRegionServer(
           return refuse("Mcp-Param-Region header does not match");
         }
         return ok({
-          content: [{ type: "text", text: `Hello from ${String(args?.region)}` }],
+          content: [
+            { type: "text", text: `Hello from ${String(args?.region)}` },
+          ],
           structuredContent: { greeting: `Hello from ${String(args?.region)}` },
         });
       }

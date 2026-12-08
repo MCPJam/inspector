@@ -64,9 +64,10 @@ export function pollingOutcome(
 } {
   const unread = streams.flatMap(({ index, response }) => {
     const resumed = response.resumed;
-    const message = resumed?.reconnectError !== undefined
-      ? `Could not reconnect to the SSE stream: ${resumed.reconnectError}`
-      : unreadPolledAnswerMessage(resumed);
+    const message =
+      resumed?.reconnectError !== undefined
+        ? `Could not reconnect to the SSE stream: ${resumed.reconnectError}`
+        : unreadPolledAnswerMessage(resumed);
     return message === undefined ? [] : [{ index, message }];
   });
   const resumedStreams = streams
@@ -223,7 +224,8 @@ async function readCallBack(
     } catch (error) {
       // The stream broke or ran out of time; the frames read so far still count.
       ctx.config.signal?.throwIfAborted();
-      if (inspectAllMessages && !controller.signal.aborted) bodyError = errorText(error);
+      if (inspectAllMessages && !controller.signal.aborted)
+        bodyError = errorText(error);
       if (!events.some(isAnswer)) {
         status = `stream error: ${errorText(error)}`;
       }
@@ -315,7 +317,8 @@ export async function resumePolledStream(
   if (lastEventId === undefined) return result;
   let retryMs = sseRetryMs(result.bodyText);
   const isAnswer = (event: RawSseEvent) =>
-    event.terminated && messagesIn(event).some((message) => answersRequest(message, requestId));
+    event.terminated &&
+    messagesIn(event).some((message) => answersRequest(message, requestId));
 
   const deadline = Date.now() + ctx.config.checkTimeout;
   const attempts: Array<number | string> = [];
@@ -401,7 +404,8 @@ export async function resumePolledStream(
       failures = 0;
       continue;
     }
-    if (typeof callBack.status === "number") reconnectError = `HTTP ${callBack.status}`;
+    if (typeof callBack.status === "number")
+      reconnectError = `HTTP ${callBack.status}`;
     failures += 1;
     if (failures >= RESUME_MAX_FAILED_ATTEMPTS) break;
   }

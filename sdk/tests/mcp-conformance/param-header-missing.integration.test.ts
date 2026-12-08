@@ -64,11 +64,16 @@ async function run(options: {
     checkIds: [ID],
     readinessIds: [],
     checkTimeout: options.checkTimeout ?? 5_000,
-    ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
+    ...(options.toolCalls
+      ? { fixtures: { toolCalls: options.toolCalls } }
+      : {}),
     ...(options.customHeaders ? { customHeaders: options.customHeaders } : {}),
     fetchFn: async (input, init) => {
       if (options.status) {
-        return Response.json({ error: "unauthorized" }, { status: options.status });
+        return Response.json(
+          { error: "unauthorized" },
+          { status: options.status }
+        );
       }
       const headers = new Headers(init?.headers);
       const method = headers.get("Mcp-Method");
@@ -99,7 +104,11 @@ async function run(options: {
         log.push("tools/call (scripted result)");
         const { id } = JSON.parse(String(init?.body));
         return Response.json(
-          { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "ran" }] } },
+          {
+            jsonrpc: "2.0",
+            id,
+            result: { content: [{ type: "text", text: "ran" }] },
+          },
           { status: options.callResult }
         );
       }
@@ -177,7 +186,9 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
     expect(check.error?.message).toContain(
       `tools/call ${REGION_TOOL} with arguments.region in the body and no Mcp-Param-Region header (a client sends Mcp-Param-Region: eu)`
     );
-    expect(check.error?.message).toContain("answered it with HTTP 200 and no error, so the tool ran");
+    expect(check.error?.message).toContain(
+      "answered it with HTTP 200 and no error, so the tool ran"
+    );
     expect(calls(log)).toEqual(["tools/call Mcp-Param-Region=(none)"]);
   });
 
@@ -187,7 +198,9 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
       toolCalls: EU,
     });
     expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("refused it with HTTP 400 and -32602");
+    expect(check.error?.message).toContain(
+      "refused it with HTTP 400 and -32602"
+    );
   });
 
   it.each([
@@ -198,16 +211,24 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
   ])(
     "fails when the server refuses with HTTP %i and %i: only 400 with -32020 passes",
     async (status, code) => {
-      const { check, log } = await run({ callError: { status, code }, toolCalls: EU });
+      const { check, log } = await run({
+        callError: { status, code },
+        toolCalls: EU,
+      });
       expect(check.status).toBe("failed");
-      expect(check.error?.message).toContain(`refused it with HTTP ${status} and ${code}`);
+      expect(check.error?.message).toContain(
+        `refused it with HTTP ${status} and ${code}`
+      );
       expect(check.error?.message).toContain("with HTTP 400 and -32020");
       expect(calls(log)).toEqual(["tools/call (scripted error)"]);
     }
   );
 
   it("passes a scripted HTTP 400 with -32020", async () => {
-    const { check } = await run({ callError: { status: 400, code: -32020 }, toolCalls: EU });
+    const { check } = await run({
+      callError: { status: 400, code: -32020 },
+      toolCalls: EU,
+    });
     expect(check.status).toBe("passed");
   });
 
@@ -235,7 +256,9 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
       toolCalls: [{ toolName: REGION_TOOL, arguments: {} }],
     });
     expect(verdict(check)).toBe("not-applicable");
-    expect(check.error?.message).toContain("gives a value to an x-mcp-header argument");
+    expect(check.error?.message).toContain(
+      "gives a value to an x-mcp-header argument"
+    );
     expect(calls(log)).toEqual([]);
   });
 
@@ -301,11 +324,17 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
   it("fails a 400 that carries a tool result: the tool ran", async () => {
     const { check } = await run({ callResult: 400, toolCalls: EU });
     expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("answered it with HTTP 400 and no error, so the tool ran");
+    expect(check.error?.message).toContain(
+      "answered it with HTTP 400 and no error, so the tool ran"
+    );
   });
 
   it("could not run when the tool call gets no answer before the check's timer ends", async () => {
-    const { check, log } = await run({ callHangs: true, toolCalls: EU, checkTimeout: 200 });
+    const { check, log } = await run({
+      callHangs: true,
+      toolCalls: EU,
+      checkTimeout: 200,
+    });
     expect(verdict(check)).toBe("could-not-run");
     expect(check.status).not.toBe("failed");
     // The side-effecting call is sent once, not retried.
@@ -315,7 +344,9 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
   it("fails a 200 with no JSON-RPC answer without claiming the tool ran from the body", async () => {
     const { check } = await run({ callGateway: 200, toolCalls: EU });
     expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("answered it with HTTP 200 and no error");
+    expect(check.error?.message).toContain(
+      "answered it with HTTP 200 and no error"
+    );
   });
 
   it("could not run when something in front of the server answers the call", async () => {
@@ -337,8 +368,10 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
       Object.keys(PROTOCOL_CHECK_INTRUSIVENESS) as MCPCheckId[]
     ).filter((id) => isBackgroundSafeCheck(checkRef("protocol", id)));
     expect(backgroundSafe).not.toContain(ID);
-    expect(PROTOCOL_CHECK_INTRUSIVENESS[ID as keyof typeof PROTOCOL_CHECK_INTRUSIVENESS]).toBe(
-      "side-effecting"
-    );
+    expect(
+      PROTOCOL_CHECK_INTRUSIVENESS[
+        ID as keyof typeof PROTOCOL_CHECK_INTRUSIVENESS
+      ]
+    ).toBe("side-effecting");
   });
 });

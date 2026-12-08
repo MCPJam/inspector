@@ -394,7 +394,7 @@ export function normalizeMCPConformanceConfig(
     ),
     streamNotificationsProbe: normalizeToolProbe(
       config.streamNotificationsProbe,
-      "streamNotificationsProbe",
+      "streamNotificationsProbe"
     ),
     ...(config.logLevelFilteringProbe
       ? {

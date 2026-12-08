@@ -160,7 +160,11 @@ export async function runNoServerRequestsOnStream(
   startedAt: number
 ): Promise<MCPCheckResult> {
   try {
-    return runNoServerRequestsOnStreamCheck(meta, await probes.discover(), startedAt);
+    return runNoServerRequestsOnStreamCheck(
+      meta,
+      await probes.discover(),
+      startedAt
+    );
   } catch (error) {
     config.signal?.throwIfAborted();
     if (isUnreachable(error)) {
@@ -200,8 +204,11 @@ export function withRecordedServerRequestsOnStream(
   const check = checks[index];
   if (!check) return checks;
   const own = check.details?.serverRequests;
-  const ownRequests = Array.isArray(own) ? (own as ServerRequestOnStream[]) : [];
-  if (!Array.isArray(own) && check.skipReason !== "could-not-run") return checks;
+  const ownRequests = Array.isArray(own)
+    ? (own as ServerRequestOnStream[])
+    : [];
+  if (!Array.isArray(own) && check.skipReason !== "could-not-run")
+    return checks;
 
   const streams = new Map<SseStreamOrigin, ObservedWireMessage[]>();
   for (const stream of sseStreams) {

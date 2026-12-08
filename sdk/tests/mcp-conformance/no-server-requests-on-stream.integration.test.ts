@@ -116,7 +116,10 @@ async function run(
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
             controller.enqueue(new TextEncoder().encode(frames));
-            setTimeout(() => controller.error(new Error("connection reset")), 20);
+            setTimeout(
+              () => controller.error(new Error("connection reset")),
+              20
+            );
           },
         });
         return new Response(body, {
@@ -189,7 +192,9 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
       sseAnswersSeen: 1,
       serverRequests: [],
     });
-    const discovers = sent.filter((entry) => entry.method === "server/discover");
+    const discovers = sent.filter(
+      (entry) => entry.method === "server/discover"
+    );
     expect(discovers).toHaveLength(1);
     expect(discovers[0]!.accept).toContain("text/event-stream");
     expect(discovers[0]!.accept).toContain("application/json");
@@ -205,7 +210,11 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
       "The server sent 1 JSON-RPC request (elicitation/create) on the SSE stream answering server/discover. A 2026-07-28 server may send only notifications and the final response on an SSE answer stream; it asks the client for input inside an input_required result instead."
     );
     expect(check.details?.serverRequests).toEqual([
-      { method: "elicitation/create", id: "srv-1", answering: "server/discover" },
+      {
+        method: "elicitation/create",
+        id: "srv-1",
+        answering: "server/discover",
+      },
     ]);
   });
 
@@ -231,7 +240,10 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
       others: ["modern-result-type-present"],
     });
     expect(verdict(check)).toBe("passed");
-    expect(check.details).toMatchObject({ sseAnswersSeen: 1, serverRequests: [] });
+    expect(check.details).toMatchObject({
+      sseAnswersSeen: 1,
+      serverRequests: [],
+    });
   });
 
   it("S1: skips a server that answers with JSON, not SSE", async () => {
@@ -247,7 +259,9 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
     async (protocolVersion) => {
       const { check, sent } = await run({ protocolVersion });
       expect(verdict(check)).toBe("not-applicable");
-      expect(sent.some((entry) => entry.method === "server/discover")).toBe(false);
+      expect(sent.some((entry) => entry.method === "server/discover")).toBe(
+        false
+      );
     }
   );
 
@@ -299,7 +313,11 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
     });
     expect(verdict(check)).toBe("failed");
     expect(check.details?.serverRequests).toEqual([
-      { method: "elicitation/create", id: "srv-1", answering: "server/discover" },
+      {
+        method: "elicitation/create",
+        id: "srv-1",
+        answering: "server/discover",
+      },
     ]);
   });
 
@@ -312,7 +330,11 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
     });
     expect(verdict(check)).toBe("failed");
     expect(check.details?.serverRequests).toEqual([
-      { method: "elicitation/create", id: "srv-1", answering: "server/discover" },
+      {
+        method: "elicitation/create",
+        id: "srv-1",
+        answering: "server/discover",
+      },
     ]);
   });
 
@@ -409,10 +431,19 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
 });
 
 describe("withRecordedServerRequestsOnStream", () => {
-  const meta = { id: ID, category: "protocol" as const, title: "t", description: "d" };
+  const meta = {
+    id: ID,
+    category: "protocol" as const,
+    title: "t",
+    description: "d",
+  };
   const own = passedResult(meta, 1, { sseAnswersSeen: 0, serverRequests: [] });
 
-  function record(version: string | undefined, messages: unknown[], method = "tools/list") {
+  function record(
+    version: string | undefined,
+    messages: unknown[],
+    method = "tools/list"
+  ) {
     const recorder = new WireObservationRecorder();
     recorder.recordExchange({
       request: {
@@ -439,7 +470,11 @@ describe("withRecordedServerRequestsOnStream", () => {
 
   it("ignores a stream answering a 2025 request in a modern run", () => {
     const observations = record("2025-11-25", [ELICIT]);
-    const [check] = withRecordedServerRequestsOnStream([own], observations, VERSION);
+    const [check] = withRecordedServerRequestsOnStream(
+      [own],
+      observations,
+      VERSION
+    );
     expect(check!.status).toBe("passed");
   });
 
@@ -448,9 +483,16 @@ describe("withRecordedServerRequestsOnStream", () => {
       PROGRESS,
       { jsonrpc: "2.0", id: 9, result: {} },
     ]);
-    const [check] = withRecordedServerRequestsOnStream([own], observations, VERSION);
+    const [check] = withRecordedServerRequestsOnStream(
+      [own],
+      observations,
+      VERSION
+    );
     expect(check!.status).toBe("passed");
-    expect(check!.details).toMatchObject({ sseAnswersSeen: 1, serverRequests: [] });
+    expect(check!.details).toMatchObject({
+      sseAnswersSeen: 1,
+      serverRequests: [],
+    });
   });
 
   function listen(messages: unknown[]) {
@@ -459,7 +501,10 @@ describe("withRecordedServerRequestsOnStream", () => {
       origin: "subscriptions/listen stream",
       requestMethod: "subscriptions/listen",
       requestId: 9,
-      sseStream: { requestMethod: "subscriptions/listen", protocolVersion: VERSION },
+      sseStream: {
+        requestMethod: "subscriptions/listen",
+        protocolVersion: VERSION,
+      },
     });
     return recorder.observations;
   }
@@ -473,7 +518,11 @@ describe("withRecordedServerRequestsOnStream", () => {
     expect(check!.status).toBe("failed");
     expect(check!.details).toMatchObject({
       serverRequests: [
-        { method: "elicitation/create", id: ELICIT.id, answering: "subscriptions/listen" },
+        {
+          method: "elicitation/create",
+          id: ELICIT.id,
+          answering: "subscriptions/listen",
+        },
       ],
     });
   });
@@ -497,29 +546,53 @@ describe("withRecordedServerRequestsOnStream", () => {
   });
 
   it.each([
-    ["a gateway answer", couldNotRunResult(meta, "gateway", { httpStatus: 502 })],
+    [
+      "a gateway answer",
+      couldNotRunResult(meta, "gateway", { httpStatus: 502 }),
+    ],
     ["a timeout", couldNotRunResult(meta, "timed out")],
   ])("fails a recorded request when discover got %s", (_, ownResult) => {
-    const observations = record(VERSION, [ELICIT, { jsonrpc: "2.0", id: 9, result: {} }]);
-    const [check] = withRecordedServerRequestsOnStream([ownResult], observations, VERSION);
+    const observations = record(VERSION, [
+      ELICIT,
+      { jsonrpc: "2.0", id: 9, result: {} },
+    ]);
+    const [check] = withRecordedServerRequestsOnStream(
+      [ownResult],
+      observations,
+      VERSION
+    );
     expect(check!.status).toBe("failed");
     expect(check!.details).toEqual({
       sseAnswersSeen: 1,
       serverRequests: [
-        { method: "elicitation/create", id: ELICIT.id, answering: "tools/list" },
+        {
+          method: "elicitation/create",
+          id: ELICIT.id,
+          answering: "tools/list",
+        },
       ],
     });
   });
 
   it("keeps discover's could-not-run when the recorded streams were clean", () => {
     const ownResult = couldNotRunResult(meta, "timed out");
-    const observations = record(VERSION, [PROGRESS, { jsonrpc: "2.0", id: 9, result: {} }]);
-    const [check] = withRecordedServerRequestsOnStream([ownResult], observations, VERSION);
+    const observations = record(VERSION, [
+      PROGRESS,
+      { jsonrpc: "2.0", id: 9, result: {} },
+    ]);
+    const [check] = withRecordedServerRequestsOnStream(
+      [ownResult],
+      observations,
+      VERSION
+    );
     expect(check).toBe(ownResult);
   });
 
   it.each([
-    ["answers under another request's id", [PROGRESS, { jsonrpc: "2.0", id: "other", result: {} }]],
+    [
+      "answers under another request's id",
+      [PROGRESS, { jsonrpc: "2.0", id: "other", result: {} }],
+    ],
     ["ends before its answer", [PROGRESS]],
   ])("could not run when the only SSE answer %s", (_, messages) => {
     const [check] = withRecordedServerRequestsOnStream(
@@ -563,6 +636,8 @@ describe("withRecordedServerRequestsOnStream", () => {
   it("leaves a check it did not grade alone", () => {
     const other = passedResult(meta, 1, {});
     const observations = record(VERSION, [ELICIT]);
-    expect(withRecordedServerRequestsOnStream([other], observations, VERSION)).toEqual([other]);
+    expect(
+      withRecordedServerRequestsOnStream([other], observations, VERSION)
+    ).toEqual([other]);
   });
 });

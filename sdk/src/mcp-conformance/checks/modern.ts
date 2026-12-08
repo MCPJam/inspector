@@ -3045,7 +3045,11 @@ async function runInputRequiredMethods(
   const meta =
     MODERN_CHECK_METADATA["modern-input-required-only-on-mrtr-methods"];
   try {
-    const graded = runInputRequiredMethodsCheck(meta, await cacheableProbes(), startedAt);
+    const graded = runInputRequiredMethodsCheck(
+      meta,
+      await cacheableProbes(),
+      startedAt
+    );
     return blamedOnDiscover(graded, state);
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
@@ -3135,7 +3139,12 @@ async function runModernCheck(
       return result;
     }
     case "modern-input-required-only-on-mrtr-methods":
-      return await runInputRequiredMethods(ctx, state, cacheableProbes, startedAt);
+      return await runInputRequiredMethods(
+        ctx,
+        state,
+        cacheableProbes,
+        startedAt
+      );
     case "modern-no-server-requests-on-stream":
       return await runNoServerRequestsOnStream(
         MODERN_CHECK_METADATA[id],
@@ -3188,33 +3197,39 @@ async function runModernCheck(
       const meta = MODERN_CHECK_METADATA[id];
       const discover = await discoverOnce(ctx, state);
       if (advertisedCapabilities(discover).tools === undefined) {
-        return notApplicableResult(meta, "Server does not advertise the tools capability");
+        return notApplicableResult(
+          meta,
+          "Server does not advertise the tools capability"
+        );
       }
       // A tool call the check's timer ended saw no refusal and no result, so
       // it is no failure. The run's own abort still ends the run, and the
       // side-effecting call is not retried.
       return await couldNotRunOnTimeout(meta, ctx.config, () =>
         runParamHeaderMissingCheck(meta, startedAt, {
-        fixtures: ctx.config.fixtures.toolCalls,
-        inputSchema: (name) => toolInputSchema(ctx, state, name),
-        listingComplete: async () => {
-          try {
-            const walk = await walkToolsOnce(ctx, state);
-            return walk.termination === "complete" && !walk.malformedPage;
-          } catch {
-            // A listing that could not be read is not a complete one.
-            return false;
-          }
-        },
-        // An operator's custom header must not put back the one left out.
-        send: (fixture, paramHeaders, omitted) =>
-          modernProbe(withoutCustomHeader(ctx, omitted), {
-            id: 8126,
-            method: "tools/call",
-            params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
-            name: fixture.toolName,
-            paramHeaders,
-          }),
+          fixtures: ctx.config.fixtures.toolCalls,
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: async () => {
+            try {
+              const walk = await walkToolsOnce(ctx, state);
+              return walk.termination === "complete" && !walk.malformedPage;
+            } catch {
+              // A listing that could not be read is not a complete one.
+              return false;
+            }
+          },
+          // An operator's custom header must not put back the one left out.
+          send: (fixture, paramHeaders, omitted) =>
+            modernProbe(withoutCustomHeader(ctx, omitted), {
+              id: 8126,
+              method: "tools/call",
+              params: {
+                name: fixture.toolName,
+                arguments: fixture.arguments ?? {},
+              },
+              name: fixture.toolName,
+              paramHeaders,
+            }),
         })
       );
     }
@@ -3255,7 +3270,10 @@ async function runModernCheck(
       return await couldNotRunOnTimeout(meta, ctx.config, async () => {
         const discover = await discoverOnce(ctx, state);
         if (advertisedCapabilities(discover).tools === undefined) {
-          return notApplicableResult(meta, "Server does not advertise the tools capability");
+          return notApplicableResult(
+            meta,
+            "Server does not advertise the tools capability"
+          );
         }
         return await gradeProgressValues(meta, startedAt, {
           tool,
@@ -3267,7 +3285,10 @@ async function runModernCheck(
               {
                 id: callId,
                 method: "tools/call",
-                params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+                params: {
+                  name: fixture.toolName,
+                  arguments: fixture.arguments ?? {},
+                },
                 name: fixture.toolName,
                 progressToken,
                 observeSse: true,
@@ -3275,7 +3296,15 @@ async function runModernCheck(
               attempts
             ),
           badArgs: (toolName, args, httpStatus) =>
-            badArgsResult(ctx, state, meta, toolName, args, "progressProbe", httpStatus),
+            badArgsResult(
+              ctx,
+              state,
+              meta,
+              toolName,
+              args,
+              "progressProbe",
+              httpStatus
+            ),
         });
       });
     }

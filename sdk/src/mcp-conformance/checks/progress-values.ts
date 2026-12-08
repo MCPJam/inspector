@@ -94,10 +94,7 @@ export function noProgressProbeResult(meta: CheckMetadata): MCPCheckResult {
  * server sent them. A value that is not a number is left out:
  * `wire-schema-valid` grades the notification's shape.
  */
-export function progressValues(
-  result: RawHttpResult,
-  token: string
-): number[] {
+export function progressValues(result: RawHttpResult, token: string): number[] {
   const values: number[] = [];
   for (const notification of jsonRpcNotifications(dispatched(result))) {
     if (notification.method !== "notifications/progress") continue;
@@ -287,7 +284,9 @@ export async function runLegacyProgressValuesCheck(
       badArgs: async (toolName, args, httpStatus) => {
         // On a 401 the login is the gap to report, not the arguments.
         if (httpStatus === 401) return undefined;
-        const tool = ctx.surface?.tools.find((entry) => entry.name === toolName);
+        const tool = ctx.surface?.tools.find(
+          (entry) => entry.name === toolName
+        );
         const verdict = checkToolArgs(tool?.inputSchema, args ?? {});
         if (verdict.verdict !== "invalid") return undefined;
         const text = badToolArgsMessage(toolName, verdict.message);
