@@ -6,7 +6,7 @@ import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
 import type { SecretRegistryEntry } from "../../shared/secret-scrubber.js";
-import { createSessionSecrets } from "./browser-session-secrets";
+import { createSessionSecrets, type SessionSecrets } from "./browser-session-secrets";
 import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
 import { ViewReplacedError } from "../utils/webmcp-view/action-queue.js";
@@ -128,7 +128,7 @@ export function boundFollowUpsForArtifact(
  *  existing `browserInteractionStep.action` enum (no closed-union change). An
  *  `assert` step has no verb — it captures/inspects state, so → `"screenshot"`,
  *  disambiguated by the `assertion` field on the recorded step. */
-function scriptedKindToAction(step: ScriptedStep): EvalTraceBrowserAction {
+export function scriptedKindToAction(step: ScriptedStep): EvalTraceBrowserAction {
   switch (step.kind) {
     case "click":
       return step.clickType === "double"
@@ -182,7 +182,7 @@ function appCallNote(step: ScriptedStep, res: ScriptedStepResult): string | unde
   return `${action} made no app tool call${wait}`;
 }
 
-function describeScriptedStep(step: ScriptedStep): string | undefined {
+export function describeScriptedStep(step: ScriptedStep): string | undefined {
   if (step.kind === "click" || step.kind === "type")
     return describeLocator(step.target);
   if (step.kind === "key") return `key=${step.key}`;
@@ -267,6 +267,8 @@ export interface WidgetStepOutcome {
   widgetToolCalls?: WidgetToolCall[];
   /** For the step's trace, never its verdict: a click the app made no tool call for, or a call still running when the step stopped waiting. */
   traceNote?: string;
+  /** The step can't run where the App is drawn (a CSS locator on a vendor's page): the case's or the browser's failure, not the App's. */
+  code?: "unsupported_on_vendor_page";
 }
 
 export interface CreateBrowserSessionContextParams {
@@ -425,6 +427,8 @@ export interface BrowserSessionContext {
   protectSecrets(secrets: readonly SecretRegistryEntry[], sent?: boolean): void;
   /** `text` with every protected value so far in `{{secret:NAME}}` form, as the records keep it. */
   scrubSecrets(text: string): string;
+  /** The same guard, for what a web client's steps and pictures record on the vendor's page. */
+  readonly secrets: Pick<SessionSecrets, "noteTyped" | "typed" | "keep" | "scrub">;
   /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
   runAppToolCallsIn(context: (<R>(call: () => R) => R) | null): void;
   /**
@@ -1349,6 +1353,7 @@ export async function createBrowserSessionContext(
       if (sent) secrets.noteTyped();
     },
     scrubSecrets: (text) => secrets.scrub(text),
+    secrets,
     runAppToolCallsIn(context) {
       appCallContext = context;
     },

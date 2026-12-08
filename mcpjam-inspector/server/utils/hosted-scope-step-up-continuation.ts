@@ -28,9 +28,11 @@ import {
   computeMrtrBindingFingerprintFromManager,
   resolveMrtrNegotiatedEra,
 } from "./mrtr-hosted-collector.js";
-import type {
-  MrtrChatResumeResolution,
-  MrtrEngineResume,
+import {
+  resumeTools,
+  signInPause,
+  type MrtrChatResumeResolution,
+  type MrtrEngineResume,
 } from "./mrtr-hosted-chat.js";
 import { scopeStepUpInfoFromToolError } from "./insufficient-scope-step-up.js";
 import {
@@ -80,6 +82,7 @@ export type HostedScopeStepUpState = {
   toolName: string;
   toolInput: unknown;
   inputHash: string;
+  suspendedAt?: number; // Epoch ms the call paused: the resumed span's wait.
 };
 
 /** The terminal reason of a sign-in whose replay was refused again. */
@@ -143,7 +146,8 @@ function decodeState(value: unknown): HostedScopeStepUpState {
     (state.reason !== undefined && state.reason !== AUTH_CHALLENGE_REASON) ||
     (state.credentialBinding !== undefined &&
       !isCredentialBinding(state.credentialBinding)) ||
-    (state.serverName !== undefined && typeof state.serverName !== "string")
+    (state.serverName !== undefined && typeof state.serverName !== "string") ||
+    (state.suspendedAt !== undefined && !Number.isSafeInteger(state.suspendedAt))
   ) {
     throw new Error("scope_step_up_continuation_invalid");
   }
@@ -268,6 +272,7 @@ export async function createHostedScopeStepUpContinuation(input: {
     toolName: input.toolName,
     toolInput: input.toolInput,
     inputHash: hashInput(input.toolInput),
+    suspendedAt: Date.now(),
   };
   const created = await createContinuation(
     input.bearer,
@@ -332,7 +337,7 @@ export function buildHostedScopeStepUpResume(input: {
 }): MrtrEngineResume {
   return {
     toolCallId: input.request.toolCallId,
-    resolve: async (write): Promise<MrtrChatResumeResolution> => {
+    resolve: async (write, run): Promise<MrtrChatResumeResolution> => {
       const unresolved = findUnresolvedToolCall(
         input.messages,
         input.request.toolCallId
@@ -480,6 +485,7 @@ export function buildHostedScopeStepUpResume(input: {
         };
       }
 
+      run?.paused?.(signInPause(state.reason, state.suspendedAt));
       let replayError: unknown;
       let replayResult: unknown;
       const execute = originalTool.execute.bind(originalTool);
@@ -563,7 +569,7 @@ export function buildHostedScopeStepUpResume(input: {
       let resultMessage: ModelMessage | undefined;
       try {
         const results = await executeToolCallsFromMessages(replayHistory, {
-          tools: { [state.toolName]: replayTool },
+          tools: resumeTools(run, { [state.toolName]: replayTool }),
           parallelToolExecution: false,
           modelVisibleMcpToolResults: input.modelVisibleMcpToolResults,
           abortSignal: input.abortSignal,
