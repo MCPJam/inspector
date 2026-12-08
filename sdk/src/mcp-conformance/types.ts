@@ -100,6 +100,7 @@ export const MCP_CHECK_IDS = [
   // required header is a distinct failure from a present-but-wrong one, and
   // case-insensitivity is an ACCEPTANCE MUST rather than a rejection MUST.
   "modern-missing-method-header-rejected",
+  "modern-missing-name-header-status",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
   "modern-input-requests-known-kinds",
@@ -244,6 +245,11 @@ export interface MCPConformanceConfig {
    */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /**
+   * Tool for S129 (`modern-missing-name-header-status`), called once with no
+   * `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls` entry.
+   */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe;
+  /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
    * Same shape and the same opt-in rules. Absent ⇒ the advice uses `logProbe`.
@@ -325,6 +331,8 @@ export interface NormalizedMCPConformanceConfig {
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.missingNameHeaderStatusProbe}. */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;

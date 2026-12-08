@@ -116,6 +116,10 @@ import {
   withoutCustomHeader,
 } from "./param-header-missing.js";
 import {
+  MISSING_NAME_HEADER,
+  runMissingNameHeaderStatusCheck,
+} from "./missing-name-header-status.js";
+import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
@@ -317,6 +321,13 @@ const MODERN_CHECK_METADATA = {
     title: "Missing Mcp-Method Header Rejected",
     description:
       "A request that omits the required Mcp-Method header is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-missing-name-header-status": {
+    id: "modern-missing-name-header-status",
+    category: "protocol",
+    title: "Missing Mcp-Name Header Answers 400",
+    description:
+      "The server answers HTTP 400 Bad Request when it refuses a tool call that has no Mcp-Name header.",
   },
   "modern-header-names-case-insensitive": {
     id: "modern-header-names-case-insensitive",
@@ -2595,6 +2606,41 @@ async function runStreamNotifications(
   );
 }
 
+/** S129; the grading lives in `missing-name-header-status.ts`. */
+async function runMissingNameHeaderStatus(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-missing-name-header-status"];
+  // The capability gate already graded an unusable discovery.
+  const capabilities = advertisedCapabilities(await discoverOnce(ctx, state));
+  // An operator's custom header must not put back the one left out.
+  const bare = withoutCustomHeader(ctx, MISSING_NAME_HEADER);
+  // A call the check's timer ended saw no refusal, so it is no failure.
+  return await couldNotRunOnTimeout(meta, ctx.config, () =>
+    runMissingNameHeaderStatusCheck(meta, startedAt, {
+      hasTools: capabilities.tools !== undefined,
+      probe:
+        ctx.config.missingNameHeaderStatusProbe ??
+        ctx.config.fixtures.toolCalls[0],
+      inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
+      send: (probe, paramHeaders) =>
+        modernProbe(bare, {
+          id: 8129,
+          method: "tools/call",
+          params: { name: probe.toolName, arguments: probe.arguments ?? {} },
+          name: probe.toolName,
+          omitHeaders: [MISSING_NAME_HEADER],
+          paramHeaders,
+        }),
+      signal: ctx.config.signal,
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "toolCallProbe", status),
+    })
+  );
+}
+
 /**
  * Outcome of the shared subscription probe: either an observed stream, or a
  * reason none could be observed. A reason is always a SKIP for both
@@ -3021,6 +3067,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   "modern-param-header-missing-rejected",
+  "modern-missing-name-header-status",
 ]);
 
 async function runModernCheck(
@@ -3166,6 +3213,8 @@ async function runModernCheck(
     }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
+    case "modern-missing-name-header-status":
+      return await runMissingNameHeaderStatus(ctx, state, startedAt);
     case "modern-header-names-case-insensitive":
       return await runHeaderCaseInsensitivityCheck(ctx);
     case "modern-unsupported-version-error":

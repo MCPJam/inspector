@@ -2462,6 +2462,9 @@ describe("ConformanceTab", () => {
       await continueSetup();
     }
 
+    const NAME_HEADER_TOOL = "Tool to call without the Mcp-Name header";
+    const NAME_HEADER_CHECK = "Missing Mcp-Name Header Answers 400";
+
     /** The field a tool dropdown sits in, with its arguments and level. */
     const fieldOf = (combobox: HTMLElement) =>
       within(combobox.parentElement as HTMLElement);
@@ -2484,8 +2487,8 @@ describe("ConformanceTab", () => {
         suite: "Protocol",
         field: "Tool that emits logs",
         row: "Logs Require A Log Level",
-        missing: "5 optional checks need input",
-        ready: "2 optional checks need input",
+        missing: "6 optional checks need input",
+        ready: "3 optional checks need input",
       },
       {
         suite: "Tasks",
@@ -2608,7 +2611,7 @@ describe("ConformanceTab", () => {
         else
           expect(
             within(header).getByText(
-              inputBadge("2 optional checks need input"),
+              inputBadge("3 optional checks need input"),
             ),
           ).toBeInTheDocument();
       },
@@ -2833,14 +2836,14 @@ describe("ConformanceTab", () => {
       });
       expect(header).toHaveAttribute("aria-expanded", "false");
       expect(
-        within(header).getByText(inputBadge("6 optional checks need input")),
+        within(header).getByText(inputBadge("7 optional checks need input")),
       ).toBeInTheDocument();
       // The protocol suite runs without these tools, so the badge says so.
       expect(within(header).getByText("optional").tagName).toBe("EM");
 
       fireEvent.click(header);
-      // Six protocol checks, the log advice, and eleven Tasks checks.
-      expect(screen.getAllByText("Needs input")).toHaveLength(18);
+      // Seven protocol checks, the log advice, and eleven Tasks checks.
+      expect(screen.getAllByText("Needs input")).toHaveLength(19);
       await waitFor(() =>
         expect(
           screen.getByRole("combobox", { name: "Tool that emits logs" }),
@@ -2854,9 +2857,9 @@ describe("ConformanceTab", () => {
       );
 
       expect(screen.getAllByText("Input set")).toHaveLength(4);
-      expect(screen.getAllByText("Needs input")).toHaveLength(14);
+      expect(screen.getAllByText("Needs input")).toHaveLength(15);
       expect(
-        within(header).getByText(inputBadge("3 optional checks need input")),
+        within(header).getByText(inputBadge("4 optional checks need input")),
       ).toBeInTheDocument();
     });
 
@@ -2865,7 +2868,7 @@ describe("ConformanceTab", () => {
       setupSuccessfulRunMocks();
       await toStep2();
 
-      // Six protocol checks still need a tool: the count leaves them out,
+      // Seven protocol checks still need a tool: the count leaves them out,
       // so the suite's box shows a dash.
       const header = screen.getByRole("button", {
         name: /^Protocol.*checks selected$/,
@@ -2873,7 +2876,7 @@ describe("ConformanceTab", () => {
       const [, picked, total] = header
         .textContent!.match(/(\d+)\/(\d+) checks selected/)!
         .map(Number);
-      expect(picked).toBe(total! - 6);
+      expect(picked).toBe(total! - 7);
       const suiteBox = screen.getByRole("checkbox", { name: "Run Protocol" });
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
@@ -2891,7 +2894,7 @@ describe("ConformanceTab", () => {
 
       // The box toggles: the dash leaves the suite out, and selecting all
       // again shakes the needs-input tag as it comes back.
-      const badge = inputBadge("6 optional checks need input");
+      const badge = inputBadge("7 optional checks need input");
       expect(within(header).getByText(badge)).not.toHaveClass(
         "animate-needs-input-shake",
       );
@@ -2901,7 +2904,7 @@ describe("ConformanceTab", () => {
       expect(within(header).queryByText(/needs? input/)).toBeNull();
       fireEvent.click(suiteBox);
       expect(header).toHaveTextContent(
-        `${total! - 6}/${total} checks selected`,
+        `${total! - 7}/${total} checks selected`,
       );
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
       expect(within(header).getByText(badge)).toHaveClass(
@@ -2922,7 +2925,7 @@ describe("ConformanceTab", () => {
       expect(logsCheck).toHaveAttribute("data-state", "checked");
       expect(logsCheck).toBeEnabled();
       expect(header).toHaveTextContent(
-        `${total! - 3}/${total} checks selected`,
+        `${total! - 4}/${total} checks selected`,
       );
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
@@ -2967,9 +2970,96 @@ describe("ConformanceTab", () => {
       expect(await screen.findByRole("tooltip")).toHaveTextContent(
         "No tool on this server declares an output schema, so this check does not apply.",
       );
+      // S129 calls any tool, so it still asks for one.
       expect(
-        within(header).getByText(inputBadge("5 optional checks need input")),
+        screen.getByRole("combobox", {
+          name: `${NAME_HEADER_TOOL} for ${NAME_HEADER_CHECK}`,
+        }),
       ).toBeInTheDocument();
+      expect(
+        within(header).getByText(inputBadge("6 optional checks need input")),
+      ).toBeInTheDocument();
+    });
+
+    it("gives the missing Mcp-Name header check its own tool, filled from the output check's", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const ownTool = screen.getByRole("combobox", {
+        name: `${NAME_HEADER_TOOL} for ${NAME_HEADER_CHECK}`,
+      });
+      const inherit = screen.getByRole("checkbox", {
+        name: "Use the tool from Tool Output Schema Honored",
+      });
+      expect(inherit).toBeChecked();
+      const outputTool = screen.getByRole("combobox", {
+        name: "Tool to check output",
+      });
+      await user.click(outputTool);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      // Until it picks its own, it calls the output check's tool.
+      expect(ownTool).toHaveTextContent("weather");
+
+      // The call is refused, not graded, so every tool is offered.
+      await user.click(ownTool);
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(
+        [
+          "Not set",
+          "echo·read-only",
+          "weather·read-only",
+          "delete_row·may modify data",
+        ],
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      expect(inherit).not.toBeChecked();
+      expect(ownTool).toHaveTextContent("echo");
+      expect(outputTool).toHaveTextContent("weather");
+
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      expect(mockRunProtocol.mock.calls[0]![1].probes).toEqual({
+        toolCallProbe: { toolName: "weather" },
+        missingNameHeaderStatusProbe: { toolName: "echo" },
+      });
+    });
+
+    it("sends only the missing Mcp-Name header check's own tool when the output check is left out", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool to check output" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      await user.click(
+        screen.getByRole("combobox", {
+          name: `${NAME_HEADER_TOOL} for ${NAME_HEADER_CHECK}`,
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Run Tool Output Schema Honored" }),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      const sent = mockRunProtocol.mock.calls[0]![1];
+      expect(sent.probes).toEqual({
+        missingNameHeaderStatusProbe: { toolName: "echo" },
+      });
+      expect(sent.checkIds).toContain("modern-missing-name-header-status");
+      expect(sent.checkIds).not.toContain(
+        "modern-tool-output-schema-conformant",
+      );
     });
 
     it("asks for logging and output tools on Auto, where modern checks do not run", async () => {
@@ -3667,7 +3757,7 @@ describe("ConformanceTab", () => {
       });
       expect(advice).toHaveAttribute("data-state", "checked");
 
-      // Three protocol checks still need a tool, so the box shows a dash. A
+      // Four protocol checks still need a tool, so the box shows a dash. A
       // click leaves the suite out, advice included; the next picks it all
       // back and shakes the needs-input tag.
       expect(suite).toHaveAttribute("data-state", "indeterminate");
@@ -3679,7 +3769,7 @@ describe("ConformanceTab", () => {
       expect(advice).toHaveAttribute("data-state", "checked");
       expect(advice).toBeEnabled();
       expect(
-        screen.getByText(inputBadge("3 optional checks need input")),
+        screen.getByText(inputBadge("4 optional checks need input")),
       ).toHaveClass("animate-needs-input-shake");
     });
   });

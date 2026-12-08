@@ -38,6 +38,7 @@ import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
   PROBE_CHECKS,
   STREAM_NOTIFICATIONS_CHECK,
   probeKeyFor,
@@ -75,6 +76,12 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
     unsetHint:
       "Without a tool, these checks could not run on a server that uses the Tasks extension.",
   },
+};
+
+/** S129 calls any tool, so its field has its own words and offers them all. */
+const MISSING_NAME_HEADER_COPY: ProbeCopy = {
+  label: "Tool to call without the Mcp-Name header",
+  hint: "Called once without the Mcp-Name header. The server should refuse the call, but pick a tool that is safe to run in case it does not.",
 };
 
 interface ToolOption {
@@ -503,6 +510,7 @@ function sameArguments(
  */
 export function CheckToolField({
   probeKey,
+  copy,
   tools,
   inherited,
   override,
@@ -516,6 +524,8 @@ export function CheckToolField({
   onValidChange,
 }: {
   probeKey: ConformanceProbeKey;
+  /** The field's own words, for a check that calls any tool. */
+  copy?: ProbeCopy;
   tools: ProbeTools;
   inherited: ConformanceProbe | undefined;
   override: ConformanceProbe | undefined;
@@ -569,6 +579,14 @@ export function CheckToolField({
     onValidChangeRef.current(valid);
   }, [valid]);
   useEffect(() => () => onValidChangeRef.current(true), []);
+  const field = {
+    tools,
+    probe: effective,
+    onChange: change,
+    onValidChange: setDraftValid,
+    showLevel,
+    forCheck: checkTitle,
+  };
   return (
     <div className="space-y-2">
       <label className="flex items-center gap-2 text-xs">
@@ -583,23 +601,19 @@ export function CheckToolField({
         {inheritLabel}
       </label>
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-      <ConformanceProbeField
-        probeKey={probeKey}
-        tools={tools}
-        probe={effective}
-        onChange={change}
-        onValidChange={setDraftValid}
-        showLevel={showLevel}
-        forCheck={checkTitle}
-      />
+      {copy ? (
+        <ConformanceProbeField copy={copy} {...field} />
+      ) : (
+        <ConformanceProbeField probeKey={probeKey} {...field} />
+      )}
     </div>
   );
 }
 
 /**
  * What a check or advice row shows under it for its probe. The shared logging
- * field belongs to the first picked consumer without its own field; S005 and
- * S494 each have their own field.
+ * field belongs to the first picked consumer without its own field; S005,
+ * S494 and S129 each have their own field.
  * The log level filtering advice, when a logging check is picked too, shows
  * its own field filled with the shared tool, plus its log level.
  *
@@ -626,7 +640,8 @@ export function ProbeCheckExtra({
       | "answers"
       | typeof LOG_LEVEL_ADVICE
       | typeof LOGGING_CAPABILITY_CHECK
-      | typeof STREAM_NOTIFICATIONS_CHECK,
+      | typeof STREAM_NOTIFICATIONS_CHECK
+      | typeof MISSING_NAME_HEADER_STATUS_CHECK,
     valid: boolean,
   ) => void;
 }) {
@@ -642,6 +657,7 @@ export function ProbeCheckExtra({
       (key !== "logProbe" ||
         (id !== LOGGING_CAPABILITY_CHECK &&
           id !== STREAM_NOTIFICATIONS_CHECK)) &&
+      id !== MISSING_NAME_HEADER_STATUS_CHECK &&
       (!showLevel || id !== LOG_LEVEL_ADVICE) &&
       checkTitle(id) !== undefined &&
       isPicked(id),
@@ -693,6 +709,33 @@ export function ProbeCheckExtra({
         onInheritedChange={setProbe}
         onValidChange={(valid) =>
           onValidChange?.(STREAM_NOTIFICATIONS_CHECK, valid)
+        }
+      />
+    );
+  }
+  if (checkId === MISSING_NAME_HEADER_STATUS_CHECK) {
+    const sharedTitle = owner ? checkTitle(owner) : undefined;
+    return (
+      <CheckToolField
+        probeKey={key}
+        copy={MISSING_NAME_HEADER_COPY}
+        tools={tools}
+        inherited={probe}
+        override={probes.missingNameHeaderStatusProbe}
+        inheritLabel={
+          sharedTitle
+            ? `Use the tool from ${sharedTitle}`
+            : "Use the shared tool to check output"
+        }
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={(next) => {
+          const all = { ...probes };
+          if (next) all.missingNameHeaderStatusProbe = next;
+          else delete all.missingNameHeaderStatusProbe;
+          onProbesChange(all);
+        }}
+        onValidChange={(valid) =>
+          onValidChange?.(MISSING_NAME_HEADER_STATUS_CHECK, valid)
         }
       />
     );

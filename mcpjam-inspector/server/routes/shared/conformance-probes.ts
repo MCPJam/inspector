@@ -72,6 +72,8 @@ export const conformanceProbeFields = {
   loggingCapabilityProbe: conformanceProbeSchema.optional(),
   /** S494's tool; absent ⇒ the SDK falls back to `logProbe`. */
   streamNotificationsProbe: conformanceProbeSchema.optional(),
+  /** S129's tool; absent ⇒ the SDK falls back to `toolCallProbe`. */
+  missingNameHeaderStatusProbe: conformanceProbeSchema.optional(),
   /** The log level filtering advice's own tool; absent ⇒ it uses `logProbe`. */
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
@@ -97,6 +99,7 @@ export type ConformanceProbes = Pick<
   | "logProbe"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
+  | "missingNameHeaderStatusProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "promptOverrides"

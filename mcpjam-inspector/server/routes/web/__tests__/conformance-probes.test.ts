@@ -141,6 +141,7 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
       logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
       loggingCapabilityProbe: { toolName: "capability-logs" },
       streamNotificationsProbe: { toolName: "stream-logs" },
+      missingNameHeaderStatusProbe: { toolName: "hello" },
       inputRequiredProbe: { toolName: "ask-user" },
       toolCallProbe: { toolName: "weather" },
     });
@@ -151,6 +152,7 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
         logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
         loggingCapabilityProbe: { toolName: "capability-logs" },
         streamNotificationsProbe: { toolName: "stream-logs" },
+        missingNameHeaderStatusProbe: { toolName: "hello" },
         inputRequiredProbe: { toolName: "ask-user" },
         toolCallProbe: { toolName: "weather" },
       }),

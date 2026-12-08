@@ -37,6 +37,19 @@ describe("runProtocolConformance tool-call probe", () => {
     });
   });
 
+  it("sends S129's own tool next to the shared tools/call fixture", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      toolCallProbe: { toolName: "weather" },
+      missingNameHeaderStatusProbe: { toolName: "hello" },
+    });
+    expect(configs[0]).toMatchObject({
+      missingNameHeaderStatusProbe: { toolName: "hello" },
+      fixtures: { toolCalls: [{ toolName: "weather" }] },
+    });
+  });
+
   it("sends the named tool to the SDK as its one tools/call fixture", async () => {
     configs.length = 0;
     await runProtocolConformance({

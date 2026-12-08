@@ -252,6 +252,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A request that omits the required Mcp-Method header is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-missing-name-header-status": {
+    title: "Missing Mcp-Name Header Answers 400",
+    description:
+      "The server answers HTTP 400 Bad Request when it refuses a tool call that has no Mcp-Name header.",
+  },
   "modern-header-names-case-insensitive": {
     title: "Header Names Are Case-Insensitive",
     description:

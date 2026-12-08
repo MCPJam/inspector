@@ -115,13 +115,14 @@ describe("MCPConformanceTest", () => {
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
         pendingCheckIds: [
           "completions-capability-declared",
+          "modern-missing-name-header-status",
           "modern-no-server-requests-on-stream",
         ],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(2);
+      expect(score.pending).toBe(3);
       // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(

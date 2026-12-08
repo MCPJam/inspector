@@ -21,6 +21,9 @@ const inputRequiredProbe = { toolName: "ask" };
 const loggingCapabilityProbe = { toolName: "capability-log" };
 const streamNotificationsProbe = { toolName: "stream-log" };
 const S494 = "modern-stream-notifications-relate-to-request";
+const missingNameHeaderStatusProbe = { toolName: "hello" };
+const S129 = "modern-missing-name-header-status";
+const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
 const tasksProbe = {
   toolName: "long-job",
   arguments: { seconds: 2 },
@@ -103,7 +106,27 @@ describe("probesForRun", () => {
     ).toEqual({ logProbe });
   });
 
+  it("routes the missing Mcp-Name header check's tool separately", () => {
+    const toolCallProbe = { toolName: "weather" };
+    const probes = { toolCallProbe, missingNameHeaderStatusProbe };
+    // With its own tool, S129 alone does not call the shared one.
+    expect(probesForRun(probes, [S129], "2026-07-28")).toEqual({
+      missingNameHeaderStatusProbe,
+    });
+    expect(probesForRun({ toolCallProbe }, [S129], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(
+      probesForRun(probes, [S129, OUTPUT_SCHEMA_CHECK], "2026-07-28"),
+    ).toEqual(probes);
+    expect(probesForRun(probes, [OUTPUT_SCHEMA_CHECK], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(probesForRun(probes, [S129], "2025-11-25")).toEqual({});
+  });
+
   it("maps each check to the tool it calls", () => {
+    expect(probeKeyFor(S129)).toBe("toolCallProbe");
     expect(probeKeyFor(S494)).toBe("logProbe");
     expect(probeKeyFor("logging-capability-declared")).toBe("logProbe");
     expect(probeKeyFor("modern-logs-require-log-level")).toBe("logProbe");
@@ -567,6 +590,49 @@ describe("the log level filtering advice's own tool", () => {
     const store = renderHook(() => useConformanceProbeStore());
     act(() => store.result.current.setProbes("log-override-test", after));
     expect(readStoredProbes("log-override-test")).toEqual({ logLevelOverride });
+  });
+});
+
+describe("missing Mcp-Name header check input (S129)", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it("is set by the shared tool when it has no tool of its own", () => {
+    expect(
+      probeInputStatus(S129, { toolCallProbe: { toolName: "weather" } }),
+    ).toBe("set");
+  });
+
+  it("is set by its own tool alone", () => {
+    expect(probeInputStatus(S129, { missingNameHeaderStatusProbe })).toBe(
+      "set",
+    );
+  });
+
+  it("is missing when neither tool is chosen", () => {
+    expect(probeInputStatus(S129, {})).toBe("missing");
+  });
+
+  it("is missing while its own choice has no tool yet", () => {
+    expect(
+      probeInputStatus(S129, {
+        toolCallProbe: { toolName: "weather" },
+        missingNameHeaderStatusProbe: { toolName: "" },
+      }),
+    ).toBe("missing");
+  });
+
+  it("keeps its tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const { result } = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      result.current.setProbes("alpha", { missingNameHeaderStatusProbe }),
+    );
+    expect(result.current.probesFor("alpha")).toEqual({
+      missingNameHeaderStatusProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
   });
 });
 

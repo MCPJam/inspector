@@ -89,6 +89,8 @@ export interface ConformanceProbes {
   loggingCapabilityProbe?: ConformanceProbe;
   /** The stream-notifications check's tool, used instead of `logProbe`. */
   streamNotificationsProbe?: ConformanceProbe;
+  /** S129's tool, used instead of `toolCallProbe`. Saved with the server. */
+  missingNameHeaderStatusProbe?: ConformanceProbe;
   /**
    * The prompt each prompt check renders, keyed by check id. Saved with the
    * server in Convex, never in browser storage.
@@ -191,6 +193,7 @@ export type ConformanceProbeKey = Exclude<
   | "logLevelOverride"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
+  | "missingNameHeaderStatusProbe"
   | "promptOverrides"
   | "insufficientScopeProbe"
 >;
@@ -218,7 +221,10 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-undeclared-capability-error",
     "modern-input-requests-known-kinds",
   ],
-  toolCallProbe: ["modern-tool-output-schema-conformant"],
+  toolCallProbe: [
+    "modern-tool-output-schema-conformant",
+    "modern-missing-name-header-status",
+  ],
 };
 
 /**
@@ -270,6 +276,29 @@ export const LOGGING_CAPABILITY_CHECK: MCPCheckId =
 /** S494: calls the log tool once, with its own tool like S005. */
 export const STREAM_NOTIFICATIONS_CHECK: MCPCheckId =
   "modern-stream-notifications-relate-to-request";
+/** S129: calls a tool once with no Mcp-Name header, with its own tool. */
+export const MISSING_NAME_HEADER_STATUS_CHECK: MCPCheckId =
+  "modern-missing-name-header-status";
+
+/** The checks with their own tool, by the setting that holds it. */
+const OWN_PROBE_CHECKS = {
+  loggingCapabilityProbe: LOGGING_CAPABILITY_CHECK,
+  streamNotificationsProbe: STREAM_NOTIFICATIONS_CHECK,
+  missingNameHeaderStatusProbe: MISSING_NAME_HEADER_STATUS_CHECK,
+} as const;
+type OwnProbeKey = keyof typeof OWN_PROBE_CHECKS;
+const OWN_PROBE_KEYS = Object.keys(OWN_PROBE_CHECKS) as OwnProbeKey[];
+
+/** The fields of `source` that are set, among a check's own tools. */
+function ownProbesOf<T extends Partial<Record<OwnProbeKey, unknown>>>(
+  source: T | undefined,
+): Pick<T, OwnProbeKey> {
+  return Object.fromEntries(
+    OWN_PROBE_KEYS.flatMap((key) =>
+      source?.[key] ? [[key, source[key]]] : [],
+    ),
+  ) as Pick<T, OwnProbeKey>;
+}
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -316,37 +345,19 @@ export function protocolProbesFor(
   probes: ConformanceProbes,
   protocolCheckIds?: readonly string[],
 ): ConformanceProbes {
-  const capabilityProbeApplies =
-    protocolCheckIds === undefined ||
-    protocolCheckIds.includes(LOGGING_CAPABILITY_CHECK);
-  const streamProbeApplies =
-    protocolCheckIds === undefined ||
-    protocolCheckIds.includes(STREAM_NOTIFICATIONS_CHECK);
-  const adviceProbeApplies = logLevelOverrideApplies(protocolCheckIds);
-  if (
-    (!probes.loggingCapabilityProbe || capabilityProbeApplies) &&
-    (!probes.streamNotificationsProbe || streamProbeApplies) &&
-    (!probes.logLevelOverride || adviceProbeApplies)
-  )
-    return probes;
-  const {
-    loggingCapabilityProbe: _unusedCapabilityProbe,
-    streamNotificationsProbe: _unusedStreamProbe,
-    logLevelOverride: _unusedAdviceProbe,
-    ...rest
-  } = probes;
-  return {
-    ...rest,
-    ...(capabilityProbeApplies && probes.loggingCapabilityProbe
-      ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
-      : {}),
-    ...(streamProbeApplies && probes.streamNotificationsProbe
-      ? { streamNotificationsProbe: probes.streamNotificationsProbe }
-      : {}),
-    ...(adviceProbeApplies && probes.logLevelOverride
-      ? { logLevelOverride: probes.logLevelOverride }
-      : {}),
-  };
+  // A check's own tool counts only while that check is picked.
+  const unused: (OwnProbeKey | "logLevelOverride")[] = OWN_PROBE_KEYS.filter(
+    (key) =>
+      probes[key] &&
+      protocolCheckIds !== undefined &&
+      !protocolCheckIds.includes(OWN_PROBE_CHECKS[key]),
+  );
+  if (probes.logLevelOverride && !logLevelOverrideApplies(protocolCheckIds))
+    unused.push("logLevelOverride");
+  if (unused.length === 0) return probes;
+  const rest = { ...probes };
+  for (const key of unused) delete rest[key];
+  return rest;
 }
 
 /** The probe a check calls, if it calls one. */
@@ -424,7 +435,9 @@ export function probeInputStatus(
         ? (probes.loggingCapabilityProbe ?? probes.logProbe)
         : checkId === STREAM_NOTIFICATIONS_CHECK
           ? (probes.streamNotificationsProbe ?? probes.logProbe)
-          : probes[key];
+          : checkId === MISSING_NAME_HEADER_STATUS_CHECK
+            ? (probes.missingNameHeaderStatusProbe ?? probes.toolCallProbe)
+            : probes[key];
   return probe?.toolName ? "set" : "missing";
 }
 
@@ -470,21 +483,21 @@ export function probesForRun(
         probeRuns(key, pin, checkIds, readinessIds),
     ).map((key) => [key, probes[key]]),
   ) as ConformanceProbes;
-  const capabilityProbe = protocolProbesFor(probes, checkIds)
-    .loggingCapabilityProbe;
-  if (
-    capabilityProbe &&
-    runsWithPin(LOGGING_CAPABILITY_CHECK, pin, checkIds, readinessIds)
-  )
-    sent.loggingCapabilityProbe = capabilityProbe;
-  const streamProbe = protocolProbesFor(probes, checkIds)
-    .streamNotificationsProbe;
-  if (
-    streamProbe &&
-    runsWithPin(STREAM_NOTIFICATIONS_CHECK, pin, checkIds, readinessIds)
-  )
-    sent.streamNotificationsProbe = streamProbe;
-  const override = protocolProbesFor(probes, checkIds).logLevelOverride;
+  const used = protocolProbesFor(probes, checkIds);
+  for (const key of OWN_PROBE_KEYS) {
+    const own = used[key];
+    if (own && runsWithPin(OWN_PROBE_CHECKS[key], pin, checkIds, readinessIds))
+      sent[key] = own;
+  }
+  // S129 with its own tool does not call the shared one.
+  const sharedToolRuns = PROTOCOL_PROBE_CHECKS.toolCallProbe.some(
+    (id) =>
+      id !== MISSING_NAME_HEADER_STATUS_CHECK &&
+      runsWithPin(id, pin, checkIds, readinessIds),
+  );
+  if (sent.missingNameHeaderStatusProbe && !sharedToolRuns)
+    delete sent.toolCallProbe;
+  const override = used.logLevelOverride;
   if (
     override?.toolName.trim() &&
     runsWithPin(LOG_LEVEL_ADVICE, pin, checkIds, readinessIds)
@@ -584,21 +597,12 @@ export function probesAfterRun(
     draft.promptOverrides,
     (checkId) => runsWithPin(checkId, pin, picked?.protocol),
   );
-  const capabilityProbeRan = runsWithPin(
-    LOGGING_CAPABILITY_CHECK,
-    pin,
-    picked?.protocol,
-  );
-  const capabilityProbe = capabilityProbeRan
-    ? draft.loggingCapabilityProbe
-    : saved.loggingCapabilityProbe;
-  const streamProbe = runsWithPin(
-    STREAM_NOTIFICATIONS_CHECK,
-    pin,
-    picked?.protocol,
-  )
-    ? draft.streamNotificationsProbe
-    : saved.streamNotificationsProbe;
+  // A check's own tool is kept from the draft if the check ran.
+  const ownProbes = OWN_PROBE_KEYS.flatMap((key) => {
+    const ran = runsWithPin(OWN_PROBE_CHECKS[key], pin, picked?.protocol);
+    const probe = (ran ? draft : saved)[key];
+    return probe ? [[key, probe]] : [];
+  });
   // OAuth runs every check as one flow: the suite's choice is kept if it ran.
   const scopeProbe = (picked?.oauth === false ? saved : draft)
     .insufficientScopeProbe;
@@ -616,8 +620,7 @@ export function probesAfterRun(
     ...(draft.logLevelOverride
       ? { logLevelOverride: draft.logLevelOverride }
       : {}),
-    ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
-    ...(streamProbe ? { streamNotificationsProbe: streamProbe } : {}),
+    ...Object.fromEntries(ownProbes),
     ...(Object.keys(promptOverrides).length > 0
       ? { promptOverrides }
       : {}),
@@ -656,12 +659,7 @@ export function storedSelection(
 export function protocolProbeFields(probes: ConformanceProbes | undefined) {
   return {
     ...(probes?.logProbe ? { logProbe: probes.logProbe } : {}),
-    ...(probes?.loggingCapabilityProbe
-      ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
-      : {}),
-    ...(probes?.streamNotificationsProbe
-      ? { streamNotificationsProbe: probes.streamNotificationsProbe }
-      : {}),
+    ...ownProbesOf(probes),
     ...(probes?.logLevelOverride
       ? { logLevelFilteringProbe: probes.logLevelOverride }
       : {}),
@@ -680,6 +678,7 @@ export type ProtocolSuiteRequest = Pick<
   | "logProbe"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
+  | "missingNameHeaderStatusProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "promptOverrides"
@@ -698,6 +697,7 @@ export function protocolSdkFields(
   | "logProbe"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
+  | "missingNameHeaderStatusProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "fixtures"
@@ -707,12 +707,7 @@ export function protocolSdkFields(
     ...(request.checkIds ? { checkIds: request.checkIds } : {}),
     ...(request.readinessIds ? { readinessIds: request.readinessIds } : {}),
     ...(request.logProbe ? { logProbe: request.logProbe } : {}),
-    ...(request.loggingCapabilityProbe
-      ? { loggingCapabilityProbe: request.loggingCapabilityProbe }
-      : {}),
-    ...(request.streamNotificationsProbe
-      ? { streamNotificationsProbe: request.streamNotificationsProbe }
-      : {}),
+    ...ownProbesOf(request),
     ...(request.logLevelFilteringProbe
       ? { logLevelFilteringProbe: request.logLevelFilteringProbe }
       : {}),

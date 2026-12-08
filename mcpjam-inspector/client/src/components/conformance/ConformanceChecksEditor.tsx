@@ -11,6 +11,7 @@ import {
 import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
+  MISSING_NAME_HEADER_STATUS_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
   promptSelectionInputStatus,
@@ -90,7 +91,9 @@ export function ConformanceChecksEditor({
         ? usedProbes.logLevelOverride
         : checkId === STREAM_NOTIFICATIONS_CHECK
           ? usedProbes.streamNotificationsProbe
-          : undefined;
+          : checkId === MISSING_NAME_HEADER_STATUS_CHECK
+            ? usedProbes.missingNameHeaderStatusProbe
+            : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -167,6 +170,8 @@ export function ConformanceChecksEditor({
     protocolProbes &&
     noOutputSchemas &&
     !probes.toolCallProbe &&
+    // S129 calls any tool, so it applies with no output schema declared.
+    checkId !== MISSING_NAME_HEADER_STATUS_CHECK &&
     probeKeyFor(checkId) === "toolCallProbe";
   // A connected server's tools are on their way: the first render is "idle"
   // before the fetch starts. Until they land, a check's input status (a task
@@ -350,7 +355,9 @@ export function ConformanceChecksEditor({
             ? probes.loggingCapabilityProbe
             : checkId === STREAM_NOTIFICATIONS_CHECK
               ? probes.streamNotificationsProbe
-              : undefined;
+              : checkId === MISSING_NAME_HEADER_STATUS_CHECK
+                ? probes.missingNameHeaderStatusProbe
+                : undefined;
         return Boolean(own && !own.toolName.trim());
       }}
       inputsSettling={inputsSettling}
