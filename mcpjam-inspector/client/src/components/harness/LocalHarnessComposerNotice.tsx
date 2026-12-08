@@ -38,7 +38,7 @@ export function LocalHarnessComposerNotice({
       <ErrorCard
         error={{
           slug: LOCAL_FOLDER_CONSENT_REVOKED,
-          title: "Couldn't continue the local chat",
+          title: "Folder consent revoked",
           oneLine: REVOKED_LOCAL_FOLDER_APPROVAL_REASON,
           likelyCauses: [],
           nextSteps: ["Re-authorize the folder to continue."],
