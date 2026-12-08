@@ -4098,10 +4098,13 @@ export async function runHarnessTurn(
                   output: tr.caseDenied
                     ? { type: "execution-denied", reason: RECORDED_APPROVAL_DENIAL }
                     : toToolResultOutput(tr.output, tr.isError),
-                  ...(tr.serverId
+                  ...(tr.serverId || tr.caseDenied
                     ? {
                         providerOptions: mergeMcpToolConnectionMetadata(
-                          mergeMcpToolOriginMetadata(undefined, tr.serverId),
+                          mergeMcpToolOriginMetadata(
+                            tr.caseDenied ? { mcpjam: { rejectedToolCall: true } } : undefined,
+                            tr.serverId,
+                          ),
                           accountByCall.get(tr.toolCallId),
                         ),
                       }

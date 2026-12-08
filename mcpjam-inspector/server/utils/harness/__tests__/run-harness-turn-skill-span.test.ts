@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { refusedCallResult } from "@/shared/tool-approval";
+import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const CAPTURED = vi.hoisted(() => ({
@@ -290,6 +291,7 @@ describe("runHarnessTurn skill-tool spans", () => {
         toolCallId: "echo-1", output: { type: "execution-denied", reason: denial.content[0].text },
       })],
     }));
+    expect(extractToolCallsFromConversation({ messages: result.messageHistory })).toEqual([]);
   });
 
   it("names nothing when the call addresses no skill", async () => {
