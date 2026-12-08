@@ -1199,7 +1199,11 @@ export class OAuthConformanceTest {
             redirectUrl: oauthCheckRedirectUrl,
           }),
         );
-        if (authRequirement.requirement === "optional") {
+        const probeAuthRequirement =
+          authRequirement.requirement === "optional" && wireVersion !== this.config.protocolVersion
+            ? (await probeAuthorizationRequirement(gradingConfig, trackedRequest)).requirement
+            : authRequirement.requirement;
+        if (probeAuthRequirement === "optional" || probeAuthRequirement === "not-required") {
           const message = "This request is available without an access token.";
           steps.push(
             buildSkippedStepResult(

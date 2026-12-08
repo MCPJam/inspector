@@ -30,6 +30,8 @@ async function runFlow({
   advertiseRegistration = true,
   acceptAnyBearerToken = false,
   anonymous = false,
+  anonymousInitialize = false,
+  negotiatedVersion,
   invalidTokenResultStatus = 200,
   invalidTokenGatewayStatus,
   invalidTokenSse = false,
@@ -43,6 +45,8 @@ async function runFlow({
   advertiseRegistration?: boolean;
   acceptAnyBearerToken?: boolean;
   anonymous?: boolean;
+  anonymousInitialize?: boolean;
+  negotiatedVersion?: OAuthConformanceConfig["protocolVersion"];
   invalidTokenResultStatus?: number;
   invalidTokenGatewayStatus?: number;
   invalidTokenSse?: boolean;
@@ -79,7 +83,8 @@ async function runFlow({
       if (omitInvalidTokenChallenge && invalidToken) {
         return new Response(null, { status: 401 });
       }
-      if (!anonymous && authorization !== "Bearer access-token" && !(acceptAnyBearerToken && /^Bearer .+/i.test(authorization ?? ""))) {
+      const anonymousRequest = anonymous || (anonymousInitialize && !authorization && body.method === "initialize");
+      if (!anonymousRequest && authorization !== "Bearer access-token" && !(acceptAnyBearerToken && /^Bearer .+/i.test(authorization ?? ""))) {
         return new Response(null, {
           status: 401,
           headers: {
@@ -99,7 +104,7 @@ async function runFlow({
         jsonrpc: "2.0",
         id: body.id,
         result:
-          protocolVersion === "2026-07-28"
+          body.method === "tools/list"
             ? { tools: [] }
             : {
                 protocolVersion:
@@ -185,7 +190,10 @@ async function runFlow({
       fetchFn,
       oauthConformanceChecks,
     },
-    { completeHeadlessAuthorization: async () => ({ code: "auth-code" }) }
+    {
+      completeHeadlessAuthorization: async () => ({ code: "auth-code" }),
+      ...(negotiatedVersion ? { resolveAuthenticatedVersion: async () => negotiatedVersion } : {}),
+    }
   );
 
   return { result: await test.run(), registrationRequests, mcpRequests };
@@ -237,6 +245,32 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
       expect(rejectionFormat?.status).toBe("passed");
     }
   });
+});
+
+it("grades token refusals when anonymous initialize negotiates to protected tools/list", async () => {
+  const { result, mcpRequests } = await runFlow({
+    anonymousInitialize: true,
+    negotiatedVersion: "2026-07-28",
+  });
+
+  expect(result.protocolVersion).toBe("2026-07-28");
+  expect(mcpRequests[0]).toMatchObject({ authorization: null, body: { method: "initialize" } });
+  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("passed");
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)?.status).toBe("passed");
+  const anonymousToolsList = mcpRequests.findIndex(
+    ({ authorization, protocolVersion, body }) =>
+      authorization === null && protocolVersion === "2026-07-28" && body.method === "tools/list",
+  );
+  expect(anonymousToolsList).toBeGreaterThan(0);
+  expect(anonymousToolsList).toBeLessThan(
+    mcpRequests.findIndex(({ authorization }) => authorization === "Bearer invalid-access-token"),
+  );
+  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toEqual([
+    expect.objectContaining({
+      protocolVersion: "2026-07-28",
+      body: expect.objectContaining({ method: "tools/list", id: 999 }),
+    }),
+  ]);
 });
 
 it("fails validation rather than grading the rejection format when a 401 carries a result", async () => {
