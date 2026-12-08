@@ -77,6 +77,7 @@ describe("check intrusiveness", () => {
       "logging-capability-declared",
       "localhost-host-rebinding-rejected",
       "protocol-invalid-method-error",
+      "late-cancellation-tolerated",
       "modern-protocol-version-header-mismatch",
       "modern-method-header-mismatch",
       "modern-name-header-mismatch",

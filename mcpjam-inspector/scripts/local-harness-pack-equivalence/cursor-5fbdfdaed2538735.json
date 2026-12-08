@@ -1,0 +1,15 @@
+{
+  "schema": "mcpjam.local-harness-pack-equivalence/1",
+  "harnessId": "cursor",
+  "fingerprint": "sha256:5fbdfdaed25387359ae2504c09734eac3ad5bfdf8d8b937572e139ed54f6e160",
+  "packVersion": "1.0.1",
+  "digests": {
+    "darwin-arm64": "sha256:d91c8a79c1d06e163fe851a7e257d33fcb60def23411d3be194e90274cf5d298",
+    "darwin-x64": "sha256:1c1a332a980541e3bdad1d35ae13393f8e048b6b43869a54c7e418bb76deeefa",
+    "linux-arm64": "sha256:afeee30c32575cc172d907d427a860db21ab4a85fae05700c905965152985ec7",
+    "linux-x64": "sha256:804e040b08da48d8ca3eff350d6b40acc6b68f97c2840709a64b35032c40f1bc",
+    "win32-x64": "sha256:745997f985fbd901283cc5e7c69be334abd01a9db1edef207d5622f49017afa6"
+  },
+  "commit": "2a3f0fd890b6ef0c46f66dc3383ffabc6e02669c",
+  "run": "https://github.com/MCPJam/inspector/actions/runs/48065067073"
+}

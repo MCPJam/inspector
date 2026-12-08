@@ -197,6 +197,28 @@ export function refusedCallResult(text = SYNTHETIC_SESSION_APPROVAL_DENIAL) {
   };
 }
 
+export function caseApprovalBlockedResult(answer: ClientDenial, native = false) {
+  const result = answer === "refused"
+    ? refusedCallResult()
+    : {
+        content: [{ type: "text" as const, text: RECORDED_APPROVAL_DENIAL }],
+        [CLIENT_DENIAL_MARKER]: "denied" as const,
+      };
+  if (!native) return result;
+  // Native clients validate structuredContent against the tool's success schema
+  // and may drop custom result fields, so carry the denial in the error text.
+  return {
+    ...result,
+    isError: true,
+    content: [{ type: "text" as const, text: nativeCaseDenialText(answer) }],
+  };
+}
+
+function nativeCaseDenialText(answer: ClientDenial): string {
+  const reason = answer === "denied" ? RECORDED_APPROVAL_DENIAL : SYNTHETIC_SESSION_APPROVAL_DENIAL;
+  return `${reason}\n[${CLIENT_DENIAL_MARKER}:${answer}]`;
+}
+
 /** The result of a call the simulated user was asked about and denied. It
  *  carries no marker: someone answered, so the run reads it as a denial. */
 export function personaDeniedCallResult() {
@@ -211,14 +233,37 @@ export function personaDeniedCallResult() {
 export function refusedCallResultOf(
   output: unknown,
 ): Record<string, unknown> | undefined {
+  const result = clientDenialResultOf(output);
+  return clientDenialOf(result) === "refused" ? result : undefined;
+}
+
+export function clientDenialResultOf(
+  output: unknown,
+): Record<string, unknown> | undefined {
   const text = textOutputValue(output) ?? output;
   const result =
     typeof text === "string" && text.includes(CLIENT_DENIAL_MARKER)
       ? parsedJson(text)
       : text;
-  return clientDenialOf(result) === "refused"
-    ? (result as Record<string, unknown>)
+  const content = Array.isArray(result) ? result
+    : result && typeof result === "object" && "content" in result ? result.content
     : undefined;
+  const block: unknown = Array.isArray(content) && content.length === 1 ? content[0] : undefined;
+  const blockText = block && typeof block === "object" && "type" in block &&
+    block.type === "text" && "text" in block ? block.text : undefined;
+  for (const answer of ["denied", "refused"] as const) {
+    const marker = nativeCaseDenialText(answer);
+    if ([text, blockText].some((value) => typeof value === "string" && value.trimEnd().endsWith(marker))) {
+      return { ...caseApprovalBlockedResult(answer), isError: true };
+    }
+  }
+  if (result === null || typeof result !== "object") return undefined;
+  if (CLIENT_DENIAL_MARKER in result && clientDenialOf(result)) return result;
+  // Results from older Copilot turns may carry the marker in structuredContent.
+  const structuredDenial = "structuredContent" in result
+    ? clientDenialOf(result.structuredContent)
+    : undefined;
+  return structuredDenial ? { ...result, [CLIENT_DENIAL_MARKER]: structuredDenial } : undefined;
 }
 
 /** The text of an AI SDK `{ type: "text" | "error-text", value }` output. */

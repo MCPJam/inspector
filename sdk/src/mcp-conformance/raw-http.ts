@@ -38,6 +38,7 @@ import {
 import type { RawHttpCheckContext } from "./types.js";
 import {
   createCapturingFetch,
+  sseMessagePayloads,
   type RawExchange,
   type RawSseEvent,
   type DecodedBody,
@@ -98,6 +99,8 @@ export type ToolsListWalk = {
   pagesRead: number;
   /** True when a page came back without a `tools` array (malformed response). */
   malformedPage: boolean;
+  /** HTTP status of the page that failed to return a tools array. */
+  failedPageStatus?: number;
 };
 
 /**
@@ -147,8 +150,7 @@ export async function walkToolsList(options: {
     const payload = jsonRpcResult(result);
     const pageTools = payload?.tools;
     if (!Array.isArray(pageTools)) {
-      malformedPage = true;
-      break;
+      return { tools, termination, pagesRead, malformedPage: true, failedPageStatus: result.status };
     }
     for (const entry of pageTools) {
       // Entries come off the wire and can be anything; a non-object one is
@@ -213,8 +215,8 @@ export interface RawHttpRequestOptions {
   rawBody?: string;
   /** Per-request timeout. Defaults to the run's `checkTimeout`. */
   timeoutMs?: number;
-  /** Observe SSE incrementally through the deadline, keeping frames already read. */
-  observeSse?: boolean;
+  /** Observe SSE through the deadline or until a predicate matches a complete frame. */
+  observeSse?: boolean | ((frame: RawSseEvent) => boolean);
   /**
    * Decoding policy for the response body.
    *   - `"auto"` (default): parse JSON when the payload is a single JSON
@@ -615,6 +617,27 @@ export function dispatched(result: RawHttpResult): RawHttpResult {
         ),
       }
     : result;
+}
+
+/**
+ * The answer with each 2025-03-26 SSE batch split into one event per message,
+ * so the readers below see every member. Only 2025-03-26 allows a batch on
+ * SSE; on any other revision the answer is returned as it came. Events a
+ * client does not dispatch are kept whole, so `dispatched` still drops them.
+ */
+export function unbatched(result: RawHttpResult): RawHttpResult {
+  const version = result.exchange.request.headers["mcp-protocol-version"];
+  if (version !== "2025-03-26" || !result.sse) return result;
+  return {
+    ...result,
+    sse: result.sse.flatMap((event) => {
+      if (!Array.isArray(event.json)) return [event];
+      const payloads = sseMessagePayloads(event, version);
+      return payloads.length === 0
+        ? [event]
+        : payloads.map((json) => ({ ...event, json }));
+    }),
+  };
 }
 
 /** Every JSON-RPC message on the response, whether it arrived as JSON or SSE. */

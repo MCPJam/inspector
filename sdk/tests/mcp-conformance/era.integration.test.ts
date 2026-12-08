@@ -190,7 +190,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     // These checks need setup this fixture does not give: the -32021 path and
     // S132 need an `inputRequiredProbe`, the logging checks and S494 need a
     // `logProbe` naming a tool that actually logs, the prompt checks need a
-    // selected prompt, and S304 needs a `progressProbe`. They are gray "Not run" at no cost. A
+    // selected prompt, and both progress checks need a `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -205,6 +205,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-logs-require-log-level",
       "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
+      "progress-token-from-active-request",
       "progress-values-increase",
       "prompt-audio-data-base64",
       "prompt-audio-mime-type-valid",
@@ -331,7 +332,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     // These checks need setup this fixture does not give: the -32021 path and
     // S132 need an `inputRequiredProbe`, the logging checks and S494 need a
     // `logProbe` naming a tool that actually logs, the prompt checks need a
-    // selected prompt, and S304 needs a `progressProbe`. They are gray "Not run" at no cost. A
+    // selected prompt, and both progress checks need a `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -346,6 +347,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-logs-require-log-level",
       "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
+      "progress-token-from-active-request",
       "progress-values-increase",
       "prompt-audio-data-base64",
       "prompt-audio-mime-type-valid",
