@@ -711,7 +711,7 @@ describe("SwarmFindingsTab", () => {
         errorMessage:
           "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.",
         guidance:
-          "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.",
+          "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
       },
       {
         errorCode: "sandbox_at_capacity",
