@@ -1109,6 +1109,7 @@ export async function streamChatTurn(
           manager,
           messages: modelMessages,
           tools: preparedTools,
+          replayTools: prepared.replayTools,
           modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
           abortSignal: runtime.abortSignal,
         })

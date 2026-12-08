@@ -1213,6 +1213,7 @@ export interface PrepareChatV2Result {
   }>;
   toolConnections?: Map<string, McpToolConnection>;
   allTools: ToolSet;
+  replayTools?: ToolSet;
   enhancedSystemPrompt: string;
   /**
    * The selected servers' instructions as one section, or `""`. Part of
@@ -1397,6 +1398,7 @@ export async function prepareChatV2(
     },
   };
   let mcpTools;
+  const replayTools: ToolSet = {};
   try {
     const byServer =
       options.resumeTool ||
@@ -1422,7 +1424,7 @@ export async function prepareChatV2(
         : byServer[resume.serverId];
       const tool = scoped && Object.hasOwn(scoped, resume.name) && scoped[resume.name];
       if (tool && (!("_mcpToolName" in tool) || tool._mcpToolName === resume.name)) {
-        mcpTools[resume.name] = tool;
+        replayTools[resume.name] = tool;
       }
     }
   } catch (error) {
@@ -1469,18 +1471,21 @@ export async function prepareChatV2(
   // lack of visibility filtering.
   if (respectToolVisibility !== false) {
     filterAppOnlyTools(mcpTools, mcpClientManager);
+    filterAppOnlyTools(replayTools, mcpClientManager);
   }
   // Host-declined server tools (see `excludeMcpToolNames`). Deletes by name
   // across the flattened set, so a name offered by two selected servers is
   // removed for both rather than leaving whichever one won the flatten.
   if (excludeMcpToolNames?.length) {
-    for (const name of excludeMcpToolNames) {
-      for (const [key, tool] of Object.entries(mcpTools)) {
-        if (
-          key === name ||
-          (tool as { _mcpToolName?: string })._mcpToolName === name
-        )
-          delete mcpTools[key];
+    for (const tools of [mcpTools, replayTools]) {
+      for (const name of excludeMcpToolNames) {
+        for (const [key, tool] of Object.entries(tools)) {
+          if (
+            key === name ||
+            (tool as { _mcpToolName?: string })._mcpToolName === name
+          )
+            delete tools[key];
+        }
       }
     }
   }
@@ -1703,6 +1708,7 @@ export async function prepareChatV2(
   for (const name of Object.keys(builtInToolEntries)) {
     // Page tools were resolved above, on the opposite policy.
     if (isWebmcpPageToolName(name)) continue;
+    delete replayTools[name];
     if (Object.prototype.hasOwnProperty.call(mcpTools, name)) {
       logger.warn(
         `[chat-v2] built-in tool '${name}' shadows an MCP tool with the same name; using the built-in`,
@@ -1824,6 +1830,7 @@ export async function prepareChatV2(
     : {};
 
   const allTools = { ...realTools, ...metaTools } as ToolSet;
+  for (const name of Object.keys(metaTools)) delete replayTools[name];
   const availableToolNames = Object.keys(allTools);
 
   // 3. Tool names a harness runtime would merge. Claude Code shows `a.b` and
@@ -1956,6 +1963,9 @@ export async function prepareChatV2(
         }
       : {}),
     allTools,
+    ...(Object.keys(replayTools).length
+      ? { replayTools: applyActingServerSkillGate(replayTools) }
+      : {}),
     enhancedSystemPrompt,
     serverInstructions,
     serverInstructionsInPrompt: !harness,

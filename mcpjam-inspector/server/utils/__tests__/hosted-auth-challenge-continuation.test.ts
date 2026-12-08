@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseChallengeHeader } from "@mcpjam/sdk";
 import { jsonSchema } from "ai";
 import { prepareChatV2 } from "../chat-v2-orchestration.js";
+import { executeToolCallsFromMessages } from "@/shared/http-tool-calls";
 import {
   AUTH_CHALLENGE_NOTICE_DATA_PART_TYPE,
   authChallengeCancelledText,
@@ -401,7 +402,7 @@ describe("hosted sign-in continuations", () => {
       expect(tools.get_my_orders.execute).toHaveBeenCalledTimes(1);
     });
 
-    it("replays on the challenged server when another server wins the tool name", async () => {
+    it("replays on the challenged server but routes a fresh same-name call to the usual winner", async () => {
       const saved = await saveAndClaim({});
       const state = store.create.mock.calls.at(-1)![1];
       const orders = {
@@ -438,7 +439,7 @@ describe("hosted sign-in continuations", () => {
       const replay = {
         resumeTool: { serverId: "server-1", name: "get_my_orders" },
       };
-      const { allTools } = await prepareChatV2({
+      const { allTools, replayTools } = await prepareChatV2({
         ...replay,
         mcpClientManager: liveManager,
         selectedServers: Object.keys(byServer),
@@ -454,10 +455,30 @@ describe("hosted sign-in continuations", () => {
         manager: liveManager,
         messages: MESSAGES,
         tools: allTools,
+        replayTools,
       }).resolve(() => undefined);
       expect(resolution.kind).toBe("complete");
       expect(orders.execute).toHaveBeenCalledTimes(1);
       expect(other.execute).not.toHaveBeenCalled();
+
+      await executeToolCallsFromMessages(
+        [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "fresh-call",
+                toolName: "get_my_orders",
+                input: {},
+              },
+            ],
+          },
+        ],
+        { tools: allTools, parallelToolExecution: false },
+      );
+      expect(other.execute).toHaveBeenCalledTimes(1);
+      expect(orders.execute).toHaveBeenCalledTimes(1);
     });
 
     it("replays a first sign-in on a server's only login, attributed implicitly", async () => {

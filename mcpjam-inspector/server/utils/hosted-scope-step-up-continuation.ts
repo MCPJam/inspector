@@ -275,6 +275,7 @@ export function buildHostedScopeStepUpResume(input: {
   manager: MCPClientManager;
   messages: ModelMessage[];
   tools: ToolSet;
+  replayTools?: ToolSet;
   modelVisibleMcpToolResults?: Parameters<
     typeof executeToolCallsFromMessages
   >[1]["modelVisibleMcpToolResults"];
@@ -288,7 +289,8 @@ export function buildHostedScopeStepUpResume(input: {
         input.request.toolCallId
       );
       const originalTool = unresolved
-        ? (input.tools as Record<string, any>)[unresolved.toolName]
+        ? (input.replayTools?.[unresolved.toolName] ??
+          (input.tools as Record<string, any>)[unresolved.toolName])
         : undefined;
       const serverId =
         typeof originalTool?._serverId === "string"
