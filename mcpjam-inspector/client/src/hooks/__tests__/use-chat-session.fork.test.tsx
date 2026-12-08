@@ -2,6 +2,7 @@ import type { UIMessage } from "@ai-sdk/react";
 import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { useChatSession } from "../use-chat-session";
 import { invalidateChatHistoryPrefetch } from "@/components/chat-v2/history/chat-history-prefetch";
 
@@ -139,7 +140,13 @@ vi.mock("convex/react", async () =>
   (await import("@/test/mocks/convex-use-queries")).withUseQueries({
   // useChatSession resolves the Convex client to submit elicitation answers
   // straight to the rendezvous table (the blocked replica isn't addressable).
-  useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }), query: mockState.readBranchOwner }),
+  useConvex: () => ({
+    mutation: vi.fn().mockResolvedValue({ ok: true }),
+    query: (ref: FunctionReference<"query">, args: unknown) =>
+      getFunctionName(ref) === "harnessApprovalCancellation:stoppedTurnInOtherChat"
+        ? Promise.resolve(false)
+        : mockState.readBranchOwner(ref, args),
+  }),
   useConvexAuth: () => ({
     isAuthenticated: true,
     isLoading: false,
@@ -147,7 +154,8 @@ vi.mock("convex/react", async () =>
   // useChatSession reads the credit balance (to lock free models at 0
   // credits); no balance in these tests → outOfCredits resolves false.
   useQuery: (name: string) => name === "users:getCurrentUser" ? { isAnonymous: false } :
-    name === "harnessApprovalCancellation:stoppedTurnBlocksSend" ? mockState.stoppedOwnerCheck : undefined,
+    name === "harnessApprovalCancellation:stoppedTurnBlocksSend" ? mockState.stoppedOwnerCheck :
+    name === "harnessApprovalCancellation:stoppedTurnInOtherChat" ? false : undefined,
 }));
 
 vi.mock("@ai-sdk/react", async () => {

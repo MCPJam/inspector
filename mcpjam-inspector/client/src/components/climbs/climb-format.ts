@@ -104,11 +104,10 @@ const REASONS: Record<string, string> = {
   kept_aim_better:
     "The target this round aimed at got better by more than the noise.",
   aim_did_not_move:
-    "The target this round aimed at did not move beyond the noise, so the change was reverted.",
+    "The target this round aimed at did not move beyond the noise.",
   aim_worse:
-    "The target this round aimed at got worse by more than the noise, so the change was reverted.",
-  other_target_worse:
-    "Another watched target got worse, so the change was reverted.",
+    "The target this round aimed at got worse by more than the noise.",
+  other_target_worse: "Another watched target got worse.",
   drifted_from_baseline:
     "Another target is now worse than it was at the start of the climb.",
   run_not_completed:
@@ -118,9 +117,18 @@ const REASONS: Record<string, string> = {
   not_comparable:
     "The run did not have the same cases and iterations as the run it was compared with.",
   run_did_not_finish: "The run did not finish in time.",
+  goal_not_graded:
+    "The run's goal was not graded, so its results cannot be compared.",
   baseline_recorded:
     "The unchanged mock's run was recorded as the starting point, with its noise.",
 };
+
+// The reasons are the rule's, and a member can overrule it, so who decided is
+// said apart from them.
+export const decisionSentence = (round: Round) =>
+  round.verdict === "kept" || round.verdict === "reverted"
+    ? `${round.decidedBy === "member" ? "A member" : "The rule"} ${round.verdict} this round.`
+    : null;
 
 // A reason newer than this page has no sentence yet; a reload fetches one.
 export const reasonSentence = (code: string) =>

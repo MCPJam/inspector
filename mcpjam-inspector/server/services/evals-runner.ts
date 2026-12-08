@@ -49,7 +49,7 @@ import {
   peekPageToolsForChatTurn,
   pageToolsSnapshotFrom,
 } from "./browserd/page-tools-peek.js";
-import { traceContextEnabled, webmcpPageToolsMode } from "../config.js";
+import { HOSTED_MODE, traceContextEnabled, webmcpPageToolsMode } from "../config.js";
 import {
   planEvalToolTraceContext,
   type ToolTraceContextPlan,
@@ -91,9 +91,14 @@ import {
   singleCaseHarnessBoxRefusal,
 } from "./evals/needs-ephemeral-sandbox";
 import { createStepExecutionState, executeSteps } from "./evals/step-executor";
+import { webTurnStepsFor } from "./evals/web-turn-steps";
+import { createWebTurnVideos } from "./evals/web-turn-video";
+import { vendorVideoMeta } from "./evals/vendor-video-meta";
+import type { ScreenVideo } from "../utils/harness/real-ui/screen-recording";
 import { caseConcurrencyForRun } from "./evals/run-sandbox-slots";
 import { classifyEvalInfraError } from "./evals/infra-error-classification";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
+import { UNCERTAIN_WRITES_KEY, type UncertainWrite } from "@/shared/eval-uncertain-writes";
 import {
   byokEndpointOwnership,
   httpStatusOrUndefined,
@@ -365,6 +370,7 @@ import {
   createConcurrencyLimiter,
   MAX_CONCURRENT_RENDER_CHECKS,
 } from "./evals/run-concurrency.js";
+import { iterationConcurrencyFor, runIterationPool } from "./evals/iteration-pool.js";
 import { joinCaseJob, startRunDeadline } from "./evals/case-jobs.js";
 
 export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
@@ -2304,10 +2310,21 @@ async function finalizeIterationWithBrowserArtifacts(args: {
    * which, on a hosted iteration, is always.
    */
   hostedRecording?: HostedRecording | null;
+  /** A web client iteration's video of the vendor's window (`web-turn-video.ts`). */
+  vendorVideo?: ScreenVideo | null;
 }): Promise<void> {
   await finalizeWithBrowserArtifacts({
     browser: args.browser,
     logScope: "evals",
+    ...(args.vendorVideo && !args.hostedRecording
+      ? {
+          fallbackVideo: {
+            bytes: args.vendorVideo.bytes,
+            mime: args.vendorVideo.mime,
+            meta: vendorVideoMeta(args.vendorVideo),
+          },
+        }
+      : {}),
     ...(args.hostedRecording
       ? {
           fallbackVideo: {
@@ -3096,6 +3113,9 @@ async function markIterationStopped(args: {
   iterationId: string | undefined;
   attemptId?: string;
   abortSignal?: AbortSignal;
+  /** Calls the iteration dispatched before it stopped. */
+  toolCalls?: ToolCall[];
+  uncertainWrites?: UncertainWrite[];
 }): Promise<void> {
   if (!args.iterationId) return;
 
@@ -3113,7 +3133,13 @@ async function markIterationStopped(args: {
       ...(args.attemptId ? { attemptId: args.attemptId } : {}),
       status: terminal,
       result: terminal,
-      actualToolCalls: [],
+      actualToolCalls: sanitizeForConvexTransport(
+        (args.toolCalls ?? []).map(({ toolName, arguments: input, toolCallId }) => ({
+          toolName,
+          arguments: input,
+          ...(toolCallId ? { toolCallId } : {}),
+        })),
+      ),
       tokensUsed: 0,
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
       messages: [{ role: "assistant", content: message }],
@@ -3126,6 +3152,9 @@ async function markIterationStopped(args: {
         // learn which clock ended it.
         ...(stopReason === "run_timeout"
           ? { timeout: { clock: "run" as const } }
+          : {}),
+        ...(args.uncertainWrites?.length
+          ? { [UNCERTAIN_WRITES_KEY]: args.uncertainWrites }
           : {}),
       },
     });
@@ -3673,6 +3702,13 @@ const executeTestCase = async (params: {
     : undefined;
   const hostedSelection =
     forwardedSelection?.source === "hosted" ? forwardedSelection : undefined;
+  // A web client's case runs its own model on the project's web account; its
+  // `account` selection carries the effort the turn sets in the chat.
+  const accountSelection =
+    externalAccount && test.selection?.source === "account" &&
+    test.selection.modelId === String(caseModel.id)
+      ? test.selection
+      : undefined;
   const orgSelection =
     forwardedSelection?.source === "org" ? forwardedSelection : undefined;
   // A stored legacy selection (own key only) for the model that runs. Same
@@ -3821,8 +3857,6 @@ const executeTestCase = async (params: {
     ? resolveOrgTargetForEval(test, orgModelConfigTarget)
     : undefined;
 
-  const outcomes: EvalIterationOutcome[] = [];
-
   // Mirrors `streamTestCase`: pre-create all N pending iteration rows for
   // quick-run paths with runs > 1 so the iteration history shows every row
   // immediately, not one-at-a-time as the loop progresses.
@@ -3878,10 +3912,12 @@ const executeTestCase = async (params: {
     }
   }
 
-  for (let runIndex = 0; runIndex < test.runs; runIndex++) {
+  const runIteration = async (
+    runIndex: number,
+  ): Promise<EvalIterationOutcome | undefined> => {
     // A stopped run leaves this and every later committed attempt unentered;
     // `executeCommittedTestCase` settles their rows.
-    if (committedIterationIds && abortSignal?.aborted) break;
+    if (committedIterationIds && abortSignal?.aborted) return undefined;
     onCommittedAttemptEntered?.(runIndex);
     if (creditStop.exhausted) {
       // Only untouched rows are skipped. Completed evidence remains intact.
@@ -3906,12 +3942,11 @@ const executeTestCase = async (params: {
           error: creditStop.note ?? CREDITS_EXHAUSTED_NOTE,
         });
       }
-      outcomes.push({
+      return {
         evaluation: evaluateMultiTurnResults([], []),
         skipped: true,
         ...(iterationId ? { iterationId } : {}),
-      });
-      continue;
+      };
     }
     const precreatedIterationId = committedIterationIds
       ? committedIterationIds[runIndex]
@@ -3946,7 +3981,11 @@ const executeTestCase = async (params: {
                 ...(hostedSelection ? { modelSelection: hostedSelection } : {}),
               }
             : undefined,
-        ...(hostedSelection ? { modelSelection: hostedSelection } : {}),
+        ...(hostedSelection
+          ? { modelSelection: hostedSelection }
+          : accountSelection
+            ? { modelSelection: accountSelection }
+            : {}),
         ...(extraHeaders ? { extraHeaders } : {}),
         convexClient,
         modelApiKeys,
@@ -3997,8 +4036,7 @@ const executeTestCase = async (params: {
         runIndex,
         test,
       );
-      outcomes.push(iterationOutcome);
-      continue;
+      return iterationOutcome;
     }
 
     if (orgByokRuntime?.kind === "cloud") {
@@ -4074,8 +4112,7 @@ const executeTestCase = async (params: {
         runIndex,
         test,
       );
-      outcomes.push(iterationOutcome);
-      continue;
+      return iterationOutcome;
     }
 
     const localParams = {
@@ -4137,10 +4174,22 @@ const executeTestCase = async (params: {
       runIndex,
       test,
     );
-    outcomes.push(iterationOutcome);
-  }
+    return iterationOutcome;
+  };
 
-  return outcomes;
+  return runIterationPool(
+    test.runs,
+    iterationConcurrencyFor({
+      hosted: HOSTED_MODE,
+      streaming,
+      harness: harnessOfHostConfig(suiteHostConfig),
+      harnessRuntimeVenue,
+      suiteHostConfig,
+      environment,
+      runId,
+    }),
+    runIteration,
+  );
 };
 
 /**
@@ -6957,6 +7006,7 @@ const runHostedIterationWithBrowser = async (
   const traceMessageHistory: ModelMessage[] = [];
   const traceMessagePromptIndices = new Map<ModelMessage, number>();
   const toolsCalledByPrompt: ToolCall[][] = [];
+  const uncertainWrites: UncertainWrite[] = [];
   const runStartedAt = Date.now();
   const iterationMetadataBase: IterationMetadataBase = {};
   if (promptTurns.length > 1) {
@@ -7712,6 +7762,8 @@ const runHostedIterationWithBrowser = async (
         ? recorder?.executionAttemptIdFor?.(iterationId)
         : undefined,
       abortSignal,
+      toolCalls: toolsCalledByPrompt.flat(),
+      uncertainWrites,
     });
     return {
       // Aborted mid-iteration — never score as passed (a pinned-only case would
@@ -7829,8 +7881,14 @@ const runHostedIterationWithBrowser = async (
           ...(runId ? { evalRunId: String(runId) } : {}),
         }
       : extraBodyFields;
+  // Claude web and ChatGPT web: steps run on the vendor's App, on each prompt's still-open page.
+  const webTurnSteps = webTurnStepsFor(resolvedExecution.harness, steps, abortSignal);
+  // and each turn records the vendor's window, joined into the iteration's video.
+  const webTurnVideos = isWebClientRuntimeId(resolvedExecution.harness) ? createWebTurnVideos() : undefined;
   const hostedHandlers = buildHostedStepHandlers({
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),
+    ...(webTurnSteps ? { webTurnSteps } : {}),
+    ...(webTurnVideos ? { webTurnVideos } : {}),
     // See the local path: one turn's slice of the run's frozen budget.
     turnTimeoutMs: budgets.turnTimeoutMs,
     iterationDeadlineAt,
@@ -7998,6 +8056,7 @@ const runHostedIterationWithBrowser = async (
       evidenceHadHole,
       accumulatedUsage,
       toolsCalledByPrompt,
+      uncertainWrites,
     },
     buildSinks: hostedBuildSinks,
     // Same closure shape the local step handlers use (see runLocalIteration).
@@ -8026,7 +8085,7 @@ const runHostedIterationWithBrowser = async (
     result = await executeStepsWithClientControls({
       steps,
       state: stepState,
-      browser,
+      browser: webTurnSteps ? webTurnSteps.route(browser) : browser,
       handlers: hostedHandlers,
       // Read the way the readiness sign-in reads them: by name, before the steps.
       projectSecrets: projectSecretsFor({
@@ -8068,6 +8127,7 @@ const runHostedIterationWithBrowser = async (
   } finally {
     // EFTW-90: the declared files come off the agent's box before it goes.
     gradingFiles = await collectDeclaredGradingFiles(phases, evalBox?.binding.sandboxId);
+    await webTurnSteps?.release();
     // The eval sandbox is only used during the agent run; release as soon as it
     // finishes or throws — the verdict/finalize below don't need it, and the
     // backend GC reaps anything this misses.
@@ -8408,6 +8468,7 @@ const runHostedIterationWithBrowser = async (
     // file only ever existed there, so it had to come off ahead of the
     // release, several hundred lines above this line.
     hostedRecording,
+    vendorVideo: await webTurnVideos?.take(browser.secrets),
   });
 
   return {

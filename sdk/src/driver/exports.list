@@ -1232,6 +1232,7 @@
 .:toScoreRawOutcome	not-applicable undocumented
 .:toTaskLifecycleSnapshot	not-applicable undocumented
 .:toolCallMetadataOf	app-internal
+.:toolCallSpanFields	app-internal
 .:toolNamesFromPathKey	not-applicable undocumented
 .:toolTaskSeamOptionsFor	app-internal
 .:totalInputTokens	not-applicable undocumented
@@ -3765,6 +3766,7 @@ predicates:predicateArraySchema	not-applicable legacy predicates; Python exposes
 predicates:predicateSchema	not-applicable legacy predicates; Python exposes evaluators
 predicates:predicateScopeSchema	not-applicable legacy predicates; Python exposes evaluators
 predicates:predicateUnion	not-applicable legacy predicates; Python exposes evaluators
+predicates:sanitizePredicate	not-applicable legacy predicates; Python exposes evaluators
 predicates:stripCheckPolicy	not-applicable legacy predicates; Python exposes evaluators
 predicates:validateAgainstSchema	not-applicable legacy predicates; Python exposes evaluators
 public-api:INTERNAL_TO_V1_CODE	app-internal

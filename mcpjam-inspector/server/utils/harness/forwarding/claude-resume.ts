@@ -2,6 +2,7 @@ import type { HarnessV1 } from "@ai-sdk/harness";
 
 import type { HarnessMcpJson } from "../mcp-config.js";
 import { withForwardingResume } from "./bridge-refresh.js";
+import { claudeProxyRelaySource } from "./claude-proxy-relay.js";
 import {
   HARNESS_TOOL_CATALOG_QUERY,
   MAX_SEALED_PLAINTEXT_BYTES,
@@ -13,10 +14,11 @@ export function patchClaudeForwardingResume(source: string): string {
   if (source.includes(`var ${marker};`)) return source;
   const turn = "async function runTurn(start, turn) {";
   const control = '      case "abort":';
+  const queryStart = "  const q = ";
   const queryEnd = "  gracefulAbort = () => {";
   const cleanup = "    gracefulAbort = void 0;";
   if (
-    ![turn, control, queryEnd, cleanup].every((needle) =>
+    ![turn, control, queryStart, queryEnd, cleanup].every((needle) =>
       source.includes(needle),
     )
   )
@@ -24,7 +26,7 @@ export function patchClaudeForwardingResume(source: string): string {
       "Claude bridge does not support forwarding configuration refresh.",
     );
   return source
-    .replace(turn, `var ${marker};\n${turn}`)
+    .replace(turn, `${claudeProxyRelaySource}\nvar ${marker};\n${turn}`)
     .replace(
       control,
       `      case "mcpjam-refresh-mcp": {
@@ -42,9 +44,18 @@ export function patchClaudeForwardingResume(source: string): string {
       }
 ${control}`,
     )
+    .replace(queryStart, `  const pausedMcpRelay = await mcpjamOpenPausedMcpRelay(mcpServers);
+  if (pausedMcpRelay) Object.assign(mcpServers, pausedMcpRelay.config);
+  let q;
+  try {
+  q = `)
     .replace(
       queryEnd,
-      `  const refreshNativeMcp = async (servers) => {
+      `  } catch (error) {
+    pausedMcpRelay?.close();
+    throw error;
+  }
+  const refreshNativeMcp = async (servers) => {
     const keys = Object.keys(start.mcpServers ?? {}).sort();
     if (!servers || typeof servers !== "object" || Array.isArray(servers) ||
         JSON.stringify(Object.keys(servers).sort()) !== JSON.stringify(keys)) throw new Error("Server set changed");
@@ -96,7 +107,8 @@ ${control}`,
       }, 30_000);
     });
     const connect = async () => {
-      const result = await q.setMcpServers(refreshed);
+      const live = pausedMcpRelay?.rotate(refreshed) ?? refreshed;
+      const result = await q.setMcpServers(live);
       if (Object.keys(result.errors ?? {}).length) throw new Error("MCP refresh failed");
       while (!expired && keys.length) {
         const statuses = await q.mcpServerStatus();
@@ -109,7 +121,7 @@ ${control}`,
     };
     try {
       await Promise.race([connect(), deadline]);
-      Object.assign(mcpServers, refreshed);
+      Object.assign(mcpServers, pausedMcpRelay ? { ...refreshed, ...pausedMcpRelay.config } : refreshed);
     } finally {
       clearTimeout(timer);
     }
@@ -119,7 +131,7 @@ ${queryEnd}`,
     )
     .replace(
       cleanup,
-      `${cleanup}\n    if (${marker} === refreshNativeMcp) ${marker} = void 0;`,
+      `${cleanup}\n    if (${marker} === refreshNativeMcp) ${marker} = void 0;\n    pausedMcpRelay?.close();`,
     );
 }
 

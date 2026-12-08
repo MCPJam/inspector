@@ -28,9 +28,20 @@ export const PROTOCOL_CHECK_FEATURES = {
   "tools-input-schemas-valid": ["tools.input-schema"],
   "tools-x-mcp-header-declarations-valid": ["transport-behavior.x-mcp-header"],
   "prompts-list": ["prompts.list"],
+  "prompt-embedded-resource-uri-valid": ["prompts.message-content"],
+  "prompt-embedded-resource-mime-type": ["prompts.message-content"],
+  "prompt-embedded-resource-text-or-blob": ["prompts.message-content"],
+  "prompt-image-data-base64": ["prompts.message-content"],
+  "prompt-audio-data-base64": ["prompts.message-content"],
+  "prompt-image-mime-type-valid": ["prompts.message-content"],
+  "prompt-audio-mime-type-valid": ["prompts.message-content"],
   "resources-list": ["resources.list"],
+  "resource-uri-valid": ["resources.list"],
+  "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
+  // Generic JSON-RPC response framing; no catalog row owns it either.
+  "error-response-echoes-request-id": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
@@ -53,6 +64,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-declared-list-answered": ["lifecycle.server-discover"],
   "modern-result-type-present": ["tool-results.result-type"],
   "modern-result-type-known": ["tool-results.result-type"],
+  "modern-input-required-only-on-mrtr-methods": ["mrtr.supported-requests"],
+  "modern-no-server-requests-on-stream": ["transport.streamable-http"],
   "modern-cacheable-result-hints": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-coverage": ["caching.ttl-ms", "caching.cache-scope"],
   "modern-cache-hint-values-valid": ["caching.ttl-ms", "caching.cache-scope"],
@@ -62,6 +75,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   "modern-method-header-mismatch": ["transport-behavior.method-name-headers"],
   "modern-name-header-mismatch": ["transport-behavior.method-name-headers"],
+  "modern-param-header-missing-rejected": ["transport-behavior.x-mcp-header"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",
@@ -73,6 +87,7 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.missing-client-capability-error",
     "mrtr.declared-capabilities-only",
   ],
+  "modern-input-requests-known-kinds": ["mrtr.input-request-types"],
   // A pass means several removed methods are gone; no single row owns that,
   // and mapping it to a removed feature would mark the feature supported.
   "modern-removed-methods-not-found": "excluded",
@@ -85,6 +100,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // passes too (sending logs is a MAY), so a pass shows neither the messages
   // nor the per-request level.
   "modern-logs-require-log-level": "excluded",
+  "modern-stream-notifications-relate-to-request": "excluded",
   "modern-subscription-ack-precedes-notifications": [
     "subscriptions.listen",
     "subscriptions.acknowledged",

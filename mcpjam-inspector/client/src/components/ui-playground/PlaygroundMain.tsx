@@ -1,5 +1,6 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
@@ -219,7 +220,7 @@ import {
   useResumedThreadPersistence,
 } from "@/hooks/use-resumed-thread-persistence";
 import { Button } from "@mcpjam/design-system/button";
-import { UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
+import { OTHER_CHAT_UNKNOWN_TURN_NOTICE, UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
 import {
   Tooltip,
   TooltipContent,
@@ -1578,6 +1579,8 @@ export function PlaygroundMain({
     isStreaming,
     disableForAuthentication,
     stoppedTurnSendBlock,
+    confirmOtherChatsChecked,
+    confirmingOtherChatsChecked,
     submitBlocked: baseSubmitBlocked,
     requireToolApproval,
     setRequireToolApproval,
@@ -2512,9 +2515,10 @@ export function PlaygroundMain({
       profile: previewedHost?.config, messages, status, pendingElicitations,
       respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
       appStepRecorder: appStepRecording,
+      refusesApprovals: () => Boolean(stoppedTurnSendBlock) || conversationSendBlockedRef.current,
     });
   }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
-    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, stoppedTurnSendBlock, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
@@ -5238,7 +5242,13 @@ export function PlaygroundMain({
 
   const handleSendFollowUp = useCallback(
     // `eventAtTurn`: an MCP event turn's record of the event that started it.
-    (text: string, isCallerCurrent: () => boolean = () => true, eventAtTurn?: EventAtTurn) => {
+    // `appMessageAtTurn`: the App whose `ui/message` this text is.
+    (
+      text: string,
+      isCallerCurrent: () => boolean = () => true,
+      eventAtTurn?: EventAtTurn,
+      appMessageAtTurn?: AppMessageAtTurn,
+    ) => {
       return (async () => {
         // Same gate as the composer, and for the same reason: a widget-driven
         // follow-up on a reopened conversation would otherwise be the FIRST
@@ -5287,6 +5297,7 @@ export function PlaygroundMain({
           metadata: outgoingSenderMetadata,
           widgetModelContext: sentContext,
           ...(eventAtTurn ? { eventAtTurn } : {}),
+          ...(appMessageAtTurn ? { appMessageAtTurn } : {}),
           left: () => left() || !isCallerCurrent(),
           // The gates above can finish and this call can still await server
           // preparation. The thread and study block are read again at dispatch.
@@ -5323,6 +5334,13 @@ export function PlaygroundMain({
       sendOrBranch,
       outgoingSenderMetadata,
     ],
+  );
+  // What the transcript sends: typed text, or an App's `ui/message`, which
+  // names its App so the turn's trace can.
+  const handleThreadFollowUp = useCallback(
+    (text: string, app?: AppMessageAtTurn) =>
+      handleSendFollowUp(text, undefined, undefined, app),
+    [handleSendFollowUp],
   );
 
   usePublishEventAgent({
@@ -6626,6 +6644,9 @@ export function PlaygroundMain({
       {stoppedTurnSendBlock === UNKNOWN_TURN_NOTICE && (
         <Button variant="outline" size="sm" onClick={() => void handleNewChat()}>Start a new chat</Button>
       )}
+      {stoppedTurnSendBlock === OTHER_CHAT_UNKNOWN_TURN_NOTICE && (
+        <Button variant="outline" size="sm" disabled={confirmingOtherChatsChecked} onClick={() => void confirmOtherChatsChecked()}>I've checked it</Button>
+      )}
     </div>
   ) : null;
   const apiSessionNotice = apiSessionViewOnly ? (
@@ -7248,7 +7269,7 @@ export function PlaygroundMain({
                     harnessStartupPhase={harnessStartupPhase}
                     chatSessionId={chatSessionId}
                     messages={messages}
-                    sendFollowUpMessage={handleSendFollowUp}
+                    sendFollowUpMessage={handleThreadFollowUp}
                     model={selectedModel}
                     isLoading={isStreaming}
                     toolsMetadata={toolsMetadata}
@@ -7264,12 +7285,12 @@ export function PlaygroundMain({
                       restoringTarget === null &&
                       !studyComposerBlocked
                     }
-                    onToolApprovalResponse={(response) => {
-                      if (!conversationSendBlockedRef.current)
-                        return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
+                    onToolApprovalResponse={stoppedTurnSendBlock ? undefined : (response) =>
+                      conversationSendBlockedRef.current
+                        ? Promise.resolve(false)
+                        : playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
                           ...response, kind: "decide", request,
-                        }));
-                    }}
+                        }))}
                     toolRenderOverrides={mergedToolRenderOverrides}
                     mcpToolResultImageRendering={
                       effectiveMcpToolResultImageRendering
@@ -8173,7 +8194,7 @@ export function PlaygroundMain({
                           onRevealNavigateToChat={() =>
                             setTraceViewMode("chat")
                           }
-                          sendFollowUpMessage={handleSendFollowUp}
+                          sendFollowUpMessage={handleThreadFollowUp}
                           displayMode={displayMode}
                           onDisplayModeChange={handleDisplayModeChange}
                           onFullscreenChange={setIsWidgetFullscreen}
@@ -8311,9 +8332,11 @@ export function PlaygroundMain({
       <ElicitationRequestDialog
         key={pendingElicitations[0]?.rendezvousId ?? "none"}
         request={pendingElicitations[0] ?? null}
-        onRespond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
-          kind: "answer", request, action: answer.action, content: answer.content,
-        }))}
+        onRespond={async (answer) => {
+          await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+            kind: "answer", request, action: answer.action, content: answer.content,
+          }));
+        }}
         loading={elicitationResponding}
       />
       <PlaygroundLocalElicitation

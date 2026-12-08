@@ -21,6 +21,15 @@ const cancelActiveMutation = makeFunctionReference<
 >("harnessApprovalCancellation:cancelActiveTurn");
 
 export const UNKNOWN_TURN_NOTICE = "MCPJam couldn't confirm whether the last action completed. Check its result on the server before trying again.";
+export const OTHER_CHAT_UNKNOWN_TURN_NOTICE = "A stopped action in another chat has an unknown result. Check it on the server before you retry it here.";
+
+type OtherChats = { projectId: string; chatSessionId: string };
+const otherChatQuery = makeFunctionReference<"query", OtherChats, boolean>(
+  "harnessApprovalCancellation:stoppedTurnInOtherChat",
+);
+const checkedOtherChatsMutation = makeFunctionReference<"mutation", OtherChats, null>(
+  "harnessApprovalCancellation:confirmStoppedTurnsChecked",
+);
 
 /** A retained lease can outlast a page reload. Keep the transcript readable
  * while the subscription resolves, including when a Stop races setup cleanup. */
@@ -31,19 +40,29 @@ export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | u
     subject,
     member: undefined as boolean | undefined,
     blocked: undefined as boolean | undefined,
+    elsewhere: undefined as boolean | undefined,
   }), [owner, subject]);
-  const { data, error } = useSoftQuery<boolean>(
+  const { data, error: ownError } = useSoftQuery<boolean>(
     "harnessApprovalCancellation:stoppedTurnBlocksSend", owner && member ? owner : "skip",
   );
+  // A retry from a fresh chat would otherwise repeat an unknown write unseen.
+  const otherChats = owner && member ? { projectId: owner.projectId, chatSessionId: owner.chatSessionId } : null;
+  const { data: elsewhere, error: elsewhereError } = useSoftQuery<boolean>(
+    "harnessApprovalCancellation:stoppedTurnInOtherChat", otherChats ?? "skip",
+  );
+  const error = ownError ?? elsewhereError;
   if (member !== undefined) check.member = member;
   if (data !== undefined) check.blocked = data;
-  if (member === false || error) check.blocked = undefined;
+  if (elsewhere !== undefined) check.elsewhere = elsewhere;
+  if (member === false || error) check.blocked = check.elsewhere = undefined;
   const status = () => {
     if (!owner || check.member === false) return null;
     if (error) return "Couldn't check whether this chat can continue. Refresh the page to try again.";
     const blocked = data ?? check.blocked;
-    if (blocked === undefined) return "Checking whether this chat can continue.";
-    return blocked ? UNKNOWN_TURN_NOTICE : null;
+    const blockedElsewhere = elsewhere ?? check.elsewhere;
+    if (blocked) return UNKNOWN_TURN_NOTICE;
+    if (blocked === undefined || blockedElsewhere === undefined) return "Checking whether this chat can continue.";
+    return blockedElsewhere ? OTHER_CHAT_UNKNOWN_TURN_NOTICE : null;
   };
   const reason = status();
   const currentReason = useRef(reason);
@@ -52,10 +71,13 @@ export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | u
   latestCheck.current = check;
   const waitForOwner = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   waitForOwner.current = async () => {
-    if (!owner || !member || data !== undefined || error) return !currentReason.current;
+    if (!owner || !member || (data !== undefined && elsewhere !== undefined) || error) return !currentReason.current;
     try {
-      check.blocked = await convex.query(makeFunctionReference<"query", Owner, boolean>(
-        "harnessApprovalCancellation:stoppedTurnBlocksSend"), owner);
+      [check.blocked, check.elsewhere] = await Promise.all([
+        convex.query(makeFunctionReference<"query", Owner, boolean>(
+          "harnessApprovalCancellation:stoppedTurnBlocksSend"), owner),
+        convex.query(otherChatQuery, { projectId: owner.projectId, chatSessionId: owner.chatSessionId }),
+      ]);
     } catch (failure) {
       reportCaught(failure, { source: "harness_branch_owner_check" });
       toast.error("Couldn't check whether this chat can continue. Refresh the page to try again.");
@@ -65,7 +87,20 @@ export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | u
     if (currentReason.current === "Checking whether this chat can continue.") currentReason.current = status();
     return !currentReason.current;
   };
-  return { reason, currentReason, waitForOwner };
+  const [confirming, setConfirming] = useState(false);
+  const confirmOtherChatsChecked = useCallback(async () => {
+    if (!owner) return;
+    setConfirming(true);
+    try {
+      await convex.mutation(checkedOtherChatsMutation, { projectId: owner.projectId, chatSessionId: owner.chatSessionId });
+    } catch (failure) {
+      reportCaught(failure, { source: "harness_other_chat_unknown_checked" });
+      toast.error("Couldn't save that you checked the other chat. Try again.");
+    } finally {
+      setConfirming(false);
+    }
+  }, [convex, owner]);
+  return { reason, currentReason, waitForOwner, confirmOtherChatsChecked, confirming };
 }
 
 export function pendingHarnessApprovalIds(messages: UIMessage[]): string[] {

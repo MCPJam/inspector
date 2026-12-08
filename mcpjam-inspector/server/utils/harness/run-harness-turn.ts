@@ -53,6 +53,7 @@ import { withHarnessTurnContext, unavailableAppToolsSpan,
 } from "./harness-turn-input.js";
 import { resolveAgentLoop, hasAccountRouting } from "./agent-loop-dispatch.js";
 import { harnessToolOrigin, type ToolOrigin } from "@/shared/tool-origin";
+import { toolSkillSpanField, type ToolSkill } from "@/shared/tool-skill";
 import {
   diskResumeState,
   sessionResumeStateFrom,
@@ -75,6 +76,7 @@ import { getManagerConnections } from "../mcp-connections.js";
 import { claudeNativeMcpContentResult, harnessToolOutputError, toToolResultOutput } from "./tool-result-output.js";
 import { coerceToolInput } from "./tool-input.js";
 import { sessionProxyInputs, toolCatalogVersion, type HarnessSessionTurn } from "./session-mcp-config.js";
+import { swarmMcpTrafficByManager } from "../mcp-backpressure.js";
 import { startHarnessSessionGrant } from "./session-grant.js";
 import {
   assertEvalHarnessClaimIdentity,
@@ -523,13 +525,14 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         sealedProxyToken: sealHarnessProxyToken({
           turn: args.proxyTurn,
           scopeTurn: scopeStepUpCorrelationId,
-                token,
-                serverId: id,
-                policy,
+          token,
+          serverId: id,
+          policy,
           profile,
-                expiresAtMs:
-                  args.toolPolicySealExpiresAtMs ??
-                  Date.now() + DEFAULT_POLICY_SEAL_TTL_MS,
+          swarmMcpTraffic: swarmMcpTrafficByManager.get(manager)?.get(id),
+          expiresAtMs:
+            args.toolPolicySealExpiresAtMs ??
+            Date.now() + DEFAULT_POLICY_SEAL_TTL_MS,
         }),
         scopeStepUpCorrelationId,
         // Only when the MINT confirmed capture: the run's frozen decision is
@@ -1865,6 +1868,7 @@ export async function runHarnessTurn(
         forwardingOrganization: hasForwardingOrganization(mcpClientManager), accountRouting: hasAccountRouting(accountGroups),
         plane: harnessMcpProxy?.plane, selectedServerCount: selectedServers?.length ?? 0,
         hostId, scenarioId, evalIterationId, journeyRunId, localExecution: !!harnessExecutionTarget,
+        mcpTrafficLimited: swarmMcpTrafficByManager.has(mcpClientManager),
         admit: () => forwardingAdmission({ manager: mcpClientManager, hostCapabilities: options.harnessHostCapabilities, serverIds: selectedServers ?? [], respectToolVisibility, modelVisibleMcpToolResults, hasClientTools: options.harnessUnavailableAppTools || !!options.harnessAppTools?.length, hasTasks: tasks !== undefined,
           elicitationRuntimeVersion: onHarnessElicitation ? harnessAdapter.pinnedRuntimeVersion : undefined,
           nativeClient: forwardingRuntime?.nativeClient,
@@ -3169,11 +3173,13 @@ export async function runHarnessTurn(
         }
         if (useNativeForwarding) await forwardThrough(broker.forwarding, broker.expiresAt);
         connectionPreparedByBroker = true;
-        // A durable Codex approval keeps the app-server process across two
-        // broker leases. Its next model request needs a fresh connection.
-        const codexApiApproval = harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined;
-        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexApiApproval);
-        if (codexApiApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+        // A code-mode cell can yield back to Codex while a host tool still
+        // awaits approval, after the parked turn's broker lease is revoked.
+        const codexDurableApproval = harnessAdapter.id === "codex" &&
+          (options.harnessApiApproval !== undefined ||
+            (sourceType === "direct" && requireToolApproval === true && mcpPlan.delivery === "host-tools"));
+        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexDurableApproval);
+        if (codexDurableApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
         if (harnessAdapter.id === "opencode" && options.harnessApiApproval !== undefined)
           auth = { ...auth, MCPJAM_OPENCODE_API_APPROVAL: "1" };
         modelEndpoint = org.brokeredEndpoint;
@@ -4065,7 +4071,12 @@ export async function runHarnessTurn(
         flushInterruptedSegment = () => flushSegment(true);
         const toolMeta = new Map<
           string,
-          { serverId?: string; toolName: string; toolOrigin?: ToolOrigin }
+          {
+            serverId?: string;
+            toolName: string;
+            toolOrigin?: ToolOrigin;
+            skill?: ToolSkill;
+          }
         >();
         const toolStartMs = new Map<string, number>();
         const failedToolCallIds = new Set<string>();
@@ -4270,6 +4281,8 @@ export async function runHarnessTurn(
                 hostTools: hostExecutedTools,
                 nativeTools: harnessAdapter.listBuiltinTools?.() ?? [],
               }),
+              // A server skill MCPJam's own skill tools served on this turn.
+              ...toolSkillSpanField(hostExecutedTools[rawToolName], input),
             });
             // Approval continuation can repeat a call already in saved history.
             // Keep its original input and card; only the result is new.
@@ -4554,6 +4567,9 @@ export async function runHarnessTurn(
                   ? {
                       connectionId: accountByCall.get(toolCallId)!.connectionId,
                     }
+                  : {}),
+                ...(toolMeta.get(toolCallId)?.skill
+                  ? { skill: toolMeta.get(toolCallId)!.skill }
                   : {}),
               });
             }
@@ -5357,11 +5373,16 @@ export async function runHarnessTurn(
       // A bridge's typed provider failure is a PLAIN OBJECT (the harness wire
       // flattens Error instances), so `String(err)` would read
       // "[object Object]". Its structured fields ride separately below.
-      const errorText = livenessFailed && !unconfirmedCheckpoint
+      const rawErrorText = livenessFailed && !unconfirmedCheckpoint
         ? "This turn lost access to its runtime. Check any tool results before trying again."
         : harnessFailureMessageOf(err);
       const evidence = harnessFailureEvidenceOf(err) ?? rawProviderEvidence;
       const typedEvidence = await org.failedTurnEvidence(evidence, modelInvoked);
+      const errorText = !livenessFailed && sourceType === "direct" &&
+        modelEndpoint === "platform" && typedEvidence?.source === "harness_runtime" &&
+        typedEvidence.code === "spend_admission"
+        ? `Couldn't run ${harnessAdapter.displayName}. Your current plan doesn't cover this request with the credits available. Choose another client or ask an organization admin to review your plan and credits.`
+        : rawErrorText;
       // A runtime's provider failure says whose endpoint it came from.
       const failureEvidence =
         typedEvidence?.source === "harness_runtime" && modelEndpoint
@@ -5410,7 +5431,7 @@ export async function runHarnessTurn(
       }
       onEngineError?.({
         message: errorText,
-        rawText: errorText,
+        rawText: rawErrorText,
         ...(unconfirmedCheckpoint ? { code: ApiFormCommitUnconfirmedError.code } : {}),
         promptIndex,
         // This catch covers the WHOLE turn, preparation included: the throws

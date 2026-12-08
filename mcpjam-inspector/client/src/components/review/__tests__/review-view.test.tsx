@@ -7,20 +7,30 @@ const state = vi.hoisted(() => ({
   queue: undefined as unknown,
   notes: [] as unknown[],
   found: { suggestions: [], findings: [] } as unknown,
+  me: { _id: "ana" } as unknown,
+  members: [] as unknown[],
 }));
-const mutations = vi.hoisted(() => ({ calls: [] as [string, unknown][] }));
+const mutations = vi.hoisted(() => ({
+  calls: [] as [string, unknown][],
+  fail: new Set<string>(),
+  hold: null as Promise<void> | null,
+}));
 
 vi.mock("convex/react", () => ({
   useQuery: (ref: never) => {
     const name = getFunctionName(ref);
     if (name === "reviewQueue:getForRun") return state.queue;
     if (name === "sessionNotes:listForRun") return state.notes;
+    if (name === "users:getCurrentUser") return state.me;
+    if (name === "projects:getProjectMembers") return state.members;
     return state.found;
   },
   useMutation: (ref: never) => {
     const name = getFunctionName(ref);
     return async (args: unknown) => {
       mutations.calls.push([name, args]);
+      if (mutations.hold) await mutations.hold;
+      if (mutations.fail.has(name)) throw new Error("offline");
       return name === "reviewFindings:propose" ? ["f1"] : null;
     };
   },
@@ -54,6 +64,8 @@ const suggestion = {
 beforeEach(() => {
   cleanup();
   mutations.calls = [];
+  mutations.fail.clear();
+  mutations.hold = null;
   state.queue = {
     total: 3,
     items: [
@@ -64,6 +76,11 @@ beforeEach(() => {
   };
   state.notes = [];
   state.found = { suggestions: [suggestion], findings: [] };
+  state.me = { _id: "ana" };
+  state.members = [
+    { userId: "ana", user: { name: "Ana Ruiz" } },
+    { userId: "ben", user: { name: "Ben Ito" } },
+  ];
 });
 
 describe("ReviewView", () => {
@@ -116,16 +133,71 @@ describe("ReviewView", () => {
       ]),
     );
     state.notes = [
-      { _id: "n1", sessionId: "s1", kind: "note", anchor: { kind: "session" }, body: "Wrong date", createdAt: 1 },
+      { _id: "n1", sessionId: "s1", authorUserId: "ana", kind: "note", anchor: { kind: "session" }, body: "Wrong date", createdAt: 1 },
     ];
     rerender(<ReviewView runId="r1" />);
     expect(screen.getByTestId("guess").textContent).toContain("Accept both spellings.");
   });
 
+  it("keeps the draft when the note doesn't save, and closes it once it does", async () => {
+    const user = userEvent.setup();
+    mutations.fail.add("sessionNotes:add");
+    render(<ReviewView runId="r1" />);
+    await user.click(screen.getByTestId("queue-row-s1"));
+    await user.click(screen.getByTestId("add-note"));
+    await user.type(screen.getByLabelText("Note"), "Wrong date");
+    await user.click(screen.getByTestId("save-note"));
+    expect(await screen.findByText("Couldn't save the note")).toBeTruthy();
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Wrong date");
+    mutations.fail.clear();
+    await user.click(screen.getByTestId("save-note"));
+    await waitFor(() => expect(screen.queryByTestId("composer")).toBeNull());
+    expect(mutations.calls.filter(([name]) => name === "sessionNotes:add")).toHaveLength(2);
+  });
+
+  it("takes no edits while a note saves, and takes them again if it fails", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    mutations.hold = new Promise<void>((resolve) => (release = resolve));
+    mutations.fail.add("sessionNotes:add");
+    render(<ReviewView runId="r1" />);
+    await user.click(screen.getByTestId("queue-row-s1"));
+    await user.click(screen.getByTestId("add-note"));
+    const note = screen.getByLabelText("Note") as HTMLTextAreaElement;
+    await user.type(note, "Wrong date{Enter}");
+    await user.type(note, " in turn 2");
+    expect(note.value).toBe("Wrong date");
+    expect(screen.getByRole("button", { name: "Missing step" })).toHaveProperty("disabled", true);
+    release();
+    expect(await screen.findByText("Couldn't save the note")).toBeTruthy();
+    await user.type(note, " in turn 2");
+    expect(note.value).toBe("Wrong date in turn 2");
+  });
+
+  it("leaves another session's draft open when an earlier save ends late", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    mutations.hold = new Promise<void>((resolve) => (release = resolve));
+    render(<ReviewView runId="r1" />);
+    await user.click(screen.getByTestId("queue-row-s1"));
+    await user.click(screen.getByTestId("add-note"));
+    await user.type(screen.getByLabelText("Note"), "Wrong date");
+    await user.click(screen.getByTestId("save-note"));
+    await user.click(screen.getByTestId("queue-row-s2"));
+    await user.click(screen.getByTestId("add-note"));
+    await user.type(screen.getByLabelText("Note"), "Second");
+    release();
+    await waitFor(() =>
+      expect(mutations.calls.filter(([name]) => name === "sessionNotes:add")).toHaveLength(1),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Second");
+  });
+
   it("shows an agent's empty note as nothing to note, apart from the member's own", async () => {
     const user = userEvent.setup();
     state.notes = [
-      { _id: "n1", sessionId: "s1", kind: "suggested", anchor: { kind: "session" }, body: "", createdAt: 1 },
+      { _id: "n1", sessionId: "s1", authorUserId: "ana", kind: "suggested", anchor: { kind: "session" }, body: "", createdAt: 1 },
     ];
     render(<ReviewView runId="r1" />);
     await user.click(screen.getByTestId("queue-row-s1"));
@@ -133,6 +205,30 @@ describe("ReviewView", () => {
     expect(within(note).getByText("Agent")).toBeTruthy();
     expect(within(note).getByText("Nothing to note.")).toBeTruthy();
     expect(screen.getByTestId("guess-hidden")).toBeTruthy();
+  });
+
+  it("shows each note's author, and counts a session read only from your own notes", async () => {
+    const user = userEvent.setup();
+    state.notes = [
+      { _id: "n1", sessionId: "s1", authorUserId: "ben", kind: "note", anchor: { kind: "session" }, body: "Wrong date", createdAt: 1 },
+      { _id: "n2", sessionId: "s2", authorUserId: "ben", kind: "nothing_to_note", anchor: { kind: "session" }, body: "", createdAt: 2 },
+      { _id: "n3", sessionId: "s3", authorUserId: "ana", kind: "nothing_to_note", anchor: { kind: "session" }, body: "", createdAt: 3 },
+    ];
+    const { rerender } = render(<ReviewView runId="r1" projectId="p1" />);
+    expect(screen.getByTestId("progress").textContent).toBe("1 of 3 read, 0 with notes");
+    expect(screen.getByLabelText("Not read yet", { selector: "[data-testid=queue-row-s1] *" })).toBeTruthy();
+    await user.click(screen.getByTestId("queue-row-s1"));
+    expect(within(screen.getByTestId("note-item")).getByTestId("note-author").textContent).toBe("Ben Ito");
+    // Ben's note doesn't unlock MCPJam's guess for Ana.
+    expect(screen.getByTestId("guess-hidden")).toBeTruthy();
+    await user.click(screen.getByTestId("queue-row-s3"));
+    expect(within(screen.getByTestId("note-item")).getByTestId("note-author").textContent).toBe("You");
+
+    // Ben sees the same notes the other way round.
+    state.me = { _id: "ben" };
+    rerender(<ReviewView runId="r1" projectId="p1" />);
+    expect(screen.getByTestId("progress").textContent).toBe("2 of 3 read, 1 with notes");
+    expect(within(screen.getByTestId("note-item")).getByTestId("note-author").textContent).toBe("Ana Ruiz");
   });
 
   it("accepts the card that shows as focused by keyboard, before any card is moved to", async () => {

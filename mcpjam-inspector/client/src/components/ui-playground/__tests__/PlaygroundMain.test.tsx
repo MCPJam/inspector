@@ -7227,8 +7227,24 @@ describe("PlaygroundMain", () => {
       expect(screen.getByText(warning)).toBeInTheDocument();
       expect(mockThread.mock.calls.at(-1)![0].messages).toEqual(mockUseChatSession.messages);
       expect(mockChatInputProps.mock.calls.at(-1)![0].submitDisabled).toBe(true);
+      expect(mockThread.mock.calls.at(-1)![0].onToolApprovalResponse).toBeUndefined();
       fireEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
       await waitFor(() => expect(mockUseChatSession.resetChat).toHaveBeenCalledOnce());
+    });
+
+    it("asks the owner to check a stopped write from another chat before sending here", async () => {
+      mockUseChatSession.messages = [{ id: "m1", role: "assistant", parts: [{ type: "text", text: "Saved response" }] }];
+      const warning = "A stopped action in another chat has an unknown result. Check it on the server before you retry it here.";
+      mockUseChatSession.stoppedTurnSendBlock = warning;
+      mockUseChatSession.submitBlocked = true;
+      mockUseChatSession.confirmOtherChatsChecked = vi.fn().mockResolvedValue(undefined);
+      render(<PlaygroundMain {...defaultProps} />);
+      expect(screen.getByText(warning)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Start a new chat" })).not.toBeInTheDocument();
+      expect(mockChatInputProps.mock.calls.at(-1)![0].submitDisabled).toBe(true);
+      expect(mockThread.mock.calls.at(-1)![0].onToolApprovalResponse).toBeUndefined();
+      fireEvent.click(screen.getByRole("button", { name: "I've checked it" }));
+      await waitFor(() => expect(mockUseChatSession.confirmOtherChatsChecked).toHaveBeenCalledOnce());
     });
 
     it.each([null, { browserSessionId: "logical", state: "active" }])("makes API history view-only and describes available control: %j", async (browser) => {
@@ -7239,7 +7255,7 @@ describe("PlaygroundMain", () => {
       expect(!!screen.queryByText(/You can take over its browser here/)).toBe(!!browser);
       const thread = mockThread.mock.calls.at(-1)![0];
       expect(thread.interactive).toBe(false);
-      await thread.onToolApprovalResponse({ id: "approval", approved: true });
+      await expect(thread.onToolApprovalResponse({ id: "approval", approved: true })).resolves.toBe(false);
       expect(mockUseChatSession.addToolApprovalResponse).not.toHaveBeenCalled();
     });
 

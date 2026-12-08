@@ -25,6 +25,7 @@ import { setRoundDecision, type ClimbDoc, type Round } from "./climb-api";
 import {
   CHANGE_WORD,
   VERDICT_WORD,
+  decisionSentence,
   formatMove,
   reasonSentence,
   runPath,
@@ -99,6 +100,10 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
           ) : null}
         </div>
       </div>
+
+      {decisionSentence(round) ? (
+        <p className="text-sm font-medium">{decisionSentence(round)}</p>
+      ) : null}
 
       {round.reasons.length > 0 ? (
         <ul className="flex flex-col gap-1 text-sm">
