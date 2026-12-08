@@ -8,20 +8,32 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/apis/directory-readiness-api", () => api);
 
-it("compares ChatGPT runs across versions of the selected package only", async () => {
+vi.mock("@/hooks/usePluginImportApi", () => {
+  const a = { pluginId: "a", versions: [{ pluginVersionId: "a_v1" }, { pluginVersionId: "a_v2" }] };
+  const b = { pluginId: "b", versions: [{ pluginVersionId: "b_v1" }] };
+  const packages = [a, b];
+  return {
+    usePluginVersion: (id?: string) =>
+      packages.find(({ versions }) => versions.some(({ pluginVersionId }) => pluginVersionId === id)),
+    useProjectPlugin: (id?: string) => packages.find(({ pluginId }) => pluginId === id),
+  };
+});
+
+it("compares versions of the displayed ChatGPT run's package only", async () => {
   const completed = { status: "completed", submissionId: "sub_1" };
   api.listServerReadinessRuns.mockResolvedValue([
     { ...completed, id: "current", pluginVersionId: "a_v2", updatedAt: 3 },
     { ...completed, id: "same_package", pluginVersionId: "a_v1", updatedAt: 2 },
     { ...completed, id: "other_package", pluginVersionId: "b_v1", updatedAt: 1 },
+    { ...completed, status: "failed", id: "failed_package_b", pluginVersionId: "b_v1", updatedAt: 4 },
   ]);
   const findings = [] as const;
   api.getHostedReadinessReport.mockResolvedValue({ findings });
 
+  const packages = [{ pluginId: "a" }, { pluginId: "b" }];
   const { result, rerender } = renderHook(
-    (versions) =>
-      useResultHistory("project", "server", "openai", "sub_1", "current", versions),
-    { initialProps: [{ pluginVersionId: "a_v1" }, { pluginVersionId: "a_v2" }] },
+    (id) => useResultHistory("project", "server", "openai", "sub_1", id, packages),
+    { initialProps: "current" },
   );
   await waitFor(() =>
     expect(result.current).toEqual({ checkedAt: 3, original: findings }),
@@ -32,7 +44,9 @@ it("compares ChatGPT runs across versions of the selected package only", async (
     "project",
   );
 
-  rerender([{ pluginVersionId: "new_package_v1" }]);
-  await waitFor(() => expect(result.current).toEqual({ unavailable: true }));
+  rerender("other_package");
+  await waitFor(() => expect(result.current).toEqual({ checkedAt: 1 }));
+  rerender("failed_package_b");
+  await waitFor(() => expect(result.current?.unavailable).toBe(true));
   expect(api.getHostedReadinessReport).toHaveBeenCalledTimes(1);
 });

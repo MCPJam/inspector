@@ -100,7 +100,7 @@ export function DirectoryChecks({
   )?.pluginVersionId;
   const resultsRunId = view?.resultsRunId ?? undefined;
   const history = useResultHistory(
-    projectId, server.id, flow.directory, submissionId, resultsRunId, plugin?.versions,
+    projectId, server.id, flow.directory, submissionId, resultsRunId, plugins,
   );
   const windowRun = run.run;
   const running =

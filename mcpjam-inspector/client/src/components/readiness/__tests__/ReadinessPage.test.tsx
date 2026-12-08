@@ -104,6 +104,14 @@ const api = vi.hoisted(() => ({
   recordSubmissionEvent: vi.fn(),
 }));
 vi.mock("@/lib/apis/directory-submissions-api", () => api);
+const history = vi.hoisted(() => ({
+  listServerReadinessRuns: vi.fn(),
+  getHostedReadinessReport: vi.fn(),
+}));
+vi.mock("@/lib/apis/directory-readiness-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/directory-readiness-api")>()),
+  ...history,
+}));
 vi.mock("@/components/plugins/AddPluginModal", () => ({
   AddPluginModal: ({ isOpen, onInstalled }: {
     isOpen: boolean;
@@ -114,13 +122,31 @@ vi.mock("@/components/plugins/AddPluginModal", () => ({
     </button>
   ) : null,
 }));
-vi.mock("@/hooks/usePluginImportApi", () => ({
-  useProjectPlugins: () => [{ pluginId: "plugin_one", displayName: "QA plugin" }],
-  useProjectPlugin: (id?: string) => id === "plugin_one" ? {
-    versions: [{ pluginVersionId: "version_7", declaredVersion: "1.2.0", status: "ready" }],
-  } : undefined,
-  usePluginVersion: () => undefined,
-}));
+vi.mock("@/hooks/usePluginImportApi", () => {
+  const packages = [
+    {
+      pluginId: "plugin_one",
+      displayName: "QA plugin",
+      servers: [],
+      versions: [
+        { pluginVersionId: "version_7", declaredVersion: "1.2.0", status: "ready" },
+        { pluginVersionId: "version_6", declaredVersion: "1.1.0", status: "ready" },
+      ],
+    },
+    {
+      pluginId: "plugin_two",
+      displayName: "Other QA plugin",
+      servers: [],
+      versions: [{ pluginVersionId: "version_b", declaredVersion: "2.0.0", status: "ready" }],
+    },
+  ];
+  return {
+    useProjectPlugins: () => packages,
+    useProjectPlugin: (id?: string) => packages.find(({ pluginId }) => pluginId === id),
+    usePluginVersion: (id?: string) =>
+      packages.find(({ versions }) => versions.some(({ pluginVersionId }) => pluginVersionId === id)),
+  };
+});
 vi.mock("@/hooks/usePluginsEnabled", () => ({
   usePluginsEnabledState: () => flag.plugins,
 }));
@@ -231,6 +257,8 @@ describe("ReadinessRoute", () => {
   beforeEach(() => {
     for (const mock of Object.values(api)) mock.mockReset();
     for (const mock of Object.values(plans)) mock.mockReset();
+    history.listServerReadinessRuns.mockReset().mockResolvedValue([]);
+    history.getHostedReadinessReport.mockReset();
     plans.getTestPlan.mockResolvedValue(null);
     plans.getToolTests.mockResolvedValue({ run: null, tools: [], inDoubt: [] });
     api.getDirectoryFlow.mockResolvedValue(CLAUDE_CONNECTOR_FLOW);
@@ -359,6 +387,36 @@ describe("ReadinessRoute", () => {
     expect(submit).toHaveTextContent("to fix");
     await userEvent.click(submit);
     expect(screen.getByRole("heading", { name: "Fields to fill" })).toBeVisible();
+  });
+
+  it("keeps the displayed ChatGPT comparison when the next package is selected", async () => {
+    const checked = {
+      ...pluginSubmission(),
+      resultsRunId: "current_a",
+      pluginId: "plugin_one",
+      pluginVersionId: "version_7",
+    };
+    api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
+    api.getDirectorySubmission.mockResolvedValue(checked);
+    api.listServerSubmissions.mockResolvedValue([checked]);
+    const completed = { status: "completed", submissionId: checked.id };
+    history.listServerReadinessRuns.mockResolvedValue([
+      { ...completed, id: "current_a", pluginVersionId: "version_7", updatedAt: 3 },
+      { ...completed, id: "original_a", pluginVersionId: "version_6", updatedAt: 2 },
+      { ...completed, id: "original_b", pluginVersionId: "version_b", updatedAt: 1 },
+    ]);
+    history.getHostedReadinessReport.mockResolvedValue({ findings: [] });
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
+    expect(await screen.findByText("0 new blockers")).toBeVisible();
+    await userEvent.click(screen.getByRole("combobox", { name: "Saved package" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Other QA plugin" }));
+    expect(screen.getByText("0 new blockers")).toBeVisible();
+    expect(history.getHostedReadinessReport).toHaveBeenCalledExactlyOnceWith(
+      "original_a", expect.any(AbortSignal), "proj_1",
+    );
   });
 
   it("shows the dated manual status for each directory on the same server", async () => {

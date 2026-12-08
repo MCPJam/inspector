@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import type { DirectoryFlow } from "@mcpjam/sdk/browser";
+import { usePluginVersion, useProjectPlugin } from "@/hooks/usePluginImportApi";
 import {
   getHostedReadinessReport,
   listServerReadinessRuns,
@@ -69,43 +70,42 @@ export function useResultHistory(
   readinessKind: DirectoryFlow["directory"],
   submissionId?: string,
   resultsRunId?: string,
-  packageVersions?: readonly { pluginVersionId: string }[],
+  plugins?: readonly { pluginId: string }[],
 ): RunHistory | undefined {
-  const load = useCallback(
-    async (signal: AbortSignal): Promise<RunHistory> => {
+  const loadRuns = useCallback(
+    async (signal: AbortSignal) => {
       const rows = await listServerReadinessRuns(
         { projectId, serverId, readinessKind },
         SCAN_LIMIT,
         signal,
       );
-      const completed = rows.filter((row) =>
-        row.submissionId === submissionId && row.status === "completed" &&
-        (readinessKind !== "openai" || packageVersions?.some(
-          (version) => version.pluginVersionId === row.pluginVersionId,
-        )),
+      const completed = rows.filter(
+        (row) => row.submissionId === submissionId && row.status === "completed",
       );
-      const current = completed.find((run) => run.id === resultsRunId);
-      // The oldest run on a full page is not a confirmed baseline.
-      if (rows.length === SCAN_LIMIT || !current) {
-        return { checkedAt: current?.updatedAt, unavailable: true };
-      }
-      const baseline = completed.at(-1) ?? current;
-      try {
-        const original =
-          baseline.id === current.id
-            ? undefined
-            : (await getHostedReadinessReport(baseline.id, signal, projectId))
-                .findings;
-        return { checkedAt: current.updatedAt, original };
-      } catch {
-        return { checkedAt: current.updatedAt, unavailable: true };
-      }
+      return { completed, current: completed.find((run) => run.id === resultsRunId), capped: rows.length === SCAN_LIMIT };
     },
-    [projectId, serverId, readinessKind, submissionId, resultsRunId, packageVersions],
+    [projectId, serverId, readinessKind, submissionId, resultsRunId],
   );
-  const history = useReadinessResource(
-    submissionId && resultsRunId ? load : undefined,
+  const history = useReadinessResource(submissionId && resultsRunId ? loadRuns : undefined);
+  const rows = history.state === "ready" ? history.value : undefined;
+  const current = rows?.current;
+  const isChatgpt = readinessKind === "openai";
+  const resultPackage = usePluginVersion(isChatgpt ? current?.pluginVersionId : null)?.pluginId;
+  const plugin = useProjectPlugin(plugins?.find(({ pluginId }) => pluginId === resultPackage)?.pluginId);
+  // The oldest run on a full page is not a confirmed baseline.
+  const baselineId = rows?.capped ? undefined : rows?.completed.filter((run) =>
+    !isChatgpt || plugin?.versions.some(({ pluginVersionId }) => pluginVersionId === run.pluginVersionId),
+  ).at(-1)?.id;
+  const loadReport = useCallback(
+    (signal: AbortSignal) => getHostedReadinessReport(baselineId ?? "", signal, projectId),
+    [baselineId, projectId],
   );
-  if (history.state === "error") return { unavailable: true };
-  return history.state === "ready" ? history.value : undefined;
+  const report = useReadinessResource(
+    current && baselineId && baselineId !== current.id ? loadReport : undefined,
+  );
+  if (history.state === "loading") return undefined;
+  const checkedAt = current?.updatedAt;
+  if (current && baselineId === current.id) return { checkedAt };
+  if (current && report.state === "ready") return { checkedAt, original: report.value.findings };
+  return { checkedAt, unavailable: true };
 }
