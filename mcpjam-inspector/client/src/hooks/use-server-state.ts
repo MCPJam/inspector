@@ -55,7 +55,7 @@ import {
   ensureAuthorizedForReconnect,
   type OAuthResult,
 } from "@/state/oauth-orchestrator";
-import { mockSignInTarget } from "@/state/mock-sign-in";
+import { MOCK_SIGN_IN_FLOW, mockSignInTarget } from "@/state/mock-sign-in";
 import {
   resolveOAuthProtocolSelection,
   type ServerFormData,
@@ -6333,7 +6333,7 @@ export function useServerState({
         if (mockSignIn) {
           const signedIn = await ensureAuthorizedForReconnect(mockSignIn, {
             ...signInCallbacks,
-            forceInteractiveFlow: true,
+            ...MOCK_SIGN_IN_FLOW,
             allowInteractiveOAuthFlow: options?.allowInteractiveOAuthFlow,
           });
           if (isStaleOp(serverName, token)) {

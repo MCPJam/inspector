@@ -5,7 +5,7 @@
  * flow runs there with no saved profile (so it asks for every scope).
  */
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useServerState } from "../use-server-state";
 import type { RemoteServer } from "../useProjects";
 import type { AppState, Project, ServerWithName } from "@/state/app-types";
@@ -16,12 +16,14 @@ const {
   mockEnsureAuthorizedForReconnect,
   mockTryResolveProjectServer,
   readStoredOAuthConfigMock,
+  initiateOAuthMock,
 } = vi.hoisted(() => ({
   mockListServers: vi.fn(),
   mockReconnectServer: vi.fn(),
   mockEnsureAuthorizedForReconnect: vi.fn(),
   mockTryResolveProjectServer: vi.fn(),
   readStoredOAuthConfigMock: vi.fn(),
+  initiateOAuthMock: vi.fn(),
 }));
 
 vi.mock("convex/react", () => ({ useConvex: () => ({ query: vi.fn() }) }));
@@ -36,7 +38,8 @@ vi.mock("@/state/mcp-api", () => ({
   reconnectServer: mockReconnectServer,
   getInitializationInfo: vi.fn(),
 }));
-vi.mock("@/state/oauth-orchestrator", () => ({
+vi.mock("@/state/oauth-orchestrator", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/state/oauth-orchestrator")>()),
   ensureAuthorizedForReconnect: mockEnsureAuthorizedForReconnect,
   markAuthChallengeSignedIn: vi.fn(() => 0),
   hasAuthChallengeAwaitingCallback: vi.fn(() => false),
@@ -48,7 +51,10 @@ vi.mock("@/lib/oauth/mcp-oauth", () => ({
   getStoredTokens: vi.fn(),
   clearOAuthData: vi.fn(),
   clearPendingOAuthAttempt: vi.fn(),
-  initiateOAuth: vi.fn(),
+  clearOAuthFlowState: vi.fn(),
+  initiateOAuth: initiateOAuthMock,
+  readStoredDiscoveryScopes: vi.fn(),
+  resolveStoredIssuer: vi.fn(),
   isElectronMcpCallbackState: () => false,
   readStoredOAuthConfig: readStoredOAuthConfigMock,
   resolveOAuthCustomHeaders: vi.fn(async () => undefined),
@@ -257,5 +263,85 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
     expectHostedSignIn(false);
     expect(readiness?.reauthServerNames).toEqual([mockRow.name]);
     expect(readiness?.failedServerNames).toEqual([]);
+  });
+
+  describe("through the real orchestrator", () => {
+    /** A mock row as the backend sends it: its address is a `URL`. */
+    const savedRow = (overrides: Partial<ServerWithName> = {}) => {
+      Object.assign(mockRow, {
+        config: { url: new URL("https://mock.mcpjam.invalid/mock1") },
+        useOAuth: false,
+        ...overrides,
+      });
+    };
+    const original = { ...mockRow };
+
+    beforeEach(async () => {
+      const actual = await vi.importActual<
+        typeof import("@/state/oauth-orchestrator")
+      >("@/state/oauth-orchestrator");
+      mockEnsureAuthorizedForReconnect.mockReset();
+      mockEnsureAuthorizedForReconnect.mockImplementation(
+        actual.ensureAuthorizedForReconnect,
+      );
+      // The redirect to the mock's consent page: initiate answers with no config.
+      initiateOAuthMock.mockReset();
+      initiateOAuthMock.mockResolvedValue({ success: true });
+    });
+    afterEach(() => {
+      for (const key of Object.keys(mockRow)) delete (mockRow as never)[key];
+      Object.assign(mockRow, original);
+    });
+
+    const expectRedirectToHostedSignIn = (outcome: unknown) => {
+      expect(initiateOAuthMock).toHaveBeenCalledTimes(1);
+      expect(initiateOAuthMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serverName: mockRow.name,
+          serverUrl: HOSTED,
+        }),
+      );
+      expect(outcome).toEqual({
+        status: "reauth",
+        error: `Reauthenticate ${mockRow.name} to continue.`,
+      });
+    };
+
+    it("turning the row on redirects to the mock's sign-in", async () => {
+      savedRow();
+      const { result } = renderWithMockRow();
+      let outcome: unknown;
+      await act(async () => {
+        // What the switch sends for a mock row.
+        outcome = await result.current.reconnectServerWithResult(mockRow.name, {
+          allowInteractiveOAuthFlow: true,
+        });
+      });
+      expectRedirectToHostedSignIn(outcome);
+    });
+
+    it("Reconnect redirects even when the row reads as Auto", async () => {
+      savedRow({ authMethod: "auto" });
+      const { result } = renderWithMockRow();
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.reconnectServerWithResult(mockRow.name);
+      });
+      expectRedirectToHostedSignIn(outcome);
+    });
+
+    it("leaves a tokenless Auto server that is not a mock without a redirect", async () => {
+      savedRow({
+        config: { url: new URL("https://mcp.acme.example/mcp") },
+        authMethod: "auto",
+      });
+      const { result } = renderWithMockRow();
+      let outcome: { status: string } | undefined;
+      await act(async () => {
+        outcome = await result.current.reconnectServerWithResult(mockRow.name);
+      });
+      expect(initiateOAuthMock).not.toHaveBeenCalled();
+      expect(outcome?.status).toBe("failed");
+    });
   });
 });

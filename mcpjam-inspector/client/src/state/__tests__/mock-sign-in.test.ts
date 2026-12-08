@@ -29,6 +29,14 @@ describe("mockSignInTarget", () => {
     });
   });
 
+  it("reads a row's address saved as a URL, as rows from the backend carry it", () => {
+    const row = server("https://mock.mcpjam.invalid/mock1");
+    row.config = { url: new URL("https://mock.mcpjam.invalid/mock1") } as never;
+    expect(
+      mockSignInTarget(row, { oauthRequired: true, oauthServerUrl: HOSTED }),
+    ).toMatchObject({ config: { url: HOSTED } });
+  });
+
   it("leaves every other failure and server alone", () => {
     expect(
       mockSignInTarget(server("https://real.example/mcp"), {

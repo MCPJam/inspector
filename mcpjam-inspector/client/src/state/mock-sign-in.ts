@@ -18,6 +18,28 @@ export interface MockSignInFailure {
 }
 
 /**
+ * Whether the row is a mock: its saved address is the placeholder. Rows read
+ * from the backend carry the address as a `URL`, not the declared string.
+ */
+export function isMockRow(server: Pick<ServerWithName, "config">): boolean {
+  const url: unknown = "url" in server.config ? server.config.url : undefined;
+  if (typeof url !== "string" && !(url instanceof URL)) return false;
+  return mockIdFromPlaceholderUrl(url) !== undefined;
+}
+
+/**
+ * The orchestrator options for a mock's sign-in. The mock row saves no auth
+ * method of its own, so its client-side mirrors would skip OAuth; and the
+ * backend has just said this mock needs sign-in, after the person connected
+ * it, so the Auto guard's "wait until the person confirms" is already met.
+ * Whether the flow may redirect stays with `allowInteractiveOAuthFlow`.
+ */
+export const MOCK_SIGN_IN_FLOW = {
+  forceInteractiveFlow: true,
+  interactiveOAuthConfirmed: true,
+} as const;
+
+/**
  * The server to run hosted OAuth for, at the mock's hosted address, when this
  * failure is a mock asking for sign-in; else `undefined`.
  */
@@ -26,8 +48,8 @@ export function mockSignInTarget(
   failure: MockSignInFailure,
 ): ServerWithName | undefined {
   const { config } = server;
-  if (!("url" in config) || typeof config.url !== "string") return undefined;
-  if (mockIdFromPlaceholderUrl(config.url) === undefined) return undefined;
+  if (!("url" in config) || config.url === undefined) return undefined;
+  if (!isMockRow(server)) return undefined;
   if (failure.oauthRequired !== true) return undefined;
   if (typeof failure.oauthServerUrl !== "string") return undefined;
   return {
