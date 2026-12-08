@@ -396,10 +396,10 @@ export function normalizeMCPConformanceConfig(
       config.loggingCapabilityProbe,
       "loggingCapabilityProbe",
     ),
-    absentParamHeaderProbe: normalizeToolProbe(
-      config.absentParamHeaderProbe,
-      "absentParamHeaderProbe",
-    ),
+    absentParamHeaderProbe:
+      config.absentParamHeaderProbe === null
+        ? null
+        : normalizeToolProbe(config.absentParamHeaderProbe, "absentParamHeaderProbe"),
     ...(config.logLevelFilteringProbe
       ? {
           logLevelFilteringProbe: normalizeLogProbe(

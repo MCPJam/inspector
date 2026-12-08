@@ -3131,7 +3131,7 @@ async function runModernCheck(
           const walk = await walkToolsOnce(ctx, state);
           const probe = ctx.config.absentParamHeaderProbe;
           return await runParamHeaderNotExpectedWhenAbsentCheck(meta, startedAt, {
-            fixtures: probe ? [probe] : ctx.config.fixtures.toolCalls,
+            fixtures: probe === undefined ? ctx.config.fixtures.toolCalls : probe ? [probe] : [],
             listing: {
               tools: walk.tools,
               complete: walk.termination === "complete" && !walk.malformedPage,

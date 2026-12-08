@@ -11,6 +11,7 @@ async function run(options: {
   refusal?: { status: number; code?: number };
   noFixture?: boolean;
   hangs?: boolean;
+  skipFixtures?: boolean;
 } = {}) {
   const requests: string[] = [];
   const calls: { headers: Headers; args: unknown }[] = [];
@@ -21,6 +22,7 @@ async function run(options: {
     checkIds: [ID],
     readinessIds: [],
     ...(options.hangs ? { checkTimeout: 50 } : {}),
+    ...(options.skipFixtures ? { absentParamHeaderProbe: null } : {}),
     fixtures: {
       toolCalls: options.noFixture ? [] : [{ ...FIXTURE, arguments: options.args }],
     },
@@ -123,5 +125,15 @@ describe("S488: absent tool parameter headers", () => {
     expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
     expect(check?.error?.message).toContain("The server did not answer within");
     expect(calls).toHaveLength(1);
+  });
+
+  it("does not call a fixture when scoped setup opts out of using fixtures", async () => {
+    const { check, calls } = await run({ skipFixtures: true });
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { missingInput: "absentParamHeaderProbe" },
+    });
+    expect(calls).toHaveLength(0);
   });
 });

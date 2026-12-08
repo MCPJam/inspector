@@ -688,7 +688,11 @@ export function protocolSdkFields(
       : {}),
     ...(request.absentParamHeaderProbe
       ? { absentParamHeaderProbe: request.absentParamHeaderProbe }
-      : {}),
+      : request.toolCallProbe &&
+          (request.checkIds === undefined ||
+            request.checkIds.includes("modern-param-header-not-expected-when-absent"))
+        ? { absentParamHeaderProbe: null }
+        : {}),
     ...(request.promptOverrides
       ? { promptOverrides: request.promptOverrides }
       : {}),

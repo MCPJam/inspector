@@ -68,6 +68,13 @@ describe("protocolSdkFields", () => {
     });
   });
 
+  it("does not let S488 call a tool chosen only for the output-schema check", () => {
+    expect(protocolSdkFields({ toolCallProbe: echo })).toEqual({
+      fixtures: { toolCalls: [echo] },
+      absentParamHeaderProbe: null,
+    });
+  });
+
   it("passes the log and input probes through under their own names", () => {
     const loud = { toolName: "loud", level: "error" as const };
     expect(

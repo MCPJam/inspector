@@ -238,8 +238,8 @@ export interface MCPConformanceConfig {
   };
   /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
-  /** Tool call for S488; otherwise S488 searches `fixtures.toolCalls`. */
-  absentParamHeaderProbe?: MCPConformanceConfig["inputRequiredProbe"];
+  /** S488 tool call. Unset uses fixtures; null opts out of using fixtures. */
+  absentParamHeaderProbe?: MCPConformanceConfig["inputRequiredProbe"] | null;
   /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
