@@ -1147,6 +1147,41 @@ describe("useChatSession hosted mode", () => {
     expect(result.current.isUsingOpenCodeDefault).toBe(false);
   });
 
+  it("sends an OpenCode temperature edit on the verified default without picking a model", () => {
+    mockState.stoppedTurnBlocksSend = false;
+    mockState.includeHaiku55 = true;
+    mockState.selectedModelId = haiku55.id;
+    mockState.selectedModelSelection = {
+      modelId: haiku55.id,
+      source: "hosted",
+      fallback: { provider: "none", model: "none" },
+    };
+    const { result, rerender } = renderHook(({ hostId }) => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", hostId },
+      harnessModelTarget: { harnessId: "opencode" },
+      preferredModelId: guestModel.id,
+      selectionIntent: "inherit",
+    }), {
+      initialProps: { hostId: "opencode-host" },
+      wrapper: ({ children }) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>,
+    });
+
+    expect(lastTransportOptions.body().model.id).toBe(guestModel.id);
+    expect(lastTransportOptions.body()).not.toHaveProperty("modelSelection");
+    act(() => result.current.setTemperature(0.9, true));
+    expect(lastTransportOptions.body()).toMatchObject({
+      model: { id: guestModel.id },
+      modelSelection: { modelId: guestModel.id, source: "hosted", settings: { temperature: 0.9 } },
+    });
+    expect(result.current.hasPickedModel).toBe(false);
+    expect(result.current.isUsingOpenCodeDefault).toBe(true);
+
+    rerender({ hostId: "other-opencode-host" });
+    expect(lastTransportOptions.body()).not.toHaveProperty("modelSelection");
+    expect(lastTransportOptions.body()).not.toHaveProperty("temperature");
+  });
+
   it.each(["claude-code", "codex", "copilot-cli", "cursor", "opencode"])(
     "asks to prepare a new %s chat's computer",
     (harnessId) => {

@@ -2378,6 +2378,10 @@ export function useChatSession(
   const [configuredSystemPrompt, setSystemPrompt] = useState(executionConfig?.systemPrompt ?? "");
   const systemPrompt = resolveSystemPrompt(configuredSystemPrompt, defaultSystemPrompt);
   const [temperatureOverride, setTemperatureOverride] = useState<number | undefined>(undefined);
+  const [openCodeDefaultTemperature, setOpenCodeDefaultTemperature] = useState<{
+    target: string;
+    value: number;
+  }>();
   /**
    * The scenario whose transcript this surface may resume across a refresh, or
    * null for every other surface.
@@ -3668,7 +3672,12 @@ export function useChatSession(
     environmentModel,
     hostedOrgModelConfig,
   ]);
-  const temperature = temperatureOverride ??
+  const defaultTemperatureEdit = !hostedScenarioId && isUsingOpenCodeDefault &&
+    openCodeDefaultTemperature?.target === hostedTargetKeyValue
+    ? openCodeDefaultTemperature.value
+    : undefined;
+  const requestTemperature = defaultTemperatureEdit ?? temperatureOverride;
+  const temperature = requestTemperature ??
     (savedSelection?.source !== "legacy" ? savedSelection?.settings?.temperature : undefined) ?? initialTemperature;
 
   // Reasoning effort, per model. The state holds only what this hook session
@@ -3735,13 +3744,17 @@ export function useChatSession(
     [effortKey, hostedTargetKeyValue, setPickedTarget, initialModelId, selectedModel, hostedOrgModelConfig],
   );
   const setTemperature = useCallback((value: number, userInitiated = false) => {
-    setTemperatureOverride(value);
+    if (userInitiated && isUsingOpenCodeDefault) {
+      setOpenCodeDefaultTemperature({ target: hostedTargetKeyValue, value });
+    } else {
+      setTemperatureOverride(value);
+      if (userInitiated) setPickedTarget(hostedTargetKeyValue);
+    }
     if (userInitiated) {
-      setPickedTarget(hostedTargetKeyValue);
       setEffortByModel((prev) => ({ ...prev, [effortKey]: undefined }));
       saveRememberedReasoningEffort(effortKey, undefined);
     }
-  }, [effortKey, hostedTargetKeyValue, setPickedTarget]);
+  }, [effortKey, hostedTargetKeyValue, isUsingOpenCodeDefault, setPickedTarget]);
   const setReasoningEffortForModel = useCallback(
     (model: ModelDefinition, effort: ModelReasoningEffort | undefined) => {
       const key = reasoningEffortMemoryKey(model);
@@ -3945,20 +3958,20 @@ export function useChatSession(
   // remains a deployment decision below, independent of this request shape.
   const shouldUseOrgAwareChatApi = isHostedTransport;
   const requestChoice = useMemo(() => chatRequestSelection({
-    intent: effectiveSelectionIntent,
+    intent: defaultTemperatureEdit === undefined ? effectiveSelectionIntent : "picked",
     selection: savedSelection,
     model: selectedModel,
     orgConfig: hostedOrgModelConfig,
     allowLocal: !HOSTED_MODE,
     harnessId,
-    temperature: temperatureOverride,
+    temperature: requestTemperature,
     effortLevels: reasoningEffortOptions(selectedModel,
       reasoningEffortRouteForRow(selectedModel, hostedOrgModelConfig), reasoningEffortHarness),
     effort: fixedReasoningEffort !== undefined ? fixedReasoningEffort :
       effortKey in effortByModel ? effortByModel[effortKey] ?? null : undefined,
-  }), [effectiveSelectionIntent, savedSelection, selectedModel, hostedOrgModelConfig, harnessId,
+  }), [defaultTemperatureEdit, effectiveSelectionIntent, savedSelection, selectedModel, hostedOrgModelConfig, harnessId,
     shouldUseOrgAwareChatApi, fixedReasoningEffort, effortKey, effortByModel,
-    temperatureOverride, reasoningEffortHarness]);
+    requestTemperature, reasoningEffortHarness]);
   const requestChoiceRef = useRef(requestChoice);
   requestChoiceRef.current = requestChoice;
   const requestEffort = requestChoice.kind === "picked" && requestChoice.selection.source !== "legacy"
