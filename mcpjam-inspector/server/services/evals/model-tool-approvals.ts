@@ -72,6 +72,7 @@ export function withEvalCaseHostToolApproval(
   approval: EvalCaseApprovalForTurn,
   serverId: string,
   toolName: string,
+  onClientDenial?: (toolCallId: string, decision: ClientDenial) => void,
 ): unknown {
   if (!tool || typeof tool !== "object" || !("execute" in tool)) return tool;
   const { execute } = tool;
@@ -85,7 +86,10 @@ export function withEvalCaseHostToolApproval(
       const answer = await approval.decide({
         serverId, toolName, input, invocationId: options.toolCallId, signal: options.abortSignal,
       });
-      if (answer !== "approved") return caseApprovalBlockedResult(answer);
+      if (answer !== "approved") {
+        onClientDenial?.(options.toolCallId, answer);
+        return caseApprovalBlockedResult(answer);
+      }
       options.abortSignal?.throwIfAborted();
       return execute.call(tool, input, options);
     },

@@ -197,26 +197,33 @@ export function refusedCallResult(text = SYNTHETIC_SESSION_APPROVAL_DENIAL) {
   };
 }
 
-export function caseApprovalBlockedResult(answer: ClientDenial, native = false) {
-  const result = answer === "refused"
+export function caseApprovalBlockedResult(answer: ClientDenial) {
+  return answer === "refused"
     ? refusedCallResult()
     : {
         content: [{ type: "text" as const, text: RECORDED_APPROVAL_DENIAL }],
         [CLIENT_DENIAL_MARKER]: "denied" as const,
       };
-  if (!native) return result;
-  // Native clients validate structuredContent against the tool's success schema
-  // and may drop custom result fields, so carry the denial in the error text.
-  return {
-    ...result,
-    isError: true,
-    content: [{ type: "text" as const, text: nativeCaseDenialText(answer) }],
-  };
 }
 
-function nativeCaseDenialText(answer: ClientDenial): string {
-  const reason = answer === "denied" ? RECORDED_APPROVAL_DENIAL : SYNTHETIC_SESSION_APPROVAL_DENIAL;
-  return `${reason}\n[${CLIENT_DENIAL_MARKER}:${answer}]`;
+export function nativeDenialReceiptOf(output: unknown): { decision: ClientDenial; receipt: string } | undefined {
+  const text = textOutputValue(output) ?? output;
+  const decoded = typeof text === "string" && text.includes(CLIENT_DENIAL_MARKER)
+    ? parsedJson(text)
+    : text;
+  const content = Array.isArray(decoded) ? decoded
+    : decoded && typeof decoded === "object" && "content" in decoded ? decoded.content
+      : undefined;
+  const block: unknown = Array.isArray(content) && content.length === 1 ? content[0] : undefined;
+  const blockText = block && typeof block === "object" && "type" in block &&
+    block.type === "text" && "text" in block ? block.text : undefined;
+  const candidate = typeof blockText === "string" ? blockText : text;
+  if (typeof candidate !== "string") return;
+  const match = /\n\[mcpjamClientDenial:(denied|refused):([A-Za-z0-9_-]{43})\]$/.exec(candidate.trimEnd());
+  const [_, decision, receipt] = match ?? [];
+  if ((decision === "denied" || decision === "refused") && receipt) {
+    return { decision, receipt };
+  }
 }
 
 /** The result of a call the simulated user was asked about and denied. It
@@ -233,11 +240,16 @@ export function personaDeniedCallResult() {
 export function refusedCallResultOf(
   output: unknown,
 ): Record<string, unknown> | undefined {
-  const result = clientDenialResultOf(output);
-  return clientDenialOf(result) === "refused" ? result : undefined;
+  const result = unwrapClientDenialOutput(output);
+  if (!result) return undefined;
+  const direct = clientDenialOf(result);
+  if (direct) return direct === "refused" ? result : undefined;
+  return clientDenialOf(result.structuredContent) === "refused"
+    ? { ...result, [CLIENT_DENIAL_MARKER]: "refused" }
+    : undefined;
 }
 
-export function clientDenialResultOf(
+function unwrapClientDenialOutput(
   output: unknown,
 ): Record<string, unknown> | undefined {
   const text = textOutputValue(output) ?? output;
@@ -245,25 +257,9 @@ export function clientDenialResultOf(
     typeof text === "string" && text.includes(CLIENT_DENIAL_MARKER)
       ? parsedJson(text)
       : text;
-  const content = Array.isArray(result) ? result
-    : result && typeof result === "object" && "content" in result ? result.content
+  return result !== null && typeof result === "object" && !Array.isArray(result)
+    ? result as Record<string, unknown>
     : undefined;
-  const block: unknown = Array.isArray(content) && content.length === 1 ? content[0] : undefined;
-  const blockText = block && typeof block === "object" && "type" in block &&
-    block.type === "text" && "text" in block ? block.text : undefined;
-  for (const answer of ["denied", "refused"] as const) {
-    const marker = nativeCaseDenialText(answer);
-    if ([text, blockText].some((value) => typeof value === "string" && value.trimEnd().endsWith(marker))) {
-      return { ...caseApprovalBlockedResult(answer), isError: true };
-    }
-  }
-  if (result === null || typeof result !== "object") return undefined;
-  if (CLIENT_DENIAL_MARKER in result && clientDenialOf(result)) return result;
-  // Results from older Copilot turns may carry the marker in structuredContent.
-  const structuredDenial = "structuredContent" in result
-    ? clientDenialOf(result.structuredContent)
-    : undefined;
-  return structuredDenial ? { ...result, [CLIENT_DENIAL_MARKER]: structuredDenial } : undefined;
 }
 
 /** The text of an AI SDK `{ type: "text" | "error-text", value }` output. */
