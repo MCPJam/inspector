@@ -454,7 +454,7 @@ describe("suite run review", () => {
     );
     const servers = screen.getByTestId("run-review-servers");
     expect(servers).toHaveTextContent("everything");
-    expect(servers.parentElement).toContainElement(
+    expect(servers).toContainElement(
       screen.getByRole("button", { name: "Suite settings" }),
     );
   });

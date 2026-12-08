@@ -34,6 +34,10 @@ import {
 import { OrgProviderSetupNotice, RunPreflightNotices } from "./run-preflight-notices";
 import { PreflightNotice } from "./preflight-notice";
 import { RunReviewServers } from "./run-review-servers";
+import {
+  RunReviewServerConfiguration,
+  type ServerConfigurationTarget,
+} from "./run-review-server-configuration";
 import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
 import { UncertainWritesCheck } from "./uncertain-writes-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
@@ -218,6 +222,8 @@ export function SuiteRunReviewContent({
     ),
   );
   const [starting, setStarting] = useState(false);
+  const [serverConfiguration, setServerConfiguration] =
+    useState<ServerConfigurationTarget | null>(null);
   const [mode, setMode] = useState<RunMode>("live");
   // Only a frozen run names its mode; a live one sends what it always has.
   const modeOption = mode === "frozen" ? { mode } : {};
@@ -379,7 +385,8 @@ export function SuiteRunReviewContent({
     <Sheet
       open
       onOpenChange={(open) => {
-        if (!open && !starting) onClose();
+        // A Configure modal can dismiss on the same event as the sheet.
+        if (!open && !starting && !serverConfiguration) onClose();
       }}
     >
       <SheetContent
@@ -402,35 +409,31 @@ export function SuiteRunReviewContent({
             </p>
           )}
           {scopedPreflight?.serverNames?.length || onEditSettings ? (
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
-              {scopedPreflight?.serverNames?.length ? (
-                <RunReviewServers
-                  preflight={scopedPreflight}
-                  launchFailure={connectionFailureIsInline ? connectionError : null}
-                  disabled={starting}
-                  onConnectingChange={setConnecting}
-                  onRetry={(name) => {
-                    if (!connectionError) return;
-                    const remaining = connectionError.serverRefs.filter(
-                      (ref) => scopedPreflight.serverName(ref) !== name,
-                    );
-                    setConnectionError(
-                      remaining.length
-                        ? new EvalServerConnectionError(
-                            connectionError.message,
-                            remaining,
-                            connectionError.detail,
-                          )
-                        : null,
-                    );
-                  }}
-                />
-              ) : null}
-              {onEditSettings && (
+            <RunReviewServers
+              preflight={scopedPreflight}
+              launchFailure={connectionFailureIsInline ? connectionError : null}
+              disabled={starting}
+              onConnectingChange={setConnecting}
+              onConfigure={setServerConfiguration}
+              onRetry={(name) => {
+                if (!connectionError || !scopedPreflight) return;
+                const remaining = connectionError.serverRefs.filter(
+                  (ref) => scopedPreflight.serverName(ref) !== name,
+                );
+                setConnectionError(
+                  remaining.length
+                    ? new EvalServerConnectionError(
+                        connectionError.message,
+                        remaining,
+                        connectionError.detail,
+                      )
+                    : null,
+                );
+              }}
+              suiteSettingsAction={onEditSettings && (
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
-                  className="h-7 px-2 text-muted-foreground"
                   disabled={starting}
                   onClick={() => {
                     onClose();
@@ -441,7 +444,7 @@ export function SuiteRunReviewContent({
                   Suite settings
                 </Button>
               )}
-            </div>
+            />
           ) : null}
         </SheetHeader>
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
@@ -646,6 +649,12 @@ export function SuiteRunReviewContent({
           </Button>
         </div>
       </SheetContent>
+      {serverConfiguration && (
+        <RunReviewServerConfiguration
+          {...serverConfiguration}
+          onClose={() => setServerConfiguration(null)}
+        />
+      )}
     </Sheet>
   );
 }

@@ -33,7 +33,6 @@ import {
 import { useOrgModelsHandoff } from "@/hooks/use-org-models-handoff";
 import { convexErrMessage } from "@/lib/convex-error";
 import { getMcpServerDisplayName } from "@/lib/mcp-server-display-name";
-import { buildProjectServerPath } from "@/lib/app-navigation";
 import {
   classifyModelIdProvider,
   isVendorAccountModel,
@@ -87,10 +86,9 @@ export type RunPreflightState = RunPreflight & {
   serverName: (ref: string) => string;
   serverConnection?: (name: string) => {
     connected: boolean;
-    configurePath?: string;
+    serverId?: string;
   } | undefined;
   connect?: (ref: string, options?: { reconnect: boolean }) => Promise<string | null>;
-  disconnect?: (name: string) => void;
   manageModels?: () => void;
 };
 
@@ -571,12 +569,11 @@ export function useSuiteRunPreflight({
       if (!runtime && !saved) return undefined;
       return {
         connected: runtime?.connectionStatus === "connected",
-        configurePath: saved ? buildProjectServerPath(saved._id) : undefined,
+        serverId: saved?._id,
       };
     },
     ...(actions
       ? {
-          disconnect: actions.runtimeDisconnectServer,
           connect: async (ref: string, options?: { reconnect: boolean }) => {
             const name = getMcpServerDisplayName(ref, {
               remoteServers: projectServers,

@@ -7,7 +7,7 @@ import {
 } from "@mcpjam/design-system/alert";
 import { OrgProviderSetupNotice } from "@/components/evaluate/run-preflight-notices";
 import { RunReviewServers } from "@/components/evaluate/run-review-servers";
-import { buildProjectServerPath } from "@/lib/app-navigation";
+import { Button } from "@mcpjam/design-system/button";
 import { EvalServerConnectionError } from "@/lib/eval-launch-reason";
 import { ErrorCard } from "@/components/ui/error-card";
 import { BeforeAfter, Panel, SurfaceFrame } from "./_support/layout";
@@ -194,16 +194,15 @@ function RunSetupNoticeExample() {
     serverName: (ref: string) => ref,
     serverConnection: () => ({
       connected: false,
-      configurePath: buildProjectServerPath("excalidraw"),
     }),
     connect: async () => "Couldn't connect to Excalidraw (App).",
-    disconnect: () => {},
     manageModels: () => {},
   };
   return (
     <div className="max-w-xl space-y-2">
       <RunReviewServers
         preflight={preflight}
+        suiteSettingsAction={<Button variant="outline" size="sm">Suite settings</Button>}
         disabled={false}
         onConnectingChange={() => {}}
       />

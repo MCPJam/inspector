@@ -1,7 +1,6 @@
-import { useState } from "react";
-import { MoreVertical, Settings2 } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { MoreVertical, Plug, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import { Switch } from "@mcpjam/design-system/switch";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,32 +8,40 @@ import {
   DropdownMenuTrigger,
 } from "@mcpjam/design-system/dropdown-menu";
 import { navigateApp, routePaths } from "@/lib/app-navigation";
+import { useAppRouteContext } from "@/lib/app-route-context";
 import type { EvalServerConnectionError } from "@/lib/eval-launch-reason";
+import type { ServerWithName } from "@/hooks/use-app-state";
 import { ServerLabel } from "../evals/account-picker";
 import { PreflightNotice } from "./preflight-notice";
+import type { ServerConfigurationTarget } from "./run-review-server-configuration";
 import type { RunPreflightState } from "./suite-run-preflight";
 
 export function RunReviewServers({
   preflight,
+  suiteSettingsAction,
   launchFailure,
   disabled,
   onConnectingChange,
+  onConfigure,
   onRetry,
 }: {
-  preflight: RunPreflightState;
+  preflight?: RunPreflightState;
+  suiteSettingsAction?: ReactNode;
   launchFailure?: EvalServerConnectionError | null;
   disabled: boolean;
   onConnectingChange: (connecting: boolean) => void;
+  onConfigure?: (target: ServerConfigurationTarget) => void;
   onRetry?: (name: string) => void;
 }) {
   const [connecting, setConnecting] = useState<string | null>(null);
-  const [failure, setFailure] = useState<{
-    name: string;
+  const [failures, setFailures] = useState<Map<string, {
     message: string;
     reconnect: boolean;
-  } | null>(null);
-  const { connect, disconnect, serverConnection, serverName, serverNames } =
-    preflight;
+  }>>(new Map());
+  const route = useAppRouteContext();
+  const serverConfigs: Record<string, ServerWithName> | undefined =
+    route?.displayServerConfigs;
+  const connect = preflight?.connect;
 
   const connectServer = async (
     name: string,
@@ -44,92 +51,93 @@ export function RunReviewServers({
     if (!connect || connecting !== null) return;
     setConnecting(name);
     onConnectingChange(true);
+    let message: string | null;
     try {
-      const message = reconnect
+      message = reconnect
         ? await connect(ref, { reconnect: true })
         : await connect(ref);
-      setFailure(message ? { name, message, reconnect } : null);
     } catch (error) {
       console.warn("[Set up run] Connect failed.", error);
-      setFailure({ name, message: `Couldn't connect to ${name}.`, reconnect });
+      message = `Couldn't connect to ${name}. Check that the server is running.`;
     } finally {
       onRetry?.(name);
       setConnecting(null);
       onConnectingChange(false);
     }
+    setFailures((previous) => {
+      const updated = new Map(previous);
+      if (message) updated.set(name, { message, reconnect });
+      else updated.delete(name);
+      return updated;
+    });
   };
 
-  const rows = (serverNames ?? []).map((name) => ({
+  const rows = (preflight?.serverNames ?? []).map((name) => ({
     name,
-    connection: serverConnection?.(name),
+    connection: preflight?.serverConnection?.(name),
   }));
   const launchFailures = new Map(
-    launchFailure?.serverRefs.map((ref) => [serverName(ref), ref]),
+    launchFailure?.serverRefs.map((ref) => [preflight?.serverName(ref), ref]),
   );
   const actionsDisabled = disabled || connecting !== null;
 
   return (
-    <div className="min-w-0 flex-1 space-y-2" data-testid="run-review-servers">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-center gap-2" data-testid="run-review-servers">
         {rows.map(({ name, connection }) => {
-          const configurePath = connection?.configurePath;
+          const server = onConfigure ? serverConfigs?.[name] : undefined;
+          if (!server && !(connection && connect)) {
+            return <ServerLabel key={name} name={name} />;
+          }
           return (
-            <div key={name} className="inline-flex min-w-0 items-center gap-2">
-              <ServerLabel name={name} />
-              {connection && connect && disconnect && (
-                <Switch
-                  checked={connection.connected}
+            <DropdownMenu key={name} modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-w-0"
                   disabled={actionsDisabled}
-                  aria-label={`${name} connection`}
+                  aria-label={`Actions for ${name}`}
                   aria-busy={connecting === name}
-                  onCheckedChange={(checked) => {
-                    if (checked) {
-                      void connectServer(name, name);
-                    } else {
-                      setFailure(null);
-                      disconnect(name);
-                    }
-                  }}
-                />
-              )}
-              {configurePath && (
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-7"
-                      disabled={actionsDisabled}
-                      aria-label={`Actions for ${name}`}
-                    >
-                      <MoreVertical aria-hidden />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onSelect={() => navigateApp(configurePath)}
-                    >
-                      <Settings2 aria-hidden />
-                      Configure
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </div>
+                >
+                  <ServerLabel className="text-current" name={name} />
+                  <MoreVertical aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                {connection && connect && (
+                  <DropdownMenuItem
+                    onSelect={() => void connectServer(name, name, connection.connected)}
+                  >
+                    <Plug aria-hidden />
+                    {connection.connected ? "Reconnect" : "Connect"}
+                  </DropdownMenuItem>
+                )}
+                {server && (
+                  <DropdownMenuItem
+                    onSelect={() => onConfigure?.({ server, serverId: connection?.serverId })}
+                  >
+                    <Settings2 aria-hidden />
+                    Configure
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           );
         })}
+        {suiteSettingsAction}
       </div>
       {rows.map(({ name, connection }) => {
         const failedRef = launchFailures.get(name);
+        const failure = failures.get(name);
         const manualMessage =
-          failure?.name === name &&
-          (!connection?.connected || failure.reconnect)
+          failure && (!connection?.connected || failure.reconnect)
             ? failure.message
             : null;
         if (!manualMessage && !failedRef) return null;
         // A hosted launch uses a fresh connection, so its refusal can arrive
-        // even when the browser's switch says it already has a connection.
+        // even when the browser already has a connection.
         const canConnect = Boolean(connection && connect);
         return (
           <PreflightNotice
@@ -147,10 +155,9 @@ export function RunReviewServers({
                       failedRef ?? name,
                       connection?.connected,
                     );
-                  } else
-                    navigateApp(
-                      connection?.configurePath ?? routePaths.servers,
-                    );
+                  } else {
+                    navigateApp(routePaths.servers);
+                  }
                 }}
               >
                 {connecting === name
@@ -162,7 +169,7 @@ export function RunReviewServers({
             }
           >
             <div role="alert">
-              <p>{manualMessage ?? `Couldn't connect to ${name}.`}</p>
+              <p>{manualMessage ?? launchFailure?.message}</p>
               {failedRef && launchFailure?.detail && (
                 <p>{launchFailure.detail}</p>
               )}

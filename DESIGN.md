@@ -555,9 +555,10 @@ checklist with the controls, notices and footer all visible.
 and a missing judge both depend on adding an eligible organization provider
 when the organization requires its own keys and has no eligible models.
 Show one blocker with **Manage AI providers**. Once eligible models exist,
-show the remaining model and judge corrections next to their controls. Since
-**Start run** can attempt to connect a disconnected server, show its connection
-switch and put **Configure** in the overflow menu. If the attempt fails, show
+show the remaining model and judge corrections next to their controls.
+**Start run** can attempt to connect a disconnected server. Put **Connect** or
+**Reconnect** and **Configure** in the server's overflow menu. Open configuration
+over the run sheet so the user can return to their setup. If an attempt fails, show
 an inline message with **Connect**. Omit “Fix the setup problem above before running” when
 the visible messages already explain what needs to change.
 
