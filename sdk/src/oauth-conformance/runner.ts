@@ -39,7 +39,7 @@ import {
   runInvalidClientCheck,
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
-import { runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
+import { readMcpProbeResponse, runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
@@ -302,9 +302,10 @@ async function probeAuthorizationRequirement(
   trackedRequest: TrackedRequestFn,
 ): Promise<{ requirement: AuthorizationRequirement; detail: string }> {
   try {
-    const response = await trackedRequest(
-      buildUnauthenticatedMcpRequest(config),
-    );
+    const request = buildUnauthenticatedMcpRequest(config);
+    const response = await trackedRequest(request, {
+      readBody: (response) => readMcpProbeResponse(response, request.body.id),
+    });
 
     if (response.status >= 200 && response.status < 300) {
       // SERVING ANONYMOUSLY IS NOT THE SAME AS HAVING NO AUTHORIZATION. A

@@ -8,14 +8,14 @@ const REQUEST_ID = 999;
 const REJECTION_FORMAT = "oauth_invalid_token";
 const MAX_REDIRECTS = 20;
 
-function isProbeReply(message: unknown): message is { result?: unknown; error?: unknown } {
+function isProbeReply(message: unknown, requestId: unknown): message is { result?: unknown; error?: unknown } {
   return (
     typeof message === "object" &&
     message !== null &&
     "jsonrpc" in message &&
     message.jsonrpc === "2.0" &&
     "id" in message &&
-    message.id === REQUEST_ID
+    message.id === requestId
   );
 }
 
@@ -24,7 +24,7 @@ function hasProbeResult(body: unknown, headers: Headers): boolean {
     typeof body === "string" && isEventStream(headers.get("content-type") ?? "")
       ? parseSseEvents(body).filter((event) => event.terminated).map((event) => event.json)
       : [body];
-  return replies.some((reply) => isProbeReply(reply) && "result" in reply);
+  return replies.some((reply) => isProbeReply(reply, REQUEST_ID) && "result" in reply);
 }
 
 function probeRedirectUrl(url: string, status: number, headers: Headers): string | undefined {
@@ -45,7 +45,7 @@ function probeRedirectUrl(url: string, status: number, headers: Headers): string
 
 // Streamable HTTP may keep the connection open after replying. Keep the
 // original text as evidence, but stop reading as soon as the probe is answered.
-async function readInvalidTokenResponse(response: Response): Promise<string> {
+export async function readMcpProbeResponse(response: Response, requestId: unknown): Promise<string> {
   if (!response.body || !isEventStream(response.headers.get("content-type") ?? "")) {
     return response.text();
   }
@@ -59,7 +59,7 @@ async function readInvalidTokenResponse(response: Response): Promise<string> {
       text += value;
       const drained = drainFrames(rest + value);
       rest = drained.rest;
-      if (drained.frames.some(({ json }) => isProbeReply(json) && ("result" in json || "error" in json))) {
+      if (drained.frames.some(({ json }) => isProbeReply(json, requestId) && ("result" in json || "error" in json))) {
         await reader.cancel();
         return text;
       }
@@ -110,7 +110,10 @@ export async function runInvalidTokenChecks(
     let url = request.url;
     const visited = new Set([startUrl.href]);
     for (;;) {
-      response = await trackedRequest({ ...request, url }, { redirect: "manual", readBody: readInvalidTokenResponse });
+      response = await trackedRequest({ ...request, url }, {
+        redirect: "manual",
+        readBody: (response) => readMcpProbeResponse(response, REQUEST_ID),
+      });
       const headers = new Headers(response.headers);
       if (hasProbeResult(response.body, headers)) {
         return [
