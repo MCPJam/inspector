@@ -12,6 +12,7 @@ import {
   findInvalidSchemas,
   findUncallableInputs,
   validateMockDefinition,
+  type MockBindingIssue,
   type MockDefinition,
   type MockIssue,
 } from "@mcpjam/sdk/mocks";
@@ -125,6 +126,28 @@ export function assertCallable(definition: MockDefinition, tools: Tool[] | undef
     ...(tools ? checkSavedOutputs(definition, tools) : []),
   ];
   if (issues.length > 0) throw invalidDefinition(issues);
+}
+
+/**
+ * The `auth.tools` keys a refreshed listing would leave behind: each names a
+ * tool the definition does not and the live listing no longer has. Saved with
+ * that listing, the next save refuses them, so a refresh preview names them.
+ */
+export function staleAuthTools(
+  definition: MockDefinition,
+  tools: Tool[],
+): MockBindingIssue[] {
+  const live = new Set(tools.map((tool) => tool.name));
+  const own = definition.tools ?? {};
+  return Object.keys(definition.auth?.tools ?? {})
+    .filter((name) => !Object.hasOwn(own, name) && !live.has(name))
+    .map((name) => ({
+      path: `auth.tools.${name}`,
+      tool: name,
+      realTool: name,
+      code: "target_missing" as const,
+      message: `auth.tools names "${name}", which the real server no longer lists. Remove auth.tools.${name}, or add "${name}" to the definition's tools.`,
+    }));
 }
 
 /** The tools of a saved listing (the text B1 stores with a version), or undefined when there is none. */

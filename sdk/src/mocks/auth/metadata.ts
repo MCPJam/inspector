@@ -4,6 +4,7 @@
  * metadata. Each well-known URL puts the well-known segment between the origin
  * and the path, as both RFCs require for an identifier with a path.
  */
+import { trimTrailingSlashes } from "../../deployment/address.js";
 import type { MockAuthSettings } from "./read-auth.js";
 
 export interface MockAuthUrls {
@@ -20,7 +21,7 @@ export interface MockAuthUrls {
 
 /** Every sign-in address of a mock hosted at `origin`, such as `https://app.mcpjam.com`. */
 export function mockAuthUrls(origin: string, mockId: string): MockAuthUrls {
-  const base = origin.replace(/\/+$/, "");
+  const base = trimTrailingSlashes(origin);
   const resourcePath = `/api/web/mock-mcp/${encodeURIComponent(mockId)}`;
   const issuerPath = `/api/web/mock-auth/${encodeURIComponent(mockId)}`;
   const issuer = `${base}${issuerPath}`;

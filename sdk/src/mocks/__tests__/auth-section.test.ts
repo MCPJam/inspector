@@ -393,6 +393,30 @@ describe("challenges", () => {
     );
   });
 
+  it("keeps line breaks and other control characters out of the header", () => {
+    const description =
+      "Sign in.\r\nThen retry.\u0000Ada's orders\u2014all of them.";
+    const challenge = insufficientScopeChallenge({
+      resourceMetadata,
+      scopes: ["orders:write"],
+      description,
+    });
+    expect(challenge.wwwAuthenticate).toBe(
+      `Bearer error="insufficient_scope", error_description="Sign in. Then retry. Ada's orders all of them.", scope="orders:write", resource_metadata="${resourceMetadata}"`
+    );
+    expect(
+      () => new Headers({ "WWW-Authenticate": challenge.wwwAuthenticate })
+    ).not.toThrow();
+    expect(challenge.body.error_description).toBe(description);
+    const result = toolResultChallenge({
+      resourceMetadata,
+      scopes: ["orders:write"],
+      description,
+    });
+    expect(result.content[0]?.text).toBe(description);
+    expect(result._meta[MOCK_AUTH_META_KEY][0]).not.toMatch(/[\r\n\0]/);
+  });
+
   it("puts the same challenge in a tool result, as a list", () => {
     const result = toolResultChallenge({
       resourceMetadata,
@@ -432,5 +456,38 @@ describe("auth as a server-wide setting", () => {
     if (!patched.ok) return;
     expect(patched.definition.auth).toEqual({ ...LAZY, faults: [] });
     expect(validateMockDefinition(patched.definition).ok).toBe(true);
+  });
+
+  it("accepts the retry of a removal that pruned its parent", () => {
+    const edit = { path: ["auth", "tokens", "refreshTokens"], remove: true };
+    const first = applyFieldEdit(
+      { auth: { scopes: SCOPES, tokens: { refreshTokens: false } } },
+      edit
+    );
+    if (!first.ok) throw new Error(first.message);
+    expect(first.definition.auth).toEqual({ scopes: SCOPES });
+    const retry = applyFieldEdit(first.definition, edit);
+    expect(retry).toMatchObject({ ok: true, definition: first.definition });
+    expect(
+      applyFieldEdit({ auth: { scopes: SCOPES, tokens: 5 } } as never, edit)
+    ).toMatchObject({ ok: false });
+  });
+
+  it("keeps an emptied auth section, so validation refuses the missing scopes", () => {
+    const emptied = applyFieldEdit(
+      { auth: { scopes: SCOPES } },
+      { path: ["auth", "scopes"], remove: true }
+    );
+    if (!emptied.ok) throw new Error(emptied.message);
+    expect(emptied.definition).toEqual({ auth: {} });
+    const checked = validateMockDefinition(emptied.definition);
+    expect(checked.ok ? [] : checked.issues.map((i) => i.path)).toContain(
+      "auth.scopes"
+    );
+    const removed = applyFieldEdit(definition, {
+      path: ["auth"],
+      remove: true,
+    });
+    expect(removed).toMatchObject({ ok: true, definition: {} });
   });
 });

@@ -22,8 +22,14 @@ export interface MockHttpChallenge {
   body: { error: string; error_description?: string };
 }
 
-/** RFC 9110 quoted-string: backslashes and quotes are escaped. */
-const quote = (value: string) => `"${value.replace(/[\\"]/g, "\\$&")}"`;
+/**
+ * RFC 9110 quoted-string: backslashes and quotes are escaped. A header value
+ * holds printable ASCII only (RFC 6750 asks the same of `error_description`),
+ * so each run of anything else, such as a line break, becomes one space. The
+ * body and the tool-result text keep the original.
+ */
+const quote = (value: string) =>
+  `"${value.replace(/[^\x20-\x7e]+/g, " ").replace(/[\\"]/g, "\\$&")}"`;
 
 function bearer(input: MockChallengeInput, error: string | undefined): string {
   const params: [string, string | undefined][] = [

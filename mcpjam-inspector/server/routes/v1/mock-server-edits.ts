@@ -27,6 +27,7 @@ import {
   discoveryOf,
   listedToolNames,
   savedTools,
+  staleAuthTools,
   translateMockWriteError,
   validatedDefinition,
 } from "./mock-server-support.js";
@@ -138,7 +139,10 @@ export async function refreshMock(
   const live = await readRealServer(c, projectId, head.baseServerId);
   const definition: MockDefinition = JSON.parse(head.definitionJson);
   const before: MockListing | undefined = head.discovery ? JSON.parse(head.discovery.listingJson) : undefined;
-  const broken = findBindingIssues(definition, live.tools);
+  const broken = [
+    ...findBindingIssues(definition, live.tools),
+    ...staleAuthTools(definition, live.tools),
+  ];
   const preview: PlatformMockRefresh = {
     view: "refresh",
     id: head.mockId,

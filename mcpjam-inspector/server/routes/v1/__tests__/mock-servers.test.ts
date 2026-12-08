@@ -779,6 +779,33 @@ describe("POST /mock-servers/:mockId/refresh", () => {
     expect(stale.status).toBe(409);
   });
 
+  it("names an auth.tools key the live listing no longer has", async () => {
+    const auth = {
+      ask: "when-needed",
+      scopes: [{ name: "orders:read", description: "See your orders" }],
+      tools: { search: "public", gone: ["orders:read"] },
+    };
+    queries["mockServers:getMock"] = () =>
+      stored(
+        { auth },
+        {
+          discovery: LISTING([
+            search,
+            { name: "gone", inputSchema: { type: "object" } },
+          ]),
+        },
+      );
+    const body = await json(
+      request("POST", path, { body: { expectedVersion: 2 } }),
+    );
+    expect(body).toMatchObject({
+      brokenTotal: 1,
+      brokenOverrides: [
+        { path: "auth.tools.gone", tool: "gone", code: "target_missing" },
+      ],
+    });
+  });
+
   it("needs a real server to read", async () => {
     queries["mockServers:getMock"] = () => stored({}, { baseServerId: null });
     expect((await request("POST", path, { body: { expectedVersion: 2 } })).status).toBe(400);
@@ -878,6 +905,24 @@ describe("the auth section", () => {
     queries["mockServers:getMock"] = () => stored({}, { discovery: null, hasDiscovery: true });
     const accepted = await json(request("POST", path, { body: { definition, expectedVersion: 2 } }));
     expect(accepted.warnings).toEqual([
+      expect.objectContaining({ code: "unchecked", path: "auth.tools.search" }),
+      expect.objectContaining({ code: "unchecked", path: "auth.tools.lookup" }),
+    ]);
+  });
+
+  it("leaves auth.tools unchecked on create when the base's listing is too large to save", async () => {
+    real.tools = [{ ...SEARCH, description: "x".repeat(300 * 1024) }];
+    const definition = {
+      auth: { ...AUTH, tools: { search: "public", lookup: ["orders:read"] } },
+    };
+    const response = await request("POST", MOCKS, {
+      body: { name: "m", serverId: BASE, definition },
+    });
+    expect(response.status).toBe(201);
+    expect(
+      calls(mocks.mutation, "mockServers:createMock")[0],
+    ).not.toHaveProperty("discoveryJson");
+    expect((await json(response)).warnings).toEqual([
       expect.objectContaining({ code: "unchecked", path: "auth.tools.search" }),
       expect.objectContaining({ code: "unchecked", path: "auth.tools.lookup" }),
     ]);

@@ -77,10 +77,17 @@ mockServers.post("/projects/:projectId/mock-servers", async (c) => {
   // The base's listing is captured now and saved with the version, so a mock
   // can list it later while forwarding is blocked, without contacting the base.
   const real = body.serverId ? await readRealServer(c, projectId, body.serverId) : undefined;
-  // `auth.tools` may name the base's tools, which are known only now.
-  const { definition, warnings } =
-    real && first.definition.auth?.tools ? validatedDefinition(input, real.tools.map((tool) => tool.name)) : first;
   const discoveryJson = real ? discoveryOf(real) : undefined;
+  // `auth.tools` may name the base's tools, known only now. They are checked
+  // against the listing saved with the version, as a later save is; with none
+  // saved (too large), each name stays unchecked and says so.
+  const { definition, warnings } =
+    real && discoveryJson && first.definition.auth?.tools
+      ? validatedDefinition(
+          input,
+          real.tools.map((tool) => tool.name),
+        )
+      : first;
   assertCallable(definition, real?.tools);
   let created: { mockId: string; version: number; contentHash: string; created: boolean; loosened?: PlatformMockLoosened[] };
   try {
