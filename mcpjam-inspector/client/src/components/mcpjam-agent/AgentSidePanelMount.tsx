@@ -46,17 +46,20 @@ export function AgentSidePanelMount({
   const describeScope = useDescribeSurface((s) => s.scope);
   const describeReady =
     !!describeScope && !!host && host.projectId === describeScope.projectId;
-  const resolvedProjectId = inEvaluate && host ? host.projectId : projectId;
+  // Describe hosts eval chat in its own pane; everywhere else, Evaluate
+  // included, the header's Ask opens the general chat.
+  const onDescribe = inEvaluate && !!describeScope;
+  const resolvedProjectId = onDescribe && host ? host.projectId : projectId;
   // Off on the server (MCPJAM_PLATFORM_AGENT=off): no panel and no shortcut.
   const agentOff = !isPlatformAgentEnabled();
 
   useEffect(() => {
-    if (!hidden && !inEvaluate && scoped && isOpen)
+    if (!hidden && !onDescribe && scoped && isOpen)
       useAgentPanelStore.getState().setOpen(false);
-  }, [hidden, inEvaluate, scoped, isOpen]);
+  }, [hidden, onDescribe, scoped, isOpen]);
 
   useEffect(() => {
-    if (hidden || agentOff || (inEvaluate && !describeReady)) return;
+    if (hidden || agentOff || (onDescribe && !describeReady)) return;
     const handler = (event: KeyboardEvent) => {
       if (event.key !== "\\") return;
       if (!(event.metaKey || event.ctrlKey)) return;
@@ -108,7 +111,7 @@ export function AgentSidePanelMount({
   );
   useEffect(() => {
     if (appReady.status !== "ready") return;
-    if (inEvaluate && !host) return;
+    if (onDescribe && !host) return;
     if (activeSessionId === null) return;
     if (activeSessionProjectId === resolvedProjectId) return;
     useAgentPanelStore.getState().setActiveSession(null, null);
@@ -117,20 +120,28 @@ export function AgentSidePanelMount({
     activeSessionProjectId,
     appReady.status,
     resolvedProjectId,
-    inEvaluate,
+    onDescribe,
     host,
   ]);
 
   if (agentOff) return null;
-  if (inEvaluate && (!describeReady || !scoped)) return null;
-  if (!inEvaluate && scoped) return null;
-  if (inEvaluate && scoped && !host) return null;
-  const panel = (
+  if (!onDescribe) {
+    if (scoped) return null;
+    return (
+      <AgentSidePanel
+        projectId={projectId}
+        organizationId={organizationId}
+        activeTab={activeTab}
+      />
+    );
+  }
+  if (!describeReady || !scoped || !host) return null;
+  return createPortal(
     <AgentSidePanel
-      projectId={resolvedProjectId}
-      organizationId={inEvaluate && host ? host.organizationId : organizationId}
+      projectId={host.projectId}
+      organizationId={host.organizationId}
       activeTab={activeTab}
-    />
+    />,
+    host.element,
   );
-  return inEvaluate && host ? createPortal(panel, host.element) : panel;
 }

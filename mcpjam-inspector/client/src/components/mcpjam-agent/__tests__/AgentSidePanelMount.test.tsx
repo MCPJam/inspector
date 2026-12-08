@@ -36,6 +36,28 @@ describe("AgentSidePanelMount", () => {
     expect(useAgentPanelStore.getState().isOpen).toBe(true);
   });
 
+  it("mounts the general panel and answers the shortcut in Evaluate outside Describe", () => {
+    render(
+      <AgentSidePanelMount projectId="p" organizationId="org" activeTab="evaluate" />,
+    );
+    expect(screen.getByText("Agent panel")).toBeInTheDocument();
+    pressShortcut();
+    expect(useAgentPanelStore.getState().isOpen).toBe(true);
+  });
+
+  it("closes a scoped eval chat once Evaluate leaves Describe", () => {
+    useAgentPanelStore.setState({
+      isOpen: true,
+      activeSessionId: "eval-old",
+      activeSessionProjectId: "p",
+    });
+    const { container } = render(
+      <AgentSidePanelMount projectId="p" organizationId="org" activeTab="evaluate" />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    expect(useAgentPanelStore.getState().isOpen).toBe(false);
+  });
+
   it("mounts nothing and ignores the shortcut when the server turns the agent off", () => {
     window.__MCP_RUNTIME_CONFIG__ = { platformAgentDisabled: true };
     const { container } = render(

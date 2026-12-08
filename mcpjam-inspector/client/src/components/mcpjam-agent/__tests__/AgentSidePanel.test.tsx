@@ -153,6 +153,23 @@ it("opens a general chat when an eval chat is away from its case editor", () => 
   fireEvent.click(screen.getByRole("button", { name: "Start new chat" }));
   expect(useAgentPanelStore.getState().activeSessionId).toBeNull();
   expect(screen.getByText("General composer")).toBeVisible();
+  for (const name of ["New chat", "Back to compose"])
+    expect(screen.queryByRole("button", { name, exact: true })).toBeNull();
+});
+
+it("docks the general chat as a card that lines up with the working panel", () => {
+  narrow = false;
+  useAgentPanelStore.setState({ activeSessionId: null, activeSessionProjectId: null });
+  const { container } = render(
+    <AgentSidePanel projectId="p" organizationId={null} activeTab="servers" />,
+  );
+  const panel = container.querySelector('[data-slot="agent-side-panel"]')!;
+  expect(panel).toHaveClass("relative", "bg-sidebar");
+  expect(panel).not.toHaveClass("border-l");
+  expect(panel).toHaveStyle({ paddingTop: "var(--app-chrome-panel-top, 0px)" });
+  expect(
+    container.querySelector('[data-slot="agent-side-panel-card"]'),
+  ).toHaveStyle({ borderTopLeftRadius: "var(--app-chrome-panel-radius, 0px)" });
 });
 
 it("opens a fresh eval chat when the eval chat is on its case editor", () => {

@@ -27,9 +27,10 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { ArrowLeft, Plus, X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
+import { CHROME_PANEL_RADIUS, CHROME_PANEL_TOP } from "@/lib/app-chrome-frame";
 import {
   useEvalAgentScopes,
   newEvalChat,
@@ -201,35 +202,22 @@ export function AgentSidePanel({
   ]);
 
   const header = (
-    <div className="flex items-center justify-between border-b border-border/40 px-3 py-2">
-      {evalScope ? (
-        <p className="px-1 text-sm font-semibold">Ask MCPJam</p>
-      ) : (
-        <div className="flex items-center gap-1">
-          {activeSessionId && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleNewChat}
-              aria-label="Back to compose"
-              className="h-8 w-8 rounded-full p-0 text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-            </Button>
-          )}
+    <div className="flex items-center justify-between px-3 py-2">
+      <div className="flex min-w-0 items-center gap-1">
+        {!evalScope && activeSessionId && (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={handleNewChat}
-            className="h-8 gap-1.5 rounded-full px-3 text-muted-foreground hover:text-foreground"
+            aria-label="Back to compose"
+            className="h-8 w-8 rounded-full p-0 text-muted-foreground hover:text-foreground"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden />
-            <span className="text-xs">New chat</span>
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
           </Button>
-        </div>
-      )}
+        )}
+        <p className="truncate px-1 text-sm font-semibold">Ask MCPJam</p>
+      </div>
       <Button
         type="button"
         variant="ghost"
@@ -325,7 +313,11 @@ function InlineSidePanelShell({
     // canceled by toggling the trigger. `display: none` is enough to drop it
     // out of the flex layout without unmounting `useChat`.
     display: isOpen ? undefined : "none",
+    // Docked beside the working panel, the card starts where that panel
+    // starts and shares its top radius, so the two read as one frame.
+    paddingTop: describeScreen ? undefined : `var(${CHROME_PANEL_TOP}, 0px)`,
   };
+  const cardRadius = `var(${CHROME_PANEL_RADIUS}, 0px)`;
 
   return (
     <aside
@@ -333,8 +325,12 @@ function InlineSidePanelShell({
       data-agent-dock="side"
       aria-label="Ask MCPJam"
       className={cn(
-        "flex min-h-0 shrink-0 flex-col border-l bg-background",
-        describeScreen ? "border-border/40" : "border-input",
+        "flex min-h-0 shrink-0 flex-col",
+        describeScreen
+          ? "border-l border-border/40 bg-background"
+          : overlay
+            ? "pr-2"
+            : "bg-sidebar px-2",
         overlay ? "absolute inset-y-0 right-0 z-30" : "relative",
       )}
       style={style}
@@ -355,10 +351,27 @@ function InlineSidePanelShell({
         onPointerDown={onPointerDown}
         className={cn(
           "absolute z-10 touch-none bg-transparent transition hover:bg-input/70 active:bg-input focus-visible:outline-ring",
-          "inset-y-0 left-0 w-1.5 -translate-x-1/2 cursor-col-resize",
+          "inset-y-0 w-1.5 -translate-x-1/2 cursor-col-resize",
+          describeScreen || overlay ? "left-0" : "left-1",
         )}
       />
-      {children}
+      {describeScreen ? (
+        children
+      ) : (
+        <div
+          data-slot="agent-side-panel-card"
+          className={cn(
+            "flex min-h-0 flex-1 flex-col overflow-hidden bg-background shadow-chrome-panel",
+            overlay && "border-l border-t border-border/60",
+          )}
+          style={{
+            borderTopLeftRadius: cardRadius,
+            borderTopRightRadius: cardRadius,
+          }}
+        >
+          {children}
+        </div>
+      )}
     </aside>
   );
 }

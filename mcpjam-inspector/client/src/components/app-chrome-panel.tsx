@@ -15,6 +15,7 @@
 import type { ReactNode } from "react";
 
 import { useSidebar } from "@/components/ui/sidebar";
+import { useChromePanelFrameRef } from "@/lib/app-chrome-frame";
 import { cn } from "@/lib/utils";
 
 export function AppChromePanel({
@@ -28,9 +29,11 @@ export function AppChromePanel({
 }) {
   const { isMobile } = useSidebar();
   const headerVisible = !settings && (!headerHidden || isMobile);
+  const ref = useChromePanelFrameRef(headerVisible);
 
   return (
     <div
+      ref={ref}
       data-testid="app-chrome-panel"
       className={cn(
         "bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
