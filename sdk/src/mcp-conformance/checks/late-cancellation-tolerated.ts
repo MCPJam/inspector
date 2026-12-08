@@ -139,7 +139,11 @@ export async function runLateCancellationCheck(ctx: RawHttpCheckContext) {
         params: { requestId: completedId },
       },
     });
-    if (cancellation.status < 200 || cancellation.status >= 300) {
+    if (
+      cancellation.status < 200 ||
+      cancellation.status >= 300 ||
+      jsonRpcError(cancellation)
+    ) {
       return couldNotRunResult(
         meta,
         answeredInFrontOfServer(cancellation)

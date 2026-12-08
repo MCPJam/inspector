@@ -20,6 +20,7 @@ async function run(
     | "gateway"
     | "baseline-error"
     | "cancel-rejected"
+    | "cancel-error-200"
     | "unrelated"
     | "sse"
     | "sse-open"
@@ -85,14 +86,14 @@ async function run(
         case "notifications/initialized":
           return new Response(null, { status: 202 });
         case "notifications/cancelled":
-          if (mode === "cancel-rejected")
+          if (mode === "cancel-rejected" || mode === "cancel-error-200")
             return Response.json(
               {
                 jsonrpc: "2.0",
                 id: null,
                 error: { code: -32602, message: "Cancellation rejected" },
               },
-              { status: 400 }
+              { status: mode === "cancel-error-200" ? 200 : 400 }
             );
           cancelled =
             body.params?.requestId === completed && completed !== undefined;
@@ -249,12 +250,15 @@ describe(ID, () => {
     }
   );
 
-  it("does not grade a follow-up if the cancellation was rejected", async () => {
-    const { check, sent } = await run("2025-11-25", "cancel-rejected");
+  it.each([
+    ["cancel-rejected", 400],
+    ["cancel-error-200", 200],
+  ] as const)("does not grade a follow-up after %s", async (mode, status) => {
+    const { check, sent } = await run("2025-11-25", mode);
     expect(check).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
-      error: { message: expect.stringContaining("HTTP 400") },
+      error: { message: expect.stringContaining(`HTTP ${status}`) },
     });
     expect(sent.filter(({ body }) => body?.method === "ping")).toHaveLength(1);
   });
