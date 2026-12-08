@@ -50,7 +50,7 @@ import {
   type NativeResultPresentation,
 } from "./forwarding/native-transcript.js";
 import {
-  harnessConnectionProfile,
+  harnessProxyConnectionProfile,
   harnessConnectionFingerprint,
   enhancedConnectionProfiles,
 } from "./harness-connection-profile.js";
@@ -533,7 +533,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         serverId: id,
         authHeader,
       });
-      const profile = harnessConnectionProfile(manager, id);
+      const profile = harnessProxyConnectionProfile(manager, id);
       const policy = forwardingToolPolicy(toolPolicy?.[id]);
       inputs.push({
         name: id,
