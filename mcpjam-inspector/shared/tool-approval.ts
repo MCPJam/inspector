@@ -156,6 +156,10 @@ export const SYNTHETIC_SESSION_APPROVAL_DENIAL =
   "so MCPJam blocked it and nothing ran. To run it, use the Playground where " +
   "you can approve it, or turn off Require tool approval for this client.";
 
+/** What the model reads when a case's saved decision denied the call. */
+export const RECORDED_APPROVAL_DENIAL =
+  "This tool call was denied, so nothing ran.";
+
 /** What the model reads when the simulated user, asked to approve, said no. */
 export const PERSONA_APPROVAL_DENIAL =
   "The simulated user denied this tool call, so nothing ran.";
