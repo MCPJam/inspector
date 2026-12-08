@@ -223,6 +223,18 @@ describe("codex app-server stream translation", () => {
     expect(finish?.totalUsage?.outputTokens?.reasoning).toBeGreaterThan(0);
   });
 
+  it("attributes usage received after tool completion to that model step", () => {
+    const { parts } = replay("shell-write");
+    const steps = parts.filter((part) => part.type === "finish-step");
+    const finish = parts.find((part) => part.type === "finish");
+    expect(steps.map((step) => [step.usage.inputTokens.total, step.usage.outputTokens.total]))
+      .toEqual([[1200, 96], [1200, 96]]);
+    expect(finish?.totalUsage).toMatchObject({
+      inputTokens: { total: steps.reduce((sum, step) => sum + (step.usage.inputTokens.total ?? 0), 0) },
+      outputTokens: { total: steps.reduce((sum, step) => sum + (step.usage.outputTokens.total ?? 0), 0) },
+    });
+  });
+
   it("forwards the unknown-model warning instead of swallowing it", () => {
     const { warnings } = replay("command-approved");
     // app-server says so out loud; `codex exec` silently ran with no tools.
