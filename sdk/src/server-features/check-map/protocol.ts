@@ -12,6 +12,8 @@ export const PROTOCOL_CHECK_FEATURES = {
     "server-info.name-version",
   ],
   ping: ["request-control.ping"],
+  // A prefix can occur on any message, independently of the feature in use.
+  "meta-key-prefix-label-chars": "excluded",
   "logging-set-level": ["request-control.logging-set-level"],
   "logging-capability-declared": ["request-control.logging"],
   // Sends ref/prompt when the server has prompts, else ref/resource, and only

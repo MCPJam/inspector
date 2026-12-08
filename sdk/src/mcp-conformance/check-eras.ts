@@ -95,6 +95,7 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
 export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "server-initialize": ["legacy"],
   ping: ["legacy"],
+  "meta-key-prefix-label-chars": ["legacy", "modern"],
   "capabilities-consistent": ["legacy", "modern"],
   "server-sse-polling-session": ["legacy"],
   "server-sse-streams-functional": ["legacy"],
@@ -172,6 +173,7 @@ export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
   Record<MCPCheckId, McpProtocolVersion>
 > = {
   "modern-tool-output-schema-conformant": "2025-06-18",
+  "meta-key-prefix-label-chars": "2025-06-18",
   "resource-custom-uri-scheme-rfc3986": "2025-06-18",
 };
 

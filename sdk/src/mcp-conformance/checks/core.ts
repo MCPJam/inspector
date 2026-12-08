@@ -6,6 +6,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
+import { META_PREFIX_CHECK } from "./meta-prefix.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
 import type {
@@ -177,6 +178,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       }
     },
   },
+  META_PREFIX_CHECK,
   {
     id: "logging-set-level",
     category: "core",

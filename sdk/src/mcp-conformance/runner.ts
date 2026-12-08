@@ -44,6 +44,7 @@ import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
+import { gradeMetaPrefixes } from "./checks/meta-prefix.js";
 import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
 import { withRecordedServerRequestsOnStream } from "./checks/server-requests-on-stream.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
@@ -834,7 +835,9 @@ export class MCPConformanceTest {
     const wireVersion =
       rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
     const checks = [
-      ...clientRun.checks,
+      ...clientRun.checks.map((check) =>
+        gradeMetaPrefixes(check, recorder.observations, wireVersion)
+      ),
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,
