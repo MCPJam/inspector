@@ -963,9 +963,10 @@ export interface UseChatSessionReturn {
    * `availableModels` — notably during the first renders after a load, when
    * an org-managed provider config is still in flight. `selectedModel` is a
    * derived fallback in that window; callers must not write it back to
-   * storage. See BACK2-628.
+   * storage. A verified OpenCode default can also resolve the model.
    */
   isSelectedModelResolved: boolean;
+  isUsingOpenCodeDefault: boolean;
   selectedModelIds: string[];
   setSelectedModelIds: (modelIds: string[]) => void;
   multiModelEnabled: boolean;
@@ -3582,6 +3583,7 @@ export function useChatSession(
   const savedSelection = (restoredChoice?.target === hostedTargetKeyValue
     ? restoredChoice.selection : undefined) ?? pickedModelSelection ?? environmentModel?.modelSelection ??
     (!initialModelId && !environmentModel ? sharedLead : undefined);
+  const isUsingOpenCodeDefault = useOpenCodeDefault && !savedSelection && !initialModelId && !environmentModel;
   const selectedModel = useMemo<ModelDefinition>(() => {
     if (savedSelection) {
       const candidates = initialModelId
@@ -3781,7 +3783,7 @@ export function useChatSession(
     // placeholder, and its default must not be written back as a choice.
     if (hostedOrgModelConfig?.pending) return false;
     if (savedSelection) return !selectedModel.disabled;
-    if (useOpenCodeDefault) return false;
+    if (isUsingOpenCodeDefault) return true;
     // Nothing to offer at all: the placeholder is not a choice either.
     if (selectedModel === NO_ORG_MODEL_PLACEHOLDER) return false;
     if (!selectedModelId) return true;
@@ -3799,7 +3801,7 @@ export function useChatSession(
     selectedModel,
     selectedModelId,
     savedSelection,
-    useOpenCodeDefault,
+    isUsingOpenCodeDefault,
   ]);
 
   // Whether the organization's AI key policy leaves this chat no model to
@@ -7565,6 +7567,7 @@ export function useChatSession(
     selectedModel,
     setSelectedModel,
     isSelectedModelResolved,
+    isUsingOpenCodeDefault,
     selectedModelIds,
     setSelectedModelIds,
     multiModelEnabled,

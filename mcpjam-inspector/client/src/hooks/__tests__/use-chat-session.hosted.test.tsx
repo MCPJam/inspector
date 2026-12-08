@@ -1134,14 +1134,17 @@ describe("useChatSession hosted mode", () => {
     }), { initialProps: { picked: false } });
 
     expect(result.current.selectedModel.id).toBe(guestModel.id);
-    expect(result.current.isSelectedModelResolved).toBe(false);
+    expect(result.current.isSelectedModelResolved).toBe(true);
+    expect(result.current.isUsingOpenCodeDefault).toBe(true);
     mockState.selectedModelSelection = undefined;
     rerender({ picked: false });
     expect(result.current.selectedModel.id).toBe(guestModel.id);
-    expect(result.current.isSelectedModelResolved).toBe(false);
+    expect(result.current.isSelectedModelResolved).toBe(true);
+    expect(result.current.isUsingOpenCodeDefault).toBe(true);
 
     rerender({ picked: true });
     expect(result.current.selectedModel.id).toBe(haiku55.id);
+    expect(result.current.isUsingOpenCodeDefault).toBe(false);
   });
 
   it.each(["claude-code", "codex", "copilot-cli", "cursor", "opencode"])(
