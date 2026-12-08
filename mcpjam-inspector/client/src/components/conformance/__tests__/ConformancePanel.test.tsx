@@ -3026,7 +3026,7 @@ describe("ConformanceTab", () => {
       // The check is skipped without a tool, so it never waits on input.
       expect(row).not.toHaveTextContent("Needs input");
       expect(
-        screen.getByText(/^Without a tool, this check uses the tool picked/),
+        screen.getByText(/^Without a tool, this check is skipped, unless the output check/),
       ).toBeInTheDocument();
 
       const field = screen.getByRole("combobox", {
@@ -3040,7 +3040,7 @@ describe("ConformanceTab", () => {
       );
       expect(field).toHaveTextContent("hello-region");
       expect(
-        screen.queryByText(/^Without a tool, this check uses the tool picked/),
+        screen.queryByText(/^Without a tool, this check is skipped, unless the output check/),
       ).toBeNull();
       // The shared logging tool is untouched: this check shares no tool.
       expect(

@@ -42,7 +42,6 @@ export {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
-  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   PROBE_CHECKS,
   PROBE_KEYS,
   STREAM_NOTIFICATIONS_CHECK,
@@ -59,6 +58,7 @@ export {
   tasksProbeRuns,
   tasksRunOptions,
 } from "@/shared/conformance-settings";
+export { PARAM_HEADER_MISMATCH_REJECTED_CHECK } from "@/shared/conformance-param-header-probe";
 export type {
   ConformanceProbe,
   ConformanceProbeKey,

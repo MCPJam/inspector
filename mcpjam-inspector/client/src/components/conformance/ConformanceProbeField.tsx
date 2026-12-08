@@ -80,13 +80,14 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
 
 /**
  * S124's own field. Without it the SDK falls back to the run's tool call
- * fixtures, which here is the output check's tool, so the hint says so.
+ * fixtures. Here that is the output check's tool, and it is sent only when
+ * the output check runs too, so the hint says exactly that.
  */
 const PARAM_HEADER_MISMATCH_COPY: ProbeCopy = {
   label: "Tool with a header argument",
   hint: "Called once, with one Mcp-Param header that does not match the body. Pick a tool that marks an argument with x-mcp-header, and give that argument a value.",
   unsetHint:
-    "Without a tool, this check uses the tool picked to check output, if it has a header argument. If not, it is skipped.",
+    "Without a tool, this check is skipped, unless the output check also runs and its tool has a header argument.",
 };
 
 interface ToolOption {

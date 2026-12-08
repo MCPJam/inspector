@@ -43,6 +43,7 @@ import {
   promptOverridesForRun,
   type ConformancePromptOverrides,
 } from "./conformance-prompt-overrides";
+import * as mismatchProbe from "./conformance-param-header-probe";
 
 export { promptSelectionInputStatus } from "./conformance-prompt-overrides";
 export type { ConformancePromptOverride } from "./conformance-prompt-overrides";
@@ -73,7 +74,7 @@ export interface ConformanceProbe {
  * undeclared-capability check, `toolCallProbe` for the output-schema check,
  * `tasksProbe` for the Tasks checks that need a created task.
  */
-export interface ConformanceProbes {
+export interface ConformanceProbes extends mismatchProbe.Probes {
   logProbe?: ConformanceProbe;
   inputRequiredProbe?: ConformanceProbe;
   toolCallProbe?: ConformanceProbe;
@@ -89,12 +90,6 @@ export interface ConformanceProbes {
   loggingCapabilityProbe?: ConformanceProbe;
   /** The stream-notifications check's tool, used instead of `logProbe`. */
   streamNotificationsProbe?: ConformanceProbe;
-  /**
-   * The mismatched Mcp-Param header check's own tool call (S124): a tool with
-   * an `x-mcp-header` argument, and a value for it. Saved with the server,
-   * like `loggingCapabilityProbe`.
-   */
-  paramHeaderMismatchRejectedProbe?: ConformanceProbe;
   /**
    * The prompt each prompt check renders, keyed by check id. Saved with the
    * server in Convex, never in browser storage.
@@ -277,9 +272,6 @@ export const LOGGING_CAPABILITY_CHECK: MCPCheckId =
 /** S494: calls the log tool once, with its own tool like S005. */
 export const STREAM_NOTIFICATIONS_CHECK: MCPCheckId =
   "modern-stream-notifications-relate-to-request";
-/** S124: calls its own tool once, with one Mcp-Param header changed. */
-export const PARAM_HEADER_MISMATCH_REJECTED_CHECK: MCPCheckId =
-  "modern-param-header-mismatch-rejected";
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -332,32 +324,21 @@ export function protocolProbesFor(
   const streamProbeApplies =
     protocolCheckIds === undefined ||
     protocolCheckIds.includes(STREAM_NOTIFICATIONS_CHECK);
-  const mismatchProbeApplies =
-    protocolCheckIds === undefined ||
-    protocolCheckIds.includes(PARAM_HEADER_MISMATCH_REJECTED_CHECK);
   const adviceProbeApplies = logLevelOverrideApplies(protocolCheckIds);
   if (
     (!probes.loggingCapabilityProbe || capabilityProbeApplies) &&
     (!probes.streamNotificationsProbe || streamProbeApplies) &&
-    (!probes.paramHeaderMismatchRejectedProbe || mismatchProbeApplies) &&
     (!probes.logLevelOverride || adviceProbeApplies)
   )
     return probes;
   const {
     loggingCapabilityProbe: _unusedCapabilityProbe,
     streamNotificationsProbe: _unusedStreamProbe,
-    paramHeaderMismatchRejectedProbe: _unusedMismatchProbe,
     logLevelOverride: _unusedAdviceProbe,
     ...rest
   } = probes;
   return {
     ...rest,
-    ...(mismatchProbeApplies && probes.paramHeaderMismatchRejectedProbe
-      ? {
-          paramHeaderMismatchRejectedProbe:
-            probes.paramHeaderMismatchRejectedProbe,
-        }
-      : {}),
     ...(capabilityProbeApplies && probes.loggingCapabilityProbe
       ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
       : {}),
@@ -505,18 +486,8 @@ export function probesForRun(
     runsWithPin(STREAM_NOTIFICATIONS_CHECK, pin, checkIds, readinessIds)
   )
     sent.streamNotificationsProbe = streamProbe;
-  const mismatchProbe = protocolProbesFor(probes, checkIds)
-    .paramHeaderMismatchRejectedProbe;
-  if (
-    mismatchProbe?.toolName.trim() &&
-    runsWithPin(
-      PARAM_HEADER_MISMATCH_REJECTED_CHECK,
-      pin,
-      checkIds,
-      readinessIds,
-    )
-  )
-    sent.paramHeaderMismatchRejectedProbe = mismatchProbe;
+  const runs = (id: MCPCheckId) => runsWithPin(id, pin, checkIds, readinessIds);
+  Object.assign(sent, mismatchProbe.forRun(probes, runs));
   const override = protocolProbesFor(probes, checkIds).logLevelOverride;
   if (
     override?.toolName.trim() &&
@@ -632,13 +603,6 @@ export function probesAfterRun(
   )
     ? draft.streamNotificationsProbe
     : saved.streamNotificationsProbe;
-  const mismatchProbe = runsWithPin(
-    PARAM_HEADER_MISMATCH_REJECTED_CHECK,
-    pin,
-    picked?.protocol,
-  )
-    ? draft.paramHeaderMismatchRejectedProbe
-    : saved.paramHeaderMismatchRejectedProbe;
   // OAuth runs every check as one flow: the suite's choice is kept if it ran.
   const scopeProbe = (picked?.oauth === false ? saved : draft)
     .insufficientScopeProbe;
@@ -658,9 +622,9 @@ export function probesAfterRun(
       : {}),
     ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
     ...(streamProbe ? { streamNotificationsProbe: streamProbe } : {}),
-    ...(mismatchProbe
-      ? { paramHeaderMismatchRejectedProbe: mismatchProbe }
-      : {}),
+    ...mismatchProbe.afterRun(draft, saved, (id) =>
+      runsWithPin(id, pin, picked?.protocol),
+    ),
     ...(Object.keys(promptOverrides).length > 0
       ? { promptOverrides }
       : {}),
@@ -705,12 +669,7 @@ export function protocolProbeFields(probes: ConformanceProbes | undefined) {
     ...(probes?.streamNotificationsProbe
       ? { streamNotificationsProbe: probes.streamNotificationsProbe }
       : {}),
-    ...(probes?.paramHeaderMismatchRejectedProbe
-      ? {
-          paramHeaderMismatchRejectedProbe:
-            probes.paramHeaderMismatchRejectedProbe,
-        }
-      : {}),
+    ...mismatchProbe.field(probes?.paramHeaderMismatchRejectedProbe),
     ...(probes?.logLevelOverride
       ? { logLevelFilteringProbe: probes.logLevelOverride }
       : {}),
@@ -764,12 +723,7 @@ export function protocolSdkFields(
     ...(request.streamNotificationsProbe
       ? { streamNotificationsProbe: request.streamNotificationsProbe }
       : {}),
-    ...(request.paramHeaderMismatchRejectedProbe
-      ? {
-          paramHeaderMismatchRejectedProbe:
-            request.paramHeaderMismatchRejectedProbe,
-        }
-      : {}),
+    ...mismatchProbe.field(request.paramHeaderMismatchRejectedProbe),
     ...(request.logLevelFilteringProbe
       ? { logLevelFilteringProbe: request.logLevelFilteringProbe }
       : {}),
