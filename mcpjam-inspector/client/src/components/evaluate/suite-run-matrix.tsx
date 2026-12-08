@@ -479,7 +479,7 @@ export function ConfiguredSuiteRunReview(
   const [savedId, setSavedId] = useState<string>();
   const [selections, setDraft] = useSuiteRunModelDraft(
     reviewProps.caseTitle === undefined
-      ? `mcpjam:eval-run-models:v2:${projectId}:${suite._id}`
+      ? `mcpjam:eval-run-models:v3:${projectId}:${suite._id}`
       : null,
     withoutSetups
       ? seedSuiteRunMatrix(

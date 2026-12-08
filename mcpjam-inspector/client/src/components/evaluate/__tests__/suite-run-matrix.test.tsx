@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ConvexError } from "convex/values";
 import { SuiteRunReview } from "../suite-run-review";
+import { useSuiteRunModelDraft } from "../use-suite-run-model-draft";
 import {
   inEnvironmentBatches,
   plannedPreflight,
@@ -683,6 +684,29 @@ it("restores one-run overrides over current suite models and clears them on dism
 
   render(review("second-new"));
   expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"sonnet"');
+});
+
+it("restores explicit run picks over suite client additions and removals", () => {
+  const model = (modelId: string) => ({
+    includeClientDefaults: false,
+    explicitTargets: [{ modelId }],
+  });
+  const defaults = { edited: model("one"), untouched: model("two"), removed: model("three") };
+  const first = renderHook(() => useSuiteRunModelDraft("matrix", defaults));
+  act(() => first.result.current[1]({
+    edited: model("run-edit"),
+    untouched: defaults.untouched,
+    added: model("run-add"),
+  }));
+  first.unmount();
+
+  const current = { replacement: model("new-suite"), removed: model("three") };
+  const reopened = renderHook(() => useSuiteRunModelDraft("matrix", current));
+  expect(reopened.result.current[0]).toEqual({
+    replacement: current.replacement,
+    edited: model("run-edit"),
+    added: model("run-add"),
+  });
 });
 
 beforeEach(() => {

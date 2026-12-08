@@ -4,18 +4,18 @@ import {
   type ModelSelection as SavedModel,
 } from "@mcpjam/sdk/browser";
 import { z } from "zod";
-import { emptyModelSelection, type ModelSelection } from "@/components/environment-composer/environment-stack";
+import type { ModelSelection } from "@/components/environment-composer/environment-stack";
 
-const draftSchema = z.object({
-  hostIds: z.array(z.string()).optional(),
-  models: z.record(z.string(), z.object({
+const draftSchema = z.record(
+  z.string(),
+  z.object({
     includeClientDefaults: z.boolean(),
     explicitTargets: z.array(z.object({
       modelId: z.string(),
       selection: z.custom<SavedModel>(isModelSelection).optional(),
     })),
-  })),
-});
+  }).nullable(),
+);
 
 export function useSuiteRunModelDraft(key: string | null, defaults: Record<string, ModelSelection>) {
   const [draft, setDraft] = useState<z.infer<typeof draftSchema> | null>(() => {
@@ -29,17 +29,19 @@ export function useSuiteRunModelDraft(key: string | null, defaults: Record<strin
       return null;
     }
   });
-  const defaultHosts = Object.keys(defaults);
-  const selections = draft ? Object.fromEntries(
-    (draft.hostIds ?? defaultHosts).map((id) => [id, draft.models[id] ?? defaults[id] ?? emptyModelSelection()]),
-  ) : defaults;
+  const selections = { ...defaults };
+  for (const [id, model] of Object.entries(draft ?? {})) {
+    if (model === null) delete selections[id];
+    else selections[id] = model;
+  }
   const updateDraft = (picks: typeof selections | null) => {
-    const hostIds = picks ? Object.keys(picks) : [];
-    // Untouched rows still refer to the current defaults. Rebuild them after settings changes.
-    const next = picks && {
-      hostIds: hostIds.length === defaultHosts.length && hostIds.every((id, i) => id === defaultHosts[i]) ? undefined : hostIds,
-      models: Object.fromEntries(Object.entries(picks).filter(([id, model]) => model !== defaults[id])),
-    };
+    // Record only run-specific picks and removals, so untouched rows follow the suite.
+    const hostIds = Object.keys({ ...defaults, ...draft, ...picks });
+    const next = picks && Object.fromEntries(
+      hostIds
+        .filter((id) => picks[id] !== defaults[id] || (!picks[id] && draft?.[id] === null))
+        .map((id) => [id, picks[id] ?? null]),
+    );
     setDraft(next);
     if (!key) return;
     try {
