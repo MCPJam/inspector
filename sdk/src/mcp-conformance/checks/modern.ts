@@ -2923,15 +2923,14 @@ async function runNoRequestsOnListenStreamCheck(
     );
   }
   // The server may answer the listen request with an error as an SSE event
-  // instead of as JSON. Either way it opened no subscription.
-  const streamError =
-    probe.kind === "observed"
-      ? listenErrorOnStream(probe.observation)
-      : undefined;
+  // instead of as JSON. Either way it opened no subscription. The event
+  // counts even when the stream broke after it.
+  const streamError = observation
+    ? listenErrorOnStream(observation)
+    : undefined;
   const errorCode =
-    probe.kind === "unavailable"
-      ? probe.details?.jsonRpcCode
-      : streamError?.code;
+    (probe.kind === "unavailable" ? probe.details?.jsonRpcCode : undefined) ??
+    streamError?.code;
   // A server that does not implement subscriptions/listen opens no stream,
   // so there is nothing to send a request on.
   if (errorCode === METHOD_NOT_FOUND) {
@@ -2949,6 +2948,15 @@ async function runNoRequestsOnListenStreamCheck(
       meta,
       `The server answered ${LISTEN_METHOD} with a JSON-RPC error (code ${String(streamError.code)}) on the stream, so no subscription was opened to check`,
       { ...details, jsonRpcCode: streamError.code }
+    );
+  }
+  // An event stream sent with an error status is not an open subscription.
+  const { status } = probe.observation;
+  if (status < 200 || status >= 300) {
+    return couldNotRunResult(
+      meta,
+      `The server answered ${LISTEN_METHOD} with HTTP ${status}, so no subscription was opened to check`,
+      { ...details, httpStatus: status }
     );
   }
   return passedResult(meta, Date.now() - startedAt, details);

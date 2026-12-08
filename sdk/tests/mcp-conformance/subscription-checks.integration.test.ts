@@ -64,6 +64,56 @@ async function runSubscriptionChecks(
   }).run();
 }
 
+/**
+ * A fetch that breaks the listen stream right after the first whole frame
+ * whose message matches. The frame is passed on before the break.
+ */
+function breakListenStreamAfter(
+  match: (message: Record<string, unknown>) => boolean
+): typeof fetch {
+  return async (url, init) => {
+    const response = await fetch(url, init);
+    const isListen =
+      new Headers(init?.headers).get("Mcp-Method") === "subscriptions/listen";
+    if (!isListen || !response.body) return response;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let forwardedMatch = false;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (forwardedMatch) {
+          await reader.cancel();
+          controller.error(new TypeError("terminated"));
+          return;
+        }
+        const chunk = await reader.read();
+        if (chunk.done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(chunk.value);
+        const drained = drainFrames(
+          buffer + decoder.decode(chunk.value, { stream: true })
+        );
+        buffer = drained.rest;
+        forwardedMatch = drained.frames.some((frame) => {
+          const message = frame.json;
+          return (
+            message !== null &&
+            typeof message === "object" &&
+            match(message as Record<string, unknown>)
+          );
+        });
+      },
+    });
+    return new Response(body, {
+      status: response.status,
+      headers: response.headers,
+    });
+  };
+}
+
 afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()));
 });
@@ -354,47 +404,9 @@ describe("S493 no server requests on the listen stream", () => {
       checkIds: [...SUBSCRIPTION_CHECK_IDS],
       readinessIds: [],
       checkTimeout: 10_000,
-      // Break the listen stream right after the frame with the request.
-      fetchFn: async (url, init) => {
-        const response = await fetch(url, init);
-        const isListen =
-          new Headers(init?.headers).get("Mcp-Method") ===
-          "subscriptions/listen";
-        if (!isListen || !response.body) return response;
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let forwardedRequest = false;
-        const body = new ReadableStream<Uint8Array>({
-          async pull(controller) {
-            // Break only once the whole request frame has been passed on.
-            if (forwardedRequest) {
-              await reader.cancel();
-              controller.error(new TypeError("terminated"));
-              return;
-            }
-            const chunk = await reader.read();
-            if (chunk.done) {
-              controller.close();
-              return;
-            }
-            controller.enqueue(chunk.value);
-            const drained = drainFrames(
-              buffer + decoder.decode(chunk.value, { stream: true })
-            );
-            buffer = drained.rest;
-            forwardedRequest = drained.frames.some(
-              (frame) =>
-                (frame.json as { method?: unknown } | undefined)?.method ===
-                "elicitation/create"
-            );
-          },
-        });
-        return new Response(body, {
-          status: response.status,
-          headers: response.headers,
-        });
-      },
+      fetchFn: breakListenStreamAfter(
+        (message) => message.method === "elicitation/create"
+      ),
     }).run();
     const check = byId(result.checks, NO_REQUESTS);
     expect(check.status).toBe("failed");
@@ -437,6 +449,41 @@ describe("S493 no server requests on the listen stream", () => {
       });
     }
   );
+
+  it("skips a -32601 SSE event even when the stream then breaks", async () => {
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("method-not-found-on-stream")
+    );
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: [NO_REQUESTS],
+      readinessIds: [],
+      checkTimeout: 10_000,
+      fetchFn: breakListenStreamAfter((message) => "error" in message),
+    }).run();
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("not-applicable");
+    expect(check.details).toMatchObject({
+      streamOutcome: "stream-error",
+      jsonRpcCode: -32601,
+    });
+  });
+
+  it("does not pass an event stream sent with an error status", async () => {
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("error-status-stream")
+    );
+    const result = await runSubscriptionChecks(serverUrl);
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+    expect(check.details).toMatchObject({
+      httpStatus: 503,
+      streamOutcome: "stream-ended",
+    });
+  });
 });
 
 describe("subscription checks when no stream can be observed", () => {

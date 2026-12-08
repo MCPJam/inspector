@@ -243,7 +243,9 @@ export type MisbehavingSubscriptionMode =
   /** Opens an SSE stream whose only event is a -32601 error, then closes. */
   | "method-not-found-on-stream"
   /** Opens an SSE stream whose only event is a -32602 error, then closes. */
-  | "invalid-params-on-stream";
+  | "invalid-params-on-stream"
+  /** Answers with HTTP 503, an event-stream content type and an empty body. */
+  | "error-status-stream";
 
 /** The id of the request the `server-request` modes send. */
 export const SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID = "srv-1";
@@ -340,6 +342,12 @@ export function createMisbehavingSubscriptionHandler(
         sseFrame({ jsonrpc: "2.0", id: subscriptionId, error }),
         { status: 200, headers: { "Content-Type": "text/event-stream" } }
       );
+    }
+    if (mode === "error-status-stream") {
+      return new Response("", {
+        status: 503,
+        headers: { "Content-Type": "text/event-stream" },
+      });
     }
     const requested = body.params?.notifications ?? {};
     const tag = mode !== "untagged";
