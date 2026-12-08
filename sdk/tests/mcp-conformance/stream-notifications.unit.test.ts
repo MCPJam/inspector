@@ -241,6 +241,17 @@ describe("S494 stream notifications belong to the request", () => {
     expect(check.skipReason).toBe("could-not-run");
   });
 
+  it("stops without a verdict when the run is cancelled during the call", async () => {
+    const controller = new AbortController();
+    const { fetchFn } = server(() => {
+      controller.abort();
+      throw new DOMException("This operation was aborted", "AbortError");
+    });
+    await expect(
+      runCheck(fetchFn, { signal: controller.signal } as never)
+    ).rejects.toThrow();
+  });
+
   it("could not run without a logging tool, and sends nothing", async () => {
     const { fetchFn, bodies } = server((body) => sse(result(body.id)));
     const check = await runCheck(fetchFn, { logProbe: undefined });

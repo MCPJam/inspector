@@ -2399,6 +2399,8 @@ async function captureLogProbe(
     attempts.push(response);
     return { response, attempts };
   } catch (error) {
+    // A cancelled run stops here; it is not a probe the server failed.
+    ctx.config.signal?.throwIfAborted();
     return {
       unavailable: couldNotRunResult(
         meta,
