@@ -3003,6 +3003,51 @@ describe("ConformanceTab", () => {
       ).toBeNull();
     });
 
+    it("gives the mismatched Mcp-Param header check its own tool field", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "hello-region",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: {
+                region: { type: "string", "x-mcp-header": "Region" },
+              },
+            },
+          },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+      const row = screen.getByRole("button", {
+        name: /^Mismatched Mcp-Param Header Refused/,
+      });
+      // The check is skipped without a tool, so it never waits on input.
+      expect(row).not.toHaveTextContent("Needs input");
+      expect(
+        screen.getByText("Without a tool, this check is skipped."),
+      ).toBeInTheDocument();
+
+      const field = screen.getByRole("combobox", {
+        name: "Tool with a header argument for Mismatched Mcp-Param Header Refused",
+      });
+      await user.click(field);
+      await user.click(
+        screen.getByRole("option", {
+          name: toolOption("hello-region", "read-only"),
+        }),
+      );
+      expect(field).toHaveTextContent("hello-region");
+      expect(
+        screen.queryByText("Without a tool, this check is skipped."),
+      ).toBeNull();
+      // The shared logging tool is untouched: this check shares no tool.
+      expect(
+        screen.getByRole("combobox", { name: "Tool that emits logs" }),
+      ).toHaveTextContent("Not set");
+    });
+
     it("judges the stream notifications check by its own tool, not the shared one", async () => {
       mockListTools.mockResolvedValue({
         tools: [

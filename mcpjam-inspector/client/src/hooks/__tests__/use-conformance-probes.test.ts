@@ -21,6 +21,11 @@ const inputRequiredProbe = { toolName: "ask" };
 const loggingCapabilityProbe = { toolName: "capability-log" };
 const streamNotificationsProbe = { toolName: "stream-log" };
 const S494 = "modern-stream-notifications-relate-to-request";
+const paramHeaderMismatchRejectedProbe = {
+  toolName: "hello-region",
+  arguments: { region: "eu" },
+};
+const S124 = "modern-param-header-mismatch-rejected";
 const tasksProbe = {
   toolName: "long-job",
   arguments: { seconds: 2 },
@@ -101,6 +106,16 @@ describe("probesForRun", () => {
     expect(
       probesForRun(probes, ["modern-logs-require-log-level"], "2026-07-28"),
     ).toEqual({ logProbe });
+  });
+
+  it("sends the mismatched Mcp-Param header check's tool only when it runs", () => {
+    const probes = { paramHeaderMismatchRejectedProbe };
+    expect(probesForRun(probes, [S124], "2026-07-28")).toEqual(probes);
+    expect(probesForRun(probes, undefined, "2026-07-28")).toEqual(probes);
+    expect(probesForRun(probes, [S124], "2025-11-25")).toEqual({});
+    expect(probesForRun(probes, [S494], "2026-07-28")).toEqual({});
+    // S124 shares no tool, so it has no shared probe key.
+    expect(probeKeyFor(S124)).toBeUndefined();
   });
 
   it("maps each check to the tool it calls", () => {
@@ -246,6 +261,26 @@ describe("probesAfterRun", () => {
     ).toEqual(draft);
   });
 
+  it("keeps the saved mismatched Mcp-Param header tool unless that check ran", () => {
+    const saved = { paramHeaderMismatchRejectedProbe };
+    const draft = {
+      paramHeaderMismatchRejectedProbe: { toolName: "other-region" },
+    };
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S494] }, "2026-07-28"),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S124] }, "2025-11-25"),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S124] }, "2026-07-28"),
+    ).toEqual(draft);
+    // Cleared in the draft and run: the saved tool goes too.
+    expect(
+      probesAfterRun(saved, {}, { protocol: [S124] }, "2026-07-28"),
+    ).toEqual({});
+  });
+
   it("keeps the stream notifications override unless that check ran", () => {
     const saved = { streamNotificationsProbe };
     const draft = { streamNotificationsProbe: { toolName: "new-stream-log" } };
@@ -305,6 +340,19 @@ describe("useConformanceProbeStore", () => {
     act(() => result.current.setProbes("alpha", { streamNotificationsProbe }));
     expect(result.current.probesFor("alpha")).toEqual({
       streamNotificationsProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
+  });
+  it("keeps the mismatched Mcp-Param header check's tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const { result } = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      result.current.setProbes("alpha", { paramHeaderMismatchRejectedProbe }),
+    );
+    expect(result.current.probesFor("alpha")).toEqual({
+      paramHeaderMismatchRejectedProbe,
     });
     expect(
       window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),

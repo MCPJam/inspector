@@ -95,6 +95,10 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
       },
       loggingCapabilityProbe: { toolName: "capability-logs" },
       streamNotificationsProbe: { toolName: "stream-logs" },
+      paramHeaderMismatchRejectedProbe: {
+        toolName: "hello-region",
+        arguments: { region: "eu" },
+      },
       inputRequiredProbe: { toolName: "ask-user" },
       toolCallProbe: { toolName: "weather" },
     });
@@ -110,6 +114,10 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
         },
         loggingCapabilityProbe: { toolName: "capability-logs" },
         streamNotificationsProbe: { toolName: "stream-logs" },
+        paramHeaderMismatchRejectedProbe: {
+          toolName: "hello-region",
+          arguments: { region: "eu" },
+        },
         inputRequiredProbe: { toolName: "ask-user" },
         toolCallProbe: { toolName: "weather" },
       }),
@@ -145,6 +153,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
     expect(input.logProbe).toBeUndefined();
     expect(input.loggingCapabilityProbe).toBeUndefined();
     expect(input.streamNotificationsProbe).toBeUndefined();
+    expect(input.paramHeaderMismatchRejectedProbe).toBeUndefined();
     expect(input.logLevelFilteringProbe).toBeUndefined();
     expect(input.inputRequiredProbe).toBeUndefined();
     expect(input.toolCallProbe).toBeUndefined();

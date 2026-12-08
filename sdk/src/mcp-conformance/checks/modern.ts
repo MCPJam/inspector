@@ -115,6 +115,7 @@ import {
   runParamHeaderMissingCheck,
   withoutCustomHeader,
 } from "./param-header-missing.js";
+import { runParamHeaderMismatchRejectedCheck } from "./param-header-mismatch-rejected.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
@@ -310,6 +311,13 @@ const MODERN_CHECK_METADATA = {
     title: "Missing Mcp-Param Header Rejected",
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-mismatch-rejected": {
+    id: "modern-param-header-mismatch-rejected",
+    category: "protocol",
+    title: "Mismatched Mcp-Param Header Refused",
+    description:
+      "The server refuses a tools/call whose Mcp-Param header does not match the same argument in the body.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -3021,6 +3029,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   "modern-param-header-missing-rejected",
+  "modern-param-header-mismatch-rejected",
 ]);
 
 async function runModernCheck(
@@ -3161,6 +3170,45 @@ async function runModernCheck(
             name: fixture.toolName,
             paramHeaders,
           }),
+        })
+      );
+    }
+    case "modern-param-header-mismatch-rejected": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      const own = ctx.config.paramHeaderMismatchRejectedProbe;
+      // A call the check's timer ended saw no refusal and no result, so it is
+      // no failure. The side-effecting call is sent once and never retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderMismatchRejectedCheck(meta, startedAt, {
+          fixtures: own ? [own] : ctx.config.fixtures.toolCalls,
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: async () => {
+            try {
+              const walk = await walkToolsOnce(ctx, state);
+              return walk.termination === "complete" && !walk.malformedPage;
+            } catch {
+              // A listing that could not be read is not a complete one.
+              return false;
+            }
+          },
+          badArgs: (tool, args) =>
+            badArgsResult(ctx, state, meta, tool, args, "toolCallProbe"),
+          // Probe headers are set after the operator's custom headers, so the
+          // changed value is the one sent even when a custom header has the
+          // same name.
+          send: (fixture, paramHeaders) =>
+            modernProbe(ctx, {
+              id: 8124,
+              method: "tools/call",
+              params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+              name: fixture.toolName,
+              paramHeaders,
+            }),
         })
       );
     }

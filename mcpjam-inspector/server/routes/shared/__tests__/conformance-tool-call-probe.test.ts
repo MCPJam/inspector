@@ -37,6 +37,17 @@ describe("runProtocolConformance tool-call probe", () => {
     });
   });
 
+  it("sends S124's own tool call to the SDK, apart from the fixtures", async () => {
+    configs.length = 0;
+    const paramHeaderMismatchRejectedProbe = {
+      toolName: "hello-region",
+      arguments: { region: "eu" },
+    };
+    await runProtocolConformance({ ...BASE, paramHeaderMismatchRejectedProbe });
+    expect(configs[0]).toMatchObject({ paramHeaderMismatchRejectedProbe });
+    expect(configs[0]).not.toHaveProperty("fixtures");
+  });
+
   it("sends the named tool to the SDK as its one tools/call fixture", async () => {
     configs.length = 0;
     await runProtocolConformance({

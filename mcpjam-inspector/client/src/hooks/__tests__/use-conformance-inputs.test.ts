@@ -83,6 +83,15 @@ it("uses the saved S494 tool over a local draft, including clearing", () => {
   expect(mergeConformanceInputs({ logProbe }, local)).toEqual({ logProbe });
 });
 
+it("uses the saved S124 tool over a local draft, including clearing", () => {
+  const local = { paramHeaderMismatchRejectedProbe: { toolName: "old" } };
+  const shared = {
+    paramHeaderMismatchRejectedProbe: { toolName: "hello-region" },
+  };
+  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
+  expect(mergeConformanceInputs({}, local)).toEqual({});
+});
+
 it("uses the shared insufficient-scope tool over a local one", () => {
   const shared = { insufficientScopeProbe: { toolName: "saved", scope: "a" } };
   const local = { insufficientScopeProbe: { toolName: "local", scope: "b" } };

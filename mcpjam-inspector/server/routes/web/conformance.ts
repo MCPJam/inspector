@@ -423,6 +423,8 @@ conformanceWeb.post("/protocol", async (c) =>
           logProbe: parsed.logProbe,
           loggingCapabilityProbe: parsed.loggingCapabilityProbe,
           streamNotificationsProbe: parsed.streamNotificationsProbe,
+          paramHeaderMismatchRejectedProbe:
+            parsed.paramHeaderMismatchRejectedProbe,
           logLevelFilteringProbe: parsed.logLevelFilteringProbe,
           inputRequiredProbe: parsed.inputRequiredProbe,
           toolCallProbe: parsed.toolCallProbe,

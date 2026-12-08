@@ -141,6 +141,10 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
       logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
       loggingCapabilityProbe: { toolName: "capability-logs" },
       streamNotificationsProbe: { toolName: "stream-logs" },
+      paramHeaderMismatchRejectedProbe: {
+        toolName: "hello-region",
+        arguments: { region: "eu" },
+      },
       inputRequiredProbe: { toolName: "ask-user" },
       toolCallProbe: { toolName: "weather" },
     });
@@ -151,6 +155,10 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
         logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
         loggingCapabilityProbe: { toolName: "capability-logs" },
         streamNotificationsProbe: { toolName: "stream-logs" },
+        paramHeaderMismatchRejectedProbe: {
+          toolName: "hello-region",
+          arguments: { region: "eu" },
+        },
         inputRequiredProbe: { toolName: "ask-user" },
         toolCallProbe: { toolName: "weather" },
       }),

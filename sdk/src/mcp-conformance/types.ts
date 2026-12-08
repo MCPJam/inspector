@@ -95,6 +95,7 @@ export const MCP_CHECK_IDS = [
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
   "modern-param-header-missing-rejected",
+  "modern-param-header-mismatch-rejected",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
@@ -244,6 +245,16 @@ export interface MCPConformanceConfig {
    */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /**
+   * Tool call for S124 (`modern-param-header-mismatch-rejected`), sent once
+   * with one `Mcp-Param-*` header that does not match the body. Its arguments
+   * must give an `x-mcp-header` argument a value. Absent ⇒ the check uses
+   * {@link MCPConformanceConfig.fixtures}' `toolCalls`.
+   */
+  paramHeaderMismatchRejectedProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
    * Same shape and the same opt-in rules. Absent ⇒ the advice uses `logProbe`.
@@ -325,6 +336,11 @@ export interface NormalizedMCPConformanceConfig {
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.paramHeaderMismatchRejectedProbe}. */
+  paramHeaderMismatchRejectedProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;

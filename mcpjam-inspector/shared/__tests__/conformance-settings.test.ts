@@ -178,6 +178,21 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("round-trips the mismatched Mcp-Param header check's own probe", () => {
+    const probes: ConformanceProbes = {
+      paramHeaderMismatchRejectedProbe: {
+        toolName: "hello-region",
+        arguments: { region: "eu" },
+      },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.paramHeaderMismatchRejectedProbe).toEqual({
+      toolName: "hello-region",
+      arguments: '{"region":"eu"}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
   it("stores prompt picks with JSON text arguments, keeping any argument name", () => {
     const args = Object.fromEntries([
       ["__proto__", "x"],
@@ -578,5 +593,54 @@ describe("the stream notifications check's own tool", () => {
       "2025-11-25",
     );
     expect(protocol).not.toHaveProperty("streamNotificationsProbe");
+  });
+});
+
+describe("the mismatched Mcp-Param header check's own tool (S124)", () => {
+  const S124 = "modern-param-header-mismatch-rejected";
+  const toolCallProbe = { toolName: "weather" };
+  const paramHeaderMismatchRejectedProbe = {
+    toolName: "hello-region",
+    arguments: { region: "eu" },
+  };
+
+  it("sends its tool call on its own, apart from the output check's tool", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S124], protocolAdvice: [] },
+        probes: { toolCallProbe, paramHeaderMismatchRejectedProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [S124],
+      readinessIds: [],
+      paramHeaderMismatchRejectedProbe,
+    });
+  });
+
+  it("does not send its tool call when the check is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-tool-output-schema-conformant"] },
+        probes: { toolCallProbe, paramHeaderMismatchRejectedProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).not.toHaveProperty("paramHeaderMismatchRejectedProbe");
+    expect(protocol).toMatchObject({
+      fixtures: { toolCalls: [toolCallProbe] },
+    });
+  });
+
+  it("does not send its tool call on a 2025 run, where the check does not apply", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S124] },
+        probes: { paramHeaderMismatchRejectedProbe },
+      },
+      "2025-11-25",
+    );
+    expect(protocol).not.toHaveProperty("paramHeaderMismatchRejectedProbe");
   });
 });

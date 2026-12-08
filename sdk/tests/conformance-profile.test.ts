@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 57 checks of v2026-12-06.11", () => {
+  it("scores exactly the 58 checks of v2026-12-06.12", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -46,9 +46,11 @@ describe("conformance profile manifest", () => {
     // Audit-32 prompt audio MIME type check; v2026-12-06.8 the S231 error
     // response id check; v2026-12-06.9 the S126 missing Mcp-Param header check;
     // v2026-12-06.10 the S147 input required only on supported requests check;
-    // v2026-12-06.11 the S494 stream notifications belong to the request check.
-    expect(PROFILE.version).toBe("2026-12-06.11");
-    expect(PROFILE.scored).toHaveLength(57);
+    // v2026-12-06.11 the S494 stream notifications belong to the request check;
+    // v2026-12-06.12 the S124 mismatched Mcp-Param header check.
+    expect(PROFILE.version).toBe("2026-12-06.12");
+    expect(PROFILE.scored).toHaveLength(58);
+    expect(PROFILE.scored).toContain("modern-param-header-mismatch-rejected");
     expect(PROFILE.scored).toContain(
       "modern-stream-notifications-relate-to-request"
     );

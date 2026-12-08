@@ -20,8 +20,9 @@ const promptArgumentsSchema = z
  * can still use `logProbe` for S005 and S494),
  * one that asks for input (`inputRequiredProbe`), and one whose result the
  * output-schema check grades (`toolCallProbe`, sent to the SDK as
- * `fixtures.toolCalls`). The SDK never picks a tool on its own. Both routes
- * accept the same shape.
+ * `fixtures.toolCalls`). S124 sends its own tool call with one `Mcp-Param-*`
+ * header changed (`paramHeaderMismatchRejectedProbe`). The SDK never picks a
+ * tool on its own. Both routes accept the same shape.
  */
 const conformanceProbeSchema = z
   .object({
@@ -72,6 +73,8 @@ export const conformanceProbeFields = {
   loggingCapabilityProbe: conformanceProbeSchema.optional(),
   /** S494's tool; absent ⇒ the SDK falls back to `logProbe`. */
   streamNotificationsProbe: conformanceProbeSchema.optional(),
+  /** S124's own tool call; absent ⇒ the SDK uses `fixtures.toolCalls`. */
+  paramHeaderMismatchRejectedProbe: conformanceProbeSchema.optional(),
   /** The log level filtering advice's own tool; absent ⇒ it uses `logProbe`. */
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
@@ -97,6 +100,7 @@ export type ConformanceProbes = Pick<
   | "logProbe"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
+  | "paramHeaderMismatchRejectedProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "promptOverrides"

@@ -38,6 +38,7 @@ import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   PROBE_CHECKS,
   STREAM_NOTIFICATIONS_CHECK,
   probeKeyFor,
@@ -75,6 +76,13 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
     unsetHint:
       "Without a tool, these checks could not run on a server that uses the Tasks extension.",
   },
+};
+
+/** S124's own field: no other check shares this tool call. */
+const PARAM_HEADER_MISMATCH_COPY: ProbeCopy = {
+  label: "Tool with a header argument",
+  hint: "Called once, with one Mcp-Param header that does not match the body. Pick a tool that marks an argument with x-mcp-header, and give that argument a value.",
+  unsetHint: "Without a tool, this check is skipped.",
 };
 
 interface ToolOption {
@@ -602,6 +610,7 @@ export function CheckToolField({
  * S494 each have their own field.
  * The log level filtering advice, when a logging check is picked too, shows
  * its own field filled with the shared tool, plus its log level.
+ * S124 shares no tool: its row has a field of its own, saved with the server.
  *
  * `onValidChange` names the probe, or the advice, whose input it validates.
  */
@@ -626,10 +635,31 @@ export function ProbeCheckExtra({
       | "answers"
       | typeof LOG_LEVEL_ADVICE
       | typeof LOGGING_CAPABILITY_CHECK
-      | typeof STREAM_NOTIFICATIONS_CHECK,
+      | typeof STREAM_NOTIFICATIONS_CHECK
+      | typeof PARAM_HEADER_MISMATCH_REJECTED_CHECK,
     valid: boolean,
   ) => void;
 }) {
+  if (checkId === PARAM_HEADER_MISMATCH_REJECTED_CHECK) {
+    if (!isPicked(checkId)) return null;
+    return (
+      <ConformanceProbeField
+        copy={PARAM_HEADER_MISMATCH_COPY}
+        tools={tools}
+        probe={probes.paramHeaderMismatchRejectedProbe}
+        onChange={(next) => {
+          const all = { ...probes };
+          if (next) all.paramHeaderMismatchRejectedProbe = next;
+          else delete all.paramHeaderMismatchRejectedProbe;
+          onProbesChange(all);
+        }}
+        onValidChange={(valid) =>
+          onValidChange?.(PARAM_HEADER_MISMATCH_REJECTED_CHECK, valid)
+        }
+        forCheck={checkTitle(checkId)}
+      />
+    );
+  }
   const key = probeKeyFor(checkId);
   if (!key || key === "tasksProbe" || !isPicked(checkId)) return null;
   const showLevel = checkId === LOG_LEVEL_ADVICE;
