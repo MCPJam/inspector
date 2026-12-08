@@ -71,9 +71,10 @@ export interface ConformanceProbe {
  * The tools the checks that must call one may use: `logProbe` for logging
  * checks and the log level filtering advice, `inputRequiredProbe` for the
  * checks that call a tool asking for input (undeclared capability, input
- * request kinds, server requests use MRTR), `toolCallProbe` for the
- * output-schema check, `progressProbe` for the progress values check,
- * `tasksProbe` for the Tasks checks that need a created task.
+ * request kinds, server requests use MRTR, input request keys are unique),
+ * `toolCallProbe` for the output-schema check, `progressProbe` for the
+ * progress values check, `tasksProbe` for the Tasks checks that need a
+ * created task.
  */
 export interface ConformanceProbes {
   logProbe?: ConformanceProbe;
@@ -97,6 +98,11 @@ export interface ConformanceProbes {
    * `inputRequiredProbe`. Saved with the server in Convex.
    */
   serverRequestsProbe?: ConformanceProbe;
+  /**
+   * S500's tool (`modern-input-request-keys-unique`), used instead of
+   * `inputRequiredProbe`. Saved with the server in Convex.
+   */
+  inputRequestKeysProbe?: ConformanceProbe;
   /**
    * The prompt each prompt check renders, keyed by check id. Saved with the
    * server in Convex, never in browser storage.
@@ -200,6 +206,7 @@ export type ConformanceProbeKey = Exclude<
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
   | "serverRequestsProbe"
+  | "inputRequestKeysProbe"
   | "promptOverrides"
   | "insufficientScopeProbe"
 >;
@@ -228,6 +235,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-undeclared-capability-error",
     "modern-input-requests-known-kinds",
     "modern-server-requests-use-mrtr",
+    "modern-input-request-keys-unique",
   ],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
   progressProbe: ["progress-values-increase"],
@@ -285,6 +293,9 @@ export const STREAM_NOTIFICATIONS_CHECK: MCPCheckId =
 /** S501, which has its own input tool next to the shared one. */
 export const SERVER_REQUESTS_CHECK: MCPCheckId =
   "modern-server-requests-use-mrtr";
+/** S500, which has its own input tool next to the shared one. */
+export const INPUT_REQUEST_KEYS_CHECK: MCPCheckId =
+  "modern-input-request-keys-unique";
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -340,11 +351,15 @@ export function protocolProbesFor(
   const serverRequestsProbeApplies =
     protocolCheckIds === undefined ||
     protocolCheckIds.includes(SERVER_REQUESTS_CHECK);
+  const inputRequestKeysProbeApplies =
+    protocolCheckIds === undefined ||
+    protocolCheckIds.includes(INPUT_REQUEST_KEYS_CHECK);
   const adviceProbeApplies = logLevelOverrideApplies(protocolCheckIds);
   if (
     (!probes.loggingCapabilityProbe || capabilityProbeApplies) &&
     (!probes.streamNotificationsProbe || streamProbeApplies) &&
     (!probes.serverRequestsProbe || serverRequestsProbeApplies) &&
+    (!probes.inputRequestKeysProbe || inputRequestKeysProbeApplies) &&
     (!probes.logLevelOverride || adviceProbeApplies)
   )
     return probes;
@@ -352,6 +367,7 @@ export function protocolProbesFor(
     loggingCapabilityProbe: _unusedCapabilityProbe,
     streamNotificationsProbe: _unusedStreamProbe,
     serverRequestsProbe: _unusedServerRequestsProbe,
+    inputRequestKeysProbe: _unusedInputRequestKeysProbe,
     logLevelOverride: _unusedAdviceProbe,
     ...rest
   } = probes;
@@ -365,6 +381,9 @@ export function protocolProbesFor(
       : {}),
     ...(serverRequestsProbeApplies && probes.serverRequestsProbe
       ? { serverRequestsProbe: probes.serverRequestsProbe }
+      : {}),
+    ...(inputRequestKeysProbeApplies && probes.inputRequestKeysProbe
+      ? { inputRequestKeysProbe: probes.inputRequestKeysProbe }
       : {}),
     ...(adviceProbeApplies && probes.logLevelOverride
       ? { logLevelOverride: probes.logLevelOverride }
@@ -449,7 +468,9 @@ export function probeInputStatus(
           ? (probes.streamNotificationsProbe ?? probes.logProbe)
           : checkId === SERVER_REQUESTS_CHECK
             ? (probes.serverRequestsProbe ?? probes.inputRequiredProbe)
-            : probes[key];
+            : checkId === INPUT_REQUEST_KEYS_CHECK
+              ? (probes.inputRequestKeysProbe ?? probes.inputRequiredProbe)
+              : probes[key];
   return probe?.toolName ? "set" : "missing";
 }
 
@@ -516,6 +537,13 @@ export function probesForRun(
     runsWithPin(SERVER_REQUESTS_CHECK, pin, checkIds, readinessIds)
   )
     sent.serverRequestsProbe = serverRequestsProbe;
+  const inputRequestKeysProbe = protocolProbesFor(probes, checkIds)
+    .inputRequestKeysProbe;
+  if (
+    inputRequestKeysProbe &&
+    runsWithPin(INPUT_REQUEST_KEYS_CHECK, pin, checkIds, readinessIds)
+  )
+    sent.inputRequestKeysProbe = inputRequestKeysProbe;
   const override = protocolProbesFor(probes, checkIds).logLevelOverride;
   if (
     override?.toolName.trim() &&
@@ -634,6 +662,9 @@ export function probesAfterRun(
   const serverRequestsProbe = (
     runsWithPin(SERVER_REQUESTS_CHECK, pin, picked?.protocol) ? draft : saved
   ).serverRequestsProbe;
+  const inputRequestKeysProbe = (
+    runsWithPin(INPUT_REQUEST_KEYS_CHECK, pin, picked?.protocol) ? draft : saved
+  ).inputRequestKeysProbe;
   // OAuth runs every check as one flow: the suite's choice is kept if it ran.
   const scopeProbe = (picked?.oauth === false ? saved : draft)
     .insufficientScopeProbe;
@@ -654,6 +685,7 @@ export function probesAfterRun(
     ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
     ...(streamProbe ? { streamNotificationsProbe: streamProbe } : {}),
     ...(serverRequestsProbe ? { serverRequestsProbe } : {}),
+    ...(inputRequestKeysProbe ? { inputRequestKeysProbe } : {}),
     ...(Object.keys(promptOverrides).length > 0
       ? { promptOverrides }
       : {}),
@@ -707,6 +739,9 @@ export function protocolProbeFields(probes: ConformanceProbes | undefined) {
     ...(probes?.serverRequestsProbe
       ? { serverRequestsProbe: probes.serverRequestsProbe }
       : {}),
+    ...(probes?.inputRequestKeysProbe
+      ? { inputRequestKeysProbe: probes.inputRequestKeysProbe }
+      : {}),
     ...(probes?.toolCallProbe ? { toolCallProbe: probes.toolCallProbe } : {}),
     ...(probes?.progressProbe ? { progressProbe: probes.progressProbe } : {}),
   };
@@ -724,6 +759,7 @@ export type ProtocolSuiteRequest = Pick<
   | "inputRequiredProbe"
   | "serverRequestsProbe"
   | "progressProbe"
+  | "inputRequestKeysProbe"
   | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
 
@@ -744,6 +780,7 @@ export function protocolSdkFields(
   | "inputRequiredProbe"
   | "serverRequestsProbe"
   | "progressProbe"
+  | "inputRequestKeysProbe"
   | "fixtures"
   | "promptOverrides"
 > {
@@ -767,6 +804,9 @@ export function protocolSdkFields(
       ? { serverRequestsProbe: request.serverRequestsProbe }
       : {}),
     ...(request.progressProbe ? { progressProbe: request.progressProbe } : {}),
+    ...(request.inputRequestKeysProbe
+      ? { inputRequestKeysProbe: request.inputRequestKeysProbe }
+      : {}),
     ...(request.promptOverrides
       ? { promptOverrides: request.promptOverrides }
       : {}),

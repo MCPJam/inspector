@@ -9,6 +9,7 @@ import {
   type ProtocolVersionPin,
 } from "@/hooks/use-conformance-run";
 import {
+  INPUT_REQUEST_KEYS_CHECK,
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   STREAM_NOTIFICATIONS_CHECK,
@@ -93,7 +94,9 @@ export function ConformanceChecksEditor({
           ? usedProbes.streamNotificationsProbe
           : checkId === SERVER_REQUESTS_CHECK
             ? usedProbes.serverRequestsProbe
-            : undefined;
+            : checkId === INPUT_REQUEST_KEYS_CHECK
+              ? usedProbes.inputRequestKeysProbe
+              : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -356,7 +359,9 @@ export function ConformanceChecksEditor({
               ? probes.streamNotificationsProbe
               : checkId === SERVER_REQUESTS_CHECK
                 ? probes.serverRequestsProbe
-                : undefined;
+                : checkId === INPUT_REQUEST_KEYS_CHECK
+                  ? probes.inputRequestKeysProbe
+                  : undefined;
         return Boolean(own && !own.toolName.trim());
       }}
       inputsSettling={inputsSettling}

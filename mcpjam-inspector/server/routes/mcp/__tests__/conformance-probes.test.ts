@@ -97,6 +97,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
       streamNotificationsProbe: { toolName: "stream-logs" },
       inputRequiredProbe: { toolName: "ask-user" },
       serverRequestsProbe: { toolName: "s501-ask" },
+      inputRequestKeysProbe: { toolName: "s500-ask" },
       toolCallProbe: { toolName: "weather" },
     });
 
@@ -113,6 +114,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
         streamNotificationsProbe: { toolName: "stream-logs" },
         inputRequiredProbe: { toolName: "ask-user" },
         serverRequestsProbe: { toolName: "s501-ask" },
+        inputRequestKeysProbe: { toolName: "s500-ask" },
         toolCallProbe: { toolName: "weather" },
       }),
     );

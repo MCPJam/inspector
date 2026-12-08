@@ -105,6 +105,7 @@ export const MCP_CHECK_IDS = [
   "modern-undeclared-capability-error",
   "modern-input-requests-known-kinds",
   "modern-server-requests-use-mrtr",
+  "modern-input-request-keys-unique",
   "modern-removed-methods-not-found",
   "modern-resource-not-found-invalid-params",
   // SEP-2164's other half: the right error CODE and a non-ambiguous answer are
@@ -267,6 +268,14 @@ export interface MCPConformanceConfig {
     arguments?: Record<string, unknown>;
   };
   /**
+   * Tool for S500 (`modern-input-request-keys-unique`); absent ⇒ use
+   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   */
+  inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
    * Same shape and the same opt-in rules. Absent ⇒ the advice uses `logProbe`.
@@ -355,6 +364,11 @@ export interface NormalizedMCPConformanceConfig {
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
   serverRequestsProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /** See {@link MCPConformanceConfig.inputRequestKeysProbe}. */
+  inputRequestKeysProbe?: {
     toolName: string;
     arguments?: Record<string, unknown>;
   };

@@ -202,6 +202,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .sort(),
     ).toEqual([
       "logging-capability-declared",
+      "modern-input-request-keys-unique",
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-server-requests-use-mrtr",
@@ -345,6 +346,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .sort(),
     ).toEqual([
       "logging-capability-declared",
+      "modern-input-request-keys-unique",
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-server-requests-use-mrtr",

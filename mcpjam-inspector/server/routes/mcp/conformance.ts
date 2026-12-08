@@ -189,6 +189,7 @@ conformance.post("/protocol", async (c) => {
       logLevelFilteringProbe: parsed.data.logLevelFilteringProbe,
       inputRequiredProbe: parsed.data.inputRequiredProbe,
       serverRequestsProbe: parsed.data.serverRequestsProbe,
+      inputRequestKeysProbe: parsed.data.inputRequestKeysProbe,
       toolCallProbe: parsed.data.toolCallProbe,
       progressProbe: parsed.data.progressProbe,
     });

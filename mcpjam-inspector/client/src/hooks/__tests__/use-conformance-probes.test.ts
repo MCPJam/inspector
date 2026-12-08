@@ -246,6 +246,27 @@ describe("probesAfterRun", () => {
     ).toEqual(draft);
   });
 
+  it("keeps S500's own tool unless S500 ran", () => {
+    const saved = { inputRequestKeysProbe: { toolName: "s500-ask" } };
+    const draft = { inputRequestKeysProbe: { toolName: "new-s500-ask" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-server-requests-use-mrtr"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-input-request-keys-unique"] },
+        "2026-07-28",
+      ),
+    ).toEqual(draft);
+  });
+
   it("keeps the capability override unless that check ran", () => {
     const saved = { loggingCapabilityProbe };
     const draft = { loggingCapabilityProbe: { toolName: "new-capability-log" } };

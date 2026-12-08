@@ -129,6 +129,7 @@ import {
   answerRecorder,
   runServerRequestsUseMrtrCheck,
 } from "./server-requests-use-mrtr.js";
+import { runInputRequestKeysUniqueCheck } from "./input-request-keys-unique.js";
 import {
   STREAM_NOTIFICATIONS_LOG_LEVEL,
   STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
@@ -368,6 +369,13 @@ const MODERN_CHECK_METADATA = {
     title: "Server Asks For Input Inside Its Answer",
     description:
       "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
+  "modern-input-request-keys-unique": {
+    id: "modern-input-request-keys-unique",
+    category: "protocol",
+    title: "Input Request Keys Are Unique",
+    description:
+      "When a tool needs input, each question in the server's input_required answer has its own key, never one used twice.",
   },
   "modern-cache-hint-coverage": {
     id: "modern-cache-hint-coverage",
@@ -1685,6 +1693,42 @@ async function runInputRequestKinds(
       send: (params, round) =>
         modernToolCall(ctx, state, {
           id: 8132 + round * 10,
+          method: "tools/call",
+          params,
+          name: String(params.name),
+          clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+        }),
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+    });
+  });
+}
+
+/** S500; the grading lives in `input-request-keys-unique.ts`. */
+async function runInputRequestKeysUnique(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-input-request-keys-unique"];
+  return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+    // S500's own tool, else the shared one the other input checks call.
+    const probe =
+      ctx.config.inputRequestKeysProbe ?? ctx.config.inputRequiredProbe;
+    const discover = probe && (await discoverOnce(ctx, state));
+    if (discover && jsonRpcResult(discover) === undefined) {
+      const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
+      return blamedOnDiscover(couldNotRunResult(meta, reason), state);
+    }
+    const discovered = discover && jsonRpcResult(discover);
+    if (discovered) requireCompleteDiscovery(discovered);
+    return await runInputRequestKeysUniqueCheck(meta, startedAt, {
+      probe,
+      capabilities: discovered?.capabilities,
+      signal: ctx.config.signal,
+      send: (params, round) =>
+        modernToolCall(ctx, state, {
+          id: 8500 + round * 10,
           method: "tools/call",
           params,
           name: String(params.name),
@@ -3270,6 +3314,8 @@ async function runModernCheck(
       return await runInputRequestKinds(ctx, state, startedAt);
     case "modern-server-requests-use-mrtr":
       return await runServerRequestsUseMrtr(ctx, state, startedAt);
+    case "modern-input-request-keys-unique":
+      return await runInputRequestKeysUnique(ctx, state, startedAt);
     case "modern-removed-methods-not-found":
       return await runRemovedMethodsCheck(ctx);
     case "modern-resource-not-found-invalid-params":

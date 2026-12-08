@@ -277,6 +277,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
   },
+  "modern-input-request-keys-unique": {
+    title: "Input Request Keys Are Unique",
+    description:
+      "When a tool needs input, each question in the server's input_required answer has its own key, never one used twice.",
+  },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
     description:
