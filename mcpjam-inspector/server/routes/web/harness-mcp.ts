@@ -513,6 +513,9 @@ async function handle(c: any) {
         },
       );
         const manager = "manager" in created ? created.manager : created;
+        if ("serverNamesById" in created) {
+          input?.setServerNames(created.serverNamesById);
+        }
         return { manager, authorized: created, dispose: input?.dispose };
       } catch (error) {
         await input?.dispose();

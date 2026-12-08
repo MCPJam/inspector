@@ -22,6 +22,7 @@ export interface HarnessMcpInput {
   elicitationCallback: ElicitationCallback;
   mrtrInputCollectorForServer: (serverId: string) => MrtrInputCollector | undefined;
   elicitationTimeoutExtensionMs: number;
+  setServerNames: (names: Record<string, string> | undefined) => void;
   dispose: () => Promise<void>;
 }
 
@@ -43,6 +44,7 @@ export async function createHarnessMcpInput(args: {
   if (!modes.length) return undefined;
 
   const turnAbort = new AbortController();
+  const serverNamesById: Record<string, string> = {};
   const bridge = new HostedElicitationBridge({
     convexBearer: await getConvexBearerForDelegation(
       args.externalId,
@@ -50,7 +52,7 @@ export async function createHarnessMcpInput(args: {
     ),
     projectId: args.projectId,
     chatSessionId: args.chatSessionId,
-    serverNamesById: {},
+    serverNamesById,
     abortSignal: turnAbort.signal,
     delivery: "owned-chat-query",
   });
@@ -73,6 +75,9 @@ export async function createHarnessMcpInput(args: {
     mrtrInputCollectorForServer: (id) =>
       id === args.serverId ? host.collectMrtrForServer(id) : undefined,
     elicitationTimeoutExtensionMs: ELICITATION_TIMEOUT_EXTENSION_MS,
+    setServerNames: (names) => {
+      if (names) Object.assign(serverNamesById, names);
+    },
     dispose: async () => {
       turnAbort.abort();
       await bridge.dispose();

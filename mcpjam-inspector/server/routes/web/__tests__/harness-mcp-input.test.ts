@@ -74,11 +74,13 @@ describe("harness-mcp-input", () => {
     });
 
     expect(input).toBeDefined();
+    input!.setServerNames({ "srv-1": "QA-Receipt-R2" });
     expect(bridgeCtorArgs).toEqual([
       expect.objectContaining({
         convexBearer: "delegated-convex-bearer",
         projectId: "proj-1",
         chatSessionId: "chat-42",
+        serverNamesById: { "srv-1": "QA-Receipt-R2" },
         delivery: "owned-chat-query",
       }),
     ]);
