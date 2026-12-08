@@ -324,6 +324,7 @@ import {
   caseHasOwnAssertion,
   initialToolsChoice,
   isToolCalledWithAssert,
+  modelFreeAssertionBlockReason,
   readSimpleCase,
   readStepChecks,
   writeSimpleCase,
@@ -2249,6 +2250,15 @@ export function TestTemplateEditor({
     [chainCoverageInput, chainSuggestions.output.suggestions],
   );
 
+  const arePromptTurnsValid = useMemo(() => {
+    if (!editForm) return true;
+    return validateSteps(editForm.steps);
+  }, [editForm]);
+  const assertionBlockReason =
+    useWorkspace && editForm && arePromptTurnsValid
+      ? modelFreeAssertionBlockReason(editForm)
+      : null;
+
   /** Save the current draft before launching a judged, case-scoped run. */
   const [runTestPending, setRunTestPending] = useState(false);
   /**
@@ -2273,6 +2283,10 @@ export function TestTemplateEditor({
       }
       if (launch && evalRunsDisabledReason)
         throw new Error(evalRunsDisabledReason);
+      if (assertionBlockReason) {
+        if (launch) throw new Error(assertionBlockReason);
+        return;
+      }
       setRunTestPending(true);
       try {
         // A submitted setup sheet saved its draft before closing. A direct run
@@ -2296,6 +2310,7 @@ export function TestTemplateEditor({
     [
       onRunCase,
       evalRunsDisabledReason,
+      assertionBlockReason,
       currentTestCase?._id,
       isDraft,
       hasInvalidFieldDraft,
@@ -2304,11 +2319,6 @@ export function TestTemplateEditor({
       editForm?.judgeConfigOverride?.goalCompletion?.enabled,
     ],
   );
-
-  const arePromptTurnsValid = useMemo(() => {
-    if (!editForm) return true;
-    return validateSteps(editForm.steps);
-  }, [editForm]);
 
   // A case whose every step is a model-free tool call needs no model — hide the
   // model picker and drop the "select a model" run gate for it.
@@ -2341,6 +2351,7 @@ export function TestTemplateEditor({
     );
   }, [useWorkspace, editForm]);
 
+  const caseSaveBlock = simpleToolsBlock ?? assertionBlockReason;
   const savePrimaryDisabled =
     hasInvalidFieldDraft ||
     !arePromptTurnsValid ||
@@ -2348,7 +2359,7 @@ export function TestTemplateEditor({
     !areStepChecksValid ||
     isRunningCompare ||
     isSavingDraft ||
-    Boolean(simpleToolsBlock);
+    Boolean(caseSaveBlock);
 
   const saveDisabledTooltip = useMemo(() => {
     if (hasInvalidFieldDraft)
@@ -2359,8 +2370,8 @@ export function TestTemplateEditor({
     if (isRunningCompare) {
       return "Wait for the current run to finish before saving.";
     }
-    if (simpleToolsBlock) {
-      return simpleToolsBlock;
+    if (caseSaveBlock) {
+      return caseSaveBlock;
     }
     if (!arePromptTurnsValid && editForm) {
       return getStepsBlockReason(editForm.steps);
@@ -2376,7 +2387,7 @@ export function TestTemplateEditor({
     arePromptTurnsValid,
     arePredicatesValid,
     editForm,
-    simpleToolsBlock,
+    caseSaveBlock,
   ]);
 
   // Pre-run credit estimate for the editor's Run / Run compare button. Priced
@@ -2776,6 +2787,7 @@ export function TestTemplateEditor({
       return false;
     }
 
+    if (assertionBlockReason) return false;
     if (simpleToolsBlock) {
       setSimpleValidationAttempted(true);
       toast.error(simpleToolsBlock);
@@ -2854,6 +2866,7 @@ export function TestTemplateEditor({
     if (isDraft) return handleCreateFromDraft(quiet);
     if (!editForm || !currentTestCase) return false;
 
+    if (assertionBlockReason) return false;
     if (simpleToolsBlock) {
       setSimpleValidationAttempted(true);
       return refuseInvalidCaseSave(simpleToolsBlock, quiet);
@@ -4896,6 +4909,7 @@ export function TestTemplateEditor({
           onAsk={evalAgent.open}
           onSave={() => void handleSave()}
           saveDisabled={savePrimaryDisabled}
+          assertionBlockReason={assertionBlockReason}
           stepsForm={
             stepsEditorEnabled ? (
               <DescribeCaseSteps
@@ -5736,6 +5750,7 @@ export function TestTemplateEditor({
                       evalValidationBorderClass={evalValidationBorderClass}
                       autoFocusPrompt={draftKind === "record"}
                       validationAttempted={simpleValidationAttempted}
+                      assertionBlockReason={assertionBlockReason}
                       recording={liveRecordMode}
                       recordEntryPrimary={draftKind === "record"}
                       onStartRecording={
