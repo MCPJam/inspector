@@ -253,7 +253,12 @@ describe("canRemoveAction", () => {
       kind: "assert",
       assertion: { kind: "textVisible", toolName: "cart_view", text: "Cart" },
     };
-    for (const widgetStep of [click("i1"), widgetCheck]) {
+    const renderCheck: TestStep = {
+      id: "render",
+      kind: "assert",
+      assertion: { type: "widgetRendered" },
+    };
+    for (const widgetStep of [click("i1"), widgetCheck, renderCheck]) {
       expect(canRemoveAction([prompt("s1"), widgetStep, call], "s1")).toBe(
         false,
       );

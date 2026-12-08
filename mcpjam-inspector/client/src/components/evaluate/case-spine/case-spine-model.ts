@@ -9,6 +9,7 @@
  * two-question first-run form instead.
  */
 
+import { requiresRenderObservations } from "@mcpjam/sdk/assertions";
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import {
   actionRows,
@@ -158,7 +159,8 @@ export function deleteActionPlan(
  * Whether this action can leave the case.
  *
  * Keep the last prompt unless a direct tool call can start the case before
- * any step needs a mounted widget. All other actions can be removed.
+ * any step needs a widget or its render observations. All other actions can
+ * be removed.
  */
 export function canRemoveAction(steps: TestStep[], actionId: string): boolean {
   const target = steps.find((step) => step.id === actionId);
@@ -171,7 +173,8 @@ export function canRemoveAction(steps: TestStep[], actionId: string): boolean {
       isInteractStep(step) ||
       (isAssertStep(step) &&
         step.assertion &&
-        isWidgetAssertion(step.assertion)),
+        (isWidgetAssertion(step.assertion) ||
+          requiresRenderObservations(step.assertion.type))),
   );
   return firstWidgetRelatedStep?.kind === "toolCall";
 }

@@ -2248,6 +2248,15 @@ export function TestTemplateEditor({
     [chainCoverageInput, chainSuggestions.output.suggestions],
   );
 
+  const arePromptTurnsValid = useMemo(() => {
+    if (!editForm) return true;
+    return validateSteps(editForm.steps);
+  }, [editForm]);
+  const assertionBlockReason =
+    useWorkspace && editForm && arePromptTurnsValid
+      ? modelFreeAssertionBlockReason(editForm)
+      : null;
+
   /** Save the current draft before launching a judged, case-scoped run. */
   const [runTestPending, setRunTestPending] = useState(false);
   /**
@@ -2272,6 +2281,10 @@ export function TestTemplateEditor({
       }
       if (launch && evalRunsDisabledReason)
         throw new Error(evalRunsDisabledReason);
+      if (assertionBlockReason) {
+        if (launch) throw new Error(assertionBlockReason);
+        return;
+      }
       setRunTestPending(true);
       try {
         // A submitted setup sheet saved its draft before closing. A direct run
@@ -2295,6 +2308,7 @@ export function TestTemplateEditor({
     [
       onRunCase,
       evalRunsDisabledReason,
+      assertionBlockReason,
       currentTestCase?._id,
       isDraft,
       hasInvalidFieldDraft,
@@ -2303,11 +2317,6 @@ export function TestTemplateEditor({
       editForm?.judgeConfigOverride?.goalCompletion?.enabled,
     ],
   );
-
-  const arePromptTurnsValid = useMemo(() => {
-    if (!editForm) return true;
-    return validateSteps(editForm.steps);
-  }, [editForm]);
 
   // A case whose every step is a model-free tool call needs no model — hide the
   // model picker and drop the "select a model" run gate for it.
@@ -2340,11 +2349,7 @@ export function TestTemplateEditor({
     );
   }, [useWorkspace, editForm]);
 
-  const caseSaveBlock =
-    simpleToolsBlock ??
-    (useWorkspace && editForm && arePromptTurnsValid
-      ? modelFreeAssertionBlockReason(editForm)
-      : null);
+  const caseSaveBlock = simpleToolsBlock ?? assertionBlockReason;
   const savePrimaryDisabled =
     hasInvalidFieldDraft ||
     !arePromptTurnsValid ||
@@ -2780,9 +2785,10 @@ export function TestTemplateEditor({
       return false;
     }
 
-    if (caseSaveBlock) {
+    if (assertionBlockReason) return false;
+    if (simpleToolsBlock) {
       setSimpleValidationAttempted(true);
-      toast.error(caseSaveBlock);
+      toast.error(simpleToolsBlock);
       return false;
     }
 
@@ -2858,9 +2864,10 @@ export function TestTemplateEditor({
     if (isDraft) return handleCreateFromDraft(quiet);
     if (!editForm || !currentTestCase) return false;
 
-    if (caseSaveBlock) {
+    if (assertionBlockReason) return false;
+    if (simpleToolsBlock) {
       setSimpleValidationAttempted(true);
-      return refuseInvalidCaseSave(caseSaveBlock, quiet);
+      return refuseInvalidCaseSave(simpleToolsBlock, quiet);
     }
 
     if (!validateSteps(editForm.steps)) {
@@ -4900,6 +4907,7 @@ export function TestTemplateEditor({
           onAsk={evalAgent.open}
           onSave={() => void handleSave()}
           saveDisabled={savePrimaryDisabled}
+          assertionBlockReason={assertionBlockReason}
           stepsForm={
             stepsEditorEnabled ? (
               <DescribeCaseSteps
@@ -5740,6 +5748,7 @@ export function TestTemplateEditor({
                       evalValidationBorderClass={evalValidationBorderClass}
                       autoFocusPrompt={draftKind === "record"}
                       validationAttempted={simpleValidationAttempted}
+                      assertionBlockReason={assertionBlockReason}
                       recording={liveRecordMode}
                       recordEntryPrimary={draftKind === "record"}
                       onStartRecording={
