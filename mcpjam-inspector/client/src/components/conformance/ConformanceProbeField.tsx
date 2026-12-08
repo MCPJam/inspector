@@ -85,7 +85,7 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
  */
 const PARAM_HEADER_MISMATCH_COPY: ProbeCopy = {
   label: "Tool with a header argument",
-  hint: "Called once, with one Mcp-Param header that does not match the body. Pick a tool that marks an argument with x-mcp-header, and give that argument a value.",
+  hint: "Called once. Pick a tool with an x-mcp-header argument and give that argument a value.",
   unsetHint:
     "Without a tool, this check is skipped, unless the output check also runs and its tool has a header argument.",
 };
