@@ -182,13 +182,13 @@ export async function runNoServerRequestsOnStream(
 /**
  * After every family has run, add the SSE answers the run recorded to S233's
  * result. Only streams answering a request sent at the run's protocol version
- * count. A request on any of them, the `subscriptions/listen` stream included,
- * fails the check ("this or any other stream"), even when the check's own
+ * count. A request on any of them fails the check, even when the check's own
  * `server/discover` could not be read. An answer stream counts as clean only
  * once it carried the response to its own request: a clean one turns the
  * JSON-only skip into a pass, and with none, one that broke off turns it into
- * a could-not-run. The listen stream does neither, as it is SSE however the
- * server answers.
+ * a could-not-run. The `subscriptions/listen` stream is left out: S493
+ * (`modern-no-requests-on-listen-stream`) grades it, so one request there
+ * costs one point, not two.
  */
 export function withRecordedServerRequestsOnStream(
   checks: MCPCheckResult[],
@@ -205,12 +205,17 @@ export function withRecordedServerRequestsOnStream(
   if (!Array.isArray(own) && check.skipReason !== "could-not-run") return checks;
 
   const streams = new Map<SseStreamOrigin, ObservedWireMessage[]>();
+  const graded = (
+    stream: SseStreamOrigin | undefined
+  ): stream is SseStreamOrigin =>
+    stream?.protocolVersion === protocolVersion &&
+    stream.requestMethod !== LISTEN;
   for (const stream of sseStreams) {
-    if (stream.protocolVersion === protocolVersion) streams.set(stream, []);
+    if (graded(stream)) streams.set(stream, []);
   }
   for (const entry of observations) {
     const stream = entry.sseStream;
-    if (stream?.protocolVersion !== protocolVersion) continue;
+    if (!graded(stream)) continue;
     streams.set(stream, [...(streams.get(stream) ?? []), entry]);
   }
   if (streams.size === 0) return checks;
@@ -230,7 +235,6 @@ export function withRecordedServerRequestsOnStream(
       const request = serverRequest(entry.message, answering);
       if (request) add(request);
     }
-    if (stream.requestMethod === LISTEN) continue;
     if (entries.some((entry) => isResponse(entry.message, stream.requestId))) {
       answered += 1;
     } else {

@@ -61,10 +61,14 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#initialization`,
   },
   ping: { legacy: `${LEGACY_SPEC}/basic/utilities/ping` },
+  "meta-key-prefix-format": bothEras("/basic#_meta"),
+  "meta-key-prefix-label-edges": bothEras("/basic/index#_meta"),
+  "meta-key-prefix-label-chars": bothEras("/basic/index#_meta"),
   "logging-set-level": { legacy: `${LEGACY_SPEC}/server/utilities/logging` },
   "logging-capability-declared": bothEras("/server/utilities/logging"),
   "completion-complete": bothEras("/server/utilities/completion"),
   "completions-capability-declared": bothEras("/server/utilities/completion"),
+  "messages-utf8-encoded": bothEras("/basic/transports"),
   "capabilities-consistent": {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#capability-negotiation`,
     modern: `${MODERN_SPEC}/server/discover`,
@@ -99,6 +103,9 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
   "error-response-echoes-request-id": bothEras("/basic/index#error-responses"),
+  "late-cancellation-tolerated": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/cancellation#timing-considerations`,
+  },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,
@@ -166,6 +173,18 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
+  "modern-param-header-not-expected-when-absent": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
+  // The utilities page moved to basic/patterns in 2026-07-28.
+  "progress-values-increase": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/progress#progress-flow`,
+    modern: `${MODERN_SPEC}/basic/patterns/progress#progress-flow`,
+  },
+  "progress-token-from-active-request": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
+    modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
@@ -194,6 +213,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-tool-output-schema-conformant": bothEras("/server/tools#output-schema"),
   "modern-logs-require-log-level": {
     modern: `${MODERN_SPEC}/server/utilities/logging#per-request-log-level`,
+  },
+  "modern-stream-notifications-relate-to-request": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
   },
   "modern-subscription-ack-precedes-notifications": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#acknowledgment`,

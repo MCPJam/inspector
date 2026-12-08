@@ -10059,11 +10059,15 @@
                           "enum": [
                             "server-initialize",
                             "ping",
+                            "meta-key-prefix-format",
+                            "meta-key-prefix-label-edges",
+                            "meta-key-prefix-label-chars",
                             "logging-set-level",
                             "logging-capability-declared",
                             "completion-complete",
                             "completions-capability-declared",
                             "capabilities-consistent",
+                            "messages-utf8-encoded",
                             "tools-list",
                             "tools-input-schemas-valid",
                             "tools-x-mcp-header-declarations-valid",
@@ -10080,6 +10084,7 @@
                             "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
                             "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -10102,6 +10107,9 @@
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
                             "modern-param-header-missing-rejected",
+                            "modern-param-header-not-expected-when-absent",
+                            "progress-values-increase",
+                            "progress-token-from-active-request",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
@@ -10112,6 +10120,7 @@
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "modern-no-requests-on-listen-stream",
@@ -10153,6 +10162,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -10294,11 +10322,15 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
+                        "meta-key-prefix-label-edges",
+                        "meta-key-prefix-label-chars",
                         "logging-set-level",
                         "logging-capability-declared",
                         "completion-complete",
                         "completions-capability-declared",
                         "capabilities-consistent",
+                        "messages-utf8-encoded",
                         "tools-list",
                         "tools-input-schemas-valid",
                         "tools-x-mcp-header-declarations-valid",
@@ -10315,6 +10347,7 @@
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
                         "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -10337,6 +10370,9 @@
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
                         "modern-param-header-missing-rejected",
+                        "modern-param-header-not-expected-when-absent",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -10347,6 +10383,7 @@
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "modern-no-requests-on-listen-stream",
@@ -17054,11 +17091,15 @@
                           "enum": [
                             "server-initialize",
                             "ping",
+                            "meta-key-prefix-format",
+                            "meta-key-prefix-label-edges",
+                            "meta-key-prefix-label-chars",
                             "logging-set-level",
                             "logging-capability-declared",
                             "completion-complete",
                             "completions-capability-declared",
                             "capabilities-consistent",
+                            "messages-utf8-encoded",
                             "tools-list",
                             "tools-input-schemas-valid",
                             "tools-x-mcp-header-declarations-valid",
@@ -17075,6 +17116,7 @@
                             "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
                             "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -17097,6 +17139,9 @@
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
                             "modern-param-header-missing-rejected",
+                            "modern-param-header-not-expected-when-absent",
+                            "progress-values-increase",
+                            "progress-token-from-active-request",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
@@ -17107,6 +17152,7 @@
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "modern-no-requests-on-listen-stream",
@@ -17148,6 +17194,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -17289,11 +17354,15 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
+                        "meta-key-prefix-label-edges",
+                        "meta-key-prefix-label-chars",
                         "logging-set-level",
                         "logging-capability-declared",
                         "completion-complete",
                         "completions-capability-declared",
                         "capabilities-consistent",
+                        "messages-utf8-encoded",
                         "tools-list",
                         "tools-input-schemas-valid",
                         "tools-x-mcp-header-declarations-valid",
@@ -17310,6 +17379,7 @@
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
                         "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -17332,6 +17402,9 @@
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
                         "modern-param-header-missing-rejected",
+                        "modern-param-header-not-expected-when-absent",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -17342,6 +17415,7 @@
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "modern-no-requests-on-listen-stream",
@@ -17419,11 +17493,15 @@
                             "enum": [
                               "server-initialize",
                               "ping",
+                              "meta-key-prefix-format",
+                              "meta-key-prefix-label-edges",
+                              "meta-key-prefix-label-chars",
                               "logging-set-level",
                               "logging-capability-declared",
                               "completion-complete",
                               "completions-capability-declared",
                               "capabilities-consistent",
+                              "messages-utf8-encoded",
                               "tools-list",
                               "tools-input-schemas-valid",
                               "tools-x-mcp-header-declarations-valid",
@@ -17440,6 +17518,7 @@
                               "resource-custom-uri-scheme-rfc3986",
                               "protocol-invalid-method-error",
                               "error-response-echoes-request-id",
+                              "late-cancellation-tolerated",
                               "localhost-host-rebinding-rejected",
                               "server-sse-polling-session",
                               "server-sse-streams-functional",
@@ -17462,6 +17541,9 @@
                               "modern-method-header-mismatch",
                               "modern-name-header-mismatch",
                               "modern-param-header-missing-rejected",
+                              "modern-param-header-not-expected-when-absent",
+                              "progress-values-increase",
+                              "progress-token-from-active-request",
                               "modern-unsupported-version-error",
                               "modern-missing-method-header-rejected",
                               "modern-header-names-case-insensitive",
@@ -17472,6 +17554,7 @@
                               "modern-resource-read-no-empty-contents",
                               "modern-tool-output-schema-conformant",
                               "modern-logs-require-log-level",
+                              "modern-stream-notifications-relate-to-request",
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
                               "modern-no-requests-on-listen-stream",
@@ -17513,6 +17596,25 @@
                       ]
                     },
                     "inputRequiredProbe": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "progressProbe": {
                       "type": "object",
                       "properties": {
                         "toolName": {
@@ -17654,11 +17756,15 @@
                         "enum": [
                           "server-initialize",
                           "ping",
+                          "meta-key-prefix-format",
+                          "meta-key-prefix-label-edges",
+                          "meta-key-prefix-label-chars",
                           "logging-set-level",
                           "logging-capability-declared",
                           "completion-complete",
                           "completions-capability-declared",
                           "capabilities-consistent",
+                          "messages-utf8-encoded",
                           "tools-list",
                           "tools-input-schemas-valid",
                           "tools-x-mcp-header-declarations-valid",
@@ -17675,6 +17781,7 @@
                           "resource-custom-uri-scheme-rfc3986",
                           "protocol-invalid-method-error",
                           "error-response-echoes-request-id",
+                          "late-cancellation-tolerated",
                           "localhost-host-rebinding-rejected",
                           "server-sse-polling-session",
                           "server-sse-streams-functional",
@@ -17697,6 +17804,9 @@
                           "modern-method-header-mismatch",
                           "modern-name-header-mismatch",
                           "modern-param-header-missing-rejected",
+                          "modern-param-header-not-expected-when-absent",
+                          "progress-values-increase",
+                          "progress-token-from-active-request",
                           "modern-unsupported-version-error",
                           "modern-missing-method-header-rejected",
                           "modern-header-names-case-insensitive",
@@ -17707,6 +17817,7 @@
                           "modern-resource-read-no-empty-contents",
                           "modern-tool-output-schema-conformant",
                           "modern-logs-require-log-level",
+                          "modern-stream-notifications-relate-to-request",
                           "modern-subscription-ack-precedes-notifications",
                           "modern-subscription-filter-and-tagging",
                           "modern-no-requests-on-listen-stream",
@@ -17858,11 +17969,15 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
+                        "meta-key-prefix-label-edges",
+                        "meta-key-prefix-label-chars",
                         "logging-set-level",
                         "logging-capability-declared",
                         "completion-complete",
                         "completions-capability-declared",
                         "capabilities-consistent",
+                        "messages-utf8-encoded",
                         "tools-list",
                         "tools-input-schemas-valid",
                         "tools-x-mcp-header-declarations-valid",
@@ -17879,6 +17994,7 @@
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
                         "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -17901,6 +18017,9 @@
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
                         "modern-param-header-missing-rejected",
+                        "modern-param-header-not-expected-when-absent",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -17911,6 +18030,7 @@
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "modern-no-requests-on-listen-stream",
@@ -17952,6 +18072,25 @@
                 ]
               },
               "inputRequiredProbe": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "toolName"
+                ],
+                "additionalProperties": false
+              },
+              "progressProbe": {
                 "type": "object",
                 "properties": {
                   "toolName": {
@@ -18093,11 +18232,15 @@
                   "enum": [
                     "server-initialize",
                     "ping",
+                    "meta-key-prefix-format",
+                    "meta-key-prefix-label-edges",
+                    "meta-key-prefix-label-chars",
                     "logging-set-level",
                     "logging-capability-declared",
                     "completion-complete",
                     "completions-capability-declared",
                     "capabilities-consistent",
+                    "messages-utf8-encoded",
                     "tools-list",
                     "tools-input-schemas-valid",
                     "tools-x-mcp-header-declarations-valid",
@@ -18114,6 +18257,7 @@
                     "resource-custom-uri-scheme-rfc3986",
                     "protocol-invalid-method-error",
                     "error-response-echoes-request-id",
+                    "late-cancellation-tolerated",
                     "localhost-host-rebinding-rejected",
                     "server-sse-polling-session",
                     "server-sse-streams-functional",
@@ -18136,6 +18280,9 @@
                     "modern-method-header-mismatch",
                     "modern-name-header-mismatch",
                     "modern-param-header-missing-rejected",
+                    "modern-param-header-not-expected-when-absent",
+                    "progress-values-increase",
+                    "progress-token-from-active-request",
                     "modern-unsupported-version-error",
                     "modern-missing-method-header-rejected",
                     "modern-header-names-case-insensitive",
@@ -18146,6 +18293,7 @@
                     "modern-resource-read-no-empty-contents",
                     "modern-tool-output-schema-conformant",
                     "modern-logs-require-log-level",
+                    "modern-stream-notifications-relate-to-request",
                     "modern-subscription-ack-precedes-notifications",
                     "modern-subscription-filter-and-tagging",
                     "modern-no-requests-on-listen-stream",

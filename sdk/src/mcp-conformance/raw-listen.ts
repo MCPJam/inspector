@@ -27,7 +27,7 @@ import { awaitWithSignal, withAbortSignalFetch } from "../abort-signal.js";
 
 import { SUBSCRIPTION_ID_META_KEY } from "../mcp-client-manager/subscription-coordinator.js";
 import type { RawHttpCheckContext } from "./types.js";
-import { drainFrames, getWireField, type RawSseEvent } from "./raw-capture.js";
+import { decodeUtf8, drainFrames, getWireField, validateStream, type RawSseEvent } from "./raw-capture.js";
 import { baseHeaders, modernHeaders, modernRequestBody } from "./raw-http.js";
 
 /** The `subscriptions/listen` method name, spelled once. */
@@ -322,10 +322,11 @@ export async function observeListenStream(
 
   ctx.recorder?.recordResponseHeaders(LISTEN_METHOD, base.headers);
 
+  const utf8 = { invalid: false };
   if (!base.contentType.includes("text/event-stream") || !response.body) {
     let text = "";
     try {
-      text = await response.text();
+      text = decodeUtf8(await response.arrayBuffer(), utf8);
     } catch {
       text = "";
     }
@@ -335,6 +336,7 @@ export async function observeListenStream(
     } catch {
       json = undefined;
     }
+    ctx.recorder?.recordEncoding(LISTEN_METHOD, { ...base, json, utf8 });
     return {
       ...base,
       outcome: "not-a-stream",
@@ -348,7 +350,7 @@ export async function observeListenStream(
   // The window starts once the headers arrive. The wait for them has its own
   // timer, so a slow server still gets its stream read, not an empty pass.
   const deadline = Date.now() + maxMs;
-  const reader = response.body.getReader();
+  const reader = response.body.pipeThrough(validateStream(utf8)).getReader();
   const decoder = new TextDecoder();
   const frames: RawSseEvent[] = [];
   const messages: Array<Record<string, unknown>> = [];
@@ -412,6 +414,7 @@ export async function observeListenStream(
     // The stream is already gone; the frames we collected are the evidence.
   }
 
+  ctx.recorder?.recordEncoding(LISTEN_METHOD, { ...base, sse: frames, utf8 });
   return {
     ...base,
     outcome,

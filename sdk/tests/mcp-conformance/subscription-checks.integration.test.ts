@@ -394,6 +394,17 @@ describe("S493 no server requests on the listen stream", () => {
     ).toBe("passed");
   });
 
+  it("ignores a request sent under a custom SSE event type", async () => {
+    // A client dispatches only the default `message` type as JSON-RPC.
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("server-request-named-event")
+    );
+    const result = await runSubscriptionChecks(serverUrl);
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("passed");
+    expect(check.details).toMatchObject({ serverRequests: [] });
+  });
+
   it("fails a request read before the stream broke", async () => {
     const serverUrl = await serve(
       createMisbehavingSubscriptionHandler("server-request")

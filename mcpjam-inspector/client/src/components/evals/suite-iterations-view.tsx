@@ -81,6 +81,7 @@ import { SuiteHeader } from "./suite-header";
 import { SuiteHeroStats } from "./suite-hero-stats";
 import { RunOverview } from "./run-overview";
 import { RunDetailView } from "./run-detail-view";
+import { SavedRunJudgeRecovery } from "./goal-completion-card";
 import { CrossHostDashboard } from "./cross-host/cross-host-dashboard";
 import { shouldShowRunAccuracyHero } from "./run-insight-rail";
 import { RunTestCaseDetailView } from "./run-test-case-detail-view";
@@ -1676,6 +1677,12 @@ export function SuiteIterationsView({
   const editScripts = editingDisabled
     ? undefined
     : () => navigation.toSuiteEdit(suite._id);
+  const editJudge =
+    !editingDisabled &&
+    capabilitiesReady &&
+    capabilities.permissions?.["suite.configure"] === true
+      ? () => navigation.toSuiteEdit(suite._id, undefined, "evaluators")
+      : undefined;
 
   // ── The three rows that used to vanish ─────────────────────────────────
   //
@@ -1975,6 +1982,7 @@ export function SuiteIterationsView({
   // one — RunDetailPlaygroundActions in the header, or EvaluateRunPage.
   const runDetailView = selectedRunDetails ? (
     <RunDetailView
+      onEditJudge={editJudge}
       selectedRunDetails={selectedRunDetails}
       caseGroupsForSelectedRun={caseGroupsForSelectedRun}
       onCancelRun={foldRunDetail ? onCancelRun : undefined}
@@ -1985,6 +1993,7 @@ export function SuiteIterationsView({
           <ProjectLinkShareButton
             target={{
               projectId: selectedRunDetails.projectId ?? projectId,
+              resourceType: "eval run",
               resourceName: `${suite.name} · Run #${selectedRunDetails.runNumber}`,
               path: buildEvaluatePath({
                 type: "run-detail",
@@ -2183,6 +2192,7 @@ export function SuiteIterationsView({
               <ProjectLinkShareButton
                 target={{
                   projectId,
+                  resourceType: "eval suite",
                   resourceName: suite.name,
                   path: buildEvaluatePath({
                     type: "suite-overview",
@@ -2373,6 +2383,7 @@ export function SuiteIterationsView({
                   onCloseCaseChecks={() =>
                     navigation.toTestEdit(suite._id, selectedTestId)
                   }
+                  onEditJudge={editJudge}
                   onOpenSuiteSettings={() =>
                     navigation.toSuiteEdit(
                       suite._id,
@@ -2475,6 +2486,7 @@ export function SuiteIterationsView({
                           : navigation.toTestEdit(suite._id, testCaseId)
                 }
                 onEditScripts={editScripts}
+                onEditJudge={editJudge}
                 onCrumbsChange={onResultCrumbsChange}
               />
             ) : selectedRunId && selectedRunState.isLoading ? (
@@ -2609,6 +2621,21 @@ export function SuiteIterationsView({
                           }
                         : {})}
                       onEditScripts={editScripts}
+                      onEditJudge={editJudge}
+                      renderJudgeRecovery={(run, iterations, label) => (
+                        <SavedRunJudgeRecovery
+                          key={run._id}
+                          run={run}
+                          iterations={iterations}
+                          label={label}
+                          availableModels={availableModels}
+                          currentSuiteJudgeConfig={suite.judgeConfig}
+                          onEditJudge={editJudge}
+                          requireOrgKeys={requireOrgKeys}
+                          onManageOrgProviders={onManageOrgProviders}
+                          onAddProvider={onAddProvider}
+                        />
+                      )}
                       fallbackBody={runDetailView}
                     />
                   ) : (

@@ -238,6 +238,8 @@ export type MisbehavingSubscriptionMode =
   | "ack-widened"
   /** Sends a tagged `elicitation/create` request after the notification. */
   | "server-request"
+  /** As `server-request`, but under a custom SSE `event:` type. */
+  | "server-request-named-event"
   /** Answers `subscriptions/listen` with HTTP 404 and JSON-RPC -32601. */
   | "method-not-found"
   /** Opens an SSE stream whose only event is a -32601 error, then closes. */
@@ -283,8 +285,8 @@ interface WireMessage {
   error?: { code: number; message: string };
 }
 
-function sseFrame(message: WireMessage): string {
-  return `event: message\ndata: ${JSON.stringify(message)}\n\n`;
+function sseFrame(message: WireMessage, event = "message"): string {
+  return `event: ${event}\ndata: ${JSON.stringify(message)}\n\n`;
 }
 
 function tagged(
@@ -407,6 +409,7 @@ export function createMisbehavingSubscriptionHandler(
         };
         break;
       case "server-request":
+      case "server-request-named-event":
         extra = {
           jsonrpc: "2.0",
           id: SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID,
@@ -421,13 +424,18 @@ export function createMisbehavingSubscriptionHandler(
         };
         break;
     }
-    if (extra) frames.push(tagged(extra, subscriptionId, tag));
+    const tail = extra ? tagged(extra, subscriptionId, tag) : undefined;
+    if (tail) frames.push(tail);
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         for (const frame of frames) {
-          controller.enqueue(encoder.encode(sseFrame(frame)));
+          const event =
+            mode === "server-request-named-event" && frame === tail
+              ? "hello-custom"
+              : "message";
+          controller.enqueue(encoder.encode(sseFrame(frame, event)));
         }
         if (mode === "close-without-completion") {
           controller.close();

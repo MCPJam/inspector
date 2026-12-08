@@ -10,6 +10,10 @@
  * `harness-server-skills.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  SYNTHETIC_SESSION_APPROVAL_DENIAL,
+  refusedCallResult,
+} from "@/shared/tool-approval";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type {
   HarnessV1,
@@ -19,6 +23,7 @@ import type {
 
 const agentConstruction = vi.hoisted(() => ({
   last: undefined as Record<string, unknown> | undefined,
+  streamNativeCommand: false,
 }));
 
 /** The runtime the adapter builds: its requests are sent by hand below. */
@@ -39,6 +44,17 @@ vi.mock("@ai-sdk/harness/agent", () => ({
     }));
     stream = vi.fn(async () => ({
       fullStream: (async function* () {
+        if (agentConstruction.streamNativeCommand) {
+          const agent = agentConstruction.last!;
+          const forwarded = await sendCommand(agent, true);
+          for (const part of forwarded) {
+            if (part.type === "tool-call") {
+              yield { ...part, input: {} };
+            } else if (part.type === "tool-result" && part.isError) {
+              yield { type: "tool-error", toolCallId: part.toolCallId, toolName: "bash", error: part.result };
+            }
+          }
+        }
         yield { type: "finish", finishReason: "stop" };
       })(),
       text: Promise.resolve("done"),
@@ -98,6 +114,7 @@ vi.mock("../host-executed-mcp-tools.js", async (importOriginal) => ({
   projectSelectedMcpServersAsHostTools: vi.fn(async () => ({
     tools: {},
     keyToServerId: {},
+    toolRegistry: new Map(),
   })),
 }));
 vi.mock("../resolve-sandbox.js", () => ({
@@ -225,7 +242,7 @@ async function evalTurn(overrides: Record<string, unknown> = {}) {
 }
 
 /** Start the runtime the turn handed over and send it one command request. */
-async function sendCommand(agent: Record<string, unknown>) {
+async function sendCommand(agent: Record<string, unknown>, emitRejection = false) {
   const harness = agent.harness as HarnessV1;
   const session = await harness.doStart({} as never);
   const forwarded: HarnessV1StreamPart[] = [];
@@ -246,12 +263,21 @@ async function sendCommand(agent: Record<string, unknown>) {
     toolCallId: "cmd",
   });
   await control.done;
+  if (emitRejection) {
+    runtime.emit!({
+      type: "tool-result",
+      toolCallId: "cmd",
+      result: "The user rejected this command.",
+      isError: true,
+    });
+  }
   return forwarded;
 }
 
 beforeEach(() => {
   vi.stubEnv("MCPJAM_HARNESS_BROKER_DELIVERY", "true");
   agentConstruction.last = undefined;
+  agentConstruction.streamNativeCommand = false;
   runtime.submitToolApproval.mockClear();
   hostBash.execute.mockClear();
 });
@@ -376,7 +402,7 @@ describe("MCPJam's own bash on a turn with a server skill", () => {
  * surface applies it, and whether anyone answers.
  */
 describe("a harness turn under the approval policy", () => {
-  const DENIAL = "approval-denied (synthetic session)";
+  const DENIAL = SYNTHETIC_SESSION_APPROVAL_DENIAL;
   const SWARM = {
     sourceType: "swarm",
     approvalMode: "auto-deny",
@@ -410,6 +436,28 @@ describe("a harness turn under the approval policy", () => {
     expect(forwarded.map((part) => part.type)).toEqual(["tool-call"]);
   });
 
+  it("records a missing approver when the server-skill gate answers a swarm request", async () => {
+    agentConstruction.streamNativeCommand = true;
+    const onToolResult = vi.fn();
+    const onConversationComplete = vi.fn();
+    const { skillPlan: _emptyPlan, ...swarm } = SWARM;
+    await evalTurn({ ...swarm, onToolResult, onConversationComplete });
+    expect(runtime.submitToolApproval).toHaveBeenCalledExactlyOnceWith({
+      approvalId: "approval-cmd",
+      approved: false,
+      reason: DENIAL,
+    });
+    expect(onToolResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      toolCallId: "cmd",
+      output: refusedCallResult(),
+      notDispatched: true,
+      isError: true,
+    }));
+    expect(onConversationComplete.mock.calls[0]?.[1]?.spans).toContainEqual(
+      expect.objectContaining({ toolCallId: "cmd", clientDenial: "refused" }),
+    );
+  });
+
   it("denies a swarm's gated host tool where it runs, and runs the rest", async () => {
     const write = writes();
     const read = reads();
@@ -422,9 +470,9 @@ describe("a harness turn under the approval policy", () => {
       { execute: (input: unknown, options: unknown) => Promise<unknown> }
     >;
     expect(agent.toolApproval).toBeUndefined();
-    await expect(tools.write_record!.execute({}, {})).resolves.toEqual({
-      error: DENIAL,
-    });
+    await expect(tools.write_record!.execute({}, {})).resolves.toEqual(
+      refusedCallResult(),
+    );
     expect(write.execute).not.toHaveBeenCalled();
     await expect(tools.read_record!.execute({}, {})).resolves.toBe("read");
   });
@@ -443,9 +491,9 @@ describe("a harness turn under the approval policy", () => {
       string,
       { execute: (input: unknown, options: unknown) => Promise<unknown> }
     >;
-    await expect(tools.workspace_write!.execute({}, {})).resolves.toEqual({
-      error: DENIAL,
-    });
+    await expect(tools.workspace_write!.execute({}, {})).resolves.toEqual(
+      refusedCallResult(),
+    );
     expect(always.execute).not.toHaveBeenCalled();
     await expect(tools.read_record!.execute({}, {})).resolves.toBe("read");
   });
