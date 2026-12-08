@@ -247,6 +247,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Every progress notification uses a progress token that an open request gave.",
   },
+  "progress-only-while-in-progress": {
+    title: "Progress Only While In Progress",
+    description:
+      "Progress notifications for a tool call stop once the server answers it.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:

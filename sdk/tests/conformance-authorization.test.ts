@@ -139,16 +139,17 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(score.notApplicable).toBe(0);
     expect(score.passed).toBe(0);
     expect(score.failed).toBe(0);
-    // A login is the caller's to fix. S006 and audit-23a are pending outside
+    // A login is the caller's to fix. S006 and audit-23a/b are pending outside
     // the frozen profile; every scored check is "Not run" at no cost.
     expect(score.applicable).toBe(0);
     expect(score.score).toBeNull();
     expect(result.profile?.pendingCheckIds).toEqual([
       "completions-capability-declared",
+      "progress-only-while-in-progress",
       "progress-token-from-active-request",
     ]);
-    expect(score.couldNotRun).toBe(result.checks.length - 2);
-    expect(score.pending).toBe(2);
+    expect(score.couldNotRun).toBe(result.checks.length - 3);
+    expect(score.pending).toBe(3);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }

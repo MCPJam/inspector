@@ -190,7 +190,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     // These checks need setup this fixture does not give: the -32021 path and
     // S132 need an `inputRequiredProbe`, both logging checks need a `logProbe`
     // naming a tool that actually logs, the prompt checks need a selected
-    // prompt, and both progress checks need a `progressProbe`. They are gray "Not run" at no cost. A
+    // prompt, and the progress checks need a `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -204,6 +204,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
+      "progress-only-while-in-progress",
       "progress-token-from-active-request",
       "progress-values-increase",
       "prompt-audio-data-base64",
@@ -331,7 +332,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     // These checks need setup this fixture does not give: the -32021 path and
     // S132 need an `inputRequiredProbe`, both logging checks need a `logProbe`
     // naming a tool that actually logs, the prompt checks need a selected
-    // prompt, and both progress checks need a `progressProbe`. They are gray "Not run" at no cost. A
+    // prompt, and the progress checks need a `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -345,6 +346,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
+      "progress-only-while-in-progress",
       "progress-token-from-active-request",
       "progress-values-increase",
       "prompt-audio-data-base64",

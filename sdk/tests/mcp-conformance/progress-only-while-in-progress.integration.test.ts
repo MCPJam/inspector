@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+import { MCPConformanceTest, type MCPCheckId } from "../../src/mcp-conformance/index.js";
+
+const ID: MCPCheckId = "progress-only-while-in-progress";
+const VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const;
+type Version = (typeof VERSIONS)[number];
+type Frame = "progress" | "answer" | "error" | "foreign-progress" | "foreign-answer";
+
+async function run(version: Version, frames: Frame[] | "login" | "refused") {
+  const calls: Array<{ headers: Headers; params: Record<string, unknown> }> = [];
+  const methods: string[] = [];
+  const modern = version === "2026-07-28";
+  const complete = (result: Record<string, unknown>) =>
+    modern ? { resultType: "complete", ttlMs: 0, cacheScope: "public", ...result } : result;
+  const run = await new MCPConformanceTest({
+    serverUrl: "http://localhost/mcp",
+    protocolVersion: version,
+    checkIds: [ID],
+    readinessIds: [],
+    progressProbe: { toolName: "work" },
+    __suppressTelemetry: true,
+    fetchFn: async (_input, init) => {
+      if (init?.method !== "POST") return new Response(null, { status: init?.method === "DELETE" ? 200 : 405 });
+      const { id, method, params } = JSON.parse(String(init.body));
+      methods.push(method);
+      if (frames === "login") return new Response("Sign in", { status: 401 });
+      if (id === undefined) return new Response(null, { status: 202 });
+      const reply = (result: Record<string, unknown>) => ({ jsonrpc: "2.0", id, result: complete(result) });
+      const capabilities = { tools: {} };
+      switch (method) {
+        case "initialize":
+          return Response.json(reply({
+            protocolVersion: version,
+            capabilities,
+            serverInfo: { name: "progress-fixture", version: "1.0.0" },
+          }), { headers: { "mcp-session-id": "session-1" } });
+        case "server/discover":
+          return Response.json(reply({ supportedVersions: [version], capabilities }));
+        case "tools/list":
+          return Response.json(reply({ tools: [{ name: "work", inputSchema: { type: "object" } }] }));
+        case "tools/call": {
+          calls.push({ headers: new Headers(init.headers), params });
+          const answer = reply({ content: [{ type: "text", text: "Done" }] });
+          if (frames === "refused") {
+            return Response.json({ jsonrpc: "2.0", id, error: { code: -32020, message: "Header mismatch" } }, { status: 400 });
+          }
+          if (!frames.length) return Response.json(answer);
+          let progress = 0;
+          const events = frames.map((frame) => {
+            switch (frame) {
+              case "answer": return answer;
+              case "foreign-answer": return { ...answer, id: "another request" };
+              case "error": return { jsonrpc: "2.0", id, error: { code: -32000, message: "Work failed" } };
+              case "progress":
+              case "foreign-progress": return {
+                jsonrpc: "2.0",
+                method: "notifications/progress",
+                params: { progressToken: frame === "progress" ? params._meta.progressToken : "foreign", progress: ++progress },
+              };
+            }
+          });
+          return new Response(events.map((event) => `event: message\ndata: ${JSON.stringify(event)}\n\n`).join(""), {
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        }
+        default:
+          return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
+      }
+    },
+  }).run();
+  return { check: run.checks.find(({ id }) => id === ID), calls, methods };
+}
+
+describe.each(VERSIONS)("audit-23b progress ordering (%s)", (version) => {
+  it("P1: passes progress for the request before its answer", async () => {
+    const { check, calls, methods } = await run(version, ["progress", "progress", "answer"]);
+    expect(check?.status).toBe("passed");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.params).toMatchObject({ name: "work", _meta: { progressToken: expect.any(String) } });
+    expect(calls[0]?.headers.get("mcp-protocol-version")).toBe(version);
+    if (version === "2026-07-28") {
+      expect(calls[0]?.headers.get("mcp-method")).toBe("tools/call");
+      expect(calls[0]?.headers.get("mcp-name")).toBe("work");
+      expect(methods.indexOf("server/discover")).toBeLessThan(methods.indexOf("tools/call"));
+    } else {
+      expect(calls[0]?.headers.get("mcp-session-id")).toBe("session-1");
+      expect(methods.lastIndexOf("notifications/initialized")).toBeLessThan(methods.indexOf("tools/call"));
+    }
+  });
+
+  it("F1: fails progress for the same token after the answer", async () => {
+    const { check, calls } = await run(version, ["progress", "answer", "progress"]);
+    expect(check?.status).toBe("failed");
+    expect(check?.error?.message).toContain("sent 1 progress notification after answering tools/call work");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("S1: skips a tool that completes without reporting progress", async () => {
+    const { check, calls } = await run(version, []);
+    expect(check).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("W1: treats a login wall as a gray setup gap", async () => {
+    const { check, calls } = await run(version, "login");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { missingInput: "login" },
+      error: { message: expect.stringMatching(/authoriz|login|sign in/i) },
+    });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+it("fails late progress even after the first and only answer is an error", async () => {
+  const { check } = await run("2026-07-28", ["error", "progress"]);
+  expect(check?.status).toBe("failed");
+});
+
+it("does not treat a response for a different request as completion", async () => {
+  const { check } = await run("2025-11-25", ["foreign-answer", "progress", "answer"]);
+  expect(check?.status).toBe("passed");
+});
+
+it("leaves a foreign token to the active-request token check", async () => {
+  const { check } = await run("2026-07-28", ["progress", "answer", "foreign-progress"]);
+  expect(check?.status).toBe("passed");
+});
+
+it("cannot judge ordering without a matching answer", async () => {
+  const { check } = await run("2026-07-28", ["foreign-answer", "progress"]);
+  expect(check).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    error: { message: expect.stringContaining("no JSON-RPC response for its request ID") },
+  });
+});
+
+it("does not retry the modern tool call after a header refusal", async () => {
+  const { check, calls } = await run("2026-07-28", "refused");
+  expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+  expect(calls).toHaveLength(1);
+});

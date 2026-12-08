@@ -222,7 +222,8 @@ export type ProgressGrader = (
 export async function runLegacyProgressCheck(
   ctx: RawHttpCheckContext,
   meta: CheckMetadata,
-  grade: ProgressGrader
+  grade: ProgressGrader,
+  observeSse?: boolean
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
   const protocolVersion =
@@ -270,6 +271,7 @@ export async function runLegacyProgressCheck(
           await resumePolledStream(
             ctx,
             await rawRequest(ctx, {
+              observeSse,
               headers: legacyHeaders({ protocolVersion, sessionId }),
               body: {
                 jsonrpc: "2.0",

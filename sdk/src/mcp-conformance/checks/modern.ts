@@ -73,6 +73,7 @@ import {
   jsonRpcError,
   jsonRpcResult,
   logRecords,
+  mcpParamHeaders,
   MAX_TOOLS_LIST_PAGES,
   modernHeaders,
   modernRequestBody,
@@ -121,6 +122,7 @@ import {
   type ProgressGrader,
 } from "./progress-values.js";
 import { gradeProgressToken } from "./progress-token.js";
+import { gradeProgressOrdering } from "./progress-only-while-in-progress.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
@@ -319,6 +321,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "Every progress notification uses a progress token that an open request gave.",
   },
+  "progress-only-while-in-progress": {
+    id: "progress-only-while-in-progress",
+    category: "protocol",
+    title: "Progress Only While In Progress",
+    description:
+      "Progress notifications for a tool call stop once the server answers it.",
+  },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
     category: "protocol",
@@ -492,6 +501,7 @@ async function modernProbe(
     envelopeVersion?: string;
     /** More `_meta` keys for the body, such as `progressToken`. */
     meta?: Record<string, unknown>;
+    observeSse?: boolean;
   }
 ): Promise<RawHttpResult> {
   const version = protocolVersion(ctx);
@@ -509,6 +519,7 @@ async function modernProbe(
     framed[options.headerNameTransform?.(name) ?? name] = value;
   }
   return await rawRequest(ctx, {
+    observeSse: options.observeSse,
     headers: {
       ...framed,
       ...(options.paramHeaders ?? {}),
@@ -3015,10 +3026,11 @@ async function runProgressCheck(
   ctx: RawHttpCheckContext,
   state: ModernRunState,
   meta: CheckMeta,
-  grade: ProgressGrader
+  grade: ProgressGrader,
+  observeCompletion = false
 ): Promise<MCPCheckResult> {
   if (ctx.config.era === "legacy") {
-    return await runLegacyProgressCheck(ctx, meta, grade);
+    return await runLegacyProgressCheck(ctx, meta, grade, observeCompletion);
   }
   const startedAt = Date.now();
   const tool = ctx.config.progressProbe;
@@ -3042,8 +3054,8 @@ async function runProgressCheck(
       {
         tool,
         signal: ctx.config.signal,
-        callTool: (fixture, progressToken, callId) =>
-          modernToolCall(ctx, state, {
+        callTool: async (fixture, progressToken, callId) => {
+          const options = {
             id: callId,
             method: "tools/call",
             params: {
@@ -3052,7 +3064,15 @@ async function runProgressCheck(
             },
             name: fixture.toolName,
             meta: { progressToken },
-          }),
+          };
+          if (!observeCompletion) return modernToolCall(ctx, state, options);
+          const schema = await toolInputSchema(ctx, state, options.name);
+          return modernProbe(ctx, {
+            ...options,
+            paramHeaders: mcpParamHeaders(schema, options.params.arguments),
+            observeSse: true,
+          });
+        },
         badArgs: (toolName, args, httpStatus) =>
           badArgsResult(
             ctx,
@@ -3246,6 +3266,16 @@ async function runModernCheck(
           listen?.kind === "observed" ? listen.observation.messages : [];
         return await gradeProgressToken(meta, at, probe, messages);
       });
+    }
+    case "progress-only-while-in-progress": {
+      const meta = MODERN_CHECK_METADATA[id];
+      return await runProgressCheck(
+        ctx,
+        state,
+        meta,
+        (probe, at) => gradeProgressOrdering(meta, at, probe),
+        true
+      );
     }
     case "modern-logs-require-log-level":
       return await runLogLevelCheck(ctx, state);
