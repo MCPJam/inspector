@@ -351,7 +351,7 @@ describe("MockConsentPage", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it("never follows a redirect that isn't http or https", async () => {
+  it("never follows a redirect whose scheme the backend refuses", async () => {
     serve({}, { status: 200, body: { redirectTo: "javascript:alert(1)" } });
     await openPage();
     await userEvent.click(screen.getByRole("button", { name: "Allow" }));
@@ -359,6 +359,14 @@ describe("MockConsentPage", () => {
       await screen.findByText("Couldn't send your answer. Try again."),
     ).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("follows a client's own scheme, such as cursor://", async () => {
+    const redirectTo = "cursor://anysphere.cursor-mcp/oauth/callback?code=c1";
+    serve({}, { status: 200, body: { redirectTo } });
+    await openPage();
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(redirectTo));
   });
 
   it("asks a signed-out visitor to sign in and remembers this page", async () => {

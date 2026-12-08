@@ -134,14 +134,39 @@ export function readConsentRequest(target: ConsentTarget, token: string) {
   return send<ConsentRequest>(target, token);
 }
 
-/** Answer the request; resolves to the client's redirect, if it is http(s). */
+// The schemes the backend refuses at registration (`redirectUriProblem` in
+// mcpjam-backend's `convex/mockAuth/registration.lib.ts`). Any other scheme is
+// a client's own, such as `cursor:`, and is followed (RFC 8252).
+const REFUSED_SCHEMES = new Set([
+  "javascript:",
+  "data:",
+  "file:",
+  "vbscript:",
+  "blob:",
+  "about:",
+  "ws:",
+  "wss:",
+  "ftp:",
+]);
+
+/** `value` as a URL this page may send the browser to, else `null`. */
+export function followableUrl(value: unknown): URL | null {
+  try {
+    const url = new URL(String(value));
+    return REFUSED_SCHEMES.has(url.protocol) ? null : url;
+  } catch {
+    return null;
+  }
+}
+
+/** Answer the request; resolves to the client's redirect, unless the backend would refuse its scheme. */
 export async function decideConsent(
   target: ConsentTarget,
   decision: ConsentDecision,
   token: string,
 ) {
   const answer = await send<{ redirectTo?: unknown }>(target, token, decision);
-  const url = httpUrl(answer.redirectTo);
+  const url = followableUrl(answer.redirectTo);
   if (!url)
     throw new Error(
       "MCPJam sent a sign-in link this page can't open. Start sign-in again.",
