@@ -89,6 +89,8 @@ interface SealedPolicyEnvelope {
    *  predates it validates `profile` strictly and ignores keys here, so a
    *  mixed fleet keeps opening envelopes. */
   vn?: "legacy-first";
+  /** Interactive Playground chat session id for owned-chat-query elicitation. */
+  cs?: string;
   /** The Convex-minted proxy token, verbatim. */
   t: string;
   /** The serverId this envelope was sealed for. */
@@ -115,6 +117,8 @@ export interface SealedHarnessProxyPolicy {
   serverId: string;
   policy: ToolPolicySnapshot;
   profile?: HarnessConnectionProfile;
+  /** Interactive Playground chat session id when hosted form elicitation is allowed. */
+  chatSessionId?: string;
 }
 
 export class HarnessProxyPolicySealTooLargeError extends Error {
@@ -189,6 +193,7 @@ export function sealHarnessProxyToken(args: {
   expiresAtMs: number;
   profile?: HarnessConnectionProfile;
   swarmMcpTraffic?: SwarmMcpTrafficScope;
+  chatSessionId?: string;
 }): string {
   const secret = readSecret();
   const deniedCount = Object.keys(args.policy.denied).length;
@@ -203,6 +208,7 @@ export function sealHarnessProxyToken(args: {
     ...(args.turn ? { turn: args.turn } : {}),
     ...(args.scopeTurn ? { scopeTurn: args.scopeTurn } : {}),
     ...sealedProfile(args.profile),
+    ...(args.chatSessionId ? { cs: args.chatSessionId } : {}),
     t: args.token,
     s: args.serverId,
     exp: Math.floor(args.expiresAtMs / 1000),
@@ -264,6 +270,7 @@ export function sealHarnessSessionEnvelope(args: {
   swarmMcpTraffic?: SwarmMcpTrafficScope;
   /** The backend-frozen Eval decision, carried so capture-on cannot be lost. */
   harnessEvidence?: HarnessEvidenceDecision;
+  chatSessionId?: string;
 }): string {
   const secret = readSecret();
   const deniedCount = Object.keys(args.policy.denied).length;
@@ -301,6 +308,7 @@ export function sealHarnessSessionEnvelope(args: {
     t: args.handle,
     s: args.serverId,
     p: args.policy,
+    ...(args.chatSessionId ? { cs: args.chatSessionId } : {}),
   };
   return encryptEnvelope(secret, envelope, (plaintext) =>
     createHmac("sha256", deriveIvKey(secret))
@@ -432,6 +440,9 @@ export function unsealHarnessProxyToken(
     if (typeof entry.classification !== "string") return null;
   }
 
+  if (envelope.cs !== undefined && (typeof envelope.cs !== "string" || !envelope.cs || envelope.cs.length > 256)) {
+    return null;
+  }
   return {
     token: envelope.t,
     ...(!session && typeof envelope.scopeTurn === "string" ? { scopeTurn: envelope.scopeTurn } : {}),
@@ -441,6 +452,7 @@ export function unsealHarnessProxyToken(
     ...(bridged ? { delivery: "bridge" as const } : {}),
     ...(hasCorrelationKey ? { correlationKey: envelope.ck } : {}),
     ...(harnessEvidence ? { harnessEvidence } : {}),
+    ...(envelope.cs ? { chatSessionId: envelope.cs } : {}),
     serverId: envelope.s,
     policy,
     ...(profile?.success

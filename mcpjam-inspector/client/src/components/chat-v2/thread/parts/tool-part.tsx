@@ -81,7 +81,7 @@ import { webSearchRefusalCodeOf } from "@/lib/web-search-refusal";
 import { WebSearchRefusalNotice } from "./web-search-refusal-notice";
 
 import { ToolApprovalCard, type ApprovalVisualState } from "./tool-approval-card";
-import { STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
+import { REVOKED_LOCAL_FOLDER_APPROVAL_REASON, STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
 
 export function ToolPart({
   part,
@@ -136,8 +136,9 @@ export function ToolPart({
   /** Negotiated App display modes. If undefined, only the host restricts modes. */
   appSupportedDisplayModes?: DisplayMode[];
   approvalId?: string;
-  onApprove?: (id: string) => void;
-  onDeny?: (id: string) => void;
+  /** Resolving `false` means the answer wasn't given, so the card asks again. */
+  onApprove?: (id: string) => void | Promise<boolean>;
+  onDeny?: (id: string) => void | Promise<boolean>;
   /** Whether the inline Edit affordance is available for this card. */
   allowInlineEdit?: boolean;
   /** Whether the input/output editors are currently editable. */
@@ -247,7 +248,8 @@ export function ToolPart({
   const toolState = getToolStateMeta(state);
   const StatusIcon = toolState?.Icon;
   const approvalStopped = part.state === "output-denied" &&
-    part.approval?.reason === STOPPED_HARNESS_APPROVAL_REASON;
+    (part.approval?.reason === STOPPED_HARNESS_APPROVAL_REASON ||
+      part.approval?.reason === REVOKED_LOCAL_FOLDER_APPROVAL_REASON);
   const themeMode = usePreferencesStore((s) => s.themeMode);
   const scenarioHostTheme = useScenarioHostTheme();
   const resolvedThemeMode = scenarioHostTheme ?? themeMode;
@@ -944,7 +946,9 @@ export function ToolPart({
       onDecision={(approved) => {
         if (!approvalId) return;
         setApprovalVisualState(approved ? "approved" : "denied");
-        (approved ? onApprove : onDeny)?.(approvalId);
+        void Promise.resolve((approved ? onApprove : onDeny)?.(approvalId)).then(
+          (given) => given === false && setApprovalVisualState("pending"),
+        );
       }}
     />
   ) : null;

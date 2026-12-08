@@ -6,6 +6,7 @@ import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elic
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
 import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { isHarness } from "@mcpjam/sdk/host-config/internal";
 import { createTurnAuthorizationRenewal } from "@/lib/turn-authorization-renewal";
@@ -643,6 +644,7 @@ export interface UseChatSessionOptions {
    */
   localHarnessExecution?: {
     requested: boolean;
+    consentRevoked?: boolean;
     resolveSendTarget: () => {
       serverAuthorized?: boolean;
       target: LocalHarnessTargetIds;
@@ -1180,6 +1182,9 @@ export interface UseChatSessionReturn {
   canStopApproval: boolean;
   disableForAuthentication: boolean;
   stoppedTurnSendBlock: string | null;
+  /** Records that the owner checked the unknown results from their other chats. */
+  confirmOtherChatsChecked: () => Promise<void>;
+  confirmingOtherChatsChecked: boolean;
   submitBlocked: boolean;
   inputDisabled: boolean;
   /**
@@ -3934,8 +3939,10 @@ export function useChatSession(
   const isHostedTransport = HOSTED_MODE || hostedRequiresWebChatApi || Boolean(hostedProjectId);
   const directHarnessOwner = useMemo(() => isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
     ? { projectId: hostedProjectId, harnessId, chatSessionId } : null, [isHostedTransport, isAuthenticated, hostedProjectId, harnessId, hostedScenarioId, chatSessionId]);
-  const { reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner } =
-    useStoppedTurnSendBlock(directHarnessOwner, isMemberActor, workOsUserId);
+  const {
+    reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner,
+    confirmOtherChatsChecked, confirming: confirmingOtherChatsChecked,
+  } = useStoppedTurnSendBlock(directHarnessOwner, isMemberActor, workOsUserId);
   // Managed setup uses stable server IDs on either ingress. Endpoint choice
   // remains a deployment decision below, independent of this request shape.
   const shouldUseOrgAwareChatApi = isHostedTransport;
@@ -4201,6 +4208,7 @@ export function useChatSession(
         ? { ...sendIdentity, selectedServers, requestChoice }
         : sendIdentity,
     ),
+    chatSessionId,
   );
   // Preparing a send waits on server-id preflight; a selection or model change
   // in that window refuses the send.
@@ -7487,6 +7495,8 @@ export function useChatSession(
    */
   const { canStopApproval, stopApproval, stopActiveTurn, stopping: stoppingHarness, stopFailed } = useHarnessApprovalStop({
     owner: directHarnessOwner,
+    localConsentRevoked: localHarnessExecution?.consentRevoked === true,
+    consentRevokedError: formatErrorMessage(error)?.code === LOCAL_FOLDER_CONSENT_REVOKED,
     dispatchBlocked: harnessStopBlockedRef,
     messages,
     setMessages,
@@ -7700,6 +7710,8 @@ export function useChatSession(
     isStreaming,
     disableForAuthentication,
     stoppedTurnSendBlock,
+    confirmOtherChatsChecked,
+    confirmingOtherChatsChecked,
     submitBlocked,
     inputDisabled,
     hiddenEnvironmentActive,

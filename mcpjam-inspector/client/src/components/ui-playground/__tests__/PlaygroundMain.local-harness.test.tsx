@@ -1141,6 +1141,23 @@ describe("PlaygroundMain — local Claude Code", () => {
   });
 
   describe("the composer notice", () => {
+    it("blocks sending and offers re-authorization after local folder consent is revoked", () => {
+      const state = mockLocalHarness.state;
+      const originalAvailability = state.availability;
+      state.availability = { ...(originalAvailability as object), preferredVenue: "hosted", setupAvailable: true, consentRevoked: true };
+      state.requestedTarget = null;
+      try {
+        render(<PlaygroundMain {...defaultProps} />);
+        expect(screen.getByText("Local folder consent was revoked.")).toBeVisible();
+        expect(capturedChatSessionOptions.localHarnessExecution.consentRevoked).toBe(true);
+        expect(ensureReadyMock).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "Re-authorize" }));
+        expect(screen.getByRole("dialog")).toBeVisible();
+      } finally {
+        state.availability = originalAvailability;
+      }
+    });
+
     it("reports progress during setup", () => {
       mockLocalHarness.state.phase = "installing";
       mockLocalHarness.state.runtimeStatus = {

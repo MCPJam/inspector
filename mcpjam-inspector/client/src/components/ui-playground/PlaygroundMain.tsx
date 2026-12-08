@@ -108,7 +108,8 @@ import {
 import { openChatDeepLink } from "@/components/host-workspace/chat-deep-links";
 import { ChatDeepLinkProvider } from "@/components/chat-v2/thread/chat-links";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
-import { ensureLocalHarnessReady, type LocalHarnessConsentExpectations } from "@/lib/local-harness-consent";
+import { ensureLocalHarnessReady, LocalFolderConsentRevokedError, type LocalHarnessConsentExpectations } from "@/lib/local-harness-consent";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
 import { resolveRestoredModel } from "@/lib/model-selection";
 import {
@@ -225,7 +226,7 @@ import {
   useResumedThreadPersistence,
 } from "@/hooks/use-resumed-thread-persistence";
 import { Button } from "@mcpjam/design-system/button";
-import { UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
+import { OTHER_CHAT_UNKNOWN_TURN_NOTICE, UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
 import {
   Tooltip,
   TooltipContent,
@@ -325,6 +326,7 @@ import {
 } from "@/lib/billing-entitlements";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import { isRetryableOrgKeysRefusal } from "@/lib/org-keys-refusal";
+import { CONTINUATION_CHANGED_CODE } from "@/lib/continuation-changed";
 import { useAgentToolPromptBridge } from "@/stores/agent-tool-prompt-bridge";
 import { useComparePanes } from "@/hooks/use-compare-panes";
 import { useCompareEnvironmentPanes } from "@/hooks/use-compare-environment-panes";
@@ -406,6 +408,7 @@ import {
   MultiModelPlaygroundCard,
   type PlaygroundDeterministicExecutionRequest,
 } from "@/components/ui-playground/multi-model-playground-card";
+import type { CompareLaneLocalConsentScope } from "./compare-lane-local-consent";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
 import { shouldRunPreview } from "./preview-autorun";
@@ -1321,20 +1324,13 @@ export function PlaygroundMain({
   const localHarnessScopeKey = `${previewedHostId ?? "no-host"}:${
     previewedHarnessId ?? "no-harness"
   }`;
+  // Distinguish a pending member lookup from a signed-out session.
+  const localHarnessUserKey = isConvexAuthenticated
+    ? (currentUserForSender?._id ?? undefined)
+    : null;
   const localHarness = useLocalHarnessController({
     projectId: convexProjectId,
-    // The signed-in member as this surface knows it. Not an identity the
-    // server trusts — it resolves that itself from the verified bearer — but a
-    // change to it invalidates a captured approval, because the human who
-    // clicked is not necessarily the human who would now run. Null while
-    // signed out, which is a reachable state rather than a hidden feature: the
-    // controller answers `needs-signin` and the dialog says so.
-    // `undefined` while the member query is in flight, so the controller can
-    // tell "not answered yet" from "signed out" — it used to say `needs-signin`
-    // for that whole window, to a user who was signed in.
-    userKey: isConvexAuthenticated
-      ? (currentUserForSender?._id ?? undefined)
-      : null,
+    userKey: localHarnessUserKey,
     inScope: localHarnessInScope,
     scopeKey: localHarnessScopeKey,
     // The previewed host's harness: each local harness has its own runtime,
@@ -1343,6 +1339,8 @@ export function PlaygroundMain({
   });
   const localHarnessRequested =
     localHarnessInScope && localHarness.requestedTarget === "local-native";
+  const localFolderConsentRevoked =
+    localHarnessInScope && localHarness.availability?.consentRevoked === true;
   const initialLocalHarnessSetup =
     localHarness.availability?.setupAvailable === true &&
     localHarness.availability.preferredVenue !== "local";
@@ -1350,9 +1348,10 @@ export function PlaygroundMain({
   const localHarnessExecutionOption = useMemo(
     () => ({
       requested: localHarnessRequested,
+      consentRevoked: localFolderConsentRevoked,
       resolveSendTarget: localHarnessResolveSendTarget,
     }),
-    [localHarnessRequested, localHarnessResolveSendTarget],
+    [localHarnessRequested, localFolderConsentRevoked, localHarnessResolveSendTarget],
   );
   // A client chat composes its plugins unless an explicit environment owns them.
   // Plugins reach a turn only through an environment, so a chat in a project
@@ -1587,6 +1586,8 @@ export function PlaygroundMain({
     isStreaming,
     disableForAuthentication,
     stoppedTurnSendBlock,
+    confirmOtherChatsChecked,
+    confirmingOtherChatsChecked,
     submitBlocked: baseSubmitBlocked,
     requireToolApproval,
     setRequireToolApproval,
@@ -1740,6 +1741,11 @@ export function PlaygroundMain({
       composerOnResetRef.current();
     },
   });
+
+  const formattedChatError = useMemo(() => formatErrorMessage(error), [error]);
+  const consentRevokedError =
+    localHarnessInScope && formattedChatError?.code === LOCAL_FOLDER_CONSENT_REVOKED;
+  const refreshLocalHarness = localHarness.refresh;
 
   const onOAuthRequired = tester?.onOAuthRequired;
   const reportedOAuthErrorRef = useRef<unknown>(null);
@@ -2550,9 +2556,10 @@ export function PlaygroundMain({
       profile: previewedHost?.config, messages, status, pendingElicitations,
       respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
       appStepRecorder: appStepRecording,
+      refusesApprovals: () => localFolderConsentRevoked || Boolean(stoppedTurnSendBlock) || conversationSendBlockedRef.current,
     });
-  }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
-    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
+  }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, localFolderConsentRevoked, messages, multiHostProjectId, pendingElicitations,
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, stoppedTurnSendBlock, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
@@ -2954,23 +2961,13 @@ export function PlaygroundMain({
   const columnBrowsers = usePlaygroundBrowserToolSlots(multiHostColumns, comparePanes, convexProjectId);
 
   // ── The same question, asked once per COLUMN ─────────────────────────────
-  //
-  // `localHarnessExecutionOption` above answers for the PREVIEWED host, which
-  // is the right answer for the single composer and the wrong one for a
-  // compare grid: there each column runs its own host, and only the columns
-  // running Claude Code have anything to do with local execution.
-  //
-  // Handing every column the page's answer is precisely the inheritance
-  // `isLocalHarnessScope` exists to stop. A Codex column would arrive at
-  // `use-chat-session` with `requested: true`, fail the authorization check
-  // that only a Claude Code turn can satisfy, and block Send behind a dialog
-  // that could never unblock it — the local target is not a thing that lane
-  // can ever have.
-  //
-  // Keyed by `compareId` (the column's pane) rather than by harness, so a
-  // grid comparing two Claude Code hosts still gets one entry each.
-  const localHarnessExecutionByColumn = useMemo(() => {
-    const byColumn = new Map<string, typeof localHarnessExecutionOption>();
+  // Only matching lanes inherit the previewed harness's explicit target.
+  // Other local harnesses keep their default venue and resolve their own consent.
+  const localHarnessByColumn = useMemo(() => {
+    const byColumn = new Map<string, {
+      execution: typeof localHarnessExecutionOption;
+      secondaryConsent?: CompareLaneLocalConsentScope;
+    }>();
     for (const column of multiHostColumns) {
       const columnHarness = effectiveHarnessId(column.hostConfig);
       const columnInScope =
@@ -2981,16 +2978,17 @@ export function PlaygroundMain({
           environmentId: column.environmentId ?? null,
           requiresWebChatApi: !!column.environmentId,
           sharedRun: isSharedSession || replayingAnotherUsersThread,
-        }) &&
-        // The page has ONE controller, for the previewed host's harness, and
-        // its authorization is that harness's alone. A column running another
-        // local harness would inherit a target it can never satisfy, so it
-        // keeps its own default instead.
-        columnHarness === previewedHarnessId;
+        });
+      const inheritsPreview = columnInScope && columnHarness === previewedHarnessId;
       byColumn.set(column.compareId, {
-        requested:
-          columnInScope && localHarness.requestedTarget === "local-native",
-        resolveSendTarget: localHarnessResolveSendTarget,
+        execution: {
+          requested: inheritsPreview && localHarness.requestedTarget === "local-native",
+          consentRevoked: inheritsPreview && localFolderConsentRevoked,
+          resolveSendTarget: localHarnessResolveSendTarget,
+        },
+        secondaryConsent: columnInScope && !inheritsPreview && columnHarness
+          ? { harnessId: columnHarness, userKey: localHarnessUserKey }
+          : undefined,
       });
     }
     return byColumn;
@@ -2999,7 +2997,9 @@ export function PlaygroundMain({
     isSharedSession,
     replayingAnotherUsersThread,
     localHarness.requestedTarget,
+    localFolderConsentRevoked,
     localHarnessResolveSendTarget,
+    localHarnessUserKey,
     previewedHarnessId,
   ]);
 
@@ -3227,11 +3227,12 @@ export function PlaygroundMain({
    * the disabled Send is never unexplained.
    */
   const localHarnessBlocksSend =
-    localHarnessRequested &&
-    (localHarness.availability?.status === "ownership-unprovable" ||
-      localHarness.phase === "installing" ||
-      localHarness.phase === "authorizing" ||
-      localHarness.phase === "unavailable");
+    localFolderConsentRevoked ||
+    (localHarnessRequested &&
+      (localHarness.availability?.status === "ownership-unprovable" ||
+        localHarness.phase === "installing" ||
+        localHarness.phase === "authorizing" ||
+        localHarness.phase === "unavailable"));
   // Out of credits, a send on a locked MCPJam model could only be refused, so
   // every send path (composer, starter prompts, fullscreen, edits) is off and
   // Send says why. A compare grid drops locked models itself.
@@ -3240,6 +3241,22 @@ export function PlaygroundMain({
     selectedModel?.disabledReason === OUT_OF_CREDITS_MODEL_REASON
       ? (outOfCreditsReason ?? OUT_OF_CREDITS_MODEL_REASON)
       : null;
+  const autoConnectEnabled = usePreferencesStore((s) => s.autoConnectServersEnabled);
+  const waitingForAutoConnectedServers =
+    autoConnectEnabled &&
+    isConvexAuthenticated &&
+    !!convexProjectId &&
+    playgroundServerSelectorProps?.isMultiSelectEnabled &&
+    !effectiveHasMessages &&
+    !isEnvironmentMode &&
+    !tester &&
+    !(comparisonRecovery && !comparisonServersRestored) &&
+    Object.values(servers).some(
+      (server) => server.connectionStatus === "connecting",
+    );
+  const submitDisabledReason =
+    sendOutOfCreditsReason ??
+    (waitingForAutoConnectedServers ? "Connecting MCP servers…" : undefined);
 
   // Ongoing App admission excludes only this action's own connection preparation.
   // Read-only, target, history and streaming denials remain live across awaits.
@@ -3256,6 +3273,7 @@ export function PlaygroundMain({
       submitBlocked ||
       studyComposerBlocked ||
       composer.submitGatedByServer ||
+      waitingForAutoConnectedServers ||
       isEnvironmentTargetPending ||
       loadingHistorySessionId !== null ||
       restoringTarget !== null ||
@@ -3275,6 +3293,7 @@ export function PlaygroundMain({
       submitBlocked ||
       studyComposerBlocked ||
       composer.submitGatedByServer ||
+      waitingForAutoConnectedServers ||
       isPreparingServerForSend ||
       isEnvironmentTargetPending ||
       loadingHistorySessionId !== null ||
@@ -5151,13 +5170,15 @@ export function PlaygroundMain({
     onAcknowledged: localHarness.refresh,
   });
   useEffect(() => {
-    if (
+    if (consentRevokedError) {
+      refreshLocalHarness();
+    } else if (
       localHarnessRequested &&
       error?.message.includes("auto-approve-consent-required")
     ) {
       void localAutoApprove.request();
     }
-  }, [error, localHarnessRequested, localAutoApprove.request]);
+  }, [error, consentRevokedError, refreshLocalHarness, localHarnessRequested, localAutoApprove.request]);
 
   // Handle follow-up messages from widgets
   const ensureLocalHarnessReadyForSend =
@@ -5204,6 +5225,10 @@ export function PlaygroundMain({
         return action !== "send" || await localAutoApprove.ensure();
       } catch (error) {
         if (signal?.aborted) return false;
+        if (error instanceof LocalFolderConsentRevokedError) {
+          refreshLocalHarness();
+          return false;
+        }
         toast.error(
           error instanceof Error
             ? error.message
@@ -5224,6 +5249,7 @@ export function PlaygroundMain({
       localHarness.harnessId,
       localHarness.harnessName,
       localHarness.beginSetup,
+      refreshLocalHarness,
       localAutoApprove.ensure,
     ],
   );
@@ -6365,7 +6391,9 @@ export function PlaygroundMain({
     handleSendFollowUp,
   ]);
 
-  const errorMessage = formatErrorMessage(error);
+  const errorMessage = consentRevokedError && localFolderConsentRevoked
+    ? null
+    : formattedChatError;
 
   // The organization AI-key policy's two temporary refusals
   // (`ai_key_policy_unavailable`, `provider_unavailable`) lift on their own, so
@@ -6417,7 +6445,8 @@ export function PlaygroundMain({
   ]);
   // The study chat used to retry a gateway error page and a concurrency
   // throttle. Both lift on their own. A spent allowance does not, and the
-  // Playground still offers Retry only for a temporary organization-key refusal.
+  // Playground still offers Retry only for a temporary organization-key refusal
+  // or a pending turn its changed client can't continue, which a resend restarts.
   const studyTransientFailure =
     !!tester &&
     (errorMessage?.code === UPSTREAM_ERROR_PAGE_CODE ||
@@ -6426,7 +6455,9 @@ export function PlaygroundMain({
   const errorRetryHandler =
     !isCompareMode &&
     lastUserMessageText &&
-    (isRetryableOrgKeysRefusal(errorMessage?.code) || studyTransientFailure)
+    (isRetryableOrgKeysRefusal(errorMessage?.code) ||
+      errorMessage?.code === CONTINUATION_CHANGED_CODE ||
+      studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
 
@@ -6678,7 +6709,7 @@ export function PlaygroundMain({
    * and hide the control that re-enables it.
    */
   const openLocalHarnessSetup = () => {
-    if (initialLocalHarnessSetup) {
+    if (initialLocalHarnessSetup || localFolderConsentRevoked) {
       setLocalHarnessDialog({ trigger: "setup" });
       return;
     }
@@ -6686,7 +6717,7 @@ export function PlaygroundMain({
   };
   const localHarnessNotice =
     localHarnessInScope &&
-    (localHarness.phase !== "unavailable" || localHarnessRequested) ? (
+    (localHarness.phase !== "unavailable" || localHarnessRequested || localFolderConsentRevoked) ? (
       <LocalHarnessComposerNotice
         controller={
           localHarnessPreparing
@@ -6708,6 +6739,9 @@ export function PlaygroundMain({
       <span>{stoppedTurnSendBlock}</span>
       {stoppedTurnSendBlock === UNKNOWN_TURN_NOTICE && (
         <Button variant="outline" size="sm" onClick={() => void handleNewChat()}>Start a new chat</Button>
+      )}
+      {stoppedTurnSendBlock === OTHER_CHAT_UNKNOWN_TURN_NOTICE && (
+        <Button variant="outline" size="sm" disabled={confirmingOtherChatsChecked} onClick={() => void confirmOtherChatsChecked()}>I've checked it</Button>
       )}
     </div>
   ) : null;
@@ -6906,6 +6940,7 @@ export function PlaygroundMain({
       submitBlocked ||
       studyComposerBlocked ||
       composer.submitGatedByServer ||
+      waitingForAutoConnectedServers ||
       isPreparingServerForSend ||
       // Same environment-transition gate as `sharedChatInputProps` above.
       isEnvironmentTargetPending ||
@@ -6920,9 +6955,7 @@ export function PlaygroundMain({
       // carries the explanation for each state that does disable.
       localHarnessBlocksSend ||
       sendOutOfCreditsReason !== null,
-    ...(sendOutOfCreditsReason
-      ? { submitDisabledReason: sendOutOfCreditsReason }
-      : {}),
+    submitDisabledReason,
     notice: composerNotice,
     ...(executionTargetChip ? { executionTarget: executionTargetChip } : {}),
     tokenUsage,
@@ -7213,7 +7246,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
-                              onResetChat={resetChat}
+                              onResetChat={handleResetAllChats}
                             />
                           </div>
                         )}
@@ -7287,7 +7320,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
-                              onResetChat={resetChat}
+                              onResetChat={handleResetAllChats}
                             />
                           </div>
                         )}
@@ -7348,12 +7381,12 @@ export function PlaygroundMain({
                       restoringTarget === null &&
                       !studyComposerBlocked
                     }
-                    onToolApprovalResponse={(response) => {
-                      if (!conversationSendBlockedRef.current)
-                        return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
+                    onToolApprovalResponse={localFolderConsentRevoked || stoppedTurnSendBlock ? undefined : (response) =>
+                      conversationSendBlockedRef.current
+                        ? Promise.resolve(false)
+                        : playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
                           ...response, kind: "decide", request,
-                        }));
-                    }}
+                        }))}
                     toolRenderOverrides={mergedToolRenderOverrides}
                     mcpToolResultImageRendering={
                       effectiveMcpToolResultImageRendering
@@ -7488,7 +7521,7 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
-                      onResetChat={resetChat}
+                      onResetChat={handleResetAllChats}
                     />
                   </div>
                 )}
@@ -8023,10 +8056,11 @@ export function PlaygroundMain({
                           personalBrowserEngine={columnBrowsers.get(column.compareId)?.personalBrowserEngine}
                           personalComputerEngine={personalComputerEngineOption}
                           localHarnessExecution={
-                            localHarnessExecutionByColumn.get(
+                            localHarnessByColumn.get(
                               column.compareId,
-                            ) ?? localHarnessExecutionOption
+                            )?.execution ?? localHarnessExecutionOption
                           }
+                          secondaryLocalConsent={localHarnessByColumn.get(column.compareId)?.secondaryConsent}
                           displayMode={displayMode}
                           onDisplayModeChange={handleDisplayModeChange}
                           hostStyle={column.hostSnapshot.hostStyle}
@@ -8290,7 +8324,7 @@ export function PlaygroundMain({
                                     errorMessage.isMCPJamPlatformError
                                   }
                                   onRetry={errorRetryHandler}
-                                  onResetChat={resetChat}
+                                  onResetChat={handleResetAllChats}
                                 />
                               </div>
                             )}
@@ -8398,9 +8432,11 @@ export function PlaygroundMain({
       <ElicitationRequestDialog
         key={pendingElicitations[0]?.rendezvousId ?? "none"}
         request={pendingElicitations[0] ?? null}
-        onRespond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
-          kind: "answer", request, action: answer.action, content: answer.content,
-        }))}
+        onRespond={async (answer) => {
+          await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+            kind: "answer", request, action: answer.action, content: answer.content,
+          }));
+        }}
         loading={elicitationResponding}
       />
       <PlaygroundLocalElicitation

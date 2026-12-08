@@ -431,4 +431,34 @@ describe("a profile's negotiation across a mixed fleet", () => {
       sessionPolicyDigest("srv-a", snapshot, { ...older, timeout: 60_000 }),
     );
   });
+
+  it("round-trips chatSessionId on both per-turn and deterministic session envelopes", () => {
+    const perTurn = sealHarnessProxyToken({
+      token: "proxy-token",
+      serverId: "srv-a",
+      policy: snapshot,
+      expiresAtMs: Date.now() + 60_000,
+      chatSessionId: "chat-session-123",
+    });
+    expect(unsealHarnessProxyToken(perTurn, "srv-a")?.chatSessionId).toBe(
+      "chat-session-123",
+    );
+
+    const sessionA = sealHarnessSessionEnvelope({
+      handle: "session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      chatSessionId: "chat-session-123",
+    });
+    const sessionB = sealHarnessSessionEnvelope({
+      handle: "session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      chatSessionId: "chat-session-123",
+    });
+    expect(sessionA).toBe(sessionB);
+    expect(unsealHarnessProxyToken(sessionA, "srv-a")?.chatSessionId).toBe(
+      "chat-session-123",
+    );
+  });
 });

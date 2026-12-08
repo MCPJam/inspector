@@ -35905,13 +35905,14 @@
             "nullable": true,
             "type": "string",
             "enum": [
+              "approvalUnanswered",
               "outputTruncated",
               "hallucinatedTool",
               "toolErrored",
               "noToolCalled",
               "turnCapReached"
             ],
-            "description": "`outputTruncated`, `hallucinatedTool`, `toolErrored`, `noToolCalled`, `turnCapReached`"
+            "description": "`approvalUnanswered`, `outputTruncated`, `hallucinatedTool`, `toolErrored`, `noToolCalled`, `turnCapReached`"
           }
         },
         "required": [

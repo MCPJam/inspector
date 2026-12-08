@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import type { ToolSet } from "ai";
 import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
-import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { personaDeniedCallResult, refusedCallResult } from "@/shared/tool-approval";
 import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 
 type InputReply = ReturnType<typeof inputAnswerResult>;
@@ -99,12 +99,9 @@ export function withPersonaToolApprovals(
                 input,
               ))
             ) {
-              return {
-                isError: true,
-                content: [
-                  { type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL },
-                ],
-              };
+              return driver.deniedByPersona(options?.toolCallId)
+                ? personaDeniedCallResult()
+                : refusedCallResult();
             }
             options?.abortSignal?.throwIfAborted();
             return driver.withInvocation(
@@ -139,13 +136,13 @@ export function createPersonaWidgetToolCallPolicy(options: {
     isCurrentView?: () => boolean,
   ): Promise<unknown> => {
     const signal = options.turnSignal?.();
-    if (!selected.has(serverId)) return widgetToolApprovalDenied();
+    if (!selected.has(serverId)) return unavailableWidgetTool();
     signal?.throwIfAborted();
     const tool = await findCurrentTool(options.manager, serverId, toolName, {
       cacheMode: "bypass",
       signal,
     });
-    if (!tool || isVisibleToModelOnly(tool._meta)) return widgetToolApprovalDenied();
+    if (!tool || isVisibleToModelOnly(tool._meta)) return unavailableWidgetTool();
 
     const invocationId = crypto.randomUUID();
     if (
@@ -159,7 +156,9 @@ export function createPersonaWidgetToolCallPolicy(options: {
           input,
         )))
     ) {
-      return widgetToolApprovalDenied();
+      return options.driver?.deniedByPersona(invocationId)
+        ? personaDeniedCallResult()
+        : widgetToolApprovalDenied();
     }
     signal?.throwIfAborted();
     if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
@@ -174,9 +173,13 @@ export function createPersonaWidgetToolCallPolicy(options: {
 }
 
 export function widgetToolApprovalDenied() {
+  return refusedCallResult();
+}
+
+function unavailableWidgetTool() {
   return {
     isError: true,
-    content: [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }],
+    content: [{ type: "text", text: "Couldn't run this App action because its tool isn't available on the selected servers." }],
   };
 }
 
@@ -198,6 +201,7 @@ export function createPersonaClientDriver(options: {
   let order = 0;
   let dispatched = 0;
   const seenApprovals = new Set<string>();
+  const personaDenials = new Set<string>();
   const receipts: ClientActionReceipt[] = [];
   const invocationContext = new AsyncLocalStorage<Invocation>();
   const active = new Set<Invocation>();
@@ -441,9 +445,14 @@ export function createPersonaClientDriver(options: {
           const decision = approvalSchema.safeParse(value);
           if (!decision.success) return;
           const approved = decision.data.action === "approve";
+          if (!approved) personaDenials.add(invocationId);
           return { value: approved, outcome: approved ? "approved" : "denied" };
         },
       });
+    },
+    /** The persona was asked and said no, rather than never answering. */
+    deniedByPersona(invocationId: string | undefined): boolean {
+      return invocationId !== undefined && personaDenials.has(invocationId);
     },
     takeReceipts() {
       return receipts.splice(0).sort((left, right) => left.order - right.order);

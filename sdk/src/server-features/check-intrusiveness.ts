@@ -84,12 +84,17 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "prompt-embedded-resource-mime-type": "side-effecting",
   "prompt-embedded-resource-text-or-blob": "side-effecting",
   "prompt-image-data-base64": "side-effecting",
+  "prompt-audio-data-base64": "side-effecting",
+  "prompt-image-mime-type-valid": "side-effecting",
+  "prompt-audio-mime-type-valid": "side-effecting",
   "resources-list": "read-only",
   "resource-uri-valid": "passive",
   "resource-custom-uri-scheme-rfc3986": "read-only",
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
   "protocol-invalid-method-error": "side-effecting",
+  // Reads the answer to that same request: on legacy it opens the same session.
+  "error-response-echoes-request-id": "side-effecting",
   // Sends an untrusted Origin and may open a control session.
   "localhost-host-rebinding-rejected": "side-effecting",
   // The raw transport family opens its own sessions and concurrent streams
@@ -108,6 +113,10 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // declared (catalog 23.F2), so they may change server state.
   "modern-result-type-present": "side-effecting",
   "modern-result-type-known": "side-effecting",
+  // Sends server/discover and the declared list calls only (S147).
+  "modern-input-required-only-on-mrtr-methods": "read-only",
+  // Sends server/discover only and reads the SSE answers the run got (S233).
+  "modern-no-server-requests-on-stream": "read-only",
   "modern-cacheable-result-hints": "read-only",
   // These two read the first listed resource, whatever it is, through the
   // conformance harness; no background run sends that read.
@@ -118,6 +127,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-protocol-version-header-mismatch": "side-effecting",
   "modern-method-header-mismatch": "side-effecting",
   "modern-name-header-mismatch": "side-effecting",
+  // Calls one of the operator's tool fixtures (S126).
+  "modern-param-header-missing-rejected": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",
@@ -132,6 +143,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Both call tools.
   "modern-tool-output-schema-conformant": "side-effecting",
   "modern-logs-require-log-level": "side-effecting",
+  "modern-stream-notifications-relate-to-request": "side-effecting",
   // Open a subscriptions/listen stream.
   "modern-subscription-ack-precedes-notifications": "side-effecting",
   "modern-subscription-filter-and-tagging": "side-effecting",
@@ -221,6 +233,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_stale_session_rejection: "side-effecting",
   // Refreshes the token and calls a tool the user picked.
   oauth_insufficient_scope_403: "side-effecting",
+  // Spends the run's refresh token on a refresh.
+  oauth_refresh_token_rotation: "side-effecting",
 } as const satisfies Record<OAuthConformanceCheckId, DirectoryIntrusiveness>;
 
 export const CHECK_INTRUSIVENESS: Readonly<

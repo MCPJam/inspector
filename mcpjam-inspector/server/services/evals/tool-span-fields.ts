@@ -4,6 +4,8 @@ import {
   type MCPClientManager,
   type McpCallSpanFields,
 } from "@mcpjam/sdk";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
+import { clientDenialOf } from "@/shared/tool-approval";
 import { toolOrigin } from "@/shared/tool-origin";
 import {
   toolSkillSpanField,
@@ -38,9 +40,27 @@ export type ToolSpanCall = {
   traceparent?: string;
 };
 
-export type ToolSpanFields = McpCallSpanFields & ToolSkillSpanField;
+export type ToolSpanFields = McpCallSpanFields &
+  ToolSkillSpanField &
+  Pick<EvalTraceSpan, "clientDenial">;
 
 type ToolSpanFieldSource = (call: ToolSpanCall) => ToolSpanFields;
+
+export type PauseReason = NonNullable<ToolSpanFields["pause"]>["reason"];
+
+/**
+ * Why a call stopped to wait for the user, read off the signal its collector
+ * threw; undefined for anything that is not a pause. Sign-in and scope
+ * step-up throw the same code and differ by their event.
+ */
+export function pauseReasonOf(error: unknown): PauseReason | undefined {
+  if (isMrtrSuspendedSignal(error)) return "question";
+  if (!isScopeStepUpSuspendSignal(error)) return undefined;
+  // The predicate types every such signal as a step-up; a sign-in's event
+  // says otherwise.
+  const event: { kind?: unknown } | undefined = error.event;
+  return event?.kind === "auth_required" ? "sign_in" : "scope_step_up";
+}
 
 /** How an MCP call was made and, when it failed, why. Other tools get none. */
 function mcpCallFields(call: ToolSpanCall): ToolSpanFields {
@@ -48,10 +68,11 @@ function mcpCallFields(call: ToolSpanCall): ToolSpanFields {
   if (toolOrigin(call.name, tool) !== "mcp") return {};
   const { error, result } = call.outcome;
   // A pause is not a failure: a sign-in or step-up pause carries its
-  // challenge, and a pause for the user's input carries nothing (K14).
-  const paused = isScopeStepUpSuspendSignal(error) || isMrtrSuspendedSignal(error);
+  // challenge but no cause, and a pause for the user's input carries
+  // nothing (K14).
+  const paused = pauseReasonOf(error) !== undefined;
   const challenge = readToolAuthChallenge(call.outcome);
-  return describeMcpCall({
+  const fields = describeMcpCall({
     tool: call.tool,
     toolCallId: call.toolCallId,
     startedAt: call.startedAt,
@@ -60,6 +81,9 @@ function mcpCallFields(call: ToolSpanCall): ToolSpanFields {
     result,
     ...(challenge ? { challenge } : {}),
   });
+  if (!paused) return fields;
+  const { errorType: _type, errorSource: _source, ...identity } = fields;
+  return identity;
 }
 
 /** The trace context sent to the server, so a reader can check its ids. */
@@ -79,12 +103,27 @@ function toolCallSummaryFields(call: ToolSpanCall): ToolSpanFields {
   return rest;
 }
 
+/** MCPJam refused the call because no one could approve it. */
+function clientDenialField(call: ToolSpanCall): ToolSpanFields {
+  return clientDenialOf(call.outcome.result) === "refused"
+    ? { clientDenial: "refused" }
+    : {};
+}
+
+/** The call stopped here to wait for the user; its resume is another span. */
+function pausedField(call: ToolSpanCall): ToolSpanFields {
+  const reason = pauseReasonOf(call.outcome.error);
+  return reason ? { pause: { reason, paused: true } } : {};
+}
+
 export const TOOL_SPAN_FIELD_SOURCES: readonly ToolSpanFieldSource[] = [
   mcpCallFields,
+  pausedField,
   traceparentField,
   // The skill a skill tool addressed, and the server that served it.
   ({ tool, input }) => toolSkillSpanField(tool, input),
   toolCallSummaryFields,
+  clientDenialField,
 ];
 
 /** Never throws: a source that fails adds nothing, and the span is written. */

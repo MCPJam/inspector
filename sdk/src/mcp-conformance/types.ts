@@ -47,10 +47,14 @@ export const MCP_CHECK_IDS = [
   "prompt-embedded-resource-mime-type",
   "prompt-embedded-resource-text-or-blob",
   "prompt-image-data-base64",
+  "prompt-audio-data-base64",
+  "prompt-image-mime-type-valid",
+  "prompt-audio-mime-type-valid",
   "resources-list",
   "resource-uri-valid",
   "resource-custom-uri-scheme-rfc3986",
   "protocol-invalid-method-error",
+  "error-response-echoes-request-id",
   "localhost-host-rebinding-rejected",
   "server-sse-polling-session",
   "server-sse-streams-functional",
@@ -75,6 +79,8 @@ export const MCP_CHECK_IDS = [
   "modern-declared-list-answered",
   "modern-result-type-present",
   "modern-result-type-known",
+  "modern-input-required-only-on-mrtr-methods",
+  "modern-no-server-requests-on-stream",
   "modern-cacheable-result-hints",
   // The caching utility as SHIPPED in 2026-07-28, which is deeper than the
   // original SEP-2549 reading `modern-cacheable-result-hints` encodes: six
@@ -88,11 +94,11 @@ export const MCP_CHECK_IDS = [
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
+  "modern-param-header-missing-rejected",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
-  // required standard header is a distinct validation-failure condition from a
-  // present-but-wrong one, and the case-insensitivity rule is an ACCEPTANCE
-  // MUST rather than a rejection MUST.
+  // required header is a distinct failure from a present-but-wrong one, and
+  // case-insensitivity is an ACCEPTANCE MUST rather than a rejection MUST.
   "modern-missing-method-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
@@ -107,13 +113,13 @@ export const MCP_CHECK_IDS = [
   // are safe to call. Skips with an explanation when no fixture is supplied.
   "modern-tool-output-schema-conformant",
   "modern-logs-require-log-level",
+  "modern-stream-notifications-relate-to-request",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   // The one check whose subject is the RUN rather than a probe of its own: it
-  // sends nothing and grades every message the other families already made the
-  // server say against the revision's published JSON Schema. Both eras — each
-  // revision ships its own schema, so the requirement is the same statement on
-  // either wire and only the document changes.
+  // sends nothing and grades every message the other families made the server
+  // say against the revision's published JSON Schema. Both eras: each revision
+  // ships its own schema, so only the document changes.
   "wire-schema-valid",
 ] as const;
 
@@ -209,12 +215,11 @@ export interface MCPConformanceConfig {
   };
   /**
    * Tool the logging checks and advice may call to make the server emit log
-   * records. Pick one that logs when asked, or the run shows little.
-   * It must be safe to call repeatedly: `modern-logs-require-log-level` calls
-   * it without a level and with debug, and the
-   * `logging-capability-declared` check requests debug logs, and the
-   * `readiness-log-level-filtering` advice calls it once more with `level`.
-   * Opt-in for the same reason as
+   * records. Pick one that logs when asked, or the run shows little. It must
+   * be safe to call repeatedly: `modern-logs-require-log-level` calls it
+   * without a level and with debug, the `logging-capability-declared` check
+   * requests debug logs, and the `readiness-log-level-filtering` advice calls
+   * it once more with `level`. Opt-in for the same reason as
    * {@link MCPConformanceConfig.inputRequiredProbe}: no metadata says which
    * tool logs, and the check must not fire arbitrary side-effecting tools.
    *
@@ -233,6 +238,11 @@ export interface MCPConformanceConfig {
   };
   /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /**
+   * Tool for S494 (`modern-stream-notifications-relate-to-request`), called
+   * once with a log level; absent ⇒ use {@link MCPConformanceConfig.logProbe}.
+   */
+  streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
@@ -313,6 +323,8 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
+  streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;

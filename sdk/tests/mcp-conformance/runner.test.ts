@@ -19,6 +19,9 @@ describe("MCPConformanceTest", () => {
   const PROMPT_MIME_CHECK = "prompt-embedded-resource-mime-type";
   const PROMPT_CONTENT_CHECK = "prompt-embedded-resource-text-or-blob";
   const PROMPT_IMAGE_CHECK = "prompt-image-data-base64";
+  const PROMPT_AUDIO_CHECK = "prompt-audio-data-base64";
+  const PROMPT_IMAGE_MIME_CHECK = "prompt-image-mime-type-valid";
+  const PROMPT_AUDIO_MIME_CHECK = "prompt-audio-mime-type-valid";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
 
@@ -45,7 +48,10 @@ describe("MCPConformanceTest", () => {
           check.id !== PROMPT_RESOURCE_URI_CHECK &&
           check.id !== PROMPT_MIME_CHECK &&
           check.id !== PROMPT_CONTENT_CHECK &&
-          check.id !== PROMPT_IMAGE_CHECK
+          check.id !== PROMPT_IMAGE_CHECK &&
+          check.id !== PROMPT_AUDIO_CHECK &&
+          check.id !== PROMPT_IMAGE_MIME_CHECK &&
+          check.id !== PROMPT_AUDIO_MIME_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -74,6 +80,9 @@ describe("MCPConformanceTest", () => {
         PROMPT_MIME_CHECK,
         PROMPT_CONTENT_CHECK,
         PROMPT_IMAGE_CHECK,
+        PROMPT_AUDIO_CHECK,
+        PROMPT_IMAGE_MIME_CHECK,
+        PROMPT_AUDIO_MIME_CHECK,
       ]) {
         expect(result.checks.find((check) => check.id === id)).toMatchObject({
           status: "skipped",
@@ -86,9 +95,10 @@ describe("MCPConformanceTest", () => {
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
       expect(result.categorySummary.core.passed).toBe(6);
-      // `protocol-invalid-method-error` plus `wire-schema-valid`: the schema
-      // check is era-neutral, so it runs and passes on this legacy fixture too.
-      expect(result.categorySummary.protocol.passed).toBe(2);
+      // `protocol-invalid-method-error`, `error-response-echoes-request-id`
+      // and `wire-schema-valid`: all three are era-neutral, so they run and
+      // pass on this legacy fixture too.
+      expect(result.categorySummary.protocol.passed).toBe(3);
       expect(result.categorySummary.tools.passed).toBe(2);
       expect(result.categorySummary.prompts.passed).toBe(1);
       // `resources-list`, `resource-uri-valid` and the URI scheme check: the
@@ -103,18 +113,21 @@ describe("MCPConformanceTest", () => {
         profileId: "mcp-protocol",
         profileVersion: profile.version,
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
-        pendingCheckIds: ["completions-capability-declared"],
+        pendingCheckIds: [
+          "completions-capability-declared",
+          "modern-no-server-requests-on-stream",
+        ],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(1);
-      // The new check remains pending; checks needing absent probes are
+      expect(score.pending).toBe(2);
+      // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(
         (check) =>
           appliesToThisServer(check.id) &&
-          check.id !== "completions-capability-declared" &&
+          !result.profile?.pendingCheckIds?.includes(check.id) &&
           check.skipReason !== "could-not-run",
       ).length;
       expect(score.applicable).toBe(legacyScored);

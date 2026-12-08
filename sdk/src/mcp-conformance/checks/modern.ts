@@ -40,7 +40,7 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import { READINESS_CATALOG } from "../../conformance-catalog.js";
-import { extractNodeErrno } from "../../error-describer/node-errno.js";
+import { isUnansweredRequest, isUnreachable } from "./request-errors.js";
 import type {
   MCPReadinessOutcome,
   MCPCheckSkipReason,
@@ -85,6 +85,7 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
+import { runNoServerRequestsOnStream } from "./server-requests-on-stream.js";
 import { probeStateOnlyRounds } from "../raw-request-state.js";
 import {
   needsSetupDetails,
@@ -102,15 +103,28 @@ import {
   seenResultTypeFailure,
 } from "./result-type.js";
 import {
+  runInputRequiredMethodsCheck,
+  unansweredInputRequiredResult,
+} from "./input-required-methods.js";
+import {
   templateMayMatch,
   walkResourceTemplates,
   type TemplateListing,
 } from "./resource-templates.js";
 import {
+  runParamHeaderMissingCheck,
+  withoutCustomHeader,
+} from "./param-header-missing.js";
+import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
+import {
+  STREAM_NOTIFICATIONS_LOG_LEVEL,
+  STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+  runStreamNotificationsCheck,
+} from "./stream-notifications.js";
 import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
@@ -249,6 +263,20 @@ const MODERN_CHECK_METADATA = {
     description:
       "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
+  "modern-input-required-only-on-mrtr-methods": {
+    id: "modern-input-required-only-on-mrtr-methods",
+    category: "protocol",
+    title: "Input Required Only On Supported Requests",
+    description:
+      "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
+  },
+  "modern-no-server-requests-on-stream": {
+    id: "modern-no-server-requests-on-stream",
+    category: "protocol",
+    title: "No Server Requests On Answer Streams",
+    description:
+      "An SSE stream answering a request carries only notifications and the final response, never a request from the server. SSE answers the run already got are read too.",
+  },
   "modern-cacheable-result-hints": {
     id: "modern-cacheable-result-hints",
     category: "protocol",
@@ -275,6 +303,13 @@ const MODERN_CHECK_METADATA = {
     title: "Mcp-Name Header Mismatch",
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-missing-rejected": {
+    id: "modern-param-header-missing-rejected",
+    category: "protocol",
+    title: "Missing Mcp-Param Header Rejected",
+    description:
+      "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -367,6 +402,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
   },
+  "modern-stream-notifications-relate-to-request": {
+    id: "modern-stream-notifications-relate-to-request",
+    category: "transport",
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
+  },
   "modern-subscription-ack-precedes-notifications": {
     id: "modern-subscription-ack-precedes-notifications",
     category: "transport",
@@ -429,6 +471,8 @@ async function modernProbe(
     name?: string;
     clientCapabilities?: Record<string, unknown>;
     logLevel?: string;
+    /** `_meta.progressToken`; absent ⇒ the request carries none. */
+    progressToken?: string | number;
     /** `Mcp-Param-*` headers for a `tools/call`. See {@link modernToolCall}. */
     paramHeaders?: Record<string, string>;
     headerOverrides?: Record<string, string>;
@@ -447,6 +491,8 @@ async function modernProbe(
      */
     headerNameTransform?: (name: string) => string;
     envelopeVersion?: string;
+    /** Read an SSE answer as it arrives, keeping events before a broken read. */
+    observeSse?: boolean;
   }
 ): Promise<RawHttpResult> {
   const version = protocolVersion(ctx);
@@ -476,7 +522,9 @@ async function modernProbe(
       protocolVersion: options.envelopeVersion ?? version,
       clientCapabilities: options.clientCapabilities,
       logLevel: options.logLevel,
+      progressToken: options.progressToken,
     }),
+    ...(options.observeSse ? { observeSse: true } : {}),
   });
 }
 
@@ -2362,6 +2410,8 @@ async function captureLogProbe(
     attempts.push(response);
     return { response, attempts };
   } catch (error) {
+    // A cancelled run stops here; it is not a probe the server failed.
+    ctx.config.signal?.throwIfAborted();
     return {
       unavailable: couldNotRunResult(
         meta,
@@ -2512,6 +2562,39 @@ async function runLogLevelCheck(
   return passedResult(meta, Date.now() - startedAt, details);
 }
 
+/** S494; the grading lives in `stream-notifications.ts`. */
+async function runStreamNotifications(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<MCPCheckResult> {
+  const meta =
+    MODERN_CHECK_METADATA["modern-stream-notifications-relate-to-request"];
+  const startedAt = Date.now();
+  // A call the check's timer ended saw no answer, so it is no failure. The
+  // run's own abort still ends the run.
+  return await couldNotRunOnTimeout(meta, ctx.config, () =>
+    runStreamNotificationsCheck(meta, startedAt, {
+      probe: ctx.config.streamNotificationsProbe ?? ctx.config.logProbe,
+      inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
+      send: (probe, paramHeaders) =>
+        modernProbe(ctx, {
+          id: 7910,
+          method: "tools/call",
+          params: { name: probe.toolName, arguments: probe.arguments ?? {} },
+          name: probe.toolName,
+          logLevel: STREAM_NOTIFICATIONS_LOG_LEVEL,
+          progressToken: STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+          paramHeaders,
+          // A stream that breaks after an unrelated notice still showed it.
+          observeSse: true,
+        }),
+      signal: ctx.config.signal,
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "logProbe", status),
+    })
+  );
+}
+
 /**
  * Outcome of the shared subscription probe: either an observed stream, or a
  * reason none could be observed. A reason is always a SKIP for both
@@ -2628,6 +2711,22 @@ async function probeSubscription(
     };
   }
 
+  // Stream frames reach the run-wide record here rather than at the
+  // `rawRequest` seam: the listen body is read INCREMENTALLY and legitimately
+  // never ends, so the buffering capture that feeds every other raw probe
+  // cannot see it. Without this the schema check would silently skip every
+  // subscription notification a run observed. Recorded before the outcome
+  // checks, so frames read before a stream broke still count.
+  ctx.recorder?.recordStreamMessages(observation.messages, {
+    origin: `${LISTEN_METHOD} stream`,
+    requestMethod: LISTEN_METHOD,
+    requestId: observation.subscriptionId,
+    sseStream: {
+      requestMethod: LISTEN_METHOD,
+      protocolVersion: protocolVersion(ctx),
+    },
+  });
+
   if (observation.outcome === "not-a-stream") {
     const code = (
       observation.json as { error?: { code?: unknown } } | undefined
@@ -2647,17 +2746,6 @@ async function probeSubscription(
       details: { httpStatus: observation.status },
     };
   }
-
-  // Stream frames reach the run-wide record here rather than at the
-  // `rawRequest` seam: the listen body is read INCREMENTALLY and legitimately
-  // never ends, so the buffering capture that feeds every other raw probe
-  // cannot see it. Without this the schema check would silently skip every
-  // subscription notification a run observed.
-  ctx.recorder?.recordStreamMessages(observation.messages, {
-    origin: `${LISTEN_METHOD} stream`,
-    requestMethod: LISTEN_METHOD,
-    requestId: observation.subscriptionId,
-  });
 
   return { kind: "observed", observation };
 }
@@ -2873,31 +2961,6 @@ const RESULT_TYPE_CHECK_IDS = new Set<ModernCheckId>([
 ]);
 
 /**
- * A request the run's own timer ended. `rawRequest` aborts without a reason,
- * so it surfaces as an `AbortError` once the run itself was not cancelled.
- */
-function isUnansweredRequest(error: unknown): boolean {
-  return (
-    isRequestTimeoutError(error) ||
-    (error instanceof Error && error.name === "AbortError")
-  );
-}
-
-/**
- * A request that never reached the server: fetch rejects it with a
- * `TypeError`, "fetch failed" in Node (with the errno, like `ECONNREFUSED`, in
- * its `cause`) and "Failed to fetch" in browsers. Any other `TypeError` is a
- * bug on our side, and must not read as an unreachable server.
- */
-function isUnreachable(error: unknown): boolean {
-  return (
-    error instanceof TypeError &&
-    (extractNodeErrno(error) !== undefined ||
-      /^(fetch failed|failed to fetch)$/i.test(error.message))
-  );
-}
-
-/**
  * A check that read nothing because the shared `server/discover` probe got no
  * result names that probe's check: it is where to look first. The status stays
  * in `details`, so a 401 is still recognized as a login to fix.
@@ -2922,6 +2985,34 @@ function blamedOnDiscover(
   });
 }
 
+/**
+ * S147; the grading lives in `input-required-methods.ts`. A probe that got no
+ * answer leaves its result unseen, so it is graded on what was seen before.
+ */
+async function runInputRequiredMethods(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  cacheableProbes: () => Promise<
+    Array<{ method: string; result: RawHttpResult }>
+  >,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta =
+    MODERN_CHECK_METADATA["modern-input-required-only-on-mrtr-methods"];
+  try {
+    const graded = runInputRequiredMethodsCheck(meta, await cacheableProbes(), startedAt);
+    return blamedOnDiscover(graded, state);
+  } catch (error) {
+    ctx.config.signal?.throwIfAborted();
+    const unreachable = isUnreachable(error);
+    if (!unreachable && !isUnansweredRequest(error)) throw error;
+    return unansweredInputRequiredResult(meta, state.cacheableSeen, startedAt, {
+      unreachable: unreachable ? errorMessage(error) : undefined,
+      checkTimeout: ctx.config.checkTimeout,
+    });
+  }
+}
+
 // These checks use discovery to decide whether there is anything to test.
 const capabilityGatedChecks = new Set<ModernCheckId>([
   "tools-x-mcp-header-declarations-valid",
@@ -2929,6 +3020,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-resource-not-found-invalid-params",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-param-header-missing-rejected",
 ]);
 
 async function runModernCheck(
@@ -2988,6 +3080,15 @@ async function runModernCheck(
       }
       return result;
     }
+    case "modern-input-required-only-on-mrtr-methods":
+      return await runInputRequiredMethods(ctx, state, cacheableProbes, startedAt);
+    case "modern-no-server-requests-on-stream":
+      return await runNoServerRequestsOnStream(
+        MODERN_CHECK_METADATA[id],
+        ctx.config,
+        { discover: () => discoverOnce(ctx, state) },
+        startedAt
+      );
     case "modern-result-type-known": {
       const result = blamedOnDiscover(
         runResultTypeKnownCheck(
@@ -3028,6 +3129,41 @@ async function runModernCheck(
       return await runMethodHeaderMismatchCheck(ctx);
     case "modern-name-header-mismatch":
       return await runNameHeaderMismatchCheck(ctx, state);
+    case "modern-param-header-missing-rejected": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      // A tool call the check's timer ended saw no refusal and no result, so
+      // it is no failure. The run's own abort still ends the run, and the
+      // side-effecting call is not retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderMissingCheck(meta, startedAt, {
+        fixtures: ctx.config.fixtures.toolCalls,
+        inputSchema: (name) => toolInputSchema(ctx, state, name),
+        listingComplete: async () => {
+          try {
+            const walk = await walkToolsOnce(ctx, state);
+            return walk.termination === "complete" && !walk.malformedPage;
+          } catch {
+            // A listing that could not be read is not a complete one.
+            return false;
+          }
+        },
+        // An operator's custom header must not put back the one left out.
+        send: (fixture, paramHeaders, omitted) =>
+          modernProbe(withoutCustomHeader(ctx, omitted), {
+            id: 8126,
+            method: "tools/call",
+            params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+            name: fixture.toolName,
+            paramHeaders,
+          }),
+        })
+      );
+    }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
     case "modern-header-names-case-insensitive":
@@ -3055,6 +3191,8 @@ async function runModernCheck(
         : await runToolOutputSchemaCheck(ctx, state);
     case "modern-logs-require-log-level":
       return await runLogLevelCheck(ctx, state);
+    case "modern-stream-notifications-relate-to-request":
+      return await runStreamNotifications(ctx, state);
     case "modern-subscription-ack-precedes-notifications":
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":
