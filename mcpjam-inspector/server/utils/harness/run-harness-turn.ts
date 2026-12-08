@@ -450,6 +450,8 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
    * as they did before evidence existed.
    */
   evidenceScope?: { iterationId: string; turnId: string };
+  /** Interactive Playground chat session id for hosted proxy form elicitation. */
+  chatSessionId?: string;
 }) {
   const {
     manager,
@@ -477,7 +479,8 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   let mintedHarnessEvidence: HarnessEvidenceDecision | undefined;
   if (configured.length > 0 && strategy.plane === "web-authorized" && args.session) {
     const sessionInputs = await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
-      ...(args.fingerprintedSession ? { fingerprinted: true } : {}) });
+      ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
+      ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
     inputs.push(...sessionInputs.servers);
     mintedHarnessEvidence = sessionInputs.harnessEvidence;
   } else if (configured.length > 0 && strategy.plane === "web-authorized") {
@@ -529,6 +532,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
           serverId: id,
           policy,
           profile,
+          ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
           swarmMcpTraffic: swarmMcpTrafficByManager.get(manager)?.get(id),
           expiresAtMs:
             args.toolPolicySealExpiresAtMs ??
@@ -1860,6 +1864,10 @@ export async function runHarnessTurn(
         // map only decides how a delivery failure is reported.
         ...(pluginServerOrigins
           ? { pluginOrigins: pluginServerOrigins }
+          : {}),
+        ...(sourceType === "direct" && !evalIterationId && !journeyRunId && !scenarioId &&
+          !options.harnessApiInput && streamSink === "ui" && chatSessionId
+          ? { chatSessionId }
           : {}),
       });
       const forwardingRuntime = qualifiedForwardingRuntime(harnessAdapter);
