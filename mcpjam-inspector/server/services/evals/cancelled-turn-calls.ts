@@ -22,12 +22,15 @@ type DispatchedCall = {
  */
 export function trackTurnCalls(
   manager: Pick<MCPClientManager, "getAllToolAnnotations">,
+  now: () => number = Date.now,
 ) {
   const calls = new Map<string, MCPJamToolCallEvent>();
-  const settled = new Set<string>();
+  const settledAt = new Map<string, number>();
   // MCP tools are assumed to write unless the server declares them read-only.
   const declaresReadOnly = (serverId: string, toolName: string) =>
     manager.getAllToolAnnotations(serverId)[toolName]?.readOnlyHint === true;
+  const settledBefore = (toolCallId: string, at: number) =>
+    (settledAt.get(toolCallId) ?? Number.POSITIVE_INFINITY) < at;
   return {
     call(event: MCPJamToolCallEvent) {
       if (event.toolName) calls.set(event.toolCallId, event);
@@ -41,10 +44,19 @@ export function trackTurnCalls(
         "toolCallId" | "isError" | "notDispatched"
       >,
     ) {
-      if (!event.isError || event.notDispatched) settled.add(event.toolCallId);
+      if (!event.isError || event.notDispatched)
+        settledAt.set(event.toolCallId, now());
     },
-    /** Every call the turn dispatched, and the MCP writes still open. */
-    stopped(): { calls: DispatchedCall[]; uncertainWrites: UncertainWrite[] } {
+    /**
+     * Every call the turn dispatched, and the MCP writes it cannot confirm
+     * settled before `confirmedLiveAt`, the last moment the run was known to
+     * be live. Cancel reaches the worker late, so a write that settled after
+     * that moment may have finished after the user pressed Cancel.
+     */
+    stopped(confirmedLiveAt = Number.POSITIVE_INFINITY): {
+      calls: DispatchedCall[];
+      uncertainWrites: UncertainWrite[];
+    } {
       const dispatched = [...calls.values()];
       return {
         calls: dispatched.map((event) => ({
@@ -54,7 +66,7 @@ export function trackTurnCalls(
         })),
         uncertainWrites: dispatched.flatMap((event) =>
           event.serverId &&
-          !settled.has(event.toolCallId) &&
+          !settledBefore(event.toolCallId, confirmedLiveAt) &&
           !declaresReadOnly(event.serverId, event.toolName)
             ? [
                 {
@@ -69,3 +81,33 @@ export function trackTurnCalls(
     },
   };
 }
+
+export type TurnCalls = ReturnType<typeof trackTurnCalls>;
+
+/** The calls of every harness turn in one iteration, read when it stops. */
+export function trackIterationCalls(
+  manager: Pick<MCPClientManager, "getAllToolAnnotations">,
+) {
+  const turns: TurnCalls[] = [];
+  return {
+    turn(): TurnCalls {
+      const turn = trackTurnCalls(manager);
+      turns.push(turn);
+      return turn;
+    },
+    /** Whether any turn dispatched an MCP call that may write. */
+    dispatchedWrite(): boolean {
+      return turns.some(
+        (turn) =>
+          turn.stopped(Number.NEGATIVE_INFINITY).uncertainWrites.length > 0,
+      );
+    },
+    uncertainWrites(confirmedLiveAt?: number): UncertainWrite[] {
+      return turns.flatMap(
+        (turn) => turn.stopped(confirmedLiveAt).uncertainWrites,
+      );
+    },
+  };
+}
+
+export type IterationCalls = ReturnType<typeof trackIterationCalls>;
