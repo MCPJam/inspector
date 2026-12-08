@@ -277,6 +277,22 @@ describe("audit 5 in the protocol runner", () => {
     }
   );
 
+  it.each(["2025-06-18", "2025-11-25"] as const)(
+    "handles a bare ping 401 as a login skip on %s",
+    async (version) => {
+      const { check, methods } = await run(version, {
+        pingReply: () => new Response(null, { status: 401 }),
+      });
+      expect(methods).toContain("tools/list");
+      expect(methods.filter((method) => method === "ping")).toHaveLength(1);
+      expect(check).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "login" },
+      });
+    }
+  );
+
   it("keeps the login refusal when this is the only selected check on March 2025", async () => {
     const { check, passed } = await run("2025-03-26", { login: true });
     expect(passed).toBe(false);

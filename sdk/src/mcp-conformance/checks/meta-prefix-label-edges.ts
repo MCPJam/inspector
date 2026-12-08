@@ -42,10 +42,12 @@ export const META_PREFIX_LABEL_EDGES_CHECK: MCPClientCheckDefinition = {
       } catch (error) {
         ctx.config.signal?.throwIfAborted();
         if (!hasRecordedPingResult(observations)) {
+          const login =
+            isAuthorizationRefusal(error) || getNumericStatus(error) === 401;
           return couldNotRunResult(metadata, "Could not read the ping reply.", {
             incomplete: true,
             pingFailed: !ctx.unlisted?.length,
-            ...(isAuthorizationRefusal(error) ? { status: 401 } : {}),
+            ...(login ? { status: 401 } : {}),
           });
         }
       }
