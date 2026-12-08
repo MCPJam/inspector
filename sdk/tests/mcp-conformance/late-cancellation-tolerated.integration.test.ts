@@ -11,6 +11,16 @@ import { createFixtureHandler } from "../support/dual-era-fixture.js";
 const ID = "late-cancellation-tolerated";
 const VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25"] as const;
 
+function batchedPingReply(id: number) {
+  return new Response(
+    `data: ${JSON.stringify([
+      { jsonrpc: "2.0", id: id + 100, result: {} },
+      { jsonrpc: "2.0", id, result: {} },
+    ])}\n\n`,
+    { headers: { "Content-Type": "text/event-stream" } }
+  );
+}
+
 async function run(
   version: string,
   mode:
@@ -23,6 +33,8 @@ async function run(
     | "cancel-error-200"
     | "unrelated"
     | "sse"
+    | "sse-batch"
+    | "sse-batch-resumed"
     | "sse-open"
     | "sse-truncated-baseline"
     | "sse-truncated-follow-up"
@@ -57,6 +69,10 @@ async function run(
       });
       if (mode === "login") return new Response(null, { status: 401 });
       if (req.method === "DELETE") return new Response(null, { status: 204 });
+      if (req.method === "GET" && mode === "sse-batch-resumed") {
+        expect(req.headers.get("last-event-id")).toBe(`ping-${completed}`);
+        return batchedPingReply(completed!);
+      }
       const reply = (result: object) => ({
         jsonrpc: "2.0",
         id: body.id,
@@ -114,6 +130,12 @@ async function run(
             });
           }
           completed = body.id;
+          if (mode === "sse-batch") return batchedPingReply(body.id);
+          if (mode === "sse-batch-resumed") {
+            return new Response(`id: ping-${body.id}\nretry: 0\n\n`, {
+              headers: { "Content-Type": "text/event-stream" },
+            });
+          }
           if (mode === "sse-open") {
             const stream = { signal: req.signal, released: false };
             streams.push(stream);
@@ -223,6 +245,25 @@ describe(ID, () => {
   it("reads successful pings carried as SSE", async () => {
     const { check } = await run("2025-11-25", "sse");
     expect(check.status).toBe("passed");
+  });
+
+  it.each(["sse-batch", "sse-batch-resumed"] as const)(
+    "matches batched March 2025 ping replies (%s)",
+    async (mode) => {
+      const { check } = await run("2025-03-26", mode);
+      expect(check.status).toBe("passed");
+    }
+  );
+
+  it("does not accept SSE batches in later revisions", async () => {
+    const { check, sent } = await run("2025-06-18", "sse-batch");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(sent.map(({ body }) => body?.method)).not.toContain(
+      "notifications/cancelled"
+    );
   });
 
   it("releases each open SSE stream after its matching reply without waiting for timeout", async () => {

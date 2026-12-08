@@ -3,6 +3,7 @@ import {
   parseJSONRPCMessage,
 } from "@modelcontextprotocol/client";
 import { stableStringifyJson } from "../../widget-runtime/json-utils.js";
+import { sseMessagePayloads } from "../raw-capture.js";
 import type { RawHttpResult } from "../raw-http.js";
 
 type SseStream = {
@@ -54,12 +55,7 @@ export function inspectSseStreamMessages(
 
       // March 2025 permits batches on SSE. Validate every batch member using
       // the same SDK validator as a single message.
-      const payloads: readonly unknown[] =
-        protocolVersion === "2025-03-26" &&
-        Array.isArray(event.json) &&
-        event.json.length > 0
-          ? event.json
-          : [event.json];
+      const payloads = sseMessagePayloads(event, protocolVersion);
       let messages: ReturnType<typeof parseJSONRPCMessage>[];
       try {
         messages = payloads.map(parseJSONRPCMessage);

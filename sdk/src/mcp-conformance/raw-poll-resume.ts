@@ -1,4 +1,10 @@
-import { drainFrames, parseSseEvents, sseRetryMs, type RawSseEvent } from "./raw-capture.js";
+import {
+  drainFrames,
+  parseSseEvents,
+  sseMessagePayloads,
+  sseRetryMs,
+  type RawSseEvent,
+} from "./raw-capture.js";
 import { baseHeaders, type RawHttpResult } from "./raw-http.js";
 import type { RawHttpCheckContext } from "./types.js";
 
@@ -279,6 +285,8 @@ export async function resumePolledStream(
   options: {
     sessionId?: string;
     protocolVersion?: string;
+    /** Recognize batched replies in the March 2025 protocol. */
+    acceptBatchedReplies?: boolean;
     /** Keep other requests' responses and handle March 2025 batches for the stream grader. */
     inspectAllMessages?: boolean;
   } = {}
@@ -288,9 +296,11 @@ export async function resumePolledStream(
   const requestId = request?.id;
   const requestMethod =
     typeof request?.method === "string" ? request.method : undefined;
-  const allowBatch = options.inspectAllMessages && options.protocolVersion === "2025-03-26";
-  const messagesIn = (event: RawSseEvent): readonly unknown[] =>
-    allowBatch && Array.isArray(event.json) ? event.json : [event.json];
+  const batchVersion =
+    options.inspectAllMessages || options.acceptBatchedReplies
+      ? options.protocolVersion
+      : undefined;
+  const messagesIn = (event: RawSseEvent) => sseMessagePayloads(event, batchVersion);
   if (
     requestMethod === undefined ||
     requestId === undefined ||
@@ -412,10 +422,13 @@ export async function resumePolledStream(
   // must not be graded as this one's answer.
   const answerEvents = options.inspectAllMessages
     ? resumedEvents
-    : resumedEvents.filter(
-        (event) =>
-          !isJsonRpcResponse(event.json) || answersRequest(event.json, requestId)
-      );
+    : resumedEvents.filter((event) => {
+        const messages = messagesIn(event);
+        return (
+          !messages.some(isJsonRpcResponse) ||
+          messages.some((message) => answersRequest(message, requestId))
+        );
+      });
   return {
     ...result,
     sse: [...result.sse, ...answerEvents],

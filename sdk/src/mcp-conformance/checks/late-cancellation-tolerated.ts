@@ -7,6 +7,7 @@
  */
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
 import { legacyInitialize } from "../legacy-handshake.js";
+import { sseMessagePayloads } from "../raw-capture.js";
 import {
   answeredInFrontOfServer,
   DEFAULT_LEGACY_PROTOCOL_VERSION,
@@ -59,8 +60,11 @@ function isReplyTo(
   );
 }
 
-function matchingReply(response: RawHttpResult, id: number) {
-  return jsonRpcMessages(response).find(
+function matchingReply(response: RawHttpResult, id: number, version: string) {
+  const messages = response.sse
+    ? response.sse.flatMap((event) => sseMessagePayloads(event, version))
+    : jsonRpcMessages(response);
+  return messages.find(
     (message): message is Record<string, unknown> => isReplyTo(message, id)
   );
 }
@@ -106,20 +110,27 @@ export async function runLateCancellationCheck(ctx: RawHttpCheckContext) {
       const captured = await rawRequest(ctx, {
         headers,
         body: { jsonrpc: "2.0", id, method: "ping" },
-        observeSse: (frame) => isReplyTo(frame.json, id),
+        observeSse: (frame) =>
+          sseMessagePayloads(frame, protocolVersion).some((message) =>
+            isReplyTo(message, id)
+          ),
       });
       const response = captured.sse
         ? { ...captured, sse: captured.sse.filter((event) => event.terminated) }
         : captured;
       return response.bodyTimedOut
         ? response
-        : resumePolledStream(ctx, response, { sessionId, protocolVersion });
+        : resumePolledStream(ctx, response, {
+            sessionId,
+            protocolVersion,
+            acceptBatchedReplies: true,
+          });
     };
 
     const completedId = 2;
     step = "The first ping";
     const baseline = await ping(completedId);
-    if (!hasResult(matchingReply(baseline, completedId))) {
+    if (!hasResult(matchingReply(baseline, completedId, protocolVersion))) {
       if (baseline.bodyTimedOut)
         return timedOutResult(meta, ctx.config.checkTimeout);
       return couldNotRunResult(
@@ -156,7 +167,7 @@ export async function runLateCancellationCheck(ctx: RawHttpCheckContext) {
     const followUpId = 3;
     step = "The follow-up ping";
     const followUp = await ping(followUpId);
-    const reply = matchingReply(followUp, followUpId);
+    const reply = matchingReply(followUp, followUpId, protocolVersion);
     const details = { status: followUp.status };
     if (hasResult(reply))
       return passedResult(meta, Date.now() - startedAt, details);

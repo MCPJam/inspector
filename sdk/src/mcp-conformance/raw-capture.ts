@@ -44,6 +44,17 @@ export interface RawSseEvent {
   terminated: boolean;
 }
 
+export function sseMessagePayloads(
+  event: RawSseEvent,
+  protocolVersion: string | undefined
+): readonly unknown[] {
+  return protocolVersion === "2025-03-26" &&
+    Array.isArray(event.json) &&
+    event.json.length > 0
+    ? event.json
+    : [event.json];
+}
+
 export interface RawRequest {
   method: string;
   url: string;
