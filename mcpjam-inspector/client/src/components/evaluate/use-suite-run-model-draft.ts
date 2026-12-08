@@ -21,12 +21,11 @@ export function useSuiteRunModelDraft(key: string | null, defaults: Record<strin
   const [draft, setDraft] = useState<z.infer<typeof draftSchema> | null>(() => {
     if (!key) return null;
     try {
-      const parsed = draftSchema.safeParse(
-        JSON.parse(sessionStorage.getItem(key) ?? "null"),
-      );
+      const raw = sessionStorage.getItem(key);
+      const parsed = draftSchema.safeParse(raw === null ? null : JSON.parse(raw));
       return parsed.success ? parsed.data : null;
     } catch {
-      // Unavailable storage or an unreadable draft: use the suite's defaults.
+      console.debug("Evaluate run draft could not be restored");
       return null;
     }
   });
