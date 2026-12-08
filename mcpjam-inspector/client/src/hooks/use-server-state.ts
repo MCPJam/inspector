@@ -55,7 +55,11 @@ import {
   ensureAuthorizedForReconnect,
   type OAuthResult,
 } from "@/state/oauth-orchestrator";
-import { MOCK_SIGN_IN_FLOW, mockSignInTarget } from "@/state/mock-sign-in";
+import {
+  MOCK_SIGN_IN_FLOW,
+  mockSignInAgainTarget,
+  mockSignInTarget,
+} from "@/state/mock-sign-in";
 import {
   resolveOAuthProtocolSelection,
   type ServerFormData,
@@ -6578,6 +6582,37 @@ export function useServerState({
    * `suppressErrors` because the caller renders the outcome; a toast on top
    * would double-report it.
    */
+  // Sign in to a mock again with every scope. Connecting would reuse a stored
+  // sign-in that ended or lacks a scope; signing in again replaces it.
+  const signInToMock = useCallback(
+    async (mockId: string): Promise<OAuthResult> => {
+      const name = activeProjectServersFlatRef.current?.find(
+        (row) => row._id === mockId,
+      )?.name;
+      const server = name ? latestEffectiveServersRef.current[name] : undefined;
+      const target =
+        server && mockSignInAgainTarget(server, window.location.origin);
+      if (!name || !target)
+        return {
+          kind: "error",
+          error:
+            "This mock isn't in the project anymore. Reload the page, then try again.",
+        };
+      return ensureAuthorizedForReconnect(target, {
+        ...MOCK_SIGN_IN_FLOW,
+        beforeRedirect: ({ serverUrl }) => {
+          prepareHostedProjectOAuthRedirect({
+            serverId: mockId,
+            serverName: name,
+            serverUrl,
+          });
+        },
+        onTraceUpdate: (trace) => updateServerOAuthTrace(name, trace),
+      });
+    },
+    [prepareHostedProjectOAuthRedirect, updateServerOAuthTrace],
+  );
+
   const connectServerWithResult = useCallback(
     async (
       serverName: string,
@@ -7192,6 +7227,7 @@ export function useServerState({
     connectServerWithResult,
     reconnectServerForClientSwitch,
     ensureServersReady,
+    signInToMock,
     syncAgentStatus,
     handleUpdate,
     handleRemoveServer,

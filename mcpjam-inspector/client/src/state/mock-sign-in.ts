@@ -10,7 +10,10 @@
  * 401 challenge names (its base scopes), so signing in again grants a scope a
  * run was missing.
  */
-import { mockIdFromPlaceholderUrl } from "@/shared/mock-address";
+import {
+  mockIdFromPlaceholderUrl,
+  mockRouteAddress,
+} from "@/shared/mock-address";
 import type { ServerWithName } from "./app-types";
 
 /** What a failed hosted connect carries, as far as a mock's sign-in reads it. */
@@ -64,4 +67,22 @@ export function mockSignInTarget(
     oauthFlowProfile: undefined,
     config: { ...config, url: failure.oauthServerUrl },
   };
+}
+
+/**
+ * The server to sign in to a mock again at: its hosted address on the app at
+ * `origin`, whatever its stored sign-in says. Undefined for any other row.
+ */
+export function mockSignInAgainTarget(
+  server: ServerWithName,
+  origin: string,
+): ServerWithName | undefined {
+  const { config } = server;
+  const url = "url" in config && isMockRow(server) ? config.url : undefined;
+  const mockId = url && mockIdFromPlaceholderUrl(url);
+  if (!mockId) return undefined;
+  return mockSignInTarget(server, {
+    oauthRequired: true,
+    oauthServerUrl: mockRouteAddress(origin, mockId),
+  });
 }
