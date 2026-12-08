@@ -3,7 +3,6 @@ import { isLiveChatPreviewSpanId } from "@/shared/live-chat-trace-preview";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import {
   lazy,
-  Suspense,
   useMemo,
   useState,
   useEffect,
@@ -11,7 +10,7 @@ import {
   type ComponentProps,
 } from "react";
 import type { ContentBlock } from "@modelcontextprotocol/client";
-import { Loader2, Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import { StickToBottom } from "use-stick-to-bottom";
 import { Button } from "@mcpjam/design-system/button";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
@@ -63,6 +62,7 @@ import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import { RefusedToolCalls } from "./refused-tool-calls";
 import { ToolCallsPayloadInspector } from "./tool-calls-payload-inspector";
 import { TraceViewerLegacyTools } from "./trace-viewer-legacy-tools";
+import { TraceTimelineBoundary } from "./trace-timeline-boundary";
 import { extractRefusedToolCalls } from "@/shared/eval-tool-call-projection";
 import {
   buildStepRunEvidence,
@@ -1075,13 +1075,7 @@ export function TraceViewer({
         )}
 
         {effectiveViewMode === "timeline" && (
-          <Suspense
-            fallback={
-              <div className="flex justify-center py-8">
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              </div>
-            }
-          >
+          <TraceTimelineBoundary>
             <div
               className={cn(
                 flexFillChrome &&
@@ -1131,7 +1125,7 @@ export function TraceViewer({
                 iterationCost={iterationCost}
               />
             </div>
-          </Suspense>
+          </TraceTimelineBoundary>
         )}
 
         {effectiveViewMode === "chat" &&
