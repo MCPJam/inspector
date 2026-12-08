@@ -36,6 +36,11 @@ import type { RawExchange } from "./raw-capture.js";
 /** A JSON-RPC id as it appeared on the wire — including illegal values. */
 export type ObservedRequestId = string | number | null | undefined;
 
+export interface SseStreamOrigin {
+  requestMethod?: string;
+  protocolVersion?: string;
+}
+
 export interface ObservedWireMessage {
   /** The message verbatim, before any normalization. */
   message: unknown;
@@ -90,6 +95,12 @@ export interface ObservedWireMessage {
    * request id could not be detected.
    */
   unmatchedId?: true;
+  /**
+   * Set when the message came on an SSE stream answering a POST: the method
+   * and `MCP-Protocol-Version` header of that POST. On 2026-07-28 such a
+   * stream may not carry a server request.
+   */
+  sseStream?: SseStreamOrigin;
   /** Human-readable provenance, e.g. `POST tools/list`. Never a verdict. */
   origin: string;
 }
@@ -200,6 +211,13 @@ export class WireObservationRecorder {
     const label =
       origin ??
       `${exchange.request.method} ${requestMethod ?? exchange.request.url}`;
+    const sseStream: SseStreamOrigin | undefined =
+      exchange.request.method === "POST" && exchange.response.sse
+        ? {
+            requestMethod,
+            protocolVersion: exchange.request.headers["mcp-protocol-version"],
+          }
+        : undefined;
 
     for (const message of responseMessages(exchange)) {
       const record = asRecord(message);
@@ -244,6 +262,7 @@ export class WireObservationRecorder {
               return mismatch ? { idEchoMismatch: mismatch } : {};
             })()
           : {}),
+        ...(sseStream ? { sseStream } : {}),
         origin: label,
       });
     }
@@ -256,7 +275,12 @@ export class WireObservationRecorder {
    */
   recordStreamMessages(
     messages: readonly unknown[],
-    options: { origin: string; requestMethod?: string; requestId?: ObservedRequestId },
+    options: {
+      origin: string;
+      requestMethod?: string;
+      requestId?: ObservedRequestId;
+      sseStream?: SseStreamOrigin;
+    },
   ): void {
     for (const message of messages) {
       const record = asRecord(message);
@@ -288,6 +312,7 @@ export class WireObservationRecorder {
               return mismatch ? { idEchoMismatch: mismatch } : {};
             })()
           : {}),
+        ...(options.sseStream ? { sseStream: options.sseStream } : {}),
         origin: options.origin,
       });
     }

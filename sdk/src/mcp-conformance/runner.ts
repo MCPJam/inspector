@@ -45,6 +45,7 @@ import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
 import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
+import { withRecordedServerRequestsOnStream } from "./checks/server-requests-on-stream.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
 import { PROMPT_CHECKS } from "./checks/prompts.js";
 import {
@@ -837,9 +838,13 @@ export class MCPConformanceTest {
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,
-      // Checks 23, S041 and S147 also grade the results the other checks got.
-      ...withRecordedInputRequiredMethods(
-        withRecordedResultTypes(modernChecks, recorder.observations, wireVersion),
+      // Checks 23, S041, S147 and S233 also grade what the other checks got.
+      ...withRecordedServerRequestsOnStream(
+        withRecordedInputRequiredMethods(
+          withRecordedResultTypes(modernChecks, recorder.observations, wireVersion),
+          recorder.observations,
+          wireVersion
+        ),
         recorder.observations,
         wireVersion
       ),

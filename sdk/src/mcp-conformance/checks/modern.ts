@@ -85,6 +85,7 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
+import { runNoServerRequestsOnStreamCheck } from "./server-requests-on-stream.js";
 import { probeStateOnlyRounds } from "../raw-request-state.js";
 import {
   needsSetupDetails,
@@ -263,6 +264,13 @@ const MODERN_CHECK_METADATA = {
     title: "Input Required Only On Supported Requests",
     description:
       "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
+  },
+  "modern-no-server-requests-on-stream": {
+    id: "modern-no-server-requests-on-stream",
+    category: "protocol",
+    title: "No Server Requests On Answer Streams",
+    description:
+      "An SSE stream answering a request carries only notifications and the final response, never a request from the server. SSE answers the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     id: "modern-cacheable-result-hints",
@@ -2679,6 +2687,10 @@ async function probeSubscription(
     origin: `${LISTEN_METHOD} stream`,
     requestMethod: LISTEN_METHOD,
     requestId: observation.subscriptionId,
+    sseStream: {
+      requestMethod: LISTEN_METHOD,
+      protocolVersion: protocolVersion(ctx),
+    },
   });
 
   return { kind: "observed", observation };
@@ -2972,6 +2984,40 @@ async function runInputRequiredMethods(
   }
 }
 
+/**
+ * S233; the grading lives in `server-requests-on-stream.ts`. The shared
+ * `server/discover` is graded as it came back, a JSON-RPC error included.
+ */
+async function runNoServerRequestsOnStream(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-no-server-requests-on-stream"];
+  try {
+    return runNoServerRequestsOnStreamCheck(
+      meta,
+      await discoverOnce(ctx, state),
+      startedAt
+    );
+  } catch (error) {
+    ctx.config.signal?.throwIfAborted();
+    if (isUnreachable(error)) {
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached: ${errorMessage(error)}`
+      );
+    }
+    if (!isUnansweredRequest(error)) throw error;
+    const timeout = ctx.config.checkTimeout;
+    return couldNotRunResult(
+      meta,
+      checkTimedOutMessage(timeout),
+      checkTimedOutDetails(timeout)
+    );
+  }
+}
+
 // These checks use discovery to decide whether there is anything to test.
 const capabilityGatedChecks = new Set<ModernCheckId>([
   "tools-x-mcp-header-declarations-valid",
@@ -3041,6 +3087,8 @@ async function runModernCheck(
     }
     case "modern-input-required-only-on-mrtr-methods":
       return await runInputRequiredMethods(ctx, state, cacheableProbes, startedAt);
+    case "modern-no-server-requests-on-stream":
+      return await runNoServerRequestsOnStream(ctx, state, startedAt);
     case "modern-result-type-known": {
       const result = blamedOnDiscover(
         runResultTypeKnownCheck(
