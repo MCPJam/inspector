@@ -1032,7 +1032,7 @@ export function TraceViewer({
         {effectiveViewMode === "browser" && (
           <div
             className={cn(
-              "min-w-0 flex flex-col",
+              "min-w-0 flex flex-col p-4",
               flexFillChrome
                 ? "min-h-0 flex-1"
                 : "min-h-0 max-h-[min(70vh,36rem)]"
