@@ -42,15 +42,17 @@ async function verifyManaged(dir) {
   }
   conflict();
 }
-async function seedDirectory(dir, cacheRoot, source) {
+async function seedDirectory(dir, cacheRoot, source, preserveExisting) {
   const prepared = join(cacheRoot, createHash('sha256').update(dir).digest('hex'));
   const linkRoot = relative(dir, prepared);
   const entryPaths = entries.map((name) => join(dir, name));
   for (const [index, path] of entryPaths.entries()) {
     if (await missing(path)) continue;
     const info = await lstat(path);
-    if (!info.isSymbolicLink() || await readlink(path) !== join(linkRoot, entries[index]))
+    if (!info.isSymbolicLink() || await readlink(path) !== join(linkRoot, entries[index])) {
+      if (preserveExisting) return;
       return verifyManaged(dir);
+    }
   }
   // The private copy lets a later member install update its own dependencies.
   // Each published symlink is exclusive. An interrupted first start can finish
@@ -72,12 +74,15 @@ async function seedDirectory(dir, cacheRoot, source) {
     try { await symlink(link, path); }
     catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      if (!(await lstat(path)).isSymbolicLink() || await readlink(path) !== link) conflict();
+      if (!(await lstat(path)).isSymbolicLink() || await readlink(path) !== link) {
+        if (preserveExisting) return;
+        conflict();
+      }
     }
   }
   await verifyManaged(dir);
 }
-export async function seedConfig(configRoot = process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), workdir, localSource) {
+export async function seedConfig(configRoot = process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), workdir, localSource, { preserveExisting = false } = {}) {
   const globalDir = join(configRoot, 'opencode');
   if (localSource) {
     // Packs published before the local kit was introduced remain usable during rollout.
@@ -112,10 +117,13 @@ export async function seedConfig(configRoot = process.env.XDG_CONFIG_HOME || joi
   if (!await missing(homeConfig)) dirs.add(homeConfig);
   if (process.env.OPENCODE_CONFIG_DIR && !await missing(process.env.OPENCODE_CONFIG_DIR)) dirs.add(process.env.OPENCODE_CONFIG_DIR);
   for (const dir of dirs) {
-    if ((await lstat(dir)).isSymbolicLink()) { await verifyManaged(dir); continue; }
+    if ((await lstat(dir)).isSymbolicLink()) {
+      if (!preserveExisting) await verifyManaged(dir);
+      continue;
+    }
     try { await access(dir, constants.W_OK); }
     catch (error) { if (error.code === 'EACCES' || error.code === 'EROFS') continue; throw error; }
-    await seedDirectory(dir, join(configRoot, kit), source);
+    await seedDirectory(dir, join(configRoot, kit), source, preserveExisting);
   }
 }
 `;
@@ -131,7 +139,10 @@ export function withOpenCodePluginConfig(recipe: HarnessV1Bootstrap): HarnessV1B
     return {
       ...file,
       content: replaceInRegion(file.content, "src/bridge/index.ts", bridgeAnchor,
-        'if (env.MCPJAM_OPENCODE_API_APPROVAL === "1") await (await import("./mcpjam-seed-config.mjs")).seedConfig(undefined, workdir);\n\t\t' + bridgeAnchor),
+        'const { seedConfig } = await import("./mcpjam-seed-config.mjs");\n\t\t' +
+        'if (env.MCPJAM_OPENCODE_API_APPROVAL === "1") await seedConfig(undefined, workdir);\n\t\t' +
+        'else await seedConfig(undefined, workdir, undefined, { preserveExisting: true });\n\t\t' +
+        bridgeAnchor),
     };
   });
   files.push(
