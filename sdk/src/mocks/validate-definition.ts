@@ -5,6 +5,7 @@ import { MAX_SAVED_CASES, MOCK_CAPABILITY_KEYS } from "./definition-types.js";
 import type { MockDefinition } from "./definition-types.js";
 import { checkItems } from "./validate-items.js";
 import { checkSeed, checkToolState } from "./validate-state.js";
+import { authRefProblems } from "./state-refs.js";
 import { checkCaseSteps, checkCompletions } from "./validate-steps.js";
 
 export type MockIssueCode =
@@ -99,7 +100,7 @@ const at = (path: string, key: string) =>
 /** Collects issues for one validation; each check says what to change. */
 class Check {
   readonly issues: MockIssue[] = [];
-  /** The definition has an `auth` section, so state declarations may read `{{auth.*}}`. */
+  /** The definition has an `auth` section, so state declarations and saved answers may read `{{auth.*}}`. */
   signIn = false;
 
   add(code: MockIssueCode, path: string, message: string): void {
@@ -226,6 +227,15 @@ class Check {
     checkCaseSteps(value, path, (code, p, message) =>
       this.add(code, p, message)
     );
+    for (const field of ["steps", "result", "error"]) {
+      if (!(field in value)) continue;
+      for (const p of authRefProblems(
+        value[field],
+        at(path, field),
+        this.signIn
+      ))
+        this.add("invalid_value", p.path, p.message);
+    }
     const hasResult = "result" in value;
     const hasError = "error" in value;
     if (hasResult === hasError) {

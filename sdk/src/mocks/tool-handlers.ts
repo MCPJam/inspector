@@ -218,6 +218,7 @@ export function registerToolHandlers(
         answer,
         input: request.params.arguments ?? {},
         realHasTool: realTools.some((tool) => tool.name === plan.realName),
+        caller: c.auth?.caller,
         observer,
         canAsk: c.revision === "2026-07-28",
         caseCall: {

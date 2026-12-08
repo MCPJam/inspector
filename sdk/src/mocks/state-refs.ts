@@ -45,27 +45,60 @@ export function refProblem(
   return undefined;
 }
 
+type RefIssue = { path: string; message: string };
+
+/** Every string under `value` that `problem` finds fault with, with its path under `path`. */
+function stringProblems(
+  value: unknown,
+  path: string,
+  problem: (text: string) => string | undefined
+): RefIssue[] {
+  if (typeof value === "string") {
+    const message = problem(value);
+    return message ? [{ path, message: `${path}: ${message}` }] : [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item, i) =>
+      stringProblems(item, `${path}[${i}]`, problem)
+    );
+  }
+  if (isObj(value)) {
+    return Object.entries(value).flatMap(([k, v]) =>
+      stringProblems(v, `${path}.${k}`, problem)
+    );
+  }
+  return [];
+}
+
 /** Every string under `value` with a problem, with its path under `path`. */
 export function refProblems(
   value: unknown,
   path: string,
   roots: readonly RefRoot[]
-): Array<{ path: string; message: string }> {
-  if (typeof value === "string") {
-    const message = refProblem(value, roots);
-    return message ? [{ path, message: `${path}: ${message}` }] : [];
-  }
-  if (Array.isArray(value)) {
-    return value.flatMap((item, i) =>
-      refProblems(item, `${path}[${i}]`, roots)
-    );
-  }
-  if (isObj(value)) {
-    return Object.entries(value).flatMap(([k, v]) =>
-      refProblems(v, `${path}.${k}`, roots)
-    );
-  }
-  return [];
+): RefIssue[] {
+  return stringProblems(value, path, (text) => refProblem(text, roots));
+}
+
+const AUTH_REF = /\{\{(auth((?:\.[A-Za-z0-9_$-]+)+))\}\}/g;
+
+/**
+ * The `{{auth.*}}` references in a saved answer, whose other text is free:
+ * only a mock with sign-in fills them, and only its three fields.
+ */
+export function authRefProblems(
+  value: unknown,
+  path: string,
+  signIn: boolean
+): RefIssue[] {
+  return stringProblems(value, path, (text) => {
+    for (const [, inner, field] of text.matchAll(AUTH_REF)) {
+      if (!signIn)
+        return `"{{${inner}}}" names the signed-in identity, and this mock asks for no sign-in. Add an auth section, or remove the reference.`;
+      if (!AUTH_FIELDS.includes(field ?? ""))
+        return `"{{${inner}}}" is not a sign-in field. Use {{auth.subject}}, {{auth.email}} or {{auth.name}}.`;
+    }
+    return undefined;
+  });
 }
 
 /** Whether any string under `value` holds a reference. */

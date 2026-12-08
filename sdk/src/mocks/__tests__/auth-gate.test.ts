@@ -131,6 +131,29 @@ describe("the gate's decisions", () => {
     }
   });
 
+  it("opens subscriptions/listen for list changes only: resource subscriptions need the base scopes", () => {
+    const lists = request("subscriptions/listen", {
+      notifications: { toolsListChanged: true },
+    });
+    const resources = request("subscriptions/listen", {
+      notifications: { resourceSubscriptions: ["orders://recent"] },
+    });
+    const noScopes = { ...ADA, scopes: [] };
+    expect(decide(LAZY, lists)).toEqual({ kind: "pass" });
+    expect(decide(LAZY, lists, noScopes)).toEqual({ kind: "pass" });
+    expect(decide(LAZY, request("server/discover"), noScopes)).toEqual({
+      kind: "pass",
+    });
+    expect(challengeOf(decide(LAZY, resources))).toMatchObject({
+      status: 401,
+      wwwAuthenticate: `Bearer scope="orders:read", resource_metadata="${RM}"`,
+    });
+    expect(challengeOf(decide(LAZY, resources, noScopes)).status).toBe(403);
+    expect(
+      decide(LAZY, resources, { ...ADA, scopes: ["orders:read"] })
+    ).toEqual({ kind: "pass" });
+  });
+
   it("treats a token-less resources/read or prompts/get as needing the base scopes", () => {
     for (const body of [
       request("resources/read", { uri: "orders://recent" }),
@@ -260,6 +283,37 @@ describe("{{auth.*}} references", () => {
         LAZY
       )
     ).toMatchObject({ ok: true });
+  });
+
+  it("are refused in a saved answer on a mock without sign-in, and for a field the sign-in does not have", () => {
+    const withSaved = (text: string, auth?: MockAuth) =>
+      validateMockDefinition({
+        tools: {
+          mine: {
+            answer: {
+              from: "saved",
+              cases: [{ result: { content: [{ type: "text", text }] } }],
+            },
+          },
+        },
+        ...(auth && { auth: { ...auth, tools: {}, anonymousLiveCalls: [] } }),
+      });
+    expect(withSaved("Orders for {{auth.email}}")).toMatchObject({
+      ok: false,
+      issues: [
+        {
+          path: "tools.mine.answer.cases.0.result.content[0].text",
+          message: expect.stringContaining("asks for no sign-in"),
+        },
+      ],
+    });
+    expect(withSaved("Orders for {{auth.phone}}", LAZY)).toMatchObject({
+      ok: false,
+      issues: [{ message: expect.stringContaining("is not a sign-in field") }],
+    });
+    expect(withSaved("Orders for {{auth.email}}", LAZY)).toMatchObject({
+      ok: true,
+    });
   });
 
   it("are refused on a mock without sign-in, and for a field the sign-in does not have", () => {

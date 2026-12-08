@@ -14,6 +14,7 @@ import type {
   MockRecords,
   MockRecordWrite,
 } from "./record-store.js";
+import { authRefs } from "./saved-answers.js";
 import { toolErrorResult } from "./self-answer.js";
 import { bindOperation, shapeResult } from "./state-ops.js";
 import type { MockAuthCaller } from "./auth/gate.js";
@@ -35,16 +36,8 @@ export interface StateCall {
 
 /** What a declaration's references read: the input and, when signed in, `auth`. */
 function refScope(input: Record<string, unknown>, caller?: MockAuthCaller) {
-  if (!caller) return { input };
-  const { subject, email, name } = caller;
-  return {
-    input,
-    auth: {
-      subject,
-      ...(email !== undefined && { email }),
-      ...(name !== undefined && { name }),
-    },
-  };
+  const auth = authRefs(caller);
+  return auth ? { input, auth } : { input };
 }
 
 /** Added to an error the caller gets after a write committed, so it does not repeat the write blindly. */

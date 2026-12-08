@@ -55,7 +55,11 @@ export type MockAuthDecision =
 export const MOCK_AUTH_MIN_REVISION = "2025-06-18";
 const SIGN_IN_REVISIONS = ["2025-06-18", "2025-11-25", "2026-07-28"];
 
-/** Methods anyone may send to a `when-needed` mock: they reveal what the mock lists, never what it holds. */
+/**
+ * Methods anyone may send to a `when-needed` mock: they reveal what the mock
+ * lists, never what it holds. `server/discover` is the 2026-07-28 handshake;
+ * `subscriptions/listen` is open only for list changes (see `listenNeeds`).
+ */
 const OPEN_METHODS = new Set([
   "initialize",
   "ping",
@@ -88,6 +92,19 @@ export function mockToolRequirement(
 }
 
 /**
+ * A listen that names `resourceSubscriptions` replaces `resources/subscribe`,
+ * so it needs the base scopes as that method does; list changes stay open.
+ */
+function listenNeeds(
+  settings: MockAuthSettings,
+  params: unknown
+): "open" | readonly string[] {
+  const filter = isObj(params) ? params.notifications : undefined;
+  const uris = isObj(filter) ? filter.resourceSubscriptions : undefined;
+  return Array.isArray(uris) && uris.length > 0 ? settings.baseScopes : "open";
+}
+
+/**
  * What one message needs. A response or a notification changes nothing a
  * sign-in protects. v1 has no `auth.resources` or `auth.prompts`, so reading a
  * resource or getting a prompt needs the base scopes, as every other method does.
@@ -98,6 +115,8 @@ function requirement(
 ): "open" | readonly string[] {
   const { method } = message;
   if (typeof method !== "string" || !("id" in message)) return "open";
+  if (method === "subscriptions/listen")
+    return listenNeeds(input.settings, message.params);
   if (OPEN_METHODS.has(method)) return "open";
   if (method === "tools/call") {
     const name = isObj(message.params) ? message.params.name : undefined;

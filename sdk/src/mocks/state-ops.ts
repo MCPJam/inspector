@@ -169,8 +169,11 @@ export function shapeResult(
       : { ...refs, record: plain };
   const filled = bindRefs(state.result, scope);
   if (filled.ok) return { ok: true, value: filled.value };
+  const fix = filled.missing.startsWith("auth.")
+    ? "sign in as an identity that has it"
+    : "pass the missing argument";
   return {
     ok: false,
-    message: `The result template for ${tool} reads {{${filled.missing}}}, which this call does not have. Fix the template, or pass the missing argument.`,
+    message: `The result template for ${tool} reads {{${filled.missing}}}, which this call does not have. Fix the template, or ${fix}.`,
   };
 }
