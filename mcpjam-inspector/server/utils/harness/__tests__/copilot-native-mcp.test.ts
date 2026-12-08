@@ -114,6 +114,18 @@ describe("the CLI's own permission prompt", () => {
     expect(parts).toEqual([]);
   });
 
+  it("asks only for selected case tools and shares concurrent requests for one call", async () => {
+    const ask = vi.fn(async () => ({ approved: false }));
+    const native = createNativeMcpCalls({
+      servers: SERVERS, emit: vi.fn(), ask, approvalTools: { weather: ["record_write"] },
+    });
+    await expect(native.permission(mcp({ toolName: "weather-read" }))).resolves.toEqual({ kind: "approve-once" });
+    expect(ask).not.toHaveBeenCalled();
+    await expect(Promise.all([native.permission(mcp()), native.permission(mcp())]))
+      .resolves.toEqual([{ kind: "reject", feedback: "Denied" }, { kind: "reject", feedback: "Denied" }]);
+    expect(ask).toHaveBeenCalledOnce();
+  });
+
   it("puts the call to the host, closing the step, and holds it until the answer", async () => {
     let answer!: (decision: { approved: boolean }) => void;
     const ask = vi.fn(() => new Promise<{ approved: boolean }>((resolve) => { answer = resolve; }));

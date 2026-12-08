@@ -43,6 +43,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Ping",
     description: "Server responds to ping requests.",
   },
+  "meta-key-prefix-format": {
+    title: "Metadata Key Prefix Format",
+    description:
+      "The server uses dot-separated labels followed by a slash for each _meta key prefix.",
+  },
   "logging-set-level": {
     title: "Logging Set Level",
     description: "Server accepts logging/setLevel requests.",
@@ -138,6 +143,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Error Response Echoes Request ID",
     description:
       "Server's error response to a readable request carries that request's id, not null or another value.",
+  },
+  "late-cancellation-tolerated": {
+    title: "Late Cancellation Tolerated",
+    description:
+      "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
   },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
@@ -246,10 +256,20 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-not-expected-when-absent": {
+    title: "No Mcp-Param Header for Absent Arguments",
+    description:
+      "The server does not reject a tool call for omitting an Mcp-Param header when its argument is omitted or null.",
+  },
   "progress-values-increase": {
     title: "Progress Values Increase",
     description:
       "Each progress notification for a request carries a higher progress value than the one before.",
+  },
+  "progress-token-from-active-request": {
+    title: "Progress Token From Active Request",
+    description:
+      "Every progress notification uses a progress token that an open request gave.",
   },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",

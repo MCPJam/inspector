@@ -95,6 +95,7 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
 export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "server-initialize": ["legacy"],
   ping: ["legacy"],
+  "meta-key-prefix-format": ["legacy", "modern"],
   "capabilities-consistent": ["legacy", "modern"],
   "messages-utf8-encoded": ["legacy", "modern"],
   "server-sse-polling-session": ["legacy"],
@@ -131,6 +132,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "completions-capability-declared": ["legacy", "modern"],
   "protocol-invalid-method-error": ["legacy", "modern"],
   "error-response-echoes-request-id": ["legacy", "modern"],
+  "late-cancellation-tolerated": ["legacy"],
   "modern-client-handshake": ["modern"],
   "modern-server-discover": ["modern"],
   "modern-declared-list-answered": ["modern"],
@@ -146,7 +148,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-method-header-mismatch": ["modern"],
   "modern-name-header-mismatch": ["modern"],
   "modern-param-header-missing-rejected": ["modern"],
+  "modern-param-header-not-expected-when-absent": ["modern"],
   "progress-values-increase": ["legacy", "modern"],
+  "progress-token-from-active-request": ["legacy", "modern"],
   "modern-unsupported-version-error": ["modern"],
   "modern-missing-method-header-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
@@ -176,6 +180,7 @@ export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
 > = {
   "modern-tool-output-schema-conformant": "2025-06-18",
   "resource-custom-uri-scheme-rfc3986": "2025-06-18",
+  "meta-key-prefix-format": "2025-06-18",
 };
 
 /**

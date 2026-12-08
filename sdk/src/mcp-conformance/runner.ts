@@ -30,6 +30,7 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
+import { withRecordedMetaPrefixes } from "./checks/meta-key-prefix-format.js";
 import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
@@ -39,7 +40,7 @@ import {
   runModernChecks,
   subscriptionCloseAdvice,
 } from "./checks/modern.js";
-import { runProtocolChecks } from "./checks/protocol.js";
+import { PROTOCOL_CHECK_METADATA, runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { withRecordedUtf8 } from "./checks/messages-utf8.js";
@@ -107,8 +108,9 @@ const CLIENT_CHECKS = [
 const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
   readonly [MCPCheckId, MCPCheckCategory]
 > = [
-  ["protocol-invalid-method-error", "protocol"],
-  ["error-response-echoes-request-id", "protocol"],
+  ...Object.values(PROTOCOL_CHECK_METADATA).map(
+    (check): readonly [MCPCheckId, MCPCheckCategory] => [check.id, check.category],
+  ),
   ["localhost-host-rebinding-rejected", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
@@ -462,6 +464,7 @@ async function runClientChecks(
           initializationInfo,
           connectDurationMs,
           listingErrors,
+          recorder,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
           promptArguments: Object.fromEntries(
@@ -839,10 +842,11 @@ export class MCPConformanceTest {
     // Only a completed connect has a surface.
     const connected = clientRun.surface !== undefined;
     const checks = [
-      ...clientRun.checks.map((check) =>
-        clientRun.versionRefused
-          ? check
-          : withRecordedUtf8(check, recorder, connected)
+      ...withRecordedMetaPrefixes(clientRun.checks, recorder.observations).map(
+        (check) =>
+          clientRun.versionRefused
+            ? check
+            : withRecordedUtf8(check, recorder, connected)
       ),
       ...protocolChecks,
       ...securityChecks,
