@@ -272,7 +272,6 @@ export async function observeListenStream(
   const maxMs = options.maxMs ?? LISTEN_OBSERVATION_WINDOW_MS;
   const idleMs = options.idleMs ?? LISTEN_IDLE_WINDOW_MS;
   const startedAt = Date.now();
-  const deadline = startedAt + maxMs;
 
   const headers = new Headers(baseHeaders(ctx));
   for (const [name, value] of Object.entries(
@@ -346,6 +345,9 @@ export async function observeListenStream(
     };
   }
 
+  // The window starts once the headers arrive. The wait for them has its own
+  // timer, so a slow server still gets its stream read, not an empty pass.
+  const deadline = Date.now() + maxMs;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const frames: RawSseEvent[] = [];

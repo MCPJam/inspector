@@ -471,6 +471,32 @@ describe("S493 no server requests on the listen stream", () => {
     });
   });
 
+  it("reads the stream when its headers arrive after the watch window", async () => {
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("server-request")
+    );
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: [NO_REQUESTS],
+      readinessIds: [],
+      checkTimeout: 10_000,
+      // Headers come later than the 2-second watch window.
+      fetchFn: async (url, init) => {
+        if (
+          new Headers(init?.headers).get("Mcp-Method") ===
+          "subscriptions/listen"
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 2_200));
+        }
+        return await fetch(url, init);
+      },
+    }).run();
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("elicitation/create");
+  });
+
   it("does not fail when the listen request never gets an answer", async () => {
     const serverUrl = await serve(createSubscriptionFixtureHandler());
     const result = await new MCPConformanceTest({
