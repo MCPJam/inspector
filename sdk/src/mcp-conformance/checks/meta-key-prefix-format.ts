@@ -91,7 +91,14 @@ function grade(
   for (const observation of observations) {
     const { message, origin } = observation;
     if (!isObject(message) || message.jsonrpc !== "2.0") continue;
-    const payload = typeof message.method === "string"
+    const method = message.method;
+    if (
+      typeof method === "string" &&
+      ("result" in message ||
+        "error" in message ||
+        (method.startsWith("notifications/") && "id" in message))
+    ) continue;
+    const payload = typeof method === "string"
       ? message.params
       : recordedResult(observation);
     for (const key of metadataKeys(payload)) {
