@@ -9,6 +9,7 @@ import {
   type MCPCheckId,
   type MCPCheckResult,
 } from "../../src/mcp-conformance/index.js";
+import { drainFrames } from "../../src/mcp-conformance/raw-capture.js";
 import {
   createMisbehavingSubscriptionHandler,
   createSubscriptionFixtureHandler,
@@ -362,10 +363,12 @@ describe("S493 no server requests on the listen stream", () => {
         if (!isListen || !response.body) return response;
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
-        let seen = "";
+        let buffer = "";
+        let forwardedRequest = false;
         const body = new ReadableStream<Uint8Array>({
           async pull(controller) {
-            if (seen.includes("elicitation/create")) {
+            // Break only once the whole request frame has been passed on.
+            if (forwardedRequest) {
               await reader.cancel();
               controller.error(new TypeError("terminated"));
               return;
@@ -375,8 +378,16 @@ describe("S493 no server requests on the listen stream", () => {
               controller.close();
               return;
             }
-            seen += decoder.decode(chunk.value, { stream: true });
             controller.enqueue(chunk.value);
+            const drained = drainFrames(
+              buffer + decoder.decode(chunk.value, { stream: true })
+            );
+            buffer = drained.rest;
+            forwardedRequest = drained.frames.some(
+              (frame) =>
+                (frame.json as { method?: unknown } | undefined)?.method ===
+                "elicitation/create"
+            );
           },
         });
         return new Response(body, {
@@ -408,6 +419,24 @@ describe("S493 no server requests on the listen stream", () => {
       byId(result.checks, "modern-subscription-filter-and-tagging").skipReason
     ).toBe("could-not-run");
   });
+
+  it.each([
+    ["method-not-found-on-stream", -32601, "not-applicable"],
+    ["invalid-params-on-stream", -32602, "could-not-run"],
+  ] as const)(
+    "skips a %s error answer sent as an SSE event",
+    async (mode, code, skipReason) => {
+      const serverUrl = await serve(createMisbehavingSubscriptionHandler(mode));
+      const result = await runSubscriptionChecks(serverUrl);
+      const check = byId(result.checks, NO_REQUESTS);
+      expect(check.status).toBe("skipped");
+      expect(check.skipReason).toBe(skipReason);
+      expect(check.details).toMatchObject({
+        jsonRpcCode: code,
+        serverRequests: [],
+      });
+    }
+  );
 });
 
 describe("subscription checks when no stream can be observed", () => {

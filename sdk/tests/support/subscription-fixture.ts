@@ -239,7 +239,11 @@ export type MisbehavingSubscriptionMode =
   /** Sends a tagged `elicitation/create` request after the notification. */
   | "server-request"
   /** Answers `subscriptions/listen` with HTTP 404 and JSON-RPC -32601. */
-  | "method-not-found";
+  | "method-not-found"
+  /** Opens an SSE stream whose only event is a -32601 error, then closes. */
+  | "method-not-found-on-stream"
+  /** Opens an SSE stream whose only event is a -32602 error, then closes. */
+  | "invalid-params-on-stream";
 
 /** The id of the request the `server-request` modes send. */
 export const SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID = "srv-1";
@@ -274,6 +278,7 @@ interface WireMessage {
   id?: number | string;
   params?: Record<string, unknown>;
   result?: Record<string, unknown>;
+  error?: { code: number; message: string };
 }
 
 function sseFrame(message: WireMessage): string {
@@ -321,6 +326,19 @@ export function createMisbehavingSubscriptionHandler(
           error: { code: -32601, message: "Method not found" },
         },
         { status: 404 }
+      );
+    }
+    if (
+      mode === "method-not-found-on-stream" ||
+      mode === "invalid-params-on-stream"
+    ) {
+      const error =
+        mode === "method-not-found-on-stream"
+          ? { code: -32601, message: "Method not found" }
+          : { code: -32602, message: "Invalid params" };
+      return new Response(
+        sseFrame({ jsonrpc: "2.0", id: subscriptionId, error }),
+        { status: 200, headers: { "Content-Type": "text/event-stream" } }
       );
     }
     const requested = body.params?.notifications ?? {};

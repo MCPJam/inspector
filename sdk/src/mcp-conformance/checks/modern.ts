@@ -2922,19 +2922,53 @@ async function runNoRequestsOnListenStreamCheck(
       details
     );
   }
+  // The server may answer the listen request with an error as an SSE event
+  // instead of as JSON. Either way it opened no subscription.
+  const streamError =
+    probe.kind === "observed"
+      ? listenErrorOnStream(probe.observation)
+      : undefined;
+  const errorCode =
+    probe.kind === "unavailable"
+      ? probe.details?.jsonRpcCode
+      : streamError?.code;
+  // A server that does not implement subscriptions/listen opens no stream,
+  // so there is nothing to send a request on.
+  if (errorCode === METHOD_NOT_FOUND) {
+    return notApplicableResult(
+      meta,
+      `The server answered ${LISTEN_METHOD} with JSON-RPC ${METHOD_NOT_FOUND} (method not found), so it opened no subscription stream to check`,
+      { ...details, jsonRpcCode: errorCode }
+    );
+  }
   if (probe.kind === "unavailable") {
-    // A server that does not implement subscriptions/listen opens no stream,
-    // so there is nothing to send a request on.
-    if (probe.details?.jsonRpcCode === METHOD_NOT_FOUND) {
-      return notApplicableResult(
-        meta,
-        `The server answered ${LISTEN_METHOD} with JSON-RPC ${METHOD_NOT_FOUND} (method not found), so it opened no subscription stream to check`,
-        details
-      );
-    }
     return skippedFromProbe(meta, probe.reason, probe.skipReason, details);
   }
+  if (streamError) {
+    return couldNotRunResult(
+      meta,
+      `The server answered ${LISTEN_METHOD} with a JSON-RPC error (code ${String(streamError.code)}) on the stream, so no subscription was opened to check`,
+      { ...details, jsonRpcCode: streamError.code }
+    );
+  }
   return passedResult(meta, Date.now() - startedAt, details);
+}
+
+/** The error the server answered the listen request with on its stream, if any. */
+function listenErrorOnStream(
+  observation: ListenObservation
+): { code: unknown } | undefined {
+  for (const message of observation.messages) {
+    const error = message.error;
+    if (
+      message.id === observation.subscriptionId &&
+      error !== null &&
+      typeof error === "object"
+    ) {
+      return { code: (error as { code?: unknown }).code };
+    }
+  }
+  return undefined;
 }
 
 export async function subscriptionCloseAdvice(
