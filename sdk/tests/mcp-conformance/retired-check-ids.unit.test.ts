@@ -120,6 +120,29 @@ describe("check ids an older SDK accepted", () => {
     }
   });
 
+  it("keeps the retired log level fallback next to the retired header advice", () => {
+    const config = normalizeMCPConformanceConfig({
+      serverUrl,
+      checkIds: ["modern-log-level-filtering"],
+      readinessIds: ["readiness-protocol-version-header-required"],
+    });
+    expect(config.checkIds).toEqual([
+      "modern-logs-require-log-level",
+      "modern-missing-version-header-rejected",
+    ]);
+    expect(config.readinessIds).toEqual(["readiness-log-level-filtering"]);
+  });
+
+  it("runs the header check when the retired session check left no checks", () => {
+    const config = normalizeMCPConformanceConfig({
+      serverUrl,
+      checkIds: ["modern-no-session-id"],
+      readinessIds: ["readiness-protocol-version-header-required"],
+    });
+    expect(config.checkIds).toEqual(["modern-missing-version-header-rejected"]);
+    expect(config.readinessIds).toEqual(["readiness-no-session-id"]);
+  });
+
   it("runs a renamed Tasks check under its current name", () => {
     const config = normalizeMCPTasksConformanceConfig({
       url: serverUrl,

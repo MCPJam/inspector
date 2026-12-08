@@ -94,8 +94,11 @@ function dropRemovedCheckIds(
  */
 function resolveRetiredCheckIds(
   checkIds: MCPConformanceConfig["checkIds"],
-  readinessIds: MCPReadinessId[] | undefined,
-): { checkIds?: MCPCheckId[]; readinessIds?: MCPReadinessId[] } {
+  readinessIds: MCPConformanceConfig["readinessIds"],
+): {
+  checkIds?: MCPCheckId[];
+  readinessIds?: MCPConformanceConfig["readinessIds"];
+} {
   const retired = (checkIds ?? []).filter((id) =>
     Object.hasOwn(RETIRED_MCP_CHECK_IDS, id),
   ) as (keyof typeof RETIRED_MCP_CHECK_IDS)[];
@@ -126,15 +129,13 @@ function resolveRetiredCheckIds(
 /**
  * Picks with each retired advice id swapped for the check that replaced it.
  * Every check runs unless the caller narrowed them, so the check is added
- * only to a non-empty check list.
+ * only to a narrowed list. It runs after the retired check ids are resolved,
+ * so their own fallback still sees only the checks the caller picked.
  */
 function resolveRetiredReadinessIds(
-  checkIds: MCPConformanceConfig["checkIds"],
+  checkIds: MCPCheckId[] | undefined,
   readinessIds: MCPConformanceConfig["readinessIds"],
-): {
-  checkIds: MCPConformanceConfig["checkIds"];
-  readinessIds?: MCPReadinessId[];
-} {
+): { checkIds?: MCPCheckId[]; readinessIds?: MCPReadinessId[] } {
   const retired = (readinessIds ?? []).filter(
     (id): id is RetiredMCPReadinessId =>
       Object.hasOwn(RETIRED_MCP_READINESS_IDS, id),
@@ -146,9 +147,10 @@ function resolveRetiredReadinessIds(
     };
   }
   return {
-    checkIds: checkIds?.length
-      ? [...checkIds, ...retired.map((id) => RETIRED_MCP_READINESS_IDS[id])]
-      : checkIds,
+    checkIds:
+      checkIds === undefined
+        ? undefined
+        : [...checkIds, ...retired.map((id) => RETIRED_MCP_READINESS_IDS[id])],
     readinessIds: readinessIds!.filter(
       (id): id is MCPReadinessId =>
         !Object.hasOwn(RETIRED_MCP_READINESS_IDS, id),
@@ -400,13 +402,13 @@ export function normalizeMCPConformanceConfig(
   }
 
   const categories = normalizeCategories(config.categories);
-  const advice = resolveRetiredReadinessIds(
-    config.checkIds,
+  const retiredChecks = resolveRetiredCheckIds(
+    dropRemovedCheckIds(config.checkIds),
     config.readinessIds,
   );
-  const picks = resolveRetiredCheckIds(
-    dropRemovedCheckIds(advice.checkIds),
-    advice.readinessIds,
+  const picks = resolveRetiredReadinessIds(
+    retiredChecks.checkIds,
+    retiredChecks.readinessIds,
   );
   const checkIds = normalizeCheckIds(picks.checkIds);
   const readinessIds = normalizeReadinessIds(picks.readinessIds);
