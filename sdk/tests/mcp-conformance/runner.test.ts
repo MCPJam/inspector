@@ -14,9 +14,13 @@ describe("MCPConformanceTest", () => {
   // The output-schema check is a legacy-era check too, but this mock server's
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
-  // The progress check runs on every revision, but only with its own tool
+  const META_PREFIX_CHECK = "meta-key-prefix-format";
+  // The progress checks run on every revision, but only with their own tool
   // (`progressProbe`), and this run names none.
-  const PROGRESS_CHECK = "progress-values-increase";
+  const PROGRESS_CHECKS: ReadonlyArray<keyof typeof CHECK_ERAS> = [
+    "progress-values-increase",
+    "progress-token-from-active-request",
+  ];
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
   const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
   const PROMPT_MIME_CHECK = "prompt-embedded-resource-mime-type";
@@ -28,7 +32,9 @@ describe("MCPConformanceTest", () => {
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") &&
     id !== OUTPUT_SCHEMA_CHECK &&
-    id !== PROGRESS_CHECK;
+    id !== META_PREFIX_CHECK &&
+    id !== "meta-key-prefix-label-edges" &&
+    !PROGRESS_CHECKS.includes(id);
 
   it("passes the full conformance suite against the dedicated mock server", async () => {
     const mockServer = await startConformanceMockServer();
@@ -72,14 +78,21 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      // The mock sends no prefixed metadata keys.
+      for (const id of [META_PREFIX_CHECK, "meta-key-prefix-label-edges"]) {
+        expect(result.checks.find((check) => check.id === id)).toMatchObject({
+          status: "skipped",
+          skipReason: "not-applicable",
+        });
+      }
       // No progress tool is picked: a setup gap that costs nothing.
-      expect(
-        result.checks.find((check) => check.id === PROGRESS_CHECK),
-      ).toMatchObject({
-        status: "skipped",
-        skipReason: "could-not-run",
-        details: { missingInput: "progressProbe" },
-      });
+      for (const id of PROGRESS_CHECKS) {
+        expect(result.checks.find((check) => check.id === id)).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+          details: { missingInput: "progressProbe" },
+        });
+      }
       // No prompt is selected, so the embedded resource URI check is a setup
       // gap: it could not run, but it does not hold the verdict back.
       expect(
@@ -108,10 +121,9 @@ describe("MCPConformanceTest", () => {
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
       expect(result.categorySummary.core.passed).toBe(6);
-      // `protocol-invalid-method-error`, `error-response-echoes-request-id`
-      // and `wire-schema-valid`: all three are era-neutral, so they run and
-      // pass on this legacy fixture too.
-      expect(result.categorySummary.protocol.passed).toBe(3);
+      // The three era-neutral protocol checks and late cancellation pass on
+      // this legacy fixture.
+      expect(result.categorySummary.protocol.passed).toBe(4);
       expect(result.categorySummary.tools.passed).toBe(2);
       expect(result.categorySummary.prompts.passed).toBe(1);
       // `resources-list`, `resource-uri-valid` and the URI scheme check: the
@@ -128,13 +140,16 @@ describe("MCPConformanceTest", () => {
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
         pendingCheckIds: [
           "completions-capability-declared",
+          "late-cancellation-tolerated",
           "modern-no-server-requests-on-stream",
+          "modern-param-header-not-expected-when-absent",
+          "progress-token-from-active-request",
         ],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(2);
+      expect(score.pending).toBe(5);
       // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(

@@ -38,7 +38,8 @@ import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useEnvironmentLabelContext } from "@/components/project-environments/use-environment-label-context";
 import { disambiguateLabels, environmentLabel } from "@/lib/environment-label";
 import { draftTestCaseId } from "./draft-test-case";
-import { isModelFree, promptTurnsToSteps } from "@/shared/steps";
+import { isModelFree } from "@/shared/steps";
+import { caseStepsForRun } from "@/lib/evals/case-run-steps";
 import type { useEvalMutations } from "./use-eval-mutations";
 import { authFetch } from "@/lib/session-token";
 import {
@@ -510,11 +511,7 @@ export function useEvalHandlers({
         // run as an empty-prompt LLM case). The sentinel model/provider strings
         // satisfy the wire schema; the server runs them model-free (routing on
         // the `toolCall` steps).
-        const caseSteps = Array.isArray(testCase.steps)
-          ? testCase.steps
-          : promptTurnsToSteps(
-              Array.isArray(testCase.promptTurns) ? testCase.promptTurns : [],
-            );
+        const caseSteps = caseStepsForRun(testCase);
         if (isModelFree(caseSteps)) {
           if (caseSteps.length === 0) {
             probesSkippedMissingConfig++;

@@ -61,6 +61,8 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#initialization`,
   },
   ping: { legacy: `${LEGACY_SPEC}/basic/utilities/ping` },
+  "meta-key-prefix-format": bothEras("/basic#_meta"),
+  "meta-key-prefix-label-edges": bothEras("/basic/index#_meta"),
   "logging-set-level": { legacy: `${LEGACY_SPEC}/server/utilities/logging` },
   "logging-capability-declared": bothEras("/server/utilities/logging"),
   "completion-complete": bothEras("/server/utilities/completion"),
@@ -99,6 +101,9 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
   "error-response-echoes-request-id": bothEras("/basic/index#error-responses"),
+  "late-cancellation-tolerated": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/cancellation#timing-considerations`,
+  },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,
@@ -166,10 +171,17 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
+  "modern-param-header-not-expected-when-absent": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   // The utilities page moved to basic/patterns in 2026-07-28.
   "progress-values-increase": {
     legacy: `${LEGACY_SPEC}/basic/utilities/progress#progress-flow`,
     modern: `${MODERN_SPEC}/basic/patterns/progress#progress-flow`,
+  },
+  "progress-token-from-active-request": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
+    modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
   },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
