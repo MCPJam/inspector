@@ -1,7 +1,7 @@
 /** A finding's problem and suggested fix. */
 import { useRef, useState } from "react";
-import { AlertTriangle, ArrowUpRight, Check, Copy, Wrench } from "lucide-react";
-import { Button } from "@mcpjam/design-system/button";
+import { AlertTriangle, ArrowUpRight, Wrench } from "lucide-react";
+import { CopyFixPromptButton } from "@/components/shared/CopyFixPromptButton";
 import {
   Sheet,
   SheetContent,
@@ -9,7 +9,6 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@mcpjam/design-system/sheet";
-import { copyToClipboard } from "@/lib/clipboard";
 import {
   isServerReady,
   type ActionableFinding,
@@ -45,30 +44,14 @@ export function CopyFindingPrompt({
   finding: ActionableFinding;
   context?: FindingPromptContext;
 }) {
-  const [copied, setCopied] = useState(false);
   if (!findingOffersPrompt(finding)) return null;
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      className="h-9 shadow-none"
+    <CopyFixPromptButton
+      getPrompt={() => buildFindingPrompt(finding, context)}
       title={findingPromptLabel(finding)}
-      data-testid="finding-copy-prompt"
-      data-server-fix={isServerReady(finding) ? "true" : "false"}
-      onClick={() => {
-        void copyToClipboard(buildFindingPrompt(finding, context)).then(
-          (ok) => {
-            if (ok) {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            }
-          },
-        );
-      }}
-    >
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-      {copied ? "Copied" : findingPromptLabel(finding)}
-    </Button>
+      label={findingPromptLabel(finding)}
+      serverFix={isServerReady(finding)}
+    />
   );
 }
 
@@ -109,7 +92,7 @@ export function findingTargetLabel(finding: ActionableFinding): string | null {
   }
   return finding.actionTarget === "investigate"
     ? null
-    : OWNERS[finding.actionTarget] ?? null;
+    : (OWNERS[finding.actionTarget] ?? null);
 }
 
 export function FindingDetailsContent({

@@ -2,7 +2,10 @@ import { requireCompleteDiscovery } from "../discovery-result.js";
 import { validBetaHttpEventTypes, withEventsBetaRouting } from "./events-beta-routing.js";
 import { readServerEventTypes } from "../server-list-reads.js";
 import { guardToolResponseStreams } from "./tool-response-stream.js";
-import { runOperationWithAuthRecovery } from "./auth-provider-recovery.js";
+import {
+  declineIfGiven,
+  runOperationWithAuthRecovery,
+} from "./auth-provider-recovery.js";
 import {
   isolateAuthChallenge,
   matchingRecordedChallenge,
@@ -10,6 +13,20 @@ import {
 } from "./auth-challenge-isolation.js";
 import { connectionErrorMessage } from "./connection-error-message.js";
 import { ToolDeclarationCapture } from "./tool-declaration-capture.js";
+import { ToolCallAnswers } from "./tool-call-answers.js";
+import {
+  OpenToolRequests,
+  ToolCallLedger,
+  runMeteredToolCall,
+  type ToolCallMeter,
+} from "./tool-call-summary.js";
+import { outputSchemaError } from "./mcp-call-fields.js";
+import {
+  mcpCallTarget,
+  mcpDestinationKey,
+  type McpCallFactsReader,
+  type McpCallTarget,
+} from "./mcp-call-target.js";
 import {
   EventsCapabilityCapture,
   resolveEventsSupport,
@@ -69,6 +86,7 @@ import {
   authChallengeOperationKey,
   type AuthChallengeRecorder,
 } from "./http-error-fetch.js";
+import { applyManagedDiscoveryCapabilities } from "./managed-discovery-capabilities.js";
 import {
   resolveToolSecuritySchemes,
   type ToolSecuritySchemeResolution,
@@ -110,6 +128,7 @@ import type {
   AiSdkTool,
 } from "./types.js";
 import type { TraceContextProvider } from "./trace-context.js";
+import { toolCallMetadataOf } from "./tool-call-metadata.js";
 import {
   createFeatureFrameTap,
   isFeatureObservationPaused,
@@ -314,34 +333,36 @@ import { http1Fetch } from "../http1-fetch.js";
  * adapter's own surface instead of pinning a second name to the same type.
  */
 /**
- * Whether an error means the caller's cancellation or DEADLINE fired, rather
- * than the lookup merely failing.
+ * Whether the request ended on our side: the caller cancelled, a deadline
+ * fired, or the connection closed. Anything else is the lookup merely failing.
  *
  * Used by the best-effort schema lookups, which degrade on a miss but must not
- * swallow either: a cancelled call has to stay cancelled, and a call that blew
- * its timeout during the lookup must not then go on to issue the `tools/call`
- * the timeout was supposed to prevent.
+ * swallow these: a cancelled call has to stay cancelled, and a call whose
+ * lookup timed out or lost its connection must not then go on to issue the
+ * `tools/call` the timeout was supposed to prevent.
  *
- * Covers all three shapes the deadline can arrive in — a DOM `AbortError` /
- * `TimeoutError`, a plain `Error` carrying those names, and the SDK's own
- * in-band `RequestTimeout` (-32001), which is what `ClientRequestOptions.timeout`
- * actually raises and is therefore the one most likely to be hit.
+ * The upstream client raises its own timeout as an `SdkError` with the string
+ * code `REQUEST_TIMEOUT`, and wraps a caller's abort in the same code. A
+ * connection that closes under the request is `CONNECTION_CLOSED`. A numeric
+ * code, `-32000` and `-32001` included, is the server's own JSON-RPC error,
+ * so the server did answer. `AbortError` is a signal's own reason.
  */
 function isAbortError(error: unknown): boolean {
-  if (typeof DOMException !== "undefined" && error instanceof DOMException) {
-    return error.name === "AbortError" || error.name === "TimeoutError";
-  }
-  const code = (error as { code?: unknown } | null)?.code;
-  if (
-    code === MCP_ERROR_CODES.RequestTimeout ||
-    code === MCP_ERROR_CODES.ConnectionClosed
-  ) {
-    return true;
-  }
-  return (
-    error instanceof Error &&
-    (error.name === "AbortError" || error.name === "TimeoutError")
-  );
+  if (isRequestTimeout(error)) return true;
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  return code === "CONNECTION_CLOSED" || name === "AbortError";
+}
+
+/**
+ * A request that ran out of time on our side: the upstream client's
+ * `REQUEST_TIMEOUT`, or a `TimeoutError`. Not a cancel, and not a closed
+ * connection. A numeric `-32001` does not count: here that code only arrives
+ * as the server's own JSON-RPC error, so the server did answer.
+ */
+function isRequestTimeout(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, name } = error as { code?: unknown; name?: unknown };
+  return code === "REQUEST_TIMEOUT" || name === "TimeoutError";
 }
 
 /** The server's `-32020` (HeaderMismatch): it refused the request's headers. */
@@ -432,6 +453,14 @@ export class MCPClientManager {
   private readonly liveClientStates = new Map<string, LiveClientState>();
   private readonly toolsMetadataCache = new Map<string, Map<string, any>>();
   private readonly toolDeclarationCapture = new ToolDeclarationCapture();
+  private readonly toolCallAnswers = new ToolCallAnswers();
+  /** Each metered tool call's summary, by tool call id. */
+  private readonly toolCallLedger = new ToolCallLedger();
+  /** Each server's identity as of its last completed connect. */
+  private readonly mcpCallTargets = new Map<
+    string,
+    { target: McpCallTarget; destination: string }
+  >();
   /** Raw `capabilities.events` from the handshake (contract C10). */
   private readonly eventsCapabilityCapture = new EventsCapabilityCapture();
   /** In-flight `events/stream` requests we opened, per server (push). */
@@ -487,6 +516,10 @@ export class MCPClientManager {
   // Managers for specific features
   private readonly notificationManager = new NotificationManager();
   private readonly elicitationManager = new ElicitationManager();
+  /** Which tool call a 2025 question waited on (`tool-call-summary.ts`). */
+  private readonly openToolRequests = this.elicitationManager.observeWaits(
+    new OpenToolRequests()
+  );
 
   /**
    * Per-server collectors for the modern multi-round-trip (`input_required`)
@@ -562,8 +595,8 @@ export class MCPClientManager {
   private readonly cacheEventLogger?: CacheEventLogger;
   /**
    * Optional accessor for the ambient OpenTelemetry trace context to
-   * propagate. Unset by default — MCPJam runs no tracer, so no
-   * `traceparent`/`tracestate`/`baggage` `_meta` key is ever emitted.
+   * propagate. Unset in MCPJam's apps, which send `traceparent` per tool
+   * call through `executeTool`'s `metadata` instead.
    */
   private readonly traceContextProvider?: TraceContextProvider;
   private readonly negotiationOutcomeLogger?: NegotiationOutcomeLogger;
@@ -955,6 +988,28 @@ export class MCPClientManager {
       ?.client?.getNegotiatedProtocolVersion?.();
   }
 
+  /** How MCPJam reaches this server, for the span fields of a call to it. */
+  describeMcpCallTarget(serverId: string): McpCallTarget {
+    const config = this.registeredServers.get(serverId)?.config;
+    const saved = this.mcpCallTargets.get(serverId);
+    if (!config) return saved?.target ?? {};
+    return saved?.destination === mcpDestinationKey(config)
+      ? saved.target
+      : mcpCallTarget({ config });
+  }
+
+  private mcpCallFacts(
+    serverId: string,
+    tool: { name: string; outputSchema?: unknown }
+  ): McpCallFactsReader {
+    return (toolCallId, startedAt) => ({
+      target: this.describeMcpCallTarget(serverId),
+      outputSchemaDeclared: tool.outputSchema !== undefined,
+      wire: this.toolCallAnswers.since(serverId, tool.name, startedAt),
+      summary: this.toolCallLedger.read(toolCallId),
+    });
+  }
+
   getServerCapabilities(serverId: string): ServerCapabilities | undefined {
     return this.liveClientStates.get(serverId)?.client?.getServerCapabilities();
   }
@@ -1097,7 +1152,8 @@ export class MCPClientManager {
       return this.awaitWithAbort(liveState.retryPromise, options?.signal);
     }
 
-    const timeout = config.timeout ?? this.defaultTimeout;
+    const timeout =
+      (config.timeout ?? this.defaultTimeout) + (config.admissionWaitMs ?? 0);
     this.registerServer(serverId, config, timeout);
     const { signal, cleanup } = this.createRetrySignal(
       serverId,
@@ -1255,6 +1311,8 @@ export class MCPClientManager {
     this.toolsMetadataCache.delete(serverId);
     this.toolsAnnotationsCache.delete(serverId);
     this.toolDeclarationCapture.clear(serverId);
+    this.toolCallAnswers.clear(serverId);
+    this.mcpCallTargets.delete(serverId);
     this.eventsCapabilityCapture.clear(serverId);
     this.eventStreamTaps.delete(serverId);
     this.aggregatedToolsListWarmed.delete(serverId);
@@ -1334,6 +1392,7 @@ export class MCPClientManager {
     } catch (error) {
       this.toolDeclarationCapture.clear(serverId);
       if (isMethodUnavailableError(error, "tools/list")) {
+        options?.onMethodUnavailable?.(error);
         this.toolsMetadataCache.set(serverId, new Map());
         this.toolsAnnotationsCache.set(serverId, new Map());
         // A server without `tools/list` cannot declare `x-mcp-header` on
@@ -1369,6 +1428,7 @@ export class MCPClientManager {
         return result.tools.map((tool) => ({
           ...tool,
           _meta: { ...tool._meta, _serverId: serverId },
+          _mcpCallFacts: this.mcpCallFacts(serverId, tool),
           execute: async (
             args: Record<string, unknown>,
             options?: { signal?: AbortSignal }
@@ -1543,59 +1603,83 @@ export class MCPClientManager {
                   options.toolCallCancellation
                 );
               const toolArgs = (args ?? {}) as ExecuteToolArguments;
-              if (!options.tasks) {
-                const result = await settle(
-                  this.executeTool(id, name, toolArgs, requestOptions)
-                );
-                return assertCallToolResult(result, `Tool "${name}" result`);
-              }
-              // `id` is captured per server, so the wire is resolved per call:
-              // a mixed tool set does the right thing for each server without
-              // any caller knowing mixed sets exist.
-              //
-              // The whole seam is settled, not just its first leg: a task-wire
-              // call polls across several requests, and a host that cancels
-              // nothing must abandon the polling loop locally rather than
-              // cancel any one leg on the wire.
-              return settle(
-                runToolTaskSeam(
-                  {
-                    serverId: id,
-                    toolName: name,
-                    wire: this.getTasksSupport(id).wire,
-                    callPlain: () =>
-                      this.executeTool(id, name, toolArgs, requestOptions),
-                    callEligible: () =>
-                      this.executeTool(id, name, toolArgs, {
-                        ...(requestOptions ? { request: requestOptions } : {}),
-                        allowTaskResult: true,
-                      }),
-                    getTask: async (taskId) =>
-                      extensionTaskToObservation(
-                        await this.getTaskExt(id, taskId, readRequestOptions)
-                      ),
-                    updateTask: async (taskId, inputResponses) => {
-                      // The await driver is wire-neutral and types responses as
-                      // plain JSON; on this branch the wire is known to be the
-                      // extension, whose `InputResponses` is the narrower shape
-                      // `collectTaskInputResponses` already validated against.
-                      await this.updateTask(
-                        id,
-                        taskId,
-                        inputResponses as TaskExtInputResponses,
-                        readRequestOptions
-                      );
+              // Request `_meta` the host attached to this call, if any.
+              const metadata = toolCallMetadataOf(callOptions);
+              const call = {
+                ledger: this.toolCallLedger,
+                toolCallId: callOptions?.toolCallId,
+                tasks: options.tasks,
+              };
+              return runMeteredToolCall(call, async (meter, tasks) => {
+                const callPlain = () =>
+                  this.executeTool(id, name, toolArgs, {
+                    request: requestOptions,
+                    meter,
+                    ...(metadata ? { metadata } : {}),
+                  });
+                if (!tasks) {
+                  const result = await settle(callPlain());
+                  return assertCallToolResult(result, `Tool "${name}" result`);
+                }
+                // `id` is captured per server, so the wire is resolved per call:
+                // a mixed tool set does the right thing for each server without
+                // any caller knowing mixed sets exist.
+                //
+                // The whole seam is settled, not just its first leg: a task-wire
+                // call polls across several requests, and a host that cancels
+                // nothing must abandon the polling loop locally rather than
+                // cancel any one leg on the wire.
+                return settle(
+                  runToolTaskSeam(
+                    {
+                      serverId: id,
+                      toolName: name,
+                      wire: this.getTasksSupport(id).wire,
+                      callPlain,
+                      callEligible: () =>
+                        this.executeTool(id, name, toolArgs, {
+                          ...(requestOptions
+                            ? { request: requestOptions }
+                            : {}),
+                          ...(metadata ? { metadata } : {}),
+                          meter,
+                          allowTaskResult: true,
+                        }),
+                      getTask: async (taskId) =>
+                        extensionTaskToObservation(
+                          await this.getTaskExtFor(
+                            id,
+                            taskId,
+                            readRequestOptions,
+                            meter
+                          )
+                        ),
+                      updateTask: async (taskId, inputResponses) => {
+                        // The await driver is wire-neutral and types responses as
+                        // plain JSON; on this branch the wire is known to be the
+                        // extension, whose `InputResponses` is the narrower shape
+                        // `collectTaskInputResponses` already validated against.
+                        await this.updateTask(
+                          id,
+                          taskId,
+                          inputResponses as TaskExtInputResponses,
+                          readRequestOptions
+                        );
+                      },
                     },
-                  },
-                  options.tasks
-                )
-              );
+                    tasks
+                  )
+                );
+              });
             },
           });
 
-          // Attach server ID metadata to each tool
-          for (const [_name, tool] of Object.entries(tools)) {
-            (tool as any)._serverId = id;
+          for (const [name, tool] of Object.entries(tools)) {
+            const declared = listToolsResult.tools.find((t) => t.name === name);
+            Object.assign(tool, {
+              _serverId: id,
+              _mcpCallFacts: this.mcpCallFacts(id, declared ?? { name }),
+            });
           }
           return tools;
         } catch (error) {
@@ -1649,7 +1733,36 @@ export class MCPClientManager {
     options?: ClientRequestOptions | ExecuteToolRequest,
     taskOptions?: TaskOptions
   ) {
-    const request = this.normalizeExecuteToolRequest(options, taskOptions);
+    let request = this.normalizeExecuteToolRequest(options, taskOptions);
+    const lookupTimeout = request.request?.timeout;
+    const retryPolicy = request.retry ?? { retries: 0, retryDelayMs: 0 };
+    const toolOperation = authChallengeOperationKey("tools/call", toolName);
+    const stopSignal = request.respectCancellationPolicy
+      ? request.request?.signal
+      : undefined;
+    if (stopSignal) {
+      await this.runRetriedOperation(
+        serverId,
+        request.request,
+        retryPolicy,
+        (signal) => this.ensureConnected(serverId, signal),
+        { authChallengeOperation: toolOperation }
+      );
+      stopSignal.throwIfAborted();
+      if (this.isToolCancellationSuppressed(serverId)) {
+        // Keep the wire request alive until it settles. An owning proxy would
+        // otherwise close its transport on a local rejection, cancelling a
+        // modern tool even though its profile asks to send no cancellation.
+        request = {
+          ...request,
+          request: {
+            ...request.request,
+            signal: undefined,
+            timeout: SUPPRESSED_CANCELLATION_TIMEOUT_MS,
+          },
+        };
+      }
+    }
     const baseCallParams = {
       name: toolName,
       arguments: args,
@@ -1672,7 +1785,9 @@ export class MCPClientManager {
         serverId,
         baseCallParams,
         request,
-        mrtrCollect
+        mrtrCollect,
+        stopSignal,
+        lookupTimeout
       );
       return (
         this.unwrapCreatedTaskExt(serverId, request, mrtrResult) ?? mrtrResult
@@ -1691,11 +1806,10 @@ export class MCPClientManager {
       // Signal + timeout only: the schema lookup must honor the caller's abort
       // and deadline, but must NOT inherit the call's progress handler (a
       // `tools/list` is not the operation the caller is tracking).
+      const setupSignal = stopSignal ?? signal;
       const schemaLookupOptions = {
-        ...(signal ? { signal } : {}),
-        ...(request.request?.timeout !== undefined
-          ? { timeout: request.request.timeout }
-          : {}),
+        ...(setupSignal ? { signal: setupSignal } : {}),
+        ...(lookupTimeout !== undefined ? { timeout: lookupTimeout } : {}),
       };
 
       if (request.task !== undefined) {
@@ -1716,6 +1830,7 @@ export class MCPClientManager {
         // `tools/call` result schema rejects (it demands `content`), so the
         // task-augmented call goes through the explicit-schema seam with a
         // permissive schema and is validated by `isCreateTaskResult` below.
+        stopSignal?.throwIfAborted();
         const result = await client.requestWithSchema(
           {
             method: "tools/call",
@@ -1758,6 +1873,7 @@ export class MCPClientManager {
         );
       }
 
+      stopSignal?.throwIfAborted();
       const plainResult = await this.withElicitationTimeoutSuspension(
         serverId,
         mergedOptions,
@@ -1767,7 +1883,8 @@ export class MCPClientManager {
             unmirroredToolDefinition
               ? { ...callOptions, toolDefinition: unmirroredToolDefinition }
               : callOptions
-          )
+          ),
+        request.meter
       );
       return (
         this.unwrapCreatedTaskExt(serverId, request, plainResult) ?? plainResult
@@ -1777,14 +1894,9 @@ export class MCPClientManager {
     return this.runRetriedOperation(
       serverId,
       request.request,
-      request.retry ?? { retries: 0, retryDelayMs: 0 },
+      retryPolicy,
       operation,
-      {
-        authChallengeOperation: authChallengeOperationKey(
-          "tools/call",
-          toolName
-        ),
-      }
+      { authChallengeOperation: toolOperation, meter: request.meter }
     );
   }
 
@@ -1871,6 +1983,7 @@ export class MCPClientManager {
         );
       } catch (error) {
         if (isMethodUnavailableError(error, "resources/list")) {
+          options?.onMethodUnavailable?.(error);
           return { resources: [] } as Awaited<
             ReturnType<Client["listResources"]>
           >;
@@ -1979,6 +2092,7 @@ export class MCPClientManager {
         );
       } catch (error) {
         if (isMethodUnavailableError(error, "prompts/list")) {
+          options?.onMethodUnavailable?.(error);
           return { prompts: [] } as Awaited<ReturnType<Client["listPrompts"]>>;
         }
         throw error;
@@ -2026,6 +2140,14 @@ export class MCPClientManager {
    * there; its result is discarded and the ping contract's `EmptyResult`
    * returned, so callers stay era-agnostic. Legacy connections keep the
    * wire-identical `ping`.
+   *
+   * A `ping` that gets no answer in time ends the connection. Every 2025
+   * revision says of a ping: "Timeouts SHOULD be treated as connection
+   * failures" (basic/utilities/ping.mdx, Error Handling). The timeout is still
+   * thrown; a retry, or the next call on this server, opens a new connection.
+   * A caller's own abort is not a timeout and leaves the connection as it is,
+   * and so does the modern `server/discover` probe, which that rule does not
+   * cover.
    */
   async pingServer(
     serverId: string,
@@ -2036,7 +2158,23 @@ export class MCPClientManager {
         await client.discover(options);
         return {} as Awaited<ReturnType<Client["ping"]>>;
       }
-      return client.ping(options);
+      try {
+        return await client.ping(options);
+      } catch (error) {
+        // Close here, before any retry, so a retry cannot reuse the connection
+        // that timed out. Only close the connection that sent this ping: by
+        // now another call may have opened a new one for the same server.
+        if (
+          !options?.signal?.aborted &&
+          isRequestTimeout(error) &&
+          this.liveClientStates.get(serverId)?.client === client
+        ) {
+          await this.destroyLiveState(serverId, {
+            abortRetryOperations: false,
+          });
+        }
+        throw error;
+      }
     });
   }
 
@@ -2519,6 +2657,26 @@ export class MCPClientManager {
   }
 
   /**
+   * The client capabilities this connection advertises: once connected, the
+   * set `initialize` actually sent (stored on the live state, as
+   * `getServerConnectionInfo` reads it); before that, the configured set after
+   * the same handler gates (an exact set loses `elicitation` when nothing is
+   * registered to answer it). A server may only send requests for these
+   * (2025-11-25 `basic/lifecycle.mdx`), so this is the set to judge "can the
+   * server ask me something I cannot answer" against. `undefined` for a
+   * server that is not registered.
+   */
+  getAdvertisedClientCapabilities(
+    serverId: string
+  ): ClientCapabilityOptions | undefined {
+    const sent =
+      this.liveClientStates.get(serverId)?.initializedClientCapabilities;
+    if (sent) return sent;
+    const config = this.registeredServers.get(serverId)?.config;
+    return config ? this.buildCapabilities(serverId, config) : undefined;
+  }
+
+  /**
    * The full tasks support matrix for a connection — the single value every
    * route, UI, and CLI surface should branch on.
    */
@@ -2544,17 +2702,33 @@ export class MCPClientManager {
     taskId: string,
     options?: ClientRequestOptions
   ): Promise<GetTaskExtResult> {
-    return this.runRetryableReadOperation(serverId, options, (client) => {
-      this.assertExtensionTasksWire(serverId, "tasks/get");
-      return getTaskExt(
-        {
-          client,
-          declaredCapabilities: this.declaredCapabilitiesFor(serverId),
-          options: this.withTimeout(serverId, options),
-        },
-        taskId
-      );
-    });
+    return this.getTaskExtFor(serverId, taskId, options);
+  }
+
+  /** A tool call's own status poll: a refresh it waits on counts to the call. */
+  private getTaskExtFor(
+    serverId: string,
+    taskId: string,
+    options: ClientRequestOptions | undefined,
+    meter?: ToolCallMeter
+  ): Promise<GetTaskExtResult> {
+    return this.runRetryableReadOperation(
+      serverId,
+      options,
+      (client) => {
+        this.assertExtensionTasksWire(serverId, "tasks/get");
+        return getTaskExt(
+          {
+            client,
+            declaredCapabilities: this.declaredCapabilitiesFor(serverId),
+            options: this.withTimeout(serverId, options),
+          },
+          taskId
+        );
+      },
+      undefined,
+      meter
+    );
   }
 
   /**
@@ -3206,8 +3380,8 @@ export class MCPClientManager {
       // inert: the shadow is installed on the first such call, never at
       // connect. See `tasks-ext-era-gate.ts`.
       // The trace-context decorator is layered only when an embedder supplied
-      // a provider; without one the chain is exactly what it was, so no
-      // `traceparent`/`tracestate`/`baggage` key can reach the wire.
+      // a provider; without one the chain is exactly what it was, and only a
+      // tool call's own `metadata` can put trace context on the wire.
       const managedClient: ManagedMcpClient = wrapLegacyClient(
         upstreamClient,
         () => this.perRequestLogLevels.get(serverId),
@@ -3392,6 +3566,10 @@ export class MCPClientManager {
       );
       state.connectPromise = undefined;
       this.liveClientStates.set(serverId, state);
+      this.mcpCallTargets.set(serverId, {
+        target: mcpCallTarget({ config, client, transport }),
+        destination: mcpDestinationKey(config),
+      });
 
       // Auto-`setLoggingLevel("debug")` — gated on the server actually
       // advertising the logging capability. The 2026-07-28 stateless
@@ -3479,6 +3657,8 @@ export class MCPClientManager {
       this.eventStreamTapFor(serverId)
     );
 
+    this.applyManagedModernCapabilitiesForDiscovery(serverId, config, transport);
+
     const stderrDrain = this.createStdioStderrDrain(underlying);
 
     try {
@@ -3494,6 +3674,20 @@ export class MCPClientManager {
 
     state.stdioStderrCleanup = stderrDrain.cleanup;
     return underlying;
+  }
+
+  private applyManagedModernCapabilitiesForDiscovery(
+    serverId: string,
+    config: MCPServerConfig,
+    transport: Transport
+  ): void {
+    if (Reflect.get(config, "managedModernCapabilitiesForDiscovery") !== true) {
+      return;
+    }
+    applyManagedDiscoveryCapabilities(
+      transport,
+      this.buildCapabilities(serverId, config, "modern")
+    );
   }
 
   private async connectViaHttp(
@@ -3657,10 +3851,20 @@ export class MCPClientManager {
         );
         signal?.throwIfAborted();
         state.transport = streamableTransport;
+        this.applyManagedModernCapabilitiesForDiscovery(
+          serverId,
+          config,
+          wrapped
+        );
+        const admissionWaitMs = config.admissionWaitMs ?? 0;
         await this.awaitWithAbort(
           client.connect(wrapped, {
             signal,
-            timeout: Math.min(timeout, HTTP_CONNECT_TIMEOUT),
+            // Keep the Streamable HTTP probe cap on server time; an
+            // admission queue can hold its initialize request before sending.
+            timeout:
+              Math.min(timeout - admissionWaitMs, HTTP_CONNECT_TIMEOUT) +
+              admissionWaitMs,
           }),
           signal
         );
@@ -3845,6 +4049,7 @@ export class MCPClientManager {
       );
       signal?.throwIfAborted();
       state.transport = sseTransport;
+      this.applyManagedModernCapabilitiesForDiscovery(serverId, config, wrapped);
       await this.awaitWithAbort(
         client.connect(wrapped, { timeout, signal }),
         signal
@@ -4422,8 +4627,11 @@ export class MCPClientManager {
   private async withElicitationTimeoutSuspension<T>(
     serverId: string,
     options: RequestOptions,
-    run: (options: RequestOptions) => Promise<T>
+    run: (options: RequestOptions) => Promise<T>,
+    /** The tool call this `tools/call` request is for: counted and listed. */
+    meter?: ToolCallMeter
   ): Promise<T> {
+    meter?.countRequest();
     if (
       !this.elicitationManager.hasHandler(serverId) &&
       !this.extensionRequestHandlers
@@ -4458,6 +4666,7 @@ export class MCPClientManager {
         ),
     });
 
+    const close = this.openToolRequests.opened(serverId, meter);
     try {
       return await run({
         ...options,
@@ -4466,6 +4675,7 @@ export class MCPClientManager {
       });
     } finally {
       suspension.dispose();
+      close();
     }
   }
 
@@ -4524,12 +4734,17 @@ export class MCPClientManager {
       this.elicitationManager.hasHandler(serverId) &&
       !(mrtrDisabled && era === "modern");
     const hasElicitationHandler = legacyFulfils || mrtrFulfils;
-    if (config.clientCapabilities) {
-      // An EXACT set is advertised verbatim (minus the elicitation gate) on
-      // every era — the `eraCapabilities` overlay is deliberately ignored,
-      // since widening a pinned declaration would defeat the pin.
+    const modernClientCapabilities =
+      era === "modern" && mrtrFulfils
+        ? config.modernClientCapabilities
+        : undefined;
+    const exactClientCapabilities =
+      modernClientCapabilities ?? config.clientCapabilities;
+    if (exactClientCapabilities) {
+      // Exact declarations bypass defaults and merge-style overlays. The
+      // modern override is used only when a real MRTR collector fulfils it.
       const exactCapabilities = normalizeClientCapabilities(
-        config.clientCapabilities
+        exactClientCapabilities
       ) as Record<string, unknown>;
 
       if (!hasElicitationHandler) {
@@ -4788,6 +5003,7 @@ export class MCPClientManager {
       } catch {
         this.toolDeclarationCapture.clear(event.serverId);
       }
+      this.toolCallAnswers.observe(event);
       try {
         this.eventsCapabilityCapture.observe(event);
       } catch {
@@ -4915,8 +5131,10 @@ export class MCPClientManager {
       typeof value === "object" &&
       ("request" in value ||
         "retry" in value ||
+        "respectCancellationPolicy" in value ||
         "allowTaskResult" in value ||
-        "metadata" in value)
+        "metadata" in value ||
+        "meter" in value)
     );
   }
 
@@ -4987,13 +5205,20 @@ export class MCPClientManager {
       _meta?: Record<string, unknown>;
     },
     request: ExecuteToolRequest,
-    collect: MrtrInputCollector
+    collect: MrtrInputCollector,
+    stopSignal: AbortSignal | undefined,
+    lookupTimeout: number | undefined
   ): Promise<CallToolResult> {
     const baseOptions = request.request;
     const retryPolicy = request.retry ?? { retries: 0, retryDelayMs: 0 };
     // The extension declaration depends on the negotiated wire, so the
     // connection must exist before the (immutable) MRTR params are built.
-    await this.ensureConnected(serverId, baseOptions?.signal);
+    const setupSignal = stopSignal ?? baseOptions?.signal;
+    const lookupOptions = {
+      ...(lookupTimeout !== undefined ? { timeout: lookupTimeout } : {}),
+      ...(setupSignal ? { signal: setupSignal } : {}),
+    };
+    await this.ensureConnected(serverId, setupSignal);
     const mrtrParams = this.withTaskEligibilityDeclaration(
       serverId,
       request,
@@ -5007,12 +5232,7 @@ export class MCPClientManager {
       serverId,
       this.getClientOrThrow(serverId),
       callParams.name,
-      {
-        ...(baseOptions?.signal ? { signal: baseOptions.signal } : {}),
-        ...(baseOptions?.timeout !== undefined
-          ? { timeout: baseOptions.timeout }
-          : {}),
-      }
+      lookupOptions
     );
     const sender: MrtrLegSender<CallToolResult> = (req, leg) =>
       this.runRetriedOperation(
@@ -5020,7 +5240,8 @@ export class MCPClientManager {
         baseOptions,
         retryPolicy,
         async (signal) => {
-          await this.ensureConnected(serverId, signal);
+          const legSetupSignal = baseOptions?.signal ? signal : stopSignal ?? signal;
+          await this.ensureConnected(serverId, legSetupSignal);
           const client = this.getClientOrThrow(serverId);
           const mergedOptions = this.withProgressHandler(serverId, baseOptions);
           // Caller-supplied headers win: an explicit override is a deliberate
@@ -5042,8 +5263,9 @@ export class MCPClientManager {
                 )),
             ...callerHeaders,
           });
-          const send = (headers: Record<string, string>) =>
-            this.withElicitationTimeoutSuspension(
+          const send = (headers: Record<string, string>) => {
+            stopSignal?.throwIfAborted();
+            return this.withElicitationTimeoutSuspension(
               serverId,
               mergedOptions,
               (callOptions) =>
@@ -5061,8 +5283,10 @@ export class MCPClientManager {
                     allowInputRequired: true,
                     ...(Object.keys(headers).length > 0 ? { headers } : {}),
                   }
-                ) as Promise<CallToolResult | InputRequiredResult>
+                ) as Promise<CallToolResult | InputRequiredResult>,
+              request.meter
             );
+          };
           // Host approval is local waiting, not upstream server time. Start
           // the wire budget only when the gate dispatches this exact leg.
           //
@@ -5090,10 +5314,8 @@ export class MCPClientManager {
                 client,
                 callParams.name,
                 {
-                  ...(signal ? { signal } : {}),
-                  ...(baseOptions?.timeout !== undefined
-                    ? { timeout: baseOptions.timeout }
-                    : {}),
+                  ...lookupOptions,
+                  ...(legSetupSignal ? { signal: legSetupSignal } : {}),
                 }
               );
               if (fresh === undefined) throw error;
@@ -5110,14 +5332,32 @@ export class MCPClientManager {
             "tools/call",
             callParams.name
           ),
+          // Each leg retries on its own, so a later leg's refresh counts too.
+          meter: request.meter,
         }
       );
 
+    // Each round's question is the call's user wait (2026-07-28).
+    const { meter } = request;
+    const answer: MrtrInputCollector = meter
+      ? (input) => meter.timeWait(() => collect(input), input.signal)
+      : collect;
     return runInputRequiredOperation<CallToolResult>({
       method: "tools/call",
       params: mrtrParams,
       sender,
-      collectInput: collect,
+      // Once a leg asks for input, there's no active upstream request to keep
+      // alive. Stop releases the local wait even if the collector stalls.
+      collectInput: stopSignal
+        ? (input) =>
+            this.awaitWithAbort(
+              Promise.resolve().then(() => {
+                stopSignal.throwIfAborted();
+                return answer(input);
+              }),
+              stopSignal
+            )
+        : answer,
       validateContent: this.mrtrElicitationContentValidator,
       selectFormSchema: this.mrtrFormSchemaSelectors.get(serverId),
       supportedElicitationModes: this.mrtrSupportedElicitationModes(serverId),
@@ -5125,7 +5365,7 @@ export class MCPClientManager {
         this.validateToolOutputSchema(serverId, callParams.name, result),
       requestOptions: baseOptions,
       maxRounds: this.mrtrMaxRounds,
-      signal: baseOptions?.signal,
+      signal: setupSignal,
     });
   }
 
@@ -5470,23 +5710,6 @@ export class MCPClientManager {
     readRequestOptions: { signal?: AbortSignal; timeout?: number } | undefined;
     settle: <T>(promise: Promise<T>) => Promise<T>;
   } {
-    // Resolve the era from what the connection actually negotiated — the same
-    // value the UI reports — falling back to the configured pin before the
-    // handshake has landed. Config-time resolution cannot work for an
-    // unpinned (`"auto"`) host: the era does not exist yet, and guessing one
-    // makes the other era's toggle unreachable.
-    const config = this.registeredServers.get(serverId)?.config;
-    const configPin =
-      config && "mcpProtocolVersion" in config
-        ? config.mcpProtocolVersion
-        : undefined;
-    const negotiated: string | undefined =
-      this.getNegotiatedProtocolVersion(serverId) ??
-      (typeof configPin === "string" ? configPin : undefined);
-    const leaves = override ?? config?.toolCallCancellation;
-    const suppressed =
-      leaves?.[cancellationLeafForVersion(negotiated)] === false;
-
     if (abortSignal === undefined) {
       return {
         requestOptions: undefined,
@@ -5494,7 +5717,7 @@ export class MCPClientManager {
         settle: (promise) => promise,
       };
     }
-    if (!suppressed) {
+    if (!this.isToolCancellationSuppressed(serverId, override)) {
       const passThrough = { signal: abortSignal };
       return {
         requestOptions: passThrough,
@@ -5522,6 +5745,18 @@ export class MCPClientManager {
       readRequestOptions: undefined,
       settle: (promise) => this.awaitWithAbort(promise, abortSignal),
     };
+  }
+
+  private isToolCancellationSuppressed(
+    serverId: string,
+    override?: { legacy?: boolean; modern?: boolean }
+  ): boolean {
+    const config = this.registeredServers.get(serverId)?.config;
+    const pin = config && "mcpProtocolVersion" in config
+      ? config.mcpProtocolVersion
+      : undefined;
+    const version = this.getNegotiatedProtocolVersion(serverId) ?? pin;
+    return (override ?? config?.toolCallCancellation)?.[cancellationLeafForVersion(version)] === false;
   }
 
   /**
@@ -5693,7 +5928,7 @@ export class MCPClientManager {
       return;
     }
     if (typed.structuredContent === undefined) {
-      throw new TypeError(
+      throw outputSchemaError(
         `Tool "${toolName}" has an output schema but did not return structured content.`
       );
     }
@@ -5702,7 +5937,7 @@ export class MCPClientManager {
     );
     const validation = validate(typed.structuredContent);
     if (!validation.valid) {
-      throw new TypeError(
+      throw outputSchemaError(
         `Tool "${toolName}" structured content does not match its output schema: ${
           validation.errorMessage ?? "invalid"
         }.`
@@ -5714,7 +5949,8 @@ export class MCPClientManager {
     serverId: string,
     options: RequestOptions | undefined,
     operation: (client: ManagedMcpClient) => Promise<T>,
-    authChallengeOperation?: string
+    authChallengeOperation?: string,
+    meter?: ToolCallMeter
   ): Promise<T> {
     return this.runRetriedOperation(
       serverId,
@@ -5727,6 +5963,7 @@ export class MCPClientManager {
       {
         resetConnectionOnRetry: false,
         ...(authChallengeOperation ? { authChallengeOperation } : {}),
+        ...(meter ? { meter } : {}),
       }
     );
   }
@@ -5740,6 +5977,8 @@ export class MCPClientManager {
       authChallengeIsolated?: boolean;
       resetConnectionOnRetry?: boolean;
       authChallengeOperation?: string;
+      /** The tool call this operation belongs to: its refreshes are timed. */
+      meter?: ToolCallMeter;
     } = {}
   ): Promise<T> {
     const serverConfig = this.registeredServers.get(serverId)?.config;
@@ -5809,8 +6048,16 @@ export class MCPClientManager {
           ),
         reset: () =>
           this.destroyLiveState(serverId, { abortRetryOperations: false }),
-        refresh: (error) =>
-          this.refreshAccessTokenAfterUnauthorized(serverId, error, signal),
+        refresh: (error) => {
+          const refreshed = this.refreshAccessTokenAfterUnauthorized(
+            serverId,
+            error,
+            signal
+          );
+          return config.meter
+            ? config.meter.timeAuthRefresh(refreshed, signal)
+            : refreshed;
+        },
       });
     } finally {
       cleanup();
@@ -5844,7 +6091,10 @@ export class MCPClientManager {
     let refreshPromise = this.unauthorizedRefreshInFlight.get(serverId);
     if (!refreshPromise) {
       refreshPromise = (async () => {
-        const result = await onUnauthorized({ serverId, error });
+        // Marked here, once, so calls that joined this refresh see it too.
+        const result = await Promise.resolve(
+          onUnauthorized({ serverId, error })
+        ).catch(declineIfGiven(error));
         onReplacement?.(result?.onRetryRejected);
         const accessToken = result?.accessToken?.trim();
         if (!accessToken) {

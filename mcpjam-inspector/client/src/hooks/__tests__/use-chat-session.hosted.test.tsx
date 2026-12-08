@@ -1,5 +1,6 @@
 import { useBrowserChatHandoff } from "@/lib/browser-shell/chat-handoff";
 import { useState } from "react";
+import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
 import { useConversationTargetRestoration } from "../use-conversation-target-restoration";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { generateId } from "ai";
@@ -12,6 +13,7 @@ import {
   vi,
 } from "vitest";
 import { useChatSession } from "../use-chat-session";
+import { useStoppedTurnSendBlock } from "../use-harness-approval-stop";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { useHarnessWorkdirStore } from "@/stores/harness-workdir-store";
 import { useUiToolsRegistry } from "@/lib/webmcp/ui-tools-registry";
@@ -23,6 +25,7 @@ import { toast } from "sonner";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
 
 const mockState = vi.hoisted(() => ({
+  stoppedTurnBlocksSend: undefined as boolean | undefined,
   appState: null as any,
   sendMessage: vi.fn(),
   stop: vi.fn(),
@@ -249,7 +252,11 @@ vi.mock("convex/react", async () =>
   useConvexAuth: () => mockState.convexAuth,
   // useChatSession reads the credit balance (to lock free models at 0
   // credits); no balance in these tests → outOfCredits resolves false.
-  useQuery: () => undefined,
+  useQuery: (name: string) => {
+    if (name === "users:getCurrentUser") return { isAnonymous: false };
+    if (name === "harnessApprovalCancellation:stoppedTurnBlocksSend") return mockState.stoppedTurnBlocksSend;
+    return undefined;
+  },
 }));
 
 vi.mock("@ai-sdk/react", async () => {
@@ -357,6 +364,7 @@ describe("useChatSession hosted mode", () => {
     mockState.buildServerRequest.mockReset();
     mockState.getAccessToken.mockReset();
     mockState.appState = null;
+    mockState.stoppedTurnBlocksSend = undefined;
     mockState.getAccessToken.mockResolvedValue("access-token");
     mockState.getGuestBearerToken.mockReset();
     mockState.getGuestBearerToken.mockResolvedValue("guest-token");
@@ -676,6 +684,72 @@ describe("useChatSession hosted mode", () => {
     expect(lastTransportOptions.body()).toMatchObject({
       hostedMrtrVersion: 1,
     });
+  });
+
+  it("gives a send its widget context and servers only once it is admitted", async () => {
+    // Two sends meet in hosted preparation when the first was cancelled
+    // (PLB-472): the cancelled one's refusal must not touch the next one's.
+    const releases: Array<() => void> = [];
+    const ensureServerIds = vi.fn(
+      (names: string[]) =>
+        new Promise<Array<{ serverName: string; serverId: string }>>(
+          (resolve) => {
+            releases.push(() =>
+              resolve(
+                names.map((name) => ({
+                  serverName: name,
+                  serverId: `${name}-id`,
+                })),
+              ),
+            );
+          },
+        ),
+    );
+    const { result, unmount } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        hostedContext: {
+          projectId: "project-1",
+          selectedServerIds: ["server-id-1"],
+          ensureServerIds,
+        },
+      }),
+    );
+    const context = (toolCallId: string) => [
+      { toolCallId, context: { structuredContent: { from: toolCallId } } },
+    ];
+    let cancelled = false;
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = result.current.sendMessage({
+        text: "first",
+        widgetModelContext: context("call-first"),
+        isCurrent: () => !cancelled,
+      });
+    });
+    cancelled = true;
+    act(() => {
+      second = result.current.sendMessage({
+        text: "second",
+        widgetModelContext: context("call-second"),
+      });
+    });
+
+    await act(async () => {
+      releases[0]();
+      expect(await first).toBe(false);
+    });
+    await act(async () => {
+      releases[1]();
+      expect(await second).toBe(true);
+    });
+
+    await waitFor(() => expect(mockState.authFetch).toHaveBeenCalledOnce());
+    const body = JSON.parse(mockState.authFetch.mock.calls[0][1].body);
+    expect(body.widgetModelContext).toEqual(context("call-second"));
+    expect(body.selectedServerIds).toEqual(["server-1-id"]);
+    unmount();
   });
 
   it("includes chatSessionId in the hosted transport body", async () => {
@@ -1010,6 +1084,27 @@ describe("useChatSession hosted mode", () => {
     unmount();
   });
 
+  it.each([
+    ["claude-code", "openai/gpt-5.4-pro", "anthropic/claude-haiku-4.5"],
+    ["codex", "anthropic/claude-haiku-4.5", "openai/gpt-5.4-pro"],
+  ])("opens %s with a runnable model after another client saved its hosted choice", (harnessId, oldId, preferredModelId) => {
+    mockState.selectedModelId = oldId;
+    const choice = { modelId: oldId, source: "hosted" as const, fallback: { provider: "none", model: "none" } as const };
+    mockState.selectedModelSelection = choice;
+    const { result, rerender } = renderHook(({ pinned }) => useChatSession({
+      selectedServers: ["server-1"],
+      hostedContext: { projectId: "project-1", hostId: "host-2", selectedServerIds: ["server-id-1"] },
+      harnessModelTarget: { harnessId },
+      preferredModelId,
+      pickedModelSelection: pinned ? choice : undefined,
+    }), { initialProps: { pinned: false } });
+    expect(result.current.selectedModel.id).toBe(preferredModelId);
+    expect(result.current.selectedModel.disabled).toBeFalsy();
+    expect(result.current.isSelectedModelResolved).toBe(false);
+    rerender({ pinned: true });
+    expect(result.current.selectedModel).toMatchObject({ id: oldId, disabled: true });
+  });
+
   it.each(["claude-code", "codex", "copilot-cli", "cursor", "opencode"])(
     "asks to prepare a new %s chat's computer",
     (harnessId) => {
@@ -1031,6 +1126,79 @@ describe("useChatSession hosted mode", () => {
       unmount();
     },
   );
+
+  it("blocks the composer and programmatic sends until the stopped turn is released", async () => {
+    const { result, rerender } = renderHook(() => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", hostId: "host-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {
+      wrapper: ({ children }) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>,
+    });
+    expect(result.current.submitBlocked).toBe(true);
+    const send = result.current.sendMessage;
+    const body = lastTransportOptions.body;
+    mockState.stoppedTurnBlocksSend = true;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toContain("MCPJam couldn't confirm whether the last action completed");
+    expect(result.current.inputDisabled).toBe(true);
+    mockState.authFetch.mockClear();
+    await expect(send({ text: "try again" })).resolves.toBe(false);
+    await expect(result.current.addToolApprovalResponse({ id: "mjfg1:{}", approved: true })).resolves.toBe(false);
+    expect(body).toThrow("MCPJam couldn't confirm whether the last action completed");
+    expect(mockState.authFetch).not.toHaveBeenCalled();
+
+    mockState.stoppedTurnBlocksSend = false;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toBeNull();
+    expect(result.current.submitBlocked).toBe(false);
+    expect(body).not.toThrow();
+  });
+
+  it("keeps the known Stop check during an auth pause only for the same member and chat", () => {
+    const owner = { projectId: "project-1", chatSessionId: "chat-1", harnessId: "claude-code" } as const;
+    const { result, rerender } = renderHook(
+      ({ member, subject }: { member?: boolean; subject: string }) =>
+        useStoppedTurnSendBlock(owner, member, subject),
+      { initialProps: { member: true, subject: "actor" } },
+    );
+    expect(result.current.reason).toContain("Checking");
+    mockState.stoppedTurnBlocksSend = false;
+    rerender({ member: true, subject: "actor" });
+    expect(result.current.reason).toBeNull();
+    mockState.stoppedTurnBlocksSend = undefined;
+    rerender({ member: undefined, subject: "actor" });
+    expect(result.current.reason).toBeNull();
+    rerender({ member: undefined, subject: "different-actor" });
+    expect(result.current.reason).toContain("Checking");
+  });
+
+  it("keeps the draft when a stopped turn blocks a send during server preparation", async () => {
+    mockState.stoppedTurnBlocksSend = false;
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "toast-id");
+    onTestFinished(() => toastError.mockRestore());
+    let resolveServers!: (value: Array<{ serverId: string }>) => void;
+    const ensureServerIds = vi.fn(() => new Promise<Array<{ serverId: string }>>((resolve) => {
+      resolveServers = resolve;
+    }));
+    const { result, rerender } = renderHook(() => useChatSession({
+      selectedServers: ["server-1"],
+      hostedContext: { projectId: "project-1", hostId: "host-1", selectedServerIds: [], ensureServerIds },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {
+      wrapper: ({ children }) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>,
+    });
+    let dispatched!: Promise<boolean>;
+    act(() => { dispatched = result.current.sendMessage({ text: "unsent draft" }); });
+    expect(ensureServerIds).toHaveBeenCalledWith(["server-1"]);
+    mockState.stoppedTurnBlocksSend = true;
+    rerender();
+    mockState.authFetch.mockClear();
+    resolveServers([{ serverId: "server-id-1" }]);
+    expect(await act(async () => await dispatched)).toBe(false);
+    expect(toastError).toHaveBeenCalledWith(result.current.stoppedTurnSendBlock);
+    expect(mockState.authFetch).not.toHaveBeenCalled();
+  });
 
   it("asks nothing for a chat on MCPJam's own agent", () => {
     const { result, unmount } = renderHook(() =>

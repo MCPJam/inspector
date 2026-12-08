@@ -4,6 +4,8 @@ import {
   COMPUTER_USE_TOOL_VERSIONS,
   resolveComputerUseToolVersion,
   buildComputerUseTools,
+  isScreenshotOnlyComputerAction,
+  markInternalComputerScreenshotSpans,
   mapToBrowserAction,
   summarizeWidgetToolCalls,
   toComputerModelOutput,
@@ -122,6 +124,67 @@ describe("mapToBrowserAction", () => {
   });
 });
 
+describe("internal computer screenshot trace markers", () => {
+  it("accepts only an exact screenshot action and marks its built-in span", () => {
+    expect(
+      isScreenshotOnlyComputerAction({ action: "screenshot" }),
+    ).toBe(true);
+    expect(
+      isScreenshotOnlyComputerAction({ action: "screenshot", region: [0, 0, 1, 1] }),
+    ).toBe(false);
+    expect(isScreenshotOnlyComputerAction({ action: "left_click" })).toBe(false);
+
+    const spans = [
+      {
+        id: "computer-span",
+        name: "computer",
+        category: "tool" as const,
+        startMs: 0,
+        endMs: 1,
+        status: "ok" as const,
+        toolCallId: "computer-shot",
+        toolName: "computer",
+        toolOrigin: "unknown" as const,
+      },
+      {
+        id: "mcp-span",
+        name: "computer",
+        category: "tool" as const,
+        startMs: 1,
+        endMs: 2,
+        status: "ok" as const,
+        toolCallId: "mcp-shot",
+        toolName: "computer",
+        toolOrigin: "mcp" as const,
+        serverId: "weather-server",
+      },
+      {
+        id: "native-span",
+        name: "computer",
+        category: "tool" as const,
+        startMs: 2,
+        endMs: 3,
+        status: "ok" as const,
+        toolCallId: "native-shot",
+        toolName: "computer",
+        toolOrigin: "native" as const,
+      },
+    ];
+
+    const markedSpans = markInternalComputerScreenshotSpans(
+      spans,
+      new Set(["computer-shot", "mcp-shot", "native-shot"]),
+    );
+
+    expect(markedSpans[0]).toMatchObject({
+      toolCallId: "computer-shot",
+      toolOrigin: "builtin",
+    });
+    expect(markedSpans[1]).toEqual(spans[1]);
+    expect(markedSpans[2]).toEqual(spans[2]);
+  });
+});
+
 describe("summarizeWidgetToolCalls", () => {
   it("returns null for no calls", () => {
     expect(summarizeWidgetToolCalls([])).toBeNull();
@@ -173,6 +236,28 @@ describe("toComputerModelOutput", () => {
     expect(
       out.value.some((p) => p.type === "text" && p.text.includes("reserve(seat=12)")),
     ).toBe(true);
+  });
+
+  it("gives the model the same output for an isError result recorded as failed", () => {
+    const result = {
+      isError: true,
+      content: [{ type: "text", text: "Seat 12 is taken" }],
+    };
+    const call = { name: "reserve", args: { seat: 12 }, elapsedMs: 3, result };
+    const failed = toComputerModelOutput({
+      ...base,
+      widgetToolCalls: [{ ...call, ok: false }],
+    });
+    // How the harness recorded the same call before it read `isError`.
+    const before = toComputerModelOutput({
+      ...base,
+      widgetToolCalls: [{ ...call, ok: true }],
+    });
+    expect(failed).toEqual(before);
+    expect(failed.value).toContainEqual({
+      type: "text",
+      text: "During this action the widget invoked: reserve(seat=12) → OK",
+    });
   });
 
   it("budget-exceeded note surfaces to the model", () => {
@@ -268,6 +353,39 @@ describe("buildComputerUseTools", () => {
     const impl = (await exec({ action: "screenshot" }, {})) as ComputerImplOutput;
     expect(impl.note).toBe("no_rendered_widget");
     expect(executeAction).not.toHaveBeenCalled();
+  });
+
+  it("signals an App handoff after a wire-format computer action", async () => {
+    const { harness, executeAction } = stubHarness();
+    const simulateAction = executeAction.getMockImplementation()!;
+    executeAction.mockImplementationOnce(async (action) => ({
+      ...await simulateAction(action),
+      appFollowUpQueued: true,
+    }));
+    const { computer } = buildComputerUseTools({
+      harness,
+      wireFormat: true,
+      trackAppFollowUps: true,
+      getActiveToolCallId: () => "tc-active",
+      viewport: { width: 1024, height: 768 },
+    });
+    const abortSignal = new AbortController().signal;
+    const toolCallId = "host-call";
+    const input = { action: "left_click", coordinate: [10, 20] };
+    const output = await computer.execute!(input, { abortSignal, toolCallId, messages: [] });
+    const projection = await computer.toModelOutput!({ input, output, toolCallId });
+    expect(executeAction).toHaveBeenCalledWith(expect.objectContaining({ toolCallId: "tc-active" }), abortSignal);
+    expect(projection).toMatchObject({
+      type: "json",
+      value: {
+        "mcpjam/nativeAppHandoff": {
+          queued: true,
+          result: { type: "content", value: expect.arrayContaining([
+            expect.objectContaining({ type: "image-data" }),
+          ]) },
+        },
+      },
+    });
   });
 
   it("onAction fires once per real action with the harness result + toolCallId", async () => {

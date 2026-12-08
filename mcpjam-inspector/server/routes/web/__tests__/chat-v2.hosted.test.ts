@@ -128,6 +128,7 @@ vi.mock("@mcpjam/sdk", async () => {
     MCPClientManager: vi.fn().mockImplementation(function (_servers, options) {
       emitConstructorRpcLogMock(options?.rpcLogger);
       return {
+        setElicitationCallback: vi.fn(),
         disconnectAllServers: disconnectAllServersMock,
         listTools: managerListToolsMock,
         readResource: managerReadResourceMock,
@@ -261,6 +262,7 @@ import {
 } from "../../../utils/harness/playground-box.js";
 import { MCPClientManager } from "@mcpjam/sdk";
 import { TurnTiming } from "../../../utils/turn-timing.js";
+import { DEMOTED_SYSTEM_MESSAGE_LABEL } from "../../../utils/history-provenance.js";
 
 describe("web routes — chat-v2 hosted mode", () => {
   const originalFetch = global.fetch;
@@ -1531,6 +1533,57 @@ describe("web routes — chat-v2 hosted mode", () => {
         chatSessionId: "chat-session-senders",
         directVisibility: "project",
         messages: [
+          {
+            role: "user",
+            parts: [{ type: "text", text: "hello from alice" }],
+            metadata: { senderUserId: "u-alice" },
+          },
+        ],
+        model: {
+          id: "openai/gpt-5-mini",
+          provider: "openai",
+          name: "GPT-5 Mini",
+        },
+      },
+      token
+    );
+
+    expect(response.status).toBe(200);
+    const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
+    expect(persistArgs.sessionMessages).toEqual([
+      {
+        role: "user",
+        content: "preview request",
+        senderUserId: "u-alice",
+      },
+    ]);
+  });
+
+  it("keeps sender metadata on the right message when the history opens with an old instruction message", async () => {
+    const { app, token } = createWebTestApp();
+
+    const response = await postJson(
+      app,
+      "/api/web/chat-v2",
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-1"],
+        chatSessionId: "chat-session-senders-legacy",
+        directVisibility: "project",
+        messages: [
+          // How a saved chat's `Server docs instructions:` system message
+          // reaches this route: a user message under the demotion label. The
+          // model never sees it, and neither may the sender pairing count it.
+          {
+            role: "user",
+            parts: [
+              { type: "text", text: DEMOTED_SYSTEM_MESSAGE_LABEL },
+              {
+                type: "text",
+                text: "Server docs instructions: Search first.",
+              },
+            ],
+          },
           {
             role: "user",
             parts: [{ type: "text", text: "hello from alice" }],

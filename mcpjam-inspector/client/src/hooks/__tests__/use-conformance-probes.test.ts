@@ -18,6 +18,7 @@ import {
 
 const logProbe = { toolName: "echo", arguments: { message: "hi" } };
 const inputRequiredProbe = { toolName: "ask" };
+const loggingCapabilityProbe = { toolName: "capability-log" };
 const tasksProbe = {
   toolName: "long-job",
   arguments: { seconds: 2 },
@@ -32,13 +33,32 @@ describe("probesForRun", () => {
     ).toEqual({ logProbe, inputRequiredProbe });
   });
 
-  it("sends none on a run these checks do not apply to", () => {
-    // Auto never reaches 2026-07-28, and a legacy pin skips its checks.
-    for (const pin of ["auto", "2025-11-25"] as const) {
-      expect(probesApply(pin)).toBe(false);
-      expect(probesForRun({ logProbe }, undefined, pin)).toEqual({});
+  it("sends the logging tool but not modern-only tools on legacy runs", () => {
+    // Auto never reaches 2026-07-28. S005 runs in both eras; the input check
+    // does not.
+    for (const pin of ["auto", "2025-03-26", "2025-11-25"] as const) {
+      expect(
+        probesForRun({ logProbe, inputRequiredProbe }, undefined, pin),
+      ).toEqual({ logProbe });
     }
-    expect(probesApply("2026-07-28")).toBe(true);
+  });
+
+  it("sends the output tool wherever the output schema rule exists", () => {
+    // 2025-06-18 and 2025-11-25 state the rule too. Auto negotiates a 2025
+    // revision, so the check runs there as well.
+    for (const pin of ["auto", "2025-06-18", "2025-11-25", "2026-07-28"] as const) {
+      expect(probesApply(pin)).toBe(true);
+      expect(probesForRun({ logProbe, toolCallProbe }, undefined, pin)).toEqual(
+        { logProbe, toolCallProbe },
+      );
+    }
+  });
+
+  it("asks for no output tool on 2025-03-26, which has no outputSchema", () => {
+    expect(probesApply("2025-03-26")).toBe(true);
+    expect(
+      probesForRun({ logProbe, toolCallProbe }, undefined, "2025-03-26"),
+    ).toEqual({ logProbe });
   });
 
   it("drops a probe whose checks are all left out", () => {
@@ -62,7 +82,18 @@ describe("probesForRun", () => {
     expect(probesForRun({ logProbe }, ["ping"], "2026-07-28", [])).toEqual({});
   });
 
+  it("routes the capability check's tool separately from modern logging", () => {
+    const probes = { logProbe, loggingCapabilityProbe };
+    expect(
+      probesForRun(probes, ["logging-capability-declared"], "2025-03-26"),
+    ).toEqual(probes);
+    expect(
+      probesForRun(probes, ["modern-logs-require-log-level"], "2026-07-28"),
+    ).toEqual({ logProbe });
+  });
+
   it("maps each check to the tool it calls", () => {
+    expect(probeKeyFor("logging-capability-declared")).toBe("logProbe");
     expect(probeKeyFor("modern-logs-require-log-level")).toBe("logProbe");
     expect(probeKeyFor("readiness-log-level-filtering")).toBe("logProbe");
     expect(probeKeyFor("modern-undeclared-capability-error")).toBe(
@@ -132,6 +163,27 @@ describe("probesAfterRun", () => {
       probesAfterRun({ tasksProbe }, { tasksProbe: other }, {}, "auto"),
     ).toEqual({ tasksProbe: other });
   });
+
+  it("keeps the capability override unless that check ran", () => {
+    const saved = { loggingCapabilityProbe };
+    const draft = { loggingCapabilityProbe: { toolName: "new-capability-log" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-logs-require-log-level"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["logging-capability-declared"] },
+        "2025-03-26",
+      ),
+    ).toEqual(draft);
+  });
 });
 
 describe("useConformanceProbeStore", () => {
@@ -154,6 +206,47 @@ describe("useConformanceProbeStore", () => {
     unmount();
     const next = renderHook(() => useConformanceProbeStore());
     expect(next.result.current.probesFor("alpha")).toEqual({ tasksProbe });
+  });
+  it("persists the capability check's separate logging tool", () => {
+    const { result, unmount } = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      result.current.setProbes("alpha", { loggingCapabilityProbe }),
+    );
+    expect(readStoredProbes("alpha")).toEqual({ loggingCapabilityProbe });
+    unmount();
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({
+      loggingCapabilityProbe,
+    });
+  });
+  it("keeps the OAuth insufficient-scope tool and scope out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const insufficientScopeProbe = {
+      toolName: "cancel_order",
+      arguments: { order_id: "ord_1" },
+      scope: "orders:write",
+    };
+    const { result, unmount } = renderHook(() => useConformanceProbeStore());
+    act(() => result.current.setProbes("alpha", { insufficientScopeProbe }));
+    expect(result.current.probesFor("alpha")).toEqual({
+      insufficientScopeProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
+    unmount();
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:alpha",
+      JSON.stringify({ insufficientScopeProbe }),
+    );
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({});
+  });
+  it("keeps the insufficient-scope probe after a run", () => {
+    const insufficientScopeProbe = { toolName: "cancel_order", scope: "x" };
+    expect(
+      probesAfterRun({}, { insufficientScopeProbe }, undefined, "2025-11-25"),
+    ).toEqual({ insufficientScopeProbe });
   });
   it("isolates names inherited from Object", () => {
     const { result } = renderHook(() => useConformanceProbeStore());

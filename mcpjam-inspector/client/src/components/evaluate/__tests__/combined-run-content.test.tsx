@@ -22,9 +22,21 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   chainStatus: "ready",
   decision: vi.fn(),
+  showFindings: false,
   generation: vi.fn(),
   requestInsight: vi.fn(),
 }));
+vi.mock(
+  import("@/components/shared/actionable-insights/run-report-findings-visibility"),
+  async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+      get SHOW_RUN_REPORT_FINDINGS() {
+        return mocks.showFindings || actual.SHOW_RUN_REPORT_FINDINGS;
+      },
+    };
+  },
+);
 vi.mock("../run-error-breakdown", () => ({
   useRunErrorBreakdownToast: (...args: unknown[]) => mocks.toast(...args),
 }));
@@ -192,12 +204,49 @@ beforeEach(() => {
   mocks.history.errorCount = 0;
   mocks.toast.mockClear();
   mocks.chainStatus = "ready";
+  mocks.showFindings = false;
   mocks.decision.mockReset();
   mocks.generation.mockClear();
   mocks.requestInsight.mockClear();
 });
 
 describe("combined run report", () => {
+  it("shows each case's live state, not the rows the history read fetched", () => {
+    // The history read is a one-time fetch: it still holds run 3's case as
+    // queued, while the page's live rows say it has started.
+    const live = [
+      { ...iterations[2], status: "running", result: "pending" },
+    ] as EvalIteration[];
+    mocks.history.details.set("3", {
+      run: runs[2],
+      iterations: [
+        {
+          ...iterations[2],
+          status: "pending",
+          result: "pending",
+          startedAt: undefined,
+        } as EvalIteration,
+      ],
+    });
+    const { rerender } = render(
+      <CombinedRunContent {...props} allIterations={live} />,
+    );
+    const matrix = screen.getByTestId("run-results-matrix");
+    expect(within(matrix).getByText("Running")).toBeVisible();
+    expect(within(matrix).queryByText("Queued")).toBeNull();
+
+    // A cancel settles the case; the grid follows without a reload.
+    rerender(
+      <CombinedRunContent
+        {...props}
+        allIterations={[
+          { ...live[0], status: "cancelled", result: "cancelled" },
+        ]}
+      />,
+    );
+    expect(within(matrix).queryByText("Running")).toBeNull();
+  });
+
   it("narrows client and model choices by the selected case status", async () => {
     const user = userEvent.setup();
     render(<CombinedRunContent {...props} />);
@@ -231,18 +280,18 @@ describe("combined run report", () => {
     ).toBeVisible();
   });
 
-  it("shows findings by default without requesting AI", () => {
+  it("hides findings without mounting the analysis controller", () => {
     render(<CombinedRunContent {...props} />);
-    expect(screen.getByTestId("combined-run-findings")).toBeVisible();
-    expect(screen.getByTestId("findings-section")).toHaveAttribute(
-      "data-iteration-ids",
-      "c",
-    );
-    expect(mocks.generation).toHaveBeenCalledWith("3", { autoRequest: false });
+    expect(screen.queryByTestId("combined-run-findings")).toBeNull();
+    expect(screen.queryByTestId("run-verdict-insights")).toBeNull();
+    expect(screen.getByTestId("run-verdict-pairings")).toBeVisible();
+    expect(screen.getByRole("table")).toBeVisible();
+    expect(mocks.generation).not.toHaveBeenCalled();
     expect(mocks.requestInsight).not.toHaveBeenCalled();
   });
 
   it("automatically restores the recorded problem and fix, scoped to the selected run", async () => {
+    mocks.showFindings = true;
     mocks.decision.mockImplementation(({ runId }: { runId: string }) => ({
       status: "ready",
       summary:
@@ -325,6 +374,7 @@ describe("combined run report", () => {
   });
 
   it("scopes findings, evidence navigation and explicit AI requests to the selected run", async () => {
+    mocks.showFindings = true;
     const user = userEvent.setup();
     const onOpenIteration = vi.fn();
     render(<CombinedRunContent {...props} onOpenIteration={onOpenIteration} />);
@@ -380,6 +430,7 @@ describe("combined run report", () => {
   });
 
   it("selects a visible run when pairing filters exclude the current findings run", async () => {
+    mocks.showFindings = true;
     const user = userEvent.setup();
     render(<CombinedRunContent {...props} />);
     await user.click(

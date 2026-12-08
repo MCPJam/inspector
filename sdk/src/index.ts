@@ -389,6 +389,7 @@ export type {
   AuthorizationServerMetadataKind,
 } from "./oauth/metadata-candidates.js";
 export type {
+  ProbeDiscoverInfo,
   ProbeHttpAttempt,
   ProbeInitializeInfo,
   ProbeMcpServerConfig,
@@ -794,6 +795,7 @@ export {
   DIRECTORY_DIAL_CLIENT_INFO,
   DIRECTORY_DIAL_DEFAULTS,
   DIRECTORY_DIAL_PROTOCOL_VERSION,
+  callJsonRpc as callDirectoryJsonRpc,
   dialAppResources,
   dialInitialize,
   dialMcpServer,
@@ -855,6 +857,9 @@ export { probeDirectoryClientSignatures } from "./directory-readiness/reviewer/c
 // What a submission's reader resumes from, and the pack its team receives.
 export * from "./directory-readiness/handoff.js";
 export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
+export { inspectPublishingPlugin } from "./directory-readiness/publishing-pack/manifest.js";
+export { buildPublishingArtifacts, type PublishingPackAssets } from "./directory-readiness/publishing-pack/artifacts.js";
 
 // Claude directory readiness. Pure data and data reasoning only — the runner
 // and the dialing checks are deliberately not re-exported here, so importing
@@ -1231,6 +1236,36 @@ export type {
   ReportEvalResultsInput,
   ReportEvalResultsOutput,
 } from "./eval-reporting-types.js";
+// How MCPJam's client made each MCP call, and why it failed, for trace spans.
+export { describeMcpCall } from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  DescribeMcpCallInput,
+  McpCallSpanFields,
+} from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  McpCallFacts,
+  McpCallFactsReader,
+  McpCallTarget,
+} from "./mcp-client-manager/mcp-call-target.js";
+// What one tool call cost (user wait, requests, task), for its span.
+export { toolCallSpanFields } from "./mcp-client-manager/tool-call-summary.js";
+export type {
+  ToolCallMeter,
+  ToolCallSummary,
+  ToolCallSummarySpanFields,
+} from "./mcp-client-manager/tool-call-summary.js";
+// Request `_meta` a host attaches to one model tool call, and whether MCPJam's
+// engines send trace context on a host's tool calls. Root entry only.
+export {
+  withToolCallMetadata,
+  toolCallMetadataOf,
+} from "./mcp-client-manager/tool-call-metadata.js";
+export type { ToolCallMetadata } from "./mcp-client-manager/tool-call-metadata.js";
+export {
+  MCPJAM_TRACE_CONTEXT_EXTENSION_ID,
+  resolveHostTraceContext,
+} from "./host-config/trace-context-policy.js";
+export type { TraceContextHost } from "./host-config/trace-context-policy.js";
 
 export {
   finalizePassedForEval,
@@ -1423,6 +1458,8 @@ export {
   RETRYABLE_NODE_ERROR_CODES,
   summarizeBearerChallenge,
   bodyKindFromContentType,
+  CONTEXT_LENGTH_EXCEEDED_MESSAGE,
+  contextLengthCounts,
 } from "./error-describer/index.js";
 export type {
   BearerChallengeSummary,
@@ -1501,6 +1538,8 @@ export type {
 } from "./mcp-conformance/index.js";
 export {
   CHECK_ERAS,
+  CHECK_FIRST_PROTOCOL_VERSION,
+  checkRunsOnVersion,
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_LOG_LEVELS,
@@ -1565,6 +1604,7 @@ export type {
 export {
   MCP_APPS_CHECK_CATEGORIES,
   MCP_APPS_CHECK_IDS,
+  MCP_APPS_SELECTABLE_CHECK_IDS,
   MCP_APPS_READINESS_IDS,
 } from "./apps-conformance/index.js";
 
@@ -1652,6 +1692,7 @@ export type {
   OAuthConformanceSuiteDefaults,
   OAuthConformanceSuiteFlow,
   OAuthConformanceSuiteResult,
+  OAuthInsufficientScopeProbe,
   OAuthVerificationConfig,
   StepResult,
   VerificationResult,
@@ -2113,14 +2154,11 @@ export type {
 export {
   MCPJAM_EVENTS_EXTENSION_ID,
   EVENT_DELIVERY_MODES,
-  HOST_STYLE_EVENT_DELIVERY_MODES,
   RUNTIME_EVENT_DELIVERY_MODES,
   isEventDeliveryMode,
   readEventsHostSetting,
-  hostStyleEventDeliveryModes,
   resolveHostEventDeliveryModes,
   setEventsHostSetting,
-  clearEventsHostSetting,
   subscribableModes,
   describeModeRefusal,
   describeNoSubscribableMode,

@@ -54,14 +54,18 @@ import {
   type StageSetupSignals,
   type FrictionResultEntry,
   type IterationStatus as ContractIterationStatus,
+  type IterationEffort,
   allGatingScorersPassed,
 } from "@mcpjam/sdk/contract";
 import {
   isDualWrite,
   isEnforcing,
-  resolveGradingEngineMode,
   type GradingEngineMode,
 } from "./grading-mode.js";
+import {
+  codeEvaluatorLogs,
+  type CodeGradingResult,
+} from "./sandbox-phases/code-score-family.js";
 import {
   buildHostedScoreContract,
   shadowVerdictFromScores,
@@ -82,6 +86,7 @@ import {
 } from "./selection-tool-catalog.js";
 import type { AgentActivityAssessment } from "./agent-activity.js";
 import type { PlatformGateEvidence } from "./platform-gate-rows.js";
+import { statusAfterRecording, type RecordingOutcome } from "./recording-outcome.js";
 
 /**
  * The canonical lifecycle vocabulary, imported rather than re-spelled: this
@@ -425,6 +430,7 @@ function buildScoreMetadata(args: {
   /** The authoritative verdict, compared against but never derived from. */
   passed: boolean;
   stageMetadata: Record<string, unknown>;
+  codeGrading?: CodeGradingResult;
 }): {
   keys: Record<string, unknown>;
   /** Present ONLY at `enforce`. The verdict the gating rows derive. */
@@ -441,6 +447,7 @@ function buildScoreMetadata(args: {
     ...(args.isNegativeTest ? { isNegativeTest: true } : {}),
     ...(args.agentActivity ? { agentActivity: args.agentActivity } : {}),
     ...(args.platformGates ? { platformGates: args.platformGates } : {}),
+    ...(args.codeGrading ? { codeGrading: args.codeGrading } : {}),
     // The judge has not run yet on this pass; its row arrives in the second.
   });
   if (scores.length === 0) {
@@ -633,6 +640,8 @@ function buildSelectionToolCatalogMetadata(args: {
 export function buildIterationFinishParams(args: {
   iterationId: string | undefined;
   passed: boolean;
+  /** EFTW-90: the code evaluators' outcomes, or why grading didn't run. */
+  codeGrading?: CodeGradingResult;
   /** @see assessAgentActivity */
   agentActivity?: AgentActivityAssessment;
   /** The verdict's gate inputs, for the platform score rows. */
@@ -641,12 +650,14 @@ export function buildIterationFinishParams(args: {
   evaluation: { toolsCalled: ToolCallRecord[] } & Record<string, unknown>;
   usage: UsageTotals;
   messages: ModelMessage[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
   /** The model selected for this iteration, used for session attribution. */
   modelId?: string;
   /** Whose spend that model was; absent reads as MCPJam's. */
   modelSource?: EvalTraceModelSource;
   systemPrompt?: string;
   spans?: EvalTraceSpan[];
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /** Each harness turn's MCP route, by promptIndex. */
   harnessMcpByPromptIndex?: ReadonlyMap<number, HarnessMcpAtTurn>;
@@ -660,8 +671,12 @@ export function buildIterationFinishParams(args: {
    * REQUIRED and explicit. Callers classify their own path — a graded task
    * failure is `completed`, a setup abort `setup_failed`, a budget expiry
    * `timed_out` — because `passed` cannot distinguish them and never could.
+   * A graded failure after the run left its recording is then written
+   * `left_recording` (see `recording`).
    */
   status: IterationStatus;
+  /** The person's side of the iteration: off-recording marks and effort. */
+  recording?: RecordingOutcome;
   startedAt: number;
   error?: string;
   errorDetails?: string;
@@ -746,9 +761,8 @@ export function buildIterationFinishParams(args: {
   setupAudit?: Record<string, unknown>;
   injectOpenAiCompat?: boolean;
   /**
-   * The run's resolved grading-engine mode. ABSENT ⇒ resolve from the env kill
-   * switch alone, which is `off` unless an operator set it, so a caller that
-   * knows nothing about the score engine keeps today's payload byte for byte.
+   * The run's resolved grading-engine mode. ABSENT ⇒ `off`, so a caller that
+   * knows nothing about the score engine keeps its payload byte for byte.
    *
    *   `off`        → no score keys at all.
    *   `shadow`     → `scoresShadow` / `evaluationConfigShadow` ONLY.
@@ -802,9 +816,11 @@ export function buildIterationFinishParams(args: {
     evaluation,
     usage,
     messages,
+    traceMessagePromptIndices,
     modelId,
     systemPrompt,
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     skillsAtTurn,
@@ -812,7 +828,6 @@ export function buildIterationFinishParams(args: {
     widgetSnapshots,
     widgetRenderObservations,
     browserInteractionSteps,
-    status,
     startedAt,
     error,
     errorDetails,
@@ -835,7 +850,11 @@ export function buildIterationFinishParams(args: {
     isNegativeTest,
     selectionTools,
   } = args;
-  const gradingMode = args.gradingMode ?? resolveGradingEngineMode();
+  const gradingMode = args.gradingMode ?? "off";
+  // The stage chain reads the status before the score rows exist, so it gets
+  // the matcher-and-gates verdict's. The status written comes from the final
+  // verdict, below.
+  const stageStatus = statusAfterRecording(args.status, passed, args.recording);
   const persistedSpans = [...(setupSpans ?? []), ...(spans ?? [])];
   const stageMetadata = buildStageMetadata({
     ...(stageCase ? { stageCase } : {}),
@@ -858,7 +877,7 @@ export function buildIterationFinishParams(args: {
             reason: getIterationPolicyReason(policyBlocks),
           }
         : undefined,
-    status,
+    status: stageStatus,
     ...(error ? { error } : {}),
   });
   const { keys: scoreMetadata, derived } = buildScoreMetadata({
@@ -873,6 +892,7 @@ export function buildIterationFinishParams(args: {
     ...(iterationId ? { iterationId } : {}),
     ...(scoreMatchOptions ? { matchOptions: scoreMatchOptions } : {}),
     ...(isNegativeTest ? { isNegativeTest } : {}),
+    ...(args.codeGrading ? { codeGrading: args.codeGrading } : {}),
   });
   // Gated on the same `gradingMode` that decides whether `scoreMetadata`
   // above writes anything — D7 changes nothing outside `dual_write` (see the
@@ -933,6 +953,10 @@ export function buildIterationFinishParams(args: {
   // `"reported"` either way — the inspector is still the thing reporting the
   // verdict, it has changed what it derives it from.
   const effectivePassed = derived ? passed && derived.passed : passed;
+  // At `enforce` a gating score row can fail an iteration the matchers
+  // passed; after the run left its recording, that failure is the journey's
+  // too, so the status follows the final verdict.
+  const status = statusAfterRecording(args.status, effectivePassed, args.recording);
 
   // FRICTION SIGNALS — observable patterns in this trial's tool calls.
   //
@@ -978,10 +1002,12 @@ export function buildIterationFinishParams(args: {
     toolsCalled: evaluation.toolsCalled,
     usage,
     messages,
+    ...(traceMessagePromptIndices ? { traceMessagePromptIndices } : {}),
     ...(modelId ? { modelId } : {}),
     ...(args.modelSource ? { modelSource: args.modelSource } : {}),
     ...(systemPrompt ? { systemPrompt } : {}),
     ...(persistedSpans.length ? { spans: persistedSpans } : {}),
+    ...(capturedSpanPromptIndices ? { capturedSpanPromptIndices } : {}),
     ...(requestPayloads?.length ? { requestPayloads } : {}),
     ...(harnessMcpByPromptIndex?.size ? { harnessMcpByPromptIndex } : {}),
     ...(skillsAtTurn ? { skillsAtTurn } : {}),
@@ -990,6 +1016,7 @@ export function buildIterationFinishParams(args: {
     ...(widgetRenderObservations?.length ? { widgetRenderObservations } : {}),
     ...(browserInteractionSteps?.length ? { browserInteractionSteps } : {}),
     status,
+    ...(args.recording ? { effort: args.recording.effort } : {}),
     startedAt,
     ...(error ? { error } : {}),
     ...(errorDetails ? { errorDetails } : {}),
@@ -1038,6 +1065,9 @@ export function buildIterationFinishParams(args: {
         ? { agentActivity: args.agentActivity }
         : {}),
       ...scoreMetadata,
+      ...(args.codeGrading && Object.keys(args.codeGrading.outcomes).length
+        ? { codeEvaluatorLogs: codeEvaluatorLogs(args.codeGrading) }
+        : {}),
       ...selectionToolCatalogMetadata,
       ...(setupAudit ?? {}),
       ...(hostPolicy && toolSignals
@@ -1055,6 +1085,8 @@ export function buildIterationFinishParams(args: {
 
 export type FinalizeEvalIterationParams = {
   convexClient: ConvexHttpClient;
+  /** Native Suite attempt epoch; absent for quick, web and non-native runs. */
+  attemptId?: string;
   /**
    * The Convex bearer `convexClient` writes with. Screenshots and the replay
    * video are uploaded as this identity (MJ-006); without it they are left out
@@ -1066,11 +1098,13 @@ export type FinalizeEvalIterationParams = {
   toolsCalled: ToolCallRecord[];
   usage: UsageTotals;
   messages: ModelMessage[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
   /** Effective model used by the iteration; persisted on the eval session. */
   modelId?: string;
   /** Whose spend that model was, on the eval session; absent is MCPJam's. */
   modelSource?: EvalTraceModelSource;
   spans?: EvalTraceSpan[];
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /**
    * Each harness turn's MCP route, by promptIndex. Only the per-turn fanout
@@ -1132,6 +1166,8 @@ export type FinalizeEvalIterationParams = {
   videoMeta?: EvalTraceVideoMeta;
   /** Explicit harness lifecycle status; never infer it from the verdict. */
   status: IterationStatus;
+  /** The questions, approvals and clicks the iteration took, and their time. */
+  effort?: IterationEffort;
   startedAt?: number;
   error?: string;
   errorDetails?: string;
@@ -1153,9 +1189,10 @@ export type FinalizeEvalIterationParams = {
 
 /**
  * The terminal `updateTestIteration` write. A backend that predates
- * `infraError` rejects the unknown argument by name (deploy skew): the row is
- * then written once more without it — counted as it was before the field
- * existed — rather than left `running` for the stale sweep.
+ * `infraError`, `effort` or the `left_recording` status rejects it by name
+ * (deploy skew): the row is then written once more without what it named —
+ * `left_recording` as the `completed` it was before — rather than left
+ * `running` for the stale sweep.
  */
 async function writeIterationResult(
   convexClient: ConvexHttpClient,
@@ -1165,17 +1202,21 @@ async function writeIterationResult(
     await convexClient.action("testSuites:updateTestIteration" as any, args);
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
-    if (args.infraError === undefined || !message.includes("infraError")) {
-      throw caught;
-    }
-    logger.warn("[evals] backend rejected infraError; writing without it", {
-      iterationId: args.iterationId,
-    });
-    const { infraError: _infraError, ...withoutInfraError } = args;
-    await convexClient.action(
-      "testSuites:updateTestIteration" as any,
-      withoutInfraError,
+    const older = { ...args };
+    const dropped = ["infraError", "effort"].filter(
+      (field) => args[field] !== undefined && message.includes(field),
     );
+    for (const field of dropped) delete older[field];
+    if (args.status === "left_recording" && message.includes("left_recording")) {
+      older.status = "completed";
+      dropped.push("left_recording");
+    }
+    if (dropped.length === 0) throw caught;
+    logger.warn("[evals] backend rejected newer iteration fields; writing without them", {
+      iterationId: args.iterationId,
+      dropped,
+    });
+    await convexClient.action("testSuites:updateTestIteration" as any, older);
   }
 }
 
@@ -1214,9 +1255,11 @@ export async function finalizeEvalIteration(
     toolsCalled,
     usage,
     messages,
+    traceMessagePromptIndices,
     modelId,
     modelSource,
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     skillsAtTurn,
@@ -1229,6 +1272,7 @@ export async function finalizeEvalIteration(
     videoMime,
     videoMeta,
     status,
+    effort,
     startedAt,
     error,
     errorDetails,
@@ -1300,6 +1344,7 @@ export async function finalizeEvalIteration(
     iterationStatus === "failed" ||
     iterationStatus === "setup_failed" ||
     iterationStatus === "timed_out" ||
+    iterationStatus === "left_recording" ||
     (error !== undefined && error !== "");
   const terminalReason: "eval_completed" | "eval_failed" | "eval_cancelled" =
     iterationStatus === "cancelled"
@@ -1348,6 +1393,7 @@ export async function finalizeEvalIteration(
 
   const fanout = await persistEvalTraceFanout({
     convexClient,
+    ...(params.attemptId ? { attemptId: params.attemptId } : {}),
     ...(typeof metadata?.engineVersion === "string" ? {
       discoveryAtTurn: {
         engineVersion: metadata.engineVersion,
@@ -1359,9 +1405,11 @@ export async function finalizeEvalIteration(
     iterationId,
     iterationStartedAt: startedAt,
     messages,
+    traceMessagePromptIndices,
     ...(modelId ? { modelId } : {}),
     ...(modelSource ? { modelSource } : {}),
     spans,
+    capturedSpanPromptIndices,
     requestPayloads,
     harnessMcpByPromptIndex,
     ...(skillsAtTurn ? { skillsAtTurn } : {}),
@@ -1403,6 +1451,7 @@ export async function finalizeEvalIteration(
   try {
     await writeIterationResult(convexClient, {
       iterationId,
+      ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       status: iterationStatus === "completed" ? "completed" : iterationStatus,
       result,
       actualToolCalls: sanitizeForConvexTransport(toolsCalled),
@@ -1413,6 +1462,7 @@ export async function finalizeEvalIteration(
       // so the run-vs-run diff fell back to trace tokens and could not cost
       // the run at all. It is also what the backend prices from.
       ...(usagePayload ? { usage: usagePayload } : {}),
+      ...(effort ? { effort } : {}),
       ...(useW1Fallback
         ? {
             // No routing records: `updateTestIteration` has no field for
@@ -1528,6 +1578,7 @@ export async function finalizeEvalIteration(
     await lockEvalSessionAfterUpdate({
       convexClient,
       iterationId,
+      ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       reason: terminalReason,
     });
   }
