@@ -135,11 +135,12 @@ export interface ConformanceProfile {
  * v2026-12-06.9 adds the S126 missing Mcp-Param header check.
  * v2026-12-06.10 adds the S147 input required only on supported requests check.
  * v2026-12-06.11 adds the S494 stream notifications belong to the request check.
- * v2026-12-07.1 adds the Audit-4 metadata key prefix format check.
+ * v2026-12-07.1 adds the S304 progress values increase check.
+ * v2026-12-07.2 adds the Audit-4 metadata key prefix format check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-07.1",
+  version: "2026-12-07.2",
   scored: [
     "server-initialize",
     "ping",
@@ -182,6 +183,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-method-header-mismatch",
     "modern-name-header-mismatch",
     "modern-param-header-missing-rejected",
+    "progress-values-increase",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
     "modern-input-requests-known-kinds",

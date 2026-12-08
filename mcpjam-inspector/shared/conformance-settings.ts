@@ -71,12 +71,14 @@ export interface ConformanceProbe {
  * The tools the checks that must call one may use: `logProbe` for logging
  * checks and the log level filtering advice, `inputRequiredProbe` for the
  * undeclared-capability check, `toolCallProbe` for the output-schema check,
- * `tasksProbe` for the Tasks checks that need a created task.
+ * `progressProbe` for the progress values check, `tasksProbe` for the Tasks
+ * checks that need a created task.
  */
 export interface ConformanceProbes {
   logProbe?: ConformanceProbe;
   inputRequiredProbe?: ConformanceProbe;
   toolCallProbe?: ConformanceProbe;
+  progressProbe?: ConformanceProbe;
   tasksProbe?: ConformanceProbe;
   tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
   /**
@@ -199,6 +201,7 @@ export const PROBE_KEYS = [
   "logProbe",
   "inputRequiredProbe",
   "toolCallProbe",
+  "progressProbe",
   "tasksProbe",
 ] as const;
 
@@ -219,6 +222,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-input-requests-known-kinds",
   ],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
+  progressProbe: ["progress-values-increase"],
 };
 
 /**
@@ -669,6 +673,7 @@ export function protocolProbeFields(probes: ConformanceProbes | undefined) {
       ? { inputRequiredProbe: probes.inputRequiredProbe }
       : {}),
     ...(probes?.toolCallProbe ? { toolCallProbe: probes.toolCallProbe } : {}),
+    ...(probes?.progressProbe ? { progressProbe: probes.progressProbe } : {}),
   };
 }
 
@@ -682,6 +687,7 @@ export type ProtocolSuiteRequest = Pick<
   | "streamNotificationsProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "progressProbe"
   | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
 
@@ -700,6 +706,7 @@ export function protocolSdkFields(
   | "streamNotificationsProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "progressProbe"
   | "fixtures"
   | "promptOverrides"
 > {
@@ -719,6 +726,7 @@ export function protocolSdkFields(
     ...(request.inputRequiredProbe
       ? { inputRequiredProbe: request.inputRequiredProbe }
       : {}),
+    ...(request.progressProbe ? { progressProbe: request.progressProbe } : {}),
     ...(request.promptOverrides
       ? { promptOverrides: request.promptOverrides }
       : {}),

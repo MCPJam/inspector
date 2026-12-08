@@ -17,6 +17,8 @@ import {
   type ReactNode,
 } from "react";
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
+import { UncertainWritesLine } from "./uncertain-writes-notice";
+import { uncertainWriteToolNames } from "@/shared/eval-uncertain-writes";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
 import { launchRuns } from "./run-results-matrix-model";
 import {
@@ -189,6 +191,10 @@ export function EvaluateRunPage({
     relatedRuns ?? otherRuns,
   );
   const scope = runScopeSummary(targets, iterations);
+  const targetIds = new Set<string>(targets.map((target) => target._id));
+  const uncertainWrites = uncertainWriteToolNames(
+    iterations?.filter((row) => row.suiteRunId && targetIds.has(row.suiteRunId)),
+  );
   // Read off the selected run's full snapshot: list rows for the other
   // clients do not carry it, and every run of a Run all froze the same limit.
   const concurrencyLimit = runConcurrencyLimit(run);
@@ -254,6 +260,7 @@ export function EvaluateRunPage({
                   {concurrencyLimitLine(concurrencyLimit, targets.length)}
                 </p>
               ) : null}
+              <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               {SHOW_EXPORT_REPORT && onExport && (
@@ -435,6 +442,7 @@ export function EvaluateRunPage({
           {reviewing && launchReview && (
             <SuiteRunReview
               {...launchReview}
+              uncertainWrites={uncertainWrites}
               onClose={() => setReviewing(false)}
             />
           )}

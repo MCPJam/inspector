@@ -1355,7 +1355,7 @@ export interface MCPJamHandlerOptions
    * approval-required tool calls pause the loop until the user answers
    * via the next round-trip. `"auto-deny"` is the synthetic-session
    * path: each approval-required tool call resolves with an
-   * `approval-denied (synthetic session)` error result and the loop
+   * `SYNTHETIC_SESSION_APPROVAL_DENIAL` error result and the loop
    * continues so the model can adapt. Real chat call sites pass
    * `"prompt"` (or omit the option); the synthetic-session runner
    * passes `"auto-deny"`.
