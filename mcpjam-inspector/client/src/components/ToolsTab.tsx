@@ -430,7 +430,8 @@ export function ToolsTab({
   const selectedToolUnlisted =
     !!selectedTool && toolListComplete && !Object.hasOwn(tools, selectedTool);
   const selectedToolReady =
-    Object.hasOwn(tools, selectedTool) &&
+    !!selectedTool &&
+    !selectedToolUnlisted &&
     restoringInputs?.toolName !== selectedTool;
   const waitingForRestoredTaskCapabilities =
     restoringInputs?.restoreOnly &&

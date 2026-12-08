@@ -160,9 +160,23 @@ describe("ToolsTab selection across a list refresh", () => {
   });
 
   it("keeps a selected tool that a paged list may hold on a later page", async () => {
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
     await refreshWithoutSelectedTool({ nextCursor: "page-2" });
     expect(screen.getByText("old-tool")).toBeInTheDocument();
     expect(screen.queryByText("No selection")).not.toBeInTheDocument();
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run).toBeEnabled();
+    fireEvent.click(run);
+    await waitFor(() =>
+      expect(mockExecuteToolApi.mock.lastCall?.slice(0, 3)).toEqual([
+        "test-server",
+        "old-tool",
+        {},
+      ]),
+    );
   });
 
   it("keeps a removed tool selected while its call runs, then disables it", async () => {
