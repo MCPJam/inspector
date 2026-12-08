@@ -3,12 +3,12 @@ import { replaceInRegion } from "../bridge-source-patch.js";
 import pluginLock from "./config-dependencies/package-lock.json" with { type: "json" };
 import pluginManifest from "./config-dependencies/package.json" with { type: "json" };
 
-const dependencyDir = "mcpjam-plugin-config";
+export const OPEN_CODE_PLUGIN_DEPENDENCY_DIR = "mcpjam-plugin-config";
 
 // OpenCode uses npm Arborist inside the vendor process to install this plugin
 // when its config is empty. The first approval can exhaust a 2 GiB guest.
 // An existing configuration keeps its files and must have compatible dependencies.
-const seedConfig = `import { createHash } from 'node:crypto';
+export const OPEN_CODE_PLUGIN_CONFIG_SOURCE = `import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, cp, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, symlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -42,7 +42,7 @@ async function verifyManaged(dir) {
   }
   conflict();
 }
-async function seedDirectory(dir, cacheRoot) {
+async function seedDirectory(dir, cacheRoot, source) {
   const prepared = join(cacheRoot, createHash('sha256').update(dir).digest('hex'));
   const linkRoot = relative(dir, prepared);
   const entryPaths = entries.map((name) => join(dir, name));
@@ -60,7 +60,6 @@ async function seedDirectory(dir, cacheRoot) {
   if (await missing(prepared)) {
     const stage = await mkdtemp(join(cacheRoot, 'stage-'));
     try {
-      const source = fileURLToPath(new URL('./${dependencyDir}/', import.meta.url));
       await cp(source, stage, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
       try { await rename(stage, prepared); }
       catch (error) { if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error; }
@@ -78,9 +77,29 @@ async function seedDirectory(dir, cacheRoot) {
   }
   await verifyManaged(dir);
 }
-export async function seedConfig(configRoot = process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), workdir) {
+export async function seedConfig(configRoot = process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), workdir, localSource) {
   const globalDir = join(configRoot, 'opencode');
+  if (localSource) {
+    // Packs published before the local kit was introduced remain usable during rollout.
+    if (await missing(localSource)) return;
+    await verifyManaged(localSource);
+    if (await missing(globalDir)) {
+      await mkdir(configRoot, { recursive: true, mode: 0o700 });
+      const stage = await mkdtemp(join(configRoot, 'stage-'));
+      try {
+        await cp(localSource, stage, { recursive: true, mode: constants.COPYFILE_FICLONE });
+        await verifyManaged(stage);
+        try { await rename(stage, globalDir); }
+        catch (error) {
+          if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST' && error.code !== 'EPERM') throw error;
+          await verifyManaged(globalDir);
+        }
+      } finally { await rm(stage, { recursive: true, force: true }); }
+    } else await verifyManaged(globalDir);
+    return;
+  }
   await mkdir(globalDir, { recursive: true });
+  const source = fileURLToPath(new URL('./${OPEN_CODE_PLUGIN_DEPENDENCY_DIR}/', import.meta.url));
   const dirs = new Set([globalDir]);
   if (workdir && !['1', 'true'].includes(process.env.OPENCODE_DISABLE_PROJECT_CONFIG?.toLowerCase())) {
     for (let dir = workdir; ; dir = dirname(dir)) {
@@ -96,7 +115,7 @@ export async function seedConfig(configRoot = process.env.XDG_CONFIG_HOME || joi
     if ((await lstat(dir)).isSymbolicLink()) { await verifyManaged(dir); continue; }
     try { await access(dir, constants.W_OK); }
     catch (error) { if (error.code === 'EACCES' || error.code === 'EROFS') continue; throw error; }
-    await seedDirectory(dir, join(configRoot, kit));
+    await seedDirectory(dir, join(configRoot, kit), source);
   }
 }
 `;
@@ -116,12 +135,12 @@ export function withOpenCodePluginConfig(recipe: HarnessV1Bootstrap): HarnessV1B
     };
   });
   files.push(
-    { path: `${dir}/mcpjam-seed-config.mjs`, content: seedConfig },
-    { path: `${dir}/${dependencyDir}/package.json`, content: JSON.stringify(pluginManifest) },
-    { path: `${dir}/${dependencyDir}/package-lock.json`, content: JSON.stringify(pluginLock) },
+    { path: `${dir}/mcpjam-seed-config.mjs`, content: OPEN_CODE_PLUGIN_CONFIG_SOURCE },
+    { path: `${dir}/${OPEN_CODE_PLUGIN_DEPENDENCY_DIR}/package.json`, content: JSON.stringify(pluginManifest) },
+    { path: `${dir}/${OPEN_CODE_PLUGIN_DEPENDENCY_DIR}/package-lock.json`, content: JSON.stringify(pluginLock) },
   );
   return {
     ...recipe, files,
-    commands: [...recipe.commands, { command: `npm ci --prefix ${dependencyDir} --ignore-scripts --no-audit --no-fund` }],
+    commands: [...recipe.commands, { command: `npm ci --prefix ${OPEN_CODE_PLUGIN_DEPENDENCY_DIR} --ignore-scripts --no-audit --no-fund` }],
   };
 }
