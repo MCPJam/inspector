@@ -71,7 +71,7 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
   },
   progressProbe: {
     label: "Tool that reports progress",
-    hint: "Called once by each progress check, with a progress token, and again each time the server asks for a retry. Pick one that sends at least two progress updates while it works.",
+    hint: "Called once by each progress check, with a progress token, and again each time the server asks for a retry. Checking the token needs one progress update; checking that progress increases needs at least two.",
   },
   tasksProbe: {
     label: "Tool that creates a task",
