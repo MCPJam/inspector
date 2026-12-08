@@ -120,7 +120,9 @@ vi.mock("@/lib/apis/web/context", () => ({
 }));
 
 vi.mock("@/lib/session-token", () => ({
-  authFetch: vi.fn(async () => Response.json({})),
+  authFetch: vi.fn<typeof import("@/lib/session-token").authFetch>(
+    async () => Response.json({}),
+  ),
 }));
 
 vi.mock("@/stores/ui-playground-store", () => ({
@@ -146,6 +148,7 @@ vi.mock("../useProjects", () => ({
 function renderHostedServerState(
   dispatch = vi.fn(),
   options?: {
+    siblingServerFirst?: boolean;
     projectClientConfig?: {
       version: 1;
       clientCapabilities: Record<string, unknown>;
@@ -233,7 +236,26 @@ function renderHostedServerState(
         },
       } as any,
       effectiveActiveProjectId: "ws_1",
-      activeProjectServersFlat: [{ _id: "srv_asana", name: "asana" }],
+      activeProjectServersFlat: [
+        ...(options?.siblingServerFirst
+          ? [
+              {
+                _id: "srv_other_asana",
+                projectId: "ws_2",
+                name: "asana",
+                transportType: "http" as const,
+                enabled: true,
+              },
+            ]
+          : []),
+        {
+          _id: "srv_asana",
+          projectId: "ws_1",
+          name: "asana",
+          transportType: "http",
+          enabled: true,
+        },
+      ],
       logger: {
         info: vi.fn(),
         warn: vi.fn(),
@@ -279,20 +301,34 @@ describe("useServerState hosted OAuth callback guards", () => {
 
   it.each([true, false])(
     "pins local tool sign-in only for a saved secret (hasClientSecret: %s)",
-    (hasClientSecret) => {
+    async (hasClientSecret) => {
       config.hostedMode = false;
       window.history.replaceState({}, "", "/");
-      const { result } = renderHostedServerState();
+      const { authFetch } = await import("@/lib/session-token");
+      vi.mocked(authFetch).mockClear();
+      const { result } = renderHostedServerState(vi.fn(), {
+        siblingServerFirst: true,
+      });
       const server = result.current.activeProject?.servers.asana;
       if (!server) throw new Error("Missing saved server");
 
-      getScopeStepUpHostBridge()?.prepareRedirect?.(
-        { ...server, hasClientSecret },
-        { kind: "add" },
-      );
+      const candidate = { ...server, hasClientSecret };
+      const bridge = getScopeStepUpHostBridge();
+      await bridge?.resolveCredentialBinding?.(candidate, "existing");
+      await bridge?.hasExistingGrant?.(candidate);
+      bridge?.prepareRedirect?.(candidate, { kind: "add" });
 
       const marker = readHostedOAuthPendingMarker();
       if (hasClientSecret) {
+        const lookups = vi.mocked(authFetch).mock.calls.filter(
+          ([url]) => url === "/api/web/oauth/connections",
+        );
+        expect(lookups).toHaveLength(2);
+        for (const [, init] of lookups) {
+          expect(init?.body).toBe(
+            JSON.stringify({ projectId: "ws_1", serverId: "srv_asana" }),
+          );
+        }
         expect(marker).toMatchObject({
           surface: "project",
           projectId: "ws_1",

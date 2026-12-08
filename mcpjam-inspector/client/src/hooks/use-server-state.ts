@@ -1200,6 +1200,16 @@ export function useServerState({
 
   // The step-up lifecycle is module-level code; it reaches the project state
   // a hosted redirect needs through this bridge (see `scope-step-up`).
+  const resolveScopeStepUpTarget = useCallback((name: string) => {
+    const projectId = effectiveActiveProjectIdRef.current;
+    if (!projectId) return undefined;
+    const row = indexProjectServersByName(
+      activeProjectServersFlatRef.current ?? [],
+      projectId,
+    ).get(name);
+    if (row?.projectId !== projectId) return undefined;
+    return { projectId, serverId: row._id };
+  }, []);
   useEffect(
     () =>
       registerScopeStepUpHostBridge({
@@ -1207,16 +1217,16 @@ export function useServerState({
           if (!connectionId) return { kind: "none" };
           if (!HOSTED_MODE && !server.hasClientSecret)
             return { kind: "owned", credentialId: connectionId };
-          const projectId = effectiveActiveProjectIdRef.current;
-          const serverId = activeProjectServersFlatRef.current?.find(
-            (remote) => remote.name === server.name,
-          )?._id;
-          if (!projectId || !serverId) {
+          const target = resolveScopeStepUpTarget(server.name);
+          if (!target) {
             return { kind: "shared", credentialId: connectionId };
           }
           // Only a credential listed as the user's own (not the project's
           // shared one) is reauthorized in place.
-          const rows = await listOAuthConnections(projectId, serverId);
+          const rows = await listOAuthConnections(
+            target.projectId,
+            target.serverId,
+          );
           return !rows.shared &&
             rows.connections.some(
               (connection) => connection.connectionId === connectionId,
@@ -1226,12 +1236,12 @@ export function useServerState({
         },
         hasExistingGrant: async (server) => {
           if (!HOSTED_MODE && !server.hasClientSecret) return false;
-          const projectId = effectiveActiveProjectIdRef.current;
-          const serverId = activeProjectServersFlatRef.current?.find(
-            (remote) => remote.name === server.name,
-          )?._id;
-          if (!projectId || !serverId) return false;
-          const rows = await listOAuthConnections(projectId, serverId);
+          const target = resolveScopeStepUpTarget(server.name);
+          if (!target) return false;
+          const rows = await listOAuthConnections(
+            target.projectId,
+            target.serverId,
+          );
           return rows.shared || rows.connections.length > 0;
         },
         prepareRedirect: (server, connectionIntent, continuationId) => {
@@ -1252,9 +1262,7 @@ export function useServerState({
           const serverUrl = (server.config as { url?: unknown })?.url;
           const prepared = prepareHostedProjectOAuthRedirect({
             chatAuthContinuationId: continuationId,
-            serverId: activeProjectServersFlatRef.current?.find(
-              (remote) => remote.name === server.name,
-            )?._id,
+            serverId: resolveScopeStepUpTarget(server.name)?.serverId,
             serverName: server.name,
             serverUrl:
               typeof serverUrl === "string"
@@ -1270,7 +1278,7 @@ export function useServerState({
             );
         },
       }),
-    [prepareHostedProjectOAuthRedirect],
+    [prepareHostedProjectOAuthRedirect, resolveScopeStepUpTarget],
   );
 
   // Mid-session sign-in decides per call, from the host the user is
