@@ -157,6 +157,7 @@ import {
   useCallback,
   useMemo,
   useRef,
+  useSyncExternalStore,
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Braces, Loader2, RotateCcw } from "lucide-react";
@@ -729,6 +730,26 @@ function InvokingIndicator({
 }
 
 type CompareMode = "none" | "model" | "host";
+
+function useFirstTurnConnectionWaitExpired(waitingProjectId: string | null) {
+  const deadline = useMemo(() => {
+    let expired = false;
+    return {
+      getSnapshot: () => expired,
+      subscribe(onChange: () => void) {
+        if (!waitingProjectId || expired) return () => {};
+        const signal = AbortSignal.timeout(50_000);
+        const expire = () => {
+          expired = true;
+          onChange();
+        };
+        signal.addEventListener("abort", expire);
+        return () => signal.removeEventListener("abort", expire);
+      },
+    };
+  }, [waitingProjectId]);
+  return useSyncExternalStore(deadline.subscribe, deadline.getSnapshot);
+}
 
 export function PlaygroundMain({
   activeProjectId = null,
@@ -3223,7 +3244,7 @@ export function PlaygroundMain({
       ? (outOfCreditsReason ?? OUT_OF_CREDITS_MODEL_REASON)
       : null;
   const autoConnectEnabled = usePreferencesStore((s) => s.autoConnectServersEnabled);
-  const waitingForAutoConnectedServers =
+  const isFirstTurnConnecting =
     autoConnectEnabled &&
     isConvexAuthenticated &&
     !!convexProjectId &&
@@ -3232,11 +3253,14 @@ export function PlaygroundMain({
     !isEnvironmentMode &&
     !tester &&
     !(comparisonRecovery && !comparisonServersRestored) &&
-    Object.entries(servers).some(
-      ([name, server]) =>
-        server.connectionStatus === "connecting" ||
-        (server.connectionStatus === "connected" && !selectedServers.includes(name)),
+    Object.values(servers).some(
+      (server) => server.connectionStatus === "connecting",
     );
+  const autoConnectWaitExpired = useFirstTurnConnectionWaitExpired(
+    isFirstTurnConnecting ? convexProjectId : null,
+  );
+  const waitingForAutoConnectedServers =
+    isFirstTurnConnecting && !autoConnectWaitExpired;
   const submitDisabledReason =
     sendOutOfCreditsReason ??
     (waitingForAutoConnectedServers ? "Connecting MCP servers…" : undefined);
@@ -5064,7 +5088,12 @@ export function PlaygroundMain({
     }
 
     const connectionStatus = servers[serverName]?.connectionStatus;
-    if (connectionStatus === "connected") {
+    if (
+      connectionStatus === "connected" ||
+      (connectionStatus === "connecting" &&
+        isFirstTurnConnecting &&
+        autoConnectWaitExpired)
+    ) {
       return true;
     }
 
@@ -5095,8 +5124,10 @@ export function PlaygroundMain({
       setIsPreparingServerForSend(false);
     }
   }, [
+    autoConnectWaitExpired,
     ensureServersReady,
     isEnvironmentMode,
+    isFirstTurnConnecting,
     playgroundServerSelectorProps,
     serverName,
     servers,
