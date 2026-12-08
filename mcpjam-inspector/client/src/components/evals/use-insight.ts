@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import type { EvalSuiteRun } from "./types";
+import { describeConvexFailure } from "@/lib/convex-error";
 import { signInRequiredMessage } from "@/lib/sign-in-required";
 
 export type InsightStatus = "pending" | "completed" | "failed" | undefined;
@@ -121,22 +122,13 @@ function classifyInsightError(err: unknown): {
     };
   }
 
-  // Known structured rejections short-circuit ahead of the generic
-  // unavailable/permanent classification. Convex wraps mutation rejections
-  // with a "Server Error" prefix, so a spend-cap rejection would otherwise
-  // be misclassified as `unavailable: true` and the calling component
-  // hides the surface entirely (SuiteInsightsCollapsible returns null on
-  // unavailable). These are *rejections*, not unavailability — the
-  // feature works, the user is rate-limited / quota-bound.
-  // DEAD as written: the backend raises `billing_limit_reached` /
-  // `Limit "insightsPerDay"` from the entitlement helper, never this string,
-  // so an eval-surface cap currently falls through to the generic branch
-  // below and hides the band instead of explaining itself. Left in place
-  // rather than fixed here — this hook is document-keyed (it reads lifecycle
-  // off the `EvalSuiteRun` row with no subscription of its own) and pinned by
-  // its own suite, so it is deliberately NOT merged into `use-run-insights`.
-  // `classifyRunInsightError` there matches the strings the backend really
-  // emits, and is the reference when this one is repaired.
+  // Application refusals can carry the same "Server Error" wrapper as
+  // deployment errors. Their payload explains why the request was declined.
+  const failure = describeConvexFailure(err, raw);
+  if (failure.refusal) {
+    return { unavailable: false, permanent: false, message: failure.message };
+  }
+
   if (raw.includes("insights_daily_limit_reached")) {
     return {
       unavailable: false,

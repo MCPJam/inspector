@@ -205,6 +205,39 @@ describe("useInsight requested lifecycle", () => {
     expect(result.current.failedGeneration).toBe(true);
   });
 
+  it.each([
+    [
+      "ORGANIZATION_SPEND_BUDGET_REACHED",
+      "This organization's spend budget is reached. An owner or admin can raise it in Organization → Budget.",
+    ],
+    [
+      "VALIDATION",
+      "Choose an eligible judge model.",
+    ],
+  ])("preserves the judge control and shows the request rejection (%s)", async (code, message) => {
+    requestMutationMock.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          "[CONVEX M(goalCompletion:requestGoalCompletion)] [Request ID: deadbeef12345678] Server Error\n  Called by client",
+        ),
+        { data: { code, message } },
+      ),
+    );
+    const run = makeRun({ goalCompletionStatus: "failed" });
+    const { result } = renderHook(() =>
+      useInsight(run, config, { autoRequest: false }),
+    );
+
+    await act(async () => {
+      result.current.requestInsight(true);
+    });
+
+    expect(result.current.error).toBe(message);
+    expect(result.current.unavailable).toBe(false);
+    expect(result.current.requested).toBe(false);
+    expect(result.current.canRequest).toBe(true);
+  });
+
   it("resets `unavailable` when the run changes", async () => {
     // A run-specific failure (the backend throws "Suite run not found") matches
     // the unavailable heuristic; it must not keep the panel hidden for later
