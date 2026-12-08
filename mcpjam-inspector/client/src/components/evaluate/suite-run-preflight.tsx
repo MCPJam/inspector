@@ -140,30 +140,10 @@ export function runPreflight(input: {
     (gone ? removed : disconnected).push(ref);
   }
   const orgConfig = input.orgConfig;
-  if (orgConfig && orgRequiresOwnKeys(orgConfig)) {
-    // Under the policy the organization's own connections are the only
-    // source; "is the provider enabled" is subsumed by these problems.
-    const { messages, modelPickerBlocked } = orgConfigProblemsOf(
-      orgConfig,
-      input.models,
-      input.judge,
-      input.noOrgModels,
-      input.modelPickerCanReplace,
-    );
-    return {
-      disconnected,
-      removed,
-      refused: [...(input.refused ?? [])],
-      ...(input.refusalByEnvironment
-        ? { refusalByEnvironment: input.refusalByEnvironment }
-        : {}),
-      disabledProviders: [],
-      ...(messages.length > 0 ? { orgConfigProblems: messages } : {}),
-      ...(modelPickerBlocked ? { modelPickerBlocked } : {}),
-    };
-  }
+  // The strict policy already checks whether the model's connection can run it.
+  const checkProviderToggles = orgConfig && !orgRequiresOwnKeys(orgConfig);
   const disabledProviders = new Set<string>();
-  for (const { model, provider } of input.orgConfig ? input.models : []) {
+  for (const { model, provider } of checkProviderToggles ? input.models : []) {
     if (
       !provider ||
       provider === "none" ||
@@ -173,13 +153,19 @@ export function runPreflight(input: {
     )
       continue;
     if (
-      !input.orgConfig!.providers.some(
+      !orgConfig?.providers.some(
         (row) => row.providerKey === provider && row.enabled,
       )
     )
       disabledProviders.add(provider);
   }
-  const { messages } = orgConfigProblemsOf(orgConfig, input.models, input.judge);
+  const { messages, modelPickerBlocked } = orgConfigProblemsOf(
+    orgConfig,
+    input.models,
+    input.judge,
+    input.noOrgModels,
+    input.modelPickerCanReplace,
+  );
   return {
     disconnected,
     removed,
@@ -189,6 +175,7 @@ export function runPreflight(input: {
       : {}),
     disabledProviders: [...disabledProviders],
     ...(messages.length > 0 ? { orgConfigProblems: messages } : {}),
+    ...(modelPickerBlocked ? { modelPickerBlocked } : {}),
   };
 }
 
