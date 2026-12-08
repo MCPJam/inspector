@@ -219,6 +219,61 @@ describe("oauth conformance unit checks", () => {
     });
   });
 
+  it.each([307, 308])("grades the protected endpoint after a same-origin HTTP %i redirect", async (status) => {
+    const trackedRequest = jest.fn()
+      .mockResolvedValueOnce({ status, headers: { Location: "/protected" } })
+      .mockResolvedValueOnce({ status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+    const [validation, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      trackedRequest,
+    );
+
+    expect(validation.status).toBe("passed");
+    expect(rejection.status).toBe("passed");
+    expect(trackedRequest).toHaveBeenCalledTimes(2);
+    const originalRequest = trackedRequest.mock.calls[0][0];
+    expect(originalRequest).toMatchObject({
+      method: "POST",
+      headers: { Authorization: "Bearer invalid-access-token", "MCP-Protocol-Version": "2025-11-25" },
+      body: { method: "initialize", id: 999 },
+    });
+    expect(trackedRequest.mock.calls[1][0]).toEqual({
+      ...originalRequest,
+      url: "https://mcp.example.com/protected",
+    });
+  });
+
+  it("does not resend the probe when a redirect response already contains its result", async () => {
+    const trackedRequest = jest.fn().mockResolvedValue({
+      status: 307,
+      headers: { Location: "/protected" },
+      body: { jsonrpc: "2.0", id: 999, result: {} },
+    });
+    const [validation, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      trackedRequest,
+    );
+
+    expect(validation.status).toBe("failed");
+    expect(rejection).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+    expect(trackedRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not follow a token probe redirect to another origin", async () => {
+    const trackedRequest = jest.fn().mockResolvedValue({
+      status: 307,
+      headers: { Location: "https://elsewhere.example.com/protected" },
+    });
+    const [validation, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      trackedRequest,
+    );
+
+    expect(validation).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+    expect(rejection).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+    expect(trackedRequest).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a probe timeout as could-not-run, not as a violation", async () => {
     const [validation, rejection] = await runInvalidTokenChecks(
       normalizeOAuthConformanceConfig(baseNegativeInput.config),

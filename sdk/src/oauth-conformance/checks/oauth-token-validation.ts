@@ -6,6 +6,7 @@ import { buildUnauthenticatedMcpRequest } from "./oauth-server-obligations.js";
 type Verdict = Pick<StepResult, "step" | "status" | "skipReason" | "durationMs" | "error">;
 const REQUEST_ID = 999;
 const REJECTION_FORMAT = "oauth_invalid_token";
+const MAX_REDIRECTS = 20;
 
 function isProbeReply(message: unknown): message is { result?: unknown; error?: unknown } {
   return (
@@ -16,6 +17,30 @@ function isProbeReply(message: unknown): message is { result?: unknown; error?: 
     "id" in message &&
     message.id === REQUEST_ID
   );
+}
+
+function hasProbeResult(body: unknown, headers: Headers): boolean {
+  const replies =
+    typeof body === "string" && isEventStream(headers.get("content-type") ?? "")
+      ? parseSseEvents(body).filter((event) => event.terminated).map((event) => event.json)
+      : [body];
+  return replies.some((reply) => isProbeReply(reply) && "result" in reply);
+}
+
+function probeRedirectUrl(url: string, status: number, headers: Headers): string | undefined {
+  if (status !== 307 && status !== 308) return;
+  const location = headers.get("location");
+  if (!location || !URL.canParse(location, url)) return;
+  const source = new URL(url);
+  const target = new URL(location, source);
+  if (
+    target.origin !== source.origin ||
+    target.protocol !== source.protocol ||
+    target.username ||
+    target.password
+  ) return;
+  target.hash = "";
+  return target.href;
 }
 
 // Streamable HTTP may keep the connection open after replying. Keep the
@@ -80,7 +105,24 @@ export async function runInvalidTokenChecks(
     verdict(REJECTION_FORMAT, "skipped", message, "not-applicable");
   let response: Awaited<ReturnType<TrackedRequestFn>>;
   try {
-    response = await trackedRequest(request, { redirect: "manual", readBody: readInvalidTokenResponse });
+    const startUrl = new URL(request.url);
+    startUrl.hash = "";
+    let url = request.url;
+    const visited = new Set([startUrl.href]);
+    for (;;) {
+      response = await trackedRequest({ ...request, url }, { redirect: "manual", readBody: readInvalidTokenResponse });
+      const headers = new Headers(response.headers);
+      if (hasProbeResult(response.body, headers)) {
+        return [
+          verdict(VALIDATION, "failed", "The server returned a JSON-RPC result for a request with an invalid access token."),
+          notARejection("The server returned a result, so there is no rejection to check."),
+        ];
+      }
+      const next = probeRedirectUrl(url, response.status, headers);
+      if (!next || visited.has(next) || visited.size > MAX_REDIRECTS) break;
+      visited.add(next);
+      url = next;
+    }
   } catch (error) {
     config.signal?.throwIfAborted();
     const detail = error instanceof Error ? error.message : String(error);
@@ -92,16 +134,6 @@ export async function runInvalidTokenChecks(
 
   const headers = new Headers(response.headers);
   const body: unknown = response.body;
-  const replies =
-    typeof body === "string" && isEventStream(headers.get("content-type") ?? "")
-      ? parseSseEvents(body).filter((event) => event.terminated).map((event) => event.json)
-      : [body];
-  if (replies.some((reply) => isProbeReply(reply) && "result" in reply)) {
-    return [
-      verdict(VALIDATION, "failed", "The server returned a JSON-RPC result for a request with an invalid access token."),
-      notARejection("The server returned a result, so there is no rejection to check."),
-    ];
-  }
 
   const challenge = hasBearerChallenge(headers.get("www-authenticate") ?? undefined);
   const invalidTokenError =
