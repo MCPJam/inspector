@@ -37,10 +37,15 @@ function property(object: unknown, key: string): unknown {
 }
 
 function mayBeAbsent(schema: unknown, path: readonly string[]): boolean {
+  const dialect = property(schema, "$schema");
   for (const key of path) {
     const type = property(schema, "type");
     if (type === "null" || (Array.isArray(type) && type.includes("null"))) {
-      return true;
+      const nullParent = checkToolArgs(
+        { $schema: dialect, type: "object", properties: { parent: schema } },
+        { parent: null },
+      );
+      if (nullParent.verdict === "valid") return true;
     }
     const required = property(schema, "required");
     if (!Array.isArray(required) || !required.includes(key)) return true;
