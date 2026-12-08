@@ -70,7 +70,7 @@ export type ConsentRefusal = {
 /** The backend's answer about this request. Retrying will not change it. */
 export class ConsentRefusedError extends Error {
   constructor(readonly refusal: ConsentRefusal) {
-    super(`Mock consent refused: ${refusal.reason}`);
+    super("MCPJam refused this sign-in request.");
   }
 }
 
@@ -125,7 +125,7 @@ async function send<T>(
   if (response.ok && payload) return payload as T;
   const refusal = response.ok ? null : readRefusal(response.status, payload);
   if (refusal) throw new ConsentRefusedError(refusal);
-  throw new Error(`MCPJam answered with status ${response.status}.`);
+  throw new Error("MCPJam couldn't answer this sign-in request. Try again.");
 }
 
 export function readConsentRequest(target: ConsentTarget, token: string) {
@@ -140,6 +140,9 @@ export async function decideConsent(
 ) {
   const answer = await send<{ redirectTo?: unknown }>(target, token, decision);
   const url = httpUrl(answer.redirectTo);
-  if (!url) throw new Error("MCPJam sent an address that isn't http(s).");
+  if (!url)
+    throw new Error(
+      "MCPJam sent a sign-in link this page can't open. Start sign-in again.",
+    );
   return url.href;
 }

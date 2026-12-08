@@ -11,8 +11,7 @@ const PROBLEMS: Record<string, (host: string) => string> = {
   unreachable: (host) => `MCPJam couldn't connect to ${host}.`,
   bad_status: (host) =>
     `${host} answered with an error instead of the document.`,
-  malformed: (host) =>
-    `The document at ${host} isn't a client metadata document MCPJam can read.`,
+  malformed: (host) => `${host} sent app details MCPJam can't read.`,
 };
 
 /** The heading and lines for a refusal. */
@@ -43,7 +42,7 @@ export function refusalText(
     ],
     browser_mismatch: [
       "Finish sign-in in the browser that started it",
-      "MCPJam answers a sign-in request only in the browser that started it, and this sign-in started in another one. MCPJam sent no code.",
+      "This sign-in started in another browser, so MCPJam sent no code.",
       `Continue in that browser, or start sign-in again from ${client} in this one. If you didn't start this sign-in, close this tab.`,
     ],
     client_document_unreadable: [
