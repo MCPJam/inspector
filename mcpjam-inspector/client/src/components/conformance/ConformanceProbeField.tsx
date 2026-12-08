@@ -17,7 +17,7 @@ import {
 } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
-import { Input } from "@mcpjam/design-system/input";
+import { ConformanceToolNameInput } from "./ConformanceToolNameInput";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import {
@@ -428,19 +428,12 @@ export function ConformanceProbeField({
           : copy.hint}
       </p>
       {enterToolName ? (
-        <>
-          <Input
-            id={id}
-            list={id + "-tools"}
-            placeholder="Enter tool name"
-            aria-describedby={id + "-hint"}
-            value={probe?.toolName ?? ""}
-            onChange={(event) => changeTool(event.target.value || NONE)}
-          />
-          <datalist id={id + "-tools"}>
-            {allTools.map((tool) => <option key={tool.name} value={tool.name} />)}
-          </datalist>
-        </>
+        <ConformanceToolNameInput
+          id={id}
+          tools={allTools}
+          value={probe?.toolName ?? ""}
+          onChange={(value) => changeTool(value || NONE)}
+        />
       ) : (
         <Select
           value={toolName}
