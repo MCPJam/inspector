@@ -297,6 +297,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
   },
+  "modern-stream-notifications-relate-to-request": {
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
+  },
   "modern-subscription-ack-precedes-notifications": {
     title: "Subscription Acknowledgement Ordering",
     description:
