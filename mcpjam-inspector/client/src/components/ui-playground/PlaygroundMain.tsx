@@ -220,7 +220,7 @@ import {
   useResumedThreadPersistence,
 } from "@/hooks/use-resumed-thread-persistence";
 import { Button } from "@mcpjam/design-system/button";
-import { UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
+import { OTHER_CHAT_UNKNOWN_TURN_NOTICE, UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
 import {
   Tooltip,
   TooltipContent,
@@ -1579,6 +1579,8 @@ export function PlaygroundMain({
     isStreaming,
     disableForAuthentication,
     stoppedTurnSendBlock,
+    confirmOtherChatsChecked,
+    confirmingOtherChatsChecked,
     submitBlocked: baseSubmitBlocked,
     requireToolApproval,
     setRequireToolApproval,
@@ -2513,9 +2515,10 @@ export function PlaygroundMain({
       profile: previewedHost?.config, messages, status, pendingElicitations,
       respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
       appStepRecorder: appStepRecording,
+      refusesApprovals: () => Boolean(stoppedTurnSendBlock) || conversationSendBlockedRef.current,
     });
   }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
-    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, stoppedTurnSendBlock, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
@@ -6641,6 +6644,9 @@ export function PlaygroundMain({
       {stoppedTurnSendBlock === UNKNOWN_TURN_NOTICE && (
         <Button variant="outline" size="sm" onClick={() => void handleNewChat()}>Start a new chat</Button>
       )}
+      {stoppedTurnSendBlock === OTHER_CHAT_UNKNOWN_TURN_NOTICE && (
+        <Button variant="outline" size="sm" disabled={confirmingOtherChatsChecked} onClick={() => void confirmOtherChatsChecked()}>I've checked it</Button>
+      )}
     </div>
   ) : null;
   const apiSessionNotice = apiSessionViewOnly ? (
@@ -7145,7 +7151,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
-                              onResetChat={resetChat}
+                              onResetChat={handleResetAllChats}
                             />
                           </div>
                         )}
@@ -7219,7 +7225,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
-                              onResetChat={resetChat}
+                              onResetChat={handleResetAllChats}
                             />
                           </div>
                         )}
@@ -7279,12 +7285,12 @@ export function PlaygroundMain({
                       restoringTarget === null &&
                       !studyComposerBlocked
                     }
-                    onToolApprovalResponse={(response) => {
-                      if (!conversationSendBlockedRef.current)
-                        return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
+                    onToolApprovalResponse={stoppedTurnSendBlock ? undefined : (response) =>
+                      conversationSendBlockedRef.current
+                        ? Promise.resolve(false)
+                        : playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
                           ...response, kind: "decide", request,
-                        }));
-                    }}
+                        }))}
                     toolRenderOverrides={mergedToolRenderOverrides}
                     mcpToolResultImageRendering={
                       effectiveMcpToolResultImageRendering
@@ -7419,7 +7425,7 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
-                      onResetChat={resetChat}
+                      onResetChat={handleResetAllChats}
                     />
                   </div>
                 )}
@@ -8218,7 +8224,7 @@ export function PlaygroundMain({
                                     errorMessage.isMCPJamPlatformError
                                   }
                                   onRetry={errorRetryHandler}
-                                  onResetChat={resetChat}
+                                  onResetChat={handleResetAllChats}
                                 />
                               </div>
                             )}
@@ -8326,9 +8332,11 @@ export function PlaygroundMain({
       <ElicitationRequestDialog
         key={pendingElicitations[0]?.rendezvousId ?? "none"}
         request={pendingElicitations[0] ?? null}
-        onRespond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
-          kind: "answer", request, action: answer.action, content: answer.content,
-        }))}
+        onRespond={async (answer) => {
+          await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+            kind: "answer", request, action: answer.action, content: answer.content,
+          }));
+        }}
         loading={elicitationResponding}
       />
       <PlaygroundLocalElicitation
