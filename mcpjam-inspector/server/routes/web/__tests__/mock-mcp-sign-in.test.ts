@@ -67,6 +67,12 @@ const descriptor = (ask: "on-connect" | "when-needed") => ({
   registration: { dynamic: true, clientIdMetadataDocuments: true, preregistered: false },
   tokens: { accessTokenSeconds: 3600, refreshTokens: true, refreshTokenDays: 30 },
 });
+/** On-connect mocks with challenge faults on. */
+const FAULTED: Record<string, string[]> = {
+  ocbare: ["bare-challenge"],
+  ocnone: ["no-challenge-header"],
+  ocmeta: ["metadata-only-in-header", "no-scope-in-challenge"],
+};
 const saved = (text: string) => ({ from: "saved", cases: [{ result: { content: [{ type: "text", text }] } }] });
 const resolved = {
   mockId: "wn",
@@ -101,6 +107,8 @@ function backend(url: string, headers: Record<string, string>, body: Record<stri
   if (body.anonymous === true) {
     if (!service) return Response.json({ code: "MOCK_UNAUTHORIZED" }, { status: 401 });
     if (body.mockId === "oc") return Response.json({ descriptor: descriptor("on-connect") });
+    const faults = FAULTED[String(body.mockId)];
+    if (faults) return Response.json({ descriptor: { ...descriptor("on-connect"), mockId: body.mockId, faults } });
     if (body.mockId === "plain") return Response.json({ descriptor: { mockId: "plain", signIn: false } });
     return Response.json({ ...resolved, descriptor: descriptor("when-needed") });
   }
@@ -176,6 +184,15 @@ describe("a request with no bearer, to a mock that asks on connect", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0].body).toEqual({ mockId: "oc", anonymous: true });
     expect(seen[0].headers["x-inspector-service-token"]).toBe(SERVICE);
+  });
+
+  it("sends the challenge the mock's challenge faults shape", async () => {
+    const challenge = async (mockId: string) => (await rpc(mockId, { method: "tools/list" })).headers.get("www-authenticate");
+    expect(await challenge("ocbare")).toBe("Bearer");
+    expect(await challenge("ocnone")).toBeNull();
+    expect(await challenge("ocmeta")).toBe(
+      'Bearer resource_metadata="https://app.test/.well-known/oauth-protected-resource/api/web/mock-mcp/ocmeta?via=challenge"',
+    );
   });
 
   it("answers a 2025-03-26 initialize with the revision error, not a challenge", async () => {

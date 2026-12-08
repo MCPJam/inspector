@@ -131,6 +131,19 @@ describe("the discovery documents", () => {
     expect(body.client_id_metadata_document_supported).toBeUndefined();
   });
 
+  it("serves each document only where the mock's metadata faults put it", async () => {
+    const at = async (path: string) => (await app.request(`/.well-known/${path}`)).status;
+    const prm = "oauth-protected-resource/api/web/mock-mcp/m1";
+    const as = "oauth-authorization-server/api/web/mock-auth/m1";
+    answers.descriptor = () => Response.json({ ...descriptor, faults: ["metadata-only-in-header", "authorization-server-moved"] });
+    expect([await at(prm), await at(`${prm}?via=challenge`), await at(as), await at(`${as}/moved`)]).toEqual([404, 200, 404, 200]);
+    const moved = (await (await app.request(`/.well-known/${as}/moved`)).json()) as { issuer: string };
+    expect(moved.issuer).toBe("https://app.test/api/web/mock-auth/m1/moved");
+    resetSignInDescriptorsForTests();
+    answers.descriptor = () => Response.json({ ...descriptor, faults: ["no-resource-metadata"] });
+    expect([await at(prm), await at(as), await at(`${as}/moved`)]).toEqual([404, 200, 404]);
+  });
+
   it("answers 404 for a mock without sign-in, or with the flag off", async () => {
     answers.descriptor = () => Response.json({ mockId: "m1", signIn: false });
     const response = await app.request("/.well-known/oauth-protected-resource/api/web/mock-mcp/m1");
@@ -292,7 +305,7 @@ describe("token and revoke", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("pragma")).toBe("no-cache");
-    expect(seen[0]).toMatchObject({
+    expect(seen.find((s) => s.endpoint === "token")).toMatchObject({
       endpoint: "token",
       body: {
         mockId: "m1",
@@ -300,6 +313,21 @@ describe("token and revoke", () => {
         authorization: "Basic Y2w6c2VjcmV0",
       },
     });
+  });
+
+  it("holds the token answer 20 seconds while slow-token is on, and never revocation", async () => {
+    answers.descriptor = () => Response.json({ ...descriptor, faults: ["slow-token"] });
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const pending = app.request(`${ISSUER}/token`, form({ grant_type: "refresh_token", refresh_token: "r" }));
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(seen.map((s) => s.endpoint)).toEqual(["descriptor"]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await pending).status).toBe(200);
+      expect((await app.request(`${ISSUER}/revoke`, form({ token: "r" }))).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses a body that is not a form", async () => {

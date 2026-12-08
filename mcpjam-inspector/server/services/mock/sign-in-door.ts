@@ -10,9 +10,11 @@
  */import {
   decideMockAuth,
   mockAuthResponse,
+  mockChallengeMetadataUrl,
   readMockRequestBody,
   unauthorizedChallenge,
   type MockAuthHost,
+  type MockAuthSettings,
 } from "@mcpjam/sdk/mocks";
 import { HOSTED_MODE, MCPJAM_HOSTED_ORIGIN } from "../../config.js";
 import type { ManagerCallerContext } from "../../routes/web/auth.js";
@@ -94,8 +96,9 @@ export async function admitAnonymous(
   }
   // `on-connect`: the body is read first, so a client older than sign-in
   // discovery gets the revision error rather than a challenge it cannot follow.
+  const settings = descriptorSettings(descriptor);
   const decision = decideMockAuth({
-    settings: descriptorSettings(descriptor),
+    settings,
     body: await readMockRequestBody(request),
     caller: undefined,
     resourceMetadata,
@@ -103,8 +106,18 @@ export async function admitAnonymous(
   return mockAuthResponse(
     decision.kind === "http" || decision.kind === "revision"
       ? decision
-      : { kind: "http", challenge: unauthorizedChallenge({ resourceMetadata, scopes: descriptor.baseScopes }) },
+      : { kind: "http", challenge: doorChallenge(settings, resourceMetadata) },
   );
+}
+
+/** The 401 challenge the door sends itself, shaped by the mock's challenge faults as the gate's are. */
+function doorChallenge(settings: MockAuthSettings, resourceMetadata: string, invalidToken = false) {
+  return unauthorizedChallenge({
+    resourceMetadata: mockChallengeMetadataUrl(settings, resourceMetadata),
+    scopes: settings.baseScopes,
+    faults: settings.faults,
+    ...(invalidToken && { invalidToken: true, description: INVALID_TOKEN }),
+  });
 }
 
 // The token door's refusal does not tell a token for another mock from an
@@ -127,11 +140,8 @@ export async function signInRefusal(mockId: string, kind: MockRefusalKind): Prom
     answer = undefined; // the refusal below still says what to do, without the challenge
   }
   if (!urls || !answer?.descriptor.signIn) return mockRefusalResponse(kind);
-  const challenge = unauthorizedChallenge({
-    resourceMetadata: urls.resourceMetadata,
-    scopes: answer.descriptor.baseScopes,
-    ...(kind === "sign_in_invalid" && { invalidToken: true, description: INVALID_TOKEN }),
-  });
+  const settings = descriptorSettings(answer.descriptor);
+  const challenge = doorChallenge(settings, urls.resourceMetadata, kind === "sign_in_invalid");
   return mockAuthResponse({ kind: "http", challenge });
 }
 
