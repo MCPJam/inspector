@@ -1,4 +1,4 @@
-import { drainFrames, parseSseEvents, sseRetryMs, type RawSseEvent } from "./raw-capture.js";
+import { drainFrames, parseSseEvents, sseRetryMs, validateStream, type RawSseEvent } from "./raw-capture.js";
 import { baseHeaders, type RawHttpResult } from "./raw-http.js";
 import type { RawHttpCheckContext } from "./types.js";
 
@@ -160,6 +160,7 @@ interface CallBack {
 async function readCallBack(
   ctx: RawHttpCheckContext,
   headers: Headers,
+  requestMethod: string,
   deadline: number,
   isAnswer: (event: RawSseEvent) => boolean,
   inspectAllMessages: boolean
@@ -195,7 +196,9 @@ async function readCallBack(
     if (!response.body) {
       return { status: response.status, events, text, sessionId };
     }
+    const utf8 = { invalid: false };
     const reader = response.body
+      .pipeThrough(validateStream(utf8))
       .pipeThrough(new TextDecoderStream(), { signal })
       .getReader();
     let buffer = "";
@@ -230,6 +233,11 @@ async function readCallBack(
     }
     const timedOut = controller.signal.aborted;
     if (inspectAllMessages && !timedOut) events.push(...parseSseEvents(buffer));
+    ctx.recorder?.recordEncoding(requestMethod, {
+      status: response.status,
+      sse: events,
+      utf8,
+    });
     return { status, events, text, sessionId, timedOut, bodyError };
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
@@ -359,6 +367,7 @@ export async function resumePolledStream(
     const callBack = await readCallBack(
       ctx,
       headers,
+      requestMethod,
       deadline,
       isAnswer,
       options.inspectAllMessages === true

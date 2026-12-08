@@ -10,6 +10,19 @@ import {
   parseSseEvents,
 } from "../../src/mcp-conformance/raw-capture.js";
 import { createFixtureHandler } from "../support/dual-era-fixture.js";
+import { WireObservationRecorder } from "../../src/mcp-conformance/wire-observations.js";
+import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
+import { observeListenStream } from "../../src/mcp-conformance/raw-listen.js";
+import {
+  rawRequest,
+  resumePolledStream,
+} from "../../src/mcp-conformance/raw-http.js";
+import { createNegotiationProbeHold } from "../../src/mcp-conformance/negotiation-probes.js";
+import {
+  UTF8_CHECK,
+  withRecordedUtf8,
+} from "../../src/mcp-conformance/checks/messages-utf8.js";
+import { couldNotRunResult } from "../../src/mcp-conformance/checks/helpers.js";
 
 const ID = "messages-utf8-encoded";
 const encoder = new TextEncoder();
@@ -178,4 +191,126 @@ it("includes a later reply from another check", async () => {
   expect(
     checks.find((check) => check.id === "protocol-invalid-method-error")?.status
   ).toBe("passed");
+});
+
+function context(protocolVersion: McpProtocolVersion, fetchFn: typeof fetch) {
+  const serverUrl = "http://localhost/mcp";
+  const config = normalizeMCPConformanceConfig({
+    serverUrl,
+    protocolVersion,
+    fetchFn,
+  });
+  return {
+    config,
+    serverUrl,
+    fetchFn,
+    recorder: new WireObservationRecorder(),
+  };
+}
+
+function grade(recorder: WireObservationRecorder) {
+  return withRecordedUtf8(
+    couldNotRunResult(UTF8_CHECK, "Ping timed out"),
+    recorder
+  );
+}
+
+const eventHeaders = { "content-type": "text/event-stream" };
+const badEvent =
+  'data: {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","name":"ñ"}}\n\n';
+
+it("uses valid replies even when a ping timeout later skips the check", async () => {
+  const ctx = context("2025-11-25", async () =>
+    Response.json({ jsonrpc: "2.0", id: 1, result: {} })
+  );
+  expect(grade(ctx.recorder).skipReason).toBe("could-not-run");
+  await rawRequest(ctx, {
+    body: { jsonrpc: "2.0", id: 1, method: "initialize" },
+  });
+  expect(grade(ctx.recorder).status).toBe("passed");
+});
+
+it("checks a JSON-RPC error inside a later HTTP 401", async () => {
+  const check = await run(
+    "2026-07-28",
+    (message) =>
+      new Response(
+        Buffer.from(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: JSON.parse(message).id,
+            error: { code: -32001, message: "ñ" },
+          }),
+          "latin1"
+        ),
+        { status: 401, headers: { "content-type": "application/json" } }
+      )
+  );
+  expect(check?.status).toBe("failed");
+});
+
+it("keeps discovery byte evidence out of legacy schema validation", async () => {
+  const recorder = new WireObservationRecorder();
+  const hold = createNegotiationProbeHold(recorder, true);
+  const capture = createCapturingFetch(
+    async () =>
+      new Response(
+        Buffer.from(
+          '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"ñ"}}',
+          "latin1"
+        ),
+        { status: 404, headers: { "content-type": "application/json" } }
+      )
+  );
+  await capture.fetch("http://localhost/mcp", {
+    method: "POST",
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "server/discover" }),
+  });
+  expect(hold.hold(capture.exchanges[0]!)).toBe(true);
+  hold.settle("legacy");
+  expect(recorder.size).toBe(0);
+  expect(grade(recorder)).toMatchObject({
+    status: "failed",
+    details: { method: "server/discover" },
+  });
+});
+
+it("checks subscription bytes before the listener decodes the reply", async () => {
+  const ctx = context(
+    "2026-07-28",
+    async () =>
+      new Response(Buffer.from(badEvent, "latin1"), { headers: eventHeaders })
+  );
+  const observation = await observeListenStream(ctx, {
+    id: 1,
+    filter: { toolsListChanged: true },
+    protocolVersion: "2026-07-28",
+  });
+  expect(observation.outcome).toBe("completed");
+  expect(grade(ctx.recorder)).toMatchObject({
+    status: "failed",
+    details: { method: "subscriptions/listen" },
+  });
+});
+
+it("checks the bytes of a resumed GET against its original request", async () => {
+  const ctx = context(
+    "2025-11-25",
+    async (_, init) =>
+      new Response(
+        init?.method === "GET"
+          ? Buffer.from(badEvent, "latin1")
+          : "id: first\nretry: 0\ndata:\n\n",
+        { headers: eventHeaders }
+      )
+  );
+  const first = await rawRequest(ctx, {
+    body: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+  });
+  const answer = await resumePolledStream(ctx, first);
+  expect(answer.resumed?.gotResponse).toBe(true);
+  expect(grade(ctx.recorder)).toMatchObject({
+    status: "failed",
+    details: { method: "tools/list" },
+  });
 });

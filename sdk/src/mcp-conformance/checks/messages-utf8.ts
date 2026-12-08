@@ -16,36 +16,34 @@ const metadata = {
 export const UTF8_CHECK: MCPClientCheckDefinition = {
   ...metadata,
   async run({ recorder }) {
-    if (!recorder?.size) {
-      return couldNotRunResult(
-        metadata,
-        "No JSON-RPC reply was available to check."
-      );
-    }
-    return withRecordedUtf8(passedResult(metadata, 0), recorder);
+    return gradeUtf8(recorder);
   },
 };
 
-// A later check may have received bad bytes too. An unrelated connection
-// failure without byte evidence cannot establish an encoding violation.
+// The connection guard may skip a check after a timeout. Judge the replies
+// already received and those that arrived later, preserving setup gaps.
 export function withRecordedUtf8(
   check: MCPCheckResult,
   recorder: WireObservationRecorder
 ): MCPCheckResult {
   if (check.id !== ID || isMissingInputCheck(check)) return check;
-  const method = recorder.invalidUtf8On;
+  return gradeUtf8(recorder, check.durationMs);
+}
+
+function gradeUtf8(
+  recorder: WireObservationRecorder | undefined,
+  durationMs = 0
+): MCPCheckResult {
+  const method = recorder?.invalidUtf8On;
   if (method) {
     return failedResult(
       metadata,
-      check.durationMs,
+      durationMs,
       `The server sent invalid UTF-8 in its reply to ${method}.`,
       { method }
     );
   }
-  return check.status === "failed"
-    ? couldNotRunResult(
-        metadata,
-        check.error?.message ?? "Could not connect to the server."
-      )
-    : check;
+  return recorder?.hasUtf8Reply
+    ? passedResult(metadata, durationMs)
+    : couldNotRunResult(metadata, "No JSON-RPC reply was available to check.");
 }

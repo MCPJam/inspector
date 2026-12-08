@@ -182,14 +182,52 @@ function idEchoMismatchOf(
   return { sent, echoed };
 }
 
+/** March 2025 also allows a batch of messages. */
+function isRpcPayload(value: unknown): boolean {
+  return Array.isArray(value)
+    ? value.some((item) => asRecord(item)?.jsonrpc === "2.0")
+    : asRecord(value)?.jsonrpc === "2.0";
+}
+
 export class WireObservationRecorder {
-  private readonly encodings: Array<{
-    method: string;
-    utf8: { invalid: boolean };
-  }> = [];
+  // A live stream updates the same flag as more chunks arrive.
+  private readonly encodings = new Map<{ invalid: boolean }, string>();
 
   get invalidUtf8On(): string | undefined {
-    return this.encodings.find(({ utf8 }) => utf8.invalid)?.method;
+    for (const [utf8, method] of this.encodings) {
+      if (utf8.invalid) return method;
+    }
+    return undefined;
+  }
+
+  private sawEncodedMessage = false;
+
+  get hasUtf8Reply(): boolean {
+    return this.sawEncodedMessage;
+  }
+
+  // A JSON-RPC error is still a message, even on HTTP 401. An HTML login
+  // page is not. Live streams can gain frames after the headers arrive.
+  recordEncoding(
+    method: string,
+    response: {
+      utf8?: { invalid: boolean };
+      json?: unknown;
+      sse?: readonly RawSseEvent[];
+      status: number;
+      headers?: Record<string, string>;
+    }
+  ): void {
+    const { utf8, json, sse, status, headers } = response;
+    if (!utf8) return;
+    const isMessage = isRpcPayload(json) || sse?.some((event) => isRpcPayload(event.json));
+    if (isMessage) this.sawEncodedMessage = true;
+    const jsonBody =
+      headers?.["content-type"]?.split(";")[0]?.trim().toLowerCase() ===
+      "application/json";
+    if (isMessage || (status >= 200 && status < 300 && (jsonBody || sse))) {
+      this.encodings.set(utf8, method);
+    }
   }
 
   private readonly entries: ObservedWireMessage[] = [];
@@ -217,24 +255,7 @@ export class WireObservationRecorder {
     const request = asRecord(exchange.request.json);
     const requestMethod =
       typeof request?.method === "string" ? request.method : undefined;
-    // Ignore HTTP login pages and gateway errors. A JSON-RPC error is still
-    // a protocol message, even when it comes with a non-2xx status.
-    const { status, utf8, json, sse, headers } = exchange.response;
-    const isJson =
-      headers["content-type"]?.split(";")[0]?.trim().toLowerCase() ===
-      "application/json";
-    if (
-      utf8 &&
-      status !== 401 &&
-      ((status >= 200 && status < 300 && ((requestMethod && isJson) || sse)) ||
-        asRecord(json)?.jsonrpc === "2.0" ||
-        sse?.some((event) => asRecord(event.json)?.jsonrpc === "2.0"))
-    ) {
-      this.encodings.push({
-        method: requestMethod ?? exchange.request.method,
-        utf8,
-      });
-    }
+    this.recordEncoding(requestMethod ?? exchange.request.method, exchange.response);
     this.recordResponseHeaders(requestMethod ?? exchange.request.method, exchange.response.headers);
     const requestId = request?.id as ObservedRequestId;
     const sseStream: SseStreamOrigin | undefined =
@@ -255,6 +276,13 @@ export class WireObservationRecorder {
   /** A frame read off an SSE answer after its exchange was recorded. */
   recordSseFrame(exchange: RawExchange, frame: RawSseEvent): void {
     const live = this.liveStreams.get(exchange);
+    if (exchange.response.utf8 && isRpcPayload(frame.json)) {
+      this.sawEncodedMessage = true;
+      this.encodings.set(
+        exchange.response.utf8,
+        live?.sseStream.requestMethod ?? exchange.request.method
+      );
+    }
     if (!live || frame.json === undefined) return;
     this.recordMessages(exchange, [frame.json], live.sseStream, live.origin);
   }

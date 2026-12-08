@@ -283,7 +283,7 @@ export function decodeResponseBody(
 // The normal decoder replaces bad bytes with U+FFFD, which is also valid
 // text. Check the original chunks separately, including a partial final code
 // point only on a clean EOF. Never change the bytes delivered to the client.
-function validateStream(
+export function validateStream(
   utf8: { invalid: boolean }
 ): TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -374,6 +374,16 @@ function sseFrameTap(
   });
 }
 
+/** Keep normal replacement decoding for other checks when validation fails. */
+export function decodeUtf8(bytes: ArrayBuffer, utf8: { invalid: boolean }): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    utf8.invalid = true;
+    return new TextDecoder().decode(bytes);
+  }
+}
+
 async function captureResponse(
   response: Response,
   options: CaptureOptions,
@@ -417,13 +427,7 @@ async function captureResponse(
   let bodyText = "";
   let bodyError: string | undefined;
   try {
-    const bytes = await clone.arrayBuffer();
-    try {
-      bodyText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      utf8.invalid = true;
-      bodyText = new TextDecoder().decode(bytes);
-    }
+    bodyText = decodeUtf8(await clone.arrayBuffer(), utf8);
   } catch (error) {
     bodyError = error instanceof Error ? error.message : String(error);
   }

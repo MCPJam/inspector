@@ -47,8 +47,11 @@ export function createNegotiationProbeHold(
       return true;
     },
     settle(era) {
-      if (era === "modern") {
-        for (const exchange of held) recorder.recordExchange(exchange);
+      for (const exchange of held) {
+        // Even a rejected discovery speaks JSON-RPC. Its encoding applies
+        // across revisions, but its schema does not belong to a legacy run.
+        if (era === "modern") recorder.recordExchange(exchange);
+        else recorder.recordEncoding("server/discover", exchange.response);
       }
       held = [];
       active = false;
