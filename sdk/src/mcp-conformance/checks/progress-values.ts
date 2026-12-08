@@ -284,7 +284,7 @@ export async function runLegacyProgressCheck(
                 },
               },
             }),
-            { sessionId, protocolVersion }
+            { sessionId, protocolVersion, inspectAllMessages: observeSse }
           ),
         badArgs: async (toolName, args, httpStatus) => {
           // On a 401 the login is the gap to report, not the arguments.

@@ -6,9 +6,14 @@ const VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as con
 type Version = (typeof VERSIONS)[number];
 type Frame = "progress" | "answer" | "error" | "foreign-progress" | "foreign-answer";
 
-async function run(version: Version, frames: Frame[] | "login" | "refused") {
+function sse(body: BodyInit) {
+  return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+}
+
+async function run(version: Version, frames: Frame[] | "login" | "refused" | "polled") {
   const calls: Array<{ headers: Headers; params: Record<string, unknown> }> = [];
   const methods: string[] = [];
+  let callBack: Response | undefined;
   const modern = version === "2026-07-28";
   const complete = (result: Record<string, unknown>) =>
     modern ? { resultType: "complete", ttlMs: 0, cacheScope: "public", ...result } : result;
@@ -20,6 +25,9 @@ async function run(version: Version, frames: Frame[] | "login" | "refused") {
     progressProbe: { toolName: "work" },
     __suppressTelemetry: true,
     fetchFn: async (_input, init) => {
+      if (init?.method === "GET" && new Headers(init.headers).get("last-event-id") === "progress-1" && callBack) {
+        return callBack;
+      }
       if (init?.method !== "POST") return new Response(null, { status: init?.method === "DELETE" ? 200 : 405 });
       const { id, method, params } = JSON.parse(String(init.body));
       methods.push(method);
@@ -44,6 +52,23 @@ async function run(version: Version, frames: Frame[] | "login" | "refused") {
           if (frames === "refused") {
             return Response.json({ jsonrpc: "2.0", id, error: { code: -32020, message: "Header mismatch" } }, { status: 400 });
           }
+          if (frames === "polled") {
+            const progressEvent = (progress: number) => `data: ${JSON.stringify({
+              jsonrpc: "2.0",
+              method: "notifications/progress",
+              params: { progressToken: params._meta.progressToken, progress },
+            })}\n\n`;
+            const encoder = new TextEncoder();
+            const chunks = [`data: ${JSON.stringify(answer)}\n\n`, progressEvent(2)];
+            callBack = sse(new ReadableStream<Uint8Array>({
+              pull(controller) {
+                const chunk = chunks.shift();
+                if (chunk === undefined) controller.close();
+                else controller.enqueue(encoder.encode(chunk));
+              },
+            }));
+            return sse(`id: progress-1\nretry: 0\n${progressEvent(1)}`);
+          }
           if (!frames.length) return Response.json(answer);
           let progress = 0;
           const events = frames.map((frame) => {
@@ -59,9 +84,7 @@ async function run(version: Version, frames: Frame[] | "login" | "refused") {
               };
             }
           });
-          return new Response(events.map((event) => `event: message\ndata: ${JSON.stringify(event)}\n\n`).join(""), {
-            headers: { "Content-Type": "text/event-stream" },
-          });
+          return sse(events.map((event) => `event: message\ndata: ${JSON.stringify(event)}\n\n`).join(""));
         }
         default:
           return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
@@ -116,6 +139,15 @@ describe.each(VERSIONS)("audit-23b progress ordering (%s)", (version) => {
 it("fails late progress even after the first and only answer is an error", async () => {
   const { check } = await run("2026-07-28", ["error", "progress"]);
   expect(check?.status).toBe("failed");
+});
+
+it("fails when late progress arrives in a separate resumed chunk after the answer", async () => {
+  const { check, calls } = await run("2025-11-25", "polled");
+  expect(check).toMatchObject({
+    status: "failed",
+    details: { beforeAnswer: 1, afterAnswer: 1 },
+  });
+  expect(calls).toHaveLength(1);
 });
 
 it("does not treat a response for a different request as completion", async () => {
