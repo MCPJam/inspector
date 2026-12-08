@@ -102,6 +102,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // passes too (sending logs is a MAY), so a pass shows neither the messages
   // nor the per-request level.
   "modern-logs-require-log-level": "excluded",
+  "modern-stream-notifications-relate-to-request": "excluded",
   "modern-subscription-ack-precedes-notifications": [
     "subscriptions.listen",
     "subscriptions.acknowledged",

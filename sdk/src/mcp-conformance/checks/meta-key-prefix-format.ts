@@ -104,7 +104,8 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
       );
     if (needsPing) {
       const existing = grade(observations, Date.now() - startedAt);
-      if (existing.status === "failed") return existing;
+      // Ping is a fallback for missing evidence. Later checks can still reveal a bad key.
+      if (existing.status !== "skipped") return existing;
       try {
         await ctx.manager.pingServer(ctx.serverId, {
           signal: ctx.config.signal,
