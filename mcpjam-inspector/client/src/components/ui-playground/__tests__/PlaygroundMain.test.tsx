@@ -836,6 +836,7 @@ vi.mock("../playground-helpers", () => ({
 
 // Mock preferences store
 const mockPreferencesState = {
+  autoConnectServersEnabled: false,
   themeMode: "light",
   themePreset: "soft-pop",
   hostStyle: "claude",
@@ -966,6 +967,7 @@ describe("PlaygroundMain", () => {
   };
 
   beforeEach(() => {
+    mockPreferencesState.autoConnectServersEnabled = false;
     useActiveChatSessionStore.setState({ restoredSession: null, restorationPending: false, browserLocation: null });
     vi.clearAllMocks();
     mockEnvironmentReadiness.enabled = false;
@@ -6036,6 +6038,121 @@ describe("PlaygroundMain", () => {
         )
       ).toBeInTheDocument();
     });
+
+    it("keeps the first draft until the auto-connecting server is selected", async () => {
+      mockConvexAuthState.isAuthenticated = true;
+      mockPreferencesState.autoConnectServersEnabled = true;
+      mockSharedAppState.projects = { default: { sharedProjectId: "project-1" } };
+      mockSharedAppState.servers["test-server"] = {
+        connectionStatus: "connecting",
+      };
+      const selector = {
+        serverConfigs: {},
+        selectedServer: "none",
+        selectedMultipleServers: [] as string[],
+        isMultiSelectEnabled: true,
+        onServerChange: vi.fn(),
+        onConnect: vi.fn(),
+      };
+      const playground = () => (
+        <PlaygroundMain
+          {...defaultProps}
+          serverName=""
+          playgroundServerSelectorProps={{ ...selector }}
+        />
+      );
+      try {
+        const { rerender } = render(playground());
+        const input = screen.getByTestId("chat-input-field");
+        const send = screen.getByTestId("chat-submit-button");
+        fireEvent.change(input, { target: { value: "Use the MCP tool" } });
+        expect(send).toBeDisabled();
+        await act(async () => {
+          fireEvent.submit(screen.getByTestId("chat-input"));
+        });
+        expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+
+        mockSharedAppState.servers["test-server"] = {
+          connectionStatus: "connected",
+        };
+        selector.selectedMultipleServers = ["test-server"];
+        rerender(playground());
+        expect(input).toHaveValue("Use the MCP tool");
+        expect(send).toBeEnabled();
+        expect(capturedChatSessionOptions.selectedServers).toEqual([
+          "test-server",
+        ]);
+        fireEvent.click(send);
+        await waitFor(() =>
+          expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ text: "Use the MCP tool" }),
+          ),
+        );
+      } finally {
+        mockSharedAppState.projects = {};
+      }
+    });
+
+    it.each(["deselected", "failed"] as const)(
+      "can send the first draft when an auto-connect server is %s",
+      async (outcome) => {
+        mockConvexAuthState.isAuthenticated = true;
+        mockPreferencesState.autoConnectServersEnabled = true;
+        mockSharedAppState.projects = {
+          default: { sharedProjectId: "project-1" },
+        };
+        const ensureServersReady = vi.fn();
+        const selector = {
+          serverConfigs: {},
+          selectedServer: "test-server",
+          selectedMultipleServers: ["test-server"],
+          isMultiSelectEnabled: true,
+          onServerChange: vi.fn(),
+          onConnect: vi.fn(),
+        };
+        const playground = () => (
+          <PlaygroundMain
+            {...defaultProps}
+            serverName=""
+            ensureServersReady={ensureServersReady}
+            playgroundServerSelectorProps={{ ...selector }}
+          />
+        );
+        try {
+          mockSharedAppState.servers["test-server"] = {
+            connectionStatus: outcome === "deselected" ? "connected" : "connecting",
+          };
+          const { rerender } = render(playground());
+          const input = screen.getByTestId("chat-input-field");
+          const send = screen.getByTestId("chat-submit-button");
+          fireEvent.change(input, { target: { value: "Say hello" } });
+          if (outcome === "deselected") {
+            expect(send).toBeEnabled();
+            selector.selectedMultipleServers = [];
+            rerender(playground());
+          } else {
+            expect(send).toBeDisabled();
+            mockSharedAppState.servers["test-server"] = {
+              connectionStatus: "failed",
+            };
+            rerender(playground());
+          }
+
+          expect(send).toBeEnabled();
+          expect(input).toHaveValue("Say hello");
+          expect(capturedChatSessionOptions.selectedServers).toEqual([]);
+          await act(async () => {
+            fireEvent.click(send);
+          });
+          expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ text: "Say hello" }),
+          );
+          expect(ensureServersReady).not.toHaveBeenCalled();
+        } finally {
+          mockSharedAppState.projects = {};
+        }
+      },
+    );
 
     it("auto-connects the selected server before sending a message", async () => {
       const ensureServersReady = vi.fn().mockResolvedValue({

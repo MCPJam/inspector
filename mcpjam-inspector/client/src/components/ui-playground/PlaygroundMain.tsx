@@ -3235,6 +3235,22 @@ export function PlaygroundMain({
     selectedModel?.disabledReason === OUT_OF_CREDITS_MODEL_REASON
       ? (outOfCreditsReason ?? OUT_OF_CREDITS_MODEL_REASON)
       : null;
+  const autoConnectEnabled = usePreferencesStore((s) => s.autoConnectServersEnabled);
+  const waitingForAutoConnectedServers =
+    autoConnectEnabled &&
+    isConvexAuthenticated &&
+    !!convexProjectId &&
+    playgroundServerSelectorProps?.isMultiSelectEnabled &&
+    !effectiveHasMessages &&
+    !isEnvironmentMode &&
+    !tester &&
+    !(comparisonRecovery && !comparisonServersRestored) &&
+    Object.values(servers).some(
+      (server) => server.connectionStatus === "connecting",
+    );
+  const submitDisabledReason =
+    sendOutOfCreditsReason ??
+    (waitingForAutoConnectedServers ? "Connecting MCP servers…" : undefined);
 
   // Ongoing App admission excludes only this action's own connection preparation.
   // Read-only, target, history and streaming denials remain live across awaits.
@@ -3251,6 +3267,7 @@ export function PlaygroundMain({
       submitBlocked ||
       studyComposerBlocked ||
       composer.submitGatedByServer ||
+      waitingForAutoConnectedServers ||
       isEnvironmentTargetPending ||
       loadingHistorySessionId !== null ||
       restoringTarget !== null ||
@@ -3270,6 +3287,7 @@ export function PlaygroundMain({
       submitBlocked ||
       studyComposerBlocked ||
       composer.submitGatedByServer ||
+      waitingForAutoConnectedServers ||
       isPreparingServerForSend ||
       isEnvironmentTargetPending ||
       loadingHistorySessionId !== null ||
@@ -6869,6 +6887,7 @@ export function PlaygroundMain({
       submitBlocked ||
       studyComposerBlocked ||
       composer.submitGatedByServer ||
+      waitingForAutoConnectedServers ||
       isPreparingServerForSend ||
       // Same environment-transition gate as `sharedChatInputProps` above.
       isEnvironmentTargetPending ||
@@ -6883,9 +6902,7 @@ export function PlaygroundMain({
       // carries the explanation for each state that does disable.
       localHarnessBlocksSend ||
       sendOutOfCreditsReason !== null,
-    ...(sendOutOfCreditsReason
-      ? { submitDisabledReason: sendOutOfCreditsReason }
-      : {}),
+    submitDisabledReason,
     notice: composerNotice,
     ...(executionTargetChip ? { executionTarget: executionTargetChip } : {}),
     tokenUsage,
