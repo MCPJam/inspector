@@ -2484,8 +2484,8 @@ describe("ConformanceTab", () => {
         suite: "Protocol",
         field: "Tool that emits logs",
         row: "Logs Require A Log Level",
-        missing: "5 optional checks need input",
-        ready: "3 optional checks need input",
+        missing: "6 optional checks need input",
+        ready: "4 optional checks need input",
       },
       {
         suite: "Tasks",
@@ -2608,7 +2608,7 @@ describe("ConformanceTab", () => {
         else
           expect(
             within(header).getByText(
-              inputBadge("3 optional checks need input"),
+              inputBadge("4 optional checks need input"),
             ),
           ).toBeInTheDocument();
       },
@@ -2893,14 +2893,14 @@ describe("ConformanceTab", () => {
       });
       expect(header).toHaveAttribute("aria-expanded", "false");
       expect(
-        within(header).getByText(inputBadge("6 optional checks need input")),
+        within(header).getByText(inputBadge("7 optional checks need input")),
       ).toBeInTheDocument();
       // The protocol suite runs without these tools, so the badge says so.
       expect(within(header).getByText("optional").tagName).toBe("EM");
 
       fireEvent.click(header);
-      // Six protocol checks, the log advice, and eleven Tasks checks.
-      expect(screen.getAllByText("Needs input")).toHaveLength(18);
+      // Seven protocol checks, the log advice, and eleven Tasks checks.
+      expect(screen.getAllByText("Needs input")).toHaveLength(19);
       await waitFor(() =>
         expect(
           screen.getByRole("combobox", { name: "Tool that emits logs" }),
@@ -2914,9 +2914,9 @@ describe("ConformanceTab", () => {
       );
 
       expect(screen.getAllByText("Input set")).toHaveLength(3);
-      expect(screen.getAllByText("Needs input")).toHaveLength(15);
+      expect(screen.getAllByText("Needs input")).toHaveLength(16);
       expect(
-        within(header).getByText(inputBadge("4 optional checks need input")),
+        within(header).getByText(inputBadge("5 optional checks need input")),
       ).toBeInTheDocument();
     });
 
@@ -2925,7 +2925,7 @@ describe("ConformanceTab", () => {
       setupSuccessfulRunMocks();
       await toStep2();
 
-      // Six protocol checks still need a tool: the count leaves them out,
+      // Seven protocol checks still need a tool: the count leaves them out,
       // so the suite's box shows a dash.
       const header = screen.getByRole("button", {
         name: /^Protocol.*checks selected$/,
@@ -2933,7 +2933,7 @@ describe("ConformanceTab", () => {
       const [, picked, total] = header
         .textContent!.match(/(\d+)\/(\d+) checks selected/)!
         .map(Number);
-      expect(picked).toBe(total! - 6);
+      expect(picked).toBe(total! - 7);
       const suiteBox = screen.getByRole("checkbox", { name: "Run Protocol" });
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
@@ -2951,7 +2951,7 @@ describe("ConformanceTab", () => {
 
       // The box toggles: the dash leaves the suite out, and selecting all
       // again shakes the needs-input tag as it comes back.
-      const badge = inputBadge("6 optional checks need input");
+      const badge = inputBadge("7 optional checks need input");
       expect(within(header).getByText(badge)).not.toHaveClass(
         "animate-needs-input-shake",
       );
@@ -2961,7 +2961,7 @@ describe("ConformanceTab", () => {
       expect(within(header).queryByText(/needs? input/)).toBeNull();
       fireEvent.click(suiteBox);
       expect(header).toHaveTextContent(
-        `${total! - 6}/${total} checks selected`,
+        `${total! - 7}/${total} checks selected`,
       );
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
       expect(within(header).getByText(badge)).toHaveClass(
@@ -2982,7 +2982,7 @@ describe("ConformanceTab", () => {
       expect(logsCheck).toHaveAttribute("data-state", "checked");
       expect(logsCheck).toBeEnabled();
       expect(header).toHaveTextContent(
-        `${total! - 4}/${total} checks selected`,
+        `${total! - 5}/${total} checks selected`,
       );
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
@@ -3028,7 +3028,7 @@ describe("ConformanceTab", () => {
         "No tool on this server declares an output schema, so this check does not apply.",
       );
       expect(
-        within(header).getByText(inputBadge("5 optional checks need input")),
+        within(header).getByText(inputBadge("6 optional checks need input")),
       ).toBeInTheDocument();
     });
 
@@ -3037,15 +3037,15 @@ describe("ConformanceTab", () => {
       const header = screen.getByRole("button", {
         name: /^Protocol.*checks selected$/,
       });
-      // Auto negotiates a 2025 revision. S005, the output schema rule and S304 run
+      // Auto negotiates a 2025 revision. S005, the output schema rule and both progress checks run
       // there and each needs its tool.
       expect(
-        within(header).getByText(inputBadge("3 optional checks need input")),
+        within(header).getByText(inputBadge("4 optional checks need input")),
       ).toBeInTheDocument();
       fireEvent.click(header);
       // Tasks needs its tool on Auto as before; the logging and output checks
-      // and progress checks add three more.
-      expect(screen.getAllByText("Needs input")).toHaveLength(14);
+      // and the two progress checks add four more.
+      expect(screen.getAllByText("Needs input")).toHaveLength(15);
       expect(
         screen.getByRole("combobox", {
           name: "Tool that emits logs for Logging capability declared",
@@ -3077,7 +3077,7 @@ describe("ConformanceTab", () => {
         });
         if (pin === "2025-03-26") {
           expect(
-            within(header).getByText(inputBadge("2 optional checks need input")),
+            within(header).getByText(inputBadge("3 optional checks need input")),
           ).toBeInTheDocument();
         }
         fireEvent.click(header);
@@ -3131,7 +3131,7 @@ describe("ConformanceTab", () => {
           screen.getByRole("checkbox", { name: "Run Tool Output Schema Honored" }),
         ).toBeDisabled();
         expect(
-          within(header).getByText(inputBadge("3 optional checks need input")),
+          within(header).getByText(inputBadge("4 optional checks need input")),
         ).toBeInTheDocument();
         expect(
           screen.getByRole("combobox", { name: "Tool to check output" }),
@@ -3674,7 +3674,7 @@ describe("ConformanceTab", () => {
       });
       expect(advice).toHaveAttribute("data-state", "checked");
 
-      // Four protocol checks still need a tool, so the box shows a dash. A
+      // Five protocol checks still need a tool, so the box shows a dash. A
       // click leaves the suite out, advice included; the next picks it all
       // back and shakes the needs-input tag.
       expect(suite).toHaveAttribute("data-state", "indeterminate");
@@ -3686,7 +3686,7 @@ describe("ConformanceTab", () => {
       expect(advice).toHaveAttribute("data-state", "checked");
       expect(advice).toBeEnabled();
       expect(
-        screen.getByText(inputBadge("4 optional checks need input")),
+        screen.getByText(inputBadge("5 optional checks need input")),
       ).toHaveClass("animate-needs-input-shake");
     });
   });
