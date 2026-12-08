@@ -52,6 +52,8 @@ interface ServerOptions {
   loginWall?: boolean;
   /** Leave `tools` out of the advertised capabilities. */
   noTools?: boolean;
+  /** Send the progress and the answer as one JSON-RPC batch in one event. */
+  batch?: boolean;
 }
 
 interface Sent {
@@ -165,6 +167,12 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
           `event: message\ndata: ${JSON.stringify(frame)}\n\n`;
         const updates = frames.map(encode).join("");
         const headers = { "Content-Type": "text/event-stream" };
+        if (options.batch) {
+          return new Response(encode([...frames, answer]), {
+            status: callError?.status ?? 200,
+            headers,
+          });
+        }
         if (options.streamEnd === "reset") {
           let sent = false;
           return new Response(
@@ -439,6 +447,38 @@ describe("S304 on the 2026 wire", () => {
       server: { headerMismatchOnce: true, values: (call) => call === 1 ? [1, 2] : [3, 2] },
     });
     expect(verdict(check)).toBe("failed");
+  });
+});
+
+describe("S304 and JSON-RPC batches", () => {
+  it("passes rising values inside a 2025-03-26 batch", async () => {
+    const { check, sent } = await run({
+      version: "2025-03-26",
+      server: { values: [1, 2, 3], batch: true },
+    });
+
+    expect(verdict(check)).toBe("passed");
+    expect(check.details).toMatchObject({ progressValues: [1, 2, 3] });
+    // The answer was in the batch, so no call-back stream is opened.
+    expect(sent.filter((entry) => entry.method === "GET")).toHaveLength(0);
+  });
+
+  it("fails a repeated value inside a 2025-03-26 batch", async () => {
+    const { check } = await run({
+      version: "2025-03-26",
+      server: { values: [1, 1], batch: true },
+    });
+
+    expect(verdict(check)).toBe("failed");
+  });
+
+  it("does not read a batch on 2025-11-25, which has none", async () => {
+    const { check } = await run({
+      version: "2025-11-25",
+      server: { values: [1, 1], batch: true },
+    });
+
+    expect(verdict(check)).toBe("could-not-run");
   });
 });
 

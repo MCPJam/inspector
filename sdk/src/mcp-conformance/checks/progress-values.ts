@@ -32,6 +32,7 @@ import {
   legacyHeaders,
   rawRequest,
   resumePolledStream,
+  unbatched,
   type RawHttpResult,
 } from "../raw-http.js";
 import type { MCPCheckResult, RawHttpCheckContext } from "../types.js";
@@ -99,7 +100,9 @@ export function progressValues(
   token: string
 ): number[] {
   const values: number[] = [];
-  for (const notification of jsonRpcNotifications(dispatched(result))) {
+  for (const notification of jsonRpcNotifications(
+    dispatched(unbatched(result))
+  )) {
     if (notification.method !== "notifications/progress") continue;
     const params = notification.params;
     if (params === null || typeof params !== "object") continue;
@@ -136,14 +139,15 @@ export async function callProblemResult(
   toolErrorWhen: string
 ): Promise<MCPCheckResult | undefined> {
   const { tool } = probe;
-  if (answeredInFrontOfServer(result)) {
+  const split = unbatched(result);
+  if (answeredInFrontOfServer(split)) {
     return couldNotRunResult(
       meta,
       `${inFrontOfServerMessage(`tools/call ${tool.toolName}`, result)}, so ${unknown}.`,
       details
     );
   }
-  const delivered = dispatched(result);
+  const delivered = dispatched(split);
   const payload = jsonRpcResult(delivered);
   if (payload !== undefined && payload.isError !== true) return undefined;
   const setup = await probe.badArgs(
@@ -310,7 +314,8 @@ export async function runLegacyProgressCheck(
                 },
               },
             }),
-            { sessionId, protocolVersion }
+            // A 2025-03-26 answer may come inside a batch with the progress.
+            { sessionId, protocolVersion, acceptBatchedReplies: true }
           ),
         badArgs: async (toolName, args, httpStatus) => {
           // On a 401 the login is the gap to report, not the arguments.

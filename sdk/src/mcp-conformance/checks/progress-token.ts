@@ -21,6 +21,7 @@
 import {
   dispatched,
   jsonRpcNotifications,
+  unbatched,
   type RawHttpResult,
 } from "../raw-http.js";
 import type { MCPCheckResult } from "../types.js";
@@ -93,7 +94,9 @@ export async function gradeProgressToken(
   const evidence = (response: RawHttpResult) => ({
     probedTool: tool.toolName,
     progressToken: token,
-    progressTokens: progressTokens(jsonRpcNotifications(dispatched(response))),
+    progressTokens: progressTokens(
+      jsonRpcNotifications(dispatched(unbatched(response)))
+    ),
     httpStatus: response.status,
   });
   if (result && attempts.length === 0) attempts.push(result);

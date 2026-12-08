@@ -54,6 +54,8 @@ interface ServerOptions {
   listenBreaks?: boolean;
   /** (2026-07-28) The listen request never reaches the server. */
   listenUnreachable?: boolean;
+  /** Send the progress and the answer as one JSON-RPC batch in one event. */
+  batch?: boolean;
 }
 
 interface Sent {
@@ -201,7 +203,10 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
               id: message.id,
               result: complete({ content: [{ type: "text", text: "Done" }] }),
             };
-        return sse([...frames, answer], options.callError?.status ?? 200);
+        const status = options.callError?.status ?? 200;
+        return options.batch
+          ? sse([[...frames, answer]], status)
+          : sse([...frames, answer], status);
       }
       default:
         return json({ error: { code: -32601, message: "Method not found" } });
@@ -466,6 +471,40 @@ describe("audit-23a on the 2026-07-28 listen stream", () => {
       "tools/list",
       "tools/call",
     ]);
+  });
+});
+
+describe("audit-23a and JSON-RPC batches", () => {
+  it("passes on the call's own token inside a 2025-03-26 batch", async () => {
+    const { check, sent } = await run({
+      version: "2025-03-26",
+      server: { own: 2, batch: true },
+    });
+
+    expect(verdict(check)).toBe("passed");
+    expect(check.details).toMatchObject({ progressTokens: [TOKEN, TOKEN] });
+    expect(calls(sent)).toHaveLength(1);
+    // The answer was in the batch, so no call-back stream is opened.
+    expect(sentOf(sent, "GET")).toHaveLength(0);
+  });
+
+  it("fails on a foreign token inside a 2025-03-26 batch", async () => {
+    const { check } = await run({
+      version: "2025-03-26",
+      server: { own: 1, others: ["nobody"], batch: true },
+    });
+
+    expect(verdict(check)).toBe("failed");
+    expect(check.details).toMatchObject({ foreignTokens: ["nobody"] });
+  });
+
+  it("does not read a batch on 2025-11-25, which has none", async () => {
+    const { check } = await run({
+      version: "2025-11-25",
+      server: { others: ["nobody"], batch: true },
+    });
+
+    expect(verdict(check)).toBe("could-not-run");
   });
 });
 
