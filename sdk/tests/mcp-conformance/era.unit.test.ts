@@ -248,10 +248,11 @@ describe("modern checks on a legacy run", () => {
       new Set<MCPCheckId>([
         "modern-subscription-ack-precedes-notifications",
         "modern-subscription-filter-and-tagging",
+        "modern-no-requests-on-listen-stream",
       ])
     );
 
-    expect(results).toHaveLength(2);
+    expect(results).toHaveLength(3);
     for (const result of results) {
       expect(result.status).toBe("skipped");
       expect(result.error?.message).toMatch(

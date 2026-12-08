@@ -235,7 +235,14 @@ export type MisbehavingSubscriptionMode =
   /** Acknowledges the requested filter without `promptsListChanged`. */
   | "ack-narrowed"
   /** Acknowledges the requested filter plus a resource nobody asked for. */
-  | "ack-widened";
+  | "ack-widened"
+  /** Sends a tagged `elicitation/create` request after the notification. */
+  | "server-request"
+  /** Answers `subscriptions/listen` with HTTP 404 and JSON-RPC -32601. */
+  | "method-not-found";
+
+/** The id of the request the `server-request` modes send. */
+export const SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID = "srv-1";
 
 /** The resource URI the `ack-widened` mode adds to its acknowledgement. */
 export const SUBSCRIPTION_FIXTURE_UNREQUESTED_URI = "test://never-requested";
@@ -306,6 +313,16 @@ export function createMisbehavingSubscriptionHandler(
       params?: { notifications?: Record<string, unknown> };
     };
     const subscriptionId = body.id;
+    if (mode === "method-not-found") {
+      return Response.json(
+        {
+          jsonrpc: "2.0",
+          id: subscriptionId,
+          error: { code: -32601, message: "Method not found" },
+        },
+        { status: 404 }
+      );
+    }
     const requested = body.params?.notifications ?? {};
     const tag = mode !== "untagged";
 
@@ -360,6 +377,20 @@ export function createMisbehavingSubscriptionHandler(
           method: "notifications/cancelled",
           params: {
             requestId: mode === "cancel-listen" ? subscriptionId : "other",
+          },
+        };
+        break;
+      case "server-request":
+        extra = {
+          jsonrpc: "2.0",
+          id: SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID,
+          method: "elicitation/create",
+          params: {
+            message: "Which name should I greet?",
+            requestedSchema: {
+              type: "object",
+              properties: { name: { type: "string" } },
+            },
           },
         };
         break;

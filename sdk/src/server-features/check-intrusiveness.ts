@@ -146,6 +146,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Open a subscriptions/listen stream.
   "modern-subscription-ack-precedes-notifications": "side-effecting",
   "modern-subscription-filter-and-tagging": "side-effecting",
+  "modern-no-requests-on-listen-stream": "side-effecting",
   "wire-schema-valid": "passive",
 } as const satisfies Record<MCPCheckId, DirectoryIntrusiveness>;
 

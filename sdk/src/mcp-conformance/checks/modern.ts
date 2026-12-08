@@ -85,7 +85,10 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
-import { runNoServerRequestsOnStream } from "./server-requests-on-stream.js";
+import {
+  runNoServerRequestsOnStream,
+  serverRequest,
+} from "./server-requests-on-stream.js";
 import { probeStateOnlyRounds } from "../raw-request-state.js";
 import {
   needsSetupDetails,
@@ -411,6 +414,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
+  "modern-no-requests-on-listen-stream": {
+    id: "modern-no-requests-on-listen-stream",
+    category: "transport",
+    title: "No Server Requests On Subscription Streams",
+    description:
+      "A subscriptions/listen stream carries notifications and its closing result, never a request from the server.",
+  },
   // The one modern check that reads as a `tools-*` check in a report. It lives
   // on the RAW path for the same reason as its neighbours: the official client
   // hides exactly the fact it asserts — `Client.listTools()` EXCLUDES tools
@@ -439,6 +449,7 @@ const MODERN_CHECK_METADATA = {
 export const SUBSCRIPTION_CHECK_IDS = [
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-no-requests-on-listen-stream",
 ] as const;
 
 function isModernCheckId(id: MCPCheckId): id is ModernCheckId {
@@ -2580,6 +2591,11 @@ type SubscriptionProbe =
        */
       skipReason: MCPCheckSkipReason;
       details?: Record<string, unknown>;
+      /**
+       * The listen answer, when one came back but was not a readable stream.
+       * Messages read before a stream broke still count for S493.
+       */
+      observation?: ListenObservation;
     };
 
 /**
@@ -2683,6 +2699,7 @@ async function probeSubscription(
       skipReason: "could-not-run",
       reason: `Server did not open a ${LISTEN_METHOD} stream (HTTP ${observation.status}, content-type "${observation.contentType}"), so the subscription MUSTs could not be observed`,
       details: { httpStatus: observation.status, jsonRpcCode: code },
+      observation,
     };
   }
   if (observation.outcome === "stream-error") {
@@ -2691,6 +2708,7 @@ async function probeSubscription(
       skipReason: "could-not-run",
       reason: `The ${LISTEN_METHOD} stream could not be read to a stopping point (${observation.streamError}); reported as a skip rather than a conformance failure`,
       details: { httpStatus: observation.status },
+      observation,
     };
   }
 
@@ -2866,6 +2884,59 @@ async function runSubscriptionFilterAndTaggingCheck(
     : passedResult(meta, Date.now() - startedAt, details);
 }
 
+/**
+ * S493 (`modern-no-requests-on-listen-stream`), 2026-07-28.
+ * basic/patterns/index.mdx: "Servers **MUST NOT** initiate JSON-RPC
+ * requests". basic/transports/streamable-http.mdx, Receiving Messages: input
+ * requests are "not delivered as separate requests on this or any other
+ * stream". This check reads the one stream that answers no single request:
+ * the shared `subscriptions/listen` observation. A message with a string
+ * `method` and an `id` is a request. A pass means none arrived while the
+ * stream was watched.
+ */
+async function runNoRequestsOnListenStreamCheck(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-no-requests-on-listen-stream"];
+  const startedAt = Date.now();
+  const probe = await subscriptionOnce(ctx, state);
+  const observation = probe.observation;
+  const requests = (observation?.messages ?? []).flatMap(
+    (message) => serverRequest(message, LISTEN_METHOD) ?? []
+  );
+  const details = {
+    ...(observation ? observationDetails(observation) : {}),
+    ...(probe.kind === "unavailable" ? probe.details : {}),
+    serverRequests: requests,
+  };
+
+  // Requests read before a stream broke are still requests on the stream.
+  if (requests.length > 0) {
+    const count = requests.length;
+    const methods = [...new Set(requests.map((request) => request.method))];
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      `The server sent ${count} JSON-RPC request${count === 1 ? "" : "s"} (${methods.join(", ")}) on the ${LISTEN_METHOD} stream. A 2026-07-28 server may send only notifications and the closing result there; it asks the client for input inside an input_required result instead.`,
+      details
+    );
+  }
+  if (probe.kind === "unavailable") {
+    // A server that does not implement subscriptions/listen opens no stream,
+    // so there is nothing to send a request on.
+    if (probe.details?.jsonRpcCode === METHOD_NOT_FOUND) {
+      return notApplicableResult(
+        meta,
+        `The server answered ${LISTEN_METHOD} with JSON-RPC ${METHOD_NOT_FOUND} (method not found), so it opened no subscription stream to check`,
+        details
+      );
+    }
+    return skippedFromProbe(meta, probe.reason, probe.skipReason, details);
+  }
+  return passedResult(meta, Date.now() - startedAt, details);
+}
+
 export async function subscriptionCloseAdvice(
   ctx: RawHttpCheckContext,
   state: ModernRunState
@@ -2967,6 +3038,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-resource-not-found-invalid-params",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-no-requests-on-listen-stream",
   "modern-param-header-missing-rejected",
 ]);
 
@@ -3142,6 +3214,8 @@ async function runModernCheck(
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":
       return await runSubscriptionFilterAndTaggingCheck(ctx, state);
+    case "modern-no-requests-on-listen-stream":
+      return await runNoRequestsOnListenStreamCheck(ctx, state);
     case "tools-x-mcp-header-declarations-valid":
       return await runXMcpHeaderDeclarationsCheck(ctx, state);
   }

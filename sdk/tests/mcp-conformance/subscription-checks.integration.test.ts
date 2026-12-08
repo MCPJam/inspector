@@ -13,15 +13,18 @@ import {
   createMisbehavingSubscriptionHandler,
   createSubscriptionFixtureHandler,
   SUBSCRIPTION_FIXTURE_CLOSE_AFTER_MS,
+  SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID,
   SUBSCRIPTION_FIXTURE_UNREQUESTED_URI,
 } from "../support/subscription-fixture.js";
 
 const MODERN = "2026-07-28" as const;
 
 const CLOSE_ADVICE = "readiness-subscription-graceful-close";
+const NO_REQUESTS = "modern-no-requests-on-listen-stream";
 const SUBSCRIPTION_CHECK_IDS = [
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  NO_REQUESTS,
 ] as const satisfies readonly MCPCheckId[];
 
 const closers: Array<() => Promise<void>> = [];
@@ -302,6 +305,108 @@ describe("subscription checks compare the acknowledged filter with the requested
         },
       });
     }
+  });
+});
+
+describe("S493 no server requests on the listen stream", () => {
+  it("passes a stream with only notifications", async () => {
+    const serverUrl = await serve(createSubscriptionFixtureHandler());
+    const result = await runSubscriptionChecks(serverUrl);
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("passed");
+    expect(check.details).toMatchObject({ serverRequests: [] });
+    expect(Number(check.details?.messageCount)).toBeGreaterThan(0);
+  });
+
+  it("fails a tagged elicitation/create request on the stream", async () => {
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("server-request")
+    );
+    const result = await runSubscriptionChecks(serverUrl);
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("elicitation/create");
+    expect(check.details?.serverRequests).toEqual([
+      {
+        method: "elicitation/create",
+        id: SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID,
+        answering: "subscriptions/listen",
+      },
+    ]);
+    // The request carries the subscription id, so only S493 breaks.
+    expect(
+      byId(result.checks, "modern-subscription-filter-and-tagging").status
+    ).toBe("passed");
+    expect(
+      byId(result.checks, "modern-subscription-ack-precedes-notifications")
+        .status
+    ).toBe("passed");
+  });
+
+  it("fails a request read before the stream broke", async () => {
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("server-request")
+    );
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: [...SUBSCRIPTION_CHECK_IDS],
+      readinessIds: [],
+      checkTimeout: 10_000,
+      // Break the listen stream right after the frame with the request.
+      fetchFn: async (url, init) => {
+        const response = await fetch(url, init);
+        const isListen =
+          new Headers(init?.headers).get("Mcp-Method") ===
+          "subscriptions/listen";
+        if (!isListen || !response.body) return response;
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let seen = "";
+        const body = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            if (seen.includes("elicitation/create")) {
+              await reader.cancel();
+              controller.error(new TypeError("terminated"));
+              return;
+            }
+            const chunk = await reader.read();
+            if (chunk.done) {
+              controller.close();
+              return;
+            }
+            seen += decoder.decode(chunk.value, { stream: true });
+            controller.enqueue(chunk.value);
+          },
+        });
+        return new Response(body, {
+          status: response.status,
+          headers: response.headers,
+        });
+      },
+    }).run();
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("failed");
+    expect(check.details).toMatchObject({ streamOutcome: "stream-error" });
+    // The other listen checks still treat a broken stream as could not run.
+    expect(
+      byId(result.checks, "modern-subscription-filter-and-tagging").skipReason
+    ).toBe("could-not-run");
+  });
+
+  it("skips a server that answers subscriptions/listen with -32601", async () => {
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("method-not-found")
+    );
+    const result = await runSubscriptionChecks(serverUrl);
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("not-applicable");
+    expect(check.error?.message).toMatch(/-32601/);
+    expect(check.details).toMatchObject({ httpStatus: 404, jsonRpcCode: -32601 });
+    expect(
+      byId(result.checks, "modern-subscription-filter-and-tagging").skipReason
+    ).toBe("could-not-run");
   });
 });
 

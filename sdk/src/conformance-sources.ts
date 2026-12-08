@@ -201,6 +201,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-subscription-filter-and-tagging": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#notification-filter`,
   },
+  "modern-no-requests-on-listen-stream": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
+  },
   "wire-schema-valid": bothEras("/schema"),
 } as const satisfies Record<MCPCheckId, ConformanceCheckSource>;
 

@@ -10114,6 +10114,7 @@
                             "modern-logs-require-log-level",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
+                            "modern-no-requests-on-listen-stream",
                             "wire-schema-valid"
                           ]
                         },
@@ -10348,6 +10349,7 @@
                         "modern-logs-require-log-level",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
+                        "modern-no-requests-on-listen-stream",
                         "wire-schema-valid"
                       ]
                     },
@@ -17107,6 +17109,7 @@
                             "modern-logs-require-log-level",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
+                            "modern-no-requests-on-listen-stream",
                             "wire-schema-valid"
                           ]
                         },
@@ -17341,6 +17344,7 @@
                         "modern-logs-require-log-level",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
+                        "modern-no-requests-on-listen-stream",
                         "wire-schema-valid"
                       ]
                     },
@@ -17470,6 +17474,7 @@
                               "modern-logs-require-log-level",
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
+                              "modern-no-requests-on-listen-stream",
                               "wire-schema-valid"
                             ]
                           },
@@ -17704,6 +17709,7 @@
                           "modern-logs-require-log-level",
                           "modern-subscription-ack-precedes-notifications",
                           "modern-subscription-filter-and-tagging",
+                          "modern-no-requests-on-listen-stream",
                           "wire-schema-valid"
                         ]
                       },
@@ -17907,6 +17913,7 @@
                         "modern-logs-require-log-level",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
+                        "modern-no-requests-on-listen-stream",
                         "wire-schema-valid"
                       ]
                     },
@@ -18141,6 +18148,7 @@
                     "modern-logs-require-log-level",
                     "modern-subscription-ack-precedes-notifications",
                     "modern-subscription-filter-and-tagging",
+                    "modern-no-requests-on-listen-stream",
                     "wire-schema-valid"
                   ]
                 },

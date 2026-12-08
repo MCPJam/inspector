@@ -274,6 +274,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     for (const id of [
       "modern-subscription-ack-precedes-notifications",
       "modern-subscription-filter-and-tagging",
+      "modern-no-requests-on-listen-stream",
     ] as const) {
       expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
     }

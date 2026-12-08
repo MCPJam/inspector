@@ -63,7 +63,8 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function serverRequest(
+/** A message with a string `method` and an `id` is a request from the server. */
+export function serverRequest(
   message: unknown,
   answering: string
 ): ServerRequestOnStream | undefined {
