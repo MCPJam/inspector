@@ -133,7 +133,8 @@ function connector(
         content: [],
         structuredContent: {
           projects: projects.map((id) => ({ id })),
-          ...(!planUrl?.includes("/upgrade") && { planUrl }),
+          ...(!planUrl?.includes("/upgrade") &&
+            !planUrl?.includes("/subscribe") && { planUrl }),
         },
       };
     }
@@ -144,7 +145,11 @@ function connector(
       };
     }
     const refused = name === "get_project" && !args.projectId;
-    if (name === "get_project" && args.projectId && planUrl?.includes("/upgrade")) {
+    if (
+      name === "get_project" &&
+      ((args.projectId && planUrl?.includes("/upgrade")) ||
+        (refused && planUrl?.includes("/subscribe")))
+    ) {
       return {
         isError: true,
         content: [{ type: "text", text: `[Upgrade your plan](${planUrl})` }],
@@ -312,6 +317,7 @@ describe("a submission run's tool tests, with a reviewer account", () => {
     ["https://example.com/pricing", "not-evaluated"],
     ["https://example.com/checkout?session=checkout-secret", "informational"],
     ["https://example.com/upgrade?session=checkout-secret", "informational"],
+    ["https://example.com/subscribe?session=checkout-secret", "informational"],
   ])("reviews the destination in tool responses for %s", async (url, status) => {
     const backend = stubBackend("openai");
     const server = connector(["proj_demo"], NAMED_REVIEWER, url);

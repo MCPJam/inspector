@@ -253,7 +253,7 @@ async function testPlanReport(
     send: (request) => {
       const tool = emulatorTool(request.testCase);
       const emulator = options.emulator;
-      const observeToolResult = request.testCase.kind === "valid" && !request.testCase.id.startsWith("cleanup:")
+      const observeToolResult = !request.testCase.id.startsWith("cleanup:")
         ? options.observeToolResult
         : undefined;
       if (tool && emulator) {
