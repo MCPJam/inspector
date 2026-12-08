@@ -11,6 +11,7 @@ import {
 import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
+  STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
   promptSelectionInputStatus,
   PROBE_KEYS,
@@ -87,7 +88,9 @@ export function ConformanceChecksEditor({
       ? usedProbes.tasksOverrides?.[checkId]
       : checkId === LOG_LEVEL_ADVICE
         ? usedProbes.logLevelOverride
-        : undefined;
+        : checkId === STREAM_NOTIFICATIONS_CHECK
+          ? usedProbes.streamNotificationsProbe
+          : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -340,14 +343,16 @@ export function ConformanceChecksEditor({
         }
         return undefined;
       }}
-      allowMissingDeselect={(suite, checkId) =>
-        suite === "protocol" &&
-        checkId === LOGGING_CAPABILITY_CHECK &&
-        Boolean(
-          probes.loggingCapabilityProbe &&
-            !probes.loggingCapabilityProbe.toolName.trim(),
-        )
-      }
+      allowMissingDeselect={(suite, checkId) => {
+        if (suite !== "protocol") return false;
+        const own =
+          checkId === LOGGING_CAPABILITY_CHECK
+            ? probes.loggingCapabilityProbe
+            : checkId === STREAM_NOTIFICATIONS_CHECK
+              ? probes.streamNotificationsProbe
+              : undefined;
+        return Boolean(own && !own.toolName.trim());
+      }}
       inputsSettling={inputsSettling}
       checkNotApplicable={(suite, checkId) =>
         outputCheckNotApplicable(suite, checkId)
