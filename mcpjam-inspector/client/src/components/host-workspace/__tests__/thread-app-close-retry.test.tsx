@@ -64,6 +64,8 @@ const fresh = {
   generation: 1,
   operationId: "fresh-operation",
 };
+const refusal = () =>
+  new ThreadAppError("TOOL_CALL_FAILED", { fromHost: true });
 const rowOf = (result: { current: ReturnType<typeof useThreadAppWorkspace> }) =>
   result.current.apps[0];
 
@@ -101,7 +103,7 @@ describe("closing and retrying an App that failed to show", () => {
 
   it("Retry after the host refused the activation ends that copy and opens a fresh one", async () => {
     // The host's answer is recorded for this activation and would be replayed.
-    f.invoke.mockRejectedValueOnce(new ThreadAppError("TOOL_CALL_FAILED"));
+    f.invoke.mockRejectedValueOnce(refusal());
     const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
     await act(async () => result.current.launch(servers[0], declaration));
     expect(rowOf(result).status).toBe("error");
@@ -115,6 +117,87 @@ describe("closing and retrying an App that failed to show", () => {
       expect.any(Function),
     );
     expect(rowOf(result).status).toBe("live");
+  });
+
+  it("Retry after a failed close closes the refused copy again before opening a fresh one", async () => {
+    f.invoke.mockRejectedValueOnce(refusal());
+    f.close.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(rowOf(result).status).toBe("error");
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(f.close.mock.calls.map(([handle]) => handle)).toEqual([first, first]);
+    expect(f.close.mock.invocationCallOrder[1]).toBeLessThan(
+      f.open.mock.invocationCallOrder[1],
+    );
+    expect(f.invoke).toHaveBeenLastCalledWith(
+      fresh,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(rowOf(result).status).toBe("live");
+  });
+
+  it("while the refused copy can't be closed, Retry opens nothing and Close closes it", async () => {
+    f.invoke.mockRejectedValueOnce(refusal());
+    f.close
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () => result.current.launch(servers[0], declaration));
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(f.open).toHaveBeenCalledTimes(1);
+    expect(rowOf(result)).toMatchObject({ status: "error", retryable: true });
+    await act(async () => result.current.close(rowOf(result)));
+    expect(f.close).toHaveBeenCalledTimes(3);
+    expect(f.close).toHaveBeenLastCalledWith(first, expect.any(AbortSignal));
+    expect(result.current.apps).toHaveLength(0);
+  });
+
+  it("Retry that starts before the refused copy's close lands waits for it before opening", async () => {
+    f.invoke.mockRejectedValueOnce(refusal());
+    let closed!: () => void;
+    f.close.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        closed = resolve;
+      }),
+    );
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(rowOf(result).status).toBe("error");
+    let retry!: Promise<void>;
+    await act(async () => {
+      retry = result.current.launch(servers[0], declaration);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(f.open).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      closed();
+      await retry;
+    });
+    expect(f.close).toHaveBeenCalledTimes(1);
+    expect(f.open).toHaveBeenCalledTimes(2);
+    expect(f.invoke).toHaveBeenLastCalledWith(
+      fresh,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(rowOf(result).status).toBe("live");
+  });
+
+  it("Retry after an unreadable response, such as a gateway error page, keeps the same activation", async () => {
+    f.invoke.mockRejectedValueOnce(new ThreadAppError("INSTANCE_RESPONSE_INVALID"));
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(rowOf(result).status).toBe("error");
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(f.open).toHaveBeenCalledTimes(1);
+    expect(f.close).not.toHaveBeenCalled();
+    expect(f.invoke).toHaveBeenLastCalledWith(
+      first,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
   });
 
   it("Retry after a lost response keeps the same activation (its receipt answers once)", async () => {
