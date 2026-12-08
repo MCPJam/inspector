@@ -113,7 +113,8 @@ function latestApprovalResponseIds(messages: UIMessage[]): string[] {
   const lastMessage = messages.at(-1);
   if (lastMessage?.role !== "assistant") return [];
   const { parts } = lastMessage;
-  const stepStart = parts.findLastIndex((part) => part.type === "step-start");
+  const stepStart = parts.reduce((last, part, index) =>
+    part.type === "step-start" ? index : last, -1);
   return parts.slice(stepStart + 1).flatMap((part) =>
     isToolUIPart(part) && part.state === "approval-responded" ? [part.approval.id] : [],
   );
