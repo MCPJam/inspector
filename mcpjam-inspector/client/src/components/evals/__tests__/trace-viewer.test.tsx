@@ -550,11 +550,11 @@ describe("TraceViewer", () => {
     };
     render(<TraceViewer trace={trace} />);
     openTraceTab();
-    fireEvent.click(screen.getByText("First runtime-to-broker request"));
+    fireEvent.click(screen.getByText("First model request"));
     expect(screen.getByText("Cache read tokens")).toBeInTheDocument();
     expect(screen.getByText("Request details are not reported on this route.")).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Raw JSON"));
-    expect(screen.getByText("First runtime-to-broker request")).toBeInTheDocument();
+    expect(screen.getByText("First model request")).toBeInTheDocument();
     expect(screen.getByTestId("json-editor")).toHaveTextContent("harnessFirstRequest");
   });
 

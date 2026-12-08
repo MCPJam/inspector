@@ -13,7 +13,7 @@ const fields: [keyof HarnessModelRequestReceipt, string][] = [
 export function HarnessRequestSummary({ requests }: { requests: HarnessModelRequestAtPrompt[] }) {
   return (
     <details className="shrink-0 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs">
-      <summary className="cursor-pointer font-medium">First runtime-to-broker request</summary>
+      <summary className="cursor-pointer font-medium">First model request</summary>
       <div className="mt-2 max-h-48 space-y-3 overflow-auto">
         {requests.map(({ promptIndex, receipt }) => (
           <div key={promptIndex}>

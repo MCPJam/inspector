@@ -12,6 +12,8 @@ import { parseSpanCallId } from "./span-call-id";
 import type { ToolSkillSpanField } from "./tool-skill";
 import { harnessFirstRequestZ, type HarnessModelRequestReceipt } from "./harness-model-request";
 
+export { createOffsetInterval, msOffsetFromRunStart, normalizeSpanInterval } from "./eval-trace-timing";
+
 /** Persisted eval trace span categories (Convex: use the same literals in traceSpanValidator). */
 export type EvalTraceSpanCategory =
   "step" | "llm" | "tool" | "error" | "connection" | "discovery";
@@ -730,32 +732,6 @@ export const evalTraceBlobV1Z = z.object({
   videoBlobId: z.string().optional(),
   videoMeta: evalTraceVideoMetaZ.optional(),
 });
-
-export function msOffsetFromRunStart(
-  runStartedAt: number,
-  absoluteMs: number,
-): number {
-  return absoluteMs - runStartedAt;
-}
-
-export function normalizeSpanInterval(
-  startMs: number,
-  endMs: number,
-): { startMs: number; endMs: number } {
-  if (endMs <= startMs) return { startMs, endMs: startMs + 1 };
-  return { startMs, endMs };
-}
-
-export function createOffsetInterval(
-  runStartedAt: number,
-  startAbs: number,
-  endAbs: number,
-): { startMs: number; endMs: number } {
-  return normalizeSpanInterval(
-    msOffsetFromRunStart(runStartedAt, startAbs),
-    msOffsetFromRunStart(runStartedAt, endAbs),
-  );
-}
 
 function messageDedupeKey(message: ModelMessage): string {
   const id = (message as { id?: string }).id;
