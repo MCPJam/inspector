@@ -130,10 +130,10 @@ describe("preflightTargets", () => {
   const cases = [
     { _id: "one", models: [{ model: "gpt-5", provider: "openai" }] },
   ] as unknown as EvalCase[];
-  const targets = (suite: Partial<EvalSuite>) =>
+  const targets = (suite: Partial<EvalSuite>, runCases = cases) =>
     preflightTargets({
       suite: { _id: "suite", name: "S", ...suite } as EvalSuite,
-      cases,
+      cases: runCases,
       environments: [
         {
           environmentId: "env-pinned",
@@ -151,6 +151,29 @@ describe("preflightTargets", () => {
       serverRefs: ["crm"],
       models: [{ model: "gpt-5", provider: "openai" }],
     });
+  });
+
+  it("checks the configured servers but not target models for render checks", () => {
+    const renderCases: EvalCase[] = [
+      {
+        ...cases[0],
+        steps: [
+          {
+            kind: "toolCall",
+            id: "call",
+            serverName: "crm",
+            toolName: "read",
+            arguments: {},
+          },
+        ],
+      },
+    ];
+    expect(
+      targets({ environment: { servers: ["crm"] } } as never, renderCases),
+    ).toEqual({ serverRefs: ["crm"], models: [] });
+    expect(
+      targets({ environmentIds: ["env-pinned", "env-inherits"] }, renderCases),
+    ).toEqual({ serverRefs: ["billing"], models: [] });
   });
 
   it("checks an environment's model, else its client's, and its resolved servers", () => {

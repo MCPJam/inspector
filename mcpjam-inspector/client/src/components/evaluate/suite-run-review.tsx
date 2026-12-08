@@ -41,6 +41,7 @@ import { scopeAccountPreflight } from "./suite-run-account-preflight";
 import { ServerLabel } from "../evals/account-picker";
 import { SharedServerAccountRows } from "../evals/shared-account-pickers";
 import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
+import { onlyModelFreeCases } from "@/lib/evals/case-run-steps";
 
 type ReviewEnvironment = Pick<
   ProjectEnvironmentView,
@@ -197,6 +198,7 @@ export function SuiteRunReviewContent({
   };
 }) {
   const isCaseRun = caseTitle !== undefined;
+  const modelFree = !matrix && onlyModelFreeCases(cases);
   const targets = suiteReviewTargets(suite, environments, hostNamesById);
   const [writesChecked, setWritesChecked] = useState(false);
   const [selected, setSelected] = useState(() =>
@@ -265,7 +267,7 @@ export function SuiteRunReviewContent({
       ? "Fix the setup problem above before running."
       : null);
   const variantsPerTarget =
-    matrix || suite.environmentIds?.length
+    modelFree || matrix || suite.environmentIds?.length
       ? cases.length
       : cases.reduce((sum, item) => sum + Math.max(1, item.models.length), 0);
   const total = validCount ? variantsPerTarget * count * selectionCount : null;
@@ -417,15 +419,17 @@ export function SuiteRunReviewContent({
           ) : (
             <section>
               <h3 className="text-sm font-semibold">
-                Clients and models{" "}
+                {modelFree ? "Run setups" : "Clients and models"}{" "}
                 <span className="ml-1 font-mono text-xs font-normal text-muted-foreground">
                   {activeTargets.length}/{targets.length}
                 </span>
               </h3>
               <p className="mt-1 text-xs text-muted-foreground">
-                {isCaseRun
-                  ? "Each client/model combination runs this test case."
-                  : "Each client/model combination runs the whole suite."}
+                {modelFree
+                  ? "These render checks run without a target model."
+                  : isCaseRun
+                    ? "Each client/model combination runs this test case."
+                    : "Each client/model combination runs the whole suite."}
               </p>
               <div className="mt-3 overflow-hidden rounded-lg border border-border">
                 {targets.map((target) => (
@@ -443,7 +447,7 @@ export function SuiteRunReviewContent({
                             : current.filter((id) => id !== target.id),
                         )
                       }
-                      aria-label={`${target.client} · ${target.model}${
+                      aria-label={`${target.client}${modelFree ? "" : ` · ${target.model}`}${
                         target.detail ? ` · ${target.detail}` : ""
                       }`}
                     />
@@ -457,15 +461,19 @@ export function SuiteRunReviewContent({
                         </span>
                       )}
                     </span>
-                    <span className="max-w-[50%] break-words text-right font-mono text-xs text-muted-foreground">
-                      {target.model}
-                    </span>
+                    {!modelFree && (
+                      <span className="max-w-[50%] break-words text-right font-mono text-xs text-muted-foreground">
+                        {target.model}
+                      </span>
+                    )}
                   </label>
                 ))}
               </div>
               {!selectionCount && (
                 <p role="alert" className="mt-2 text-xs text-destructive">
-                  Select at least one client and model.
+                  {modelFree
+                    ? "Select at least one run setup."
+                    : "Select at least one client and model."}
                 </p>
               )}
             </section>
@@ -544,7 +552,7 @@ export function SuiteRunReviewContent({
                 <strong className="font-semibold tabular-nums text-foreground">
                   {selectionCount}
                 </strong>{" "}
-                client:model combos
+                {modelFree ? "run setups" : "client:model combos"}
               </p>
               {variantsPerTarget !== cases.length && (
                 <p className="mt-1 text-[11px] text-muted-foreground">

@@ -186,6 +186,20 @@ const environments = [
   },
 ];
 const cases = [{ _id: "case", runs: 1, models: [] }] as unknown as EvalCase[];
+const renderCases: EvalCase[] = [
+  {
+    ...cases[0],
+    steps: [
+      {
+        kind: "toolCall",
+        id: "call",
+        serverName: "Excalidraw",
+        toolName: "draw",
+        arguments: {},
+      },
+    ],
+  },
+];
 it("seeds model overrides and preserves existing environment ids", () => {
   const selection = seedRunMatrix(suite, environments);
   expect(selection).toEqual({
@@ -705,13 +719,16 @@ it("keeps unsupported temporary pairings out of launch requests", async () => {
   expect(onStart).not.toHaveBeenCalled();
 });
 
-it("blocks a client default when the client has no model", () => {
+it.each([
+  ["prompt-only", cases],
+  ["mixed", [...renderCases, ...cases]],
+] as const)("requires a model for a %s suite", (_label, suiteCases) => {
   const onStart = vi.fn();
   render(
     <SuiteRunReview
       projectId="project"
       suite={{ ...suite, environmentIds: ["env-blank"] }}
-      cases={cases}
+      cases={suiteCases}
       environments={[
         {
           ...environments[0],
@@ -729,6 +746,38 @@ it("blocks a client default when the client has no model", () => {
     screen.getByText("Choose at least one client and model."),
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+});
+
+it("runs render checks on their configured environments without a model picker", async () => {
+  const onStart = vi.fn();
+  const alternate = {
+    ...environments[0],
+    environmentId: "env-2",
+    modelId: "opus",
+    name: "Secondary",
+  };
+  render(
+    <SuiteRunReview
+      projectId="project"
+      suite={{ ...suite, environmentIds: ["env", "env-2"] }}
+      cases={renderCases}
+      environments={[...environments, alternate]}
+      hostNamesById={new Map([["claude", "Claude"]])}
+      onStart={onStart}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.queryByTestId("matrix")).not.toBeInTheDocument();
+  expect(screen.queryByText("sonnet")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Claude · Secondary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+  await waitFor(() =>
+    expect(onStart).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentIds: ["env"] }),
+      { iterationOverride: expect.any(Number), throwOnFailure: true },
+    ),
+  );
+  expect(ensure).not.toHaveBeenCalled();
 });
 
 it("blocks Start when an attached environment has no server group", () => {
@@ -930,6 +979,35 @@ describe("a suite without environments", () => {
     );
   });
 
+  it("launches a configured render-only suite without composing a model cell", async () => {
+    const onStart = vi.fn();
+    render(
+      <SuiteRunReview
+        projectId="project"
+        suite={legacy}
+        cases={renderCases}
+        hostNamesById={new Map()}
+        onStart={onStart}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("matrix")).not.toBeInTheDocument();
+    const setup = screen.getByRole("checkbox", { name: "Suite configuration" });
+    const start = screen.getByRole("button", { name: "Start run" });
+    fireEvent.click(setup);
+    expect(screen.getByText("Select at least one run setup.")).toBeVisible();
+    expect(start).toBeDisabled();
+    fireEvent.click(setup);
+    expect(start).toBeEnabled();
+    fireEvent.click(start);
+    await waitFor(() =>
+      expect(onStart).toHaveBeenCalledWith(legacy, {
+        iterationOverride: expect.any(Number),
+        throwOnFailure: true,
+      }),
+    );
+    expect(ensure).not.toHaveBeenCalled();
+  });
   it("pre-fills its servers, the project's default client and the cases' models, then runs one-run cells", async () => {
     ensure.mockResolvedValue([{ environment: { environmentId: "one-run" } }]);
     const onStart = vi.fn();
