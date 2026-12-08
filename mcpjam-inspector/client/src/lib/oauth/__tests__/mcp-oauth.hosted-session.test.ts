@@ -86,31 +86,34 @@ describe("mcp-oauth hosted callback sessions", () => {
 
     const { completeHostedOAuthCallback } = await import("../mcp-oauth");
     const accountsChanged = vi.fn();
-    window.addEventListener(OAUTH_CONNECTIONS_CHANGED, accountsChanged, {
-      once: true,
-    });
-    const result = await completeHostedOAuthCallback(
-      {
-        surface: "project",
-        projectId: "ws_1",
-        serverId: "srv_asana",
-        serverName: "asana",
-        serverUrl: "https://mcp.asana.com/sse",
-        sessionId: "hosted-session-1",
-        accessScope: "project_member",
-        scenarioId: null,
-        returnPath: "#servers",
-        startedAt: Date.now(),
-      },
-      "oauth-code",
-      {
-        callbackState: "oauth-state-1",
-        callbackIss: "https://auth.asana.com",
-      }
-    );
+    window.addEventListener(OAUTH_CONNECTIONS_CHANGED, accountsChanged);
+    let result: Awaited<ReturnType<typeof completeHostedOAuthCallback>>;
+    try {
+      result = await completeHostedOAuthCallback(
+        {
+          surface: "project",
+          projectId: "ws_1",
+          serverId: "srv_asana",
+          serverName: "asana",
+          serverUrl: "https://mcp.asana.com/sse",
+          sessionId: "hosted-session-1",
+          accessScope: "project_member",
+          scenarioId: null,
+          returnPath: "#servers",
+          startedAt: Date.now(),
+        },
+        "oauth-code",
+        {
+          callbackState: "oauth-state-1",
+          callbackIss: "https://auth.asana.com",
+        }
+      );
+      expect(result.success).toBe(true);
+      expect(accountsChanged).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener(OAUTH_CONNECTIONS_CHANGED, accountsChanged);
+    }
 
-    expect(result.success).toBe(true);
-    expect(accountsChanged).toHaveBeenCalledOnce();
     expect(result.expiresAt).toBe(123);
     expect(result.serverConfig?.mcpProtocolVersion).toBe("2026-07-28");
     expect(authFetchMock).toHaveBeenCalledWith(
