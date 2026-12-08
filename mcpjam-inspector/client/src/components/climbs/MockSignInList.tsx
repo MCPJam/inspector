@@ -142,7 +142,7 @@ function RunsPlaceholder({
       </p>
       <p className="text-xs text-muted-foreground">
         {yours.state === "none"
-          ? "Not signed in. Signing in asks for every scope the mock declares, so a round never needs more access mid-run."
+          ? "Not signed in. Sign in to grant every scope the mock declares."
           : endedSentence(yours.endedReason, "")}
       </p>
       {signIn.start ? (
