@@ -197,6 +197,16 @@ export function refusedCallResult(text = SYNTHETIC_SESSION_APPROVAL_DENIAL) {
   };
 }
 
+export function caseApprovalBlockedResult(answer: ClientDenial, native = false) {
+  const result = answer === "refused"
+    ? refusedCallResult()
+    : {
+        content: [{ type: "text" as const, text: RECORDED_APPROVAL_DENIAL }],
+        [CLIENT_DENIAL_MARKER]: "denied" as const,
+      };
+  return native ? { ...result, structuredContent: { [CLIENT_DENIAL_MARKER]: answer } } : result;
+}
+
 /** The result of a call the simulated user was asked about and denied. It
  *  carries no marker: someone answered, so the run reads it as a denial. */
 export function personaDeniedCallResult() {
@@ -211,14 +221,26 @@ export function personaDeniedCallResult() {
 export function refusedCallResultOf(
   output: unknown,
 ): Record<string, unknown> | undefined {
+  const result = clientDenialResultOf(output);
+  return clientDenialOf(result) === "refused" ? result : undefined;
+}
+
+export function clientDenialResultOf(
+  output: unknown,
+): Record<string, unknown> | undefined {
   const text = textOutputValue(output) ?? output;
   const result =
     typeof text === "string" && text.includes(CLIENT_DENIAL_MARKER)
       ? parsedJson(text)
       : text;
-  return clientDenialOf(result) === "refused"
-    ? (result as Record<string, unknown>)
+  if (result === null || typeof result !== "object") return undefined;
+  if (CLIENT_DENIAL_MARKER in result && clientDenialOf(result)) return result;
+  // Copilot's completion event retains structuredContent, not arbitrary
+  // fields from the MCP result.
+  const structuredDenial = "structuredContent" in result
+    ? clientDenialOf(result.structuredContent)
     : undefined;
+  return structuredDenial ? { ...result, [CLIENT_DENIAL_MARKER]: structuredDenial } : undefined;
 }
 
 /** The text of an AI SDK `{ type: "text" | "error-text", value }` output. */

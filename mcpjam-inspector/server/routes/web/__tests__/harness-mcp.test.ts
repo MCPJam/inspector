@@ -77,6 +77,9 @@ import { SESSION_GRANT_HEADER } from "../../../utils/harness/session-grant.js";
 import { HARNESS_EVIDENCE_TURN_HEADER } from "../../../utils/harness/mcp-config.js";
 import { sessionPolicyDigest } from "../../../utils/harness/session-mcp-config.js";
 import { sealHarnessSessionEnvelope } from "../../../utils/harness/harness-proxy-policy-seal.js";
+import { evalCaseApprovalForTurn, withModelToolApprovals, withEvalNativeModelApprovals } from "../../../services/evals/model-tool-approvals";
+import { createNativeMcpCalls } from "../../../utils/harness/copilot-cli/bridge/native-mcp";
+import { clientDenialOf, clientDenialResultOf } from "@/shared/tool-approval";
 
 beforeAll(() => {
   process.env.COMPUTERS_TERMINAL_TOKEN_SECRET =
@@ -124,6 +127,161 @@ const sessionHandle = (serverId: string) => {
 };
 
 describe("/api/web/harness-mcp", () => {
+  it("checks signed Eval tools/call at dispatch without a runtime approval request", async () => {
+    const rules = [
+      { tool: "create_item", server: "fixture", action: "deny" as const, times: 1, arguments: { name: "blocked" } },
+      { tool: "create_item", action: "approve" as const, times: 1, arguments: { name: "control" } },
+    ];
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"), serverId: "srv-a", scopeTurn: crypto.randomUUID(),
+      expiresAtMs: Date.now() + 60_000,
+      policy: { mode: "default", denied: {}, known: ["create_item"], unknownTool: "allow" },
+      caseToolScope: { iterationId: "iteration_1", serverName: "fixture", rules, requireToolApproval: false },
+    });
+    const writes = mockManager.executeTool.mock.calls.length;
+    const consume = vi.fn().mockResolvedValueOnce(Response.json({ answer: "denied", replayed: false }))
+      .mockResolvedValueOnce(Response.json({ answer: "approved", replayed: false }))
+      .mockResolvedValueOnce(Response.json({ answer: "approved", replayed: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "inspector-service-token-for-tests");
+    vi.stubGlobal("fetch", consume);
+    const call = async (name: string, id: number) => {
+      const response = await app.request("/api/web/harness-mcp/srv-a", {
+        method: "POST",
+        headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "create_item", arguments: { name } } }),
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()).result;
+    };
+    try {
+      const denied = await call("blocked", 1);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes);
+      expect(clientDenialOf(clientDenialResultOf({ type: "error-text", value: JSON.stringify(denied) }))).toBe("denied");
+      const results: unknown[] = [];
+      const bridge = createNativeMcpCalls({
+        servers: { fixture: { type: "http", url: "https://fixture.example" } },
+        emit: (part) => {
+          if (part.type === "tool-result") results.push(part.result);
+        },
+      });
+      const event = { id: "e", parentId: null, timestamp: "t" };
+      bridge.translate({ ...event, type: "tool.execution_start", data: {
+        toolCallId: "call", toolName: "fixture-create_item",
+        mcpServerName: "fixture", mcpToolName: "create_item", arguments: { name: "blocked" },
+      } });
+      bridge.translate({ ...event, type: "tool.execution_complete", data: {
+        toolCallId: "call", success: true,
+        result: { content: "This tool call was denied, so nothing ran.", contents: denied.content, structuredContent: denied.structuredContent },
+      } });
+      expect(results).toHaveLength(1);
+      expect(clientDenialOf(clientDenialResultOf(results[0]))).toBe("denied");
+
+      mockManager.executeTool.mockResolvedValueOnce({ content: [{ type: "text", text: "created" }] });
+      await call("control", 2);
+      expect(clientDenialOf(await call("control", 2))).toBe("refused");
+      expect(clientDenialOf(await call("blocked", 3))).toBe("refused");
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 1);
+      const cases = consume.mock.calls.map(([url, init]) => ({
+        path: new URL(url).pathname, body: JSON.parse(init.body),
+      }));
+      expect(cases.map(({ path, body }) => [path, body.orderedMatchingRules])).toEqual([
+        ["/internal/harness/case-tool-decision", [0]],
+        ["/internal/harness/case-tool-decision", [1]],
+        ["/internal/harness/case-tool-decision", [1]],
+        ["/internal/harness/case-tool-decision", [0]],
+      ]);
+      expect(cases[1]?.body.invocationId).toBe(cases[2]?.body.invocationId);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("refuses signed unattended Swarm MCP calls without dispatching", async () => {
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"), serverId: "srv-a", scopeTurn: crypto.randomUUID(),
+      expiresAtMs: Date.now() + 60_000,
+      policy: { mode: "default", denied: {}, known: ["create_item"], unknownTool: "allow" },
+      swarmMcpTraffic: { swarmRunId: "swarm-test" },
+      refuseUnattendedTools: true,
+    });
+    const writes = mockManager.executeTool.mock.calls.length;
+    const response = await app.request("/api/web/harness-mcp/srv-a", {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_item", arguments: {} } }),
+    });
+    expect(response.status).toBe(200);
+    expect(clientDenialOf((await response.json()).result)).toBe("refused");
+    expect(mockManager.executeTool).toHaveBeenCalledTimes(writes);
+  });
+
+  it("holds Copilot native MCP calls at the Eval case gate before the signed proxy", async () => {
+    const turnId = crypto.randomUUID();
+    const writesBefore = mockManager.executeTool.mock.calls.length;
+    mockManager.executeTool.mockResolvedValueOnce({ content: [{ type: "text", text: "created" }] });
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"), serverId: "srv-a", scopeTurn: turnId, expiresAtMs: Date.now() + 60_000,
+      policy: { mode: "default", denied: {}, known: ["create_item"], unknownTool: "allow" },
+    });
+    await withModelToolApprovals({
+      rules: [
+        { tool: "create_item", action: "deny", arguments: { name: "example" }, times: 1 },
+        { tool: "create_item", action: "approve", arguments: { name: "control" }, times: 1 },
+      ],
+      selectedServerIds: ["srv-a"],
+      serverName: () => "fixture",
+      requireToolApproval: false,
+      browser: undefined,
+    }, () => withEvalNativeModelApprovals(0, async () => {
+      const driver = evalCaseApprovalForTurn();
+      if (!driver) throw new Error("Missing Eval case driver");
+      const pending = new Map<string, { invocationId: string; input: unknown }>();
+      const answers: string[] = [];
+      const bridge = createNativeMcpCalls({
+        servers: { fixture: { type: "http", url: "https://fixture.example" } },
+        approvalTools: { fixture: driver.toolNames("srv-a") },
+        emit(part) {
+          if (part.type === "tool-call") pending.set(part.toolCallId, {
+            invocationId: part.toolCallId, input: JSON.parse(part.input),
+          });
+          if (part.type === "tool-approval-request") {
+            const call = pending.get(part.toolCallId);
+            if (call) pending.set(part.approvalId, call);
+          }
+        },
+        async ask(id) {
+          const call = pending.get(id);
+          if (!call) throw new Error("Missing native tool call");
+          const answer = await driver.decide({ ...call, serverId: "srv-a", toolName: "create_item" });
+          answers.push(answer);
+          return { approved: answer === "approved" };
+        },
+      });
+      const call = async (name: string, id: number) => {
+        const request = {
+          kind: "mcp" as const, toolCallId: String(id), serverName: "fixture",
+          toolName: "fixture-create_item", toolTitle: "create_item", args: { name }, readOnly: false,
+        };
+        const permission = await bridge.permission(request);
+        if (permission.kind !== "approve-once") return;
+        const response = await app.request("/api/web/harness-mcp/srv-a", {
+          method: "POST",
+          headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+          body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "create_item", arguments: { name } } }),
+        });
+        expect(response.status).toBe(200);
+      };
+      await call("example", 1);
+      await call("example", 2);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writesBefore);
+      await call("control", 3);
+      expect(answers).toEqual(["denied", "refused", "approved"]);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writesBefore + 1);
+    }));
+  });
   it("attributes each session proxy call to its authorized Eval turn without cross-turn evidence", async () => {
     const oldFetch = globalThis.fetch;
     const oldConvexUrl = process.env.CONVEX_HTTP_URL;

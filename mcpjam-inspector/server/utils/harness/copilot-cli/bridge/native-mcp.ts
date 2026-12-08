@@ -7,7 +7,7 @@
  * returns `{ permissionDecision: "ask" }` for configured native MCP tools so
  * every MCP call — read-only or not — reaches `onPermissionRequest` (as
  * `kind: "hook"`) and pauses on the host's decision before execution.
- * A turn that approves everything (`allow-all`) is not asked.
+ * On an allow-all Eval turn, only tools with case rules are asked.
  *
  * On a forwarded turn MCPJam's correlation id rides in `_meta`, so the
  * forwarder can file each result under the call the stream shows. A proxied
@@ -129,9 +129,14 @@ export function createNativeMcpCalls(input: {
   servers: NativeServers;
   emit: Emit;
   ask?: AskHost;
+  approvalTools?: Record<string, readonly string[]>;
   hostToolNames?: ReadonlySet<string>;
 }) {
   const { servers, emit, ask, hostToolNames } = input;
+  const requiresApproval = (server: string, tool: string) =>
+    ask !== undefined && (!input.approvalTools || (
+      Object.hasOwn(input.approvalTools, server) && input.approvalTools[server]?.includes(tool)
+    ));
   const serverKeys = Object.keys(servers).sort((a, b) => b.length - a.length);
   const matchNativeServer = (toolName: string) => {
     if (hostToolNames?.has(toolName)) return undefined;
@@ -144,7 +149,7 @@ export function createNativeMcpCalls(input: {
     return undefined;
   };
   const open = new Map<string, string>();
-  const approved = new Set<string>();
+  const decisions = new Map<string, ReturnType<AskHost>>();
   const announce = (toolCallId: string, server: string, tool: string, args: unknown) => {
     if (open.has(toolCallId)) return;
     const toolName = `mcp__${server}__${tool}`;
@@ -171,7 +176,7 @@ export function createNativeMcpCalls(input: {
         });
       }
       open.clear();
-      approved.clear();
+      decisions.clear();
     },
     /** Tool parts for configured servers' calls; true when the event was one. */
     translate(event: SessionEvent): boolean {
@@ -186,7 +191,7 @@ export function createNativeMcpCalls(input: {
         const toolName = open.get(event.data.toolCallId);
         if (!toolName) return false;
         open.delete(event.data.toolCallId);
-        approved.delete(event.data.toolCallId);
+        decisions.delete(event.data.toolCallId);
         const { success, result, error } = event.data;
         emit({
           type: "tool-result",
@@ -213,13 +218,13 @@ export function createNativeMcpCalls(input: {
     },
 
     /**
-     * Force every configured native MCP tool — including `readOnlyHint: true`
-     * tools that Copilot CLI otherwise auto-approves — through
+     * Force gated native MCP tools, including those Copilot would otherwise
+     * auto-approve because of `readOnlyHint: true`, through
      * `onPermissionRequest` when the turn asks for approval.
      */
     preToolUse(input: Parameters<PreToolUse>[0]): ReturnType<PreToolUse> {
-      if (!ask) return undefined;
-      if (!matchNativeServer(input.toolName)) return undefined;
+      const matched = matchNativeServer(input.toolName);
+      if (!matched || !requiresApproval(matched.server, matched.tool)) return undefined;
       return { permissionDecision: "ask" };
     },
 
@@ -237,17 +242,18 @@ export function createNativeMcpCalls(input: {
         return DENIED;
       if (request.kind === "mcp") {
         if (!Object.hasOwn(servers, request.serverName)) return DENIED;
-        if (!ask) return { kind: "approve-once" };
         // Already announced by `tool.execution_start`; this covers the reverse order.
         const prefix = `${request.serverName}-`;
         const tool = request.toolName.startsWith(prefix)
           ? request.toolName.slice(prefix.length)
           : request.toolName;
+        if (!requiresApproval(request.serverName, tool)) return { kind: "approve-once" };
         announce(request.toolCallId, request.serverName, tool, request.args);
       } else if (request.kind === "hook") {
         if (!ask) return DENIED;
         const matched = matchNativeServer(request.toolName);
         if (!open.has(request.toolCallId) && !matched) return DENIED;
+        if (matched && !requiresApproval(matched.server, matched.tool)) return { kind: "approve-once" };
         if (matched) {
           announce(request.toolCallId, matched.server, matched.tool, request.toolArgs);
         }
@@ -256,23 +262,22 @@ export function createNativeMcpCalls(input: {
       }
       // Deduplicate by toolCallId in case Copilot CLI emits both `hook` and
       // `mcp` permission prompts for the same write-tool invocation.
-      if (approved.has(request.toolCallId)) {
-        return { kind: "approve-once", approvedInteractively: true };
+      if (!ask) return DENIED;
+      let pending = decisions.get(request.toolCallId);
+      if (!pending) {
+        const approvalId = `copilot-approval-${randomUUID()}`;
+        emit({ type: "tool-approval-request", approvalId, toolCallId: request.toolCallId });
+        emit({
+          type: "finish-step",
+          finishReason: { unified: "tool-calls", raw: "awaiting-approval" },
+          usage: { inputTokens: { total: undefined }, outputTokens: { total: undefined } },
+        });
+        pending = ask(approvalId);
+        decisions.set(request.toolCallId, pending);
       }
-      // Unique per call: the host applies a stored decision to any later
-      // request that reuses its id.
-      const approvalId = `copilot-approval-${randomUUID()}`;
-      emit({ type: "tool-approval-request", approvalId, toolCallId: request.toolCallId });
-      // The host pauses the turn at the end of a step, so the step ends here.
-      emit({
-        type: "finish-step",
-        finishReason: { unified: "tool-calls", raw: "awaiting-approval" },
-        usage: { inputTokens: { total: undefined }, outputTokens: { total: undefined } },
-      });
-      const decision = await ask(approvalId);
+      const decision = await pending;
       if (appHandoffPending?.()) return DENIED;
       if (!decision.approved) return denied(decision.reason);
-      approved.add(request.toolCallId);
       return { kind: "approve-once", approvedInteractively: true };
     },
   };

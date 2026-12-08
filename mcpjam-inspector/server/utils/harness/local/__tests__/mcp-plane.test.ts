@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { startLocalHarnessMcpPlane } from "../mcp-plane.js";
+import { evalCaseApprovalForTurn, withEvalNativeModelApprovals, withModelToolApprovals } from "../../../../services/evals/model-tool-approvals.js";
 let plane: Awaited<ReturnType<typeof startLocalHarnessMcpPlane>> | undefined;
 afterEach(async () => { await plane?.close(); plane = undefined; });
 async function fixture(options: Partial<Parameters<typeof startLocalHarnessMcpPlane>[0]> = {}, discover?: () => Promise<unknown>) {
@@ -91,6 +92,31 @@ it("blocks denied tools before execution or evidence capture", async () => {
   expect(result.result._meta["mcpjam/policyBlock"].reason).toBe("denyList");
   expect(callTool).not.toHaveBeenCalled();
   expect(evidence).not.toHaveBeenCalled();
+});
+it("uses the turn's case ledger for authenticated calls outside the Eval scope", async () => {
+  const caseApproval = withModelToolApprovals({
+    rules: [
+      { tool: "echo", action: "deny", times: 1 },
+      { tool: "echo", action: "approve", times: 1 },
+    ],
+    selectedServerIds: ["selected"],
+    serverName: () => "fixture",
+    requireToolApproval: false,
+    browser: undefined,
+  }, () => withEvalNativeModelApprovals(0, evalCaseApprovalForTurn));
+  if (!caseApproval) throw new Error("Missing test case approval");
+  const { callTool } = await fixture({
+    caseApproval: async (request) => {
+      if (!caseApproval.applies(request.serverId, request.toolName)) return;
+      const answer = await caseApproval.decide({ ...request, invocationId: crypto.randomUUID() });
+      return answer === "approved" ? undefined : answer;
+    },
+  });
+  expect((await (await call()).json()).result).toMatchObject({ mcpjamClientDenial: "denied" });
+  expect(callTool).not.toHaveBeenCalled();
+  expect((await (await call()).json()).result).toMatchObject({ content: [{ type: "text", text: "hello" }] });
+  expect((await (await call()).json()).result).toMatchObject({ mcpjamClientDenial: "refused", isError: true });
+  expect(callTool).toHaveBeenCalledOnce();
 });
 it("fails closed before a tool side effect when evidence cannot start", async () => {
   const afterExecute = vi.fn();

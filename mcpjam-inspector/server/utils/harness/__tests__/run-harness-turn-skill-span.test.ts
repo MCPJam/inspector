@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { refusedCallResult } from "@/shared/tool-approval";
+import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const CAPTURED = vi.hoisted(() => ({
@@ -264,6 +265,33 @@ describe("runHarnessTurn skill-tool spans", () => {
     expect(
       result.turnTrace?.spans.find((s) => s.toolCallId === "echo-1"),
     ).toMatchObject({ status: "error", clientDenial: "refused" });
+  });
+
+  it("keeps a wrapped authored denial out of Claude Code's tool failures", async () => {
+    const onToolResult = vi.fn();
+    const denial = {
+      content: [{ type: "text", text: "This tool call was denied, so nothing ran." }],
+      mcpjamClientDenial: "denied",
+    };
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "echo-1", toolName: "echo", input: {} },
+      {
+        type: "tool-result", toolCallId: "echo-1", toolName: "echo", isError: true,
+        output: { type: "error-text", value: JSON.stringify(denial) },
+      },
+      { type: "finish", finishReason: "stop" },
+    ];
+    const result = await runHarnessTurn({ ...baseOptions(), onToolResult } as never, "none");
+    expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({
+      toolCallId: "echo-1", isError: false, notDispatched: true, output: denial,
+    }));
+    expect(result.messageHistory).toContainEqual(expect.objectContaining({
+      role: "tool",
+      content: [expect.objectContaining({
+        toolCallId: "echo-1", output: { type: "execution-denied", reason: denial.content[0].text },
+      })],
+    }));
+    expect(extractToolCallsFromConversation({ messages: result.messageHistory })).toEqual([]);
   });
 
   it("names nothing when the call addresses no skill", async () => {
