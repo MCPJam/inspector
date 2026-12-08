@@ -163,15 +163,12 @@ function harnessNeedsCanonicalModelReason(
   const name = getHarnessAdapter(harness).displayName;
   const pairs = [...byRaw.entries()]
     .slice(0, 10)
-    .map(([raw, canonical]) => `"${raw}" → "${canonical}"`)
+    .map(([raw, canonical]) => `"${canonical}" instead of "${raw}"`)
     .join(", ");
   const more = byRaw.size > 10 ? `, +${byRaw.size - 10} more` : "";
   return (
-    `the ${name} harness leases model credentials against the model id this ` +
-    "run pinned, and these cases pin a short form that the runtime resolves " +
-    "to a different string — the lease would be refused mid-run, after the " +
-    "iteration's box had already started. Save the case with the full id " +
-    `instead: ${pairs}${more}`
+    `Couldn't start the run because ${name} needs the full model ID. ` +
+    `Use the full model ID and try again: ${pairs}${more}.`
   );
 }
 

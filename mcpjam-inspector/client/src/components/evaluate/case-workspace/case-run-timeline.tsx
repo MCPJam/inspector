@@ -104,10 +104,21 @@ export function CaseRunTimeline({
   children: ReactNode;
 }) {
   const pendingRows = usePendingCaseRows(scope, savedIterations, suiteRuns);
-  const iterations = useMemo(
-    () => [...savedIterations, ...pendingRows],
-    [savedIterations, pendingRows],
-  );
+  const iterations = useMemo(() => {
+    const failedRunIds = new Set(
+      suiteRuns.filter((run) => run.status === "failed").map((run) => run._id),
+    );
+    return [
+      ...savedIterations.filter(
+        (it) =>
+          it.status !== "pending" ||
+          it.startedAt !== undefined ||
+          !it.suiteRunId ||
+          !failedRunIds.has(it.suiteRunId),
+      ),
+      ...pendingRows,
+    ];
+  }, [savedIterations, pendingRows, suiteRuns]);
   const [clientFilter, setClientFilter] = useState<string | null>(null);
   const [modelFilter, setModelFilter] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);

@@ -75,6 +75,32 @@ describe("CaseRunTimeline", () => {
     expect(screen.getAllByTestId("case-run-row")).toHaveLength(1);
     expect(screen.getByTestId("case-run-row")).toBeEnabled();
   });
+  it("does not show an unstarted iteration as pending after its run fails", () => {
+    const trial = {
+      ...iteration("refused", "openai/gpt-6-luna", "pending", 0),
+      startedAt: undefined,
+      suiteRunId: "run",
+      status: "pending" as const,
+    };
+    const props = {
+      caseTitle: "Case",
+      iterations: [trial],
+      selectedIterationId: null,
+      onSelect: vi.fn(),
+    };
+    const run = { _id: "run", configSnapshot: {}, status: "running" } as EvalSuiteRunListItem;
+    const { rerender } = render(
+      <CaseRunTimeline {...props} suiteRuns={[run]}>Evidence</CaseRunTimeline>,
+    );
+    expect(screen.getByText("Pending")).toBeVisible();
+    expect(screen.getByText("0/1")).toBeVisible();
+    rerender(
+      <CaseRunTimeline {...props} suiteRuns={[{ ...run, status: "failed" }]}>Evidence</CaseRunTimeline>,
+    );
+    expect(screen.queryByText("Pending")).not.toBeInTheDocument();
+    expect(screen.getByText("0/0")).toBeVisible();
+  });
+
   it("labels recording separately from a run and stops it when closed", async () => {
     const onStopRecording = vi.fn();
     render(

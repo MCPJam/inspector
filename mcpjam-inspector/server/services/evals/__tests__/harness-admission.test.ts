@@ -475,6 +475,9 @@ describe("checkEvalHarnessAdmission — the pinned model must be canonical", () 
     if (verdict.ok) throw new Error("unreachable");
     expect(verdict.reason).toContain('"claude-haiku-4.5"');
     expect(verdict.reason).toContain('"anthropic/claude-haiku-4.5"');
+    expect(verdict.reason).toContain("Couldn't start the run");
+    expect(verdict.reason).toContain("Use the full model ID and try again");
+    expect(verdict.reason).not.toMatch(/credentials|\bbox\b/);
   });
 
   it("admits the same model written canonically", () => {
