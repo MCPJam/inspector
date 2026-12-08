@@ -407,6 +407,7 @@ describe("Run review server actions", () => {
     const actions = screen.getByRole("button", { name: "Actions for crm" });
     actions.focus();
     await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("menu", { name: "Actions for crm" })).toBeInTheDocument();
     await userEvent.keyboard("{End}{Enter}");
     const configuration = await screen.findByRole("dialog", {
       name: "crm configuration",

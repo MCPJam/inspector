@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { MoreVertical, Plug, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -33,7 +33,7 @@ export function RunReviewServers({
   onConfigure?: (target: ServerConfigurationTarget) => void;
   onRetry?: (name: string) => void;
 }) {
-  const triggerIdPrefix = useId();
+  const menuTriggers = useRef(new Map<string, HTMLButtonElement>());
   const pendingConfiguration = useRef<ServerConfigurationTarget | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [failures, setFailures] = useState<Map<string, {
@@ -86,9 +86,8 @@ export function RunReviewServers({
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2" data-testid="run-review-servers">
-        {rows.map(({ name, connection }, index) => {
+        {rows.map(({ name, connection }) => {
           const server = onConfigure ? serverConfigs?.[name] : undefined;
-          const triggerId = `${triggerIdPrefix}-${index}`;
           if (!server && !(connection && connect)) {
             return <ServerLabel key={name} name={name} />;
           }
@@ -100,7 +99,10 @@ export function RunReviewServers({
                   variant="outline"
                   size="sm"
                   className="min-w-0"
-                  id={triggerId}
+                  ref={(button) => {
+                    if (button) menuTriggers.current.set(name, button);
+                    else menuTriggers.current.delete(name);
+                  }}
                   disabled={actionsDisabled}
                   aria-label={`Actions for ${name}`}
                   aria-busy={connecting === name}
@@ -134,7 +136,7 @@ export function RunReviewServers({
                       pendingConfiguration.current = {
                         server,
                         serverId: connection?.serverId,
-                        trigger: document.getElementById(triggerId),
+                        trigger: menuTriggers.current.get(name) ?? null,
                       };
                     }}
                   >
