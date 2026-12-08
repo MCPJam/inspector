@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { runBridge, type BridgeTurn } from "@ai-sdk/harness/bridge";
+import type { LanguageModelV4FinishReason } from "@ai-sdk/provider";
 import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
 import { buildHostToolCatalog } from "../../codex-appserver/bridge/host-tool-catalog.js";
 import { callHostTool } from "../../codex-appserver/bridge/host-tool-call.js";
@@ -14,6 +15,7 @@ import {
   stampNativeMcpCall,
 } from "./native-mcp.js";
 import { sessionSkillsAndTools } from "./session-skills.js";
+import { createCopilotStepUsage } from "./step-usage.js";
 import { APP_HANDOFF_YIELD_TIMEOUT_MS, createNativeAppHandoff } from "../../shared/app-handoff.js";
 import { toCopilotHostToolResult } from "./tool-result.js";
 
@@ -144,9 +146,21 @@ await runBridge<Start>({
     const hostToolNames = new Set(descriptors.map(({ name }) => name));
     const askAll = start.permissionMode !== "allow-all";
     const ask = askAll || start.caseApprovalTools;
+    const stepUsage = createCopilotStepUsage();
     const nativeMcp = createNativeMcpCalls({
       servers: nativeServers,
-      emit: (part) => turn.emit(part),
+      emit: (part) => {
+        if (part.type === "finish-step") {
+          // The host records the paused step before Copilot can finish its tool.
+          const { usage } = stepUsage.takeStep({
+            unified: "tool-calls",
+            raw: "awaiting-approval",
+          });
+          turn.emit({ ...part, usage });
+        } else {
+          turn.emit(part);
+        }
+      },
       hostToolNames,
       ...(ask ? { ask: (approvalId: string) => askHost(turn, approvalId) } : {}),
       ...(!askAll && start.caseApprovalTools ? { approvalTools: start.caseApprovalTools } : {}),
@@ -226,10 +240,15 @@ await runBridge<Start>({
     turn.emit({ type: "stream-start", modelId: start.model });
     const openText = new Set<string>();
     const streamedText = new Set<string>();
-    let inputTokens: number | undefined;
-    let outputTokens: number | undefined;
+    let stepOpen = true;
     const closeText = (id: string) => {
       if (openText.delete(id)) turn.emit({ type: "text-end", id });
+    };
+    const finishStep = (fallback: LanguageModelV4FinishReason) => {
+      for (const id of openText) closeText(id);
+      if (!stepOpen) return;
+      turn.emit({ type: "finish-step", ...stepUsage.takeStep(fallback) });
+      stepOpen = false;
     };
     // A retained turn can wait for a human longer than the SDK sendAndWait timeout.
     let finishTurn!: () => void;
@@ -238,7 +257,6 @@ await runBridge<Start>({
       finishTurn = resolve;
       failTurn = reject;
     });
-    let reply: { messageId: string; content: string } | undefined;
     let yieldedToApp = false;
     let yieldTimeout: ReturnType<typeof setTimeout> | undefined;
     const yieldToApp = () => {
@@ -273,19 +291,26 @@ await runBridge<Start>({
         }
         turn.emit({ type: "text-delta", id, delta: event.data.deltaContent });
       } else if (event.type === "assistant.message") {
-        reply = event.data;
-        closeText(event.data.messageId);
+        const { messageId: id, content } = event.data;
+        closeText(id);
+        if (content && !streamedText.has(id)) {
+          turn.emit({ type: "text-start", id });
+          turn.emit({ type: "text-delta", id, delta: content });
+          turn.emit({ type: "text-end", id });
+        }
+      } else if (event.type === "assistant.turn_start") {
+        stepOpen = true;
+      } else if (event.type === "assistant.turn_end") {
+        // Usage arrives before the assistant message and tool executions.
+        finishStep({ unified: "stop", raw: undefined });
       } else if (event.type === "session.idle" && !yieldedToApp) {
         handoff.close();
         finishTurn();
       } else if (event.type === "session.error") {
         failTurn(new Error(event.data.message));
       } else if (event.type === "assistant.usage") {
-        const data = event.data;
-        if (data.inputTokens !== undefined)
-          inputTokens = (inputTokens ?? 0) + data.inputTokens;
-        if (data.outputTokens !== undefined)
-          outputTokens = (outputTokens ?? 0) + data.outputTokens;
+        stepOpen = true;
+        stepUsage.record(event.data);
       }
     });
     const abort = () => {
@@ -296,17 +321,7 @@ await runBridge<Start>({
       turn.abortSignal.throwIfAborted();
       await Promise.all([completed, session.send(start.prompt)]);
       if (yieldedToApp) nativeMcp.finishInterrupted();
-      if (
-        reply?.content &&
-        !turn.abortSignal.aborted &&
-        !streamedText.has(reply.messageId)
-      ) {
-        const id = reply.messageId;
-        turn.emit({ type: "text-start", id });
-        turn.emit({ type: "text-delta", id, delta: reply.content });
-        turn.emit({ type: "text-end", id });
-      }
-      const finishReason = {
+      const finishReason: LanguageModelV4FinishReason = {
         unified: turn.abortSignal.aborted ? "other" : "stop",
         raw: turn.abortSignal.aborted
           ? "aborted"
@@ -314,13 +329,8 @@ await runBridge<Start>({
             ? "app-handoff"
             : "idle",
       };
-      for (const id of openText) closeText(id);
-      const usage = {
-        inputTokens: { total: inputTokens },
-        outputTokens: { total: outputTokens },
-      };
-      turn.emit({ type: "finish-step", finishReason, usage });
-      turn.emit({ type: "finish", finishReason, totalUsage: usage });
+      finishStep(finishReason);
+      turn.emit({ type: "finish", finishReason, totalUsage: stepUsage.total() });
     } finally {
       clearTimeout(yieldTimeout);
       handoff.close();
