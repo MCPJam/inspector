@@ -130,6 +130,26 @@ describe("ToolPart approval expansion", () => {
     expect(screen.queryByText(absent)).not.toBeInTheDocument();
   });
 
+  it.each([
+    { clientRefused: true, label: "Refused by client", absent: "Error" },
+    { clientRefused: undefined, label: "Error", absent: "Refused by client" },
+  ])("renders $label above the recorded reason", async ({ clientRefused, label, absent }) => {
+    const part = {
+      ...basePart,
+      type: "tool-test" as const,
+      state: "output-error" as const,
+      errorText: "Approval unavailable.",
+      clientRefused,
+    };
+    render(<ToolPart part={part} />);
+
+    await userEvent.click(getHeaderButton()!);
+
+    const reason = screen.getByText("Approval unavailable.");
+    expect(reason.previousElementSibling).toHaveTextContent(label);
+    expect(screen.queryByText(absent)).not.toBeInTheDocument();
+  });
+
   it("announces Stop in the same status region when a pending approval closes", () => {
     const { rerender } = render(
       <ToolPart

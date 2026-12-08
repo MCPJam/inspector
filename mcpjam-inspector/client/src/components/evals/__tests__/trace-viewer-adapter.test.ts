@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  RECORDED_APPROVAL_DENIAL,
+  SYNTHETIC_SESSION_APPROVAL_DENIAL,
+  refusedCallResult,
+} from "@/shared/tool-approval";
+import {
   adaptTraceToUiMessages,
   buildToolRenderOverridesFromSnapshots,
   type TraceEnvelope,
@@ -45,6 +50,67 @@ function makeWidgetSnapshot(
 }
 
 describe("adaptTraceToUiMessages", () => {
+  it.each([
+    { name: "live marked result", result: { result: refusedCallResult() } },
+    {
+      name: "wrapped harness result",
+      result: {
+        output: { type: "error-text", value: JSON.stringify(refusedCallResult()) },
+      },
+    },
+    {
+      name: "persisted harness span",
+      span: true,
+      result: { output: { type: "error-text", value: "Approval unavailable." } },
+      reason: "Approval unavailable.",
+    },
+    {
+      name: "hosted emulated result",
+      result: { result: { type: "error-text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL } },
+    },
+    {
+      name: "recorded denial",
+      result: { output: { type: "execution-denied", reason: RECORDED_APPROVAL_DENIAL } },
+      reason: RECORDED_APPROVAL_DENIAL,
+    },
+  ])("preserves client-denial attribution for a $name", ({ result, span, reason }) => {
+    const trace: TraceEnvelope = {
+      messages: [
+        { role: "assistant", content: [
+          { type: "tool-call", toolCallId: "blocked", toolName: "echo", input: {} },
+          { type: "tool-call", toolCallId: "failed", toolName: "echo", input: {} },
+        ] },
+        { role: "tool", content: [
+          { type: "tool-result", toolCallId: "blocked", toolName: "echo", ...result },
+          { type: "tool-result", toolCallId: "failed", toolName: "echo", output: {
+            type: "error-text", value: "Approval unavailable on the server.",
+          } },
+        ] },
+      ],
+      spans: span ? [
+        { id: "refusal", name: "echo", category: "tool", toolCallId: "blocked",
+          startMs: 0, endMs: 1, status: "error", clientDenial: "refused" },
+      ] : [],
+    };
+    const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });
+    const parts = messages.flatMap((message) => message.parts);
+
+    expect(parts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        toolCallId: "blocked",
+        clientRefused: true,
+        errorText: reason ?? SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      }),
+      expect.objectContaining({
+        toolCallId: "failed",
+        state: "output-error",
+        errorText: "Approval unavailable on the server.",
+      }),
+    ]));
+    expect(parts.find((part) => "toolCallId" in part && part.toolCallId === "failed"))
+      .not.toHaveProperty("clientRefused");
+  });
+
   it("hides only successful internal screenshot calls with built-in provenance", () => {
     const trace: TraceEnvelope = {
       traceVersion: 1,

@@ -28,6 +28,7 @@ import {
 } from "@mcpjam/chat-ui/trace";
 import type { ToolRenderOverride } from "@/components/chat-v2/thread/tool-render-overrides";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
+import { prepareClientRefusals } from "./trace-client-refusals";
 import type {
   EvalTraceBrowserInteractionStepView,
   EvalTraceVideoMeta,
@@ -156,11 +157,14 @@ export function adaptTraceToUiMessages(params: {
   const internalScreenshotToolCallIds = params.hideInternalScreenshotCalls
     ? getUnambiguousInternalScreenshotToolCallIds(traceSpans)
     : undefined;
+  const { trace, refusedIds } = params.toolResultDisplay === "tool-card"
+    ? prepareClientRefusals(params.trace, traceSpans)
+    : { trace: params.trace, refusedIds: undefined };
   // Only `toolRenderOverrides` needs the placeholder→real widget-type bridge;
   // narrow the cast to that field so the rest of the result keeps compile-time
   // checking against the package shape.
   const result = adaptTraceToUiMessagesImpl({
-    trace: params.trace,
+    trace,
     toolsMetadata: params.toolsMetadata,
     toolServerMap: params.toolServerMap,
     connectedServerIds: params.connectedServerIds,
@@ -197,7 +201,16 @@ export function adaptTraceToUiMessages(params: {
     if (seenIds.has(nextId)) nextId = `${nextId}-${index}`;
     seenIds.add(nextId);
     if (message.id && nextId !== message.id) idRemap.set(message.id, nextId);
-    return nextId === message.id ? message : { ...message, id: nextId };
+    const renderedParts = refusedIds?.size
+      ? message.parts.map((part) =>
+          "toolCallId" in part && refusedIds.has(part.toolCallId)
+            ? { ...part, clientRefused: true }
+            : part,
+        )
+      : message.parts;
+    return nextId === message.id && renderedParts === message.parts
+      ? message
+      : { ...message, id: nextId, parts: renderedParts };
   });
 
   // Re-keying tool messages above also requires remapping the package's
