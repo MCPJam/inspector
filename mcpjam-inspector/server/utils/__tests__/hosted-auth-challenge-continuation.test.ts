@@ -402,7 +402,16 @@ describe("hosted sign-in continuations", () => {
       expect(tools.get_my_orders.execute).toHaveBeenCalledTimes(1);
     });
 
-    it("replays on the challenged server but routes a fresh same-name call to the usual winner", async () => {
+    it.each([
+      {
+        name: "replays on the challenged server but routes a fresh same-name call to the usual winner",
+        missingListing: false,
+      },
+      {
+        name: "replays on the listed account when the challenged server's other account cannot list tools",
+        missingListing: true,
+      },
+    ])("$name", async ({ missingListing }) => {
       const saved = await saveAndClaim({});
       const state = store.create.mock.calls.at(-1)![1];
       const orders = {
@@ -418,12 +427,19 @@ describe("hosted sign-in continuations", () => {
         "server-1": { get_my_orders: orders },
         "server-2": { get_my_orders: other },
       };
+      const listingError = new Error("Account tool listing failed");
       const liveManager = {
         ...manager(),
         getServerConfig: (id: string) => ({ url: id === "server-1" ? "https://orders.example/mcp" : "https://other.example/mcp" }),
         listServers: () => Object.keys(byServer),
-        hasServer: (id: string) => Object.hasOwn(byServer, id),
-        getToolsForAiSdkByServer: async () => byServer,
+        hasServer: (id: string) =>
+          Object.hasOwn(byServer, id) || id === "missing-account",
+        getToolsForAiSdkByServer: async (ids?: string[]) => {
+          if (ids?.includes("missing-account")) throw listingError;
+          return Object.fromEntries(
+            Object.entries(byServer).filter(([id]) => !ids || ids.includes(id)),
+          );
+        },
         getToolsForAiSdk: async () => byServer["server-2"],
         getAllToolsMetadata: () => ({}),
         getAllToolAnnotations: () => ({}),
@@ -439,12 +455,42 @@ describe("hosted sign-in continuations", () => {
       const replay = {
         resumeTool: { serverId: "server-1", name: "get_my_orders" },
       };
-      const { allTools, replayTools } = await prepareChatV2({
+      const { allTools, replayTools, unavailableServers } = await prepareChatV2({
         ...replay,
         mcpClientManager: liveManager,
         selectedServers: Object.keys(byServer),
+        ...(missingListing && {
+          connectionsByServerId: {
+            "server-1": [
+              {
+                key: "server-1",
+                connectionId: "new-personal",
+                serverId: "server-1",
+                label: "Orders",
+              },
+              {
+                key: "missing-account",
+                connectionId: "missing",
+                serverId: "server-1",
+                label: "Unavailable",
+              },
+            ],
+            "server-2": [
+              {
+                key: "server-2",
+                connectionId: "other-personal",
+                serverId: "server-2",
+                label: "Other",
+              },
+            ],
+          },
+          isolatedServers: ["server-1"],
+        }),
         modelDefinition: { id: "gpt-5-nano", provider: "openai", name: "GPT-5 Nano" },
       });
+      if (missingListing) {
+        expect(unavailableServers?.get("server-1")).toBe(listingError);
+      }
       const request = { continuationId: saved.continuationId, toolCallId: "call-1", serverId: "server-1" };
       const resolution = await buildHostedScopeStepUpResume({
         request,

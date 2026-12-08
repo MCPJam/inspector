@@ -1417,7 +1417,11 @@ export async function prepareChatV2(
       const group = selectedGroups?.[resume.serverId];
       const scoped = group
         ? mergeConnectionToolsets(
-            Object.fromEntries(group.map(({ key }) => [key, byServer[key] ?? {}])),
+            Object.fromEntries(
+              group
+                .filter(({ key }) => Object.hasOwn(byServer, key))
+                .map(({ key }) => [key, byServer[key]]),
+            ),
             { [resume.serverId]: group },
             mergeOptions,
           )
