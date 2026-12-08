@@ -317,6 +317,29 @@ interface CaptureOptions {
    * not read the returned response body.
    */
   consumeSseBody?: boolean;
+  /**
+   * With `skipStreamBodies`: report each complete SSE frame as the consumer
+   * reads it, so a stream the server holds open is still observed.
+   */
+  onStreamFrame?: (exchange: RawExchange, frame: RawSseEvent) => void;
+}
+
+/** Pass the bytes through untouched, reporting each complete frame. */
+function sseFrameTap(
+  onFrame: (frame: RawSseEvent) => void
+): TransformStream<Uint8Array, Uint8Array> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  return new TransformStream({
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      const { frames, rest } = drainFrames(
+        buffer + decoder.decode(chunk, { stream: true })
+      );
+      buffer = rest;
+      for (const frame of frames) onFrame(frame);
+    },
+  });
 }
 
 async function captureResponse(
@@ -392,8 +415,30 @@ export function createCapturingFetch(
     const request = await captureRequest(input, init);
     const response = await underlying(input, init);
     const captured = await captureResponse(response, options, init?.signal ?? undefined);
-    exchanges.push({ request, response: captured });
-    return response;
+    const exchange: RawExchange = { request, response: captured };
+    exchanges.push(exchange);
+    const onFrame = options.onStreamFrame;
+    if (
+      !onFrame ||
+      !options.skipStreamBodies ||
+      !response.body ||
+      !isEventStream(response.headers.get("content-type") ?? "")
+    ) {
+      return response;
+    }
+    const sse: RawSseEvent[] = [];
+    captured.sse = sse;
+    const tapped = response.body.pipeThrough(
+      sseFrameTap((frame) => {
+        sse.push(frame);
+        onFrame(exchange, frame);
+      })
+    );
+    return new Response(tapped, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
   };
   return { fetch: wrapped, exchanges };
 }

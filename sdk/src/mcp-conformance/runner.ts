@@ -209,13 +209,13 @@ function createServerConfig(
     // server keeps open (closing it is only a SHOULD).
     //
     // `skipStreamBodies` records those head-only — status and headers, no body
-    // — and hands the untouched stream to the transport. Nothing the graded
-    // checks read is lost: every wire member they inspect (`resultType`, the
-    // cache hints, the `_meta` envelope) rides the JSON responses, and the raw
-    // track captures its own SSE frames at a seam that owns the stream's
-    // lifetime.
+    // — and hands the stream to the transport. `onStreamFrame` records each
+    // frame as the transport reads it, so S233 sees a request on an SSE answer
+    // without waiting for the stream to close.
     const capture = createCapturingFetch(config.fetchFn, {
       skipStreamBodies: true,
+      onStreamFrame: (exchange, frame) =>
+        recorder.recordSseFrame(exchange, frame),
     });
     const response = await capture.fetch(input, init);
     for (const exchange of capture.exchanges) {

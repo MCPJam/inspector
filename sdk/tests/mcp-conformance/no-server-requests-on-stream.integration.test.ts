@@ -71,6 +71,10 @@ async function run(
     holdOpenOnce?: string[];
     /** Answer these methods under an id the client never sent. */
     wrongId?: string[];
+    /** Send `before` on these methods' streams, then break the stream. */
+    breakAfter?: string[];
+    /** Merged into the capabilities `server/discover` advertises. */
+    capabilities?: Json;
     status?: number;
     hang?: string;
     checkTimeout?: number;
@@ -105,7 +109,29 @@ async function run(
           signal?.addEventListener("abort", abort);
         });
       }
-      const response = await handler.fetch(request);
+      if (options.breakAfter?.includes(method)) {
+        const frames = (options.before?.[method] ?? []).map(event).join("");
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(frames));
+            setTimeout(() => controller.error(new Error("connection reset")), 20);
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+      let response = await handler.fetch(request);
+      if (method === "server/discover" && options.capabilities) {
+        const answer = (await response.json()) as Json;
+        const result = answer.result as Json;
+        result.capabilities = {
+          ...(result.capabilities as Json),
+          ...options.capabilities,
+        };
+        response = Response.json(answer, { status: response.status });
+      }
       if (!options.stream?.includes(method)) return response;
       const holdOnce = options.holdOpenOnce?.includes(method);
       if (holdOnce && heldOnce.has(method)) return response;
@@ -296,6 +322,35 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
     expect(verdict(check)).toBe("failed");
     expect(check.details?.serverRequests).toEqual([
       { method: "elicitation/create", id: "srv-1", answering: "tools/list" },
+    ]);
+  });
+
+  it("fails a request on the official client's SSE answer to tools/list", async () => {
+    const { check } = await run({
+      stream: ["tools/list"],
+      before: { "tools/list": [ELICIT] },
+      others: ["tools-list"],
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details?.serverRequests).toEqual([
+      { method: "elicitation/create", id: "srv-1", answering: "tools/list" },
+    ]);
+  });
+
+  it("fails a request read off a subscriptions/listen stream that then breaks", async () => {
+    const { check } = await run({
+      capabilities: { tools: { listChanged: true } },
+      breakAfter: ["subscriptions/listen"],
+      before: { "subscriptions/listen": [ELICIT] },
+      others: ["modern-subscription-filter-and-tagging"],
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details?.serverRequests).toEqual([
+      {
+        method: "elicitation/create",
+        id: "srv-1",
+        answering: "subscriptions/listen",
+      },
     ]);
   });
 

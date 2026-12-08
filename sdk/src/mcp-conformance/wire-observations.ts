@@ -31,7 +31,7 @@
 
 import { CLIENT_CAPABILITIES_META_KEY } from "@modelcontextprotocol/client";
 import { MCP_TASKS_EXTENSION_ID } from "../mcp-client-manager/tasks-dispatch.js";
-import type { RawExchange } from "./raw-capture.js";
+import type { RawExchange, RawSseEvent } from "./raw-capture.js";
 
 /** A JSON-RPC id as it appeared on the wire — including illegal values. */
 export type ObservedRequestId = string | number | null | undefined;
@@ -185,6 +185,10 @@ function idEchoMismatchOf(
 export class WireObservationRecorder {
   private readonly entries: ObservedWireMessage[] = [];
   private readonly streams: SseStreamOrigin[] = [];
+  private readonly liveStreams = new WeakMap<
+    RawExchange,
+    { sseStream: SseStreamOrigin; origin?: string }
+  >();
 
   /** First response with a session header. Keep the method, never the ID itself. */
   sessionIdObservedOn?: string;
@@ -206,14 +210,6 @@ export class WireObservationRecorder {
       typeof request?.method === "string" ? request.method : undefined;
     this.recordResponseHeaders(requestMethod ?? exchange.request.method, exchange.response.headers);
     const requestId = request?.id as ObservedRequestId;
-    // A body that did not parse, or parsed without an `id`, gives the server
-    // nothing to echo. `null` counts as undeterminable too: it is what a
-    // client sends when it has no id to state.
-    const requestIdDeterminable =
-      request !== undefined && requestId !== undefined && requestId !== null;
-    const label =
-      origin ??
-      `${exchange.request.method} ${requestMethod ?? exchange.request.url}`;
     const sseStream: SseStreamOrigin | undefined =
       exchange.request.method === "POST" && exchange.response.sse
         ? {
@@ -222,9 +218,40 @@ export class WireObservationRecorder {
             protocolVersion: exchange.request.headers["mcp-protocol-version"],
           }
         : undefined;
-    if (sseStream) this.streams.push(sseStream);
+    if (sseStream) {
+      this.streams.push(sseStream);
+      this.liveStreams.set(exchange, { sseStream, origin });
+    }
+    this.recordMessages(exchange, responseMessages(exchange), sseStream, origin);
+  }
 
-    for (const message of responseMessages(exchange)) {
+  /** A frame read off an SSE answer after its exchange was recorded. */
+  recordSseFrame(exchange: RawExchange, frame: RawSseEvent): void {
+    const live = this.liveStreams.get(exchange);
+    if (!live || frame.json === undefined) return;
+    this.recordMessages(exchange, [frame.json], live.sseStream, live.origin);
+  }
+
+  private recordMessages(
+    exchange: RawExchange,
+    messages: readonly unknown[],
+    sseStream: SseStreamOrigin | undefined,
+    origin: string | undefined
+  ): void {
+    const request = asRecord(exchange.request.json);
+    const requestMethod =
+      typeof request?.method === "string" ? request.method : undefined;
+    const requestId = request?.id as ObservedRequestId;
+    // A body that did not parse, or parsed without an `id`, gives the server
+    // nothing to echo. `null` counts as undeterminable too: it is what a
+    // client sends when it has no id to state.
+    const requestIdDeterminable =
+      request !== undefined && requestId !== undefined && requestId !== null;
+    const label =
+      origin ??
+      `${exchange.request.method} ${requestMethod ?? exchange.request.url}`;
+
+    for (const message of messages) {
       const record = asRecord(message);
       const id = record?.id as ObservedRequestId;
       this.entries.push({

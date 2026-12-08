@@ -2658,6 +2658,22 @@ async function probeSubscription(
     };
   }
 
+  // Stream frames reach the run-wide record here rather than at the
+  // `rawRequest` seam: the listen body is read INCREMENTALLY and legitimately
+  // never ends, so the buffering capture that feeds every other raw probe
+  // cannot see it. Without this the schema check would silently skip every
+  // subscription notification a run observed. Recorded before the outcome
+  // checks, so frames read before a stream broke still count.
+  ctx.recorder?.recordStreamMessages(observation.messages, {
+    origin: `${LISTEN_METHOD} stream`,
+    requestMethod: LISTEN_METHOD,
+    requestId: observation.subscriptionId,
+    sseStream: {
+      requestMethod: LISTEN_METHOD,
+      protocolVersion: protocolVersion(ctx),
+    },
+  });
+
   if (observation.outcome === "not-a-stream") {
     const code = (
       observation.json as { error?: { code?: unknown } } | undefined
@@ -2677,21 +2693,6 @@ async function probeSubscription(
       details: { httpStatus: observation.status },
     };
   }
-
-  // Stream frames reach the run-wide record here rather than at the
-  // `rawRequest` seam: the listen body is read INCREMENTALLY and legitimately
-  // never ends, so the buffering capture that feeds every other raw probe
-  // cannot see it. Without this the schema check would silently skip every
-  // subscription notification a run observed.
-  ctx.recorder?.recordStreamMessages(observation.messages, {
-    origin: `${LISTEN_METHOD} stream`,
-    requestMethod: LISTEN_METHOD,
-    requestId: observation.subscriptionId,
-    sseStream: {
-      requestMethod: LISTEN_METHOD,
-      protocolVersion: protocolVersion(ctx),
-    },
-  });
 
   return { kind: "observed", observation };
 }
