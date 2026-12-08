@@ -1342,6 +1342,7 @@ export function ToolsTab({
         !tasksDisabledByHost &&
         tasksWire === "legacy" &&
         serverSupportsTaskToolCalls &&
+        selectedToolTaskSupport !== "forbidden" &&
         (executeAsTask || selectedToolTaskSupport === "required");
       // Per MCP spec: ttl is optional. Only include if user specified a non-zero value.
       // 0 could be misinterpreted by servers, so we use undefined to let server decide.

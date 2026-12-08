@@ -346,14 +346,17 @@ describe("ToolsTab mid-session sign-in", () => {
   });
 
   it.each([
-    { wire: "legacy", taskOptions: { ttl: 10_000 }, allowTaskResult: undefined },
-    { wire: "extension", taskOptions: undefined, allowTaskResult: false },
+    { wire: "legacy", taskSupport: "optional", taskOptions: { ttl: 10_000 } },
+    { wire: "legacy", taskSupport: "required", taskOptions: { ttl: 10_000 } },
+    { wire: "extension", taskSupport: "optional", allowTaskResult: false },
   ] satisfies Array<{
     wire: TasksSupport["wire"];
+    taskSupport: "required" | "optional";
     taskOptions?: { ttl?: number };
     allowTaskResult?: boolean;
-  }>)("restores saved $wire task settings for manual Run", async ({
+  }>)("restores saved $wire task settings for a tool with $taskSupport task support", async ({
     wire,
+    taskSupport,
     taskOptions,
     allowTaskResult,
   }) => {
@@ -380,8 +383,9 @@ describe("ToolsTab mid-session sign-in", () => {
         {
           name: "update_order",
           inputSchema: { type: "object" },
-          execution: { taskSupport: "optional" },
+          execution: { taskSupport },
         },
+        { name: "get_order", inputSchema: { type: "object" } },
       ],
     });
     const deferredCapabilities = Promise.withResolvers<TasksSupport>();
@@ -422,6 +426,18 @@ describe("ToolsTab mid-session sign-in", () => {
       taskOptions,
       allowTaskResult,
     );
+    if (taskSupport === "required") {
+      fireEvent.click(screen.getByTitle("Show full tool list"));
+      fireEvent.click(await screen.findByText("get_order"));
+      fireEvent.click(screen.getByRole("button", { name: "Run" }));
+      expect(mockExecuteToolApi).toHaveBeenLastCalledWith(
+        "orders",
+        "get_order",
+        {},
+        undefined,
+        undefined,
+      );
+    }
   });
 
   it("shows only the card for a hosted sign-in refusal, not a 403 error panel", async () => {
