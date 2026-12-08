@@ -5,15 +5,26 @@ const MAX_RESULTS = 8;
 const MAX_TOOL_NAME_CHARS = 160;
 const MAX_OUTPUT_CHARS = 600;
 
-export function formatPersonaToolObservations(messages: ModelMessage[]): string {
+export function formatPersonaToolObservations(
+  messages: ModelMessage[],
+): string {
   const observations: string[] = [];
   const seen = new Set<string>();
-  for (const message of messages) {
-    if (message.role !== "tool") continue;
-    for (const part of message.content) {
-      if (part.type !== "tool-result" || seen.has(part.toolCallId)) continue;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message?.role !== "tool") continue;
+    for (
+      let partIndex = message.content.length - 1;
+      partIndex >= 0;
+      partIndex--
+    ) {
+      const part = message.content[partIndex];
+      if (part?.type !== "tool-result" || seen.has(part.toolCallId)) continue;
       if (observations.length === MAX_RESULTS) {
-        return [...observations, "Additional tool results omitted."].join("\n");
+        return [
+          "Earlier tool results omitted.",
+          ...observations.reverse(),
+        ].join("\n");
       }
       seen.add(part.toolCallId);
       const { output } = part;
@@ -28,12 +39,15 @@ export function formatPersonaToolObservations(messages: ModelMessage[]): string 
           value.isError === true);
       const preview = JSON.stringify(redactSensitiveValue(value)) ?? "";
       const tool = JSON.stringify(
-        String(redactSensitiveValue(part.toolName)).slice(0, MAX_TOOL_NAME_CHARS),
+        String(redactSensitiveValue(part.toolName)).slice(
+          0,
+          MAX_TOOL_NAME_CHARS,
+        ),
       );
       observations.push(
         `Tool ${tool} — ${failed ? "failure" : "success"}: ${preview.slice(0, MAX_OUTPUT_CHARS)}${preview.length > MAX_OUTPUT_CHARS ? "…" : ""}`,
       );
     }
   }
-  return observations.join("\n");
+  return observations.reverse().join("\n");
 }
