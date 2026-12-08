@@ -108,7 +108,11 @@ const NAMED_REVIEWER = {
 };
 
 /** The target server: lists the sample tools, and holds `projects` for each account. */
-function connector(projects: string[], reviewerIs = NAMED_REVIEWER) {
+function connector(
+  projects: string[],
+  reviewerIs = NAMED_REVIEWER,
+  planUrl?: string,
+) {
   const seen: Seen[] = [];
   const identity = (authorization: string | null) =>
     authorization === REVIEWER
@@ -127,7 +131,10 @@ function connector(projects: string[], reviewerIs = NAMED_REVIEWER) {
     if (name === "list_projects") {
       return {
         content: [],
-        structuredContent: { projects: projects.map((id) => ({ id })) },
+        structuredContent: {
+          projects: projects.map((id) => ({ id })),
+          ...(!planUrl?.includes("/upgrade") && { planUrl }),
+        },
       };
     }
     if (name === "create_project") {
@@ -137,6 +144,12 @@ function connector(projects: string[], reviewerIs = NAMED_REVIEWER) {
       };
     }
     const refused = name === "get_project" && !args.projectId;
+    if (name === "get_project" && args.projectId && planUrl?.includes("/upgrade")) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `[Upgrade your plan](${planUrl})` }],
+      };
+    }
     return { content: [{ type: "text", text: "done" }], isError: refused };
   };
   const fetchFn: typeof fetch = async (_input, init) => {
@@ -295,6 +308,30 @@ afterEach(() => {
 });
 
 describe("a submission run's tool tests, with a reviewer account", () => {
+  it.each([
+    ["https://example.com/pricing", "not-evaluated"],
+    ["https://example.com/checkout?session=checkout-secret", "informational"],
+    ["https://example.com/upgrade?session=checkout-secret", "informational"],
+  ])("reviews the destination in tool responses for %s", async (url, status) => {
+    const backend = stubBackend("openai");
+    const server = connector(["proj_demo"], NAMED_REVIEWER, url);
+    await run(server.fetchFn, AS_REVIEWER, "openai");
+
+    const findings = backend.writes[0]?.report?.findings;
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "openai.policy.checkout-links", status }),
+        expect.objectContaining({
+          id: "openai.policy.third-party-apis",
+          status: "informational",
+          class: "manual-review",
+        }),
+      ]),
+    );
+    expect(JSON.stringify(backend.writes)).not.toContain(url);
+    expect(JSON.stringify(backend.recorded)).not.toContain(url);
+  });
+
   it("lists and calls every tool as the reviewer, and records the account with each call", async () => {
     const backend = stubBackend();
     const server = connector(["proj_demo"]);

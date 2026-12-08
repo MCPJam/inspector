@@ -309,7 +309,8 @@ function countStep(
         ((entry.finding.status === "violated" &&
           !isDispositiveDirectoryFinding(entry.finding)) ||
           (entry.finding.status === "informational" &&
-            entry.finding.provenance === "llm"))
+            (entry.finding.provenance === "llm" ||
+              entry.finding.class === "manual-review")))
     ),
     notChecked: count((entry) => !current(entry)),
     passed: count(

@@ -44,7 +44,10 @@ export function severityOf({ finding }: PlacedFinding): {
       ? { label: "Blocker", tone: "fail" }
       : { label: "Likely flag", tone: "flag" };
   }
-  if (finding.status === "informational" && finding.provenance === "llm") {
+  if (
+    finding.status === "informational" &&
+    (finding.provenance === "llm" || finding.class === "manual-review")
+  ) {
     return { label: "Likely flag", tone: "flag" };
   }
   if (finding.status === "satisfied") return { label: "Passed", tone: "pass" };

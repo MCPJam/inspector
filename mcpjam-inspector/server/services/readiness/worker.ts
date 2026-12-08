@@ -71,6 +71,7 @@ import {
 import { requestTestArgumentDrafts } from "./test-argument-drafts.js";
 import { saveRehearsalMedia } from "./rehearsal-media.js";
 import type { RehearsalCollection } from "./emulator-rehearsal.js";
+import { observeCheckoutLinks } from "./checkout-links.js";
 import { runDirectoryTestPlan, type DirectoryToolTestReport } from "./test-plan-run.js";
 import {
   ReadinessPackageUnreadableError,
@@ -532,11 +533,15 @@ export async function executeHostedReadinessRun(
     const saveMedia = options.saveRehearsalMedia ?? saveRehearsalMedia;
     const emulator: RehearsalCollection = { ...(signIn?.kind === "connected" && options.reviewerAttemptId && { reviewerAttemptId: options.reviewerAttemptId }), marketplace: options.publisher === "claude" ? "claude" : "openai", widgets: [], saveMedia: (caseId, media) => saveMedia(lease, caseId, media, controller.signal) };
     let toolTests: DirectoryToolTestReport | undefined;
+    const checkoutLinks = { inspectedResponses: 0, responsesWithCandidate: 0 };
     const runTests = async (reviewerPath?: DirectoryReviewerPathEvidence) => {
       toolTests = options.submissionId
       ? await runDirectoryTestPlan({
           lease,
           ...(options.publisher !== "muse" && { emulator }),
+          ...(options.publisher === "openai" && {
+            observeToolResult: (result) => observeCheckoutLinks(checkoutLinks, result),
+          }),
           target: options.target,
           fetchFn: options.fetchFn,
           // As the reviewer checks: the reviewer account, never `mcpHeaders`,
@@ -559,11 +564,11 @@ export async function executeHostedReadinessRun(
         })
       : undefined;
 
-      return emulator.widgets;
+      return { widgets: emulator.widgets, checkoutLinks };
     };
     const { result, reviewerPath } = await runDirectoryReadiness({
       publisher: options.publisher,
-      observeWidgets: runTests,
+      observeTestPlan: runTests,
       target: options.target,
       submissionMode: options.submissionMode,
       mcpHeaders: options.mcpHeaders,

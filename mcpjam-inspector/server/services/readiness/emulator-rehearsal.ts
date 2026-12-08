@@ -155,6 +155,7 @@ export async function runEmulatorReviewerCase(options: {
   scope: PublishingRehearsal["scope"];
   collection: RehearsalCollection;
   selected: boolean;
+  observeToolResult?: (result: Record<string, unknown>) => void;
 }): Promise<DirectoryToolCallEvidence> {
   const { tool, testCase, collection, signal, dial, sessionId } = options;
   const meta = tool._meta ?? {};
@@ -215,7 +216,8 @@ export async function runEmulatorReviewerCase(options: {
           options.args,
           options.capture,
           (result) => {
-            raw = result;
+            if (result.isError !== true) raw = result;
+            options.observeToolResult?.(result);
           },
         );
         return {

@@ -137,6 +137,7 @@ export interface RunDirectoryTestPlanOptions {
   requestDrafts?: TestArgumentRequester;
   now?: () => number;
   emulator?: RehearsalCollection;
+  observeToolResult?: (result: Record<string, unknown>) => void;
 }
 
 /**
@@ -252,14 +253,18 @@ async function testPlanReport(
     send: (request) => {
       const tool = emulatorTool(request.testCase);
       const emulator = options.emulator;
+      const observeToolResult = request.testCase.kind === "valid" && !request.testCase.id.startsWith("cleanup:")
+        ? options.observeToolResult
+        : undefined;
       if (tool && emulator) {
         return runEmulatorReviewerCase({
           tool, testCase: request.testCase, args: request.arguments, capture: request.capture,
           id: id++, dial: { ...dial, timeoutMs }, sessionId: session.initialize.sessionId, signal: options.signal,
           reviewerAccountId: signedIn?.accountId, collection: emulator, selected, scope: reviewerScope(!signedIn, options.identity),
+          observeToolResult,
         });
       }
-      return dialToolCall({ ...dial, timeoutMs }, request.tool, session.initialize.sessionId, id++, request.arguments, request.capture);
+      return dialToolCall({ ...dial, timeoutMs }, request.tool, session.initialize.sessionId, id++, request.arguments, request.capture, observeToolResult);
     },
     record: (call) => recordRunCall(lease, call, planRevision),
     signal: options.signal,
