@@ -403,6 +403,7 @@ import {
   MultiModelPlaygroundCard,
   type PlaygroundDeterministicExecutionRequest,
 } from "@/components/ui-playground/multi-model-playground-card";
+import type { CompareLaneLocalConsentScope } from "./compare-lane-local-consent";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
 import { shouldRunPreview } from "./preview-autorun";
@@ -1316,20 +1317,13 @@ export function PlaygroundMain({
   const localHarnessScopeKey = `${previewedHostId ?? "no-host"}:${
     previewedHarnessId ?? "no-harness"
   }`;
+  // Distinguish a pending member lookup from a signed-out session.
+  const localHarnessUserKey = isConvexAuthenticated
+    ? (currentUserForSender?._id ?? undefined)
+    : null;
   const localHarness = useLocalHarnessController({
     projectId: convexProjectId,
-    // The signed-in member as this surface knows it. Not an identity the
-    // server trusts — it resolves that itself from the verified bearer — but a
-    // change to it invalidates a captured approval, because the human who
-    // clicked is not necessarily the human who would now run. Null while
-    // signed out, which is a reachable state rather than a hidden feature: the
-    // controller answers `needs-signin` and the dialog says so.
-    // `undefined` while the member query is in flight, so the controller can
-    // tell "not answered yet" from "signed out" — it used to say `needs-signin`
-    // for that whole window, to a user who was signed in.
-    userKey: isConvexAuthenticated
-      ? (currentUserForSender?._id ?? undefined)
-      : null,
+    userKey: localHarnessUserKey,
     inScope: localHarnessInScope,
     scopeKey: localHarnessScopeKey,
     // The previewed host's harness: each local harness has its own runtime,
@@ -2946,23 +2940,13 @@ export function PlaygroundMain({
   const columnBrowsers = usePlaygroundBrowserToolSlots(multiHostColumns, comparePanes, convexProjectId);
 
   // ── The same question, asked once per COLUMN ─────────────────────────────
-  //
-  // `localHarnessExecutionOption` above answers for the PREVIEWED host, which
-  // is the right answer for the single composer and the wrong one for a
-  // compare grid: there each column runs its own host, and only the columns
-  // running Claude Code have anything to do with local execution.
-  //
-  // Handing every column the page's answer is precisely the inheritance
-  // `isLocalHarnessScope` exists to stop. A Codex column would arrive at
-  // `use-chat-session` with `requested: true`, fail the authorization check
-  // that only a Claude Code turn can satisfy, and block Send behind a dialog
-  // that could never unblock it — the local target is not a thing that lane
-  // can ever have.
-  //
-  // Keyed by `compareId` (the column's pane) rather than by harness, so a
-  // grid comparing two Claude Code hosts still gets one entry each.
-  const localHarnessExecutionByColumn = useMemo(() => {
-    const byColumn = new Map<string, typeof localHarnessExecutionOption>();
+  // Only matching lanes inherit the previewed harness's explicit target.
+  // Other local harnesses keep their default venue and resolve their own consent.
+  const localHarnessByColumn = useMemo(() => {
+    const byColumn = new Map<string, {
+      execution: typeof localHarnessExecutionOption;
+      secondaryConsent?: CompareLaneLocalConsentScope;
+    }>();
     for (const column of multiHostColumns) {
       const columnHarness = effectiveHarnessId(column.hostConfig);
       const columnInScope =
@@ -2973,17 +2957,17 @@ export function PlaygroundMain({
           environmentId: column.environmentId ?? null,
           requiresWebChatApi: !!column.environmentId,
           sharedRun: isSharedSession || replayingAnotherUsersThread,
-        }) &&
-        // The page has ONE controller, for the previewed host's harness, and
-        // its authorization is that harness's alone. A column running another
-        // local harness would inherit a target it can never satisfy, so it
-        // keeps its own default instead.
-        columnHarness === previewedHarnessId;
+        });
+      const inheritsPreview = columnInScope && columnHarness === previewedHarnessId;
       byColumn.set(column.compareId, {
-        requested:
-          columnInScope && localHarness.requestedTarget === "local-native",
-        consentRevoked: columnInScope && localFolderConsentRevoked,
-        resolveSendTarget: localHarnessResolveSendTarget,
+        execution: {
+          requested: inheritsPreview && localHarness.requestedTarget === "local-native",
+          consentRevoked: inheritsPreview && localFolderConsentRevoked,
+          resolveSendTarget: localHarnessResolveSendTarget,
+        },
+        secondaryConsent: columnInScope && !inheritsPreview && columnHarness
+          ? { harnessId: columnHarness, userKey: localHarnessUserKey }
+          : undefined,
       });
     }
     return byColumn;
@@ -2994,6 +2978,7 @@ export function PlaygroundMain({
     localHarness.requestedTarget,
     localFolderConsentRevoked,
     localHarnessResolveSendTarget,
+    localHarnessUserKey,
     previewedHarnessId,
   ]);
 
@@ -7983,10 +7968,11 @@ export function PlaygroundMain({
                           personalBrowserEngine={columnBrowsers.get(column.compareId)?.personalBrowserEngine}
                           personalComputerEngine={personalComputerEngineOption}
                           localHarnessExecution={
-                            localHarnessExecutionByColumn.get(
+                            localHarnessByColumn.get(
                               column.compareId,
-                            ) ?? localHarnessExecutionOption
+                            )?.execution ?? localHarnessExecutionOption
                           }
+                          secondaryLocalConsent={localHarnessByColumn.get(column.compareId)?.secondaryConsent}
                           displayMode={displayMode}
                           onDisplayModeChange={handleDisplayModeChange}
                           hostStyle={column.hostSnapshot.hostStyle}

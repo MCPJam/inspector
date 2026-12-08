@@ -140,6 +140,24 @@ function useLocalHarnessFlag(harnessId: LocalHarnessClientId): boolean {
   return useLocalHarnessRollouts()[harnessId];
 }
 
+const availabilityRequests = new Map<string, ReturnType<typeof fetchLocalHarnessAvailability>>();
+
+function fetchScopedAvailability(
+  projectId: string | null | undefined,
+  harnessId: LocalHarnessClientId,
+  userKey: string | null | undefined,
+) {
+  const key = JSON.stringify([projectId, harnessId, userKey]);
+  const pending = availabilityRequests.get(key);
+  if (pending) return pending;
+  const request = fetchLocalHarnessAvailability(projectId, harnessId);
+  availabilityRequests.set(key, request);
+  // Share reads from the same effect flush, but don't reuse a read started
+  // before a later consent invalidation.
+  queueMicrotask(() => availabilityRequests.delete(key));
+  return request;
+}
+
 /**
  * The target for this session, when `localStorage` will not hold it.
  *
@@ -551,12 +569,17 @@ export function useLocalHarnessController(
     window.addEventListener("focus", recheck);
     document.addEventListener("visibilitychange", recheck);
     window.addEventListener("online", recheck);
+    // Forget may revoke server-side consent without changing the cached grant.
+    const unsubscribe = offerable && inScope
+      ? subscribeLocalHarnessConsent(recheck)
+      : undefined;
     return () => {
+      unsubscribe?.();
       window.removeEventListener("focus", recheck);
       document.removeEventListener("visibilitychange", recheck);
       window.removeEventListener("online", recheck);
     };
-  }, []);
+  }, [offerable, inScope]);
 
   // ── Availability ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -568,7 +591,7 @@ export function useLocalHarnessController(
     }
     let cancelled = false;
     setLoading(true);
-    void fetchLocalHarnessAvailability(projectId, harnessId).then((result) => {
+    void fetchScopedAvailability(projectId, harnessId, userKey).then((result) => {
       if (cancelled) return;
       if (result.ok) {
         setAvailability({ scope: availabilityScope, value: result.availability });
@@ -584,20 +607,7 @@ export function useLocalHarnessController(
     return () => {
       cancelled = true;
     };
-  }, [offerable, inScope, refreshToken, consentSnapshot, projectId, harnessId, availabilityScope]);
-
-  // Re-read on remount, focus and reconnect. Cheap, and it is what makes a
-  // second window notice the first one's finished install.
-  useEffect(() => {
-    if (!offerable || !inScope) return;
-    const reconcile = () => setRefreshToken((n) => n + 1);
-    window.addEventListener("focus", reconcile);
-    window.addEventListener("online", reconcile);
-    return () => {
-      window.removeEventListener("focus", reconcile);
-      window.removeEventListener("online", reconcile);
-    };
-  }, [offerable, inScope]);
+  }, [offerable, inScope, refreshToken, projectId, harnessId, userKey, availabilityScope]);
 
   // Windows needs the pack's verified Job Object launcher to prove ownership.
   // A missing pack can still be installed by an eligible member.
