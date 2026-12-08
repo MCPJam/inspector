@@ -5,6 +5,8 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@mcpjam/design-system/alert";
+import { Button } from "@mcpjam/design-system/button";
+import { PreflightNotice } from "@/components/evaluate/preflight-notice";
 import { ErrorCard } from "@/components/ui/error-card";
 import { BeforeAfter, Panel, SurfaceFrame } from "./_support/layout";
 import { normalizedError } from "./_support/specimens";
@@ -171,6 +173,47 @@ export const WhatAlertIsFor: Story = {
           exported file.
         </AlertDescription>
       </Alert>
+    </div>
+  ),
+};
+
+export const RunSetupNotices: Story = {
+  name: "Set up run notices",
+  render: () => (
+    <div className="max-w-xl space-y-2">
+      <PreflightNotice
+        tone="error"
+        action={
+          <Button size="sm" variant="secondary">
+            Manage AI providers
+          </Button>
+        }
+      >
+        <p>
+          anthropic/claude-haiku-5.5 is an MCPJam-provided model, which this
+          organization doesn&apos;t allow. Choose a model from an organization
+          provider.
+        </p>
+      </PreflightNotice>
+      <PreflightNotice
+        tone="error"
+        action={
+          <Button size="sm" variant="secondary">
+            Open suite settings
+          </Button>
+        }
+      >
+        <p>Choose a judge model from an organization provider.</p>
+      </PreflightNotice>
+      <PreflightNotice
+        action={
+          <Button size="sm" variant="secondary">
+            Connect
+          </Button>
+        }
+      >
+        <p>Excalidraw (App) isn&apos;t connected. Start tries to connect it.</p>
+      </PreflightNotice>
     </div>
   ),
 };

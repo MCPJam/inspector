@@ -47,7 +47,7 @@ export function RunPreflightNotices({
     <Button
       variant="link"
       size="sm"
-      className="h-auto p-0 text-xs"
+      className="h-auto p-0 text-sm text-foreground underline"
       onClick={() => navigateApp(routePaths.servers)}
     >
       Open Servers
@@ -101,13 +101,15 @@ export function RunPreflightNotices({
                 ? chooseJudge
                 : manageProviders;
             return (
-              <PreflightNotice key={`org-config:${message}`} action={action}>
-                <p className="text-destructive">{message}</p>
+              <PreflightNotice
+                key={`org-config:${message}`}
+                tone="error"
+                action={action}
+              >
+                <p>{message}</p>
                 {/* A missing Cursor key's sentence already says who adds it, and where. */}
                 {!action && message !== ORG_KEY_MISSING_MESSAGE && (
-                  <p className="text-muted-foreground">
-                    {ASK_ORG_ADMIN} if no organization model fits.
-                  </p>
+                  <p>{ASK_ORG_ADMIN} if no organization model fits.</p>
                 )}
               </PreflightNotice>
             );
@@ -115,14 +117,14 @@ export function RunPreflightNotices({
         </div>
       )}
       {refused.map((message) => (
-        <PreflightNotice key={`refused:${message}`}>
-          <p className="text-destructive">
+        <PreflightNotice key={`refused:${message}`} tone="error">
+          <p>
             {message}{" "}
             {onEditSettings && (
               <Button
                 variant="link"
                 size="sm"
-                className="h-auto p-0 text-xs"
+                className="h-auto p-0 text-sm text-foreground underline"
                 onClick={onEditSettings}
               >
                 Open suite settings
@@ -132,8 +134,8 @@ export function RunPreflightNotices({
         </PreflightNotice>
       ))}
       {removed.map((ref) => (
-        <PreflightNotice key={`removed:${ref}`}>
-          <p className="text-destructive">
+        <PreflightNotice key={`removed:${ref}`} tone="error">
+          <p>
             {serverName(ref)} is no longer in this project, so this suite can't
             run. Re-add it, or point the suite at another server. {openServers}
           </p>
@@ -142,6 +144,7 @@ export function RunPreflightNotices({
       {disconnected.map((ref) => (
         <PreflightNotice
           key={`disconnected:${ref}`}
+          tone={failure?.ref === ref ? "error" : "warning"}
           action={
             preflight.connect ? (
               <Button
@@ -163,7 +166,7 @@ export function RunPreflightNotices({
         >
           <p>{`${serverName(ref)} isn't connected. Start tries to connect it.`}</p>
           {failure?.ref === ref && (
-            <p role="alert" className="text-destructive">
+            <p role="alert">
               {failure.message} {openServers}
             </p>
           )}
