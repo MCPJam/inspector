@@ -42,7 +42,11 @@ export interface MockAuthSection {
   challenge?: (typeof MOCK_AUTH_CHALLENGES)[number];
   /** 1 to 50. `name` is an RFC 6749 scope token; the consent page shows `description`. */
   scopes: { name: string; description: string; implies?: string[] }[];
-  /** Default `[]`. Needed by every call that is not to a public tool. */
+  /**
+   * Default `[]`. What a call to an unlisted tool needs (a listed tool's own
+   * scopes replace them), what the challenge on connect asks for, and part
+   * of what a run needs (`mockScopesNeeded`).
+   */
   baseScopes?: string[];
   /** Keyed by a tool the mock lists. An unlisted tool needs the base scopes. */
   tools?: Record<string, MockAuthToolRule>;

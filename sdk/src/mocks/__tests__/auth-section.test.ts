@@ -256,6 +256,25 @@ describe("reading auth", () => {
     ).toEqual(["orders:write"]);
   });
 
+  it("gives a listed tool its own scopes in place of the base scopes, while a run still needs both", () => {
+    const settings = settingsOf({
+      ...LAZY,
+      scopes: [
+        SCOPES[0],
+        { name: "orders:write", description: "Cancel your orders" },
+      ],
+    });
+    const rule = mockToolRule(settings, "cancel_order");
+    expect(rule).toEqual(["orders:write"]);
+    expect(
+      missingMockScopes(settings, rule as string[], ["orders:write"])
+    ).toEqual([]);
+    expect(mockScopesNeeded(settings)).toContain("orders:read");
+    expect(
+      missingMockScopes(settings, mockScopesNeeded(settings), ["orders:write"])
+    ).toEqual(["orders:read"]);
+  });
+
   it("keys the settings without copiedFrom and without key order", () => {
     const copied = {
       ...LAZY,
