@@ -59,6 +59,10 @@ export type CaseKind = "capability" | "regression";
 
 export type ToolsChoice = "unset" | "tools" | "noTool";
 
+export function isNegativeCase(steps: TestStep[], choice: ToolsChoice): boolean {
+  return choice === "noTool" && !isModelFree(steps);
+}
+
 /**
  * What the tool question actually shows. `"checks"` is DERIVED, never stored:
  * a case whose checks carry its tool expectation (a `firstToolWas` step, a

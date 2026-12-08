@@ -30,6 +30,7 @@ import type { EvalCase, EvalSuite } from "@/components/evals/types";
 import { isModelFree } from "@/shared/steps";
 import {
   caseHasOwnAssertion,
+  isNegativeCase,
   isToolCalledWithAssert,
   modelFreeAssertionBlockReason,
   resolveToolsQuestion,
@@ -155,7 +156,7 @@ export function useCaseStepsDraft({
 
   const stepsBlockReason = draft ? getStepsBlockReason(draft.steps) : null;
   const isNegativeTest =
-    draft?.toolsChoice === "noTool" && !isModelFree(draft.steps);
+    draft !== null && isNegativeCase(draft.steps, draft.toolsChoice);
   const assertionBlockReason =
     draft && !stepsBlockReason ? modelFreeAssertionBlockReason(draft) : null;
 
