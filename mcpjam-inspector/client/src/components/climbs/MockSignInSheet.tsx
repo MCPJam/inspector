@@ -143,9 +143,11 @@ function HowTheMockAsks({
                 </TableCell>
                 <TableCell className="whitespace-normal align-top">
                   {scope.description}
-                  {scope.implies.length
-                    ? ` Includes ${scope.implies.join(", ")}.`
-                    : null}
+                  {scope.implies.length ? (
+                    <div className="text-muted-foreground">
+                      Includes {scope.implies.join(", ")}.
+                    </div>
+                  ) : null}
                 </TableCell>
                 <TableCell className="whitespace-normal align-top font-mono text-xs">
                   {tools
