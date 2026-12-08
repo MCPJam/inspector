@@ -343,13 +343,26 @@ describe("connectOutcome", () => {
   });
 });
 
-describe("RunPreflightNotices", () => {
+const connectionSuite = {
+  _id: "suite",
+  name: "Checkout",
+  environment: { servers: ["crm"] },
+} as unknown as EvalSuite;
+const connectionCases = [{ _id: "one", runs: 1, models: [] }] as unknown as EvalCase[];
+
+describe("Run review server actions", () => {
   it("connects a disconnected server from the sheet", async () => {
     const connect = vi.fn().mockResolvedValue(undefined);
     render(
-      <RunPreflightNotices
+      <SuiteRunReviewContent
+        suite={connectionSuite}
+        cases={connectionCases}
+        hostNamesById={new Map()}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
         preflight={{
           disconnected: ["crm"],
+          serverNames: ["crm"],
           removed: [],
           refused: [],
           disabledProviders: [],
@@ -358,16 +371,24 @@ describe("RunPreflightNotices", () => {
         }}
       />,
     );
-    expect(screen.getByText(/crm isn't connected/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Connect crm" }));
+    expect(screen.queryByTestId("preflight-notice")).toBeNull();
+    expect(screen.queryByText("Connect")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "crm" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Connect" }));
     expect(connect).toHaveBeenCalledWith("crm");
   });
 
   it("says why a connect failed, with a way to fix it", async () => {
     render(
-      <RunPreflightNotices
+      <SuiteRunReviewContent
+        suite={connectionSuite}
+        cases={connectionCases}
+        hostNamesById={new Map()}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
         preflight={{
           disconnected: ["crm"],
+          serverNames: ["crm"],
           removed: [],
           refused: [],
           disabledProviders: [],
@@ -376,7 +397,8 @@ describe("RunPreflightNotices", () => {
         }}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Connect crm" }));
+    await userEvent.click(screen.getByRole("button", { name: "crm" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Connect" }));
     expect(screen.getByRole("alert")).toHaveTextContent("crm didn't connect.");
     expect(
       screen.getByRole("button", { name: "Open Servers" }),
@@ -386,22 +408,36 @@ describe("RunPreflightNotices", () => {
   it("drops a connect failure once the server connects some other way", async () => {
     const preflight = {
       disconnected: ["crm"],
+      serverNames: ["crm"],
       removed: [],
       refused: [],
       disabledProviders: ["anthropic"],
       serverName: (ref: string) => ref,
       connect: vi.fn().mockResolvedValue("crm didn't connect."),
     };
-    const { rerender } = render(<RunPreflightNotices preflight={preflight} />);
-    await userEvent.click(screen.getByRole("button", { name: "Connect crm" }));
+    const review = (state: typeof preflight) => (
+      <SuiteRunReviewContent
+        suite={connectionSuite}
+        cases={connectionCases}
+        hostNamesById={new Map()}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
+        preflight={state}
+      />
+    );
+    const { rerender } = render(review(preflight));
+    await userEvent.click(screen.getByRole("button", { name: "crm" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Connect" }));
     expect(screen.getByRole("alert")).toHaveTextContent("crm didn't connect.");
     // Connected from the Servers page; the provider notice keeps the box up.
     rerender(
-      <RunPreflightNotices preflight={{ ...preflight, disconnected: [] }} />,
+      review({ ...preflight, disconnected: [] }),
     );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+});
 
+describe("RunPreflightNotices", () => {
   it("asks a member for the org's Cursor key once, without the model hint", () => {
     const key =
       "Ask an org admin to add a Cursor key in Organization → AI providers.";
@@ -432,20 +468,19 @@ describe("RunPreflightNotices", () => {
     render(
       <RunPreflightNotices
         preflight={{
-          disconnected: ["linear"],
-          removed: [],
+          disconnected: [],
+          removed: ["linear"],
           refused: [],
           disabledProviders: ["ollama"],
           serverName: (ref) => ref,
-          connect: vi.fn(),
           manageModels: vi.fn(),
         }}
       />,
     );
     const notices = screen.getAllByTestId("preflight-notice");
     expect(notices).toHaveLength(2);
-    expect(notices[0]).toHaveTextContent(/linear isn't connected/);
-    expect(notices[0]).toHaveTextContent("Connect");
+    expect(notices[0]).toHaveTextContent(/linear is no longer in this project/);
+    expect(notices[0]).toHaveTextContent("Open Servers");
     expect(notices[1]).toHaveTextContent(/Ollama isn't enabled/);
     expect(notices[1]).toHaveTextContent("Manage models");
   });
@@ -633,6 +668,7 @@ describe("Set up run with a preflight", () => {
         onClose={vi.fn()}
         preflight={{
           disconnected: ["crm"],
+          serverNames: ["crm"],
           removed: [],
           refused: [],
           disabledProviders: [],
@@ -641,7 +677,8 @@ describe("Set up run with a preflight", () => {
         }}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Connect crm" }));
+    await userEvent.click(screen.getByRole("button", { name: "crm" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Connect" }));
     expect(screen.getByRole("button", { name: /Start run/ })).toBeDisabled();
     await act(async () => finish(null));
     expect(screen.getByRole("button", { name: /Start run/ })).toBeEnabled();
@@ -707,29 +744,38 @@ describe("Set up run with a preflight", () => {
     ).toBeInTheDocument();
   });
 
-  it("still starts with only a disconnected server, asking the launch to report failures inline", async () => {
-    const start = vi.fn();
+  it("attempts the run with a disconnected server and reports a failure inline", async () => {
+    const message = "We couldn't connect to crm. Try again to run this suite.";
+    const start = vi.fn().mockRejectedValue(new Error(message));
+    const close = vi.fn();
+    const connect = vi.fn();
     render(
       <SuiteRunReviewContent
         suite={suite}
         cases={cases}
         hostNamesById={new Map()}
         onStart={start}
-        onClose={vi.fn()}
+        onClose={close}
         preflight={{
           disconnected: ["crm"],
+          serverNames: ["crm"],
           removed: [],
           refused: [],
-          disabledProviders: ["anthropic"],
+          disabledProviders: [],
           serverName: (ref) => ref,
+          connect,
         }}
       />,
     );
+    expect(screen.queryByRole("alert")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /Start run/ }));
     expect(start).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ throwOnFailure: true }),
     );
+    expect(connect).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
 });
 
@@ -782,6 +828,50 @@ describe("runPreflight while the organization requires its own keys", () => {
     ],
     aiKeyPolicy: { requireOrgKeys: true, revision: 1 },
   };
+
+  it("groups the hosted target and missing judge until the organization offers a model", async () => {
+    const manageModels = vi.fn();
+    const onStart = vi.fn();
+    const base = {
+      serverRefs: ["crm"],
+      servers: {},
+      models: [{ model: "anthropic/claude-haiku-4.5", provider: "anthropic" }],
+      judge: { kind: "default" } as const,
+    };
+    const review = (available: boolean) => (
+      <SuiteRunReviewContent
+        suite={connectionSuite}
+        cases={connectionCases}
+        hostNamesById={new Map()}
+        onStart={onStart}
+        onClose={vi.fn()}
+        preflight={{
+          ...runPreflight({
+            ...base,
+            orgConfig: available ? policy : { ...policy, providers: [] },
+            noOrgModels: !available,
+          }),
+          serverNames: ["crm"],
+          serverName: (ref) => ref,
+          manageModels,
+        }}
+      />
+    );
+    const { rerender } = render(review(false));
+    expect(screen.getByTestId("preflight-notice")).toHaveTextContent(
+      "Then choose organization models for the run and judge.",
+    );
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
+    expect(manageModels).toHaveBeenCalledOnce();
+
+    rerender(review(true));
+    expect(screen.getAllByTestId("preflight-notice")).toHaveLength(2);
+    expect(screen.getByText(/is an MCPJam-provided model/)).toBeVisible();
+    expect(screen.getByText(CHOOSE_ORG_JUDGE_MODEL)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    expect(onStart).not.toHaveBeenCalled();
+  });
 
   it("blocks a hosted target, a personal-key target and a hosted judge", () => {
     const preflight = runPreflight({

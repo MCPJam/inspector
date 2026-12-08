@@ -27,7 +27,10 @@ import {
   scopePreflightToHosts,
   type RunPreflightState,
 } from "./suite-run-preflight";
-import { RunPreflightNotices } from "./run-preflight-notices";
+import { OrgProviderSetupNotice, RunPreflightNotices } from "./run-preflight-notices";
+import { PreflightNotice } from "./preflight-notice";
+import { RunReviewServers } from "./run-review-servers";
+import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
 import { UncertainWritesCheck } from "./uncertain-writes-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
 import {
@@ -38,7 +41,6 @@ import type { CaseLaunchTarget } from "./case-workspace/pending-case-launches";
 import { reasoningEffortLabel } from "@/components/effort/effort-control";
 import { RunsAsLine } from "./suite-runs-as";
 import { scopeAccountPreflight } from "./suite-run-account-preflight";
-import { ServerLabel } from "../evals/account-picker";
 import { SharedServerAccountRows } from "../evals/shared-account-pickers";
 import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
 
@@ -380,17 +382,13 @@ export function SuiteRunReviewContent({
           )}
           {scopedPreflight?.serverNames?.length || onEditSettings ? (
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
-              <span
-                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-                data-testid="run-review-servers"
-              >
-                {scopedPreflight?.serverNames?.map((name, index) => (
-                  <span key={name} className="inline-flex min-w-0 items-center gap-2">
-                    {index > 0 ? <span aria-hidden className="text-muted-foreground">·</span> : null}
-                    <ServerLabel name={name} />
-                  </span>
-                ))}
-              </span>
+              {scopedPreflight?.serverNames?.length ? (
+                <RunReviewServers
+                  preflight={scopedPreflight}
+                  disabled={starting}
+                  onConnectingChange={setConnecting}
+                />
+              ) : null}
               {onEditSettings && (
                 <Button
                   variant="ghost"
@@ -410,6 +408,9 @@ export function SuiteRunReviewContent({
           ) : null}
         </SheetHeader>
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
+          {scopedPreflight?.orgConfigProblems?.includes(ORG_PROVIDER_SETUP_REQUIRED) && (
+            <OrgProviderSetupNotice preflight={scopedPreflight} disabled={starting} />
+          )}
           {matrix ? (
             matrix.render(starting)
           ) : (
@@ -504,7 +505,6 @@ export function SuiteRunReviewContent({
             <RunPreflightNotices
               preflight={scopedPreflight}
               disabled={starting}
-              onConnectingChange={setConnecting}
               onEditSettings={
                 onEditSettings
                   ? () => {
@@ -566,20 +566,22 @@ export function SuiteRunReviewContent({
               onCheckedChange={setWritesChecked}
             />
           ) : null}
-          {(error || (!starting && disabledReason)) && (
-            <div role="alert" className="text-xs text-destructive">
-              <p>{error ?? disabledReason}</p>
-              {error ? (
+          {error ? (
+            <PreflightNotice tone="error">
+              <div role="alert">
+                <p className="whitespace-pre-line">{error}</p>
                 <AiLaunchProblemsList problems={launchProblems} />
-              ) : null}
-              {error && cloudOnly ? (
-                <Button variant="link" size="sm" className="h-auto p-0 text-xs" asChild>
-                  <a href={suiteOnMcpjamUrl(suite._id)} target="_blank" rel="noreferrer">
-                    Open on MCPJam
-                  </a>
-                </Button>
-              ) : null}
-            </div>
+                {cloudOnly && (
+                  <Button variant="link" size="sm" className="h-auto p-0 text-xs" asChild>
+                    <a href={suiteOnMcpjamUrl(suite._id)} target="_blank" rel="noreferrer">
+                      Open on MCPJam
+                    </a>
+                  </Button>
+                )}
+              </div>
+            </PreflightNotice>
+          ) : !starting && disabledReason && (
+            <p role="alert" className="text-xs text-destructive">{disabledReason}</p>
           )}
           <Button
             className="w-full"

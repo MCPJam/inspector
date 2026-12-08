@@ -541,8 +541,8 @@ checklist with the controls, notices and footer all visible.
    that action in this state?
 2. **Map each message to a next step.** For every message, fill in
    `condition → blocks the goal? → what can the reader do now? → where?`.
-   If the app can recover on its own, consider whether a status on the
-   affected row tells the reader enough.
+   If the app can recover during the action, show a message only when the
+   attempt needs the reader's help.
 3. **Group by first step.** Show a shared prerequisite once. Keep affected
    items under that notice only if naming them helps the reader take the next
    step. Check the state after recovery and show remaining corrections where
@@ -556,9 +556,9 @@ and a missing judge both depend on adding an eligible organization provider
 when the organization requires its own keys and has no eligible models.
 Show one blocker with **Manage AI providers**. Once eligible models exist,
 show the remaining model and judge corrections next to their controls. Since
-**Start run** can attempt to connect a disconnected server, show its status
-and **Connect** on the server row. If the attempt fails, show the failure and
-its recovery there. Omit “Fix the setup problem above before running” when
+**Start run** can attempt to connect a disconnected server, show the server
+name with **Connect** in its menu. If the attempt fails, show an inline
+message with the next step. Omit “Fix the setup problem above before running” when
 the visible messages already explain what needs to change.
 
 **One notice per independent prerequisite.** When unresolved prerequisites

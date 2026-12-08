@@ -101,6 +101,8 @@ export function runPreflight(input: {
   projectServers?: readonly { _id: string; name: string }[];
   models: readonly PreflightModel[];
   availableModelIds?: readonly string[];
+  /** The loaded model picker offers no selectable organization model. */
+  noOrgModels?: boolean;
   /** Absent while loading: no provider reads as disabled. */
   orgConfig?: PreflightOrgConfig;
   /** The suite's judge, when grading is required for this launch. */
@@ -133,7 +135,12 @@ export function runPreflight(input: {
   if (orgConfig && orgRequiresOwnKeys(orgConfig)) {
     // Under the policy the organization's own connections are the only
     // source; "is the provider enabled" is subsumed by these problems.
-    const problems = orgConfigProblemsOf(orgConfig, input.models, input.judge);
+    const problems = orgConfigProblemsOf(
+      orgConfig,
+      input.models,
+      input.judge,
+      input.noOrgModels,
+    );
     return {
       disconnected,
       removed,
@@ -454,7 +461,11 @@ export function useSuiteRunPreflight({
     isAuthenticated,
   });
   const { hosts } = useHostList({ isAuthenticated, projectId });
-  const { availableModels, outOfCreditsReason } = useAvailableModels({
+  const {
+    availableModels,
+    outOfCreditsReason,
+    pending: modelsPending,
+  } = useAvailableModels({
     projectId,
     harnessTargets: hosts.map((host) => ({ harnessId: effectiveHarnessId(host) ?? "" })),
   });
@@ -490,6 +501,9 @@ export function useSuiteRunPreflight({
     ...loadedOrgConfig,
     harnessKeys,
   };
+  const noOrgModels =
+    modelsPending === false &&
+    !availableModels.some((model) => model.orgProvider?.id && !model.disabled);
   const preflight = runPreflight({
     ...targets,
     refused: environment.refusals,
@@ -498,6 +512,7 @@ export function useSuiteRunPreflight({
     projectServers,
     knownOnly: Boolean(planned ?? suite.environmentIds?.length),
     availableModelIds: availableModels.map((model) => String(model.id)),
+    noOrgModels,
     // Pending reads as loading: nothing is judged before the policy is known.
     orgConfig: visibleOrgConfig,
     judge: preflightJudgeOf(suite),
@@ -539,6 +554,7 @@ export function useSuiteRunPreflight({
               visibleOrgConfig,
               modelsForEnvironments(environmentIds),
               preflightJudgeOf(suite),
+              noOrgModels,
             ),
         }),
     serverName: (ref) =>

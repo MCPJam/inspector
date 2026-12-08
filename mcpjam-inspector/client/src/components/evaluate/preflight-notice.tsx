@@ -4,8 +4,8 @@ import { Alert } from "@mcpjam/design-system/alert";
 import { cn } from "@mcpjam/design-system/cn";
 
 /**
- * One Set up run message in its own box, with the action that fixes it. A
- * sheet with several messages stacks several notices, never one shared box.
+ * A Set up run notice with one recovery action. Dependencies that share a
+ * prerequisite can use the same notice.
  */
 export function PreflightNotice({
   children,

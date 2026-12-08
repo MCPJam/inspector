@@ -1,5 +1,3 @@
-import { useState } from "react";
-import { Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { ASK_ORG_ADMIN, MANAGE_AI_PROVIDERS } from "@/lib/org-keys-refusal";
 import { ORG_KEY_MISSING_MESSAGE } from "@/shared/org-key-surfaces";
@@ -8,34 +6,56 @@ import { navigateApp, routePaths } from "@/lib/app-navigation";
 import { getProviderDisplayName } from "@/lib/provider-registry";
 import { AccountPreflightNotices } from "./suite-run-account-preflight";
 import { PreflightNotice } from "./preflight-notice";
+import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
 import type { RunPreflightState } from "./suite-run-preflight";
+
+export function OrgProviderSetupNotice({
+  preflight,
+  disabled,
+}: {
+  preflight: RunPreflightState;
+  disabled: boolean;
+}) {
+  const manageModels = preflight.manageModels;
+  return (
+    <PreflightNotice
+      tone="error"
+      action={
+        manageModels && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            onClick={manageModels}
+          >
+            {MANAGE_AI_PROVIDERS}
+          </Button>
+        )
+      }
+    >
+      <p className="font-semibold">{ORG_PROVIDER_SETUP_REQUIRED}</p>
+      {!manageModels && <p>{ASK_ORG_ADMIN} to set up a provider.</p>}
+      <p>Then choose organization models for the run and judge.</p>
+    </PreflightNotice>
+  );
+}
 
 /** What Set up run would fail on: one notice per message. */
 export function RunPreflightNotices({
   preflight,
   disabled = false,
   onEditSettings,
-  onConnectingChange,
 }: {
   preflight: RunPreflightState;
   disabled?: boolean;
   /** Where an environment's launch refusal is fixed. */
   onEditSettings?: () => void;
-  /** Start must wait: a launch connects the same server again. */
-  onConnectingChange?: (connecting: boolean) => void;
 }) {
-  const [connecting, setConnecting] = useState<string | null>(null);
-  // Kept with its server, so it goes away once that server connects, from
-  // here or anywhere else.
-  const [failure, setFailure] = useState<{
-    ref: string;
-    message: string;
-  } | null>(null);
-  const { disconnected, removed, refused, disabledProviders, serverName } =
-    preflight;
-  const orgConfigProblems = preflight.orgConfigProblems ?? [];
+  const { removed, refused, disabledProviders, serverName } = preflight;
+  const orgConfigProblems = (preflight.orgConfigProblems ?? []).filter(
+    (problem) => problem !== ORG_PROVIDER_SETUP_REQUIRED,
+  );
   if (
-    !disconnected.length &&
     !removed.length &&
     !refused.length &&
     !disabledProviders.length &&
@@ -53,22 +73,6 @@ export function RunPreflightNotices({
       Open Servers
     </Button>
   );
-  const connect = async (ref: string) => {
-    if (!preflight.connect) return;
-    setConnecting(ref);
-    onConnectingChange?.(true);
-    setFailure(null);
-    try {
-      const message = await preflight.connect(ref);
-      setFailure(message ? { ref, message } : null);
-    } catch (error) {
-      console.warn("[Set up run] Connect failed.", error);
-      setFailure({ ref, message: `${serverName(ref)} didn't connect.` });
-    } finally {
-      setConnecting(null);
-      onConnectingChange?.(false);
-    }
-  };
   const manageProviders = preflight.manageModels ? (
     <Button
       variant="secondary"
@@ -139,37 +143,6 @@ export function RunPreflightNotices({
             {serverName(ref)} is no longer in this project, so this suite can't
             run. Re-add it, or point the suite at another server. {openServers}
           </p>
-        </PreflightNotice>
-      ))}
-      {disconnected.map((ref) => (
-        <PreflightNotice
-          key={`disconnected:${ref}`}
-          tone={failure?.ref === ref ? "error" : "warning"}
-          action={
-            preflight.connect ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={disabled || connecting !== null}
-                aria-label={`Connect ${serverName(ref)}`}
-                onClick={() => void connect(ref)}
-              >
-                {connecting === ref && (
-                  <Loader2 className="size-3 animate-spin" aria-hidden />
-                )}
-                Connect
-              </Button>
-            ) : (
-              openServers
-            )
-          }
-        >
-          <p>{`${serverName(ref)} isn't connected. Start tries to connect it.`}</p>
-          {failure?.ref === ref && (
-            <p role="alert">
-              {failure.message} {openServers}
-            </p>
-          )}
         </PreflightNotice>
       ))}
       {disabledProviders.map((provider) => (

@@ -137,6 +137,7 @@ export type PreflightJudge =
  * sentence as the judge picker's unset trigger and the backend's refusal.
  */
 export { CHOOSE_ORG_JUDGE_MODEL };
+export const ORG_PROVIDER_SETUP_REQUIRED = "Set up an AI provider to run this suite";
 
 /**
  * Whether a connection matching `predicate` is usable under the policy:
@@ -354,11 +355,12 @@ export function orgConfigProblemsOf(
   orgConfig: PreflightOrgConfig | undefined,
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
+  noOrgModels = false,
 ): string[] {
   if (!orgConfig) return [];
   const policy = orgRequiresOwnKeys(orgConfig);
   const problems = new Set(
-    policy ? orgKeyProblemsOf(orgConfig, models, judge) : [],
+    policy ? orgKeyProblemsOf(orgConfig, models, judge, noOrgModels) : [],
   );
   for (const model of models) {
     if (policy && orgKeyProblemsOf(orgConfig, [model]).length > 0) continue;
@@ -388,8 +390,10 @@ export function orgKeyProblemsOf(
   orgConfig: PreflightOrgConfig,
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
+  noOrgModels = false,
 ): string[] {
   const problems = new Set<string>();
+  const emulatedModelProblems = new Set<string>();
   for (const model of models) {
     // A Claude web client, or a claude.ai model, runs on a claude.ai account,
     // never on an organization's key: the same rule the Playground reads.
@@ -423,9 +427,20 @@ export function orgKeyProblemsOf(
     const problem =
       orgKeyHarnessProblem(orgConfig, model, model.model) ??
       orgKeyModelProblem(orgConfig, model, model.model);
-    if (problem) problems.add(problem);
+    if (problem) {
+      problems.add(problem);
+      if (!model.harness) emulatedModelProblems.add(problem);
+    }
   }
   const judgeProblem = judge ? orgKeyJudgeProblem(orgConfig, judge) : null;
+  // An emulated target and its judge have the same first step when the
+  // pickers have no organization models. Harnesses can need a specific key.
+  if (noOrgModels && judgeProblem && emulatedModelProblems.size) {
+    return [
+      ORG_PROVIDER_SETUP_REQUIRED,
+      ...[...problems].filter((problem) => !emulatedModelProblems.has(problem)),
+    ];
+  }
   if (judgeProblem) problems.add(judgeProblem);
   return [...problems];
 }

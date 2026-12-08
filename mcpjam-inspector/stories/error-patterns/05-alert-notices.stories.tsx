@@ -5,8 +5,8 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@mcpjam/design-system/alert";
-import { Button } from "@mcpjam/design-system/button";
-import { PreflightNotice } from "@/components/evaluate/preflight-notice";
+import { OrgProviderSetupNotice } from "@/components/evaluate/run-preflight-notices";
+import { RunReviewServers } from "@/components/evaluate/run-review-servers";
 import { ErrorCard } from "@/components/ui/error-card";
 import { BeforeAfter, Panel, SurfaceFrame } from "./_support/layout";
 import { normalizedError } from "./_support/specimens";
@@ -179,41 +179,28 @@ export const WhatAlertIsFor: Story = {
 
 export const RunSetupNotices: Story = {
   name: "Set up run notices",
-  render: () => (
-    <div className="max-w-xl space-y-2">
-      <PreflightNotice
-        tone="error"
-        action={
-          <Button size="sm" variant="secondary">
-            Manage AI providers
-          </Button>
-        }
-      >
-        <p>
-          anthropic/claude-haiku-5.5 is an MCPJam-provided model, which this
-          organization doesn&apos;t allow. Choose a model from an organization
-          provider.
-        </p>
-      </PreflightNotice>
-      <PreflightNotice
-        tone="error"
-        action={
-          <Button size="sm" variant="secondary">
-            Open suite settings
-          </Button>
-        }
-      >
-        <p>Choose a judge model from an organization provider.</p>
-      </PreflightNotice>
-      <PreflightNotice
-        action={
-          <Button size="sm" variant="secondary">
-            Connect
-          </Button>
-        }
-      >
-        <p>Excalidraw (App) isn&apos;t connected. Start tries to connect it.</p>
-      </PreflightNotice>
-    </div>
-  ),
+  render: () => <RunSetupNoticeExample />,
 };
+
+function RunSetupNoticeExample() {
+  const preflight = {
+    disconnected: ["Excalidraw (App)"],
+    serverNames: ["Excalidraw (App)"],
+    removed: [],
+    refused: [],
+    disabledProviders: [],
+    serverName: (ref: string) => ref,
+    connect: async () => "Couldn't connect to Excalidraw (App).",
+    manageModels: () => {},
+  };
+  return (
+    <div className="max-w-xl space-y-2">
+      <RunReviewServers
+        preflight={preflight}
+        disabled={false}
+        onConnectingChange={() => {}}
+      />
+      <OrgProviderSetupNotice preflight={preflight} disabled={false} />
+    </div>
+  );
+}
