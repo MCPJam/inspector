@@ -265,6 +265,35 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
     expect(readiness?.failedServerNames).toEqual([]);
   });
 
+  it("shows the sign-in's own failure, not the challenge it answered", async () => {
+    const trace = { steps: [] };
+    signInAnswers({
+      kind: "error",
+      error: "Sign-in failed.",
+      oauthTrace: trace,
+    });
+    mockReconnectServer.mockReset();
+    mockReconnectServer.mockResolvedValueOnce({
+      success: false,
+      error: "Sign in to Acme Orders.",
+      oauthRequired: true,
+      oauthServerUrl: HOSTED,
+      normalized: { slug: "auth/consent_required" },
+    });
+    const { result } = renderWithMockRow();
+    await act(async () => {
+      await result.current.reconnectServerWithResult(mockRow.name);
+    });
+    const failure = dispatch.mock.calls
+      .map(([action]) => action)
+      .find((action) => action.type === "CONNECT_FAILURE");
+    expect(failure).toMatchObject({
+      error: "Sign-in failed.",
+      oauthTrace: trace,
+    });
+    expect(failure.normalized).toBeUndefined();
+  });
+
   describe("through the real orchestrator", () => {
     /** A mock row as the backend sends it: its address is a `URL`. */
     const savedRow = (overrides: Partial<ServerWithName> = {}) => {

@@ -6329,7 +6329,7 @@ export function useServerState({
         }
         // A mock that asks for sign-in: hosted OAuth at its hosted address.
         const mockSignIn = mockSignInTarget(server, result);
-        let signInError: string | undefined;
+        let signInError: Extract<OAuthResult, { kind: "error" }> | undefined;
         if (mockSignIn) {
           const signedIn = await ensureAuthorizedForReconnect(mockSignIn, {
             ...signInCallbacks,
@@ -6367,7 +6367,7 @@ export function useServerState({
             if (isStaleOp(serverName, token)) {
               return { status: "superseded", error: "Reconnection superseded" };
             }
-          } else signInError = signedIn.error;
+          } else signInError = signedIn;
         }
         if (result.success) {
           autoOAuthEscalation.markSucceeded(escalationIdentity);
@@ -6391,17 +6391,17 @@ export function useServerState({
           // re-prompts instead of being muted all session.
           autoOAuthEscalation.markFailed(escalationIdentity);
         }
-        const errorMessage = signInError || result.error || "Reconnection failed";
+        const failure = signInError ?? result;
+        const errorMessage = failure.error || "Reconnection failed";
         if (!options?.connectionIntent)
           dispatch({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
-            oauthTrace: authResult.oauthTrace,
-            // Preserve the backend-attached normalized block so the reducer
-            // doesn't have to re-derive a (less specific) slug from just
-            // the message string.
-            ...(result.normalized ? { normalized: result.normalized } : {}),
+            oauthTrace: (signInError ?? authResult).oauthTrace,
+            // Keep the backend's normalized block (a failed sign-in has none),
+            // so the reducer needn't re-derive a less specific slug.
+            ...(signInError ? {} : { normalized: result.normalized }),
           });
         logger.error("Reconnection failed", { serverName, result });
         reportError(errorMessage || `Failed to reconnect: ${serverName}`);
