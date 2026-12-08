@@ -5207,6 +5207,9 @@ export function useChatSession(
               scopeStepUpResume: {
                 continuationId: claimed.event.continuationId,
                 toolCallId: claimed.event.toolCallId,
+                ...(claimed.event.kind === "auth_required"
+                  ? { serverId: claimed.event.serverId }
+                  : {}),
               },
             }),
       },

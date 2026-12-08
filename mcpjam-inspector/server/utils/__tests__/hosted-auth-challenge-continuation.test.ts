@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseChallengeHeader } from "@mcpjam/sdk";
+import { jsonSchema } from "ai";
+import { prepareChatV2 } from "../chat-v2-orchestration.js";
 import {
   AUTH_CHALLENGE_NOTICE_DATA_PART_TYPE,
   authChallengeCancelledText,
@@ -206,7 +208,7 @@ describe("hosted sign-in continuations", () => {
     ).toBe(true);
     expect(saved.continuationId).not.toContain("call-1");
     const body = store.create.mock.calls[0][1];
-    expect(JSON.parse(body.resumeState)).toMatchObject({
+    expect(JSON.parse(body.resumeState).state).toMatchObject({
       reason: "authorization_required",
       serverName: "Orders",
       credentialBinding: { kind: "none" },
@@ -216,6 +218,15 @@ describe("hosted sign-in continuations", () => {
       chatSessionId: "chat-1",
       operationId: "call-1",
       maxRounds: 1,
+    });
+  });
+
+  it("stores replay state in the MRTR v1 envelope accepted by the claim route", async () => {
+    await createHostedAuthChallengeContinuation({ ...BASE, manager: manager() });
+    const { resumeState } = store.create.mock.calls.at(-1)![1];
+    expect(JSON.parse(resumeState)).toMatchObject({
+      v: 1,
+      state: { reason: "authorization_required", toolName: "get_my_orders" },
     });
   });
 
@@ -388,6 +399,65 @@ describe("hosted sign-in continuations", () => {
       );
       expect(resolution.kind).toBe("complete");
       expect(tools.get_my_orders.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it("replays on the challenged server when another server wins the tool name", async () => {
+      const saved = await saveAndClaim({});
+      const state = store.create.mock.calls.at(-1)![1];
+      const orders = {
+        ...tool(() => ({ content: [{ type: "text", text: "2" }] }), "new-personal").get_my_orders,
+        inputSchema: jsonSchema({ type: "object" }),
+      };
+      const other = {
+        ...tool(() => ({ content: [] }), "other-personal").get_my_orders,
+        _serverId: "server-2",
+        inputSchema: jsonSchema({ type: "object" }),
+      };
+      const byServer = {
+        "server-1": { get_my_orders: orders },
+        "server-2": { get_my_orders: other },
+      };
+      const liveManager = {
+        ...manager(),
+        getServerConfig: (id: string) => ({ url: id === "server-1" ? "https://orders.example/mcp" : "https://other.example/mcp" }),
+        listServers: () => Object.keys(byServer),
+        hasServer: (id: string) => Object.hasOwn(byServer, id),
+        getToolsForAiSdkByServer: async () => byServer,
+        getToolsForAiSdk: async () => byServer["server-2"],
+        getAllToolsMetadata: () => ({}),
+        getAllToolAnnotations: () => ({}),
+        setPerRequestLogLevel: vi.fn(),
+        onLogMessage: vi.fn(),
+      };
+      const claim = store.claim.getMockImplementation()!;
+      store.claim.mockImplementation((bearer, request) =>
+        request.bindingFingerprint === state.bindingFingerprint
+          ? claim(bearer, request)
+          : Promise.resolve({ ok: false, status: 400, error: "mrtr_binding_mismatch" }),
+      );
+      const replay = {
+        resumeTool: { serverId: "server-1", name: "get_my_orders" },
+      };
+      const { allTools } = await prepareChatV2({
+        ...replay,
+        mcpClientManager: liveManager,
+        selectedServers: Object.keys(byServer),
+        modelDefinition: { id: "gpt-5-nano", provider: "openai", name: "GPT-5 Nano" },
+      });
+      const request = { continuationId: saved.continuationId, toolCallId: "call-1", serverId: "server-1" };
+      const resolution = await buildHostedScopeStepUpResume({
+        request,
+        bearer: BASE.bearer,
+        authPrincipal: BASE.authPrincipal,
+        projectId: BASE.projectId,
+        chatSessionId: BASE.chatSessionId,
+        manager: liveManager,
+        messages: MESSAGES,
+        tools: allTools,
+      }).resolve(() => undefined);
+      expect(resolution.kind).toBe("complete");
+      expect(orders.execute).toHaveBeenCalledTimes(1);
+      expect(other.execute).not.toHaveBeenCalled();
     });
 
     it("replays a first sign-in on a server's only login, attributed implicitly", async () => {

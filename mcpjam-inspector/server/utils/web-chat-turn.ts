@@ -165,6 +165,7 @@ import {
   buildHostedScopeStepUpCancellation,
   buildHostedScopeStepUpResume,
   createHostedScopeStepUpContinuation,
+  hostedSignInResumeTool,
 } from "./hosted-scope-step-up-continuation.js";
 import { endsWithNewUserMessage } from "./direct-chat-scope-step-up.js";
 import {
@@ -915,6 +916,10 @@ export async function streamChatTurn(
     prepared = await prepareChatV2({
       mcpClientManager: manager,
       modelToolExecutor: prepare.modelToolExecutor,
+      resumeTool: hostedSignInResumeTool(
+        runtime.scopeStepUp?.resumeRequest,
+        modelMessages,
+      ),
       selectedServers: prepare.selectedServerIds,
       ...(serverNames ? { serverNames } : {}),
       isolatedServers: prepare.isolatedServers?.serverIds,

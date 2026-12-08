@@ -2,6 +2,7 @@ import { WIDGET_TOOL_VERBS } from "../services/widget-tool-verbs.js";
 import { wrapModelToolsets, type ModelToolExecutor } from "./model-tool-executor.js";
 import {
   mergeConnectionToolsets,
+  type ConnectionToolMetadata,
   type ConnectionsByServerId,
   type McpToolConnection,
 } from "@mcpjam/sdk";
@@ -691,6 +692,7 @@ export function buildWidgetInteractionContextSystemPrompt(
 
 export interface PrepareChatV2Options {
   modelToolExecutor?: ModelToolExecutor;
+  resumeTool?: { serverId: string; name: string };
   connectionsByServerId?: ConnectionsByServerId;
   mcpClientManager: InstanceType<typeof MCPClientManager>;
   selectedServers?: string[];
@@ -1388,19 +1390,41 @@ export async function prepareChatV2(
   });
   const listByServer = async () =>
     wrapModelToolsets(await lister.byServer(), options.modelToolExecutor);
+  const mergeOptions = {
+    snapshot,
+    onRoute: (id: string, connection: McpToolConnection) => {
+      toolConnections.set(id, connection);
+    },
+  };
   let mcpTools;
   try {
-    mcpTools =
-      selectedGroups && Object.keys(selectedGroups).length
-        ? mergeConnectionToolsets(await listByServer(), selectedGroups, {
-            snapshot,
-            onRoute: (id, connection) => {
-              toolConnections.set(id, connection);
-            },
-          })
-        : options.modelToolExecutor
-          ? Object.assign({}, ...Object.values(await listByServer()))
-          : await lister.flat();
+    const byServer =
+      options.resumeTool ||
+      options.modelToolExecutor ||
+      (selectedGroups && Object.keys(selectedGroups).length)
+        ? await listByServer()
+        : undefined;
+    mcpTools = !byServer
+      ? await lister.flat()
+      : selectedGroups && Object.keys(selectedGroups).length
+        ? mergeConnectionToolsets(byServer, selectedGroups, mergeOptions)
+        : Object.assign({}, ...Object.values(byServer));
+    const resume = options.resumeTool;
+    const current = resume && (mcpTools[resume.name] as ConnectionToolMetadata | undefined);
+    if (resume && byServer && current && current._serverId !== resume.serverId) {
+      const group = selectedGroups?.[resume.serverId];
+      const scoped = group
+        ? mergeConnectionToolsets(
+            Object.fromEntries(group.map(({ key }) => [key, byServer[key] ?? {}])),
+            { [resume.serverId]: group },
+            mergeOptions,
+          )
+        : byServer[resume.serverId];
+      const tool = scoped && Object.hasOwn(scoped, resume.name) && scoped[resume.name];
+      if (tool && (!("_mcpToolName" in tool) || tool._mcpToolName === resume.name)) {
+        mcpTools[resume.name] = tool;
+      }
+    }
   } catch (error) {
     // The ONE hop here that leaves MCPJam: a dead or slow user server the turn
     // did not isolate lands here, and without this mark the route's outer catch
