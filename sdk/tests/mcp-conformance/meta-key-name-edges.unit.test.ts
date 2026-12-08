@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
-import { withRecordedMetaKeys } from "../../src/mcp-conformance/checks/meta-key-name-edges.js";
+import {
+  META_KEY_NAME_CHECK,
+  withRecordedMetaKeys,
+} from "../../src/mcp-conformance/checks/meta-key-name-edges.js";
 
 const ID = "meta-key-name-edges";
+const collected = {
+  ...META_KEY_NAME_CHECK,
+  status: "passed" as const,
+  durationMs: 0,
+};
 
 async function run(
   listing: Record<string, unknown>,
@@ -30,6 +38,7 @@ async function run(
         });
       }
       const replies: Record<string, unknown> = {
+        ping: {},
         initialize: {
           protocolVersion,
           capabilities: { tools: {}, resources: {} },
@@ -108,11 +117,7 @@ describe(ID, () => {
         },
       },
     };
-    const earlier = Array.from(
-      { length: Number(check.details?.messagesChecked) },
-      () => ({ origin: "POST", message: {} })
-    );
-    expect(withRecordedMetaKeys(check, [...earlier, later])).toMatchObject({
+    expect(withRecordedMetaKeys(collected, [later])).toMatchObject({
       status: "failed",
       details: { key: "x-", method: "prompts/get" },
     });
@@ -145,20 +150,12 @@ describe(ID, () => {
     });
   });
 
-  it("checks URL elicitation parameters only in the defined error and revision", async () => {
-    const check = await run({});
-    const earlier = Array.from(
-      { length: Number(check.details?.messagesChecked) },
-      () => ({ origin: "POST", message: {} })
-    );
+  it("checks URL elicitation parameters only in the defined error and revision", () => {
     const data = { elicitations: [{ _meta: { "com.example/_order": true } }] };
     const reply = (code: number, version: string) =>
       withRecordedMetaKeys(
-        check,
-        [
-          ...earlier,
-          { origin: "POST tools/call", message: { error: { code, data } } },
-        ],
+        collected,
+        [{ origin: "POST tools/call", message: { error: { code, data } } }],
         version
       );
     expect(reply(-32042, "2025-11-25")).toMatchObject({
@@ -188,17 +185,72 @@ describe(ID, () => {
     expect(withRecordedMetaKeys(login, observations)).toBe(login);
   });
 
-  it("reports a login wall as could-not-run", async () => {
-    const result = await new MCPConformanceTest({
-      serverUrl: "https://example.test/mcp",
-      protocolVersion: "2025-11-25",
-      checkIds: [ID],
-      fetchFn: async () => new Response(null, { status: 401 }),
-    }).run();
-    expect(result.checks[0]).toMatchObject({
-      status: "skipped",
-      skipReason: "could-not-run",
-      details: { missingInput: "login" },
-    });
-  });
+  it.each([false, true])(
+    "shares one ping across audits 4–7 with Ping selected = %s",
+    async (includePing) => {
+      let pings = 0;
+      const result = await new MCPConformanceTest({
+        serverUrl: "https://example.test/mcp",
+        protocolVersion: "2025-11-25",
+        checkIds: [
+          ...(includePing ? ["ping" as const] : []),
+          "meta-key-prefix-format",
+          "meta-key-prefix-label-edges",
+          "meta-key-prefix-label-chars",
+          ID,
+        ],
+        readinessIds: [],
+        __suppressTelemetry: true,
+        async fetchFn(input, init) {
+          const request = new Request(input, init);
+          if (request.method !== "POST")
+            return new Response(null, { status: 405 });
+          const { id, method } = await request.json();
+          if (id === undefined) return new Response(null, { status: 202 });
+          if (method === "ping") pings++;
+          const result =
+            method === "initialize"
+              ? {
+                  protocolVersion: "2025-11-25",
+                  capabilities: {},
+                  serverInfo: { name: "metadata", version: "1" },
+                }
+              : method === "ping"
+                ? { _meta: { "com.exa_mple/-x_": true } }
+                : {};
+          return Response.json({ jsonrpc: "2.0", id, result });
+        },
+      }).run();
+      expect(pings).toBe(1);
+      expect(
+        Object.fromEntries(result.checks.map((c) => [c.id, c.status]))
+      ).toMatchObject({
+        "meta-key-prefix-format": "passed",
+        "meta-key-prefix-label-edges": "passed",
+        "meta-key-prefix-label-chars": "failed",
+        [ID]: "failed",
+      });
+    }
+  );
+
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
+    "respects the version gate at a login wall on %s",
+    async (protocolVersion) => {
+      const result = await new MCPConformanceTest({
+        serverUrl: "https://example.test/mcp",
+        protocolVersion,
+        checkIds: [ID],
+        fetchFn: async () => new Response(null, { status: 401 }),
+      }).run();
+      if (protocolVersion === "2025-03-26") {
+        expect(result.checks[0]?.skipReason).toBe("not-applicable");
+        return;
+      }
+      expect(result.checks[0]).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { missingInput: "login" },
+      });
+    }
+  );
 });

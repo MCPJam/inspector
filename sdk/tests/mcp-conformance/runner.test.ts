@@ -14,6 +14,7 @@ describe("MCPConformanceTest", () => {
   // The output-schema check is a legacy-era check too, but this mock server's
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
+  const META_PREFIX_CHECK = "meta-key-prefix-format";
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
   const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
   const PROMPT_MIME_CHECK = "prompt-embedded-resource-mime-type";
@@ -23,7 +24,10 @@ describe("MCPConformanceTest", () => {
   const PROMPT_IMAGE_MIME_CHECK = "prompt-image-mime-type-valid";
   const PROMPT_AUDIO_MIME_CHECK = "prompt-audio-mime-type-valid";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
-    CHECK_ERAS[id].includes("legacy") && id !== OUTPUT_SCHEMA_CHECK;
+    CHECK_ERAS[id].includes("legacy") &&
+    id !== OUTPUT_SCHEMA_CHECK &&
+    id !== META_PREFIX_CHECK &&
+    id !== "meta-key-prefix-label-edges";
 
   it("passes the full conformance suite against the dedicated mock server", async () => {
     const mockServer = await startConformanceMockServer();
@@ -44,6 +48,7 @@ describe("MCPConformanceTest", () => {
         const applies = appliesToThisServer(check.id);
         const expectedStatus =
           applies &&
+          check.id !== "meta-key-prefix-label-chars" &&
           check.id !== LOGGING_CAPABILITY_CHECK &&
           check.id !== PROMPT_RESOURCE_URI_CHECK &&
           check.id !== PROMPT_MIME_CHECK &&
@@ -67,6 +72,13 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      // The mock sends no prefixed metadata keys.
+      for (const id of [META_PREFIX_CHECK, "meta-key-prefix-label-edges"]) {
+        expect(result.checks.find((check) => check.id === id)).toMatchObject({
+          status: "skipped",
+          skipReason: "not-applicable",
+        });
+      }
       // No prompt is selected, so the embedded resource URI check is a setup
       // gap: it could not run, but it does not hold the verdict back.
       expect(
@@ -116,13 +128,14 @@ describe("MCPConformanceTest", () => {
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
         pendingCheckIds: [
           "completions-capability-declared",
+          "meta-key-prefix-label-chars",
           "modern-no-server-requests-on-stream",
         ],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(2);
+      expect(score.pending).toBe(3);
       // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(

@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 57 checks of v2026-12-07.1", () => {
+  it("scores exactly the 59 checks of v2026-12-08.1", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -46,8 +46,13 @@ describe("conformance profile manifest", () => {
     // Audit-32 prompt audio MIME type check; v2026-12-06.8 the S231 error
     // response id check; v2026-12-06.9 the S126 missing Mcp-Param header check;
     // v2026-12-06.10 the S147 input required only on supported requests check.
-    expect(PROFILE.version).toBe("2026-12-07.1");
-    expect(PROFILE.scored).toHaveLength(57);
+    // v2026-12-07.1 adds the Audit-4 metadata key prefix format check.
+    // v2026-12-07.2 adds the Audit-5 metadata prefix label check.
+    // v2026-12-08.1 adds the Audit-7 metadata key name check.
+    expect(PROFILE.version).toBe("2026-12-08.1");
+    expect(PROFILE.scored).toHaveLength(59);
+    expect(PROFILE.scored).toContain("meta-key-prefix-format");
+    expect(PROFILE.scored).toContain("meta-key-prefix-label-edges");
     expect(PROFILE.scored).toContain("meta-key-name-edges");
     expect(PROFILE.scored).toContain("prompt-audio-mime-type-valid");
     expect(PROFILE.scored).toContain("prompt-audio-data-base64");
@@ -81,6 +86,7 @@ describe("conformance profile manifest", () => {
     // New checks stay pending until a deliberate profile version promotes them.
     expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
       "completions-capability-declared",
+      "meta-key-prefix-label-chars",
       "modern-no-server-requests-on-stream",
     ]);
   });

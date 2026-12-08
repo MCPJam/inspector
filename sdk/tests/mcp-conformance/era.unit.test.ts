@@ -113,7 +113,10 @@ describe("CHECK_ERAS map", () => {
       "session-id-visible-ascii",
     ];
     const bothEras: MCPCheckId[] = [
+      "meta-key-prefix-format",
+      "meta-key-prefix-label-chars",
       "capabilities-consistent",
+      "meta-key-prefix-label-edges",
       "meta-key-name-edges",
       "logging-capability-declared",
       // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.

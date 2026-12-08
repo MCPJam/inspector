@@ -5,11 +5,16 @@ import {
   isJSONRPCErrorResponse,
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
+import { META_KEY_PREFIX_CHECK, pingForMetadata, withRecordedMetaPrefixes } from "./meta-key-prefix-format.js";
+import { META_PREFIX_LABEL_EDGES_CHECK, gradeMetaPrefixLabelEdges } from "./meta-prefix-label-edges.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
-import { META_KEY_NAME_CHECK } from "./meta-key-name-edges.js";
+import { META_PREFIX_CHECK, gradeMetaPrefixes } from "./meta-prefix.js";
+import { META_KEY_NAME_CHECK, withRecordedMetaKeys } from "./meta-key-name-edges.js";
+import type { ObservedWireMessage } from "../wire-observations.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
 import type {
+  MCPCheckResult,
   MCPClientCheckContext,
   MCPClientCheckDefinition,
 } from "../types.js";
@@ -162,9 +167,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     async run(ctx) {
       const startedAt = Date.now();
       try {
-        const result = await ctx.manager.pingServer(ctx.serverId, {
-          signal: ctx.config.signal,
-        });
+        const result = await pingForMetadata(ctx);
         return passedResult(this, Date.now() - startedAt, {
           result: result as Record<string, unknown>,
         });
@@ -178,6 +181,10 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       }
     },
   },
+  META_KEY_PREFIX_CHECK,
+  META_PREFIX_LABEL_EDGES_CHECK,
+  META_PREFIX_CHECK,
+  META_KEY_NAME_CHECK,
   {
     id: "logging-set-level",
     category: "core",
@@ -612,5 +619,24 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     },
   },
   DECLARED_LIST_ANSWERED_CHECK,
-  META_KEY_NAME_CHECK,
 ];
+
+// Wait for every probe before grading keys in later replies and notifications.
+export function withRecordedMetadata(
+  checks: MCPCheckResult[],
+  observations: readonly ObservedWireMessage[],
+  protocolVersion?: string
+): MCPCheckResult[] {
+  return withRecordedMetaPrefixes(checks, observations).map((check) => {
+    switch (check.id) {
+      case "meta-key-prefix-label-edges":
+        return gradeMetaPrefixLabelEdges(check, observations, protocolVersion);
+      case "meta-key-prefix-label-chars":
+        return gradeMetaPrefixes(check, observations, protocolVersion);
+      case "meta-key-name-edges":
+        return withRecordedMetaKeys(check, observations, protocolVersion);
+      default:
+        return check;
+    }
+  });
+}

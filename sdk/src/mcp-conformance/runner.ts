@@ -30,7 +30,7 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
-import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode } from "./checks/core.js";
+import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode, withRecordedMetadata } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
   MODERN_CHECK_METADATA,
@@ -44,7 +44,6 @@ import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
-import { withRecordedMetaKeys } from "./checks/meta-key-name-edges.js";
 import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
 import { withRecordedServerRequestsOnStream } from "./checks/server-requests-on-stream.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
@@ -462,7 +461,7 @@ async function runClientChecks(
           initializationInfo,
           connectDurationMs,
           listingErrors,
-          observations: recorder.observations,
+          recorder,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
           promptArguments: Object.fromEntries(
@@ -832,8 +831,10 @@ export class MCPConformanceTest {
     const wireVersion =
       rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
     const checks = [
-      ...clientRun.checks.map((check) =>
-        withRecordedMetaKeys(check, recorder.observations, clientRun.config.protocolVersion)
+      ...withRecordedMetadata(
+        clientRun.checks,
+        recorder.observations,
+        clientRun.config.protocolVersion
       ),
       ...protocolChecks,
       ...securityChecks,
