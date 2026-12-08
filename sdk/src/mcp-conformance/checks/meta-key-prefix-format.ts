@@ -4,8 +4,15 @@
 
 import { getNumericStatus } from "../../mcp-client-manager/errors.js";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
-import type { MCPCheckResult, MCPClientCheckDefinition } from "../types.js";
-import type { ObservedWireMessage } from "../wire-observations.js";
+import type {
+  MCPCheckResult,
+  MCPClientCheckContext,
+  MCPClientCheckDefinition,
+} from "../types.js";
+import type {
+  ObservedWireMessage,
+  WireObservationRecorder,
+} from "../wire-observations.js";
 import {
   couldNotRunResult,
   errorMessage,
@@ -37,7 +44,7 @@ const containers = [
   "task",
 ] as const;
 
-function* metadataKeys(value: unknown): Generator<string> {
+export function* metadataKeys(value: unknown): Generator<string> {
   const pending = [value];
   while (pending.length) {
     const current = pending.pop();
@@ -77,7 +84,22 @@ function recordedResult({ message, requestMethod }: ObservedWireMessage) {
   return undefined;
 }
 
-function hasRecordedPingResult(observations: readonly ObservedWireMessage[]): boolean {
+export function recordedMetadataPayload(observation: ObservedWireMessage): unknown {
+  const { message } = observation;
+  if (!isObject(message) || message.jsonrpc !== "2.0") return undefined;
+  const method = message.method;
+  if (typeof method !== "string") return recordedResult(observation);
+  if (
+    "result" in message ||
+    "error" in message ||
+    (method.startsWith("notifications/") && "id" in message)
+  ) {
+    return undefined;
+  }
+  return message.params;
+}
+
+export function hasRecordedPingResult(observations: readonly ObservedWireMessage[]): boolean {
   return observations.some(
     (observation) => observation.requestMethod === "ping" && recordedResult(observation) !== undefined
   );
@@ -89,19 +111,8 @@ function grade(
 ): MCPCheckResult {
   let prefixCount = 0;
   for (const observation of observations) {
-    const { message, origin } = observation;
-    if (!isObject(message) || message.jsonrpc !== "2.0") continue;
-    const method = message.method;
-    if (
-      typeof method === "string" &&
-      ("result" in message ||
-        "error" in message ||
-        (method.startsWith("notifications/") && "id" in message))
-    ) continue;
-    const payload = typeof method === "string"
-      ? message.params
-      : recordedResult(observation);
-    for (const key of metadataKeys(payload)) {
+    const { origin } = observation;
+    for (const key of metadataKeys(recordedMetadataPayload(observation))) {
       const slash = key.indexOf("/");
       if (slash < 0) continue;
       const prefix = key.slice(0, slash);
@@ -126,6 +137,26 @@ function grade(
   return passedResult(metadata, durationMs, { prefixCount });
 }
 
+// Both prefix checks share the normal ping. A failed request can leave no
+// recorded reply, so remember the attempt for the lifetime of this run.
+const metadataPings = new WeakMap<WireObservationRecorder, Promise<unknown>>();
+
+export function needsMetadataPing(ctx: MCPClientCheckContext): boolean {
+  return (
+    ctx.config.era === "legacy" &&
+    !hasRecordedPingResult(ctx.recorder?.observations ?? [])
+  );
+}
+
+export function pingForMetadata(ctx: MCPClientCheckContext): Promise<unknown> {
+  const { recorder, config } = ctx;
+  const previous = recorder && metadataPings.get(recorder);
+  if (previous) return previous;
+  const ping = ctx.manager.pingServer(ctx.serverId, { signal: config.signal });
+  if (recorder) metadataPings.set(recorder, ping);
+  return ping;
+}
+
 function gradeAfterPingFailure(
   observations: readonly ObservedWireMessage[],
   durationMs: number
@@ -142,17 +173,12 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
   async run(ctx) {
     const startedAt = Date.now();
     const observations = ctx.recorder?.observations ?? [];
-    const needsPing =
-      ctx.config.era === "legacy" &&
-      !hasRecordedPingResult(observations);
-    if (needsPing) {
+    if (needsMetadataPing(ctx)) {
       const existing = grade(observations, Date.now() - startedAt);
       // Ping is a fallback for missing evidence. Later checks can still reveal a bad key.
       if (existing.status !== "skipped") return existing;
       try {
-        await ctx.manager.pingServer(ctx.serverId, {
-          signal: ctx.config.signal,
-        });
+        await pingForMetadata(ctx);
       } catch (error) {
         ctx.config.signal?.throwIfAborted();
         const observed = gradeAfterPingFailure(observations, Date.now() - startedAt);

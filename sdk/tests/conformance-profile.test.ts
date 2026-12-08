@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 58 checks of v2026-12-07.1", () => {
+  it("scores exactly the 60 checks of v2026-12-07.3", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -49,10 +49,12 @@ describe("conformance profile manifest", () => {
     // v2026-12-06.11 the S494 stream notifications belong to the request check.
     // v2026-12-07.1 the S304 progress values increase check.
     // v2026-12-07.2 the Audit-4 metadata key prefix format check.
-    expect(PROFILE.version).toBe("2026-12-07.2");
-    expect(PROFILE.scored).toHaveLength(59);
+    // v2026-12-07.3 the Audit-5 metadata prefix label check.
+    expect(PROFILE.version).toBe("2026-12-07.3");
+    expect(PROFILE.scored).toHaveLength(60);
     expect(PROFILE.scored).toContain("progress-values-increase");
     expect(PROFILE.scored).toContain("meta-key-prefix-format");
+    expect(PROFILE.scored).toContain("meta-key-prefix-label-edges");
     expect(PROFILE.scored).toContain(
       "modern-stream-notifications-relate-to-request"
     );
