@@ -643,6 +643,7 @@ export const SWARM_FINDING_BASIS_LABELS = Object.freeze({
 } satisfies Record<SwarmFindingBasis, string>);
 /** What was recorded, in the words a reader of the wave would use. */
 export const SWARM_FINDING_SIGNAL_LABELS = Object.freeze({
+  approvalUnanswered: "No one could approve a tool call",
   outputTruncated: "Reply cut off",
   hallucinatedTool: "Called a tool that does not exist",
   toolErrored: "A tool errored",

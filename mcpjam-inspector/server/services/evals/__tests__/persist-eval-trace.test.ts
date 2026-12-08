@@ -50,6 +50,115 @@ afterEach(() => {
 });
 
 describe("persistEvalTraceFanout", () => {
+  test("keeps consecutive model-free pinned turns in their authored buckets", async () => {
+    const { client, calls } = makeMockClient();
+    const messages: ModelMessage[] = [
+      { role: "user", content: "pinned-call-0" },
+      { role: "assistant", content: "pinned-result-0" },
+      { role: "user", content: "pinned-call-1" },
+      { role: "assistant", content: "pinned-result-1" },
+    ];
+    const traceMessagePromptIndices = new Map<ModelMessage, number>([
+      [messages[0]!, 0],
+      [messages[1]!, 0],
+      [messages[2]!, 1],
+      [messages[3]!, 1],
+    ]);
+
+    const result = await persistEvalTraceFanout({
+      convexClient: client,
+      iterationId: "iter1",
+      messages,
+      spans: [],
+      prompts: [],
+      traceMessagePromptIndices,
+    });
+
+    const turns = calls
+      .filter((call) => call.ref === "testSuites:appendEvalTurnTrace")
+      .map((call) => call.args.turn);
+    expect(result).toEqual({ persisted: true, turnsWritten: 2 });
+    expect(turns).toEqual([
+      expect.objectContaining({
+        promptIndex: 0,
+        sessionMessages: [
+          expect.objectContaining({ content: "pinned-call-0" }),
+          expect.objectContaining({ content: "pinned-result-0" }),
+        ],
+      }),
+      expect.objectContaining({
+        promptIndex: 1,
+        sessionMessages: [
+          expect.objectContaining({ content: "pinned-call-0" }),
+          expect.objectContaining({ content: "pinned-result-0" }),
+          expect.objectContaining({ content: "pinned-call-1" }),
+          expect.objectContaining({ content: "pinned-result-1" }),
+        ],
+      }),
+    ]);
+  });
+
+  test("uses associated non-user messages without user-message anchors", async () => {
+    const { client, calls } = makeMockClient();
+    const messages: ModelMessage[] = [
+      { role: "assistant", content: "pinned-assistant-0" },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "pinned-tool-call",
+            toolName: "pinned_tool",
+            output: { type: "text", value: "pinned-tool-result-1" },
+          },
+        ],
+      },
+      { role: "assistant", content: "pinned-assistant-1" },
+    ];
+    const traceMessagePromptIndices = new Map<ModelMessage, number>([
+      [messages[0]!, 0],
+      [messages[1]!, 1],
+      [messages[2]!, 1],
+    ]);
+
+    const result = await persistEvalTraceFanout({
+      convexClient: client,
+      iterationId: "iter1",
+      messages,
+      spans: [],
+      prompts: [],
+      traceMessagePromptIndices,
+    });
+
+    const turns = calls
+      .filter((call) => call.ref === "testSuites:appendEvalTurnTrace")
+      .map((call) => call.args.turn);
+    expect(result).toEqual({ persisted: true, turnsWritten: 2 });
+    expect(turns).toEqual([
+      expect.objectContaining({
+        promptIndex: 0,
+        sessionMessages: [
+          expect.objectContaining({ content: "pinned-assistant-0" }),
+        ],
+      }),
+      expect.objectContaining({
+        promptIndex: 1,
+        sessionMessages: [
+          expect.objectContaining({ content: "pinned-assistant-0" }),
+          expect.objectContaining({
+            role: "tool",
+            content: [
+              expect.objectContaining({
+                toolCallId: "pinned-tool-call",
+              }),
+            ],
+          }),
+          expect.objectContaining({ content: "pinned-assistant-1" }),
+        ],
+      }),
+    ]);
+  });
+
   test("fans out N per-turn calls without setting terminal (deferred to lockEvalSessionAfterUpdate)", async () => {
     const { client, calls } = makeMockClient();
 
