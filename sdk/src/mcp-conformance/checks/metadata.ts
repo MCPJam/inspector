@@ -5,9 +5,11 @@ import { BLOCKED_BY_DETAIL } from "../../conformance-blocked.js";
 import { isTimedOutCheck } from "../../conformance-timeout.js";
 import { MCP_ERROR_CODES } from "../../mcp-client-manager/mcp-error-codes.js";
 import {
+  hasRecordedPingResult,
   metadataKeys,
   needsMetadataPing,
   pingForMetadata,
+  recordedMetadataPayload,
 } from "./meta-key-prefix-format.js";
 import { getWireField } from "../raw-capture.js";
 import type { MCPCheckResult, MCPClientCheckContext } from "../types.js";
@@ -27,22 +29,28 @@ function needsLogin(error: unknown): boolean {
 // several checks are selected and the request fails without a reply.
 export async function collectMetadata(
   ctx: MCPClientCheckContext,
-  metadata: Parameters<typeof passedResult>[0]
+  metadata: Parameters<typeof passedResult>[0],
+  { skipFallbackPing = false }: { skipFallbackPing?: boolean } = {}
 ): Promise<MCPCheckResult> {
   const start = Date.now();
-  try {
-    if (needsMetadataPing(ctx)) await pingForMetadata(ctx);
-  } catch (error) {
-    ctx.config.signal?.throwIfAborted();
-    return couldNotRunResult(metadata, "Could not read the ping reply.", {
-      incomplete: true,
-      ...(needsLogin(error) ? { status: 401 } : {}),
-    });
-  }
   const { answers } = gradeDeclaredListings(ctx, {
     ...ctx.initializationInfo?.serverCapabilities,
   });
-  if (ctx.unlisted?.length || Object.keys(answers).length) {
+  const incompleteListings =
+    Boolean(ctx.unlisted?.length) || Object.keys(answers).length > 0;
+  try {
+    if (!skipFallbackPing && needsMetadataPing(ctx)) await pingForMetadata(ctx);
+  } catch (error) {
+    ctx.config.signal?.throwIfAborted();
+    if (!hasRecordedPingResult(ctx.recorder?.observations ?? [])) {
+      return couldNotRunResult(metadata, "Could not read the ping reply.", {
+        incomplete: true,
+        pingFailed: !incompleteListings,
+        ...(needsLogin(error) ? { status: 401 } : {}),
+      });
+    }
+  }
+  if (incompleteListings) {
     const login = [...(ctx.listingErrors?.values() ?? [])].some(needsLogin);
     return couldNotRunResult(metadata, "Could not read all server lists.", {
       incomplete: true,
@@ -64,13 +72,18 @@ export function canGradeMetadata(check: MCPCheckResult): boolean {
   );
 }
 
-function* messageKeys(message: unknown, version?: string): Generator<string> {
-  yield* metadataKeys(
-    getWireField(message, "result") ?? getWireField(message, "params")
-  );
+function* messageKeys(
+  entry: ObservedWireMessage,
+  version?: string
+): Generator<string> {
+  yield* metadataKeys(recordedMetadataPayload(entry));
+  const { message } = entry;
   // Only November 2025 gives this error a list of MCP request parameters.
   if (
     version === "2025-11-25" &&
+    entry.requestMethod !== undefined &&
+    getWireField(message, "jsonrpc") === "2.0" &&
+    typeof getWireField(message, "method") !== "string" &&
     getWireField(message, "error.code") ===
       MCP_ERROR_CODES.UrlElicitationRequired
   ) {
@@ -95,7 +108,7 @@ export function* recordedMetadata(
       entry.requestProtocolVersion ?? entry.sseStream?.protocolVersion;
     if (version && protocolVersion && version !== protocolVersion) continue;
     const method = entry.requestMethod ?? getWireField(entry.message, "method");
-    for (const key of messageKeys(entry.message, version ?? protocolVersion)) {
+    for (const key of messageKeys(entry, version ?? protocolVersion)) {
       yield { key, method: typeof method === "string" ? method : undefined };
     }
   }

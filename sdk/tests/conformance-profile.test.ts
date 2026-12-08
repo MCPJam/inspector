@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 60 checks of v2026-12-08.1", () => {
+  it("scores exactly the 61 checks of v2026-12-08.1", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -47,11 +47,13 @@ describe("conformance profile manifest", () => {
     // response id check; v2026-12-06.9 the S126 missing Mcp-Param header check;
     // v2026-12-06.10 the S147 input required only on supported requests check;
     // v2026-12-06.11 the S494 stream notifications belong to the request check.
-    // v2026-12-07.1 adds the Audit-4 metadata key prefix format check.
-    // v2026-12-07.2 adds the Audit-5 metadata prefix label check.
-    // v2026-12-08.1 adds the Audit-7 metadata key name check.
+    // v2026-12-07.1 the S304 progress values increase check.
+    // v2026-12-07.2 the Audit-4 metadata key prefix format check.
+    // v2026-12-07.3 the Audit-5 metadata prefix label check.
+    // v2026-12-08.1 the Audit-7 metadata key name check.
     expect(PROFILE.version).toBe("2026-12-08.1");
-    expect(PROFILE.scored).toHaveLength(60);
+    expect(PROFILE.scored).toHaveLength(61);
+    expect(PROFILE.scored).toContain("progress-values-increase");
     expect(PROFILE.scored).toContain("meta-key-prefix-format");
     expect(PROFILE.scored).toContain("meta-key-prefix-label-edges");
     expect(PROFILE.scored).toContain("meta-key-name-edges");
@@ -90,8 +92,11 @@ describe("conformance profile manifest", () => {
     // New checks stay pending until a deliberate profile version promotes them.
     expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
       "completions-capability-declared",
+      "late-cancellation-tolerated",
       "meta-key-prefix-label-chars",
       "modern-no-server-requests-on-stream",
+      "modern-param-header-not-expected-when-absent",
+      "progress-token-from-active-request",
     ]);
   });
 

@@ -40,6 +40,22 @@ function inCatalogOrder(ids: string[]): string[] {
 }
 
 describe("protocolSdkFields", () => {
+  it("persists and sends the S488 pick separately from the output probe", () => {
+    const absentParamHeaderProbe = { toolName: "lookup", arguments: {} };
+    const probes = { toolCallProbe: echo, absentParamHeaderProbe };
+    const restored = decodeStoredProbes(encodeStoredProbes(probes));
+    expect(restored).toEqual(probes);
+    if (restored instanceof Error) throw restored;
+    const checkIds: MCPCheckId[] = ["modern-param-header-not-expected-when-absent"];
+    const selected = protocolRunOptions(restored, { protocol: checkIds }, "2026-07-28");
+    expect(protocolSdkFields({
+      checkIds: selected.checkIds,
+      ...protocolProbeFields(selected.probes),
+    })).toEqual({
+      checkIds,
+      absentParamHeaderProbe,
+    });
+  });
   it("hands the output-schema check's tool to the SDK as a tool-call fixture", () => {
     expect(
       protocolSdkFields({
@@ -49,6 +65,13 @@ describe("protocolSdkFields", () => {
     ).toEqual({
       checkIds: ["modern-tool-output-schema-conformant"],
       fixtures: { toolCalls: [echo] },
+    });
+  });
+
+  it("does not let S488 call a tool chosen only for the output-schema check", () => {
+    expect(protocolSdkFields({ toolCallProbe: echo })).toEqual({
+      fixtures: { toolCalls: [echo] },
+      absentParamHeaderProbe: null,
     });
   });
 
@@ -66,6 +89,18 @@ describe("protocolSdkFields", () => {
       logProbe: echo,
       logLevelFilteringProbe: loud,
       inputRequiredProbe: echo,
+    });
+  });
+
+  it("hands the progress check its own tool, apart from the output check's", () => {
+    expect(
+      protocolSdkFields({
+        checkIds: ["progress-values-increase"],
+        progressProbe: echo,
+      }),
+    ).toEqual({
+      checkIds: ["progress-values-increase"],
+      progressProbe: echo,
     });
   });
 
@@ -152,6 +187,15 @@ describe("stored probes", () => {
       arguments: '{"text":"hi"}',
     });
     expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("round-trips the progress check's own tool", () => {
+    const stored = encodeStoredProbes({ progressProbe: echo });
+    expect(stored.progressProbe).toEqual({
+      toolName: "echo",
+      arguments: '{"text":"hi"}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual({ progressProbe: echo });
   });
 
   it("round-trips the independent logging capability probe", () => {

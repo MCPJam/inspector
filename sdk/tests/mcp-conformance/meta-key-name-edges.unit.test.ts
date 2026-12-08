@@ -112,6 +112,8 @@ describe(ID, () => {
       origin: "POST prompts/get",
       requestMethod: "prompts/get",
       message: {
+        jsonrpc: "2.0",
+        id: 2,
         result: {
           messages: [{ content: { resource: { _meta: { "x-": 1 } } } }],
         },
@@ -155,7 +157,13 @@ describe(ID, () => {
     const reply = (code: number, version: string) =>
       withRecordedMetaKeys(
         collected,
-        [{ origin: "POST tools/call", message: { error: { code, data } } }],
+        [
+          {
+            origin: "POST tools/call",
+            requestMethod: "tools/call",
+            message: { jsonrpc: "2.0", id: 1, error: { code, data } },
+          },
+        ],
         version
       );
     expect(reply(-32042, "2025-11-25")).toMatchObject({
@@ -176,7 +184,8 @@ describe(ID, () => {
     const observations = [
       {
         origin: "POST initialize",
-        message: { result: { _meta: { "x-": true } } },
+        requestMethod: "initialize",
+        message: { jsonrpc: "2.0", id: 1, result: { _meta: { "x-": true } } },
       },
     ];
     expect(withRecordedMetaKeys(blocked, observations).status).toBe("failed");

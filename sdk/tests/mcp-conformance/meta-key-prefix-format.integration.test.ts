@@ -18,7 +18,8 @@ const versions = [
 async function run(
   protocolVersion: (typeof versions)[number],
   modify: (method: string, result: Record<string, unknown>) => void,
-  checkIds: MCPCheckId[] = [ID]
+  checkIds: MCPCheckId[] = [ID],
+  pingReply?: (id: unknown) => Response
 ) {
   const handler = createFixtureHandler();
   const methods: string[] = [];
@@ -29,8 +30,12 @@ async function run(
     readinessIds: [],
     fetchFn: async (input, init) => {
       const request = new Request(input, init);
-      const method =
-        request.method === "POST" && (await request.clone().json()).method;
+      const rpc = request.method === "POST" ? await request.clone().json() : undefined;
+      const method = rpc?.method;
+      if (method === "ping" && pingReply) {
+        methods.push(method);
+        return pingReply(rpc.id);
+      }
       const response = await handler.fetch(request);
       if (!method || response.status !== 200) return response;
       methods.push(method);
@@ -112,9 +117,97 @@ describe(ID, () => {
     expect(methods).not.toContain("ping");
     expect(check).toMatchObject({ status: "passed", details: { prefixCount: 1 } });
     const [final] = withRecordedMetaPrefixes([check!], [
-      { origin: "tools/list", message: { result: { _meta: { "com..example/x": true } } } },
+      {
+        origin: "tools/list",
+        requestMethod: "tools/list",
+        message: { jsonrpc: "2.0", id: 1, result: { _meta: { "com..example/x": true } } },
+      },
     ]);
     expect(final).toMatchObject({ status: "failed", details: { key: "com..example/x" } });
+  });
+
+  it.each([
+    ["a gateway body", {}],
+    ["an uncorrelated result", { jsonrpc: "2.0", id: "not-the-ping" }],
+  ])("does not grade %s on HTTP 400", async (_label, envelope) => {
+    const { check, methods } = await run("2025-11-25", () => {}, [ID], () =>
+      Response.json(
+        { ...envelope, result: { _meta: { "a..b/x": true } } },
+        { status: 400 }
+      )
+    );
+    expect(methods.filter((method) => method === "ping")).toHaveLength(1);
+    expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+    expect(check?.error?.message).toBe(
+      "The server did not return a usable ping reply to check for metadata."
+    );
+  });
+
+  it.each([
+    ["a mixed result with the ping id", (id: unknown) => ({ id, result: {} })],
+    ["a mixed result with no id", () => ({ result: {} })],
+    ["a mixed error with no id", () => ({ error: { code: -32600, message: "Invalid Request" } })],
+    ["a notification with the ping id", (id: unknown) => ({ id })],
+  ] as const)("does not grade %s on HTTP 400", async (_label, fields) => {
+    const { check, methods } = await run("2025-11-25", () => {}, [ID], (id) =>
+      Response.json(
+        {
+          jsonrpc: "2.0",
+          method: "notifications/tools/list_changed",
+          params: { _meta: { "a..b/x": true } },
+          ...fields(id),
+        },
+        { status: 400 }
+      )
+    );
+    expect(methods.filter((method) => method === "ping")).toHaveLength(1);
+    expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+    expect(check?.error?.message).toBe(
+      "The server did not return a usable ping reply to check for metadata."
+    );
+  });
+
+  it.each([
+    ["a genuine uncorrelated notification", { method: "notifications/tools/list_changed" }],
+    ["a server request with an id", { method: "ping", id: "server-ping" }],
+  ] as const)("grades metadata from %s", async (_label, fields) => {
+    const { check } = await run("2025-11-25", () => {}, [ID], () =>
+      Response.json(
+        { jsonrpc: "2.0", params: { _meta: { "a..b/x": true } }, ...fields },
+        { status: 400 }
+      )
+    );
+    expect(check).toMatchObject({ status: "failed", details: { key: "a..b/x" } });
+  });
+
+  it.each([
+    ["com.example/pong", { status: "passed", details: { prefixCount: 1 } }],
+    ["com..example/pong", { status: "failed", details: { key: "com..example/pong" } }],
+    ["unprefixed", { status: "skipped", skipReason: "not-applicable" }],
+  ])("grades a correlated ping result with %s on HTTP 400", async (key, expected) => {
+    const { check, methods } = await run("2025-11-25", () => {}, [ID], (id) =>
+      Response.json(
+        { jsonrpc: "2.0", id, result: { _meta: { [key]: true } } },
+        { status: 400 }
+      )
+    );
+    expect(methods.filter((method) => method === "ping")).toHaveLength(1);
+    expect(check).toMatchObject(expected);
+  });
+
+  it("credits a valid prefix observed after a failed ping", async () => {
+    const { check } = await run("2025-11-25", () => {}, [ID], () =>
+      new Response("Bad Request", { status: 400 })
+    );
+    expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+    const [final] = withRecordedMetaPrefixes([check!], [
+      {
+        origin: "tools/list",
+        requestMethod: "tools/list",
+        message: { jsonrpc: "2.0", id: 1, result: { _meta: { "com.example/x": true } } },
+      },
+    ]);
+    expect(final).toMatchObject({ status: "passed", details: { prefixCount: 1 } });
   });
 
   it("reads discovery before client normalization and never pings a modern server", async () => {

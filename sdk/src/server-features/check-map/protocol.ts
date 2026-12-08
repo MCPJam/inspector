@@ -48,6 +48,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   "protocol-invalid-method-error": "excluded",
   // Generic JSON-RPC response framing; no catalog row owns it either.
   "error-response-echoes-request-id": "excluded",
+  // A late cancellation does not show the server stops work in progress.
+  "late-cancellation-tolerated": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
@@ -82,6 +84,9 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-method-header-mismatch": ["transport-behavior.method-name-headers"],
   "modern-name-header-mismatch": ["transport-behavior.method-name-headers"],
   "modern-param-header-missing-rejected": ["transport-behavior.x-mcp-header"],
+  "modern-param-header-not-expected-when-absent": ["transport-behavior.x-mcp-header"],
+  "progress-values-increase": ["request-control.progress"],
+  "progress-token-from-active-request": ["request-control.progress"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",

@@ -10084,6 +10084,7 @@
                             "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
                             "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -10106,6 +10107,9 @@
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
                             "modern-param-header-missing-rejected",
+                            "modern-param-header-not-expected-when-absent",
+                            "progress-values-increase",
+                            "progress-token-from-active-request",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
@@ -10157,6 +10161,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -10323,6 +10346,7 @@
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
                         "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -10345,6 +10369,9 @@
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
                         "modern-param-header-missing-rejected",
+                        "modern-param-header-not-expected-when-absent",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -17087,6 +17114,7 @@
                             "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
                             "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -17109,6 +17137,9 @@
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
                             "modern-param-header-missing-rejected",
+                            "modern-param-header-not-expected-when-absent",
+                            "progress-values-increase",
+                            "progress-token-from-active-request",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
@@ -17160,6 +17191,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -17326,6 +17376,7 @@
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
                         "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -17348,6 +17399,9 @@
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
                         "modern-param-header-missing-rejected",
+                        "modern-param-header-not-expected-when-absent",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -17460,6 +17514,7 @@
                               "resource-custom-uri-scheme-rfc3986",
                               "protocol-invalid-method-error",
                               "error-response-echoes-request-id",
+                              "late-cancellation-tolerated",
                               "localhost-host-rebinding-rejected",
                               "server-sse-polling-session",
                               "server-sse-streams-functional",
@@ -17482,6 +17537,9 @@
                               "modern-method-header-mismatch",
                               "modern-name-header-mismatch",
                               "modern-param-header-missing-rejected",
+                              "modern-param-header-not-expected-when-absent",
+                              "progress-values-increase",
+                              "progress-token-from-active-request",
                               "modern-unsupported-version-error",
                               "modern-missing-method-header-rejected",
                               "modern-header-names-case-insensitive",
@@ -17533,6 +17591,25 @@
                       ]
                     },
                     "inputRequiredProbe": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "progressProbe": {
                       "type": "object",
                       "properties": {
                         "toolName": {
@@ -17699,6 +17776,7 @@
                           "resource-custom-uri-scheme-rfc3986",
                           "protocol-invalid-method-error",
                           "error-response-echoes-request-id",
+                          "late-cancellation-tolerated",
                           "localhost-host-rebinding-rejected",
                           "server-sse-polling-session",
                           "server-sse-streams-functional",
@@ -17721,6 +17799,9 @@
                           "modern-method-header-mismatch",
                           "modern-name-header-mismatch",
                           "modern-param-header-missing-rejected",
+                          "modern-param-header-not-expected-when-absent",
+                          "progress-values-increase",
+                          "progress-token-from-active-request",
                           "modern-unsupported-version-error",
                           "modern-missing-method-header-rejected",
                           "modern-header-names-case-insensitive",
@@ -17907,6 +17988,7 @@
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
                         "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -17929,6 +18011,9 @@
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
                         "modern-param-header-missing-rejected",
+                        "modern-param-header-not-expected-when-absent",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -17980,6 +18065,25 @@
                 ]
               },
               "inputRequiredProbe": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "toolName"
+                ],
+                "additionalProperties": false
+              },
+              "progressProbe": {
                 "type": "object",
                 "properties": {
                   "toolName": {
@@ -18146,6 +18250,7 @@
                     "resource-custom-uri-scheme-rfc3986",
                     "protocol-invalid-method-error",
                     "error-response-echoes-request-id",
+                    "late-cancellation-tolerated",
                     "localhost-host-rebinding-rejected",
                     "server-sse-polling-session",
                     "server-sse-streams-functional",
@@ -18168,6 +18273,9 @@
                     "modern-method-header-mismatch",
                     "modern-name-header-mismatch",
                     "modern-param-header-missing-rejected",
+                    "modern-param-header-not-expected-when-absent",
+                    "progress-values-increase",
+                    "progress-token-from-active-request",
                     "modern-unsupported-version-error",
                     "modern-missing-method-header-rejected",
                     "modern-header-names-case-insensitive",

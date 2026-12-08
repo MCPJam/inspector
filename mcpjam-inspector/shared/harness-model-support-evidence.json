@@ -89,6 +89,14 @@
     },
     {
       "harness": "codex",
+      "versionRange": "0.163.x",
+      "familyPattern": "^openai/gpt-6-astra($|-)",
+      "status": "supported",
+      "evidence": "Codex 0.163.0 live Jamroom qualification on 2026-12-08 (qualification.json; Inspector ce0ad3507958ee8b6aaacd8efc2e2cf809ec0b90, backend bf3f6cbe194c2543d789c4a8916f811b3e1b35a2): 10/10 exact read_wiki_structure MCP calls with saved results and traces, and the proxy reported Astra as served. Tool approval was scoped to the disposable fixture tools, as in the 2/2 Luna control.",
+      "observedAt": "2026-12-08"
+    },
+    {
+      "harness": "codex",
       "versionRange": "<=0.149.x",
       "familyPattern": "^openai/gpt-5\\.6($|-)",
       "status": "unsupported",
