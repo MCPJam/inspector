@@ -51,7 +51,7 @@ async function runFlow({
   invalidTokenResultStatus?: number;
   invalidTokenGatewayStatus?: number;
   invalidTokenSse?: boolean;
-  anonymousToolsListSse?: boolean;
+  anonymousToolsListSse?: boolean | "error";
 } = {}) {
   const authServerUrl = "https://auth.example.com";
   const serverUrl = `${authServerUrl}/mcp`;
@@ -85,11 +85,19 @@ async function runFlow({
       if (omitInvalidTokenChallenge && invalidToken) {
         return new Response(null, { status: 401 });
       }
-      if (anonymousToolsListSse && body.method === "tools/list" && (!authorization || invalidToken)) {
+      if (anonymousToolsListSse && body.method === "tools/list" &&
+          (!authorization || (invalidToken && anonymousToolsListSse === true))) {
         const encoder = new TextEncoder();
+        const reply = {
+          jsonrpc: "2.0",
+          id: body.id,
+          ...(anonymousToolsListSse === "error"
+            ? { error: { code: -32000, message: "Authorization required" } }
+            : { result: { tools: [] } }),
+        };
         return new Response(new ReadableStream({
           start(controller) {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { tools: [] } })}\n\n`));
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(reply)}\n\n`));
             init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
           },
         }), { headers: { "Content-Type": "text/event-stream" } });
@@ -300,6 +308,20 @@ it("skips both token checks when negotiated tools/list is public over an open ev
     });
   }
   expect(mcpRequests.some(({ authorization }) => authorization === "Bearer invalid-access-token")).toBe(false);
+});
+
+it("runs both token checks when negotiated tools/list returns an anonymous SSE error with HTTP 200", async () => {
+  const { result, mcpRequests } = await runFlow({
+    anonymousInitialize: true,
+    anonymousToolsListSse: "error",
+    negotiatedVersion: "2026-07-28",
+  });
+
+  expect(result.protocolVersion).toBe("2026-07-28");
+  for (const id of [VALIDATION, REJECTION_FORMAT]) {
+    expect(result.steps.find((step) => step.step === id)?.status).toBe("passed");
+  }
+  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
 });
 
 it("fails validation rather than grading the rejection format when a 401 carries a result", async () => {

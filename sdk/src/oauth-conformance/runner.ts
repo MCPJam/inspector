@@ -39,7 +39,7 @@ import {
   runInvalidClientCheck,
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
-import { readMcpProbeResponse, runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
+import { hasProbeResult, readMcpProbeResponse, runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
@@ -287,8 +287,8 @@ function buildStepResult(
  * instead — so a missing header says nothing about whether auth is required.
  * Only the absence of a challenge does.
  *
- * `"required"` and `"inconclusive"` both run the suite. Only an unambiguous
- * 2xx yields `"not-required"`, and even that is scoped: it means the server
+ * `"required"` and `"inconclusive"` both run the suite. Only a 2xx with a
+ * matching JSON-RPC result can yield `"not-required"`. It means the server
  * did not require authorization *for this request*. Authorization may still be
  * enforced on later ones, which is why the sibling
  * `oauth_unauthenticated_challenge` check calls a 2xx unverifiable rather than
@@ -308,6 +308,12 @@ async function probeAuthorizationRequirement(
     });
 
     if (response.status >= 200 && response.status < 300) {
+      if (!hasProbeResult(response.body, new Headers(response.headers), request.body.id)) {
+        return {
+          requirement: "inconclusive",
+          detail: `the server returned HTTP ${response.status} without a matching JSON-RPC result`,
+        };
+      }
       // SERVING ANONYMOUSLY IS NOT THE SAME AS HAVING NO AUTHORIZATION. A
       // lazy-authentication server answers the unauthenticated `initialize`,
       // serves its public tools, and asks for sign-in only on a protected

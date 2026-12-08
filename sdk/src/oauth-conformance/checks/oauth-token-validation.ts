@@ -19,12 +19,12 @@ function isProbeReply(message: unknown, requestId: unknown): message is { result
   );
 }
 
-function hasProbeResult(body: unknown, headers: Headers): boolean {
+export function hasProbeResult(body: unknown, headers: Headers, requestId: unknown): boolean {
   const replies =
     typeof body === "string" && isEventStream(headers.get("content-type") ?? "")
       ? parseSseEvents(body).filter((event) => event.terminated).map((event) => event.json)
       : [body];
-  return replies.some((reply) => isProbeReply(reply, REQUEST_ID) && "result" in reply);
+  return replies.some((reply) => isProbeReply(reply, requestId) && "result" in reply);
 }
 
 function probeRedirectUrl(url: string, status: number, headers: Headers): string | undefined {
@@ -115,7 +115,7 @@ export async function runInvalidTokenChecks(
         readBody: (response) => readMcpProbeResponse(response, REQUEST_ID),
       });
       const headers = new Headers(response.headers);
-      if (hasProbeResult(response.body, headers)) {
+      if (hasProbeResult(response.body, headers, REQUEST_ID)) {
         return [
           verdict(VALIDATION, "failed", "The server returned a JSON-RPC result for a request with an invalid access token."),
           notARejection("The server returned a result, so there is no rejection to check."),
