@@ -87,7 +87,16 @@ function recordedResult({ message, requestMethod }: ObservedWireMessage) {
 export function recordedMetadataPayload(observation: ObservedWireMessage): unknown {
   const { message } = observation;
   if (!isObject(message) || message.jsonrpc !== "2.0") return undefined;
-  return typeof message.method === "string" ? message.params : recordedResult(observation);
+  const method = message.method;
+  if (typeof method !== "string") return recordedResult(observation);
+  if (
+    "result" in message ||
+    "error" in message ||
+    (method.startsWith("notifications/") && "id" in message)
+  ) {
+    return undefined;
+  }
+  return message.params;
 }
 
 export function hasRecordedPingResult(observations: readonly ObservedWireMessage[]): boolean {

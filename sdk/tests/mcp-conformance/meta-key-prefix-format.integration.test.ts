@@ -144,6 +144,43 @@ describe(ID, () => {
   });
 
   it.each([
+    ["a mixed result with the ping id", (id: unknown) => ({ id, result: {} })],
+    ["a mixed result with no id", () => ({ result: {} })],
+    ["a mixed error with no id", () => ({ error: { code: -32600, message: "Invalid Request" } })],
+    ["a notification with the ping id", (id: unknown) => ({ id })],
+  ] as const)("does not grade %s on HTTP 400", async (_label, fields) => {
+    const { check, methods } = await run("2025-11-25", () => {}, [ID], (id) =>
+      Response.json(
+        {
+          jsonrpc: "2.0",
+          method: "notifications/tools/list_changed",
+          params: { _meta: { "a..b/x": true } },
+          ...fields(id),
+        },
+        { status: 400 }
+      )
+    );
+    expect(methods.filter((method) => method === "ping")).toHaveLength(1);
+    expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+    expect(check?.error?.message).toBe(
+      "The server did not return a usable ping reply to check for metadata."
+    );
+  });
+
+  it.each([
+    ["a genuine uncorrelated notification", { method: "notifications/tools/list_changed" }],
+    ["a server request with an id", { method: "ping", id: "server-ping" }],
+  ] as const)("grades metadata from %s", async (_label, fields) => {
+    const { check } = await run("2025-11-25", () => {}, [ID], () =>
+      Response.json(
+        { jsonrpc: "2.0", params: { _meta: { "a..b/x": true } }, ...fields },
+        { status: 400 }
+      )
+    );
+    expect(check).toMatchObject({ status: "failed", details: { key: "a..b/x" } });
+  });
+
+  it.each([
     ["com.example/pong", { status: "passed", details: { prefixCount: 1 } }],
     ["com..example/pong", { status: "failed", details: { key: "com..example/pong" } }],
     ["unprefixed", { status: "skipped", skipReason: "not-applicable" }],
