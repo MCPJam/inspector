@@ -1,6 +1,7 @@
 import { useCursorModels } from "./use-cursor-models";
 import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { isClaudeWebModelId } from "@/shared/claude-web-models";
+import { harnessModelSupport, harnessPinnedVersion } from "@/shared/harness-model-support";
 import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elicitation";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
@@ -3545,19 +3546,39 @@ export function useChatSession(
     [availableModels],
   );
   const environmentModel = hostedEnvironmentId ? options.inheritedEnvironmentModel : undefined;
+  const harnessFallback = useMemo(
+    () => harnessId ? harnessDefaultModel(
+      availableModels,
+      { harnessId, runtimeVersion: harnessRuntimeVersion },
+      preferredModelId,
+    ) : undefined,
+    [availableModels, harnessId, harnessRuntimeVersion, preferredModelId],
+  );
+  const useOpenCodeDefault = useMemo(() => {
+    if (harnessId !== "opencode" || pickedTarget === hostedTargetKeyValue ||
+        !harnessFallback || !isMCPJamProvidedModelMenuItem(harnessFallback)) return false;
+    const sharedId = savedLeadSelection?.modelId ?? selectedModelId;
+    if (!sharedId || (savedLeadSelection && savedLeadSelection.source !== "hosted") ||
+        (!savedLeadSelection && !availableModels.some((row) =>
+          row.id === sharedId && isMCPJamProvidedModelMenuItem(row)))) return false;
+    const target = { harnessId, runtimeVersion: harnessRuntimeVersion ?? harnessPinnedVersion(harnessId) };
+    return harnessModelSupport({ ...target, modelId: sharedId }).status !== "supported" &&
+      harnessModelSupport({ ...target, modelId: String(harnessFallback.id) }).status === "supported";
+  }, [availableModels, harnessFallback, harnessId, harnessRuntimeVersion, hostedTargetKeyValue,
+    pickedTarget, savedLeadSelection, selectedModelId]);
   // The lead preference is shared across Playground clients. If the new
   // harness refuses that hosted model, use its ordinary fallback only when
   // it can keep the turn on MCPJam's key. Explicit selections stay pinned.
   const sharedLead = useMemo(() => {
+    if (useOpenCodeDefault) return undefined;
     if (savedLeadSelection?.source !== "hosted" || !harnessId ||
         pickedTarget === hostedTargetKeyValue) return savedLeadSelection;
     const target = { harnessId, runtimeVersion: harnessRuntimeVersion };
     if (!harnessChoiceRefusalReason(savedLeadSelection, target, "chat")) return savedLeadSelection;
-    const fallback = harnessDefaultModel(availableModels, target, preferredModelId);
-    return fallback && !fallback.disabled && isMCPJamProvidedModelMenuItem(fallback)
+    return harnessFallback && !harnessFallback.disabled && isMCPJamProvidedModelMenuItem(harnessFallback)
       ? undefined : savedLeadSelection;
   }, [savedLeadSelection, harnessId, harnessRuntimeVersion, pickedTarget,
-    hostedTargetKeyValue, availableModels, preferredModelId]);
+    hostedTargetKeyValue, harnessFallback, useOpenCodeDefault]);
   const savedSelection = (restoredChoice?.target === hostedTargetKeyValue
     ? restoredChoice.selection : undefined) ?? pickedModelSelection ?? environmentModel?.modelSelection ??
     (!initialModelId && !environmentModel ? sharedLead : undefined);
@@ -3575,13 +3596,7 @@ export function useChatSession(
         createLockedInitialModel(environmentModel.modelId);
     }
     const fallback =
-      (harnessId
-        ? harnessDefaultModel(
-            availableModels,
-            { harnessId, runtimeVersion: harnessRuntimeVersion },
-            preferredModelId,
-          )
-        : undefined) ??
+      harnessFallback ??
       // A harness host lists the rows it can't run, disabled; none is a
       // default.
       getDefaultModel(
@@ -3634,19 +3649,19 @@ export function useChatSession(
         createLockedInitialModel(initialModelId)
       );
     }
-    if (environmentModel || !selectedModelId) return fallback;
+    if (environmentModel || !selectedModelId || useOpenCodeDefault) return fallback;
     return resolveSelectableModel(selectedModelId) ?? fallback;
   }, [
     availableModels,
+    harnessFallback,
     harnessId,
-    harnessRuntimeVersion,
     initialModelId,
     leadProviderHint,
-    preferredModelId,
     pinnedModelProvider,
     requireOrgKeys,
     selectableModels,
     selectedModelId,
+    useOpenCodeDefault,
     savedSelection,
     environmentModel,
     hostedOrgModelConfig,
@@ -3766,6 +3781,7 @@ export function useChatSession(
     // placeholder, and its default must not be written back as a choice.
     if (hostedOrgModelConfig?.pending) return false;
     if (savedSelection) return !selectedModel.disabled;
+    if (useOpenCodeDefault) return false;
     // Nothing to offer at all: the placeholder is not a choice either.
     if (selectedModel === NO_ORG_MODEL_PLACEHOLDER) return false;
     if (!selectedModelId) return true;
@@ -3783,6 +3799,7 @@ export function useChatSession(
     selectedModel,
     selectedModelId,
     savedSelection,
+    useOpenCodeDefault,
   ]);
 
   // Whether the organization's AI key policy leaves this chat no model to

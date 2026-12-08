@@ -67,6 +67,7 @@ const mockState = vi.hoisted(() => ({
   selectedModelId: "anthropic/claude-haiku-4.5",
   selectedModelSelection: undefined as ModelSelection | undefined,
   persistedModelInitialized: undefined as boolean | undefined,
+  includeHaiku55: false,
 }));
 vi.mock("@/state/app-state-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/app-state-context")>()),
@@ -83,6 +84,11 @@ async function resolveConfig<T>(value: T | (() => T | Promise<T>)) {
 const guestModel = {
   id: "anthropic/claude-haiku-4.5",
   name: "Claude Haiku 4.5",
+  provider: "anthropic" as const,
+};
+const haiku55 = {
+  id: "anthropic/claude-haiku-5.5",
+  name: "Claude Haiku 5.5",
   provider: "anthropic" as const,
 };
 const gatedAnthropicModel = {
@@ -132,6 +138,7 @@ vi.mock("@/components/chat-v2/shared/model-helpers", () => ({
     allowedHostedModel,
     allowedOpenAiModel,
     guestModel,
+    ...(mockState.includeHaiku55 ? [haiku55] : []),
   ]),
   buildAvailableModelsFromOrgConfig: vi.fn(() => [
     orgOpenAiModel,
@@ -373,6 +380,7 @@ describe("useChatSession hosted mode", () => {
     mockState.getGuestBearerToken.mockResolvedValue("guest-token");
     mockState.selectedModelId = "anthropic/claude-haiku-4.5";
     mockState.selectedModelSelection = undefined;
+    mockState.includeHaiku55 = false;
     mockState.latestOnData = undefined;
     mockState.latestOnToolCall = undefined;
     mockState.addToolOutput.mockReset();
@@ -1106,6 +1114,34 @@ describe("useChatSession hosted mode", () => {
     expect(result.current.isSelectedModelResolved).toBe(false);
     rerender({ pinned: true });
     expect(result.current.selectedModel).toMatchObject({ id: oldId, disabled: true });
+  });
+
+  it("opens OpenCode on verified Haiku 4.5 instead of another client's unverified Haiku 5.5", () => {
+    mockState.includeHaiku55 = true;
+    mockState.selectedModelId = haiku55.id;
+    const choice = {
+      modelId: haiku55.id,
+      source: "hosted",
+      fallback: { provider: "none", model: "none" },
+    } as const;
+    mockState.selectedModelSelection = choice;
+    const { result, rerender } = renderHook(({ picked }) => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", hostId: "opencode-host" },
+      harnessModelTarget: { harnessId: "opencode" },
+      preferredModelId: guestModel.id,
+      pickedModelSelection: picked ? choice : undefined,
+    }), { initialProps: { picked: false } });
+
+    expect(result.current.selectedModel.id).toBe(guestModel.id);
+    expect(result.current.isSelectedModelResolved).toBe(false);
+    mockState.selectedModelSelection = undefined;
+    rerender({ picked: false });
+    expect(result.current.selectedModel.id).toBe(guestModel.id);
+    expect(result.current.isSelectedModelResolved).toBe(false);
+
+    rerender({ picked: true });
+    expect(result.current.selectedModel.id).toBe(haiku55.id);
   });
 
   it.each(["claude-code", "codex", "copilot-cli", "cursor", "opencode"])(
