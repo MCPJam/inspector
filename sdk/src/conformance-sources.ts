@@ -169,6 +169,11 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-missing-name-header-error-code": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
   },
+  // The utilities page moved to basic/patterns in 2026-07-28.
+  "progress-values-increase": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/progress#progress-flow`,
+    modern: `${MODERN_SPEC}/basic/patterns/progress#progress-flow`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },

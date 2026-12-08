@@ -131,6 +131,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-param-header-missing-rejected": "side-effecting",
   // Calls the tool the operator picked for it (S128).
   "modern-missing-name-header-error-code": "side-effecting",
+  // Calls the operator's progressProbe tool with a progress token (S304).
+  "progress-values-increase": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",

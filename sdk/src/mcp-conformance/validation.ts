@@ -172,6 +172,7 @@ function normalizeToolProbe(
   probe: MCPConformanceConfig["inputRequiredProbe"],
   optionName:
     | "inputRequiredProbe"
+    | "progressProbe"
     | "logProbe"
     | "loggingCapabilityProbe"
     | "streamNotificationsProbe"
@@ -392,6 +393,7 @@ export function normalizeMCPConformanceConfig(
       config.inputRequiredProbe,
       "inputRequiredProbe",
     ),
+    progressProbe: normalizeToolProbe(config.progressProbe, "progressProbe"),
     logProbe: normalizeLogProbe(config.logProbe),
     loggingCapabilityProbe: normalizeToolProbe(
       config.loggingCapabilityProbe,

@@ -56,6 +56,7 @@ export interface LiveLocalRuntime {
   revokeCurrentLease: () => Promise<void>;
   /** A fresh wall-clock budget for the turn that adopts it. */
   restartWallClock: () => void;
+  resetFirstGeneration?: () => void;
 }
 
 /**
@@ -399,6 +400,7 @@ async function adoptParkedRuntime(
     );
   }
   if (kept) {
+    live.resetFirstGeneration?.();
     live.restartWallClock();
     args.onKeptRuntime?.("adopted");
   }

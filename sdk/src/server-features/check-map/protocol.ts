@@ -79,6 +79,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-missing-name-header-error-code": [
     "transport-behavior.method-name-headers",
   ],
+  "progress-values-increase": ["request-control.progress"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",

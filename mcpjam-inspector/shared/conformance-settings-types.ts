@@ -40,12 +40,14 @@ export interface ConformanceProbe {
  * The tools the checks that must call one may use: `logProbe` for logging
  * checks and the log level filtering advice, `inputRequiredProbe` for the
  * undeclared-capability check, `toolCallProbe` for the output-schema check,
- * `tasksProbe` for the Tasks checks that need a created task.
+ * `progressProbe` for the progress values check, `tasksProbe` for the Tasks
+ * checks that need a created task.
  */
 export interface ConformanceProbes {
   logProbe?: ConformanceProbe;
   inputRequiredProbe?: ConformanceProbe;
   toolCallProbe?: ConformanceProbe;
+  progressProbe?: ConformanceProbe;
   tasksProbe?: ConformanceProbe;
   tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
   /**

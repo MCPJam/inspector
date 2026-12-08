@@ -1,7 +1,9 @@
 import type {
+  LiveChatTraceTurnSummary,
   LiveChatTraceTurnEvent,
   PersistedRequestPayloadEntry,
 } from "@/shared/live-chat-trace";
+import type { HarnessModelRequestAtPrompt } from "@/shared/harness-model-request";
 // Inspector boundary shim over @mcpjam/chat-ui/trace.
 //
 // The Tier-A-compatible trace/replay adaptation LOGIC is single-sourced in the
@@ -20,6 +22,7 @@ import {
   adaptTraceToUiMessages as adaptTraceToUiMessagesImpl,
   buildToolRenderOverridesFromSnapshots as buildToolRenderOverridesFromSnapshotsImpl,
   type AdaptedTraceResult as PackageAdaptedTraceResult,
+  type TraceMessage,
   type TraceSourceMessage,
   type TraceWidgetSnapshot,
 } from "@mcpjam/chat-ui/trace";
@@ -79,6 +82,7 @@ export interface TraceEnvelope {
   traceEndedAtMs?: number;
   /** The turns an MCP event started, for the timeline's event label and section. */
   turnEvents?: LiveChatTraceTurnEvent[];
+  turns?: LiveChatTraceTurnSummary[];
   [key: string]: unknown;
 }
 
@@ -90,6 +94,19 @@ export interface TraceEnvelope {
 export interface AdaptedTraceResult
   extends Omit<PackageAdaptedTraceResult, "toolRenderOverrides"> {
   toolRenderOverrides: Record<string, ToolRenderOverride>;
+}
+
+export function getHarnessModelRequests(
+  trace: TraceEnvelope | TraceMessage | TraceMessage[] | null,
+): HarnessModelRequestAtPrompt[] {
+  if (!trace || Array.isArray(trace) || !("spans" in trace)) return [];
+  if (!Array.isArray(trace.spans)) return [];
+  return trace.spans.flatMap((span) =>
+    span.harnessFirstRequest === undefined ? [] : [{
+      promptIndex: span.promptIndex ?? 0,
+      ...(span.harnessFirstRequest ? { receipt: span.harnessFirstRequest } : {}),
+    }],
+  );
 }
 
 function getUnambiguousInternalScreenshotToolCallIds(

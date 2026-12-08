@@ -1,8 +1,8 @@
 import { shouldUseLocalHarness, isLocalHarnessVenue } from "../../utils/harness/local/run-resources.js";
-import { setupLocalHarness, ensureLocalHarnessTarget, localHarnessAccountEnabled, LocalRuntimePreparingError, verifyLocalHarnessMember } from "../../utils/harness/local/readiness.js";
+import { setupLocalHarness, ensureLocalHarnessTarget, localHarnessAccountEnabled, LocalFolderConsentRevokedError, LocalRuntimePreparingError, verifyLocalHarnessMember } from "../../utils/harness/local/readiness.js";
 import { DEFAULT_LOCAL_HARNESS_ID, localRuntimeOf } from "../../utils/harness/local/runtimes/index.js";
 import { harnessDisplayName } from "../../../shared/harness-model-support.js";
-import { revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, readLocalHarnessAuthorization, acknowledgeLocalHarnessAutoApprove } from "../../utils/harness/local/authorization.js";
+import { revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, readLocalHarnessConsentState, acknowledgeLocalHarnessAutoApprove } from "../../utils/harness/local/authorization.js";
 /**
  * Local-harness control routes — `/api/mcp/local-harness/*`.
  *
@@ -189,6 +189,7 @@ for (const path of ["/setup", "/readiness"] as const) {
     } catch (error) {
       if (error instanceof LocalRuntimePreparingError) return c.json({ state: "installing" }, 202);
       if (error instanceof LocalHarnessConsentContextChangedError) return c.json(error.responseBody(), 409);
+      if (error instanceof LocalFolderConsentRevokedError) return c.json({ error: error.message, code: error.code }, 409);
       return c.json({ error: error instanceof Error ? error.message : `${harnessDisplayName(harnessId)} setup failed` }, 409);
     }
   });
@@ -346,12 +347,13 @@ localHarness.get("/availability", async (c) => {
   const preferredVenue = projectId && await shouldUseLocalHarness(harnessId, c.req.header("authorization"), projectId) ? "local" : "hosted";
 
   const actor = projectId ? await resolveConsentActor(c) : null;
-  const authorization = actor?.ok && machineId && projectId
-    ? await readLocalHarnessAuthorization(actor.actor.userId, machineId, projectId, harnessId)
+  const consent = actor?.ok && machineId && projectId
+    ? await readLocalHarnessConsentState(actor.actor.userId, machineId, projectId, harnessId)
     : null;
   return c.json({
     harnessId,
-    autoApproveAcknowledged: Boolean(authorization?.autoApproveAcknowledgedAt),
+    autoApproveAcknowledged: Boolean(consent?.authorization?.autoApproveAcknowledgedAt),
+    consentRevoked: consent?.revoked === true,
     preferredVenue,
     setupAvailable: isLocalHarnessVenue(harnessId) && await localHarnessAccountEnabled(c.req.header("authorization"), undefined, harnessId),
     available:

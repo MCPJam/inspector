@@ -247,6 +247,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "The server answers JSON-RPC error -32020 when a tool call arrives without the Mcp-Name header.",
   },
+  "progress-values-increase": {
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:

@@ -121,6 +121,7 @@ export const PROBE_KEYS = [
   "logProbe",
   "inputRequiredProbe",
   "toolCallProbe",
+  "progressProbe",
   "tasksProbe",
 ] as const;
 
@@ -144,6 +145,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-tool-output-schema-conformant",
     "modern-missing-name-header-error-code",
   ],
+  progressProbe: ["progress-values-increase"],
 };
 
 /**
@@ -647,6 +649,7 @@ export function protocolProbeFields(probes: ConformanceProbes | undefined) {
       ? { inputRequiredProbe: probes.inputRequiredProbe }
       : {}),
     ...(probes?.toolCallProbe ? { toolCallProbe: probes.toolCallProbe } : {}),
+    ...(probes?.progressProbe ? { progressProbe: probes.progressProbe } : {}),
   };
 }
 
@@ -661,6 +664,7 @@ export type ProtocolSuiteRequest = Pick<
   | "missingNameHeaderErrorCodeProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "progressProbe"
   | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
 
@@ -680,6 +684,7 @@ export function protocolSdkFields(
   | "missingNameHeaderErrorCodeProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "progressProbe"
   | "fixtures"
   | "promptOverrides"
 > {
@@ -705,6 +710,7 @@ export function protocolSdkFields(
     ...(request.inputRequiredProbe
       ? { inputRequiredProbe: request.inputRequiredProbe }
       : {}),
+    ...(request.progressProbe ? { progressProbe: request.progressProbe } : {}),
     ...(request.promptOverrides
       ? { promptOverrides: request.promptOverrides }
       : {}),

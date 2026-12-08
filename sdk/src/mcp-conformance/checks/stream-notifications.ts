@@ -33,6 +33,7 @@
 import type { MCPCheckResult } from "../types.js";
 import {
   answeredInFrontOfServer,
+  dispatched,
   inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcMessages,
@@ -82,27 +83,6 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
-}
-
-/**
- * The answer with only the SSE events a client dispatches as JSON-RPC: an
- * event cut off before its blank line was never dispatched, and a custom
- * `event:` type is not a JSON-RPC message (only the default type, `message`,
- * is).
- */
-function dispatched(result: RawHttpResult): RawHttpResult {
-  return result.sse
-    ? {
-        ...result,
-        sse: result.sse.filter(
-          (event) =>
-            event.terminated &&
-            (event.event === undefined ||
-              event.event === "" ||
-              event.event === "message")
-        ),
-      }
-    : result;
 }
 
 function isResponse(record: Record<string, unknown>): boolean {
