@@ -89,8 +89,10 @@ describe("S488: absent tool parameter headers", () => {
     expect(check?.status).toBe("failed");
     expect(check?.error?.message).toContain("no Mcp-Param-Region header");
     expect(check?.error?.message).toContain("-32020");
+    expect(check?.details?.sentHeaders).toEqual({ "Mcp-Param-Zone": "eu" });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.headers.get("Mcp-Param-Region")).toBeNull();
+    expect(calls[0]?.headers.get("Mcp-Param-Zone")).toBe("eu");
   });
 
   it("S1: skips when the mirrored arguments cannot be omitted", async () => {

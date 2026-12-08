@@ -102,10 +102,11 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
         continue;
       }
       const absentHeaders = omitted.map(({ headerName }) => `Mcp-Param-${headerName}`);
+      const sentHeaders = buildMcpParamHeaders(scan.declarations, args);
       const result = await deps.send(
         REQUEST_ID,
         fixture,
-        buildMcpParamHeaders(scan.declarations, args),
+        sentHeaders,
         absentHeaders,
       );
       const reply = matchingReply(result);
@@ -113,6 +114,7 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
       const details = {
         probedTool: name,
         omittedHeaders: absentHeaders,
+        sentHeaders,
         httpStatus: result.status,
         jsonRpcCode: error?.code,
         jsonRpcMessage: error?.message,
