@@ -308,6 +308,18 @@ describe("PlanLimitDialog", () => {
   });
 
 
+  it("closes once the desktop app hands checkout to the browser", async () => {
+    const user = userEvent.setup();
+    startMock.mockResolvedValue({ redirected: true, shouldDismiss: true });
+    openEvalLimit();
+    render(<PlanLimitDialog />);
+
+    await user.click(screen.getByTestId("upgrade-plan-cta"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("upgrade-plan-cta")).not.toBeInTheDocument(),
+    );
+  });
+
   it("has no wait-for-reset button; the close control is the only dismissal", () => {
     openEvalLimit();
     render(<PlanLimitDialog />);

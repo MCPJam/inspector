@@ -65,7 +65,7 @@ describe("PaidPlanChange", () => {
     });
     expect(actions.start).not.toHaveBeenCalled();
     expect(
-      screen.getByText(/Stripe charges your card \$132\.00 when you confirm/),
+      screen.getByText(/Stripe shows the exact total on the next page/),
     ).toBeInTheDocument();
   });
 

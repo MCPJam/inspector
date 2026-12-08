@@ -28,10 +28,8 @@ function totalsOf(preview: PlanChangePreview): StripeTotals {
   };
 }
 
-function chargeNote(preview: PlanChangePreview) {
-  const amount = formatMinorAmount(preview.amountDueCents, preview.currency);
-  return `Stripe charges your card ${amount} when you confirm on the next page. Your plan changes once the payment goes through and renews automatically until you cancel.`;
-}
+const CHARGE_NOTE =
+  "Stripe shows the exact total on the next page and charges your card when you confirm. Your plan changes once the payment goes through and renews automatically until you cancel.";
 
 /**
  * For an org that already pays: shows Stripe's prorated preview, then sends
@@ -162,7 +160,7 @@ export function PaidPlanChange(props: {
               "Continue to confirm"
             )}
           </Button>
-          <p className="text-xs text-foreground/80">{chargeNote(state)}</p>
+          <p className="text-xs text-foreground/80">{CHARGE_NOTE}</p>
         </div>
       ) : null}
     </section>
