@@ -59,6 +59,8 @@ interface ServerOptions {
   batch?: boolean;
   /** Send the progress, then keep the call open with no answer. */
   hang?: boolean;
+  /** Send the progress, then hand the answer to polling with `retry: 1000`. */
+  pollLater?: boolean;
 }
 
 interface Sent {
@@ -207,6 +209,20 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
               result: complete({ content: [{ type: "text", text: "Done" }] }),
             };
         const status = options.callError?.status ?? 200;
+        if (options.pollLater) {
+          // The stream closes with no answer and asks for a call-back later
+          // than the check's deadline allows.
+          const body = frames
+            .map(
+              (frame, index) =>
+                `id: ev-${index + 1}\nretry: 1000\nevent: message\ndata: ${JSON.stringify(frame)}\n\n`
+            )
+            .join("");
+          return new Response(body, {
+            status,
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        }
         if (options.hang) {
           // The progress arrives, then the tool works past the deadline.
           const body = frames
@@ -548,6 +564,19 @@ describe("audit-23a when the call outlasts the deadline", () => {
       expect(sentOf(sent, "GET")).toHaveLength(0);
     }
   );
+
+  it("could not run when the answer is handed to polling past the deadline", async () => {
+    const { check, sent } = await run({
+      version: "2025-11-25",
+      server: { own: 1, pollLater: true },
+      checkTimeout: 300,
+    });
+
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("asked to be called back after 1000 ms");
+    expect(check.details).toMatchObject({ progressTokens: [TOKEN] });
+    expect(sentOf(sent, "GET")).toHaveLength(0);
+  });
 
   it.each(versions)(
     "still fails on a foreign token that arrived in time (%s)",

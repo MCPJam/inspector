@@ -37,6 +37,7 @@ import {
   rawRequest,
   resumePolledStream,
   unbatched,
+  unreadPolledAnswerMessage,
   type RawHttpResult,
 } from "../raw-http.js";
 import type { MCPCheckResult, RawHttpCheckContext } from "../types.js";
@@ -130,12 +131,17 @@ function firstNotIncreasing(values: readonly number[]): number | undefined {
 }
 
 /**
- * Whether the check's own deadline ended the call before its answer arrived.
+ * Whether the check's own deadline ended the call before its answer arrived,
+ * or the server asked to be called back later than the deadline allowed.
  * Progress read before the cut can still show a violation, but it cannot pass
  * the rule: more progress may have followed.
  */
 export function cutOffByDeadline(result: RawHttpResult): boolean {
-  if (result.bodyTimedOut !== true && result.resumed?.timedOut !== true) {
+  if (
+    result.bodyTimedOut !== true &&
+    result.resumed?.timedOut !== true &&
+    result.resumed?.waitTooLong === undefined
+  ) {
     return false;
   }
   const delivered = dispatched(unbatched(result));
@@ -170,10 +176,13 @@ export async function callProblemResult(
     );
   }
   if (cutOffByDeadline(result)) {
-    return couldNotRunResult(meta, checkTimedOutMessage(probe.checkTimeout), {
-      ...details,
-      ...checkTimedOutDetails(probe.checkTimeout),
-    });
+    const unread = unreadPolledAnswerMessage(result.resumed);
+    return unread
+      ? couldNotRunResult(meta, unread, details)
+      : couldNotRunResult(meta, checkTimedOutMessage(probe.checkTimeout), {
+          ...details,
+          ...checkTimedOutDetails(probe.checkTimeout),
+        });
   }
   const delivered = dispatched(split);
   const payload = jsonRpcResult(delivered);
