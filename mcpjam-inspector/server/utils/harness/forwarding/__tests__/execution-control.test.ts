@@ -97,6 +97,32 @@ describe("execution control client", () => {
     );
     expect(String(transport.mock.calls[0][1].body)).not.toContain('"owner"');
   });
+  it("reads the authorize answer's job token, and tolerates one that is absent or broken", async () => {
+    const caller = {
+      userId: "user",
+      externalId: "external",
+      organizationId: "org",
+      projectId: "project",
+      expiresAt: 123,
+      turnId: "turn",
+      policyDigest: "a".repeat(64),
+    };
+    const authorize = (body: object) =>
+      createExecutionControl({
+        owner,
+        token: "model-grant",
+        baseUrl: "https://backend.example",
+        fetch: async () => Response.json({ ...caller, ...body }),
+      }).authorize();
+    const credentials = { bearer: "job-token", bearerExpiresAt: 456 };
+    expect(await authorize({ credentials })).toEqual({
+      ...caller,
+      credentials,
+    });
+    expect(await authorize({})).toEqual(caller);
+    expect(await authorize({ credentials: { bearer: 1 } })).toEqual(caller);
+  });
+
   it("rejects malformed success before allowing the gate to proceed", async () => {
     const transport = vi.fn<typeof fetch>(async () =>
       Response.json({ dispatch: "yes" }),

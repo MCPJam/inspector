@@ -21,6 +21,22 @@ export interface RenewingBearer {
 /** The Convex bearer an eval run calls the backend with. */
 export type RunBearer = string | RenewingBearer;
 
+/** A job token the backend issued for a claimed job's owner. */
+export type JobCredentials = { bearer: string; bearerExpiresAt: number };
+
+/**
+ * The `credentials` a claim, renewal or checkpoint answer carries, or null
+ * when it carries none (a backend that predates job tokens) or a broken one.
+ */
+export function readJobCredentials(body: unknown): JobCredentials | null {
+  const credentials = (body as { credentials?: unknown } | null)?.credentials;
+  if (!credentials || typeof credentials !== "object") return null;
+  const { bearer, bearerExpiresAt } = credentials as Record<string, unknown>;
+  return typeof bearer === "string" && typeof bearerExpiresAt === "number"
+    ? { bearer, bearerExpiresAt }
+    : null;
+}
+
 /** How a renewing bearer's next use fails once the backend refused to renew it. */
 export const BEARER_REFUSED_PREFIX = "token_renewal_failed: ";
 

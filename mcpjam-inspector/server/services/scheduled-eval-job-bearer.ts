@@ -1,6 +1,7 @@
 import { logger } from "../utils/logger.js";
 import {
   BEARER_REFUSED_PREFIX,
+  readJobCredentials,
   type RenewingBearer,
 } from "../utils/run-bearer.js";
 
@@ -20,17 +21,6 @@ export interface JobBearer extends RenewingBearer {
   refusal(): string | null;
   /** Ends renewal. Call once the run is over. */
   stop(): void;
-}
-
-function readCredentials(
-  body: unknown,
-): { bearer: string; bearerExpiresAt: number } | null {
-  const credentials = (body as { credentials?: unknown } | null)?.credentials;
-  if (!credentials || typeof credentials !== "object") return null;
-  const { bearer, bearerExpiresAt } = credentials as Record<string, unknown>;
-  return typeof bearer === "string" && typeof bearerExpiresAt === "number"
-    ? { bearer, bearerExpiresAt }
-    : null;
 }
 
 function readError(body: unknown): string | null {
@@ -88,7 +78,7 @@ export function startJobBearer(options: {
     }
     if (stopped) return;
     const credentials =
-      response?.status === 200 ? readCredentials(response.body) : null;
+      response?.status === 200 ? readJobCredentials(response.body) : null;
     if (credentials) {
       token = credentials.bearer;
       expiresAt = credentials.bearerExpiresAt;
