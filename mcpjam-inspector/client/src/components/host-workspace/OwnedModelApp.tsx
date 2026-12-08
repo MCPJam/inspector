@@ -337,7 +337,7 @@ function ModelApp({
         () => invokeGate.current?.() ?? true,
         () => ports?.profile,
       ),
-    [scope],
+    [scope, ports],
   );
   useEffect(() => {
     mounted.current = true;

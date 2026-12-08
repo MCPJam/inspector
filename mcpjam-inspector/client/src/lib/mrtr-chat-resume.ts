@@ -207,7 +207,7 @@ export function createMrtrResumeOutcomes() {
           failed(
             turnError ??
               (aborted()
-                ? new DOMException("The resume turn was stopped", "AbortError")
+                ? new DOMException("The operation was aborted.", "AbortError")
                 : codedError("refused")),
           ),
         failed,
