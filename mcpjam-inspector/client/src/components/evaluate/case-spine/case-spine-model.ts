@@ -15,6 +15,7 @@ import {
   countModelSteps,
   insertStepAfter,
   isAssertStep,
+  isToolCallStep,
   newStepId,
   stepTurnIndices,
   type TestStep,
@@ -154,15 +155,14 @@ export function deleteActionPlan(
 /**
  * Whether this action can leave the case.
  *
- * A case has to keep one prompt — that is the question the run answers. Any
- * prompt can be removed while another remains, and every other action can
- * always be removed.
+ * Keep a prompt unless another model step or a direct tool call can start
+ * the case. All other actions can be removed.
  */
 export function canRemoveAction(steps: TestStep[], actionId: string): boolean {
   const target = steps.find((step) => step.id === actionId);
   if (!target) return false;
   if (target.kind !== "prompt") return true;
-  return countModelSteps(steps) > 1;
+  return countModelSteps(steps) > 1 || steps.some(isToolCallStep);
 }
 
 /** Remove an action and every check nested under it. */
