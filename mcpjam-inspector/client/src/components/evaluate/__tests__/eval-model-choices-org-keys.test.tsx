@@ -27,7 +27,7 @@ const ORG_MODELS = [
 ] as ModelDefinition[];
 
 describe("EvalModelChoices — organization requires its own keys", () => {
-  it("warns about a saved hosted target on its trigger, by catalog name, and never lists it", async () => {
+  it("prompts for a replacement without displaying the saved hosted target", async () => {
     render(
       <EvalModelChoices
         harnessTargets={[]}
@@ -45,8 +45,9 @@ describe("EvalModelChoices — organization requires its own keys", () => {
 
     const warning = screen.getByTestId("model-trigger-org-keys-warning");
     expect(warning).toHaveTextContent(
-      "Claude Haiku 4.5 isn't allowed here. Choose an organization model.",
+      "Choose an organization model",
     );
+    expect(warning).not.toHaveTextContent("Claude Haiku 4.5");
 
     await userEvent
       .setup()

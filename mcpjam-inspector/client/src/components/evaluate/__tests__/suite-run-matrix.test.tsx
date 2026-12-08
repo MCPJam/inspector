@@ -13,6 +13,8 @@ import {
   suiteRunClients,
 } from "../suite-run-matrix";
 import type { EvalSuite, EvalCase } from "../../evals/types";
+import { replaceRunModelSelection } from "../suite-run-inherited-model";
+import type { ModelSelection as SavedModelSelection } from "@mcpjam/sdk/browser";
 const {
   ensure,
   query,
@@ -241,6 +243,44 @@ it("keeps inherited models and preserves server scope for a new model", () => {
 });
 
 describe("reasoning effort in the run matrix", () => {
+  it("derives each inherited environment independently and reuses an explicit target", () => {
+    const rows = [
+      { environmentId: "first", revision: 2, hostId: "claude", serverAttachmentId: "group-a" },
+      { environmentId: "second", revision: 7, hostId: "claude", serverAttachmentId: "group-b" },
+      { environmentId: "saved", revision: 1, hostId: "claude", modelId: "sonnet", serverAttachmentId: "group-c" },
+    ];
+    const configured = { ...suite, environmentIds: rows.map((row) => row.environmentId) };
+    const selections = seedRunMatrix(configured, rows);
+    const modelId = "openai/gpt-5";
+    const selection: SavedModelSelection = {
+      modelId,
+      source: "org",
+      connectionRef: { kind: "orgProvider", id: "test-connection" },
+      fallback: { provider: "none", model: "none" },
+    };
+    const plan = planRunMatrix(configured, rows, selections, {
+      lossless: true,
+      modelSelections: true,
+      inheritedOverrides: { claude: { modelId, selection } },
+    });
+    expect(plan.map((cell) => cell.derive ?? cell.environmentId)).toEqual([
+      { sourceEnvironmentId: "first", expectedRevision: 2, overrides: { hostId: "claude", modelId, modelSelection: selection } },
+      { sourceEnvironmentId: "second", expectedRevision: 7, overrides: { hostId: "claude", modelId, modelSelection: selection } },
+      "saved",
+    ]);
+    expect(planRunMatrix(configured, rows, selections).map((cell) => cell.environmentId))
+      .toEqual(["first", "second", "saved"]);
+    const manual = replaceRunModelSelection(selections.claude, {
+      includeClientDefaults: false,
+      explicitTargets: [...selections.claude.explicitTargets, { modelId, selection }],
+    });
+    const planned = planRunMatrix(configured, rows, { claude: manual }, {
+      lossless: true,
+      modelSelections: true,
+    });
+    expect(planned.map((cell) => cell.derive?.sourceEnvironmentId ?? cell.environmentId))
+      .toEqual(["saved", "first", "second"]);
+  });
   const selectionWith = (effort?: string) => ({
     modelId: "sonnet",
     source: "hosted" as const,

@@ -294,16 +294,15 @@ describe("ModelsPill", () => {
     const trigger = screen.getByRole("button", { name: "Models" });
     expect(trigger).toHaveAttribute(
       "title",
-      "Claude Haiku 4.5 isn't allowed here. Choose an organization model.",
+      "Choose an organization model",
     );
-    expect(trigger).toHaveTextContent("Claude Haiku 4.5");
+    expect(trigger).not.toHaveTextContent("Claude Haiku 4.5");
     expect(
       screen.getByTestId("models-pill-org-keys-warning"),
     ).toBeInTheDocument();
 
     await user.click(trigger);
-    // Removable by its catalog name, never offered as a model row.
-    const stale = option("Claude Haiku 4.5");
+    const stale = option("Remove unavailable model");
     expect(stale).toHaveTextContent(
       "Not allowed here. Choose an organization model.",
     );
@@ -373,11 +372,7 @@ describe("ModelsPill", () => {
       explicitTargets: [{ modelId: "openai/gpt-5" }],
     });
     await user.click(screen.getByRole("button", { name: "Models" }));
-    const stale = screen
-      .getAllByRole("option", { name: /^GPT-5/ })
-      .find((row) => row.textContent?.includes("Not allowed here"));
-    expect(stale).toBeDefined();
-    await user.click(stale!);
+    await user.click(option("Remove unavailable model"));
     expect(onChange).toHaveBeenCalledWith({
       includeClientDefaults: false,
       explicitTargets: [],
@@ -415,11 +410,7 @@ describe("ModelsPill", () => {
       ],
     });
     await user.click(screen.getByRole("button", { name: "Models" }));
-    const stale = screen
-      .getAllByRole("option", { name: /^Claude Haiku 4\.5/ })
-      .find((row) => row.textContent?.includes("Not allowed here"));
-    expect(stale).toBeDefined();
-    await user.click(stale!);
+    await user.click(option("Remove unavailable model"));
     expect(onChange).toHaveBeenCalledWith({
       includeClientDefaults: false,
       explicitTargets: [orgTarget],

@@ -68,7 +68,7 @@ type ReviewEnvironment = Pick<
   | "skillSelection"
   | "secretSelection"
   | "computerEnvironmentId"
->;
+> & Partial<Pick<ProjectEnvironmentView, "revision">>;
 export type SuiteRunReviewProps = {
   projectId?: string | null;
   suite: EvalSuite;
@@ -204,6 +204,7 @@ export function SuiteRunReviewContent({
   matrix,
 }: SuiteRunReviewProps & {
   matrix?: {
+    needsModelChoice?: boolean;
     targets?: CaseLaunchTarget[];
     count: number;
     render: (disabled: boolean) => ReactNode;
@@ -287,6 +288,7 @@ export function SuiteRunReviewContent({
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
   const launchBlocked =
     Boolean(disabledReason) ||
+    matrix?.needsModelChoice === true ||
     unavailableRunAccounts.length > 0 ||
     hasBlockingPreflight(scopedPreflight);
   const variantsPerTarget =

@@ -9,7 +9,7 @@ import {
   type ModelSelectorRowEfforts,
 } from "@/components/chat-v2/chat-input/model-selector";
 import { ProviderLogo } from "@/components/chat-v2/chat-input/model/provider-logo";
-import { isOrgKeysDisallowedRow } from "@/components/chat-v2/shared/available-models";
+import { isOrgKeysDisallowedRow, orgKeysDisallowedRow } from "@/components/chat-v2/shared/available-models";
 import { compactModelLabel } from "@/components/chat-v2/shared/model-helpers";
 import { reasoningEffortLabel } from "@/components/effort/effort-control";
 import {
@@ -58,6 +58,7 @@ export function EvalModelChoices({
   disabled,
   testId,
   defaultModelId,
+  inheritedModel,
   availableModels: catalogModels,
   harnessTargets,
   effortEditable = true,
@@ -89,6 +90,8 @@ export function EvalModelChoices({
   disabled: boolean;
   testId: string;
   defaultModelId?: string;
+  /** The run's resolved inherited row, or null when it needs a choice. */
+  inheritedModel?: ModelDefinition | null;
   availableModels: ModelDefinition[];
   /**
    * The client(s) the picked models run on (`null`/`undefined` = emulated or
@@ -111,8 +114,7 @@ export function EvalModelChoices({
   const selectionsSupported = useModelSelectionsSupported();
   // A saved selection names its source and connection. Under the policy only
   // that exact row is the target, so a hosted target never borrows an org row
-  // that lists the same id. The warning names the model from the catalog,
-  // since the menu would otherwise mark that org row as picked.
+  // that lists the same id.
   const resolveModel = (
     id: string,
     saved = true,
@@ -128,10 +130,12 @@ export function EvalModelChoices({
       ? [
           {
             key: "default",
-            model: resolveModel(
-              defaultModelId ?? "Client default",
-              defaultModelId !== undefined,
-            ),
+            model: inheritedModel === null
+              ? orgKeysDisallowedRow({ id: "Client default", name: "Client default", provider: "unknown" })
+              : inheritedModel ?? resolveModel(
+                defaultModelId ?? "Client default",
+                defaultModelId !== undefined,
+              ),
             inherited: true,
             target: undefined as ModelTarget | undefined,
           },
@@ -309,7 +313,7 @@ export function EvalModelChoices({
                 >
                   {isOrgKeysDisallowedRow(model) ? (
                     <>
-                      <OrgKeysDisallowedTriggerLabel model={model} />
+                      <OrgKeysDisallowedTriggerLabel />
                       {/* Tells apart two targets of one model. */}
                       {effort ? (
                         <span className="shrink-0 text-muted-foreground">

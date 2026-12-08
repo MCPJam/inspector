@@ -1338,8 +1338,9 @@ describe("ModelSelector — organization requires its own keys", () => {
 
     const trigger = screen.getByTestId("model-selector-trigger");
     expect(trigger).toHaveAccessibleName(
-      "Claude Haiku 4.5 isn't allowed here. Choose an organization model.",
+      "Choose an organization model",
     );
+    expect(trigger).not.toHaveTextContent("Claude Haiku 4.5");
     expect(
       screen.getByTestId("model-selector-trigger-org-keys-warning"),
     ).toBeInTheDocument();

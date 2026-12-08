@@ -22,6 +22,7 @@ import { modelTargetLabel } from "@/lib/environment-label";
 import type { HostListItem } from "@/hooks/useClients";
 import { clientDisplayName } from "@/lib/client-display-name";
 import { EvalModelChoices } from "./eval-model-choices";
+import type { ModelDefinition } from "@/shared/types";
 
 type TargetMatrixHost = Pick<
   HostListItem,
@@ -121,6 +122,7 @@ export function EvalTargetMatrix({
   hosts,
   modelSelection,
   modelSelectionsByHost,
+  inheritedModels,
   availableModels,
   maxTargets,
   projectId,
@@ -138,6 +140,7 @@ export function EvalTargetMatrix({
   hosts: readonly TargetMatrixHost[];
   modelSelection: ModelSelection | undefined;
   modelSelectionsByHost?: Record<string, ModelSelection>;
+  inheritedModels?: Record<string, ModelDefinition | null>;
   availableModels: readonly TargetMatrixModel[];
   singleClient?: boolean;
   /** Custom models cell. `harness` is the row client's harness target, for
@@ -288,6 +291,7 @@ export function EvalTargetMatrix({
                     }
                     disabled={disabled}
                     testId={`create-suite-model-${row.hostId}`}
+                    inheritedModel={inheritedModels?.[row.hostId]}
                     defaultModelId={
                       hosts.find((host) => host.hostId === row.hostId)?.modelId
                     }
@@ -397,6 +401,7 @@ function EvalModelPicker({
   disabled,
   testId,
   defaultModelId,
+  inheritedModel,
   harness,
 }: {
   harness?: HarnessModelTarget | null;
@@ -407,6 +412,7 @@ function EvalModelPicker({
   inModal?: boolean;
   testId: string;
   defaultModelId?: string;
+  inheritedModel?: ModelDefinition | null;
 }) {
   const {
     availableModels,
@@ -423,6 +429,7 @@ function EvalModelPicker({
         disabled,
         testId,
         defaultModelId,
+        inheritedModel,
         availableModels,
         harnessTargets: [harness],
         requireOrgKeys,

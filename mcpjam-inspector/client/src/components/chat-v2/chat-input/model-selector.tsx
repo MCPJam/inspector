@@ -47,7 +47,7 @@ import {
   catalogFreshnessLabel,
   isOrgKeysDisallowedRow,
   NOT_VERIFIED_TAG,
-  orgKeysDisallowedNotice,
+  ORG_MODEL_PICKER_PLACEHOLDER,
   retiringTag,
   sortModelsNewestFirst,
   type ModelWorkload,
@@ -353,23 +353,18 @@ const groupHasMatch = (group: ModelGroup, search: string): boolean =>
 
 /**
  * A custom trigger's label for a saved model the organization's AI key policy
- * no longer allows (`isOrgKeysDisallowedRow`): a warning naming the model,
- * which the menu itself never lists.
+ * no longer allows (`isOrgKeysDisallowedRow`). The prompt keeps the
+ * disallowed model out of the trigger and menu.
  */
-export function OrgKeysDisallowedTriggerLabel({
-  model,
-}: {
-  model: ModelDefinition;
-}) {
-  const notice = orgKeysDisallowedNotice(model);
+export function OrgKeysDisallowedTriggerLabel() {
   return (
     <span
       className="flex min-w-0 flex-1 items-center gap-1.5"
-      title={notice}
+      title={ORG_MODEL_PICKER_PLACEHOLDER}
       data-testid="model-trigger-org-keys-warning"
     >
       <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />
-      <span className="min-w-0 truncate">{notice}</span>
+      <span className="min-w-0 truncate">{ORG_MODEL_PICKER_PLACEHOLDER}</span>
     </span>
   );
 }
@@ -713,14 +708,12 @@ export function ModelSelector({
           label: compactModelLabel(model.name),
         }));
   const isComparingModels = multiModelEnabled && triggerEntries.length > 1;
-  const triggerLabel = isComparingModels
-    ? `${compactModelLabel(leadModel.name)} +${triggerEntries.length - 1}`
+  const triggerLabel = isOrgKeysDisallowedRow(leadModel)
+    ? ORG_MODEL_PICKER_PLACEHOLDER
     : compactModelLabel(leadModel.name);
-  // The single-model trigger names a saved model the policy no longer allows
-  // as a warning, with the fix.
   const disallowedNotice =
     !isComparingModels && isOrgKeysDisallowedRow(leadModel)
-      ? orgKeysDisallowedNotice(leadModel)
+      ? ORG_MODEL_PICKER_PLACEHOLDER
       : undefined;
   const modelSections = useMemo(() => {
     const provided = modelGroups.filter((g) => g.providerType === "provided");
@@ -1117,13 +1110,19 @@ export function ModelSelector({
                               : "border-border/50 text-muted-foreground",
                           )}
                         >
-                          <ProviderLogo
-                            provider={model.provider}
-                            customProviderName={model.customProviderName}
-                            className="size-3 shrink-0"
-                          />
+                          {isOrgKeysDisallowedRow(model) ? (
+                            <TriangleAlert className="size-3 shrink-0 text-warning" aria-hidden />
+                          ) : (
+                            <ProviderLogo
+                              provider={model.provider}
+                              customProviderName={model.customProviderName}
+                              className="size-3 shrink-0"
+                            />
+                          )}
                           <span className="truncate">
-                            {compactModelLabel(model.name)}
+                            {isOrgKeysDisallowedRow(model)
+                              ? ORG_MODEL_PICKER_PLACEHOLDER
+                              : compactModelLabel(model.name)}
                           </span>
                           {detail ? (
                             <span className="shrink-0 text-muted-foreground">
@@ -1161,11 +1160,18 @@ export function ModelSelector({
                           key={key}
                           className="flex size-4 items-center justify-center rounded-full bg-background ring-1 ring-background"
                         >
-                          <ProviderLogo
-                            provider={model.provider}
-                            customProviderName={model.customProviderName}
-                            className="size-4 shrink-0"
-                          />
+                          {isOrgKeysDisallowedRow(model) ? (
+                            <TriangleAlert
+                              className="size-3 shrink-0 text-warning"
+                              aria-label={ORG_MODEL_PICKER_PLACEHOLDER}
+                            />
+                          ) : (
+                            <ProviderLogo
+                              provider={model.provider}
+                              customProviderName={model.customProviderName}
+                              className="size-4 shrink-0"
+                            />
+                          )}
                         </span>
                       ))}
                     </span>

@@ -29,6 +29,7 @@ import {
   dedupeModelTargets,
   environmentModelTarget,
   modelTarget,
+  modelTargetKey,
   type ModelTarget,
 } from "@/lib/model-target";
 import {
@@ -57,6 +58,12 @@ import {
 } from "./suite-run-review";
 import { runPreflight, useSuiteRunPreflight } from "./suite-run-preflight";
 import { useSuiteRunModelDraft } from "./use-suite-run-model-draft";
+import {
+  deriveInheritedEnvironment,
+  replaceRunModelSelection,
+  useRunClientDefaults,
+  type RunModelSelection,
+} from "./suite-run-inherited-model";
 import { SuiteRunVenues } from "./suite-run-venues";
 import { useLocalHarnessEvalVenues } from "./use-local-harness-eval-venues";
 import { asLocalHarnessClientId, type LocalHarnessClientId } from "@/lib/local-harness-consent";
@@ -133,7 +140,7 @@ const NO_REPORTED_MODEL = "n/a";
 export function suiteCaseModels(
   suite: Pick<EvalSuite, "defaultConfig">,
   cases: readonly Pick<EvalCase, "models" | "steps" | "promptTurns">[],
-  runnable: ReadonlySet<string>,
+  runnable: ReadonlySet<string> | undefined,
 ): ModelSelection {
   const targets: ModelTarget[] = [];
   let promptCaseWithoutModel = false;
@@ -157,7 +164,7 @@ export function suiteCaseModels(
   if (promptCaseWithoutModel && suite.defaultConfig?.modelId)
     targets.push({ modelId: suite.defaultConfig.modelId });
   const explicitTargets = dedupeModelTargets(
-    targets.filter((target) => runnable.has(target.modelId)),
+    runnable ? targets.filter((target) => runnable.has(target.modelId)) : targets,
   );
   return explicitTargets.length
     ? { includeClientDefaults: false, explicitTargets }
@@ -220,7 +227,7 @@ export function seedSuiteRunMatrix(
     "hostId" | "hostConfigId" | "ownerScope"
   >[],
   projectDefaultHostConfigId: string | null | undefined,
-  runnable: ReadonlySet<string>,
+  runnable: ReadonlySet<string> | undefined,
 ): Record<string, ModelSelection> {
   const models = suiteCaseModels(suite, cases, runnable);
   return Object.fromEntries(
@@ -262,7 +269,7 @@ export async function inEnvironmentBatches<T, R>(
 export function planRunMatrix(
   suite: SuiteRunReviewProps["suite"],
   environments: Environments,
-  selections: Record<string, ModelSelection>,
+  selections: Record<string, RunModelSelection>,
   options: {
     /**
      * The backend derives one-run cells from the stored source
@@ -276,6 +283,7 @@ export function planRunMatrix(
     modelSelections?: boolean;
     /** A suite without environments: the server group its cells run on. */
     group?: string | null;
+    inheritedOverrides?: Record<string, Required<ModelTarget> | undefined>;
   } = {},
 ): PlannedCombination[] {
   const attached = (suite.environmentIds ?? []).map((id) => {
@@ -309,19 +317,39 @@ export function planRunMatrix(
         picked,
         efforts: options.modelSelections === true,
       });
-      if (existing.length)
-        return existing.map((environment) => ({
-          environmentId: environment.environmentId,
-          stack: { hostId, modelId },
-          missingGroup: lacksServerSource(environment),
-        }));
+      const inherited = !target ? options.inheritedOverrides?.[hostId] : undefined;
+      const reused = existing.map((environment) => ({
+        environmentId: environment.environmentId,
+        stack: { hostId, modelId },
+        missingGroup: lacksServerSource(environment),
+      }));
+      const replacement =
+        target?.selection?.source === "org" &&
+        modelTargetKey(target) === selection.inheritedReplacementKey
+          ? { modelId: target.modelId, selection: target.selection }
+          : inherited;
+      const originals = target && replacement
+        ? attached.filter((env) => env.hostId === hostId && !env.modelId)
+        : existing;
+      if (options.lossless && replacement && originals.length) {
+        return [
+          ...(target ? reused : []),
+          ...originals.map((environment) => ({
+            ...deriveInheritedEnvironment(environment, replacement),
+            missingGroup: lacksServerSource(environment),
+          })),
+        ];
+      }
+      if (reused.length) return reused;
       const onHost = attached.filter(
         (environment) => environment.hostId === hostId,
       );
       const bare = {
         hostId,
-        ...(modelId ? { modelId } : {}),
-        ...(pickedSelection ? { modelSelection: pickedSelection } : {}),
+        ...(modelId || inherited ? { modelId: modelId ?? inherited?.modelId } : {}),
+        ...(pickedSelection || inherited?.selection
+          ? { modelSelection: pickedSelection ?? inherited?.selection }
+          : {}),
       };
       const choice = chooseTemplate(
         (onHost.length ? onHost : attached) as ProjectEnvironmentView[],
@@ -359,8 +387,8 @@ export function planRunMatrix(
               expectedRevision: choice.source.revision,
               overrides: {
                 hostId,
-                modelId: modelId ?? null,
-                ...(pickedSelection ? { modelSelection: pickedSelection } : {}),
+                modelId: bare.modelId ?? null,
+                ...(bare.modelSelection ? { modelSelection: bare.modelSelection } : {}),
               },
             },
             missingGroup: lacksServerSource(choice.composition),
@@ -439,7 +467,7 @@ export function ConfiguredSuiteRunReview(
   const { suite, cases, projectId, environments = [] } = reviewProps;
   const { isAuthenticated } = useConvexAuth();
   const { hosts, isLoading } = useHostList({ isAuthenticated, projectId });
-  const { availableModels, modelSelectionsSupported } = useAvailableModels({
+  const { availableModels, modelSelectionsSupported, requireOrgKeys, pending: modelsPending } = useAvailableModels({
     projectId,
     harnessTargets: hosts.map((host) => ({ harnessId: effectiveHarnessId(host) ?? "" })),
   });
@@ -516,7 +544,9 @@ export function ConfiguredSuiteRunReview(
           cases,
           hosts,
           projectDefault?.id,
-          new Set(availableModels.map((model) => String(model.id))),
+          requireOrgKeys && !sdkSuite
+            ? undefined
+            : new Set(availableModels.map((model) => String(model.id))),
         )
       : seedRunMatrix(suite, environments),
   );
@@ -527,12 +557,19 @@ export function ConfiguredSuiteRunReview(
     (id) =>
       !environments.some((environment) => environment.environmentId === id),
   );
+  const defaults = useRunClientDefaults(selections, availableModels, {
+    enabled: requireOrgKeys && !modelFree,
+    canOverride: modelSelectionsSupported &&
+      capabilities?.ephemeralEnvironmentLaunch === true &&
+      (withoutSetups || lossless),
+  });
   const plan = unresolved || useSavedSetup
     ? []
     : planRunMatrix(suite, environments, selections, {
         lossless,
         modelSelections: modelSelectionsSupported,
         group,
+        inheritedOverrides: defaults.overrides,
       });
   const blockedCell = plan.find((item) => item.blocked)?.blocked ?? null;
   // Start is refused for any cell that would connect no servers: a new cell
@@ -581,6 +618,7 @@ export function ConfiguredSuiteRunReview(
     },
     preflight: useSuiteRunPreflight({
       ...reviewProps,
+      hostSelections: defaults.hostSelections,
       editableModels: capable && !useSavedSetup && !ownLaunch && !runInSaved,
       ...(!useSavedSetup && !withoutSetups
         ? { planned: plannedPreflight(plan, environments) }
@@ -645,7 +683,8 @@ export function ConfiguredSuiteRunReview(
       (defaultClientQueried && projectDefault === undefined));
   const blocked =
     props.disabledReason ??
-    (isLoading || pending || unresolved || loadingSetups
+    (isLoading || pending || modelsPending || unresolved || loadingSetups ||
+      (!runInSaved && defaults.loading)
       ? "Loading clients and models…"
       : runInSaved
         ? savedEnvironment
@@ -738,6 +777,8 @@ export function ConfiguredSuiteRunReview(
       {...props}
       disabledReason={blocked}
       matrix={{
+        needsModelChoice: !runInSaved && plan.some(({ stack }) =>
+          !stack.modelId && defaults.rows[stack.hostId] === null),
         targets: (runInSaved
           ? savedEnvironment
             ? [savedEnvironment]
@@ -754,7 +795,7 @@ export function ConfiguredSuiteRunReview(
             : plan[index].environmentId,
         })),
         count: runInSaved ? (savedEnvironment ? 1 : 0) : plan.length,
-        signature: JSON.stringify([selections, group, runInSaved, savedId]),
+        signature: JSON.stringify([selections, defaults.overrides, group, runInSaved, savedId]),
         render: (starting) => (
           <div className="space-y-5">
             {sdkSuite ? (
@@ -798,6 +839,7 @@ export function ConfiguredSuiteRunReview(
                   modelSelection={undefined}
                   modelSelectionsByHost={selections}
                   availableModels={availableModels}
+                  inheritedModels={defaults.rows}
                   maxTargets={MAX_SUITE_ENVIRONMENTS}
                   projectId={projectId}
                   disabled={
@@ -816,7 +858,12 @@ export function ConfiguredSuiteRunReview(
                     )
                   }
                   onModelSelectionChange={(hostId, selection) =>
-                    setDraft({ ...selections, [hostId]: selection })
+                    setDraft({
+                      ...selections,
+                      [hostId]: requireOrgKeys
+                        ? replaceRunModelSelection(selections[hostId], selection)
+                        : selection,
+                    })
                   }
                   onRemoveClient={(hostId) =>
                     setDraft(

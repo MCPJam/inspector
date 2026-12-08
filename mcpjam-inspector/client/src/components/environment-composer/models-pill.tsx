@@ -30,7 +30,7 @@ import {
   type ModelSelectorRowEfforts,
 } from "@/components/chat-v2/chat-input/model-selector";
 import {
-  orgKeysDisallowedNotice,
+  ORG_MODEL_PICKER_PLACEHOLDER,
   savedModelRow,
   type ModelWorkload,
 } from "@/components/chat-v2/shared/available-models";
@@ -83,7 +83,7 @@ export function ModelsPill({
   testId,
   inModal = false,
   budget,
-  clientDefaultLabel,
+  clientDefaultLabel: inheritedModelLabel,
   variant = "pill",
   workload = "evalTarget",
   harnessTargets,
@@ -173,20 +173,19 @@ export function ModelsPill({
   const staleExplicit = [
     ...new Set(pickedRows.filter(({ row }) => !row).map(({ id }) => id)),
   ];
-  // While the organization requires its own keys, a picked model the list no
-  // longer offers is one the policy does not allow: named from the hosted
-  // catalog, and the trigger warns about it.
+  // Keep a disallowed saved choice removable without displaying its name.
   const disallowedNotice =
     requireOrgKeys && staleExplicit.length > 0
-      ? orgKeysDisallowedNotice(savedModelRow(staleExplicit[0]!))
+      ? ORG_MODEL_PICKER_PLACEHOLDER
       : undefined;
+  const clientDefaultLabel = requireOrgKeys ? undefined : inheritedModelLabel;
   const includeDefaults = value.includeClientDefaults;
   const nameForId = (id: string): string => {
     const row = pickedRows.find((picked) => picked.id === id)?.row;
+    if (requireOrgKeys && !row) return ORG_MODEL_PICKER_PLACEHOLDER;
     const listed =
       row ??
-      availableModels.find((model) => String(model.id) === id) ??
-      (requireOrgKeys ? savedModelRow(id) : undefined);
+      availableModels.find((model) => String(model.id) === id);
     return (
       (listed && compactModelLabel(listed.name)) || compactModelLabel(id) || id
     );
@@ -366,7 +365,7 @@ export function ModelsPill({
     // no longer allows) stays removable.
     ...staleExplicit.map((id): ModelSelectorExtraOption => ({
       id: `stale:${id}`,
-      label: requireOrgKeys ? nameForId(id) : id,
+      label: requireOrgKeys ? "Remove unavailable model" : id,
       description: requireOrgKeys
         ? "Not allowed here. Choose an organization model."
         : "No longer in the catalog",
@@ -402,7 +401,7 @@ export function ModelsPill({
             const model = row ?? savedModelRow(id, availableModels);
             return (
               <span key={key} className="inline-flex min-w-0 items-center gap-1">
-                {model.provider !== "unknown" ? (
+                {model.provider !== "unknown" && (!requireOrgKeys || row) ? (
                   <span aria-hidden className="shrink-0">
                     <ProviderLogo
                       provider={model.provider}
@@ -411,7 +410,9 @@ export function ModelsPill({
                   </span>
                 ) : null}
                 <span className="break-words [overflow-wrap:anywhere]">
-                  {modelTargetLabel(target, targets, nameForId)}
+                  {requireOrgKeys && !row
+                    ? ORG_MODEL_PICKER_PLACEHOLDER
+                    : modelTargetLabel(target, targets, nameForId)}
                 </span>
               </span>
             );
