@@ -1684,7 +1684,16 @@ async function runServerRequestsUseMrtr(
     // S501's own tool, else the shared one the other input checks call.
     const probe =
       ctx.config.serverRequestsProbe ?? ctx.config.inputRequiredProbe;
-    const discover = probe && (await discoverOnce(ctx, state));
+    let discover: RawHttpResult | undefined;
+    try {
+      discover = probe && (await discoverOnce(ctx, state));
+    } catch (error) {
+      if (!isUnreachable(error)) throw error;
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached, so how it asks for input was not seen: ${errorMessage(error)}`
+      );
+    }
     if (discover && jsonRpcResult(discover) === undefined) {
       const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
       return blamedOnDiscover(couldNotRunResult(meta, reason), state);

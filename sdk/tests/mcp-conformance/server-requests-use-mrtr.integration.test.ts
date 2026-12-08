@@ -85,8 +85,8 @@ async function run(
     hang?: "tools/call";
     hangFrom?: number;
     checkTimeout?: number;
-    /** `tools/call` never reaches the server. */
-    unreachable?: boolean;
+    /** Requests with this method never reach the server. */
+    unreachable?: "tools/call" | "server/discover";
   } = {}
 ): Promise<{ check: MCPCheckResult; calls: Json[] }> {
   const handler = createMrtrFixtureHandler();
@@ -128,7 +128,7 @@ async function run(
           init?.signal?.addEventListener("abort", abort);
         });
       }
-      if (method === "tools/call" && options.unreachable) {
+      if (method === options.unreachable) {
         throw new TypeError("fetch failed");
       }
       if (method === "tools/call" && options.error) {
@@ -369,11 +369,14 @@ describe("S501: the server asks for input inside an input_required answer", () =
     expect(verdict(check)).toBe("could-not-run");
   });
 
-  it("could not run, not failed, when the server cannot be reached", async () => {
-    const { check } = await run({ unreachable: true });
-    expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("could not be reached");
-  });
+  it.each(["tools/call", "server/discover"] as const)(
+    "could not run, not failed, when %s cannot reach the server",
+    async (unreachable) => {
+      const { check } = await run({ unreachable });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.error?.message).toContain("could not be reached");
+    }
+  );
 
   it("could not run on an input_required answer that is a tool error", async () => {
     const { check } = await run({
