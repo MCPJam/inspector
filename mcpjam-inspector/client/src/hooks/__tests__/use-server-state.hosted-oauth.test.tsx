@@ -9,7 +9,9 @@ import { FIRST_RUN_OAUTH_CANCELLED_EVENT } from "@/lib/first-run-oauth-return";
 import { getDefaultClientCapabilities } from "@mcpjam/sdk/browser";
 
 const {
+  config,
   mockHandleOAuthCallback,
+  mockHandleLocalOAuthCallback,
   mockListServers,
   mockReconnectServer,
   mockEnsureAuthorizedForReconnect,
@@ -22,7 +24,9 @@ const {
   mockUseDbUserReady,
   isStaleChatAuthCallbackMock,
 } = vi.hoisted(() => ({
+  config: { hostedMode: true },
   mockHandleOAuthCallback: vi.fn(),
+  mockHandleLocalOAuthCallback: vi.fn(),
   mockListServers: vi.fn(),
   mockReconnectServer: vi.fn(),
   mockEnsureAuthorizedForReconnect: vi.fn(),
@@ -53,7 +57,9 @@ vi.mock("@/contexts/db-user-ready-context", () => ({
 }));
 
 vi.mock("@/lib/config", () => ({
-  HOSTED_MODE: true,
+  get HOSTED_MODE() {
+    return config.hostedMode;
+  },
 }));
 
 vi.mock("@/state/mcp-api", () => ({
@@ -78,7 +84,7 @@ vi.mock("@/lib/oauth/mcp-oauth", () => ({
   // constant to this exact value.
   OAUTH_PENDING_STORAGE_KEY: "mcp-oauth-pending",
   completeHostedOAuthCallback: mockHandleOAuthCallback,
-  handleOAuthCallback: mockHandleOAuthCallback,
+  handleOAuthCallback: mockHandleLocalOAuthCallback,
   getStoredTokens: vi.fn(),
   clearOAuthData: vi.fn(),
   clearPendingOAuthAttempt: vi.fn(),
@@ -110,7 +116,7 @@ vi.mock("@/lib/apis/web/context", () => ({
 }));
 
 vi.mock("@/lib/session-token", () => ({
-  authFetch: vi.fn(),
+  authFetch: vi.fn(async () => Response.json({})),
 }));
 
 vi.mock("@/stores/ui-playground-store", () => ({
@@ -236,10 +242,13 @@ function renderHostedServerState(
 
 describe("useServerState hosted OAuth callback guards", () => {
   beforeEach(() => {
+    config.hostedMode = true;
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState({}, "", "/oauth/callback?code=oauth-code");
     mockHandleOAuthCallback.mockReset();
+    mockHandleLocalOAuthCallback.mockReset();
+    mockHandleLocalOAuthCallback.mockImplementation(mockHandleOAuthCallback);
     mockListServers.mockReset();
     mockReconnectServer.mockReset();
     mockEnsureAuthorizedForReconnect.mockReset();
@@ -357,6 +366,61 @@ describe("useServerState hosted OAuth callback guards", () => {
       expect(sonnerToast.error).not.toHaveBeenCalled();
     },
   );
+
+  it("uses the saved project session and reconnects locally without editing the server", async () => {
+    config.hostedMode = false;
+    window.history.replaceState(
+      {},
+      "",
+      "/oauth/callback?code=oauth-code&state=oauth-state&iss=https://auth.example.com",
+    );
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      initiatingUserId: "user_1",
+      projectId: "ws_1",
+      serverId: "srv_pinned",
+      serverName: "asana",
+      serverUrl: "https://mcp.asana.com/sse",
+      sessionId: "session-1",
+      accessScope: "project_member",
+      returnPath: "/servers",
+    });
+    mockHandleOAuthCallback.mockResolvedValue({
+      success: true,
+      serverName: "asana",
+      serverConfig: { type: "http", url: "https://mcp.asana.com/sse" },
+    });
+    const dispatch = vi.fn();
+
+    renderHostedServerState(dispatch);
+
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "CONNECT_SUCCESS", name: "asana" }),
+      ),
+    );
+    expect(mockHandleOAuthCallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "ws_1",
+        serverId: "srv_pinned",
+        sessionId: "session-1",
+      }),
+      "oauth-code",
+      expect.objectContaining({
+        callbackState: "oauth-state",
+        callbackIss: "https://auth.example.com",
+      }),
+    );
+    expect(mockHandleLocalOAuthCallback).not.toHaveBeenCalled();
+    expect(testConnectionMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "srv_pinned",
+      expect.objectContaining({ projectId: "ws_1" }),
+    );
+    for (const { value } of mockUseServerMutations.mock.results) {
+      expect(value.updateServer).not.toHaveBeenCalled();
+    }
+  });
 
   // A sign-in tied to one login (a lazy sign-in card on a server with 2+
   // logins) only stores the credential. Hosted used to skip the reconnect,

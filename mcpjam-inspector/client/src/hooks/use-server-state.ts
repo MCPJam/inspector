@@ -1117,13 +1117,9 @@ export function useServerState({
     [dispatch],
   );
 
-  // Pins the org/project/server the OAuth flow starts from so the callback
-  // can write back to the same rows. Written in BOTH hosted and local modes:
-  // local-mode completion runs client-side, but the post-callback Convex sync
-  // is identical, and without the pin it targets whatever project is active
-  // after the redirect remount (the fallback org's default project).
-  // Hosted-only behavior (the backend session) stays gated inside
-  // createHostedOAuthSessionIfNeeded, which checks HOSTED_MODE itself.
+  // Pin the project/server across the redirect, before the active project
+  // can fall back on remount. A backend OAuth session is used for hosted
+  // connections and for local connections using a saved client secret.
   const prepareHostedProjectOAuthRedirect = useCallback(
     (params: {
       serverId?: string | null;
@@ -3023,11 +3019,17 @@ export function useServerState({
   ]);
 
   const testConnectionAfterOAuth = useCallback(
-    async (serverConfig: MCPServerConfig, serverName: string) => {
+    async (
+      serverConfig: MCPServerConfig,
+      serverName: string,
+      target?: { projectId: string; serverId: string },
+    ) => {
       try {
         const firstResult = await guardedTestConnection(
           serverConfig,
           serverName,
+          undefined,
+          target,
         );
         if (
           firstResult.success ||
@@ -3057,7 +3059,7 @@ export function useServerState({
       }
 
       await delay(OAUTH_CONNECTION_RETRY_DELAY_MS);
-      return guardedTestConnection(serverConfig, serverName);
+      return guardedTestConnection(serverConfig, serverName, undefined, target);
     },
     [guardedTestConnection, logger],
   );
@@ -3120,10 +3122,20 @@ export function useServerState({
     ) => {
       const finishDiagnostic = startDesktopOperation("oauth_callback");
       const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
-      const isHostedProjectCallback =
-        HOSTED_MODE &&
+      const isServerSideProjectCallback =
         isAuthenticated &&
-        hostedCallbackContext?.surface === "project";
+        hostedCallbackContext?.surface === "project" &&
+        (HOSTED_MODE || Boolean(hostedCallbackContext.sessionId));
+      const localSessionTarget =
+        !HOSTED_MODE &&
+        isServerSideProjectCallback &&
+        hostedCallbackContext.projectId &&
+        hostedCallbackContext.serverId
+          ? {
+              projectId: hostedCallbackContext.projectId,
+              serverId: hostedCallbackContext.serverId,
+            }
+          : undefined;
       const suppressErrorToast =
         hostedCallbackContext?.suppressErrorToast === true;
       const suppressSuccessToast =
@@ -3194,7 +3206,7 @@ export function useServerState({
             config: callbackServer.config,
             select: true,
           });
-        const result = isHostedProjectCallback
+        const result = isServerSideProjectCallback
           ? await completeHostedOAuthCallback(hostedCallbackContext, code, {
               callbackState: state,
               callbackIss: iss,
@@ -3389,7 +3401,7 @@ export function useServerState({
           });
           if (!isAuthenticated || useLocalFallback) {
             persistServerToLocalProject(serverName, oauthServerEntry);
-          } else {
+          } else if (!localSessionTarget) {
             // Sync against the project/server the OAuth flow was pinned to
             // when the redirect started, not the ambient active project. The
             // active organization can resolve to the fallback org (first
@@ -3435,6 +3447,10 @@ export function useServerState({
                   error,
                 }),
               );
+          } else {
+            // This sign-in changed the member's credential, not the project
+            // server. A member who can use the server may not be able to edit it.
+            notifyOAuthConnectionsChanged();
           }
 
           // A conformance problem that did not block the OAuth flow (today: an
@@ -3463,6 +3479,7 @@ export function useServerState({
             const connectionResult = await testConnectionAfterOAuth(
               withProjectConnectionDefaults(mergedServerConfig),
               serverName,
+              localSessionTarget,
             );
             if (isCancelled()) return;
             if (connectionResult.success) {
