@@ -296,11 +296,10 @@ export async function resumePolledStream(
   const requestId = request?.id;
   const requestMethod =
     typeof request?.method === "string" ? request.method : undefined;
-  const batchVersion =
+  const messagesIn = (event: RawSseEvent): readonly unknown[] =>
     options.inspectAllMessages || options.acceptBatchedReplies
-      ? options.protocolVersion
-      : undefined;
-  const messagesIn = (event: RawSseEvent) => sseMessagePayloads(event, batchVersion);
+      ? sseMessagePayloads(event, options.protocolVersion)
+      : [event.json];
   if (
     requestMethod === undefined ||
     requestId === undefined ||

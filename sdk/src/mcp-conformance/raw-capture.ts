@@ -48,6 +48,9 @@ export function sseMessagePayloads(
   event: RawSseEvent,
   protocolVersion: string | undefined
 ): readonly unknown[] {
+  if (!event.terminated || (event.event && event.event !== "message")) {
+    return [];
+  }
   return protocolVersion === "2025-03-26" &&
     Array.isArray(event.json) &&
     event.json.length > 0

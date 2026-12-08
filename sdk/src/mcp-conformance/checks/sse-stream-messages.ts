@@ -44,14 +44,7 @@ export function inspectSseStreamMessages(
     let answered = false;
     let unexpectedReplyIndex: number | undefined;
     for (const [eventIndex, event] of (response.sse ?? []).entries()) {
-      // The client SDK reads data from complete, default or named message events.
-      if (
-        !event.terminated ||
-        !event.data ||
-        (event.event && event.event !== "message")
-      ) {
-        continue;
-      }
+      if (!event.data) continue;
 
       // March 2025 permits batches on SSE. Validate every batch member using
       // the same SDK validator as a single message.

@@ -11,9 +11,9 @@ import { createFixtureHandler } from "../support/dual-era-fixture.js";
 const ID = "late-cancellation-tolerated";
 const VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25"] as const;
 
-function batchedPingReply(id: number) {
+function batchedPingReply(id: number, event?: string) {
   return new Response(
-    `data: ${JSON.stringify([
+    `${event ? `event: ${event}\n` : ""}data: ${JSON.stringify([
       { jsonrpc: "2.0", id: id + 100, result: {} },
       { jsonrpc: "2.0", id, result: {} },
     ])}\n\n`,
@@ -35,6 +35,8 @@ async function run(
     | "sse"
     | "sse-batch"
     | "sse-batch-resumed"
+    | "sse-batch-custom"
+    | "sse-batch-custom-resumed"
     | "sse-open"
     | "sse-truncated-baseline"
     | "sse-truncated-follow-up"
@@ -69,9 +71,15 @@ async function run(
       });
       if (mode === "login") return new Response(null, { status: 401 });
       if (req.method === "DELETE") return new Response(null, { status: 204 });
-      if (req.method === "GET" && mode === "sse-batch-resumed") {
+      if (
+        req.method === "GET" &&
+        (mode === "sse-batch-resumed" || mode === "sse-batch-custom-resumed")
+      ) {
         expect(req.headers.get("last-event-id")).toBe(`ping-${completed}`);
-        return batchedPingReply(completed!);
+        return batchedPingReply(
+          completed!,
+          mode === "sse-batch-custom-resumed" ? "custom" : "message"
+        );
       }
       const reply = (result: object) => ({
         jsonrpc: "2.0",
@@ -131,7 +139,9 @@ async function run(
           }
           completed = body.id;
           if (mode === "sse-batch") return batchedPingReply(body.id);
-          if (mode === "sse-batch-resumed") {
+          if (mode === "sse-batch-custom")
+            return batchedPingReply(body.id, "custom");
+          if (mode === "sse-batch-resumed" || mode === "sse-batch-custom-resumed") {
             return new Response(`id: ping-${body.id}\nretry: 0\n\n`, {
               headers: { "Content-Type": "text/event-stream" },
             });
@@ -265,6 +275,20 @@ describe(ID, () => {
       "notifications/cancelled"
     );
   });
+
+  it.each(["sse-batch-custom", "sse-batch-custom-resumed"] as const)(
+    "ignores batched ping replies in custom SSE events (%s)",
+    async (mode) => {
+      const { check, sent } = await run("2025-03-26", mode);
+      expect(check).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+      expect(sent.map(({ body }) => body?.method)).not.toContain(
+        "notifications/cancelled"
+      );
+    }
+  );
 
   it("releases each open SSE stream after its matching reply without waiting for timeout", async () => {
     const { check, streams } = await run("2025-11-25", "sse-open");
