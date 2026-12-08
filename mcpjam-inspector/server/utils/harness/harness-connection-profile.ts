@@ -222,3 +222,32 @@ export function harnessConnectionProfile(
       "versionNegotiation" in config ? config.versionNegotiation : undefined,
   });
 }
+
+/**
+ * The profile sealed for `/api/web/harness-mcp`. The proxy installs its own
+ * input host per request, so a turn manager that only lacked an MRTR collector
+ * (`withMrtrCollectorSupport`) must not pin the proxy to a client that cannot
+ * answer a form: the host's declared `elicitation` crosses and that
+ * `supportsMrtr: false` does not. A host that turned MRTR off itself still pins it.
+ */
+export function harnessProxyConnectionProfile(
+  manager: MCPClientManager,
+  serverId: string,
+): HarnessConnectionProfile {
+  const profile = harnessConnectionProfile(manager, serverId);
+  const config = manager.getServerConfig(serverId);
+  if (
+    !config ||
+    !("managedMrtrCollectorUnavailable" in config) ||
+    config.managedMrtrCollectorUnavailable !== true
+  )
+    return profile;
+  const elicitation = config.clientCapabilities?.elicitation;
+  return {
+    ...profile,
+    supportsMrtr: undefined,
+    ...(elicitation === undefined
+      ? {}
+      : { clientCapabilities: { ...profile.clientCapabilities, elicitation } }),
+  };
+}

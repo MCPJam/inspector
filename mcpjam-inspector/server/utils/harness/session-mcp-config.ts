@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
 import {
-  harnessConnectionProfile,
+  harnessProxyConnectionProfile,
   type HarnessConnectionProfile,
 } from "./harness-connection-profile.js";
 import { forwardingToolPolicy, nativePolicyDigest } from "./forwarding/native-policy.js";
@@ -148,7 +148,7 @@ export async function sessionProxyInputs(args: {
 }> {
   const servers = args.serverIds.map((serverId) => {
     const policy = forwardingToolPolicy(args.toolPolicy?.[serverId]);
-    const profile = harnessConnectionProfile(args.manager, serverId);
+    const profile = harnessProxyConnectionProfile(args.manager, serverId);
     const swarmMcpTraffic = swarmMcpTrafficByManager.get(args.manager)?.get(serverId);
     const caseToolScope = args.caseToolScope?.(serverId);
     return {
