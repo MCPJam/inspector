@@ -144,6 +144,7 @@ export function createNativeMcpCalls(input: {
     return undefined;
   };
   const open = new Map<string, string>();
+  const approved = new Set<string>();
   const announce = (toolCallId: string, server: string, tool: string, args: unknown) => {
     if (open.has(toolCallId)) return;
     const toolName = `mcp__${server}__${tool}`;
@@ -170,6 +171,7 @@ export function createNativeMcpCalls(input: {
         });
       }
       open.clear();
+      approved.clear();
     },
     /** Tool parts for configured servers' calls; true when the event was one. */
     translate(event: SessionEvent): boolean {
@@ -184,6 +186,7 @@ export function createNativeMcpCalls(input: {
         const toolName = open.get(event.data.toolCallId);
         if (!toolName) return false;
         open.delete(event.data.toolCallId);
+        approved.delete(event.data.toolCallId);
         const { success, result, error } = event.data;
         emit({
           type: "tool-result",
@@ -251,6 +254,11 @@ export function createNativeMcpCalls(input: {
       } else {
         return DENIED;
       }
+      // Deduplicate by toolCallId in case Copilot CLI emits both `hook` and
+      // `mcp` permission prompts for the same write-tool invocation.
+      if (approved.has(request.toolCallId)) {
+        return { kind: "approve-once", approvedInteractively: true };
+      }
       // Unique per call: the host applies a stored decision to any later
       // request that reuses its id.
       const approvalId = `copilot-approval-${randomUUID()}`;
@@ -263,9 +271,9 @@ export function createNativeMcpCalls(input: {
       });
       const decision = await ask(approvalId);
       if (appHandoffPending?.()) return DENIED;
-      return decision.approved
-        ? { kind: "approve-once", approvedInteractively: true }
-        : denied(decision.reason);
+      if (!decision.approved) return denied(decision.reason);
+      approved.add(request.toolCallId);
+      return { kind: "approve-once", approvedInteractively: true };
     },
   };
 }
