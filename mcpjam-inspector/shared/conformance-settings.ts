@@ -577,7 +577,7 @@ export function probesAfterRun(
     ...Object.fromEntries(
       PROBE_KEYS.flatMap((key) => {
         const ran = isProtocolProbe(key)
-          ? probeRuns(key, pin, picked?.protocol, picked?.protocolAdvice)
+          ? probeRuns(key, pin, picked?.protocol, picked?.protocolAdvice, draft)
           : tasksProbeRuns(picked?.tasks);
         const probe = ran ? draft[key] : saved[key];
         return probe ? [[key, probe]] : [];

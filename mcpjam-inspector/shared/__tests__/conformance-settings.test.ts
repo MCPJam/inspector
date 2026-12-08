@@ -678,6 +678,25 @@ describe("the missing Mcp-Name error code check's own tool", () => {
     });
   });
 
+  it("keeps the saved output tool when only this check ran, with its own tool", () => {
+    // The output tool was not sent, so the run must not change its saved pick.
+    expect(
+      probesAfterRun(
+        { toolCallProbe },
+        { missingNameHeaderErrorCodeProbe },
+        { protocol: [S128] },
+        "2026-07-28",
+      ),
+    ).toEqual({ toolCallProbe, missingNameHeaderErrorCodeProbe });
+  });
+
+  it("saves the output tool in use when this check ran with it", () => {
+    const draft = { toolCallProbe: { toolName: "echo" } };
+    expect(
+      probesAfterRun({ toolCallProbe }, draft, { protocol: [S128] }, "2026-07-28"),
+    ).toEqual(draft);
+  });
+
   it("does not send its tool when it is not picked", () => {
     const { protocol } = conformanceSuiteConfigs(
       {
