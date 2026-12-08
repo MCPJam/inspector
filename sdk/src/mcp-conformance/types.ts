@@ -615,8 +615,6 @@ export interface MCPConformanceSuiteResult {
 }
 
 export interface MCPClientCheckContext {
-  /** The handshake and listings already captured by the client. */
-  recorder?: WireObservationRecorder;
   manager: MCPClientManager;
   client: ManagedMcpClient;
   serverId: string;

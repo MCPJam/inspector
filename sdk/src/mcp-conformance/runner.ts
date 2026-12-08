@@ -458,7 +458,6 @@ async function runClientChecks(
         };
 
         const ctx: MCPClientCheckContext = {
-          recorder,
           manager,
           client,
           serverId,
