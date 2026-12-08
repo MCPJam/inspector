@@ -3,14 +3,13 @@
  * basic/transports/streamable-http.mdx, Receiving Messages:
  *
  *   "The server **MUST NOT** send independent JSON-RPC _requests_ on this
- *   stream. Server-to-client interactions (sampling, elicitation, list-roots)
- *   are embedded as input requests inside an `InputRequiredResult` per MRTR
- *   (SEP-2322), not delivered as separate requests on this or any other
  *   stream."
  *
- * "This stream" is the SSE stream a server returns for a POST. The same
- * section lets it send notifications before the final response, so only a
- * message with a string `method` and an `id` counts. 2025 servers could send
+ * The next sentence moves sampling, elicitation and list-roots into an
+ * `InputRequiredResult`, "not delivered as separate requests on this or any
+ * other stream". "This stream" is the SSE stream a server returns for a POST.
+ * The same section lets it send notifications before the final response, so
+ * only a message with a string `method` and an `id` counts. 2025 servers could send
  * such requests, so the check runs on 2026-07-28 only.
  *
  * The check reads its own `server/discover` answer, then every SSE answer the
@@ -18,19 +17,28 @@
  * SSE answers head-only, so their frames are not read here.
  */
 
-import type { MCPCheckResult } from "../types.js";
+import {
+  checkTimedOutDetails,
+  checkTimedOutMessage,
+} from "../../conformance-timeout.js";
+import type { MCPCheckResult, RawHttpCheckContext } from "../types.js";
 import {
   answeredInFrontOfServer,
   inFrontOfServerMessage,
   type RawHttpResult,
 } from "../raw-http.js";
-import type { ObservedWireMessage } from "../wire-observations.js";
+import type {
+  ObservedWireMessage,
+  SseStreamOrigin,
+} from "../wire-observations.js";
 import {
   couldNotRunResult,
+  errorMessage,
   failedResult,
   notApplicableResult,
   passedResult,
 } from "./helpers.js";
+import { isUnansweredRequest, isUnreachable } from "./request-errors.js";
 
 const CHECK_ID = "modern-no-server-requests-on-stream";
 const DISCOVER = "server/discover";
@@ -138,15 +146,60 @@ export function runNoServerRequestsOnStreamCheck(
   return passedResult(meta, Date.now() - startedAt, details);
 }
 
+/** The probes S233 sends; `modern.ts` frames them. */
+export interface NoServerRequestsProbes {
+  /** The run's shared `server/discover`. */
+  discover(): Promise<RawHttpResult>;
+  /** `server/discover` again, keeping the SSE frames read before the deadline. */
+  observeDiscover(): Promise<RawHttpResult>;
+}
+
+/**
+ * The shared `server/discover` is graded as it came back, a JSON-RPC error
+ * included. When its SSE body broke off, as it does when the server holds the
+ * stream open awaiting a reply to its own request, it is asked again keeping
+ * the frames read before the deadline.
+ */
+export async function runNoServerRequestsOnStream(
+  meta: CheckMetadata,
+  config: Pick<RawHttpCheckContext["config"], "signal" | "checkTimeout">,
+  probes: NoServerRequestsProbes,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  try {
+    const shared = await probes.discover();
+    const discover =
+      shared.sse && shared.bodyError !== undefined
+        ? await probes.observeDiscover()
+        : shared;
+    return runNoServerRequestsOnStreamCheck(meta, discover, startedAt);
+  } catch (error) {
+    config.signal?.throwIfAborted();
+    if (isUnreachable(error)) {
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached: ${errorMessage(error)}`
+      );
+    }
+    if (!isUnansweredRequest(error)) throw error;
+    return couldNotRunResult(
+      meta,
+      checkTimedOutMessage(config.checkTimeout),
+      checkTimedOutDetails(config.checkTimeout)
+    );
+  }
+}
+
 /**
  * After every family has run, add the SSE answers the run recorded to S233's
  * result. Only streams answering a request sent at the run's protocol version
  * count. A request on any of them, the `subscriptions/listen` stream included,
- * fails the check ("this or any other stream"). A clean answer stream turns the
- * JSON-only skip into a pass; the listen stream does not, as it is SSE however
- * the server answers. A could-not-run is only ever turned into a fail.
- * Results without `serverRequests` (a timeout, a gateway answer) stay as they
- * are.
+ * fails the check ("this or any other stream"), even when the check's own
+ * `server/discover` could not be read. An answer stream counts as clean only
+ * once it carried the response to its own request: a clean one turns the
+ * JSON-only skip into a pass, and with none, one that broke off turns it into
+ * a could-not-run. The listen stream does neither, as it is SSE however the
+ * server answers.
  */
 export function withRecordedServerRequestsOnStream(
   checks: MCPCheckResult[],
@@ -155,36 +208,46 @@ export function withRecordedServerRequestsOnStream(
 ): MCPCheckResult[] {
   const index = checks.findIndex((check) => check.id === CHECK_ID);
   const check = checks[index];
-  const own = check?.details?.serverRequests;
-  if (!check || !Array.isArray(own)) return checks;
+  if (!check) return checks;
+  const own = check.details?.serverRequests;
+  const ownRequests = Array.isArray(own) ? (own as ServerRequestOnStream[]) : [];
+  if (!Array.isArray(own) && check.skipReason !== "could-not-run") return checks;
 
-  const onStreams = observations.filter(
-    (entry) => entry.sseStream?.protocolVersion === protocolVersion
-  );
-  if (onStreams.length === 0) return checks;
+  const streams = new Map<SseStreamOrigin, ObservedWireMessage[]>();
+  for (const entry of observations) {
+    const stream = entry.sseStream;
+    if (stream?.protocolVersion !== protocolVersion) continue;
+    streams.set(stream, [...(streams.get(stream) ?? []), entry]);
+  }
+  if (streams.size === 0) return checks;
   const seen = new Map<string, ServerRequestOnStream>();
   const add = (request: ServerRequestOnStream) =>
     seen.set(
       `${request.answering}|${request.method}|${JSON.stringify(request.id)}`,
       request
     );
-  (own as ServerRequestOnStream[]).forEach(add);
-  for (const entry of onStreams) {
-    const request = serverRequest(
-      entry.message,
-      entry.sseStream?.requestMethod ?? entry.origin
-    );
-    if (request) add(request);
+  ownRequests.forEach(add);
+  let answered = 0;
+  const brokenOff: string[] = [];
+  for (const [stream, entries] of streams) {
+    const answering = stream.requestMethod ?? entries[0]!.origin;
+    for (const entry of entries) {
+      const request = serverRequest(entry.message, answering);
+      if (request) add(request);
+    }
+    if (stream.requestMethod === LISTEN) continue;
+    if (entries.some((entry) => isResponse(entry.message, stream.requestId))) {
+      answered += 1;
+    } else {
+      brokenOff.push(answering);
+    }
   }
   const requests = [...seen.values()];
   const sseAnswersSeen = Math.max(
     Number(check.details?.sseAnswersSeen ?? 0),
-    onStreams.filter(
-      (entry) =>
-        entry.sseStream?.requestMethod !== LISTEN && isResponse(entry.message)
-    ).length
+    answered
   );
-  const details = { ...check.details, sseAnswersSeen, serverRequests: requests };
+  const details = { sseAnswersSeen, serverRequests: requests };
   const meta = {
     id: check.id,
     category: check.category,
@@ -194,25 +257,27 @@ export function withRecordedServerRequestsOnStream(
 
   let next: MCPCheckResult | undefined;
   if (requests.length > 0) {
-    if (check.status === "failed" && requests.length === own.length) {
+    if (check.status === "failed" && requests.length === ownRequests.length) {
       return checks;
     }
-    const graded: Record<string, unknown> = { ...details };
-    delete graded.bodyError;
     next = failedResult(
       meta,
       check.durationMs,
       failureMessage(requests),
-      graded
+      details
     );
   } else if (check.status === "passed") {
-    next = { ...check, details };
-  } else if (
-    check.status === "skipped" &&
-    check.skipReason === "not-applicable" &&
-    sseAnswersSeen > 0
-  ) {
+    next = { ...check, details: { ...check.details, ...details } };
+  } else if (check.skipReason === "not-applicable" && answered > 0) {
     next = passedResult(meta, check.durationMs, details);
+  } else if (check.skipReason === "not-applicable" && brokenOff.length > 0) {
+    const answering = unique(brokenOff);
+    const one = answering.length === 1;
+    next = couldNotRunResult(
+      meta,
+      `The SSE stream${one ? "" : "s"} answering ${named(answering)} ended before ${one ? "its" : "their"} final response, so no complete SSE answer could be checked for server requests`,
+      details
+    );
   }
   if (!next) return checks;
   const out = [...checks];

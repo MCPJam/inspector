@@ -40,7 +40,7 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import { READINESS_CATALOG } from "../../conformance-catalog.js";
-import { extractNodeErrno } from "../../error-describer/node-errno.js";
+import { isUnansweredRequest, isUnreachable } from "./request-errors.js";
 import type {
   MCPReadinessOutcome,
   MCPCheckSkipReason,
@@ -85,7 +85,7 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
-import { runNoServerRequestsOnStreamCheck } from "./server-requests-on-stream.js";
+import { runNoServerRequestsOnStream } from "./server-requests-on-stream.js";
 import { probeStateOnlyRounds } from "../raw-request-state.js";
 import {
   needsSetupDetails,
@@ -2910,31 +2910,6 @@ const RESULT_TYPE_CHECK_IDS = new Set<ModernCheckId>([
 ]);
 
 /**
- * A request the run's own timer ended. `rawRequest` aborts without a reason,
- * so it surfaces as an `AbortError` once the run itself was not cancelled.
- */
-function isUnansweredRequest(error: unknown): boolean {
-  return (
-    isRequestTimeoutError(error) ||
-    (error instanceof Error && error.name === "AbortError")
-  );
-}
-
-/**
- * A request that never reached the server: fetch rejects it with a
- * `TypeError`, "fetch failed" in Node (with the errno, like `ECONNREFUSED`, in
- * its `cause`) and "Failed to fetch" in browsers. Any other `TypeError` is a
- * bug on our side, and must not read as an unreachable server.
- */
-function isUnreachable(error: unknown): boolean {
-  return (
-    error instanceof TypeError &&
-    (extractNodeErrno(error) !== undefined ||
-      /^(fetch failed|failed to fetch)$/i.test(error.message))
-  );
-}
-
-/**
  * A check that read nothing because the shared `server/discover` probe got no
  * result names that probe's check: it is where to look first. The status stays
  * in `details`, so a 401 is still recognized as a login to fix.
@@ -2984,48 +2959,6 @@ async function runInputRequiredMethods(
       unreachable: unreachable ? errorMessage(error) : undefined,
       checkTimeout: ctx.config.checkTimeout,
     });
-  }
-}
-
-/**
- * S233; the grading lives in `server-requests-on-stream.ts`. The shared
- * `server/discover` is graded as it came back, a JSON-RPC error included. When
- * its SSE body broke off, as it does when the server holds the stream open
- * awaiting a reply to its own request, it is asked again keeping the frames
- * read before the deadline.
- */
-async function runNoServerRequestsOnStream(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState,
-  startedAt: number
-): Promise<MCPCheckResult> {
-  const meta = MODERN_CHECK_METADATA["modern-no-server-requests-on-stream"];
-  try {
-    const shared = await discoverOnce(ctx, state);
-    const discover =
-      shared.sse && shared.bodyError !== undefined
-        ? await modernProbe(ctx, {
-            id: 7233,
-            method: "server/discover",
-            observeSse: true,
-          })
-        : shared;
-    return runNoServerRequestsOnStreamCheck(meta, discover, startedAt);
-  } catch (error) {
-    ctx.config.signal?.throwIfAborted();
-    if (isUnreachable(error)) {
-      return couldNotRunResult(
-        meta,
-        `The server could not be reached: ${errorMessage(error)}`
-      );
-    }
-    if (!isUnansweredRequest(error)) throw error;
-    const timeout = ctx.config.checkTimeout;
-    return couldNotRunResult(
-      meta,
-      checkTimedOutMessage(timeout),
-      checkTimedOutDetails(timeout)
-    );
   }
 }
 
@@ -3099,7 +3032,20 @@ async function runModernCheck(
     case "modern-input-required-only-on-mrtr-methods":
       return await runInputRequiredMethods(ctx, state, cacheableProbes, startedAt);
     case "modern-no-server-requests-on-stream":
-      return await runNoServerRequestsOnStream(ctx, state, startedAt);
+      return await runNoServerRequestsOnStream(
+        MODERN_CHECK_METADATA[id],
+        ctx.config,
+        {
+          discover: () => discoverOnce(ctx, state),
+          observeDiscover: () =>
+            modernProbe(ctx, {
+              id: 7233,
+              method: "server/discover",
+              observeSse: true,
+            }),
+        },
+        startedAt
+      );
     case "modern-result-type-known": {
       const result = blamedOnDiscover(
         runResultTypeKnownCheck(

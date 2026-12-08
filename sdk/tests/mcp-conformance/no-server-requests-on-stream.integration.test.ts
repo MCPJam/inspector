@@ -13,9 +13,13 @@ import {
 } from "../../src/mcp-conformance/index.js";
 import { withRecordedServerRequestsOnStream } from "../../src/mcp-conformance/checks/server-requests-on-stream.js";
 import {
+  couldNotRunResult,
   notApplicableResult,
   passedResult,
 } from "../../src/mcp-conformance/checks/helpers.js";
+import { isAuthorizationRequiredCheck } from "../../src/conformance-authorization.js";
+import { missingInputMessage } from "../../src/conformance-input.js";
+import { LOGIN_NEEDED_MESSAGE } from "../../src/conformance-login.js";
 import { WireObservationRecorder } from "../../src/mcp-conformance/wire-observations.js";
 import { PROTOCOL_CHECK_INTRUSIVENESS } from "../../src/server-features/check-intrusiveness.js";
 import { createFixtureHandler } from "../support/dual-era-fixture.js";
@@ -215,6 +219,9 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
     expect(check.status).toBe("skipped");
     expect(check.skipReason).toBe("could-not-run");
     expect(check.details?.httpStatus).toBe(401);
+    // A login wall is the gray setup gap, not a Warning.
+    expect(isAuthorizationRequiredCheck(check)).toBe(true);
+    expect(missingInputMessage(check)).toBe(LOGIN_NEEDED_MESSAGE);
   });
 
   it("could not run when a gateway answers in front of the server", async () => {
@@ -363,6 +370,48 @@ describe("withRecordedServerRequestsOnStream", () => {
       VERSION
     );
     expect(check).toBe(skipped);
+  });
+
+  const jsonOnly = notApplicableResult(meta, "json", {
+    sseAnswersSeen: 0,
+    serverRequests: [],
+  });
+
+  it.each([
+    ["a gateway answer", couldNotRunResult(meta, "gateway", { httpStatus: 502 })],
+    ["a timeout", couldNotRunResult(meta, "timed out")],
+  ])("fails a recorded request when discover got %s", (_, ownResult) => {
+    const observations = record(VERSION, [ELICIT, { jsonrpc: "2.0", id: 9, result: {} }]);
+    const [check] = withRecordedServerRequestsOnStream([ownResult], observations, VERSION);
+    expect(check!.status).toBe("failed");
+    expect(check!.details).toEqual({
+      sseAnswersSeen: 1,
+      serverRequests: [
+        { method: "elicitation/create", id: ELICIT.id, answering: "tools/list" },
+      ],
+    });
+  });
+
+  it("keeps discover's could-not-run when the recorded streams were clean", () => {
+    const ownResult = couldNotRunResult(meta, "timed out");
+    const observations = record(VERSION, [PROGRESS, { jsonrpc: "2.0", id: 9, result: {} }]);
+    const [check] = withRecordedServerRequestsOnStream([ownResult], observations, VERSION);
+    expect(check).toBe(ownResult);
+  });
+
+  it.each([
+    ["answers under another request's id", [PROGRESS, { jsonrpc: "2.0", id: "other", result: {} }]],
+    ["ends before its answer", [PROGRESS]],
+  ])("could not run when the only SSE answer %s", (_, messages) => {
+    const [check] = withRecordedServerRequestsOnStream(
+      [jsonOnly],
+      record(VERSION, messages),
+      VERSION
+    );
+    expect(verdict(check!)).toBe("could-not-run");
+    expect(check!.error?.message).toBe(
+      "The SSE stream answering tools/list ended before its final response, so no complete SSE answer could be checked for server requests"
+    );
   });
 
   it("leaves a check it did not grade alone", () => {

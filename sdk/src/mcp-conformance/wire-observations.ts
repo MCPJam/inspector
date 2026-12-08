@@ -38,6 +38,8 @@ export type ObservedRequestId = string | number | null | undefined;
 
 export interface SseStreamOrigin {
   requestMethod?: string;
+  /** The id of the request the stream answers, to find its final response. */
+  requestId?: ObservedRequestId;
   protocolVersion?: string;
 }
 
@@ -215,6 +217,7 @@ export class WireObservationRecorder {
       exchange.request.method === "POST" && exchange.response.sse
         ? {
             requestMethod,
+            requestId,
             protocolVersion: exchange.request.headers["mcp-protocol-version"],
           }
         : undefined;
