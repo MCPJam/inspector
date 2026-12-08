@@ -5,8 +5,10 @@
  * mock asks for sign-in and the person has none stored, connecting it answers
  * `oauthRequired` with the mock's hosted address as `serverUrl` (D16). MCPJam's
  * hosted OAuth flow then runs against that address, for discovery and the
- * `resource` parameter, and with no saved scopes it asks for every scope the
- * mock's metadata lists in `scopes_supported`.
+ * `resource` parameter. `MOCK_SIGN_IN_FLOW` makes it ask for every scope the
+ * mock's metadata lists in `scopes_supported`, not the one scope the mock's
+ * 401 challenge names (its base scopes), so signing in again grants a scope a
+ * run was missing.
  */
 import { mockIdFromPlaceholderUrl } from "@/shared/mock-address";
 import type { ServerWithName } from "./app-types";
@@ -32,11 +34,14 @@ export function isMockRow(server: Pick<ServerWithName, "config">): boolean {
  * method of its own, so its client-side mirrors would skip OAuth; and the
  * backend has just said this mock needs sign-in, after the person connected
  * it, so the Auto guard's "wait until the person confirms" is already met.
- * Whether the flow may redirect stays with `allowInteractiveOAuthFlow`.
+ * It asks for every scope in `scopes_supported`, read during the flow's
+ * discovery. Whether the flow may redirect stays with
+ * `allowInteractiveOAuthFlow`.
  */
 export const MOCK_SIGN_IN_FLOW = {
   forceInteractiveFlow: true,
   interactiveOAuthConfirmed: true,
+  requestEverySupportedScope: true,
 } as const;
 
 /**
@@ -55,7 +60,7 @@ export function mockSignInTarget(
   return {
     ...server,
     useOAuth: true,
-    // No saved profile: its scopes would replace "every scope the mock lists".
+    // No saved profile: the sign-in asks for every scope the mock lists.
     oauthFlowProfile: undefined,
     config: { ...config, url: failure.oauthServerUrl },
   };
