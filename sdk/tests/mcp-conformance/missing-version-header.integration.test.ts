@@ -44,13 +44,14 @@ interface FakeServerOptions {
     | "bare400"
     | "gateway502"
     | "hang"
-    | "unreachable";
+    | "unreachable"
+    | "cutOff";
   /** Every request answers this status with a JSON body (a login wall). */
   status?: number;
   /** `supportedVersions` in the server/discover result. */
   supportedVersions?: unknown;
   /** How a normal server/discover (with the header) is answered. */
-  discover?: "ok" | "error500" | "noVersions";
+  discover?: "ok" | "error500" | "noVersions" | "emptyVersions";
   protocolVersion?: string;
   customHeaders?: Record<string, string>;
 }
@@ -104,6 +105,12 @@ async function run(options: FakeServerOptions = {}): Promise<{
             error: { code: -32603, message: "Internal error" },
           });
         }
+        if (options.discover === "emptyVersions") {
+          return json(200, {
+            ...discover,
+            result: { ...discover.result, supportedVersions: [] },
+          });
+        }
         if (options.discover === "noVersions") {
           const { supportedVersions: _dropped, ...rest } = discover.result;
           return json(200, { ...discover, result: rest });
@@ -126,6 +133,16 @@ async function run(options: FakeServerOptions = {}): Promise<{
           });
         case "unreachable":
           throw new TypeError("fetch failed");
+        case "cutOff":
+          // HTTP 400 headers arrive, then the body read fails.
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new Error("connection reset"));
+              },
+            }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          );
         case "reject":
           return json(400, refusal(-32020));
         case "status200":
@@ -225,7 +242,7 @@ describe("S048 missing MCP-Protocol-Version header rejected", () => {
     }
   );
 
-  it.each(["error500", "noVersions"] as const)(
+  it.each(["error500", "noVersions", "emptyVersions"] as const)(
     "could not run on a wrong refusal when server/discover is %s",
     async (discover) => {
       const { check } = await run({ missing: "code32600", discover });
@@ -255,6 +272,13 @@ describe("S048 missing MCP-Protocol-Version header rejected", () => {
       );
     }
   );
+
+  it("could not run when the refusal body is cut off before its error", async () => {
+    const { check } = await run({ missing: "cutOff" });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("could not be read in full");
+    expect(check.details).toMatchObject({ httpStatus: 400 });
+  });
 
   it("W1: could not run when the server answers 401", async () => {
     const { check } = await run({ status: 401 });

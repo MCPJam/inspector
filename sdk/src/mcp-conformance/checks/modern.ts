@@ -1923,7 +1923,7 @@ function isPreHeaderVersion(version: unknown): boolean {
 
 /**
  * `supportedVersions` from a 2xx `server/discover` result, or `undefined` when
- * discovery failed or did not list them.
+ * discovery failed or listed none.
  */
 async function discoveredVersions(
   ctx: RawHttpCheckContext,
@@ -1938,7 +1938,10 @@ async function discoveredVersions(
   }
   if (discover.status < 200 || discover.status >= 300) return undefined;
   const supported = jsonRpcResult(discover)?.supportedVersions;
-  return Array.isArray(supported) ? supported : undefined;
+  // An empty list says nothing about older clients either.
+  return Array.isArray(supported) && supported.length > 0
+    ? supported
+    : undefined;
 }
 
 /**
@@ -2030,6 +2033,15 @@ async function runMissingVersionHeaderCheck(
       meta,
       `The server answered a request with no MCP-Protocol-Version header (HTTP ${result.status}). The spec allows this for a server that still supports clients older than 2025-06-18.`,
       rejectionDetails(result, error)
+    );
+  }
+
+  if (result.bodyError !== undefined && !error) {
+    // The answer was cut off before any error object was read.
+    return couldNotRunResult(
+      meta,
+      `The answer to a request with no MCP-Protocol-Version header could not be read in full (${result.bodyError}), so its error code is unknown`,
+      { ...rejectionDetails(result, error), bodyError: result.bodyError }
     );
   }
 
