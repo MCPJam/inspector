@@ -23,6 +23,68 @@ vi.mock("@/components/ui/json-editor", () => ({
 }));
 
 describe("ToolCallsPayloadInspector", () => {
+  it.each([null, 0])("shows incomplete call evidence with cap %s", (cap) => {
+    const argumentsCopy = { _truncated: true };
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "read", arguments: { path: "notes" } }]}
+        actual={[
+          { toolName: "read", toolCallId: "call-1", arguments: argumentsCopy },
+        ]}
+        traceMessages={[
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolName: "read",
+                toolCallId: "call-1",
+                input: argumentsCopy,
+                providerOptions: { mcpjam: { inexactArguments: true } },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolName: "read",
+                toolCallId: "call-1",
+                output: { type: "json", value: "contents" },
+              },
+            ],
+          },
+        ]}
+        comparisonOptions={{ argumentMatching: "exact", maxExtraToolCalls: cap }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: /1 read Couldn’t verify the expected arguments/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "Tool call list" })).getAllByRole(
+        "button",
+      ),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole("region", { name: "Expected arguments" }),
+    ).toHaveTextContent('{"path":"notes"}');
+    expect(
+      screen.getByRole("region", { name: "Observed arguments" }),
+    ).toHaveTextContent(JSON.stringify(argumentsCopy));
+    expect(screen.getByRole("region", { name: "Tool result" })).toHaveTextContent(
+      "contents",
+    );
+    const capWarning = screen.queryByText(
+      /The iteration exceeded the allowed number of extra calls/,
+    );
+    expect(capWarning !== null).toBe(cap === 0);
+  });
+
   it("joins duplicate-name outputs by stored call identity", () => {
     render(
       <ToolCallsPayloadInspector
@@ -79,7 +141,7 @@ describe("ToolCallsPayloadInspector", () => {
     const editors = within(card).getAllByTestId("json-editor");
     expect(editors).toHaveLength(3);
     expect(editors[0]).toHaveTextContent('{"expected":"first"}');
-    expect(editors[1]).toHaveTextContent('{"request":"first"}');
+    expect(editors[1]).toHaveTextContent('{"notOutput":"first args"}');
     for (const editor of editors) {
       expect(editor).toHaveAttribute("data-line-numbers", "true");
       expect(editor).toHaveAttribute("data-collapsible", "false");
@@ -100,7 +162,7 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(outputPane).getByTestId("json-editor")).not.toHaveTextContent(
       "second output",
     );
-    const fullRecord = within(outputPane).getByRole("button", { name: "Full record" });
+    const fullRecord = within(outputPane).getByRole("button", { name: "Full payload" });
     expect(fullRecord).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(fullRecord);
     expect(fullRecord).toHaveAttribute("aria-pressed", "true");
@@ -109,7 +171,7 @@ describe("ToolCallsPayloadInspector", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^2 read/ }));
     const secondOutputPane = screen.getByTestId("tool-call-output-pane");
-    expect(within(secondOutputPane).getByRole("button", { name: "Full record" }))
+    expect(within(secondOutputPane).getByRole("button", { name: "Full payload" }))
       .toHaveAttribute("aria-pressed", "false");
     expect(within(secondOutputPane).getByTestId("json-editor")).toHaveTextContent(
       "second output",
@@ -146,7 +208,7 @@ describe("ToolCallsPayloadInspector", () => {
 
     const card = screen.getByTestId("tool-call-payload-card");
     const outputPane = within(card).getByTestId("tool-call-output-pane");
-    const fullRecord = within(outputPane).getByRole("button", { name: "Full record" });
+    const fullRecord = within(outputPane).getByRole("button", { name: "Full payload" });
     const editor = within(outputPane).getByTestId("json-editor");
     const primaryText = editor.textContent ?? "";
     expect(primaryText).toContain("canonical result");
@@ -188,6 +250,32 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(card).getByTestId("tool-call-output-pane")).toHaveTextContent("ordinal output");
   });
 
+  it("does not reuse a trace call already matched by ID for an ID-less row", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[]}
+        actual={[
+          { toolName: "read", arguments: { file: "second" }, toolCallId: "second" },
+          { toolName: "read", arguments: { file: "first" } },
+        ]}
+        traceMessages={[
+          { role: "assistant", content: [
+            { type: "tool-call", toolName: "read", input: { file: "first" } },
+            { type: "tool-call", toolName: "read", toolCallId: "second", input: { file: "second" } },
+          ] },
+          { role: "tool", content: [
+            { type: "tool-result", toolCallId: "second", output: "second output" },
+          ] },
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId("tool-call-output-pane")).toHaveTextContent("second output");
+    fireEvent.click(screen.getByRole("button", { name: /^2 read/ }));
+    expect(screen.getByTestId("tool-call-output-pane")).toHaveTextContent("No output recorded");
+    expect(screen.getByRole("region", { name: "Observed arguments" })).toHaveTextContent('{"file":"first"}');
+  });
+
   it("shows missing output rather than reusing actual-call arguments", () => {
     render(
       <ToolCallsPayloadInspector
@@ -215,7 +303,7 @@ describe("ToolCallsPayloadInspector", () => {
     const outputPane = within(card).getByTestId("tool-call-output-pane");
     expect(within(outputPane).getByText("No output recorded for this call.")).toBeInTheDocument();
     expect(within(outputPane).queryByTestId("json-editor")).toBeNull();
-    expect(within(outputPane).queryByRole("button", { name: "Full record" })).toBeNull();
+    expect(within(outputPane).queryByRole("button", { name: "Full payload" })).toBeNull();
     expect(card).toHaveTextContent("Execution status unavailable");
   });
 
@@ -263,7 +351,7 @@ describe("ToolCallsPayloadInspector", () => {
     const card = screen.getByTestId("tool-call-payload-card");
     expect(card).toHaveTextContent("Execution failed");
     const outputPane = within(card).getByTestId("tool-call-output-pane");
-    const fullRecord = within(outputPane).getByRole("button", { name: "Full record" });
+    const fullRecord = within(outputPane).getByRole("button", { name: "Full payload" });
     const editor = within(outputPane).getByTestId("json-editor");
     expect(editor).toHaveTextContent("stored failure payload");
     fireEvent.click(fullRecord);
@@ -300,6 +388,78 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(card).getAllByTestId("json-editor")[0]).toHaveTextContent('{"query":"two"}');
     fireEvent.click(passing);
     expect(screen.getByTestId("tool-call-payload-card")).not.toHaveTextContent("Arguments didn’t match");
+  });
+
+  it("keeps only recorded calls in the list when comparison is off", () => {
+    const echo = { toolName: "echo", arguments: { message: "expected" } };
+    render(
+      <ToolCallsPayloadInspector
+        expected={[echo]}
+        actual={[echo]}
+        traceMessages={[]}
+        comparisonOptions={null}
+      />,
+    );
+
+    expect(within(screen.getByRole("list", { name: "Tool call list" })).getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByText("Expected call was not recorded.")).not.toBeInTheDocument();
+  });
+
+  it("shows the arguments used to find a mismatch when the trace request differs", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { message: "ready" } }]}
+        actual={[{ toolName: "echo", arguments: { message: "late" }, toolCallId: "call-1" }]}
+        traceMessages={[
+          { role: "assistant", content: [
+            { type: "tool-call", toolName: "echo", toolCallId: "call-1", input: { message: "ready" } },
+          ] },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Arguments didn’t match the expectation.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Observed arguments" })).toHaveTextContent('{"message":"late"}');
+  });
+
+  it.each([
+    { kind: "string", args: "recorded input" },
+    { kind: "array", args: ["recorded input"] },
+    { kind: "empty string", args: "" },
+  ])("reports an exact mismatch for a recorded $kind", ({ args }) => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: {} }]}
+        actual={[{ toolName: "echo", arguments: args }]}
+        traceMessages={[]}
+        comparisonOptions={{ argumentMatching: "exact" }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Arguments didn’t match the expectation."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Observed arguments" }),
+    ).toHaveTextContent(JSON.stringify(args));
+  });
+
+  it.each([
+    { kind: "string", args: "abc" },
+    { kind: "array", args: [1, 2, 3] },
+  ])("does not match a named argument against a $kind property", ({ args }) => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { length: 3 } }]}
+        actual={[{ toolName: "echo", arguments: args }]}
+        traceMessages={[]}
+        comparisonOptions={{ argumentMatching: "partial" }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Arguments didn’t match the expectation."),
+    ).toBeInTheDocument();
   });
 
   it("shows extra actual calls without an expectation", () => {
@@ -389,16 +549,27 @@ describe("ToolCallsPayloadInspector", () => {
     },
   );
 
-  it("preserves argument comparisons when an MCP tool named loadSkill uses an account alias", () => {
+  it("compares an account-aliased loadSkill alongside the built-in loadSkill", () => {
     render(
       <ToolCallsPayloadInspector
         expected={[{ toolName: "echo", arguments: { message: "expected" } }]}
         actual={[
+          { toolName: "loadSkill", arguments: {}, toolCallId: "builtin-call" },
           { toolName: "loadSkill", arguments: {}, toolCallId: "account-call" },
           { toolName: "echo", arguments: { message: "observed" } },
         ]}
         traceMessages={[]}
         traceSpans={[
+          {
+            id: "builtin-span",
+            name: "loadSkill",
+            category: "tool",
+            startMs: 0,
+            endMs: 1,
+            toolCallId: "builtin-call",
+            toolName: "loadSkill",
+            toolOrigin: "builtin",
+          },
           {
             id: "account-span",
             name: "fixture_loadSkill",
@@ -416,14 +587,15 @@ describe("ToolCallsPayloadInspector", () => {
 
     expect(
       screen.getByRole("button", {
-        name: "1 loadSkill The iteration exceeded the allowed number of extra calls.",
+        name: "2 loadSkill The iteration exceeded the allowed number of extra calls.",
       }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: "2 echo Arguments didn’t match the expectation.",
+        name: "3 echo Arguments didn’t match the expectation.",
       }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 loadSkill" })).toBeInTheDocument();
   });
 
   it("compares an explicitly expected skill call after skipping an exempt one", () => {
@@ -438,12 +610,12 @@ describe("ToolCallsPayloadInspector", () => {
         traceMessages={[]}
         traceSpans={[
           {
-            id: "load-skill",
-            name: "loadSkill",
+            id: "list-skill-files",
+            name: "listSkillFiles",
             category: "tool",
             startMs: 0,
             endMs: 1,
-            toolName: "loadSkill",
+            toolName: "listSkillFiles",
             toolOrigin: "builtin",
           },
         ]}

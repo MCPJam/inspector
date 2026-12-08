@@ -106,6 +106,7 @@ describe("CHECK_ERAS map", () => {
       "server-initialize",
       "ping",
       "logging-set-level",
+      "late-cancellation-tolerated",
       "server-sse-polling-session",
       "server-sse-streams-functional",
       "notification-post-accepted",
@@ -113,7 +114,9 @@ describe("CHECK_ERAS map", () => {
       "session-id-visible-ascii",
     ];
     const bothEras: MCPCheckId[] = [
+      "meta-key-prefix-format",
       "capabilities-consistent",
+      "meta-key-prefix-label-edges",
       "logging-capability-declared",
       // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
       "localhost-host-rebinding-rejected",
@@ -121,9 +124,22 @@ describe("CHECK_ERAS map", () => {
       "tools-list",
       "tools-input-schemas-valid",
       "prompts-list",
+      "prompt-embedded-resource-uri-valid",
+      "prompt-embedded-resource-text-or-blob",
+      "prompt-embedded-resource-mime-type",
+      "prompt-image-data-base64",
+      "prompt-audio-data-base64",
+      "prompt-image-mime-type-valid",
+      "prompt-audio-mime-type-valid",
       "resources-list",
+      "resource-uri-valid",
+      "resource-custom-uri-scheme-rfc3986",
       "completion-complete",
+      "completions-capability-declared",
       "protocol-invalid-method-error",
+      "error-response-echoes-request-id",
+      "progress-values-increase",
+      "progress-token-from-active-request",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
       "wire-schema-valid",

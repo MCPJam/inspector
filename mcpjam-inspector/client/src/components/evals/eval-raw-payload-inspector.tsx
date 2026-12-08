@@ -201,7 +201,7 @@ function FullPayloadPane({ source, value, hasPayload }: { source: string; value:
         <div
           ref={documentRef}
           role="region"
-          aria-label="Full JSON payload"
+          aria-label="Full payload"
           className="h-[270px] min-h-0 min-w-0 flex-none overflow-hidden rounded-md bg-background/80 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           data-testid="raw-payload-document"
         >

@@ -3,9 +3,9 @@ import {
   MATCH_OPTIONS_DEFAULTS,
   pairToolCalls,
   type EvalMatchOptions,
-  type EvalToolCall,
 } from "@mcpjam/sdk/matchers";
 import { isSkillToolName } from "@/shared/eval-matching";
+import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 
 export type ToolCallComparisonOptions = EvalMatchOptions & {
@@ -36,6 +36,7 @@ export type ToolCallPayloadItem = {
   hasOutput: boolean;
   output: unknown;
   fullRecord?: unknown;
+  argumentsUnverified?: true;
   comparison?:
     | "matched"
     | "argument-mismatch"
@@ -126,33 +127,31 @@ function matchableCallIndices(
   traceSpans: readonly EvalTraceSpan[],
 ): number[] | null {
   const expectedNames = new Set(expected.map(({ toolName }) => toolName));
-  const isUnassertedSkill = ({ toolName }: ToolCallPayloadSource) =>
-    isSkillToolName(toolName) && !expectedNames.has(toolName);
-  const allIndices = actual.map((_, index) => index);
-  if (!actual.some(isUnassertedSkill)) return allIndices;
-
-  const externalCallIds = new Set<string>();
-  const externalToolNames = new Set<string>();
-  for (const { category, toolName, toolOrigin, toolCallId } of traceSpans) {
-    if (category !== "tool") continue;
-    if (toolOrigin === "builtin" && toolName && isSkillToolName(toolName)) {
-      return allIndices.filter((index) => !isUnassertedSkill(actual[index]));
+  const toolSpans = traceSpans.filter(({ category }) => category === "tool");
+  const indices: number[] = [];
+  for (const [index, { toolName, toolCallId }] of actual.entries()) {
+    if (isSkillToolName(toolName) && !expectedNames.has(toolName)) {
+      // The span can use a model-facing alias for the same call.
+      const byId = toolCallId
+        ? toolSpans.filter((span) => span.toolCallId === toolCallId)
+        : [];
+      const hasSameNameCall = actual.some(
+        (call, i) => i !== index && call.toolName === toolName,
+      );
+      const spans =
+        byId.length || hasSameNameCall
+          ? byId
+          : toolSpans.filter(
+              (span) => !span.toolCallId && span.toolName === toolName,
+            );
+      const origins = new Set(spans.map(({ toolOrigin }) => toolOrigin));
+      if (origins.size !== 1) return null;
+      if (origins.has("builtin")) continue;
+      if (!origins.has("mcp") && !origins.has("native")) return null;
     }
-    if (toolOrigin === "mcp" || toolOrigin === "native") {
-      if (toolCallId) externalCallIds.add(toolCallId);
-      if (toolName) externalToolNames.add(toolName);
-    }
+    indices.push(index);
   }
-  // Account routing stores the server tool name on the actual call while
-  // the trace can keep the model-facing alias under the same call ID.
-  return actual.some(
-    (call) =>
-      isUnassertedSkill(call) &&
-      !externalToolNames.has(call.toolName) &&
-      !(call.toolCallId && externalCallIds.has(call.toolCallId)),
-  )
-    ? null
-    : allIndices;
+  return indices;
 }
 
 function compareCalls(
@@ -162,36 +161,31 @@ function compareCalls(
   traceSpans: readonly EvalTraceSpan[],
 ): {
   expectedCall?: ToolCallPayloadSource;
+  argumentsUnverified?: true;
   comparison?: ToolCallPayloadItem["comparison"];
 }[] {
   const matchableIndices =
     options && matchableCallIndices(expected, actual, traceSpans);
-  if (!options || !matchableIndices) {
-    return [
-      ...actual.map(() => ({})),
-      ...expected.map((expectedCall) => ({ expectedCall })),
-    ];
-  }
   const rows: ReturnType<typeof compareCalls> = actual.map(() => ({}));
+  if (!options || !matchableIndices) {
+    return rows;
+  }
   if (options.isNegativeTest) {
     for (const index of matchableIndices) rows[index].comparison = "unexpected";
     return rows;
   }
-  const toMatcherCall = (call: ToolCallPayloadSource): EvalToolCall => ({
-    toolName: call.toolName,
-    arguments: asRecord(call.arguments) ?? {},
-    failed: call.failed,
-  });
-  const matchableCalls = matchableIndices.map((index) =>
-    toMatcherCall(actual[index]),
-  );
+  const matchableCalls = matchableIndices.map((index) => actual[index]);
   const retries = findToolCallRetries(matchableCalls);
   const retriedIndices = new Set(retries.map(({ actualIndex }) => actualIndex));
   const gradedIndices = matchableCalls.flatMap((_, index) =>
     retriedIndices.has(index) ? [] : [index],
   );
-  const { expectedToActual, argumentMismatchExpected } = pairToolCalls(
-    expected.map(toMatcherCall),
+  const {
+    expectedToActual,
+    argumentMismatchExpected,
+    unverifiedArgumentPairs,
+  } = pairToolCalls(
+    expected,
     gradedIndices.map((index) => matchableCalls[index]),
     options.toolCallOrder ?? MATCH_OPTIONS_DEFAULTS.toolCallOrder,
     options.argumentMatching ?? MATCH_OPTIONS_DEFAULTS.argumentMatching,
@@ -219,13 +213,18 @@ function compareCalls(
         : "matched",
     };
   }
+  for (const [expectedIndex, gradedIndex] of unverifiedArgumentPairs) {
+    const row = rows[matchableIndices[gradedIndices[gradedIndex]]];
+    row.expectedCall = expected[expectedIndex];
+    row.argumentsUnverified = true;
+  }
   for (const { actualIndex, retriedByIndex } of [...retries].reverse()) {
     rows[matchableIndices[actualIndex]] = {
       expectedCall: rows[matchableIndices[retriedByIndex]].expectedCall,
     };
   }
   expected.forEach((expectedCall, index) => {
-    if (!expectedToActual.has(index))
+    if (!expectedToActual.has(index) && !unverifiedArgumentPairs.has(index))
       rows.push({ expectedCall, comparison: "missing" });
   });
   return rows;
@@ -256,23 +255,49 @@ export function resolveToolCallPayloads({
       typeof result.toolCallId !== "string" ||
       !excludedIds.has(result.toolCallId),
   );
-  const rows = compareCalls(expected, actual, comparisonOptions, traceSpans);
+  // The saved call list omits grading-only metadata. Recover it from the trace.
+  const inexactCallIds = new Set(
+    comparisonOptions
+      ? extractToolCallsFromConversation({ messages: traceMessages }).flatMap(
+          ({ toolCallId, inexactArguments }) =>
+            toolCallId && inexactArguments ? [toolCallId] : [],
+        )
+      : [],
+  );
+  const gradedActual = actual.map((call) =>
+    call.toolCallId && inexactCallIds.has(call.toolCallId)
+      ? { ...call, inexactArguments: true }
+      : call,
+  );
+  const rows = compareCalls(
+    expected,
+    gradedActual,
+    comparisonOptions,
+    traceSpans,
+  );
   const resultsHaveIds = traceResults.some(
     (result) => typeof result.toolCallId === "string",
   );
+  const actualIds = new Set(actual.map(({ toolCallId }) => toolCallId));
 
-  return rows.map(({ expectedCall, comparison }, ordinal) => {
+  return rows.map(({ expectedCall, comparison, argumentsUnverified }, ordinal) => {
     const actualCall = actual[ordinal];
     const actualTraceIndex = actualCall?.toolCallId
       ? traceCalls.findIndex(
           (call) => call.toolCallId === actualCall.toolCallId,
         )
       : -1;
+    const positionalCall = traceCalls[ordinal];
+    const canUsePosition =
+      actual.length === traceCalls.length &&
+      positionalCall?.toolName === actualCall?.toolName &&
+      !(typeof positionalCall?.toolCallId === "string" &&
+        actualIds.has(positionalCall.toolCallId));
     const traceIndex = !actualCall
       ? -1
       : actualCall.toolCallId
         ? actualTraceIndex
-        : actual.length === traceCalls.length
+        : canUsePosition
           ? ordinal
           : -1;
     const traceCall = traceCalls[traceIndex];
@@ -303,6 +328,8 @@ export function resolveToolCallPayloads({
 
     const hasTraceRequest = hasOwn(traceCall, "input");
     const hasActualRequest = hasOwn(asRecord(actualCall), "arguments");
+    const comparedArguments =
+      comparison === "matched" || comparison === "argument-mismatch";
     const recorded = resultData(traceResult);
     const callId = identity ?? `ordinal-${traceIndex}`;
 
@@ -319,14 +346,19 @@ export function resolveToolCallPayloads({
         (typeof traceCall?.toolName === "string" && traceCall.toolName) ||
         actualCall?.toolName,
       hasCall: Boolean(traceCall || actualCall),
-      hasRequest: hasTraceRequest || hasActualRequest,
-      request: hasTraceRequest ? traceCall.input : actualCall?.arguments,
+      hasRequest: comparedArguments || hasTraceRequest || hasActualRequest,
+      request: comparedArguments
+        ? actualCall?.arguments ?? {}
+        : hasTraceRequest
+          ? traceCall.input
+          : actualCall?.arguments,
       hasExpectation: Boolean(expectedCall),
       expectation: expectedCall?.arguments,
       failed: actualCall?.failed === true || isFailedResult(traceResult),
       hasOutput: recorded.hasOutput,
       output: recorded.value,
       fullRecord: recorded.fullRecord,
+      argumentsUnverified,
       comparison,
     };
   });

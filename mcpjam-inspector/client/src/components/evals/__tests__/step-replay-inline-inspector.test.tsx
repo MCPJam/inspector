@@ -194,6 +194,46 @@ describe("StepReplayView inline inspector", () => {
     expect(screen.getByText('Response contains "recorded expectation"')).toBeInTheDocument();
   });
 
+  it("shows the observed assistant response text for a passed response assertion", () => {
+    const responseStep: TestStep = {
+      id: "response-assert",
+      kind: "assert",
+      assertion: { type: "responseContains", needle: "owl-orbit-ready" },
+    };
+    render(
+      <StepReplayView
+        steps={[responseStep]}
+        inlineInspector
+        stepEvidenceById={
+          new Map([
+            [
+              responseStep.id,
+              {
+                observedResponse: "echo: owl-orbit-ready",
+                expectedToolCalls: [],
+                actualToolCalls: [],
+                toolMessages: [],
+              },
+            ],
+          ])
+        }
+        stepResults={[
+          { stepId: responseStep.id, stepIndex: 0, kind: "assert", status: "ok" },
+        ]}
+        stepResultsAuthoritative
+      />,
+    );
+
+    const panel = screen.getByTestId("step-inline-inspector");
+    expect(within(panel).getByText("Observed")).toBeInTheDocument();
+    expect(within(panel).getByText("echo: owl-orbit-ready")).toBeInTheDocument();
+    expect(within(panel).queryByText("Unavailable")).toBeNull();
+    const copyExpected = within(panel).getByRole("button", { name: "Copy expected value" });
+    expect(copyExpected).toHaveClass("shrink-0");
+    expect(copyExpected).not.toHaveClass("absolute");
+    expect(copyExpected.previousElementSibling).toHaveClass("whitespace-pre-wrap", "break-words", "flex-1");
+  });
+
   it("keeps a persisted pending assertion unavailable instead of falling back to an artifact pass", () => {
     const recordedAssertion: EvalTraceBrowserInteractionStepView = {
       toolCallId: "assertion-call",

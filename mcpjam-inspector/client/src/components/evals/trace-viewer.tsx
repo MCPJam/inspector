@@ -23,6 +23,7 @@ import type {
   EvalTraceWidgetRenderObservationView,
 } from "@/shared/eval-trace";
 import { evalTraceVideoMetaZ } from "@/shared/eval-trace";
+import { isHiddenTimelineSpan } from "./turn-trace-spans";
 import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
@@ -32,6 +33,7 @@ import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import type { DisplayMode } from "@/stores/ui-playground-store";
 import {
   adaptTraceToUiMessages,
+  getHarnessModelRequests,
   type TraceEnvelope,
   type AdaptedTraceResult,
   type TraceMessage,
@@ -71,6 +73,7 @@ import {
 import { TraceToolCallAccounts } from "./run-accounts-context";
 import type { TraceRawRequestPayloadHistory } from "./trace-raw-view";
 import { TraceRawView } from "./trace-raw-view";
+import { HarnessRequestSummary } from "./harness-request-summary";
 import { EvalRawPayloadInspector } from "./eval-raw-payload-inspector";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import type { TraceDetailPlacement } from "./use-trace-detail-direction";
@@ -158,7 +161,7 @@ interface TraceViewerProps {
   expectedToolCalls?: TraceViewerEvalToolCall[];
   /** Tool calls observed for this iteration; enables the Tools tab. */
   actualToolCalls?: TraceViewerEvalToolCall[];
-  /** Existing expected-vs-actual argument check result for this iteration. */
+  /** Tool-call matching options. Null disables comparison; omission uses defaults. */
   toolCallComparisonOptions?: ToolCallComparisonOptions | null;
   /** Authored step list (the run's testCaseSnapshot). When present, enables the
    *  step-aligned "Steps" tab — one row per step, mirroring the left pane. */
@@ -311,14 +314,19 @@ function getTraceMessages(
 }
 
 function getRecordedSpans(
-  trace: TraceEnvelope | TraceMessage | TraceMessage[] | null
+  trace: TraceEnvelope | TraceMessage | TraceMessage[] | null,
+  forTimeline = false
 ): EvalTraceSpan[] | undefined {
   if (!trace || Array.isArray(trace)) return undefined;
   if (typeof trace !== "object") return undefined;
   if (!("spans" in trace)) return undefined;
   const raw = (trace as TraceEnvelope).spans;
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  return raw as EvalTraceSpan[];
+  if (!Array.isArray(raw)) return undefined;
+  // Only the timeline leaves rows out; Raw and the failure marks read all.
+  const spans = forTimeline
+    ? raw.filter((span) => !isHiddenTimelineSpan(span))
+    : raw;
+  return spans.length > 0 ? spans : undefined;
 }
 
 type TraceTurnRuntime = {
@@ -507,7 +515,7 @@ export function TraceViewer({
     [evaluateIterationEvidence, steps, trace],
   );
   const effectiveViewMode = forcedViewMode ?? viewMode;
-  const recordedSpans = useMemo(() => getRecordedSpans(trace), [trace]);
+  const recordedSpans = useMemo(() => getRecordedSpans(trace, true), [trace]);
   // Marked from the trace's own failure records, so the diff reads an
   // identical call after a failed one as its retry, as the verdict did.
   const gradedActualToolCalls = useMemo(
@@ -533,6 +541,7 @@ export function TraceViewer({
     () => getTraceTurnRuntimeByPromptIndex(trace),
     [trace]
   );
+  const harnessRequests = useMemo(() => getHarnessModelRequests(trace), [trace]);
   const turnEventByPromptIndex = useMemo(
     () => traceTurnEventsByPromptIndex(trace),
     [trace]
@@ -970,6 +979,11 @@ export function TraceViewer({
           </div>
         ) : null}
 
+        {(effectiveViewMode === "timeline" || effectiveViewMode === "raw") &&
+          harnessRequests.length > 0 && (
+            <HarnessRequestSummary requests={harnessRequests} />
+          )}
+
         {effectiveViewMode === "raw" && (
           <div
             className={cn(
@@ -1120,6 +1134,11 @@ export function TraceViewer({
                   hasRecordedSpans ? timelineViewportMaxMs : undefined
                 }
                 turnRuntimeByPromptIndex={turnRuntimeByPromptIndex}
+                turnSummaries={
+                  !Array.isArray(trace) && "turns" in trace
+                    ? trace.turns
+                    : undefined
+                }
                 turnEventByPromptIndex={turnEventByPromptIndex}
                 fillContent={fillContent}
                 detailPlacement={traceDetailPlacement}

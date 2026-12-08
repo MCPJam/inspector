@@ -31,4 +31,10 @@ export const OAUTH_CHECK_FEATURES = {
   oauth_unauthenticated_challenge: ["auth.oauth"],
   oauth_resource_metadata_challenge: ["auth.resource-metadata-challenge"],
   oauth_stale_session_rejection: ["transport-behavior.session-expiry"],
+  // Grades the status code alone. `auth.step-up` also needs the
+  // `insufficient_scope` challenge and its scopes, which this never reads.
+  oauth_insufficient_scope_403: "excluded",
+  // Refresh token rotation is an authorization server rule with no feature
+  // row of its own.
+  oauth_refresh_token_rotation: "excluded",
 } as const satisfies OAuthCheckFeatureMap;
