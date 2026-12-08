@@ -34,7 +34,6 @@ import {
   inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcMessages,
-  jsonRpcResult,
   type RawHttpResult,
 } from "../raw-http.js";
 import { needsSetupDetails } from "../../conformance-input.js";
@@ -80,6 +79,32 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** The answer with every SSE event cut off before its blank line left out: those were never dispatched. */
+function dispatched(result: RawHttpResult): RawHttpResult {
+  return result.sse
+    ? { ...result, sse: result.sse.filter((event) => event.terminated) }
+    : result;
+}
+
+function isResponse(record: Record<string, unknown>): boolean {
+  return record.id !== undefined && ("result" in record || "error" in record);
+}
+
+/**
+ * Whether `record` is the response to the request `result` answers. When the
+ * capture has no request id, any response counts.
+ */
+function answersOwnRequest(
+  result: RawHttpResult,
+  record: Record<string, unknown>
+): boolean {
+  const requestId = asRecord(result.exchange?.request?.json)?.id;
+  return (
+    isResponse(record) &&
+    (requestId === undefined || String(record.id) === String(requestId))
+  );
+}
+
 /**
  * The notifications on a response before its final JSON-RPC response, in
  * stream order. Anything after the response is not covered by the rule.
@@ -91,17 +116,12 @@ export function notificationsBeforeResponse(
   // The rule covers an SSE response stream only: a plain JSON body that looks
   // like a notification is not one sent on a stream.
   if (!result.sse) return notifications;
-  // An SSE event cut off before its blank line was never dispatched.
-  const delivered = {
-    ...result,
-    sse: result.sse.filter((event) => event.terminated),
-  };
-  for (const message of jsonRpcMessages(delivered)) {
+  for (const message of jsonRpcMessages(dispatched(result))) {
     const record = asRecord(message);
     if (!record) continue;
-    if (record.id !== undefined && ("result" in record || "error" in record)) {
-      break;
-    }
+    // A response to another request is not this request's final response.
+    if (answersOwnRequest(result, record)) break;
+    if (isResponse(record)) continue;
     if (
       record.jsonrpc === "2.0" &&
       typeof record.method === "string" &&
@@ -133,11 +153,19 @@ function unfinishedCall(
       ),
     };
   }
-  const result = jsonRpcResult(response);
-  const error = jsonRpcError(response);
+  const delivered = dispatched(response);
+  const own = jsonRpcMessages(delivered)
+    .map((message) => asRecord(message))
+    .find(
+      (record): record is Record<string, unknown> =>
+        record !== undefined && answersOwnRequest(response, record)
+    );
+  const result = asRecord(own?.result);
+  const error = jsonRpcError(delivered);
   if (
     !response.bodyError &&
-    !error &&
+    own !== undefined &&
+    !("error" in own) &&
     result?.resultType === "complete" &&
     result.isError !== true
   ) {

@@ -286,6 +286,42 @@ describe("S494 stream notifications belong to the request", () => {
     expect(check.skipReason).toBe("could-not-run");
   });
 
+  it("reads past a response to another request", async () => {
+    const { fetchFn } = server((body) =>
+      sse(
+        log(),
+        { jsonrpc: "2.0", id: "someone-else", result: { resultType: "complete" } },
+        { jsonrpc: "2.0", method: "notifications/tools/list_changed" },
+        result(body.id)
+      )
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("failed");
+    expect(check.details?.unrelatedNotifications).toEqual([
+      "notifications/tools/list_changed",
+    ]);
+  });
+
+  it("could not run when only another request's response came", async () => {
+    const { fetchFn } = server(() => sse(log(), result("someone-else")));
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+  });
+
+  it("could not run when the final result is cut off before its blank line", async () => {
+    const { fetchFn } = server(
+      (body) =>
+        new Response(
+          `event: message\ndata: ${JSON.stringify(log())}\n\nevent: message\ndata: ${JSON.stringify(result(body.id))}`,
+          { headers: { "Content-Type": "text/event-stream" } }
+        )
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+  });
+
   it("stops without a verdict when the run is cancelled during the call", async () => {
     const controller = new AbortController();
     const { fetchFn } = server(() => {
