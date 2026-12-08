@@ -471,6 +471,31 @@ describe("S493 no server requests on the listen stream", () => {
     });
   });
 
+  it("does not fail when the listen request never gets an answer", async () => {
+    const serverUrl = await serve(createSubscriptionFixtureHandler());
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: [NO_REQUESTS],
+      readinessIds: [],
+      checkTimeout: 10_000,
+      // The connection drops before any response header arrives.
+      fetchFn: async (url, init) => {
+        if (
+          new Headers(init?.headers).get("Mcp-Method") ===
+          "subscriptions/listen"
+        ) {
+          throw new TypeError("fetch failed");
+        }
+        return await fetch(url, init);
+      },
+    }).run();
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+    expect(check.error?.message).toContain("fetch failed");
+  });
+
   it("does not pass an event stream sent with an error status", async () => {
     const serverUrl = await serve(
       createMisbehavingSubscriptionHandler("error-status-stream")

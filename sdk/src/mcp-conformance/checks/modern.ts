@@ -2900,7 +2900,18 @@ async function runNoRequestsOnListenStreamCheck(
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-no-requests-on-listen-stream"];
   const startedAt = Date.now();
-  const probe = await subscriptionOnce(ctx, state);
+  let probe: SubscriptionProbe;
+  try {
+    probe = await subscriptionOnce(ctx, state);
+  } catch (error) {
+    // A listen request that never got an answer saw no message at all.
+    ctx.config.signal?.throwIfAborted();
+    if (!isUnreachable(error) && !isUnansweredRequest(error)) throw error;
+    return couldNotRunResult(
+      meta,
+      `The ${LISTEN_METHOD} request got no answer, so no stream was opened to check: ${errorMessage(error)}`
+    );
+  }
   const observation = probe.observation;
   const requests = (observation?.messages ?? []).flatMap(
     (message) => serverRequest(message, LISTEN_METHOD) ?? []
