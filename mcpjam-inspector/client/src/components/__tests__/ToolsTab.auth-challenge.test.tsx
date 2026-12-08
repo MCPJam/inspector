@@ -206,7 +206,12 @@ async function runTool(
         name,
         inputSchema: {
           type: "object",
-          properties: orderId ? { orderId: { type: "string" } } : {},
+          properties: orderId
+            ? {
+                orderId: { type: "string" },
+                status: { type: "string", default: "closed" },
+              }
+            : {},
           ...(orderId ? { required: ["orderId"] } : {}),
         },
         annotations: { readOnlyHint },
@@ -226,6 +231,7 @@ async function runTool(
     fireEvent.change(await screen.findByPlaceholderText("Enter orderId"), {
       target: { value: orderId },
     });
+    fireEvent.click(screen.getByRole("checkbox", { name: "skip" }));
   }
   await waitFor(() =>
     expect(screen.getByRole("button", { name: /^run/i })).toBeInTheDocument(),
@@ -316,6 +322,7 @@ describe("ToolsTab mid-session sign-in", () => {
       />,
     );
     expect(await screen.findByDisplayValue("order-123")).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "skip" })).toBeChecked();
     expect(sessionStorage.getItem("mcp-scope-step-up-replay-v1")).toBeNull();
     expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
 

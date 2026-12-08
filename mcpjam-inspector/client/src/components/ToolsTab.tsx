@@ -632,13 +632,20 @@ export function ToolsTab({
         restoring?.toolName === selectedTool ? restoring.parameters : undefined;
       restoringInputsRef.current = null;
       formSelectionRef.current = selectedTool;
-      setFormFields((current) =>
-        applyParamsToFields(
-          generateFormFieldsFromSchema(tools[selectedTool].inputSchema),
+      setFormFields((current) => {
+        const fields = generateFormFieldsFromSchema(
+          tools[selectedTool].inputSchema,
+        );
+        const parameters =
           restoredParameters ??
-            (sameTool ? buildParametersFromFields(current) : {}),
-        ),
-      );
+          (sameTool ? buildParametersFromFields(current) : undefined);
+        if (!parameters) return fields;
+        return applyParamsToFields(fields, parameters).map((field) =>
+          !field.required && field.isSet && !Object.hasOwn(parameters, field.name)
+            ? { ...field, isSet: false }
+            : field,
+        );
+      });
     }
   }, [selectedTool, tools]);
 
