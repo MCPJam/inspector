@@ -56,7 +56,6 @@ import {
   normalizeImportHostedOAuthTokens,
   type ImportHostedOAuthTokensRequest,
 } from "@/lib/apis/hosted-oauth-import-tokens-api";
-import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-api";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import { captureServerDetailModalOAuthResume } from "@/lib/server-detail-modal-resume";
 import { captureCurrentReturnPath } from "@/lib/app-navigation";
@@ -1801,8 +1800,15 @@ async function createHostedOAuthSessionIfNeeded(input: {
   /** Concrete version resolved for this flow before leaving the page. */
   protocolVersion: OAuthProtocolVersion;
   shouldContinue?: () => boolean;
+  hasClientSecret?: boolean;
 }): Promise<string | undefined> {
-  if (!HOSTED_MODE) {
+  // In local/desktop mode, a server with a saved OAuth client secret must still
+  // create a backend session so Convex resolves the secret server-side during
+  // token exchange instead of calling the creator-only reveal endpoint from the
+  // browser.
+  const needsServerSideSecretExchange =
+    input.hasClientSecret === true && !input.state.clientSecret;
+  if (!HOSTED_MODE && !needsServerSideSecretExchange) {
     return undefined;
   }
 
@@ -1990,7 +1996,6 @@ export class MCPOAuthProvider implements OAuthClientProvider {
   private customClientSecret?: string;
   private convexBinding?: MCPOAuthProviderConvexBinding;
   private runtimeClientSecret?: string;
-  private storedClientSecretPromise?: Promise<string | undefined>;
 
   constructor(
     serverName: string,
@@ -2088,21 +2093,7 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     if (this.runtimeClientSecret) {
       return this.runtimeClientSecret;
     }
-    if (!this.convexBinding?.hasClientSecret) {
-      return undefined;
-    }
-    if (!this.storedClientSecretPromise) {
-      this.storedClientSecretPromise = fetchOAuthClientSecret({
-        projectId: this.convexBinding.projectId,
-        serverId: this.convexBinding.serverId,
-      })
-        .then((result) => result.clientSecret)
-        .catch((error) => {
-          this.storedClientSecretPromise = undefined;
-          throw error;
-        });
-    }
-    return this.storedClientSecretPromise;
+    return undefined;
   }
 
   async clientInformation() {
@@ -2964,6 +2955,7 @@ export async function initiateOAuth(
           configuredResourceUrl: oauthResourceUrl,
           protocolVersion,
           shouldContinue: control?.shouldContinue,
+          hasClientSecret: options.hasClientSecret,
         });
         assertCurrent();
         await persistOAuthStateArtifacts(provider, getState());

@@ -3032,20 +3032,8 @@ describe("mcp-oauth", () => {
       );
     });
 
-    it("loads stored preregistered client secrets from the encrypted server-secret API", async () => {
+    it("does not call the creator-only client-secret reveal API during local OAuth connect", async () => {
       vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "false");
-      authFetch.mockResolvedValueOnce(
-        createJsonResponse({
-          success: true,
-          clientSecret: "encrypted-table-secret",
-        })
-      );
-      const importApi = await import(
-        "@/lib/apis/hosted-oauth-import-tokens-api"
-      );
-      const importSpy = vi
-        .spyOn(importApi, "importHostedOAuthTokens")
-        .mockResolvedValue({ expiresAt: null, kind: "generic" });
 
       const { MCPOAuthProvider } = await import("../mcp-oauth");
       const provider = new MCPOAuthProvider(
@@ -3062,72 +3050,122 @@ describe("mcp-oauth", () => {
       );
 
       const clientInformation = await provider.clientInformation();
-      expect(clientInformation).toMatchObject({
+      expect(clientInformation).toEqual({
         client_id: "client-from-arg",
-        client_secret: "encrypted-table-secret",
       });
-      expect(authFetch).toHaveBeenCalledWith(
+      expect(authFetch).not.toHaveBeenCalledWith(
         "/api/web/oauth/client-secret",
-        expect.objectContaining({
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            projectId: "proj_xyz",
-            serverId: "srv_abc",
-          }),
-        })
+        expect.anything()
       );
-      expect(localStorage.getItem("mcp-client-asana") ?? "").not.toContain(
-        "encrypted-table-secret"
+      expect(provider.clientMetadata.token_endpoint_auth_method).toBe(
+        "client_secret_basic"
       );
-
-      await provider.saveTokens({
-        access_token: "freshly-issued",
-        token_type: "Bearer",
-      });
-
-      expect(authFetch).toHaveBeenCalledTimes(1);
-      expect(importSpy.mock.calls[0][0]).toMatchObject({
-        clientInformation: {
-          clientId: "client-from-arg",
-          clientSecret: "encrypted-table-secret",
-        },
-      });
     });
 
-    it("retries stored preregistered client secret fetches after transient failures", async () => {
+    it("creates a backend OAuth session in local mode when connecting with a saved client secret", async () => {
       vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "false");
-      authFetch
-        .mockRejectedValueOnce(new Error("temporary outage"))
-        .mockResolvedValueOnce(
-          createJsonResponse({
-            success: true,
-            clientSecret: "encrypted-table-secret",
-          })
-        );
+      vi.resetModules();
 
-      const { MCPOAuthProvider } = await import("../mcp-oauth");
-      const provider = new MCPOAuthProvider(
-        "asana",
-        "https://mcp.asana.com/sse",
-        "client-from-arg",
-        undefined,
-        {
+      localStorage.setItem(
+        "mcp-hosted-oauth-pending",
+        JSON.stringify({
+          surface: "project",
           projectId: "proj_xyz",
           serverId: "srv_abc",
-          kind: "generic",
-          hasClientSecret: true,
-        }
+          serverName: "asana",
+          serverUrl: "https://mcp.asana.com/sse",
+          accessScope: "project_member",
+          startedAt: Date.now(),
+        })
       );
 
-      await expect(provider.clientInformation()).rejects.toThrow(
-        "temporary outage"
-      );
-      await expect(provider.clientInformation()).resolves.toMatchObject({
-        client_id: "client-from-arg",
-        client_secret: "encrypted-table-secret",
+      const sessionToken = await import("@/lib/session-token");
+      const localAuthFetch = sessionToken.authFetch as ReturnType<typeof vi.fn>;
+      localAuthFetch.mockImplementation((input: RequestInfo | URL) => {
+        const url = getUrlString(input);
+        if (url === "/api/web/oauth/session") {
+          return Promise.resolve(
+            createJsonResponse({
+              success: true,
+              sessionId: "sess_saved_secret_local",
+            })
+          );
+        }
+        return Promise.resolve(createJsonResponse({}));
       });
-      expect(authFetch).toHaveBeenCalledTimes(2);
+
+      const contextModule = await import("@/lib/apis/web/context");
+      contextModule.setApiContext({
+        projectId: "proj_xyz",
+        serverIdsByName: { asana: "srv_abc" },
+        getAccessToken: async () => null,
+      });
+
+      mockRunOAuthStateMachine.mockImplementationOnce(async (config: any) => {
+        const creds = await config.loadPreregisteredCredentials();
+        expect(creds).toEqual({
+          clientId: "asana-preregistered-client",
+          clientSecret: undefined,
+        });
+        config.updateState({
+          clientId: creds.clientId,
+          codeVerifier: "verifier-local-saved-secret",
+          state: "issued-state-123",
+          authorizationUrl:
+            "https://auth.example.com/authorize?state=issued-state-123",
+          authorizationServerMetadata: {
+            issuer: "https://auth.example.com",
+          },
+        });
+        await config.onAuthorizationRequest({
+          authorizationUrl:
+            "https://auth.example.com/authorize?state=issued-state-123",
+        });
+        return {
+          completed: false,
+          redirected: true,
+          state: config.getState(),
+        };
+      });
+
+      const { initiateOAuth, MCPOAuthProvider } = await import("../mcp-oauth");
+      vi.spyOn(
+        MCPOAuthProvider.prototype,
+        "redirectToAuthorization"
+      ).mockResolvedValue(undefined);
+
+      const result = await initiateOAuth({
+        serverName: "asana",
+        serverUrl: "https://mcp.asana.com/sse",
+        clientId: "asana-preregistered-client",
+        hasClientSecret: true,
+      } as never);
+
+      expect(result.success).toBe(true);
+      expect(localAuthFetch).not.toHaveBeenCalledWith(
+        "/api/web/oauth/client-secret",
+        expect.anything()
+      );
+      const sessionCall = localAuthFetch.mock.calls.find(
+        ([input]) => getUrlString(input) === "/api/web/oauth/session"
+      );
+      expect(sessionCall).toBeDefined();
+      const sessionBody = JSON.parse(String(sessionCall?.[1]?.body ?? "{}"));
+      expect(sessionBody).toMatchObject({
+        projectId: "proj_xyz",
+        serverId: "srv_abc",
+        codeVerifier: "verifier-local-saved-secret",
+        clientInformation: {
+          clientId: "asana-preregistered-client",
+        },
+        accessScope: "project_member",
+      });
+      expect(sessionBody.clientInformation).not.toHaveProperty("clientSecret");
+
+      const updatedMarker = JSON.parse(
+        localStorage.getItem("mcp-hosted-oauth-pending") ?? "{}"
+      );
+      expect(updatedMarker.sessionId).toBe("sess_saved_secret_local");
     });
 
     it("rechecks identity immediately before token import", async () => {
