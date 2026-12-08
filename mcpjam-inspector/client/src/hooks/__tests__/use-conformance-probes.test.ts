@@ -21,6 +21,8 @@ const inputRequiredProbe = { toolName: "ask" };
 const loggingCapabilityProbe = { toolName: "capability-log" };
 const streamNotificationsProbe = { toolName: "stream-log" };
 const S494 = "modern-stream-notifications-relate-to-request";
+const missingNameHeaderErrorCodeProbe = { toolName: "hello" };
+const S128 = "modern-missing-name-header-error-code";
 const tasksProbe = {
   toolName: "long-job",
   arguments: { seconds: 2 },
@@ -103,7 +105,28 @@ describe("probesForRun", () => {
     ).toEqual({ logProbe });
   });
 
+  it("routes the missing Mcp-Name error code check's tool separately", () => {
+    const toolCallProbe = { toolName: "weather" };
+    const probes = { toolCallProbe, missingNameHeaderErrorCodeProbe };
+    // With its own tool the check does not call the output check's tool.
+    expect(probesForRun(probes, [S128], "2026-07-28")).toEqual({
+      missingNameHeaderErrorCodeProbe,
+    });
+    expect(probesForRun({ toolCallProbe }, [S128], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(probesForRun(probes, [S128], "2025-11-25")).toEqual({});
+    expect(
+      probesForRun(
+        probes,
+        ["modern-tool-output-schema-conformant"],
+        "2026-07-28",
+      ),
+    ).toEqual({ toolCallProbe });
+  });
+
   it("maps each check to the tool it calls", () => {
+    expect(probeKeyFor(S128)).toBe("toolCallProbe");
     expect(probeKeyFor(S494)).toBe("logProbe");
     expect(probeKeyFor("logging-capability-declared")).toBe("logProbe");
     expect(probeKeyFor("modern-logs-require-log-level")).toBe("logProbe");
@@ -264,6 +287,25 @@ describe("probesAfterRun", () => {
       probesAfterRun(saved, draft, { protocol: [S494] }, "2026-07-28"),
     ).toEqual(draft);
   });
+
+  it("keeps the missing Mcp-Name error code override unless that check ran", () => {
+    const saved = { missingNameHeaderErrorCodeProbe };
+    const draft = { missingNameHeaderErrorCodeProbe: { toolName: "new-hello" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-logs-require-log-level"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S128] }, "2025-11-25"),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S128] }, "2026-07-28"),
+    ).toEqual(draft);
+  });
 });
 
 describe("useConformanceProbeStore", () => {
@@ -305,6 +347,19 @@ describe("useConformanceProbeStore", () => {
     act(() => result.current.setProbes("alpha", { streamNotificationsProbe }));
     expect(result.current.probesFor("alpha")).toEqual({
       streamNotificationsProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
+  });
+  it("keeps the missing Mcp-Name error code check's tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const { result } = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      result.current.setProbes("alpha", { missingNameHeaderErrorCodeProbe }),
+    );
+    expect(result.current.probesFor("alpha")).toEqual({
+      missingNameHeaderErrorCodeProbe,
     });
     expect(
       window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
@@ -589,5 +644,27 @@ describe("stream notifications check input (S494)", () => {
 
   it("is missing when neither tool is chosen", () => {
     expect(probeInputStatus(STREAM_CHECK, {})).toBe("missing");
+  });
+});
+
+describe("missing Mcp-Name error code check input (S128)", () => {
+  const NAME_CHECK = "modern-missing-name-header-error-code";
+
+  it("is set by the output check's tool when it has no tool of its own", () => {
+    expect(
+      probeInputStatus(NAME_CHECK, { toolCallProbe: { toolName: "weather" } }),
+    ).toBe("set");
+  });
+
+  it("is set by its own tool alone", () => {
+    expect(
+      probeInputStatus(NAME_CHECK, {
+        missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+      }),
+    ).toBe("set");
+  });
+
+  it("is missing when neither tool is chosen", () => {
+    expect(probeInputStatus(NAME_CHECK, {})).toBe("missing");
   });
 });

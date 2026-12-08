@@ -116,6 +116,10 @@ import {
   withoutCustomHeader,
 } from "./param-header-missing.js";
 import {
+  MISSING_NAME_HEADER,
+  runMissingNameHeaderErrorCodeCheck,
+} from "./missing-name-header.js";
+import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
@@ -310,6 +314,13 @@ const MODERN_CHECK_METADATA = {
     title: "Missing Mcp-Param Header Rejected",
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-missing-name-header-error-code": {
+    id: "modern-missing-name-header-error-code",
+    category: "protocol",
+    title: "Missing Mcp-Name Header Error Code",
+    description:
+      "The server answers JSON-RPC error -32020 when a tool call arrives without the Mcp-Name header.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -3021,6 +3032,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   "modern-param-header-missing-rejected",
+  "modern-missing-name-header-error-code",
 ]);
 
 async function runModernCheck(
@@ -3161,6 +3173,41 @@ async function runModernCheck(
             name: fixture.toolName,
             paramHeaders,
           }),
+        })
+      );
+    }
+    case "modern-missing-name-header-error-code": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(
+          meta,
+          "Server does not advertise the tools capability"
+        );
+      }
+      // A call the check's timer ended saw no answer, so it is no failure.
+      // The run's own abort still ends the run, and the call is not retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runMissingNameHeaderErrorCodeCheck(meta, startedAt, {
+          toolCall:
+            ctx.config.missingNameHeaderErrorCodeProbe ??
+            ctx.config.fixtures.toolCalls[0],
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          signal: ctx.config.signal,
+          // An operator's custom header must not put back the one left out.
+          send: (toolCall, paramHeaders) =>
+            modernProbe(withoutCustomHeader(ctx, MISSING_NAME_HEADER), {
+              id: 8128,
+              method: "tools/call",
+              params: {
+                name: toolCall.toolName,
+                arguments: toolCall.arguments ?? {},
+              },
+              name: toolCall.toolName,
+              paramHeaders,
+              omitHeaders: [MISSING_NAME_HEADER],
+            }),
         })
       );
     }

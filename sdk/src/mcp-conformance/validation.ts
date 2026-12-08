@@ -175,6 +175,7 @@ function normalizeToolProbe(
     | "logProbe"
     | "loggingCapabilityProbe"
     | "streamNotificationsProbe"
+    | "missingNameHeaderErrorCodeProbe"
     | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
@@ -399,6 +400,10 @@ export function normalizeMCPConformanceConfig(
     streamNotificationsProbe: normalizeToolProbe(
       config.streamNotificationsProbe,
       "streamNotificationsProbe",
+    ),
+    missingNameHeaderErrorCodeProbe: normalizeToolProbe(
+      config.missingNameHeaderErrorCodeProbe,
+      "missingNameHeaderErrorCodeProbe",
     ),
     ...(config.logLevelFilteringProbe
       ? {

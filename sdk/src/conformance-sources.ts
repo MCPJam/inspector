@@ -166,6 +166,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
+  "modern-missing-name-header-error-code": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },

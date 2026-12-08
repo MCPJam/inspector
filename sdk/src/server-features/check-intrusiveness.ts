@@ -129,6 +129,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-name-header-mismatch": "side-effecting",
   // Calls one of the operator's tool fixtures (S126).
   "modern-param-header-missing-rejected": "side-effecting",
+  // Calls the tool the operator picked for it (S128).
+  "modern-missing-name-header-error-code": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",

@@ -178,6 +178,21 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("round-trips the missing Mcp-Name error code check's own probe", () => {
+    const probes: ConformanceProbes = {
+      missingNameHeaderErrorCodeProbe: {
+        toolName: "hello",
+        arguments: { name: "Ada" },
+      },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.missingNameHeaderErrorCodeProbe).toEqual({
+      toolName: "hello",
+      arguments: '{"name":"Ada"}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
   it("stores prompt picks with JSON text arguments, keeping any argument name", () => {
     const args = Object.fromEntries([
       ["__proto__", "x"],
@@ -578,5 +593,81 @@ describe("the stream notifications check's own tool", () => {
       "2025-11-25",
     );
     expect(protocol).not.toHaveProperty("streamNotificationsProbe");
+  });
+});
+
+describe("the missing Mcp-Name error code check's own tool", () => {
+  const S128 = "modern-missing-name-header-error-code";
+  const OUTPUT = "modern-tool-output-schema-conformant";
+  const toolCallProbe = { toolName: "weather" };
+  const missingNameHeaderErrorCodeProbe = { toolName: "hello" };
+
+  it("routes its tool separately from the output check's tool", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S128, OUTPUT] },
+        probes: { toolCallProbe, missingNameHeaderErrorCodeProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({
+      fixtures: { toolCalls: [toolCallProbe] },
+      missingNameHeaderErrorCodeProbe,
+    });
+  });
+
+  it("sends the output check's tool when it has none of its own", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S128], protocolAdvice: [] },
+        probes: { toolCallProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [S128],
+      readinessIds: [],
+      fixtures: { toolCalls: [toolCallProbe] },
+    });
+  });
+
+  it("does not send the output check's tool when it has its own", () => {
+    // That tool reaches every check that reads the SDK's tool fixtures, so
+    // it is sent only for a check that calls it.
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S128], protocolAdvice: [] },
+        probes: { toolCallProbe, missingNameHeaderErrorCodeProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [S128],
+      readinessIds: [],
+      missingNameHeaderErrorCodeProbe,
+    });
+  });
+
+  it("does not send its tool when it is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [OUTPUT] },
+        probes: { toolCallProbe, missingNameHeaderErrorCodeProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).not.toHaveProperty("missingNameHeaderErrorCodeProbe");
+    expect(protocol).toMatchObject({ fixtures: { toolCalls: [toolCallProbe] } });
+  });
+
+  it("does not send its tool on a 2025 run, where it does not apply", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S128] },
+        probes: { missingNameHeaderErrorCodeProbe },
+      },
+      "2025-11-25",
+    );
+    expect(protocol).not.toHaveProperty("missingNameHeaderErrorCodeProbe");
   });
 });

@@ -11,6 +11,7 @@ import {
 import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
   promptSelectionInputStatus,
@@ -90,7 +91,9 @@ export function ConformanceChecksEditor({
         ? usedProbes.logLevelOverride
         : checkId === STREAM_NOTIFICATIONS_CHECK
           ? usedProbes.streamNotificationsProbe
-          : undefined;
+          : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
+            ? usedProbes.missingNameHeaderErrorCodeProbe
+            : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -161,13 +164,14 @@ export function ConformanceChecksEditor({
     !probeTools.truncated &&
     !probeTools.tools.some((tool) => tool.hasOutputSchema);
   // A saved output tool still gets called, so its field stays shown until the
-  // user clears it.
+  // user clears it. S128 shares the probe key but may call any tool.
   const outputCheckNotApplicable = (suite: string, checkId: string) =>
     suite === "protocol" &&
     protocolProbes &&
     noOutputSchemas &&
     !probes.toolCallProbe &&
-    probeKeyFor(checkId) === "toolCallProbe";
+    probeKeyFor(checkId) === "toolCallProbe" &&
+    checkId !== MISSING_NAME_HEADER_ERROR_CODE_CHECK;
   // A connected server's tools are on their way: the first render is "idle"
   // before the fetch starts. Until they land, a check's input status (a task
   // tool picked automatically, an output check that does not apply) is a
@@ -350,7 +354,9 @@ export function ConformanceChecksEditor({
             ? probes.loggingCapabilityProbe
             : checkId === STREAM_NOTIFICATIONS_CHECK
               ? probes.streamNotificationsProbe
-              : undefined;
+              : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
+                ? probes.missingNameHeaderErrorCodeProbe
+                : undefined;
         return Boolean(own && !own.toolName.trim());
       }}
       inputsSettling={inputsSettling}
