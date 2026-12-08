@@ -640,8 +640,16 @@ export function ToolsTab({
           restoredParameters ??
           (sameTool ? buildParametersFromFields(current) : undefined);
         if (!parameters) return fields;
+        const skipped = new Set(
+          current
+            .filter((field) => field.isSet === false)
+            .map((field) => field.name),
+        );
         return applyParamsToFields(fields, parameters).map((field) =>
-          !field.required && field.isSet && !Object.hasOwn(parameters, field.name)
+          !field.required &&
+          (restoredParameters
+            ? !Object.hasOwn(restoredParameters, field.name)
+            : skipped.has(field.name))
             ? { ...field, isSet: false }
             : field,
         );

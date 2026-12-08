@@ -115,6 +115,50 @@ describe("ToolsTab selection across a list refresh", () => {
     expect(screen.getByText("No selection")).toBeInTheDocument();
   });
 
+  it("keeps skipped inputs but enables new defaults after a schema refresh", async () => {
+    const initial = {
+      type: "object",
+      properties: { status: { type: "string", default: "closed" } },
+    };
+    mockListTools
+      .mockResolvedValueOnce({
+        tools: [{ ...tool("search"), inputSchema: initial }],
+      })
+      .mockResolvedValueOnce({
+        tools: [
+          {
+            ...tool("search"),
+            inputSchema: {
+              ...initial,
+              properties: {
+                ...initial.properties,
+                sort: { type: "string", default: "newest" },
+              },
+            },
+          },
+        ],
+      });
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
+    render(
+      <ToolsTab serverConfig={{ command: "node" }} serverName="test-server" />,
+    );
+    fireEvent.click(await screen.findByText("search"));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "skip" }));
+    fireEvent.click(screen.getByTitle("Refresh tools"));
+
+    expect(await screen.findByDisplayValue("newest")).toBeEnabled();
+    expect(screen.getByDisplayValue("closed")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(mockExecuteToolApi.mock.lastCall?.slice(0, 3)).toEqual([
+      "test-server",
+      "search",
+      { sort: "newest" },
+    ]);
+  });
+
   it("keeps a selected tool that a paged list may hold on a later page", async () => {
     await refreshWithoutSelectedTool({ nextCursor: "page-2" });
     expect(screen.getByText("old-tool")).toBeInTheDocument();
