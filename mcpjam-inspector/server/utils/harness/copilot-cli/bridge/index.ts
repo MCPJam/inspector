@@ -151,12 +151,13 @@ await runBridge<Start>({
       servers: nativeServers,
       emit: (part) => {
         if (part.type === "finish-step") {
-          // The host records the paused step before Copilot can finish its tool.
+          // The host finalizes this segment before Copilot can finish its tool.
           const { usage } = stepUsage.takeStep({
             unified: "tool-calls",
             raw: "awaiting-approval",
           });
           turn.emit({ ...part, usage });
+          stepUsage.checkpoint();
         } else {
           turn.emit(part);
         }

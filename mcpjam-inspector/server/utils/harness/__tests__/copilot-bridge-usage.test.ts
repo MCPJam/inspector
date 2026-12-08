@@ -240,7 +240,7 @@ it("attributes usage before pausing for approval without counting it again after
   ]);
   expect(parts.at(-1)).toMatchObject({
     type: "finish",
-    totalUsage: usage(265, 14),
+    totalUsage: usage(145, 5),
   });
 });
 

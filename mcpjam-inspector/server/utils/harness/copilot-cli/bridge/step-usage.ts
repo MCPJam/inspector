@@ -30,15 +30,15 @@ function stepFinishReason(
 export function createCopilotStepUsage() {
   let stepInput: number | undefined;
   let stepOutput: number | undefined;
-  let totalInput: number | undefined;
-  let totalOutput: number | undefined;
+  let segmentInput: number | undefined;
+  let segmentOutput: number | undefined;
   let rawFinishReason: string | undefined;
   return {
     record(data: UsageEvent) {
       stepInput = addTokens(stepInput, data.inputTokens);
       stepOutput = addTokens(stepOutput, data.outputTokens);
-      totalInput = addTokens(totalInput, data.inputTokens);
-      totalOutput = addTokens(totalOutput, data.outputTokens);
+      segmentInput = addTokens(segmentInput, data.inputTokens);
+      segmentOutput = addTokens(segmentOutput, data.outputTokens);
       rawFinishReason = data.finishReason;
     },
     takeStep(fallback: LanguageModelV4FinishReason) {
@@ -53,6 +53,10 @@ export function createCopilotStepUsage() {
       rawFinishReason = undefined;
       return step;
     },
-    total: () => usage(totalInput, totalOutput),
+    checkpoint() {
+      segmentInput = undefined;
+      segmentOutput = undefined;
+    },
+    total: () => usage(segmentInput, segmentOutput),
   };
 }
