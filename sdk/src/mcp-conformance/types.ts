@@ -115,6 +115,7 @@ export const MCP_CHECK_IDS = [
   // are safe to call. Skips with an explanation when no fixture is supplied.
   "modern-tool-output-schema-conformant",
   "modern-logs-require-log-level",
+  "modern-stream-notifications-relate-to-request",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   // The one check whose subject is the RUN rather than a probe of its own: it
@@ -240,6 +241,11 @@ export interface MCPConformanceConfig {
   /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
   /**
+   * Tool for S494 (`modern-stream-notifications-relate-to-request`), called
+   * once with a log level; absent ⇒ use {@link MCPConformanceConfig.logProbe}.
+   */
+  streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
    * Same shape and the same opt-in rules. Absent ⇒ the advice uses `logProbe`.
@@ -319,6 +325,8 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
+  streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;
