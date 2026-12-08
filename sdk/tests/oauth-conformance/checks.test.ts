@@ -219,6 +219,21 @@ describe("oauth conformance unit checks", () => {
     });
   });
 
+  it("grades HTTP 400 with an invalid_token Bearer challenge and no body as a wrong-status refusal", async () => {
+    const [validation, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      jest.fn().mockResolvedValue({
+        status: 400,
+        headers: { "WWW-Authenticate": 'Basic realm="login", Bearer error="invalid_token"' },
+      }),
+    );
+    expect(validation.status).toBe("passed");
+    expect(rejection).toMatchObject({
+      status: "failed",
+      error: { message: "The server refused the invalid access token with HTTP 400; expected HTTP 401." },
+    });
+  });
+
   it.each([307, 308])("grades the protected endpoint after a same-origin HTTP %i redirect", async (status) => {
     const trackedRequest = jest.fn()
       .mockResolvedValueOnce({ status, headers: { Location: "/protected" } })

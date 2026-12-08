@@ -1,5 +1,5 @@
 import { drainFrames, isEventStream, parseSseEvents } from "../../mcp-conformance/raw-capture.js";
-import { hasBearerChallenge } from "../../oauth/state-machines/shared/challenges.js";
+import { parseBearerChallenges } from "../../oauth/state-machines/shared/challenges.js";
 import { OAUTH_TOKEN_VALIDATION_CHECK_ID as VALIDATION, type NormalizedOAuthConformanceConfig, type StepResult, type TrackedRequestFn } from "../types.js";
 import { buildUnauthenticatedMcpRequest } from "./oauth-server-obligations.js";
 
@@ -135,14 +135,16 @@ export async function runInvalidTokenChecks(
   const headers = new Headers(response.headers);
   const body: unknown = response.body;
 
-  const challenge = hasBearerChallenge(headers.get("www-authenticate") ?? undefined);
+  const challenges = parseBearerChallenges(headers.get("www-authenticate") ?? undefined);
+  const challenge = challenges.length > 0;
   const invalidTokenError =
     response.status >= 400 &&
     response.status < 500 &&
-    typeof body === "object" &&
-    body !== null &&
-    "error" in body &&
-    body.error === "invalid_token";
+    (challenges.some(({ error }) => error === "invalid_token") ||
+      (typeof body === "object" &&
+        body !== null &&
+        "error" in body &&
+        body.error === "invalid_token"));
   if (response.status === 401 || (response.status === 403 && challenge) || invalidTokenError) {
     return [
       verdict(VALIDATION, "passed"),
