@@ -14,7 +14,8 @@
  *  - puts the pack's own OpenCode build on PATH, where the SDK starts
  *    `opencode serve`, with ripgrep after it as before;
  *  - starts the host-tool entrypoint from the layer with the pack's Node,
- *    the one running the bridge.
+ *    the one running the bridge;
+ *  - allows a minute for the x64 macOS CLI to cold-start under Rosetta.
  *
  * Nothing else changes: OpenCode's own configuration, permissions and network
  * use are what hosted OpenCode runs with.
@@ -45,10 +46,18 @@ const LOCAL_CONFIGURE_PATH = `const mcpjamLayerDir = (() => {
 const HOST_TOOL_COMMAND = 'command: ["node", `${bootstrapDir}/host-tool-mcp.mjs`],';
 const LOCAL_HOST_TOOL_COMMAND = "command: [process.execPath, `${mcpjamLayerDir}/host-tool-mcp.mjs`],";
 
+// Match the server option specifically. Other bridge and tool timeouts stay unchanged.
+const SERVER_START = `const server = await createOpencodeServer({
+			hostname: "127.0.0.1",
+			port: 0,
+			timeout: `;
+
 /** The bridge source with the local launch changes, or a refusal if the pinned bridge moved. */
 export function patchOpenCodeLocalLaunch(source: string): string {
   const located = replaceInRegion(source, BRIDGE_REGION, CONFIGURE_PATH, LOCAL_CONFIGURE_PATH);
-  return replaceInRegion(located, BRIDGE_REGION, HOST_TOOL_COMMAND, LOCAL_HOST_TOOL_COMMAND);
+  const local = replaceInRegion(located, BRIDGE_REGION, HOST_TOOL_COMMAND, LOCAL_HOST_TOOL_COMMAND);
+  return replaceInRegion(local, BRIDGE_REGION, `${SERVER_START}3e4,`,
+    `${SERVER_START}process.platform === "darwin" && process.arch === "x64" ? 60_000 : 30_000,`);
 }
 
 /** The hosted recipe with the local launch changes applied to its bridge. */
