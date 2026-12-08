@@ -119,6 +119,9 @@ describe("turnApprovalPolicy", () => {
     const result = refusedCallResult();
     expect(refusedCallResultOf(JSON.stringify(result))).toEqual(result);
     expect(refusedCallResultOf(result)).toBe(result);
+    expect(
+      refusedCallResultOf({ type: "error-text", value: JSON.stringify(result) }),
+    ).toEqual(result);
     expect(refusedCallResultOf('mcpjamClientDenial: "refused" {')).toBeUndefined();
     expect(refusedCallResultOf(JSON.stringify({ mcpjamClientDenial: "denied" }))).toBeUndefined();
   });

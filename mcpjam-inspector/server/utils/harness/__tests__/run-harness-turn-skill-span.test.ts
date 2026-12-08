@@ -242,6 +242,11 @@ describe("runHarnessTurn skill-tool spans", () => {
       isError: true,
       output: JSON.stringify(refusedCallResult()),
     },
+    {
+      type: "tool-result",
+      isError: true,
+      output: { type: "error-text", value: JSON.stringify(refusedCallResult()) },
+    },
     { type: "tool-error", error: JSON.stringify(refusedCallResult()) },
   ])("marks a refusal Claude Code handed back as JSON text ($type)", async (refusal) => {
     harnessState.streamParts = [

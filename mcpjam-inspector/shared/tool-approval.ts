@@ -207,12 +207,22 @@ export function personaDeniedCallResult() {
 export function refusedCallResultOf(
   output: unknown,
 ): Record<string, unknown> | undefined {
+  const text = textOutputValue(output) ?? output;
   const result =
-    typeof output === "string" && output.includes(CLIENT_DENIAL_MARKER)
-      ? parsedJson(output)
-      : output;
+    typeof text === "string" && text.includes(CLIENT_DENIAL_MARKER)
+      ? parsedJson(text)
+      : text;
   return clientDenialOf(result) === "refused"
     ? (result as Record<string, unknown>)
+    : undefined;
+}
+
+/** The text of an AI SDK `{ type: "text" | "error-text", value }` output. */
+function textOutputValue(output: unknown): string | undefined {
+  if (typeof output !== "object" || output === null) return undefined;
+  const { type, value } = output as { type?: unknown; value?: unknown };
+  return (type === "text" || type === "error-text") && typeof value === "string"
+    ? value
     : undefined;
 }
 
