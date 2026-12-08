@@ -30,6 +30,7 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
+import { withRecordedMetaPrefixes } from "./checks/meta-key-prefix-format.js";
 import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
@@ -461,6 +462,7 @@ async function runClientChecks(
           initializationInfo,
           connectDurationMs,
           listingErrors,
+          recorder,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
           promptArguments: Object.fromEntries(
@@ -835,7 +837,7 @@ export class MCPConformanceTest {
     const wireVersion =
       rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
     const checks = [
-      ...clientRun.checks,
+      ...withRecordedMetaPrefixes(clientRun.checks, recorder.observations),
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,

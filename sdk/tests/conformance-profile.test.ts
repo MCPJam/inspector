@@ -48,9 +48,11 @@ describe("conformance profile manifest", () => {
     // v2026-12-06.10 the S147 input required only on supported requests check;
     // v2026-12-06.11 the S494 stream notifications belong to the request check.
     // v2026-12-07.1 the S304 progress values increase check.
-    expect(PROFILE.version).toBe("2026-12-07.1");
-    expect(PROFILE.scored).toHaveLength(58);
+    // v2026-12-07.2 the Audit-4 metadata key prefix format check.
+    expect(PROFILE.version).toBe("2026-12-07.2");
+    expect(PROFILE.scored).toHaveLength(59);
     expect(PROFILE.scored).toContain("progress-values-increase");
+    expect(PROFILE.scored).toContain("meta-key-prefix-format");
     expect(PROFILE.scored).toContain(
       "modern-stream-notifications-relate-to-request"
     );
