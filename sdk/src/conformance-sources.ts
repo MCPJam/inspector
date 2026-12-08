@@ -99,6 +99,9 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
   "error-response-echoes-request-id": bothEras("/basic/index#error-responses"),
+  "late-cancellation-tolerated": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/cancellation#timing-considerations`,
+  },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,

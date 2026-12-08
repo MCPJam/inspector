@@ -214,8 +214,8 @@ export interface RawHttpRequestOptions {
   rawBody?: string;
   /** Per-request timeout. Defaults to the run's `checkTimeout`. */
   timeoutMs?: number;
-  /** Observe SSE incrementally through the deadline, keeping frames already read. */
-  observeSse?: boolean;
+  /** Observe SSE through the deadline or until a predicate matches a complete frame. */
+  observeSse?: boolean | ((frame: RawSseEvent) => boolean);
   /**
    * Decoding policy for the response body.
    *   - `"auto"` (default): parse JSON when the payload is a single JSON

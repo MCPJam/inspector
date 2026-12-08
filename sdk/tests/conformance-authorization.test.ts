@@ -139,17 +139,18 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(score.notApplicable).toBe(0);
     expect(score.passed).toBe(0);
     expect(score.failed).toBe(0);
-    // A login is the caller's to fix. S006, S233 and S488 are pending outside the
-    // frozen profile; every scored check is "Not run" at no cost.
+    // A login is the caller's to fix. Pending checks are outside the frozen
+    // profile; every scored check is "Not run" at no cost.
     expect(score.applicable).toBe(0);
     expect(score.score).toBeNull();
     expect(result.profile?.pendingCheckIds).toEqual([
       "completions-capability-declared",
+      "late-cancellation-tolerated",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
     ]);
-    expect(score.couldNotRun).toBe(result.checks.length - 3);
-    expect(score.pending).toBe(3);
+    expect(score.couldNotRun).toBe(result.checks.length - 4);
+    expect(score.pending).toBe(4);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }

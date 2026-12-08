@@ -125,6 +125,7 @@ type Start = {
   /** Forwarded servers: stamp the forwarder's correlation id on each call. */
   correlateNativeMcp?: boolean;
   permissionMode?: string;
+  caseApprovalTools?: Record<string, readonly string[]>;
 };
 let threadId: string | undefined;
 await runBridge<Start>({
@@ -141,13 +142,14 @@ await runBridge<Start>({
     const { mcpServers, mcpToolPatterns } =
       nativeMcpSessionConfig(nativeServers);
     const hostToolNames = new Set(descriptors.map(({ name }) => name));
+    const askAll = start.permissionMode !== "allow-all";
+    const ask = askAll || start.caseApprovalTools;
     const nativeMcp = createNativeMcpCalls({
       servers: nativeServers,
       emit: (part) => turn.emit(part),
       hostToolNames,
-      ...(start.permissionMode === "allow-all"
-        ? {}
-        : { ask: (approvalId: string) => askHost(turn, approvalId) }),
+      ...(ask ? { ask: (approvalId: string) => askHost(turn, approvalId) } : {}),
+      ...(!askAll && start.caseApprovalTools ? { approvalTools: start.caseApprovalTools } : {}),
     });
     const tools = descriptors.map(({ name, description, inputSchema }) => ({
       name,
@@ -184,10 +186,10 @@ await runBridge<Start>({
       ),
       ...(mcpServers ? { mcpServers } : {}),
       ...(mcpServers &&
-      (start.permissionMode !== "allow-all" || start.correlateNativeMcp)
+      (ask || start.correlateNativeMcp)
         ? {
             hooks: {
-              ...(start.permissionMode !== "allow-all"
+              ...(ask
                 ? { onPreToolUse: nativeMcp.preToolUse }
                 : {}),
               ...(start.correlateNativeMcp

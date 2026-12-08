@@ -2304,34 +2304,47 @@ describe("ConformanceTab", () => {
     await runToCompletion();
     expect(mockRunTasks).toHaveBeenCalledTimes(1);
 
-    onSaveServerDefaults.mockRejectedValueOnce(
-      new Error("[Request ID: abc] Server Error"),
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    });
+    const settings = within(screen.getByText("Default Checks").closest("section")!);
+    const tasksBox = () => settings.getByLabelText("Run Tasks");
+    const tasksHeader = () => settings.getByText("Tasks").closest("button")!;
+    expect(tasksHeader()).toHaveTextContent(
+      /(^|\D)[1-9]\d*\/\d+ checks selected/,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    await waitFor(() => expect(screen.queryByText("Counting checks")).toBeNull());
-    fireEvent.click(screen.getByRole("checkbox", { name: "Run Tasks" }));
+    const savedCount = tasksHeader().textContent;
+    expect(tasksBox()).toBePartiallyChecked();
 
-    // A fixed message, not the raw backend error; the box goes back.
-    await waitFor(() =>
-      expect(error).toHaveBeenCalledWith(
-        "Could not save the default checks and inputs. Try again.",
-      ),
-    );
-    // Once the save settles, the boxes show what is saved again. The Tasks
-    // checks that need a tool stay unchecked, so the count shows the others.
-    // The restored picks list the server's tools again first, so the count
-    // is held back ("Counting checks") for a moment before it lands.
-    const tasksHeader = () =>
-      screen.getByRole("button", {
-        name: /^Tasks.*(checks selected|Counting checks)$/,
-      });
-    await waitFor(
+    let rejectSave!: (error: Error) => void;
+    onSaveServerDefaults.mockImplementationOnce(
       () =>
-        expect(tasksHeader()).toHaveTextContent(
-          /(^|\D)[1-9]\d*\/\d+ checks selected/,
-        ),
-      { timeout: 5000 },
+        new Promise<void>((_, reject) => {
+          rejectSave = reject;
+        }),
     );
+    fireEvent.click(tasksBox());
+    expect(tasksBox()).toHaveAttribute("aria-checked", "false");
+
+    // The restored editor lists tools again. Hold that request open so the
+    // test can distinguish the rollback from the count becoming ready.
+    let finishListing!: () => void;
+    mockListTools.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishListing = () => resolve({ tools: [] });
+        }),
+    );
+    await act(async () => {
+      rejectSave(new Error("[Request ID: abc] Server Error"));
+    });
+    expect(error).toHaveBeenCalledWith(
+      "Could not save the default checks and inputs. Try again.",
+    );
+    expect(tasksBox()).toBePartiallyChecked();
+    expect(tasksHeader()).toHaveTextContent("Counting checks");
+    await act(async () => finishListing());
+    expect(tasksHeader().textContent).toBe(savedCount);
 
     // Run again does not use the change that was never saved.
     fireEvent.click(screen.getByRole("button", { name: "Back" }));

@@ -108,10 +108,9 @@ describe("MCPConformanceTest", () => {
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
       expect(result.categorySummary.core.passed).toBe(6);
-      // `protocol-invalid-method-error`, `error-response-echoes-request-id`
-      // and `wire-schema-valid`: all three are era-neutral, so they run and
-      // pass on this legacy fixture too.
-      expect(result.categorySummary.protocol.passed).toBe(3);
+      // The three era-neutral protocol checks and late cancellation pass on
+      // this legacy fixture.
+      expect(result.categorySummary.protocol.passed).toBe(4);
       expect(result.categorySummary.tools.passed).toBe(2);
       expect(result.categorySummary.prompts.passed).toBe(1);
       // `resources-list`, `resource-uri-valid` and the URI scheme check: the
@@ -128,6 +127,7 @@ describe("MCPConformanceTest", () => {
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
         pendingCheckIds: [
           "completions-capability-declared",
+          "late-cancellation-tolerated",
           "modern-no-server-requests-on-stream",
           "modern-param-header-not-expected-when-absent",
         ],
@@ -135,7 +135,7 @@ describe("MCPConformanceTest", () => {
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(3);
+      expect(score.pending).toBe(4);
       // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(

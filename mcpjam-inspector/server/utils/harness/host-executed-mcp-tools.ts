@@ -65,6 +65,7 @@ import {
 } from "@mcpjam/sdk/contract";
 import type { MCPJamHandlerOptions } from "../mcpjam-stream-handler.js";
 import { serverToolName } from "../../services/evals/account-routing.js";
+import { withEvalCaseHostToolApproval, type EvalCaseApprovalForTurn } from "../../services/evals/model-tool-approvals.js";
 import { logger } from "../logger.js";
 import { harnessServerKeyToName } from "./mcp-config.js";
 import {
@@ -157,6 +158,7 @@ export async function projectSelectedMcpServersAsHostTools(args: {
   /** Per-server resolved `toolPolicy` decisions for this run. A server with a
    *  snapshot gets its calls gated IN-PROCESS before they reach the server. */
   toolPolicy?: Record<string, ToolPolicySnapshot>;
+  caseApproval?: EvalCaseApprovalForTurn;
   /**
    * Sink for an actionable SEP-2350 scope challenge raised by one of these
    * calls. Publishes into the turn's EXISTING harness scope step-up bridge —
@@ -338,6 +340,11 @@ export async function projectSelectedMcpServersAsHostTools(args: {
           toolName,
           onChallenge: args.onScopeStepUpChallenge,
         });
+      }
+      if (args.caseApproval) {
+        projected = withEvalCaseHostToolApproval(
+          projected, args.caseApproval, serverId, serverToolName(tool, toolName),
+        );
       }
       if (snapshot) {
         projected = withToolPolicyGate({
