@@ -85,6 +85,7 @@ const ALLOWED = new Set(
     // Anonymous live calls: a credential-free connection built from the
     // address alone, so it cannot go through `createAuthorizedManager`.
     join(serverDir, "services", "mock", "anonymous-forward.ts"),
+    join(serverDir, "services", "mock", "sign-in-capture.ts"),
   ].map((p) => resolve(p))
 );
 
