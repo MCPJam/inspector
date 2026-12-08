@@ -7,6 +7,7 @@ import {
   type TraceEnvelope,
 } from "@/components/evals/trace-viewer-adapter";
 import { refusedCallResult, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { liveSessionTrace, reduceSwarmStreamEvent } from "@/components/swarms/use-journey-run-stream";
 import {
   CHAT_AUTH_RECOVERY_MESSAGE,
   recordChatAuthRecoveryFailure,
@@ -184,6 +185,48 @@ describe("ToolPart approval expansion", () => {
     expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)
       .toHaveTextContent("Error");
     expect(screen.queryByText("Refused by client")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { attribution: "matched", label: "Refused by client" },
+    { attribution: "none", label: "Error" },
+    { attribution: "wrong call", label: "Error" },
+  ])("renders $label for a live Swarm result with $attribution attribution", async ({ attribution, label }) => {
+    const { toolCallId, toolName } = basePart;
+    const envelope = { runId: "run", hostId: "host", chatSessionId: "session", sessionIndex: 0 };
+    const called = reduceSwarmStreamEvent(
+      { sessions: {}, cellStatus: {}, runComplete: false, connected: true, error: null },
+      { ...envelope, type: "tool_call", toolCallId, toolName, args: {} },
+    );
+    const settled = reduceSwarmStreamEvent(called, {
+      ...envelope,
+      type: "tool_result",
+      toolCallId,
+      isError: true,
+      result: attribution === "matched"
+        ? { type: "error-text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL }
+        : refusedCallResult(),
+      ...(attribution !== "none" && {
+        refusalSpan: {
+          category: "tool", id: "span", name: toolName, startMs: 0, endMs: 1,
+          status: "error", clientRefused: true,
+          toolCallId: attribution === "matched" ? toolCallId : "different-call",
+        },
+      }),
+    });
+    const trace = liveSessionTrace(settled.sessions.session);
+    const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });
+    const part = messages.flatMap((message) => message.parts).find(
+      (part) => "toolCallId" in part && part.toolCallId === toolCallId,
+    );
+    if (!part) throw new Error("Expected a live transcript tool card");
+    render(<ToolPart part={part} />);
+
+    await userEvent.click(getHeaderButton()!);
+
+    expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)
+      .toHaveTextContent(label);
+    expect(screen.queryByText(label === "Error" ? "Refused by client" : "Error")).not.toBeInTheDocument();
   });
 
   it("announces Stop in the same status region when a pending approval closes", () => {

@@ -39,6 +39,7 @@ vi.mock("../harness/run-harness-turn", () => ({
 import {
   createApprovalDecisionCache,
   handleMCPJamFreeChatModel,
+  type MCPJamToolResultEvent,
   toolCallNeedsApproval,
 } from "../mcpjam-stream-handler";
 import { mcpToolOptionsFor } from "../mcp-tool-options";
@@ -181,6 +182,7 @@ async function mcpjamVerdict(args: {
   messages?: unknown[];
   approvalMode?: "auto-deny";
   spans?: EvalTraceSpan[];
+  onToolResult?: (event: MCPJamToolResultEvent) => void;
 }): Promise<Verdict> {
   writtenChunks = [];
   global.fetch = vi.fn().mockResolvedValue(
@@ -207,6 +209,7 @@ async function mcpjamVerdict(args: {
       ? { progressivePlan: args.progressivePlan as any }
       : {}),
     ...(args.approvalMode ? { approvalMode: args.approvalMode } : {}),
+    onToolResult: args.onToolResult,
     onConversationComplete: (_history, trace) => {
       args.spans?.push(...trace.spans);
     },
@@ -1030,6 +1033,7 @@ describe("a server skill in use", () => {
       // to its approval handling (stubbed `false` for the rows above).
       vi.mocked(hasUnresolvedToolCalls).mockReturnValueOnce(true);
       const spans: EvalTraceSpan[] = [];
+      const onToolResult = vi.fn();
       await mcpjamVerdict({
         name: "bash",
         input: { command: "ls" },
@@ -1038,6 +1042,7 @@ describe("a server skill in use", () => {
         messages: SKILL_LOADED,
         approvalMode: "auto-deny",
         spans,
+        onToolResult,
       });
       // Nobody can answer, so the call's result is a denial, and a call with
       // a result is not run.
@@ -1053,6 +1058,15 @@ describe("a server skill in use", () => {
       const span = spans.find((span) => span.toolCallId === "call-1");
       expect(span).toMatchObject({ category: "tool", status: "error", clientRefused: true });
       expect(span?.clientDenial).toBeUndefined();
+      expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({
+        toolCallId: "call-1",
+        isError: true,
+        refusalSpan: expect.objectContaining({
+          id: span?.id,
+          toolCallId: "call-1",
+          clientRefused: true,
+        }),
+      }));
     });
   }
 

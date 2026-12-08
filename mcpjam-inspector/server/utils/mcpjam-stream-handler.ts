@@ -523,6 +523,7 @@ export interface MCPJamToolResultEvent {
   rawResult?: unknown;
   /** `true` when the tool execution returned an error result (vs. an OK output). */
   isError: boolean;
+  refusalSpan?: EvalTraceSpan;
   /** Synthetic denial or rejected input for a call known not to have run. */
   notDispatched?: true;
   stepIndex: number;
@@ -3232,6 +3233,12 @@ async function emitToolResults(
             // the AI SDK's error-text output discriminator (same shape
             // PR 5a's adapter uses for its `tool_result` SSE event).
             if (onToolResult) {
+              const refusalSpan = traceTurn.turnSpans.findLast((span) =>
+                span.category === "tool" &&
+                span.toolCallId === part.toolCallId &&
+                span.stepIndex === stepIndex &&
+                (span.clientRefused === true || span.clientDenial === "refused"),
+              );
               try {
                 await onToolResult({
                   toolCallId: part.toolCallId,
@@ -3242,6 +3249,7 @@ async function emitToolResults(
                   // `result:` UI-hydration extra.
                   rawResult: (part as { result?: unknown }).result,
                   isError: part.output?.type === "error-text" || part.output?.type === "error-json",
+                  ...(refusalSpan && { refusalSpan }),
                   ...(notDispatched && { notDispatched }),
                   stepIndex,
                   promptIndex: traceTurn.promptIndex,
