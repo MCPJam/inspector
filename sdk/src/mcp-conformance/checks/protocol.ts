@@ -33,6 +33,10 @@ import {
   gradeErrorResponseId,
   unansweredErrorIdResult,
 } from "./error-response-id.js";
+import {
+  LATE_CANCELLATION_METADATA,
+  runLateCancellationCheck,
+} from "./late-cancellation-tolerated.js";
 
 // JSON-RPC "Method not found" — the only conforming error for an unrecognized
 // method name (JSON-RPC 2.0 §5.1). Accepting any numeric code would let a
@@ -59,9 +63,7 @@ export function invalidMethodStatusProblem(
   return `Expected HTTP ${MODERN_METHOD_NOT_FOUND_STATUS} Not Found with the ${METHOD_NOT_FOUND} error for an unrecognized method (required on 2026-07-28), got HTTP ${status}`;
 }
 
-// Exported so `tests/conformance-catalog.test.ts` can assert the browser-safe
-// catalog still matches these canonical strings.
-export const PROTOCOL_CHECK_METADATA = {
+const INVALID_METHOD_CHECK_METADATA = {
   "protocol-invalid-method-error": {
     id: "protocol-invalid-method-error",
     category: "protocol",
@@ -83,6 +85,13 @@ export const PROTOCOL_CHECK_METADATA = {
   >,
   Pick<MCPCheckResult, "id" | "category" | "title" | "description">
 >;
+
+// Exported so `tests/conformance-catalog.test.ts` can assert the browser-safe
+// catalog still matches these canonical strings.
+export const PROTOCOL_CHECK_METADATA = {
+  ...INVALID_METHOD_CHECK_METADATA,
+  [LATE_CANCELLATION_METADATA.id]: LATE_CANCELLATION_METADATA,
+};
 
 const INVALID_METHOD = "nonexistent/method_that_does_not_exist";
 const INVALID_METHOD_ID = 99;
@@ -150,7 +159,7 @@ async function sendInvalidMethodProbe(
   });
 }
 
-type ProtocolCheckId = keyof typeof PROTOCOL_CHECK_METADATA;
+type InvalidMethodCheckId = keyof typeof INVALID_METHOD_CHECK_METADATA;
 
 export async function runProtocolChecks(
   ctx: RawHttpCheckContext,
@@ -158,13 +167,16 @@ export async function runProtocolChecks(
 ): Promise<MCPCheckResult[]> {
   ctx.config.signal?.throwIfAborted();
   const results: MCPCheckResult[] = [];
+  if (selectedCheckIds.has(LATE_CANCELLATION_METADATA.id)) {
+    results.push(await runLateCancellationCheck(ctx));
+  }
 
   // Both checks read the answer to the same unknown-method request, so it is
   // sent once when either is selected. Each still goes through CHECK_ERAS,
   // the single source of truth shared with the other raw tracks, so a future
   // reclassification becomes a safe era-skip instead of a false failure.
-  const graded: ProtocolCheckId[] = [];
-  for (const id of Object.keys(PROTOCOL_CHECK_METADATA) as ProtocolCheckId[]) {
+  const graded: InvalidMethodCheckId[] = [];
+  for (const id of Object.keys(INVALID_METHOD_CHECK_METADATA) as InvalidMethodCheckId[]) {
     if (!selectedCheckIds.has(id)) continue;
     if (CHECK_ERAS[id].includes(ctx.config.era)) {
       graded.push(id);

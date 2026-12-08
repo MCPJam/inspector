@@ -77,6 +77,7 @@ export const conformanceProbeFields = {
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
   toolCallProbe: conformanceProbeSchema.optional(),
+  absentParamHeaderProbe: conformanceProbeSchema.optional(),
   progressProbe: conformanceProbeSchema.optional(),
 };
 
@@ -101,6 +102,7 @@ export type ConformanceProbes = Pick<
   | "streamNotificationsProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "absentParamHeaderProbe"
   | "progressProbe"
   | "promptOverrides"
 > & {

@@ -8,6 +8,7 @@ import { bridgeRequestMetadata, bridgeRequestParams } from "./bridge-request-met
 import { bridgeInitializeResult } from "./bridge-initialize.js";
 import { awaitBridgeConnect } from "./bridge-await-connect.js";
 import { encodeModernResult, isModernRequest } from "./bridge-modern-result.js";
+import { caseApprovalBlockedResult, type ClientDenial } from "@/shared/tool-approval";
 
 // Unify JSON-RPC handling used by adapter-http and manager-http routes
 // while preserving their minor response-shape differences.
@@ -70,6 +71,12 @@ export type JsonRpcBridgeOptions = {
    * is byte-identical to one from before evidence existed.
    */
   toolCallEvidence?: ToolCallEvidenceHook;
+  caseApproval?: (call: {
+    invocationId: JsonRpcId; serverId: string;
+    toolName: string;
+    input: Record<string, unknown>;
+    signal?: AbortSignal;
+  }) => Promise<ClientDenial | undefined>;
 };
 
 /**
@@ -497,6 +504,14 @@ export async function handleJsonRpc(
             unknown
           >;
           const metadata = bridgeRequestMetadata(params?._meta);
+
+          if (options.caseApproval) {
+            const denial = await options.caseApproval({
+              invocationId: normalizeJsonRpcId(body.id), serverId: targetServerId, toolName, input: toolArguments, signal: options.signal,
+            });
+            if (denial) return respond({ result: caseApprovalBlockedResult(denial, true) });
+            options.signal?.throwIfAborted();
+          }
 
           if (evidence) {
             // `beginToolCallEvidence` NEVER THROWS — that is the whole reason
