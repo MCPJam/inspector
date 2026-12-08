@@ -14,6 +14,7 @@ describe("MCPConformanceTest", () => {
   // The output-schema check is a legacy-era check too, but this mock server's
   // tools declare no outputSchema, so it has nothing to grade here.
   const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
+  const META_PREFIX_CHECK = "meta-key-prefix-format";
   // The progress checks run on every revision, but only with their own tool
   // (`progressProbe`), and this run names none.
   const PROGRESS_CHECKS: ReadonlyArray<keyof typeof CHECK_ERAS> = [
@@ -31,6 +32,7 @@ describe("MCPConformanceTest", () => {
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") &&
     id !== OUTPUT_SCHEMA_CHECK &&
+    id !== META_PREFIX_CHECK &&
     !PROGRESS_CHECKS.includes(id);
 
   it("passes the full conformance suite against the dedicated mock server", async () => {
@@ -75,6 +77,10 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      // The mock sends no prefixed metadata keys.
+      expect(result.checks.find((check) => check.id === META_PREFIX_CHECK)).toMatchObject({
+        status: "skipped", skipReason: "not-applicable",
+      });
       // No progress tool is picked: a setup gap that costs nothing.
       for (const id of PROGRESS_CHECKS) {
         expect(result.checks.find((check) => check.id === id)).toMatchObject({

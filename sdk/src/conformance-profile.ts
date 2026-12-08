@@ -136,13 +136,15 @@ export interface ConformanceProfile {
  * v2026-12-06.10 adds the S147 input required only on supported requests check.
  * v2026-12-06.11 adds the S494 stream notifications belong to the request check.
  * v2026-12-07.1 adds the S304 progress values increase check.
+ * v2026-12-07.2 adds the Audit-4 metadata key prefix format check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-07.1",
+  version: "2026-12-07.2",
   scored: [
     "server-initialize",
     "ping",
+    "meta-key-prefix-format",
     "logging-set-level",
     "logging-capability-declared",
     "completion-complete",

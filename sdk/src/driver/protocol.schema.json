@@ -10059,6 +10059,7 @@
                           "enum": [
                             "server-initialize",
                             "ping",
+                            "meta-key-prefix-format",
                             "logging-set-level",
                             "logging-capability-declared",
                             "completion-complete",
@@ -10317,6 +10318,7 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
                         "logging-set-level",
                         "logging-capability-declared",
                         "completion-complete",
@@ -17081,6 +17083,7 @@
                           "enum": [
                             "server-initialize",
                             "ping",
+                            "meta-key-prefix-format",
                             "logging-set-level",
                             "logging-capability-declared",
                             "completion-complete",
@@ -17339,6 +17342,7 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
                         "logging-set-level",
                         "logging-capability-declared",
                         "completion-complete",
@@ -17473,6 +17477,7 @@
                             "enum": [
                               "server-initialize",
                               "ping",
+                              "meta-key-prefix-format",
                               "logging-set-level",
                               "logging-capability-declared",
                               "completion-complete",
@@ -17731,6 +17736,7 @@
                         "enum": [
                           "server-initialize",
                           "ping",
+                          "meta-key-prefix-format",
                           "logging-set-level",
                           "logging-capability-declared",
                           "completion-complete",
@@ -17939,6 +17945,7 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
                         "logging-set-level",
                         "logging-capability-declared",
                         "completion-complete",
@@ -18197,6 +18204,7 @@
                   "enum": [
                     "server-initialize",
                     "ping",
+                    "meta-key-prefix-format",
                     "logging-set-level",
                     "logging-capability-declared",
                     "completion-complete",

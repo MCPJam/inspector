@@ -61,6 +61,7 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#initialization`,
   },
   ping: { legacy: `${LEGACY_SPEC}/basic/utilities/ping` },
+  "meta-key-prefix-format": bothEras("/basic#_meta"),
   "logging-set-level": { legacy: `${LEGACY_SPEC}/server/utilities/logging` },
   "logging-capability-declared": bothEras("/server/utilities/logging"),
   "completion-complete": bothEras("/server/utilities/completion"),
