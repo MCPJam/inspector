@@ -1,3 +1,7 @@
+// "If specified, MUST be a series of labels separated by dots (`.`), followed by a slash (`/`)."
+// https://modelcontextprotocol.io/specification/2025-11-25/basic#_meta
+// Audit-4 covers separators only. Audits 5–7 cover label edges, label characters, and name edges.
+
 import { getNumericStatus } from "../../mcp-client-manager/errors.js";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import type { MCPCheckResult, MCPClientCheckDefinition } from "../types.js";
@@ -58,18 +62,40 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function recordedResult({ message, requestMethod }: ObservedWireMessage) {
+  if (
+    requestMethod !== undefined &&
+    isObject(message) &&
+    message.jsonrpc === "2.0" &&
+    (typeof message.id === "number" || typeof message.id === "string") &&
+    !("method" in message) &&
+    !("error" in message) &&
+    isObject(message.result)
+  ) {
+    return message.result;
+  }
+}
+
+function hasRecordedPingResult(observations: readonly ObservedWireMessage[]): boolean {
+  return observations.some(
+    (observation) => observation.requestMethod === "ping" && recordedResult(observation) !== undefined
+  );
+}
+
 function grade(
   observations: readonly ObservedWireMessage[],
   durationMs: number
 ): MCPCheckResult {
   let prefixCount = 0;
-  for (const { message, origin } of observations) {
-    if (!isObject(message)) continue;
-    for (const key of metadataKeys(message.result ?? message.params)) {
+  for (const observation of observations) {
+    const { message, origin } = observation;
+    if (!isObject(message) || message.jsonrpc !== "2.0") continue;
+    const payload = typeof message.method === "string"
+      ? message.params
+      : recordedResult(observation);
+    for (const key of metadataKeys(payload)) {
       const slash = key.indexOf("/");
       if (slash < 0) continue;
-      // Audit-4 covers separators. Label characters and the name after
-      // the slash have their own rules (audits 5–7).
       const prefix = key.slice(0, slash);
       if (prefix.split(".").includes("")) {
         return failedResult(
@@ -92,6 +118,16 @@ function grade(
   return passedResult(metadata, durationMs, { prefixCount });
 }
 
+function gradeAfterPingFailure(
+  observations: readonly ObservedWireMessage[],
+  durationMs: number
+): MCPCheckResult | undefined {
+  const observed = grade(observations, durationMs);
+  if (observed.status !== "skipped" || hasRecordedPingResult(observations)) {
+    return observed;
+  }
+}
+
 export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
   ...metadata,
   async run(ctx) {
@@ -99,9 +135,7 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
     const observations = ctx.recorder?.observations ?? [];
     const needsPing =
       ctx.config.era === "legacy" &&
-      !observations.some(({ requestMethod, message }) =>
-        requestMethod === "ping" && isObject(message) && isObject(message.result)
-      );
+      !hasRecordedPingResult(observations);
     if (needsPing) {
       const existing = grade(observations, Date.now() - startedAt);
       // Ping is a fallback for missing evidence. Later checks can still reveal a bad key.
@@ -112,8 +146,8 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
         });
       } catch (error) {
         ctx.config.signal?.throwIfAborted();
-        const observed = grade(observations, Date.now() - startedAt);
-        if (observed.status === "failed") return observed;
+        const observed = gradeAfterPingFailure(observations, Date.now() - startedAt);
+        if (observed) return observed;
         return couldNotRunResult(
           metadata,
           "The server did not return a usable ping reply to check for metadata.",
@@ -135,8 +169,7 @@ export function withRecordedMetaPrefixes(
   return checks.map((check) => {
     if (check.id !== ID) return check;
     if (check.details?.pingFailed && check.details.status !== 401) {
-      const observed = grade(observations, check.durationMs);
-      return observed.status === "failed" ? observed : check;
+      return gradeAfterPingFailure(observations, check.durationMs) ?? check;
     }
     return check.details?.prefixCount !== undefined
       ? grade(observations, check.durationMs)
