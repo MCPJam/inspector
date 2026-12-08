@@ -47,6 +47,7 @@ import { withRecordedUtf8 } from "./checks/messages-utf8.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { gradeMetaPrefixLabelEdges } from "./checks/meta-prefix-label-edges.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
+import { gradeMetaPrefixes } from "./checks/meta-prefix.js";
 import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
 import { withRecordedServerRequestsOnStream } from "./checks/server-requests-on-stream.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
@@ -845,11 +846,10 @@ export class MCPConformanceTest {
     const checks = [
       ...withRecordedMetaPrefixes(clientRun.checks, recorder.observations).map(
         (check) => {
-          const graded = gradeMetaPrefixLabelEdges(
-            check,
-            recorder.observations,
-            clientRun.config.protocolVersion
-          );
+          const grade = check.id === "meta-key-prefix-label-chars"
+            ? gradeMetaPrefixes
+            : gradeMetaPrefixLabelEdges;
+          const graded = grade(check, recorder.observations, clientRun.config.protocolVersion);
           return clientRun.versionRefused
             ? graded
             : withRecordedUtf8(graded, recorder, connected);

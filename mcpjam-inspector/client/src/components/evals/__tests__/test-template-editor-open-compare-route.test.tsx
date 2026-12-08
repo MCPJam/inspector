@@ -2491,7 +2491,8 @@ describe("TestTemplateEditor run view from route", () => {
       ],
     } as typeof activeCaseDoc;
     const user = userEvent.setup();
-    renderGoldenCase();
+    const onRunCase = vi.fn();
+    renderGoldenCase({ onRunCase });
 
     await waitFor(() => {
       expect(screen.getByTestId("case-spine")).toBeInTheDocument();
@@ -2501,6 +2502,18 @@ describe("TestTemplateEditor run view from route", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("simple-case-route-locked")).toBeInTheDocument();
 
+    expect(
+      screen.getByText("Add an assertion to say what this case checks."),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByTestId("case-run-block")).toHaveTextContent(
+      "Add an assertion to say what this case checks.",
+    );
+    await user.click(screen.getByRole("button", { name: "Run test case" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Add an assertion to say what this case checks.",
+    );
+    expect(onRunCase).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText("Expected outcome"), "renders");
     await user.click(screen.getAllByRole("button", { name: /^save/i })[0]!);
     await waitFor(() => {

@@ -92,6 +92,7 @@ describe("conformance profile manifest", () => {
       "completions-capability-declared",
       "late-cancellation-tolerated",
       "messages-utf8-encoded",
+      "meta-key-prefix-label-chars",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
       "progress-token-from-active-request",

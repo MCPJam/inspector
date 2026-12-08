@@ -115,6 +115,7 @@ describe("CHECK_ERAS map", () => {
     ];
     const bothEras: MCPCheckId[] = [
       "meta-key-prefix-format",
+      "meta-key-prefix-label-chars",
       "capabilities-consistent",
       "messages-utf8-encoded",
       "meta-key-prefix-label-edges",

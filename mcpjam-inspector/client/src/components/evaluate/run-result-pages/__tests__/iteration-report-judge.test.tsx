@@ -6,8 +6,9 @@ import type { IterationDetails } from "../../../evals/iteration-details";
 import { buildRunResultsMatrix } from "../../run-results-matrix-model";
 import { IterationReport } from "../iteration-report";
 
+const requestGoalCompletion = vi.hoisted(() => vi.fn());
 vi.mock("../../../evals/use-goal-completion", () => ({
-  useGoalCompletion: () => ({ canRequest: false }),
+  useGoalCompletion: () => ({ canRequest: true, requestGoalCompletion }),
 }));
 const selected = vi.hoisted(() => ({ run: null as EvalSuiteRun | null }));
 vi.mock("../../../evals/use-selected-run", () => ({
@@ -87,7 +88,7 @@ const run: EvalSuiteRun = {
   },
 };
 
-function openReport(fullIterationPage = false) {
+function openReport(fullIterationPage = false, onEditJudge?: () => void) {
   const target = buildRunResultsMatrix({
     run,
     runs: [],
@@ -99,6 +100,7 @@ function openReport(fullIterationPage = false) {
       fullIterationPage={fullIterationPage}
       iteration={iteration}
       target={target}
+      onEditJudge={onEditJudge}
     />,
   );
   if (fullIterationPage) {
@@ -112,6 +114,7 @@ function openReport(fullIterationPage = false) {
 }
 
 beforeEach(() => {
+  requestGoalCompletion.mockClear();
   selected.run = run;
 });
 
@@ -167,7 +170,61 @@ it("shows a failed judge separately from a failed outcome", () => {
     goalCompletionStatus: "failed",
     goalCompletion: undefined,
   };
-  expect(openReport().getByText(/could not grade/)).toBeVisible();
+  const outcome = openReport();
+  expect(outcome.getByText(/could not grade/)).toBeVisible();
+  fireEvent.click(outcome.getByRole("button", { name: "Retry" }));
+  expect(requestGoalCompletion).toHaveBeenCalledOnce();
+});
+
+it("routes an organization-judge refusal to suite settings instead of retrying", () => {
+  selected.run = {
+    ...run,
+    goalCompletionStatus: "failed",
+    goalCompletionErrorCode: "org_keys_required",
+    configSnapshot: {
+      tests: [],
+      judgeConfig: { goalCompletion: { role: "required" } },
+    },
+    goalCompletion: { ...run.goalCompletion!, cases: [] },
+  };
+  const onEditJudge = vi.fn();
+  const outcome = openReport(true, onEditJudge);
+
+  expect(outcome.getByText(/Grading needs an organization judge model/)).toBeVisible();
+  expect(outcome.queryByRole("button", { name: "Retry" })).toBeNull();
+  fireEvent.click(outcome.getByRole("button", { name: "Open suite settings" }));
+  expect(onEditJudge).toHaveBeenCalledOnce();
+  expect(requestGoalCompletion).not.toHaveBeenCalled();
+});
+
+it("tells readers who cannot edit how to recover from the same refusal", () => {
+  selected.run = {
+    ...run,
+    goalCompletionStatus: "failed",
+    goalCompletionErrorCode: "org_keys_required",
+    configSnapshot: {
+      tests: [],
+      judgeConfig: { goalCompletion: { role: "required" } },
+    },
+    goalCompletion: undefined,
+  };
+  const outcome = openReport();
+  expect(outcome.getByText(/Ask a suite editor/)).toBeVisible();
+  expect(outcome.queryByRole("button", { name: "Open suite settings" })).toBeNull();
+  expect(outcome.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+it("directs advisory judge recovery to the run results", () => {
+  selected.run = {
+    ...run,
+    goalCompletionStatus: "failed",
+    goalCompletionErrorCode: "org_keys_required",
+    goalCompletion: undefined,
+  };
+  const outcome = openReport(false, vi.fn());
+  expect(outcome.getByText(/Choose one on the run results/)).toBeVisible();
+  expect(outcome.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(outcome.queryByRole("button", { name: "Open suite settings" })).toBeNull();
 });
 
 it("updates the open report when the judge finishes after execution", () => {
