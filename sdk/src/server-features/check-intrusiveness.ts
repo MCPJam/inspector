@@ -129,6 +129,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-name-header-mismatch": "side-effecting",
   // Calls one of the operator's tool fixtures (S126).
   "modern-param-header-missing-rejected": "side-effecting",
+  // Calls the operator's progressProbe tool with a progress token (S304).
+  "progress-values-increase": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",
@@ -145,6 +147,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Both call tools.
   "modern-tool-output-schema-conformant": "side-effecting",
   "modern-logs-require-log-level": "side-effecting",
+  "modern-stream-notifications-relate-to-request": "side-effecting",
   // Open a subscriptions/listen stream.
   "modern-subscription-ack-precedes-notifications": "side-effecting",
   "modern-subscription-filter-and-tagging": "side-effecting",

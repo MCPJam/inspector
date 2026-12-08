@@ -94,6 +94,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
         level: "info",
       },
       loggingCapabilityProbe: { toolName: "capability-logs" },
+      streamNotificationsProbe: { toolName: "stream-logs" },
       inputRequiredProbe: { toolName: "ask-user" },
       serverRequestsProbe: { toolName: "s501-ask" },
       toolCallProbe: { toolName: "weather" },
@@ -109,6 +110,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
           level: "info",
         },
         loggingCapabilityProbe: { toolName: "capability-logs" },
+        streamNotificationsProbe: { toolName: "stream-logs" },
         inputRequiredProbe: { toolName: "ask-user" },
         serverRequestsProbe: { toolName: "s501-ask" },
         toolCallProbe: { toolName: "weather" },
@@ -144,6 +146,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
     const input = runProtocolConformanceMock.mock.calls[0]![0];
     expect(input.logProbe).toBeUndefined();
     expect(input.loggingCapabilityProbe).toBeUndefined();
+    expect(input.streamNotificationsProbe).toBeUndefined();
     expect(input.logLevelFilteringProbe).toBeUndefined();
     expect(input.inputRequiredProbe).toBeUndefined();
     expect(input.toolCallProbe).toBeUndefined();

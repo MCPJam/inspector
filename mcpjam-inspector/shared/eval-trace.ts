@@ -10,6 +10,9 @@ import {
 } from "@mcpjam/sdk/browser";
 import { parseSpanCallId } from "./span-call-id";
 import type { ToolSkillSpanField } from "./tool-skill";
+import { harnessFirstRequestZ, type HarnessModelRequestReceipt } from "./harness-model-request";
+
+export { createOffsetInterval, msOffsetFromRunStart, normalizeSpanInterval } from "./eval-trace-timing";
 
 /** Persisted eval trace span categories (Convex: use the same literals in traceSpanValidator). */
 export type EvalTraceSpanCategory =
@@ -36,6 +39,7 @@ export type EvalTraceSpan = {
   connectionId?: string;
   modelId?: string;
   inputTokens?: number;
+  harnessFirstRequest?: HarnessModelRequestReceipt | null;
   outputTokens?: number;
   totalTokens?: number;
   /**
@@ -107,6 +111,8 @@ export type EvalTraceSpan = {
    * happen".
    */
   evidenceStatus?: "complete" | "incomplete";
+  /** MCPJam refused the call because no one could approve it: not the server's answer. */
+  clientDenial?: "refused";
 } & McpCallSpanFields &
   ToolSkillSpanField;
 
@@ -596,6 +602,7 @@ export const evalTraceSpanZ = z.object({
   connectionId: z.string().optional(),
   modelId: z.string().optional(),
   inputTokens: z.number().optional(),
+  harnessFirstRequest: harnessFirstRequestZ,
   outputTokens: z.number().optional(),
   totalTokens: z.number().optional(),
   // A malformed cost is dropped and the span kept: hydration drops spans that
@@ -624,6 +631,7 @@ export const evalTraceSpanZ = z.object({
     })
     .optional()
     .catch(undefined),
+  clientDenial: z.literal("refused").optional().catch(undefined),
   // Harness evidence provenance — see EvalTraceSpan for what each claims.
   outputSource: z
     .union([
@@ -724,32 +732,6 @@ export const evalTraceBlobV1Z = z.object({
   videoBlobId: z.string().optional(),
   videoMeta: evalTraceVideoMetaZ.optional(),
 });
-
-export function msOffsetFromRunStart(
-  runStartedAt: number,
-  absoluteMs: number,
-): number {
-  return absoluteMs - runStartedAt;
-}
-
-export function normalizeSpanInterval(
-  startMs: number,
-  endMs: number,
-): { startMs: number; endMs: number } {
-  if (endMs <= startMs) return { startMs, endMs: startMs + 1 };
-  return { startMs, endMs };
-}
-
-export function createOffsetInterval(
-  runStartedAt: number,
-  startAbs: number,
-  endAbs: number,
-): { startMs: number; endMs: number } {
-  return normalizeSpanInterval(
-    msOffsetFromRunStart(runStartedAt, startAbs),
-    msOffsetFromRunStart(runStartedAt, endAbs),
-  );
-}
 
 function messageDedupeKey(message: ModelMessage): string {
   const id = (message as { id?: string }).id;

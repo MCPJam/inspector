@@ -242,6 +242,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "progress-values-increase": {
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
@@ -296,6 +301,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Logs Require A Log Level",
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
+  },
+  "modern-stream-notifications-relate-to-request": {
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
   },
   "modern-subscription-ack-precedes-notifications": {
     title: "Subscription Acknowledgement Ordering",

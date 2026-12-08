@@ -18,6 +18,7 @@ import { isRequiredRole } from "@mcpjam/sdk/predicates";
 
 type JudgedIteration = {
   _id?: string;
+  status?: EvalIteration["status"];
   suiteRunId?: string | null;
   iterationNumber?: number;
   testCaseSnapshot?: { caseKey?: string } | null;
@@ -33,12 +34,16 @@ export function caseJudgeAnswerState(input: {
 }): JudgeAnswerState {
   const { run } = input;
   const judgeConfig = run?.configSnapshot?.judgeConfig?.goalCompletion;
+  // The judge grades completed iterations only, so another status never
+  // waits on it and a failed grading run does not offer a retry for it.
+  const status = input.iteration?.status;
+  const graded = status === undefined || status === "completed";
   return judgeAnswerState({
     hidden: input.hidden,
     isQuickRun: input.isQuickRun,
     judgeEnabledOnSuite: judgeConfig?.enabled !== false,
     skippedForCase: input.skippedForCase,
-    runJudgeStatus: run?.goalCompletionStatus,
+    runJudgeStatus: graded ? run?.goalCompletionStatus : undefined,
     judgeCase: resolveIterationJudge(input.iteration, run ? [run] : []),
     threshold:
       run?.goalCompletion?.threshold ??
@@ -50,22 +55,14 @@ export function caseJudgeAnswerState(input: {
   });
 }
 
-/** The judge grades these; it never writes evidence for the other statuses. */
-const JUDGED_STATUSES: ReadonlySet<EvalIteration["status"]> = new Set([
-  "completed",
-  "failed",
-]);
-
 /**
  * Whether this trial's User value still waits on the goal judge: the judge
  * has not answered it yet, or answered and its stage evidence has not landed.
  */
 export function awaitingJudgeEvidence(input: {
   answer: JudgeAnswerState;
-  iterationStatus: EvalIteration["status"];
   run: Pick<EvalSuiteRun, "goalCompletionStageFanout"> | null | undefined;
 }): boolean {
-  if (!JUDGED_STATUSES.has(input.iterationStatus)) return false;
   if (input.answer.kind === "judging") return true;
   return (
     input.answer.kind === "scored" &&

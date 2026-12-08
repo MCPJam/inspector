@@ -11,6 +11,7 @@ import {
 import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
+  STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
   promptSelectionInputStatus,
   PROBE_KEYS,
@@ -88,9 +89,11 @@ export function ConformanceChecksEditor({
       ? usedProbes.tasksOverrides?.[checkId]
       : checkId === LOG_LEVEL_ADVICE
         ? usedProbes.logLevelOverride
-        : checkId === SERVER_REQUESTS_CHECK
-          ? usedProbes.serverRequestsProbe
-          : undefined;
+        : checkId === STREAM_NOTIFICATIONS_CHECK
+          ? usedProbes.streamNotificationsProbe
+          : checkId === SERVER_REQUESTS_CHECK
+            ? usedProbes.serverRequestsProbe
+            : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -349,9 +352,11 @@ export function ConformanceChecksEditor({
         const own =
           checkId === LOGGING_CAPABILITY_CHECK
             ? probes.loggingCapabilityProbe
-            : checkId === SERVER_REQUESTS_CHECK
-              ? probes.serverRequestsProbe
-              : undefined;
+            : checkId === STREAM_NOTIFICATIONS_CHECK
+              ? probes.streamNotificationsProbe
+              : checkId === SERVER_REQUESTS_CHECK
+                ? probes.serverRequestsProbe
+                : undefined;
         return Boolean(own && !own.toolName.trim());
       }}
       inputsSettling={inputsSettling}

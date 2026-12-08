@@ -10102,6 +10102,7 @@
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
                             "modern-param-header-missing-rejected",
+                            "progress-values-increase",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
@@ -10113,6 +10114,7 @@
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "wire-schema-valid"
@@ -10153,6 +10155,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -10337,6 +10358,7 @@
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
                         "modern-param-header-missing-rejected",
+                        "progress-values-increase",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -10348,6 +10370,7 @@
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "wire-schema-valid"
@@ -17097,6 +17120,7 @@
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
                             "modern-param-header-missing-rejected",
+                            "progress-values-increase",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-header-names-case-insensitive",
@@ -17108,6 +17132,7 @@
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "wire-schema-valid"
@@ -17148,6 +17173,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -17332,6 +17376,7 @@
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
                         "modern-param-header-missing-rejected",
+                        "progress-values-increase",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -17343,6 +17388,7 @@
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "wire-schema-valid"
@@ -17462,6 +17508,7 @@
                               "modern-method-header-mismatch",
                               "modern-name-header-mismatch",
                               "modern-param-header-missing-rejected",
+                              "progress-values-increase",
                               "modern-unsupported-version-error",
                               "modern-missing-method-header-rejected",
                               "modern-header-names-case-insensitive",
@@ -17473,6 +17520,7 @@
                               "modern-resource-read-no-empty-contents",
                               "modern-tool-output-schema-conformant",
                               "modern-logs-require-log-level",
+                              "modern-stream-notifications-relate-to-request",
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
                               "wire-schema-valid"
@@ -17513,6 +17561,25 @@
                       ]
                     },
                     "inputRequiredProbe": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "progressProbe": {
                       "type": "object",
                       "properties": {
                         "toolName": {
@@ -17697,6 +17764,7 @@
                           "modern-method-header-mismatch",
                           "modern-name-header-mismatch",
                           "modern-param-header-missing-rejected",
+                          "progress-values-increase",
                           "modern-unsupported-version-error",
                           "modern-missing-method-header-rejected",
                           "modern-header-names-case-insensitive",
@@ -17708,6 +17776,7 @@
                           "modern-resource-read-no-empty-contents",
                           "modern-tool-output-schema-conformant",
                           "modern-logs-require-log-level",
+                          "modern-stream-notifications-relate-to-request",
                           "modern-subscription-ack-precedes-notifications",
                           "modern-subscription-filter-and-tagging",
                           "wire-schema-valid"
@@ -17901,6 +17970,7 @@
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
                         "modern-param-header-missing-rejected",
+                        "progress-values-increase",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-header-names-case-insensitive",
@@ -17912,6 +17982,7 @@
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "wire-schema-valid"
@@ -17952,6 +18023,25 @@
                 ]
               },
               "inputRequiredProbe": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "toolName"
+                ],
+                "additionalProperties": false
+              },
+              "progressProbe": {
                 "type": "object",
                 "properties": {
                   "toolName": {
@@ -18136,6 +18226,7 @@
                     "modern-method-header-mismatch",
                     "modern-name-header-mismatch",
                     "modern-param-header-missing-rejected",
+                    "progress-values-increase",
                     "modern-unsupported-version-error",
                     "modern-missing-method-header-rejected",
                     "modern-header-names-case-insensitive",
@@ -18147,6 +18238,7 @@
                     "modern-resource-read-no-empty-contents",
                     "modern-tool-output-schema-conformant",
                     "modern-logs-require-log-level",
+                    "modern-stream-notifications-relate-to-request",
                     "modern-subscription-ack-precedes-notifications",
                     "modern-subscription-filter-and-tagging",
                     "wire-schema-valid"

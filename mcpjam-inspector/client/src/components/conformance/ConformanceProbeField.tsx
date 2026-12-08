@@ -40,6 +40,7 @@ import {
   LOGS_CHECK,
   PROBE_CHECKS,
   SERVER_REQUESTS_CHECK,
+  STREAM_NOTIFICATIONS_CHECK,
   probeKeyFor,
   type ConformanceProbe,
   type ConformanceProbeKey,
@@ -68,6 +69,10 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
   toolCallProbe: {
     label: "Tool to check output",
     hint: "Called once. Its result is checked against the output schema it declares.",
+  },
+  progressProbe: {
+    label: "Tool that reports progress",
+    hint: "Called once, with a progress token. Pick one that sends at least two progress updates while it works.",
   },
   tasksProbe: {
     label: "Tool that creates a task",
@@ -598,8 +603,9 @@ export function CheckToolField({
 
 /**
  * What a check or advice row shows under it for its probe. The shared logging
- * field belongs to the first picked non-S005 consumer; S005 has its own field.
- * Likewise the shared input field skips S501, which has its own.
+ * field belongs to the first picked consumer without its own field; S005 and
+ * S494 each have their own field. Likewise the shared input field skips S501,
+ * which has its own.
  * The log level filtering advice, when a logging check is picked too, shows
  * its own field filled with the shared tool, plus its log level.
  *
@@ -626,6 +632,7 @@ export function ProbeCheckExtra({
       | "answers"
       | typeof LOG_LEVEL_ADVICE
       | typeof LOGGING_CAPABILITY_CHECK
+      | typeof STREAM_NOTIFICATIONS_CHECK
       | typeof SERVER_REQUESTS_CHECK,
     valid: boolean,
   ) => void;
@@ -634,10 +641,14 @@ export function ProbeCheckExtra({
   if (!key || key === "tasksProbe" || !isPicked(checkId)) return null;
   const showLevel = checkId === LOG_LEVEL_ADVICE;
   const loggingChecksPicked =
-    isPicked(LOGGING_CAPABILITY_CHECK) || isPicked(LOGS_CHECK);
+    isPicked(LOGGING_CAPABILITY_CHECK) ||
+    isPicked(LOGS_CHECK) ||
+    isPicked(STREAM_NOTIFICATIONS_CHECK);
   const owner = PROBE_CHECKS[key].find(
     (id) =>
-      (key !== "logProbe" || id !== LOGGING_CAPABILITY_CHECK) &&
+      (key !== "logProbe" ||
+        (id !== LOGGING_CAPABILITY_CHECK &&
+          id !== STREAM_NOTIFICATIONS_CHECK)) &&
       (key !== "inputRequiredProbe" || id !== SERVER_REQUESTS_CHECK) &&
       (!showLevel || id !== LOG_LEVEL_ADVICE) &&
       checkTitle(id) !== undefined &&
@@ -668,6 +679,28 @@ export function ProbeCheckExtra({
         onInheritedChange={setProbe}
         onValidChange={(valid) =>
           onValidChange?.(LOGGING_CAPABILITY_CHECK, valid)
+        }
+      />
+    );
+  }
+  if (checkId === STREAM_NOTIFICATIONS_CHECK) {
+    return (
+      <CheckToolField
+        probeKey={key}
+        tools={tools}
+        inherited={probe}
+        override={probes.streamNotificationsProbe}
+        inheritLabel="Use the shared logging tool"
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={(next) => {
+          const all = { ...probes };
+          if (next) all.streamNotificationsProbe = next;
+          else delete all.streamNotificationsProbe;
+          onProbesChange(all);
+        }}
+        onInheritedChange={setProbe}
+        onValidChange={(valid) =>
+          onValidChange?.(STREAM_NOTIFICATIONS_CHECK, valid)
         }
       />
     );

@@ -185,10 +185,12 @@ conformance.post("/protocol", async (c) => {
       promptOverrides: parsed.data.promptOverrides,
       logProbe: parsed.data.logProbe,
       loggingCapabilityProbe: parsed.data.loggingCapabilityProbe,
+      streamNotificationsProbe: parsed.data.streamNotificationsProbe,
       logLevelFilteringProbe: parsed.data.logLevelFilteringProbe,
       inputRequiredProbe: parsed.data.inputRequiredProbe,
       serverRequestsProbe: parsed.data.serverRequestsProbe,
       toolCallProbe: parsed.data.toolCallProbe,
+      progressProbe: parsed.data.progressProbe,
     });
     return c.json({ success: true, result });
   } catch (error) {

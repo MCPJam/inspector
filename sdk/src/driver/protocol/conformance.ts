@@ -93,6 +93,7 @@ const mcpOptions = {
   clientName: z.string().optional(),
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   inputRequiredProbe: toolProbe.optional(),
+  progressProbe: toolProbe.optional(),
   logProbe: logProbe.optional(),
   logLevelFilteringProbe: logProbe.optional(),
   fixtures: z
@@ -116,14 +117,16 @@ const mcpOptions = {
 /**
  * Not carried: `signal` and `fetchFn` can't cross a process boundary;
  * `__suppressTelemetry` is set by hosts that count the run themselves;
- * `loggingCapabilityProbe` and `serverRequestsProbe`, the tools S005 and S501
- * call instead of the shared ones, are undocumented.
+ * `loggingCapabilityProbe`, `streamNotificationsProbe` and
+ * `serverRequestsProbe`, the tools the logging-capability, stream-notifications
+ * and server-requests checks call, are undocumented.
  */
 type JsOnly =
   | "signal"
   | "fetchFn"
   | "__suppressTelemetry"
   | "loggingCapabilityProbe"
+  | "streamNotificationsProbe"
   | "serverRequestsProbe";
 
 export const mcpConformanceConfig = z

@@ -71,13 +71,15 @@ export interface ConformanceProbe {
  * The tools the checks that must call one may use: `logProbe` for logging
  * checks and the log level filtering advice, `inputRequiredProbe` for the
  * checks that call a tool asking for input (undeclared capability, input
- * request kinds, server requests use MRTR), `toolCallProbe` for the output-schema check,
+ * request kinds, server requests use MRTR), `toolCallProbe` for the
+ * output-schema check, `progressProbe` for the progress values check,
  * `tasksProbe` for the Tasks checks that need a created task.
  */
 export interface ConformanceProbes {
   logProbe?: ConformanceProbe;
   inputRequiredProbe?: ConformanceProbe;
   toolCallProbe?: ConformanceProbe;
+  progressProbe?: ConformanceProbe;
   tasksProbe?: ConformanceProbe;
   tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
   /**
@@ -88,6 +90,8 @@ export interface ConformanceProbes {
   logLevelOverride?: ConformanceProbe;
   /** The logging-capability check's tool, used instead of `logProbe`. */
   loggingCapabilityProbe?: ConformanceProbe;
+  /** The stream-notifications check's tool, used instead of `logProbe`. */
+  streamNotificationsProbe?: ConformanceProbe;
   /**
    * S501's tool (`modern-server-requests-use-mrtr`), used instead of
    * `inputRequiredProbe`. Saved with the server in Convex.
@@ -194,6 +198,7 @@ export type ConformanceProbeKey = Exclude<
   | "tasksOverrides"
   | "logLevelOverride"
   | "loggingCapabilityProbe"
+  | "streamNotificationsProbe"
   | "serverRequestsProbe"
   | "promptOverrides"
   | "insufficientScopeProbe"
@@ -203,6 +208,7 @@ export const PROBE_KEYS = [
   "logProbe",
   "inputRequiredProbe",
   "toolCallProbe",
+  "progressProbe",
   "tasksProbe",
 ] as const;
 
@@ -215,6 +221,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
   logProbe: [
     "logging-capability-declared",
     "modern-logs-require-log-level",
+    "modern-stream-notifications-relate-to-request",
     "readiness-log-level-filtering",
   ],
   inputRequiredProbe: [
@@ -223,6 +230,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-server-requests-use-mrtr",
   ],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
+  progressProbe: ["progress-values-increase"],
 };
 
 /**
@@ -271,6 +279,9 @@ export const LOG_LEVEL_ADVICE: MCPReadinessId = "readiness-log-level-filtering";
 export const LOGS_CHECK: MCPCheckId = "modern-logs-require-log-level";
 export const LOGGING_CAPABILITY_CHECK: MCPCheckId =
   "logging-capability-declared";
+/** S494: calls the log tool once, with its own tool like S005. */
+export const STREAM_NOTIFICATIONS_CHECK: MCPCheckId =
+  "modern-stream-notifications-relate-to-request";
 /** S501, which has its own input tool next to the shared one. */
 export const SERVER_REQUESTS_CHECK: MCPCheckId =
   "modern-server-requests-use-mrtr";
@@ -310,7 +321,8 @@ export function logLevelOverrideApplies(
   return (
     protocolCheckIds === undefined ||
     protocolCheckIds.includes(LOGS_CHECK) ||
-    protocolCheckIds.includes(LOGGING_CAPABILITY_CHECK)
+    protocolCheckIds.includes(LOGGING_CAPABILITY_CHECK) ||
+    protocolCheckIds.includes(STREAM_NOTIFICATIONS_CHECK)
   );
 }
 
@@ -322,18 +334,23 @@ export function protocolProbesFor(
   const capabilityProbeApplies =
     protocolCheckIds === undefined ||
     protocolCheckIds.includes(LOGGING_CAPABILITY_CHECK);
+  const streamProbeApplies =
+    protocolCheckIds === undefined ||
+    protocolCheckIds.includes(STREAM_NOTIFICATIONS_CHECK);
   const serverRequestsProbeApplies =
     protocolCheckIds === undefined ||
     protocolCheckIds.includes(SERVER_REQUESTS_CHECK);
   const adviceProbeApplies = logLevelOverrideApplies(protocolCheckIds);
   if (
     (!probes.loggingCapabilityProbe || capabilityProbeApplies) &&
+    (!probes.streamNotificationsProbe || streamProbeApplies) &&
     (!probes.serverRequestsProbe || serverRequestsProbeApplies) &&
     (!probes.logLevelOverride || adviceProbeApplies)
   )
     return probes;
   const {
     loggingCapabilityProbe: _unusedCapabilityProbe,
+    streamNotificationsProbe: _unusedStreamProbe,
     serverRequestsProbe: _unusedServerRequestsProbe,
     logLevelOverride: _unusedAdviceProbe,
     ...rest
@@ -342,6 +359,9 @@ export function protocolProbesFor(
     ...rest,
     ...(capabilityProbeApplies && probes.loggingCapabilityProbe
       ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
+      : {}),
+    ...(streamProbeApplies && probes.streamNotificationsProbe
+      ? { streamNotificationsProbe: probes.streamNotificationsProbe }
       : {}),
     ...(serverRequestsProbeApplies && probes.serverRequestsProbe
       ? { serverRequestsProbe: probes.serverRequestsProbe }
@@ -425,9 +445,11 @@ export function probeInputStatus(
       ? (probes.logLevelOverride ?? probes.logProbe)
       : checkId === LOGGING_CAPABILITY_CHECK
         ? (probes.loggingCapabilityProbe ?? probes.logProbe)
-        : checkId === SERVER_REQUESTS_CHECK
-          ? (probes.serverRequestsProbe ?? probes.inputRequiredProbe)
-          : probes[key];
+        : checkId === STREAM_NOTIFICATIONS_CHECK
+          ? (probes.streamNotificationsProbe ?? probes.logProbe)
+          : checkId === SERVER_REQUESTS_CHECK
+            ? (probes.serverRequestsProbe ?? probes.inputRequiredProbe)
+            : probes[key];
   return probe?.toolName ? "set" : "missing";
 }
 
@@ -480,6 +502,13 @@ export function probesForRun(
     runsWithPin(LOGGING_CAPABILITY_CHECK, pin, checkIds, readinessIds)
   )
     sent.loggingCapabilityProbe = capabilityProbe;
+  const streamProbe = protocolProbesFor(probes, checkIds)
+    .streamNotificationsProbe;
+  if (
+    streamProbe &&
+    runsWithPin(STREAM_NOTIFICATIONS_CHECK, pin, checkIds, readinessIds)
+  )
+    sent.streamNotificationsProbe = streamProbe;
   const serverRequestsProbe = protocolProbesFor(probes, checkIds)
     .serverRequestsProbe;
   if (
@@ -595,6 +624,13 @@ export function probesAfterRun(
   const capabilityProbe = capabilityProbeRan
     ? draft.loggingCapabilityProbe
     : saved.loggingCapabilityProbe;
+  const streamProbe = runsWithPin(
+    STREAM_NOTIFICATIONS_CHECK,
+    pin,
+    picked?.protocol,
+  )
+    ? draft.streamNotificationsProbe
+    : saved.streamNotificationsProbe;
   const serverRequestsProbe = (
     runsWithPin(SERVER_REQUESTS_CHECK, pin, picked?.protocol) ? draft : saved
   ).serverRequestsProbe;
@@ -616,6 +652,7 @@ export function probesAfterRun(
       ? { logLevelOverride: draft.logLevelOverride }
       : {}),
     ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
+    ...(streamProbe ? { streamNotificationsProbe: streamProbe } : {}),
     ...(serverRequestsProbe ? { serverRequestsProbe } : {}),
     ...(Object.keys(promptOverrides).length > 0
       ? { promptOverrides }
@@ -658,6 +695,9 @@ export function protocolProbeFields(probes: ConformanceProbes | undefined) {
     ...(probes?.loggingCapabilityProbe
       ? { loggingCapabilityProbe: probes.loggingCapabilityProbe }
       : {}),
+    ...(probes?.streamNotificationsProbe
+      ? { streamNotificationsProbe: probes.streamNotificationsProbe }
+      : {}),
     ...(probes?.logLevelOverride
       ? { logLevelFilteringProbe: probes.logLevelOverride }
       : {}),
@@ -668,6 +708,7 @@ export function protocolProbeFields(probes: ConformanceProbes | undefined) {
       ? { serverRequestsProbe: probes.serverRequestsProbe }
       : {}),
     ...(probes?.toolCallProbe ? { toolCallProbe: probes.toolCallProbe } : {}),
+    ...(probes?.progressProbe ? { progressProbe: probes.progressProbe } : {}),
   };
 }
 
@@ -678,9 +719,11 @@ export type ProtocolSuiteRequest = Pick<
   | "readinessIds"
   | "logProbe"
   | "loggingCapabilityProbe"
+  | "streamNotificationsProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "serverRequestsProbe"
+  | "progressProbe"
   | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
 
@@ -696,9 +739,11 @@ export function protocolSdkFields(
   | "readinessIds"
   | "logProbe"
   | "loggingCapabilityProbe"
+  | "streamNotificationsProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "serverRequestsProbe"
+  | "progressProbe"
   | "fixtures"
   | "promptOverrides"
 > {
@@ -709,6 +754,9 @@ export function protocolSdkFields(
     ...(request.loggingCapabilityProbe
       ? { loggingCapabilityProbe: request.loggingCapabilityProbe }
       : {}),
+    ...(request.streamNotificationsProbe
+      ? { streamNotificationsProbe: request.streamNotificationsProbe }
+      : {}),
     ...(request.logLevelFilteringProbe
       ? { logLevelFilteringProbe: request.logLevelFilteringProbe }
       : {}),
@@ -718,6 +766,7 @@ export function protocolSdkFields(
     ...(request.serverRequestsProbe
       ? { serverRequestsProbe: request.serverRequestsProbe }
       : {}),
+    ...(request.progressProbe ? { progressProbe: request.progressProbe } : {}),
     ...(request.promptOverrides
       ? { promptOverrides: request.promptOverrides }
       : {}),

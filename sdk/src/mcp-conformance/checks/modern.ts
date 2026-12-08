@@ -116,6 +116,11 @@ import {
   withoutCustomHeader,
 } from "./param-header-missing.js";
 import {
+  gradeProgressValues,
+  noProgressProbeResult,
+  runLegacyProgressValuesCheck,
+} from "./progress-values.js";
+import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
@@ -124,6 +129,11 @@ import {
   answerRecorder,
   runServerRequestsUseMrtrCheck,
 } from "./server-requests-use-mrtr.js";
+import {
+  STREAM_NOTIFICATIONS_LOG_LEVEL,
+  STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+  runStreamNotificationsCheck,
+} from "./stream-notifications.js";
 import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
@@ -310,6 +320,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "progress-values-increase": {
+    id: "progress-values-increase",
+    category: "protocol",
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
+  },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
     category: "protocol",
@@ -408,6 +425,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
   },
+  "modern-stream-notifications-relate-to-request": {
+    id: "modern-stream-notifications-relate-to-request",
+    category: "transport",
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
+  },
   "modern-subscription-ack-precedes-notifications": {
     id: "modern-subscription-ack-precedes-notifications",
     category: "transport",
@@ -470,6 +494,8 @@ async function modernProbe(
     name?: string;
     clientCapabilities?: Record<string, unknown>;
     logLevel?: string;
+    /** `_meta.progressToken`; absent ⇒ the request carries none. */
+    progressToken?: string | number;
     /** `Mcp-Param-*` headers for a `tools/call`. See {@link modernToolCall}. */
     paramHeaders?: Record<string, string>;
     headerOverrides?: Record<string, string>;
@@ -488,7 +514,7 @@ async function modernProbe(
      */
     headerNameTransform?: (name: string) => string;
     envelopeVersion?: string;
-    /** Keep the SSE frames read before the deadline. See `rawRequest`. */
+    /** Read an SSE answer as it arrives, keeping events before a broken read. */
     observeSse?: boolean;
   }
 ): Promise<RawHttpResult> {
@@ -519,8 +545,9 @@ async function modernProbe(
       protocolVersion: options.envelopeVersion ?? version,
       clientCapabilities: options.clientCapabilities,
       logLevel: options.logLevel,
+      progressToken: options.progressToken,
     }),
-    observeSse: options.observeSse,
+    ...(options.observeSse ? { observeSse: true } : {}),
   });
 }
 
@@ -2472,6 +2499,8 @@ async function captureLogProbe(
     attempts.push(response);
     return { response, attempts };
   } catch (error) {
+    // A cancelled run stops here; it is not a probe the server failed.
+    ctx.config.signal?.throwIfAborted();
     return {
       unavailable: couldNotRunResult(
         meta,
@@ -2620,6 +2649,39 @@ async function runLogLevelCheck(
     logNotificationCountWithLevel: logRecords(requested.response).length,
   };
   return passedResult(meta, Date.now() - startedAt, details);
+}
+
+/** S494; the grading lives in `stream-notifications.ts`. */
+async function runStreamNotifications(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<MCPCheckResult> {
+  const meta =
+    MODERN_CHECK_METADATA["modern-stream-notifications-relate-to-request"];
+  const startedAt = Date.now();
+  // A call the check's timer ended saw no answer, so it is no failure. The
+  // run's own abort still ends the run.
+  return await couldNotRunOnTimeout(meta, ctx.config, () =>
+    runStreamNotificationsCheck(meta, startedAt, {
+      probe: ctx.config.streamNotificationsProbe ?? ctx.config.logProbe,
+      inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
+      send: (probe, paramHeaders) =>
+        modernProbe(ctx, {
+          id: 7910,
+          method: "tools/call",
+          params: { name: probe.toolName, arguments: probe.arguments ?? {} },
+          name: probe.toolName,
+          logLevel: STREAM_NOTIFICATIONS_LOG_LEVEL,
+          progressToken: STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+          paramHeaders,
+          // A stream that breaks after an unrelated notice still showed it.
+          observeSse: true,
+        }),
+      signal: ctx.config.signal,
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "logProbe", status),
+    })
+  );
 }
 
 /**
@@ -3062,7 +3124,12 @@ async function runModernCheck(
   >
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
-  if (capabilityGatedChecks.has(id)) {
+  if (
+    capabilityGatedChecks.has(id) ||
+    (id === "progress-values-increase" &&
+      ctx.config.era === "modern" &&
+      ctx.config.progressProbe)
+  ) {
     let discover: RawHttpResult;
     try {
       discover = await discoverOnce(ctx, state);
@@ -3218,8 +3285,46 @@ async function runModernCheck(
             MODERN_CHECK_METADATA["modern-tool-output-schema-conformant"]
           )
         : await runToolOutputSchemaCheck(ctx, state);
+    case "progress-values-increase": {
+      // Every revision has the rule; the 2025 ones get a probe that speaks
+      // their wire. A call the check's timer ended is not retried.
+      const meta = MODERN_CHECK_METADATA[id];
+      if (ctx.config.era === "legacy") {
+        return await runLegacyProgressValuesCheck(ctx, meta);
+      }
+      const tool = ctx.config.progressProbe;
+      if (!tool) return noProgressProbeResult(meta);
+      return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+        const discover = await discoverOnce(ctx, state);
+        if (advertisedCapabilities(discover).tools === undefined) {
+          return notApplicableResult(meta, "Server does not advertise the tools capability");
+        }
+        return await gradeProgressValues(meta, startedAt, {
+          tool,
+          signal: ctx.config.signal,
+          callTool: (fixture, progressToken, callId, attempts) =>
+            modernToolCall(
+              ctx,
+              state,
+              {
+                id: callId,
+                method: "tools/call",
+                params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+                name: fixture.toolName,
+                progressToken,
+                observeSse: true,
+              },
+              attempts
+            ),
+          badArgs: (toolName, args, httpStatus) =>
+            badArgsResult(ctx, state, meta, toolName, args, "progressProbe", httpStatus),
+        });
+      });
+    }
     case "modern-logs-require-log-level":
       return await runLogLevelCheck(ctx, state);
+    case "modern-stream-notifications-relate-to-request":
+      return await runStreamNotifications(ctx, state);
     case "modern-subscription-ack-precedes-notifications":
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":

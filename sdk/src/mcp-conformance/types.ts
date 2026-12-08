@@ -95,6 +95,7 @@ export const MCP_CHECK_IDS = [
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
   "modern-param-header-missing-rejected",
+  "progress-values-increase",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
@@ -114,6 +115,7 @@ export const MCP_CHECK_IDS = [
   // are safe to call. Skips with an explanation when no fixture is supplied.
   "modern-tool-output-schema-conformant",
   "modern-logs-require-log-level",
+  "modern-stream-notifications-relate-to-request",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
   // The one check whose subject is the RUN rather than a probe of its own: it
@@ -214,6 +216,19 @@ export interface MCPConformanceConfig {
     arguments?: Record<string, unknown>;
   };
   /**
+   * Tool the `progress-values-increase` check (S304) calls once with a
+   * `progressToken`, to read the progress notifications the server sends while
+   * it works. Pick one that reports progress at least twice. Opt-in for the
+   * same reason as {@link MCPConformanceConfig.inputRequiredProbe}: no
+   * metadata says which tool reports progress or is safe to call.
+   *
+   * Absent ⇒ the check reports could-not-run, asking for the tool.
+   */
+  progressProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
    * Tool the logging checks and advice may call to make the server emit log
    * records. Pick one that logs when asked, or the run shows little. It must
    * be safe to call repeatedly: `modern-logs-require-log-level` calls it
@@ -238,6 +253,11 @@ export interface MCPConformanceConfig {
   };
   /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /**
+   * Tool for S494 (`modern-stream-notifications-relate-to-request`), called
+   * once with a log level; absent ⇒ use {@link MCPConformanceConfig.logProbe}.
+   */
+  streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /**
    * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
    * {@link MCPConformanceConfig.inputRequiredProbe}.
@@ -318,6 +338,11 @@ export interface NormalizedMCPConformanceConfig {
     toolName: string;
     arguments?: Record<string, unknown>;
   };
+  /** See {@link MCPConformanceConfig.progressProbe}. */
+  progressProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
   /** See {@link MCPConformanceConfig.logProbe}. */
   logProbe?: {
     toolName: string;
@@ -326,6 +351,8 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
+  streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
   serverRequestsProbe?: {
     toolName: string;
