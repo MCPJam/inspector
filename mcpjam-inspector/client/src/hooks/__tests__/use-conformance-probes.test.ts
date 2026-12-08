@@ -213,6 +213,27 @@ describe("probesAfterRun", () => {
     ).toEqual({ tasksProbe: other });
   });
 
+  it("keeps S501's own tool unless S501 ran", () => {
+    const saved = { serverRequestsProbe: { toolName: "s501-ask" } };
+    const draft = { serverRequestsProbe: { toolName: "new-s501-ask" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-input-requests-known-kinds"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-server-requests-use-mrtr"] },
+        "2026-07-28",
+      ),
+    ).toEqual(draft);
+  });
+
   it("keeps the capability override unless that check ran", () => {
     const saved = { loggingCapabilityProbe };
     const draft = { loggingCapabilityProbe: { toolName: "new-capability-log" } };

@@ -3595,6 +3595,43 @@ describe("ConformanceTab", () => {
       });
     });
 
+    it("gives S501 its own input tool next to the shared one, and sends both", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const shared = screen.getByRole("combobox", {
+        name: "Tool that asks for input",
+      });
+      await user.click(shared);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      // S501's own field starts on the shared tool.
+      const inherit = screen.getByRole("checkbox", {
+        name: "Use the shared tool that asks for input",
+      });
+      expect(inherit).toBeChecked();
+      const own = screen.getByRole("combobox", {
+        name: "Tool that asks for input for Server Asks For Input Inside Its Answer",
+      });
+      expect(own).toHaveTextContent("echo");
+      await user.click(own);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      expect(inherit).not.toBeChecked();
+      // The other input checks keep the shared tool.
+      expect(shared).toHaveTextContent("echo");
+
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      expect(mockRunProtocol.mock.calls[0]![1].probes).toMatchObject({
+        inputRequiredProbe: { toolName: "echo" },
+        serverRequestsProbe: { toolName: "weather" },
+      });
+    });
+
     it("drops and brings back the advice with the suite's box", async () => {
       const user = userEvent.setup();
       await openProtocolChecks();

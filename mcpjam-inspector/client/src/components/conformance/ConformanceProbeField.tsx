@@ -39,6 +39,7 @@ import {
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
   PROBE_CHECKS,
+  SERVER_REQUESTS_CHECK,
   probeKeyFor,
   type ConformanceProbe,
   type ConformanceProbeKey,
@@ -598,6 +599,7 @@ export function CheckToolField({
 /**
  * What a check or advice row shows under it for its probe. The shared logging
  * field belongs to the first picked non-S005 consumer; S005 has its own field.
+ * Likewise the shared input field skips S501, which has its own.
  * The log level filtering advice, when a logging check is picked too, shows
  * its own field filled with the shared tool, plus its log level.
  *
@@ -623,7 +625,8 @@ export function ProbeCheckExtra({
       | ConformanceProbeKey
       | "answers"
       | typeof LOG_LEVEL_ADVICE
-      | typeof LOGGING_CAPABILITY_CHECK,
+      | typeof LOGGING_CAPABILITY_CHECK
+      | typeof SERVER_REQUESTS_CHECK,
     valid: boolean,
   ) => void;
 }) {
@@ -635,6 +638,7 @@ export function ProbeCheckExtra({
   const owner = PROBE_CHECKS[key].find(
     (id) =>
       (key !== "logProbe" || id !== LOGGING_CAPABILITY_CHECK) &&
+      (key !== "inputRequiredProbe" || id !== SERVER_REQUESTS_CHECK) &&
       (!showLevel || id !== LOG_LEVEL_ADVICE) &&
       checkTitle(id) !== undefined &&
       isPicked(id),
@@ -665,6 +669,26 @@ export function ProbeCheckExtra({
         onValidChange={(valid) =>
           onValidChange?.(LOGGING_CAPABILITY_CHECK, valid)
         }
+      />
+    );
+  }
+  if (checkId === SERVER_REQUESTS_CHECK) {
+    return (
+      <CheckToolField
+        probeKey={key}
+        tools={tools}
+        inherited={probe}
+        override={probes.serverRequestsProbe}
+        inheritLabel="Use the shared tool that asks for input"
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={(next) => {
+          const all = { ...probes };
+          if (next) all.serverRequestsProbe = next;
+          else delete all.serverRequestsProbe;
+          onProbesChange(all);
+        }}
+        onInheritedChange={setProbe}
+        onValidChange={(valid) => onValidChange?.(SERVER_REQUESTS_CHECK, valid)}
       />
     );
   }

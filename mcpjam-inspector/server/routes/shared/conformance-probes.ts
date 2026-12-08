@@ -72,6 +72,8 @@ export const conformanceProbeFields = {
   /** The log level filtering advice's own tool; absent ⇒ it uses `logProbe`. */
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
+  /** S501's tool; absent ⇒ the SDK falls back to `inputRequiredProbe`. */
+  serverRequestsProbe: conformanceProbeSchema.optional(),
   toolCallProbe: conformanceProbeSchema.optional(),
 };
 
@@ -95,6 +97,7 @@ export type ConformanceProbes = Pick<
   | "loggingCapabilityProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "serverRequestsProbe"
   | "promptOverrides"
 > & {
   toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"];

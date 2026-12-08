@@ -1669,7 +1669,9 @@ async function runServerRequestsUseMrtr(
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-server-requests-use-mrtr"];
   return await couldNotRunOnTimeout(meta, ctx.config, async () => {
-    const probe = ctx.config.inputRequiredProbe;
+    // S501's own tool, else the shared one the other input checks call.
+    const probe =
+      ctx.config.serverRequestsProbe ?? ctx.config.inputRequiredProbe;
     const discover = probe && (await discoverOnce(ctx, state));
     if (discover && jsonRpcResult(discover) === undefined) {
       const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;

@@ -68,6 +68,8 @@ interface Stream {
 async function run(
   options: {
     probe?: typeof PROBE | null;
+    /** S501's own tool, sent next to the shared `probe`. */
+    ownProbe?: typeof PROBE;
     rewrite?: (result: Json, round: number) => Json;
     stream?: (round: number) => Stream | undefined;
     error?: { code: number; message: string; status: number };
@@ -90,6 +92,7 @@ async function run(
     ...(options.probe === null
       ? {}
       : { inputRequiredProbe: options.probe ?? PROBE }),
+    ...(options.ownProbe ? { serverRequestsProbe: options.ownProbe } : {}),
     fetchFn: async (input, init) => {
       const request = new Request(input, init);
       if (options.status) {
@@ -191,6 +194,21 @@ describe("S501: the server asks for input inside an input_required answer", () =
         roots: {},
       },
     });
+  });
+
+  it("calls its own serverRequestsProbe instead of the shared inputRequiredProbe", async () => {
+    const { check, calls } = await run({
+      probe: { toolName: "not-this-one", arguments: { topic: "x" } },
+      ownProbe: PROBE,
+    });
+    expect(verdict(check)).toBe("passed");
+    expect(calls.map((call) => call.name)).toEqual(["confirm"]);
+  });
+
+  it("runs with its own tool alone, with no shared inputRequiredProbe", async () => {
+    const { check, calls } = await run({ probe: null, ownProbe: PROBE });
+    expect(verdict(check)).toBe("passed");
+    expect(calls.map((call) => call.name)).toEqual(["confirm"]);
   });
 
   it("passes an SSE answer with a notification in front of input_required", async () => {

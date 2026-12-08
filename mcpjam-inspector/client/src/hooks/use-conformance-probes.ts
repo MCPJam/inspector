@@ -44,6 +44,7 @@ export {
   LOGS_CHECK,
   PROBE_CHECKS,
   PROBE_KEYS,
+  SERVER_REQUESTS_CHECK,
   TASK_ANSWERS_CHECK,
   logLevelOverrideApplies,
   probeInputStatus,

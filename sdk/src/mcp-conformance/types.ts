@@ -238,6 +238,14 @@ export interface MCPConformanceConfig {
   /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
   /**
+   * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
+   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   */
+  serverRequestsProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
    * Same shape and the same opt-in rules. Absent ⇒ the advice uses `logProbe`.
@@ -317,6 +325,11 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
+  serverRequestsProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;

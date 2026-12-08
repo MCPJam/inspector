@@ -11,7 +11,8 @@
  * answers the call, e.g. on the SSE stream of the answer.
  *
  * Nothing in a tool's metadata says which tool asks for input, so the check
- * calls the operator's `inputRequiredProbe` the way S132 does: declaring
+ * calls the operator's `serverRequestsProbe` (else the shared
+ * `inputRequiredProbe`) the way S132 does: declaring
  * elicitation, sampling and roots, so the server may ask for any of them, and
  * retrying a state-only answer with its `requestState`.
  */

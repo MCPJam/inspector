@@ -7,6 +7,7 @@ import {
 import {
   conformanceSuiteConfigs,
   isSelected,
+  probeInputStatus,
   probesAfterRun,
   protocolProbeFields,
   protocolRunOptions,
@@ -162,6 +163,18 @@ describe("stored probes", () => {
     expect(stored.loggingCapabilityProbe).toEqual({
       toolName: "hello-typed",
       arguments: '{"count":1}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("round-trips S501's own input tool", () => {
+    const probes: ConformanceProbes = {
+      serverRequestsProbe: { toolName: "hello-elicit", arguments: { a: 1 } },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.serverRequestsProbe).toEqual({
+      toolName: "hello-elicit",
+      arguments: '{"a":1}',
     });
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
@@ -528,5 +541,45 @@ describe("the logging capability check's own tool", () => {
       "2026-07-28",
     );
     expect(protocol).toMatchObject({ logProbe, loggingCapabilityProbe });
+  });
+});
+
+describe("S501's own input tool", () => {
+  const inputRequiredProbe = { toolName: "shared-ask" };
+  const serverRequestsProbe = { toolName: "s501-ask" };
+
+  it("routes its probe next to the shared input probe", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: [
+            "modern-server-requests-use-mrtr",
+            "modern-input-requests-known-kinds",
+          ],
+        },
+        probes: { inputRequiredProbe, serverRequestsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ inputRequiredProbe, serverRequestsProbe });
+  });
+
+  it("is not sent when S501 is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-input-requests-known-kinds"] },
+        probes: { inputRequiredProbe, serverRequestsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ inputRequiredProbe });
+    expect(protocol).not.toHaveProperty("serverRequestsProbe");
+  });
+
+  it("counts as set from its own tool or the shared one", () => {
+    const id = "modern-server-requests-use-mrtr";
+    expect(probeInputStatus(id, {})).toBe("missing");
+    expect(probeInputStatus(id, { serverRequestsProbe })).toBe("set");
+    expect(probeInputStatus(id, { inputRequiredProbe })).toBe("set");
   });
 });

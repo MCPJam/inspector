@@ -14,6 +14,7 @@ import {
   probeInputStatus,
   promptSelectionInputStatus,
   PROBE_KEYS,
+  SERVER_REQUESTS_CHECK,
   probeKeyFor,
   probesApply,
   protocolProbesFor,
@@ -340,14 +341,17 @@ export function ConformanceChecksEditor({
         }
         return undefined;
       }}
-      allowMissingDeselect={(suite, checkId) =>
-        suite === "protocol" &&
-        checkId === LOGGING_CAPABILITY_CHECK &&
-        Boolean(
-          probes.loggingCapabilityProbe &&
-            !probes.loggingCapabilityProbe.toolName.trim(),
-        )
-      }
+      allowMissingDeselect={(suite, checkId) => {
+        if (suite !== "protocol") return false;
+        // A check's own tool left blank can still be turned off.
+        const own =
+          checkId === LOGGING_CAPABILITY_CHECK
+            ? probes.loggingCapabilityProbe
+            : checkId === SERVER_REQUESTS_CHECK
+              ? probes.serverRequestsProbe
+              : undefined;
+        return Boolean(own && !own.toolName.trim());
+      }}
       inputsSettling={inputsSettling}
       checkNotApplicable={(suite, checkId) =>
         outputCheckNotApplicable(suite, checkId)
