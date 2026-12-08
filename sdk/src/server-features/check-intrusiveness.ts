@@ -115,6 +115,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-result-type-known": "side-effecting",
   // Sends server/discover and the declared list calls only (S147).
   "modern-input-required-only-on-mrtr-methods": "read-only",
+  // Sends server/discover only and reads the SSE answers the run got (S233).
+  "modern-no-server-requests-on-stream": "read-only",
   "modern-cacheable-result-hints": "read-only",
   // These two read the first listed resource, whatever it is, through the
   // conformance harness; no background run sends that read.

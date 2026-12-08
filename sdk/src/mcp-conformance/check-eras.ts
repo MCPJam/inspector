@@ -136,6 +136,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-result-type-present": ["modern"],
   "modern-result-type-known": ["modern"],
   "modern-input-required-only-on-mrtr-methods": ["modern"],
+  "modern-no-server-requests-on-stream": ["modern"],
   "modern-cacheable-result-hints": ["modern"],
   "modern-cache-hint-coverage": ["modern"],
   "modern-cache-hint-values-valid": ["modern"],
