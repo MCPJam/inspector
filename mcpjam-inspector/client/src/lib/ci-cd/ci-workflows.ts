@@ -24,11 +24,17 @@ function yamlString(value: string): string {
 }
 
 /** GitHub withholds secrets from fork and Dependabot pull requests. */
-const SAME_REPO_GUARD = [
-  "    if: >-",
-  "      github.event.pull_request.head.repo.full_name == github.repository &&",
-  "      github.actor != 'dependabot[bot]'",
-];
+function pullRequestAccessStep(check: string, secret: string): string[] {
+  return [
+    "      - name: Check pull request access",
+    "        if: >-",
+    "          github.event.pull_request.head.repo.full_name != github.repository ||",
+    "          github.actor == 'dependabot[bot]'",
+    "        run: |",
+    `          echo "::error::Couldn't run ${check}. This workflow doesn't use ${secret} on fork or Dependabot pull requests. Run the check from a branch in this repository."`,
+    "          exit 1",
+  ];
+}
 
 export function buildEvalsWorkflow({
   projectId,
@@ -45,10 +51,10 @@ export function buildEvalsWorkflow({
     "",
     "jobs:",
     "  mcp-evals:",
-    ...SAME_REPO_GUARD,
     "    runs-on: ubuntu-latest",
     "    timeout-minutes: 60",
     "    steps:",
+    ...pullRequestAccessStep("evals", EVALS_API_KEY_SECRET),
     "      - uses: MCPJam/inspector/actions/evals@evals-v1",
     "        with:",
     `          api-key: \${{ secrets.${EVALS_API_KEY_SECRET} }}`,
@@ -109,15 +115,7 @@ export function buildConformanceWorkflow({
     "    runs-on: ubuntu-latest",
     "    steps:",
     ...(tokenHeader
-      ? [
-          "      - name: Check pull request access",
-          "        if: >-",
-          "          github.event.pull_request.head.repo.full_name != github.repository ||",
-          "          github.actor == 'dependabot[bot]'",
-          "        run: |",
-          `          echo "::error::Couldn't run conformance. This workflow doesn't use ${SERVER_TOKEN_SECRET} on fork or Dependabot pull requests. Run the check from a branch in this repository."`,
-          "          exit 1",
-        ]
+      ? pullRequestAccessStep("conformance", SERVER_TOKEN_SECRET)
       : []),
     `      - uses: ${SETUP_NODE_ACTION}`,
     "        with:",

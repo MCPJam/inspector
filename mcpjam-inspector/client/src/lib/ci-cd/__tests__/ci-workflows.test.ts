@@ -88,11 +88,18 @@ describe("pull request guard", () => {
     expect(run.if).toBeUndefined();
   });
 
-  it("still skips Evals on fork and Dependabot pull requests", () => {
+  it("fails the Evals check before using secrets on fork and Dependabot pull requests", () => {
     const { yaml } = buildEvalsWorkflow({ projectId: "p", suiteId: "s" });
-    expect(parse(yaml).jobs["mcp-evals"].if).toBe(
-      "github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'",
-    );
+    const job = parse(yaml).jobs["mcp-evals"];
+    expect(job.if).toBeUndefined();
+    const [guard, run] = job.steps;
+    expect(guard).toEqual({
+      name: "Check pull request access",
+      if: "github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'",
+      run: `echo "::error::Couldn't run evals. This workflow doesn't use MCPJAM_API_KEY on fork or Dependabot pull requests. Run the check from a branch in this repository."\nexit 1\n`,
+    });
+    expect(run.uses).toBe("MCPJam/inspector/actions/evals@evals-v1");
+    expect(run.if).toBeUndefined();
   });
 
   it("sends an API key or cookie credential in its own header", () => {
