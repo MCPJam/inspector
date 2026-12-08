@@ -64,6 +64,7 @@ export const PROTOCOL_CHECK_SOURCES = {
   "logging-set-level": { legacy: `${LEGACY_SPEC}/server/utilities/logging` },
   "logging-capability-declared": bothEras("/server/utilities/logging"),
   "completion-complete": bothEras("/server/utilities/completion"),
+  "completions-capability-declared": bothEras("/server/utilities/completion"),
   "capabilities-consistent": {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#capability-negotiation`,
     modern: `${MODERN_SPEC}/server/discover`,
@@ -74,12 +75,30 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/server/tools#x-mcp-header`,
   },
   "prompts-list": bothEras("/server/prompts#listing-prompts"),
+  "prompt-embedded-resource-uri-valid": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-embedded-resource-mime-type": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-embedded-resource-text-or-blob": bothEras(
+    "/server/prompts#embedded-resources"
+  ),
+  "prompt-image-data-base64": bothEras("/server/prompts#image-content"),
+  "prompt-audio-data-base64": bothEras("/server/prompts#audio-content"),
+  "prompt-image-mime-type-valid": bothEras("/server/prompts#image-content"),
+  "prompt-audio-mime-type-valid": bothEras("/server/prompts#audio-content"),
   "resources-list": bothEras("/server/resources#listing-resources"),
+  "resource-uri-valid": bothEras("/server/resources#security-considerations"),
+  "resource-custom-uri-scheme-rfc3986": bothEras(
+    "/server/resources#custom-uri-schemes",
+  ),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,
     // Where 2026-07-28 states both halves of the rule: 404 and -32601.
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
+  "error-response-echoes-request-id": bothEras("/basic/index#error-responses"),
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,
@@ -107,8 +126,21 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
   "modern-server-discover": { modern: `${MODERN_SPEC}/server/discover` },
+  // Same MUST in server/prompts and server/resources.
+  "modern-declared-list-answered": {
+    modern: `${MODERN_SPEC}/server/tools#capabilities`,
+  },
   "modern-result-type-present": {
     modern: `${MODERN_SPEC}/basic/index#result-responses`,
+  },
+  "modern-result-type-known": {
+    modern: `${MODERN_SPEC}/basic/index#result-responses`,
+  },
+  "modern-input-required-only-on-mrtr-methods": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr#supported-requests`,
+  },
+  "modern-no-server-requests-on-stream": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
   },
   "modern-cacheable-result-hints": {
     modern: `${MODERN_SPEC}/server/utilities/caching#cacheable-results`,
@@ -131,6 +163,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-name-header-mismatch": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
   },
+  "modern-param-header-missing-rejected": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
@@ -142,6 +177,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "modern-undeclared-capability-error": {
     modern: `${MODERN_SPEC}/basic/index#error-codes`,
+  },
+  "modern-input-requests-known-kinds": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
   },
   "modern-removed-methods-not-found": {
     modern: `${MODERN_SPEC}/deprecated#removed`,
@@ -156,6 +194,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-tool-output-schema-conformant": bothEras("/server/tools#output-schema"),
   "modern-logs-require-log-level": {
     modern: `${MODERN_SPEC}/server/utilities/logging#per-request-log-level`,
+  },
+  "modern-stream-notifications-relate-to-request": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
   },
   "modern-subscription-ack-precedes-notifications": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#acknowledgment`,
@@ -265,6 +306,14 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
+  },
+  oauth_insufficient_scope_403: {
+    legacy: `${LEGACY_AUTHORIZATION}#error-handling`,
+    modern: `${MODERN_AUTHORIZATION}#error-handling`,
+  },
+  oauth_refresh_token_rotation: {
+    legacy: `${LEGACY_AUTHORIZATION}#token-theft`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#token-theft`,
   },
 } as const satisfies Record<
   OAuthConformanceCheckId,

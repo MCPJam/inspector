@@ -121,9 +121,20 @@ describe("CHECK_ERAS map", () => {
       "tools-list",
       "tools-input-schemas-valid",
       "prompts-list",
+      "prompt-embedded-resource-uri-valid",
+      "prompt-embedded-resource-text-or-blob",
+      "prompt-embedded-resource-mime-type",
+      "prompt-image-data-base64",
+      "prompt-audio-data-base64",
+      "prompt-image-mime-type-valid",
+      "prompt-audio-mime-type-valid",
       "resources-list",
+      "resource-uri-valid",
+      "resource-custom-uri-scheme-rfc3986",
       "completion-complete",
+      "completions-capability-declared",
       "protocol-invalid-method-error",
+      "error-response-echoes-request-id",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
       "wire-schema-valid",
@@ -189,10 +200,12 @@ describe("modern checks on a legacy run", () => {
 
     const config = normalize({ fetchFn });
     // The output-schema check is left out: it runs on the 2025 revisions.
+    // The handshake and declared-list checks are client-backed, not raw.
     const modernIds = MCP_CHECK_IDS.filter(
       (id): id is MCPCheckId =>
         id.startsWith("modern-") &&
         id !== "modern-client-handshake" &&
+        id !== "modern-declared-list-answered" &&
         CHECK_ERAS[id].length === 1
     );
     const results = await runModernChecks(

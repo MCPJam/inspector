@@ -4,14 +4,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { runBridge, type BridgeTurn } from "@ai-sdk/harness/bridge";
-import {
-  CopilotClient,
-  RuntimeConnection,
-  convertMcpCallToolResult,
-} from "@github/copilot-sdk";
+import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
 import { buildHostToolCatalog } from "../../codex-appserver/bridge/host-tool-catalog.js";
 import { callHostTool } from "../../codex-appserver/bridge/host-tool-call.js";
-import { toMcpToolResult } from "../../codex-appserver/bridge/host-tool-result.js";
 import {
   createNativeMcpCalls,
   nativeMcpSessionConfig,
@@ -19,6 +14,8 @@ import {
   stampNativeMcpCall,
 } from "./native-mcp.js";
 import { sessionSkillsAndTools } from "./session-skills.js";
+import { APP_HANDOFF_YIELD_TIMEOUT_MS, createNativeAppHandoff } from "../../shared/app-handoff.js";
+import { toCopilotHostToolResult } from "./tool-result.js";
 
 const { values } = parseArgs({
   options: {
@@ -140,11 +137,14 @@ await runBridge<Start>({
       start.tools ?? [],
     );
     const nativeServers = parseNativeMcpServers(start.nativeMcpServers);
+    const handoff = createNativeAppHandoff(turn.abortSignal, () => yieldToApp());
     const { mcpServers, mcpToolPatterns } =
       nativeMcpSessionConfig(nativeServers);
+    const hostToolNames = new Set(descriptors.map(({ name }) => name));
     const nativeMcp = createNativeMcpCalls({
       servers: nativeServers,
       emit: (part) => turn.emit(part),
+      hostToolNames,
       ...(start.permissionMode === "allow-all"
         ? {}
         : { ask: (approvalId: string) => askHost(turn, approvalId) }),
@@ -157,13 +157,18 @@ await runBridge<Start>({
       // The host's needsApproval gate owns dispatch. MCP calls ask through
       // `nativeMcp.permission`; every other CLI request is denied.
       skipPermission: true,
-      handler: async (input: unknown) => {
+      handler: async (input: unknown, invocation: { toolCallId: string }) => {
         turn.abortSignal.throwIfAborted();
-        const result = await callHostTool(
-          { turn, aliasToCanonical },
-          { toolName: name, input },
+        const result = await handoff.runTool(
+          aliasToCanonical.get(name) ?? name,
+          invocation.toolCallId,
+          (unwrap) => callHostTool(
+            { turn, aliasToCanonical },
+            { toolName: name, input },
+            unwrap,
+          ),
         );
-        return convertMcpCallToolResult(toMcpToolResult(result));
+        return toCopilotHostToolResult(result);
       },
     }));
     const config = {
@@ -178,8 +183,18 @@ await runBridge<Start>({
         mcpToolPatterns,
       ),
       ...(mcpServers ? { mcpServers } : {}),
-      ...(mcpServers && start.correlateNativeMcp
-        ? { hooks: { onPreMcpToolCall: stampNativeMcpCall } }
+      ...(mcpServers &&
+      (start.permissionMode !== "allow-all" || start.correlateNativeMcp)
+        ? {
+            hooks: {
+              ...(start.permissionMode !== "allow-all"
+                ? { onPreToolUse: nativeMcp.preToolUse }
+                : {}),
+              ...(start.correlateNativeMcp
+                ? { onPreMcpToolCall: stampNativeMcpCall }
+                : {}),
+            },
+          }
         : {}),
       ...(start.instructions
         ? {
@@ -198,7 +213,7 @@ await runBridge<Start>({
       },
       onPermissionRequest: (
         request: Parameters<typeof nativeMcp.permission>[0],
-      ) => nativeMcp.permission(request),
+      ) => nativeMcp.permission(request, () => handoff.pending),
     };
     const resume = threadId ?? start.resumeThreadId;
     const session = resume
@@ -222,9 +237,31 @@ await runBridge<Start>({
       failTurn = reject;
     });
     let reply: { messageId: string; content: string } | undefined;
+    let yieldedToApp = false;
+    let yieldTimeout: ReturnType<typeof setTimeout> | undefined;
+    const yieldToApp = () => {
+      // The SDK's abort keeps this session valid for the next user message.
+      yieldedToApp = true;
+      turn.bridgeLog({
+        level: "info",
+        subsystem: "apps",
+        message: "Ending the active Copilot prompt for a queued App message.",
+      });
+      yieldTimeout = setTimeout(
+        () => failTurn(new Error("Copilot did not finish the App handoff interrupt")),
+        APP_HANDOFF_YIELD_TIMEOUT_MS,
+      );
+      void session.abort().then(finishTurn, failTurn);
+    };
     const unlisten = session.on((event) => {
       if (turn.abortSignal.aborted) return;
-      if (nativeMcp.translate(event)) return;
+      const translated = nativeMcp.translate(event);
+      if (event.type === "tool.execution_start") {
+        handoff.nativeToolStarted(event.data.toolCallId);
+      } else if (event.type === "tool.execution_complete") {
+        handoff.nativeToolCompleted(event.data.toolCallId);
+      }
+      if (translated) return;
       if (event.type === "assistant.message_delta" && event.data.deltaContent) {
         const id = event.data.messageId;
         if (!openText.has(id)) {
@@ -236,7 +273,8 @@ await runBridge<Start>({
       } else if (event.type === "assistant.message") {
         reply = event.data;
         closeText(event.data.messageId);
-      } else if (event.type === "session.idle") {
+      } else if (event.type === "session.idle" && !yieldedToApp) {
+        handoff.close();
         finishTurn();
       } else if (event.type === "session.error") {
         failTurn(new Error(event.data.message));
@@ -249,12 +287,13 @@ await runBridge<Start>({
       }
     });
     const abort = () => {
-      void session.abort().then(finishTurn, failTurn);
+      if (!yieldedToApp) void session.abort().then(finishTurn, failTurn);
     };
     turn.abortSignal.addEventListener("abort", abort, { once: true });
     try {
       turn.abortSignal.throwIfAborted();
       await Promise.all([completed, session.send(start.prompt)]);
+      if (yieldedToApp) nativeMcp.finishInterrupted();
       if (
         reply?.content &&
         !turn.abortSignal.aborted &&
@@ -267,7 +306,11 @@ await runBridge<Start>({
       }
       const finishReason = {
         unified: turn.abortSignal.aborted ? "other" : "stop",
-        raw: turn.abortSignal.aborted ? "aborted" : "idle",
+        raw: turn.abortSignal.aborted
+          ? "aborted"
+          : yieldedToApp
+            ? "app-handoff"
+            : "idle",
       };
       for (const id of openText) closeText(id);
       const usage = {
@@ -277,6 +320,8 @@ await runBridge<Start>({
       turn.emit({ type: "finish-step", finishReason, usage });
       turn.emit({ type: "finish", finishReason, totalUsage: usage });
     } finally {
+      clearTimeout(yieldTimeout);
+      handoff.close();
       unlisten();
       turn.abortSignal.removeEventListener("abort", abort);
       await session.disconnect();

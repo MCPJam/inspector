@@ -30,10 +30,11 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
-import { CORE_CHECKS } from "./checks/core.js";
+import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
   MODERN_CHECK_METADATA,
+  MODERN_WIRE_VERSION,
   probeServerDiscover,
   runModernChecks,
   subscriptionCloseAdvice,
@@ -42,7 +43,9 @@ import { runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
-import { withRecordedToolCallResultTypes } from "./checks/result-type.js";
+import { withRecordedResultTypes } from "./checks/result-type.js";
+import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
+import { withRecordedServerRequestsOnStream } from "./checks/server-requests-on-stream.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
 import { PROMPT_CHECKS } from "./checks/prompts.js";
 import {
@@ -104,6 +107,7 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
   readonly [MCPCheckId, MCPCheckCategory]
 > = [
   ["protocol-invalid-method-error", "protocol"],
+  ["error-response-echoes-request-id", "protocol"],
   ["localhost-host-rebinding-rejected", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
@@ -205,13 +209,13 @@ function createServerConfig(
     // server keeps open (closing it is only a SHOULD).
     //
     // `skipStreamBodies` records those head-only — status and headers, no body
-    // — and hands the untouched stream to the transport. Nothing the graded
-    // checks read is lost: every wire member they inspect (`resultType`, the
-    // cache hints, the `_meta` envelope) rides the JSON responses, and the raw
-    // track captures its own SSE frames at a seam that owns the stream's
-    // lifetime.
+    // — and hands the stream to the transport. `onStreamFrame` records each
+    // frame as the transport reads it, so S233 sees a request on an SSE answer
+    // without waiting for the stream to close.
     const capture = createCapturingFetch(config.fetchFn, {
       skipStreamBodies: true,
+      onStreamFrame: (exchange, frame) =>
+        recorder.recordSseFrame(exchange, frame),
     });
     const response = await capture.fetch(input, init);
     for (const exchange of capture.exchanges) {
@@ -242,6 +246,8 @@ function createServerConfig(
   };
 }
 
+const METHOD_NOT_FOUND = -32601;
+
 async function safeListResourceTemplates(
   ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
   signal?: AbortSignal,
@@ -256,8 +262,15 @@ async function safeListResourceTemplates(
       { cacheMode: "bypass", signal }
     );
     return (result.resourceTemplates ?? []).map((template) => template.uriTemplate);
-  } catch {
-    onFailed?.();
+  } catch (error) {
+    // No revision requires `resources/templates/list`, so "method not found"
+    // means the server has no templates, as in `walkResourceTemplates`. It is
+    // an empty listing, not a failed one. Only the code decides: 2026-07-28
+    // sends it with HTTP 404, and words like "unsupported" also fit an
+    // unrelated HTTP failure.
+    if ((rpcErrorCode(error) ?? httpRpcErrorCode(error)) !== METHOD_NOT_FOUND) {
+      onFailed?.();
+    }
     return [];
   }
 }
@@ -455,6 +468,14 @@ async function runClientChecks(
               (prompt.arguments ?? []).map((argument) => argument.name),
             ])
           ),
+          requiredPromptArguments: Object.fromEntries(
+            prompts.map((prompt) => [
+              prompt.name,
+              (prompt.arguments ?? [])
+                .filter((argument) => argument.required === true)
+                .map((argument) => argument.name),
+            ])
+          ),
           availableResources: surface.resourceUris,
           availableResourceTemplates,
           unlisted,
@@ -496,8 +517,9 @@ async function runClientChecks(
       }
       negotiationProbes.settle(config.era);
       const handshake = selectedClientChecks.find(check => check.id === "modern-client-handshake");
-      // If every client check is era-skipped, one must still carry the
-      // discovery error or the report can say "passed" without connecting.
+      // If no client check applies (by era or by first version), one must
+      // still carry the discovery error or the report can say "passed"
+      // without connecting.
       const discoveryBlocker = selectedClientChecks.some(
         check => !eraGate(check, config.era, config.protocolVersion),
       ) ? undefined : selectedClientChecks[0];
@@ -584,9 +606,9 @@ async function runClientChecks(
     // Refused for credentials on a PINNED run: the era is the pin, so era
     // gating still holds, and every applicable client check could not run —
     // `incomplete` rather than `failed`. The raw probes run as usual and any
-    // 401 they see is reclassified the same way. The degenerate
-    // all-era-skipped selection still anchors one result on the first check,
-    // so the refusal can never vanish into a `passed` run.
+    // 401 they see is reclassified the same way. A selection where no check
+    // applies (by era or by first version) still anchors one result on the
+    // first check, so the refusal can never vanish into a `passed` run.
     if (isAuthorizationRefusal(error)) {
       const refused = (check: MCPClientCheckDefinition) =>
         couldNotRunResult(
@@ -606,15 +628,14 @@ async function runClientChecks(
       };
     }
 
-    // Degenerate modern-era selection: EVERY selected client check is
-    // legacy-only, so there is no era-applicable check to pin the connect
-    // failure to (`firstApplicableCheck` is undefined). The normal loop below
-    // would era-skip all of them and the connection error would vanish — the
-    // run could report `passed` despite never connecting. Anchor the failure on
-    // the first selected check so a genuine connect failure ALWAYS surfaces as
-    // at least one failed result. This branch is unreachable in the legacy era
-    // (every check applies to `legacy`, so `firstApplicableCheck` is always
-    // defined), keeping the legacy path byte-identical to pre-era-awareness.
+    // Degenerate selection: NO selected client check applies to the pin — on a
+    // modern pin every one is legacy-only, and on a legacy pin every one starts
+    // at a later revision (`CHECK_FIRST_PROTOCOL_VERSION`). There is no
+    // applicable check to pin the connect failure to (`firstApplicableCheck`
+    // is undefined). The normal loop below would skip all of them and the
+    // connection error would vanish — the run could report `passed` despite
+    // never connecting. Anchor the failure on the first selected check so a
+    // genuine connect failure ALWAYS surfaces as at least one failed result.
     if (!firstApplicableCheck) {
       const anchor = selectedClientChecks[0]!;
       return {
@@ -810,13 +831,24 @@ export class MCPConformanceTest {
       const advice = sessionIdOutcome(sessionProbe, recorder.sessionIdObservedOn);
       if (advice) rawReadiness.push(advice);
     }
+    const wireVersion =
+      rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
     const checks = [
       ...clientRun.checks,
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,
-      // Check 23 also grades the tool results the other checks got.
-      ...withRecordedToolCallResultTypes(modernChecks, recorder.observations),
+      // Checks 23, S041, S147 and S233 also grade what the other checks got.
+      ...withRecordedServerRequestsOnStream(
+        withRecordedInputRequiredMethods(
+          withRecordedResultTypes(modernChecks, recorder.observations, wireVersion),
+          recorder.observations,
+          wireVersion
+        ),
+        recorder.observations,
+        wireVersion,
+        recorder.sseStreams
+      ),
       ...wireSchema.results,
     ].map((check) =>
       reclassifyUnauthorizedProbe(check, protocolCredentials(this.config)),

@@ -174,6 +174,7 @@ function normalizeToolProbe(
     | "inputRequiredProbe"
     | "logProbe"
     | "loggingCapabilityProbe"
+    | "streamNotificationsProbe"
     | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
@@ -310,6 +311,40 @@ function normalizeFixtures(
   return { toolCalls, promptGets };
 }
 
+function normalizePromptOverrides(
+  overrides: MCPConformanceConfig["promptOverrides"],
+): NormalizedMCPConformanceConfig["promptOverrides"] {
+  if (!overrides) return undefined;
+  return Object.fromEntries(
+    Object.entries(overrides).map(([checkId, override]) => {
+      // A null entry from untyped input gets the same error as a blank name.
+      if (
+        !override ||
+        typeof override !== "object" ||
+        typeof override.promptName !== "string" ||
+        !override.promptName.trim()
+      ) {
+        throw new Error(
+          `MCP conformance promptOverrides.${checkId} requires a non-empty promptName`,
+        );
+      }
+      const promptName = override.promptName;
+      const args = assertFixtureArgumentsContainer(
+        override.arguments,
+        `promptOverrides.${checkId}`,
+      );
+      for (const [key, value] of Object.entries(args ?? {})) {
+        if (typeof value !== "string") {
+          throw new Error(
+            `MCP conformance promptOverrides.${checkId}.arguments.${key} must be a string (prompt arguments are Record<string, string>), got ${typeof value}`,
+          );
+        }
+      }
+      return [checkId, { promptName, ...(args ? { arguments: args } : {}) }];
+    }),
+  ) as NormalizedMCPConformanceConfig["promptOverrides"];
+}
+
 export function normalizeMCPConformanceConfig(
   config: MCPConformanceConfig,
 ): NormalizedMCPConformanceConfig {
@@ -361,6 +396,10 @@ export function normalizeMCPConformanceConfig(
       config.loggingCapabilityProbe,
       "loggingCapabilityProbe",
     ),
+    streamNotificationsProbe: normalizeToolProbe(
+      config.streamNotificationsProbe,
+      "streamNotificationsProbe",
+    ),
     ...(config.logLevelFilteringProbe
       ? {
           logLevelFilteringProbe: normalizeLogProbe(
@@ -370,5 +409,6 @@ export function normalizeMCPConformanceConfig(
         }
       : {}),
     fixtures: normalizeFixtures(config.fixtures),
+    promptOverrides: normalizePromptOverrides(config.promptOverrides),
   };
 }

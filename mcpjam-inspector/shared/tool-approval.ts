@@ -149,10 +149,20 @@ export function approvalAnswerOf(
   return approvalMode === "auto-deny" ? "deny" : "person";
 }
 
-/** What the model reads when MCPJam denies a call nobody can answer, on
- *  every engine, so a run reads the same whichever one ran it. */
+/** What the model and the transcript read when MCPJam denies a call nobody
+ *  can answer, on every engine, so a run reads the same whichever one ran it. */
 export const SYNTHETIC_SESSION_APPROVAL_DENIAL =
-  "approval-denied (synthetic session)";
+  "This tool call needs human approval, but no one was present to approve it, " +
+  "so MCPJam blocked it and nothing ran. To run it, use the Playground where " +
+  "you can approve it, or turn off Require tool approval for this client.";
+
+/** What the model reads when a case's saved decision denied the call. */
+export const RECORDED_APPROVAL_DENIAL =
+  "This tool call was denied, so nothing ran.";
+
+/** What the model reads when the simulated user, asked to approve, said no. */
+export const PERSONA_APPROVAL_DENIAL =
+  "The simulated user denied this tool call, so nothing ran.";
 
 /**
  * The key a tool result carries when a case's saved client decisions, not its
@@ -162,10 +172,10 @@ export const SYNTHETIC_SESSION_APPROVAL_DENIAL =
  *  - `denied`  The case denied it, as the recording did. It is not a tool span
  *              or a tool error: the model reads the AI SDK's `execution-denied`
  *              output, as for a call the person denied in the Playground.
- *  - `refused` Nothing in the case let it run: no rule fits, the rule's
- *              limit is used up, or the approval couldn't be shown. The call
- *              still fails, since the run no longer did what the recording
- *              did.
+ *  - `refused` Nothing let it run: no rule fits, the rule's limit is used
+ *              up, the approval couldn't be shown, or no one was present to
+ *              approve it. The call still fails, since the run did not do what
+ *              was asked.
  */
 export const CLIENT_DENIAL_MARKER = "mcpjamClientDenial";
 
@@ -176,4 +186,64 @@ export function clientDenialOf(result: unknown): ClientDenial | undefined {
   if (typeof result !== "object" || result === null) return undefined;
   const value = (result as Record<string, unknown>)[CLIENT_DENIAL_MARKER];
   return value === "denied" || value === "refused" ? value : undefined;
+}
+
+/** The result of a call MCPJam refused because no one could approve it. */
+export function refusedCallResult(text = SYNTHETIC_SESSION_APPROVAL_DENIAL) {
+  return {
+    isError: true,
+    content: [{ type: "text" as const, text }],
+    [CLIENT_DENIAL_MARKER]: "refused" as const,
+  };
+}
+
+/** The result of a call the simulated user was asked about and denied. It
+ *  carries no marker: someone answered, so the run reads it as a denial. */
+export function personaDeniedCallResult() {
+  return {
+    isError: true,
+    content: [{ type: "text" as const, text: PERSONA_APPROVAL_DENIAL }],
+  };
+}
+
+/** A refused call's result, also when the runtime hands it back as its JSON
+ *  text, as Claude Code does. */
+export function refusedCallResultOf(
+  output: unknown,
+): Record<string, unknown> | undefined {
+  const text = textOutputValue(output) ?? output;
+  const result =
+    typeof text === "string" && text.includes(CLIENT_DENIAL_MARKER)
+      ? parsedJson(text)
+      : text;
+  return clientDenialOf(result) === "refused"
+    ? (result as Record<string, unknown>)
+    : undefined;
+}
+
+/** The text of an AI SDK `{ type: "text" | "error-text", value }` output. */
+function textOutputValue(output: unknown): string | undefined {
+  if (typeof output !== "object" || output === null) return undefined;
+  const { type, value } = output as { type?: unknown; value?: unknown };
+  return (type === "text" || type === "error-text") && typeof value === "string"
+    ? value
+    : undefined;
+}
+
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Text that only mentions the marker is not a refused call's result.
+    return undefined;
+  }
+}
+
+/** What a refused call's result says, for a transcript that shows its text. */
+export function refusedCallText(result: unknown): string | undefined {
+  if (clientDenialOf(result) !== "refused") return undefined;
+  const { content } = result as { content?: unknown };
+  const first: unknown = Array.isArray(content) ? content[0] : undefined;
+  const text = (first as { text?: unknown } | undefined)?.text;
+  return typeof text === "string" ? text : undefined;
 }

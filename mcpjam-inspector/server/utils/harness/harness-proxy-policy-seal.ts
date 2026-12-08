@@ -1,3 +1,4 @@
+import type { SwarmMcpTrafficScope } from "../mcp-backpressure.js";
 /**
  * Harness MCP proxy POLICY SEAL — the credential that carries its own policy.
  *
@@ -44,6 +45,10 @@ import {
   harnessConnectionProfileSchema,
   type HarnessConnectionProfile,
 } from "./harness-connection-profile.js";
+import {
+  readHarnessEvidenceDecision,
+  type HarnessEvidenceDecision,
+} from "./harness-proxy-token-client.js";
 
 /** Versioned prefix: an envelope shape change must be a new prefix, never a
  *  reinterpretation of these bytes. */
@@ -69,16 +74,23 @@ interface SealedPolicyEnvelope {
    *  than forwarding the runtime's own bytes past the profile. 6 is a session
    *  envelope that names the runtime's correlation key (`ck`), bridged when
    *  `d` says so: an instance that predates it would neither strip that key
-   *  nor bind the call to its approval, so it refuses the envelope. */
-  v: 1 | 2 | 3 | 4 | 5 | 6;
+   *  nor bind the call to its approval, so it refuses the envelope. 7 carries
+   *  an Eval evidence decision. 8 and 9 carry Swarm traffic scope on expiring
+   *  and session envelopes, respectively. */
+  v: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  swarmMcpTraffic?: SwarmMcpTrafficScope;
+  scopeTurn?: string;
   ck?: string;
   d?: "bridge";
+  he?: HarnessEvidenceDecision;
   turn?: HarnessProxyTurn;
   profile?: HarnessConnectionProfile;
   /** `profile.versionNegotiation`, kept out of `profile`: an instance that
    *  predates it validates `profile` strictly and ignores keys here, so a
    *  mixed fleet keeps opening envelopes. */
   vn?: "legacy-first";
+  /** Interactive Playground chat session id for owned-chat-query elicitation. */
+  cs?: string;
   /** The Convex-minted proxy token, verbatim. */
   t: string;
   /** The serverId this envelope was sealed for. */
@@ -90,6 +102,8 @@ interface SealedPolicyEnvelope {
 }
 
 export interface SealedHarnessProxyPolicy {
+  swarmMcpTraffic?: SwarmMcpTrafficScope;
+  scopeTurn?: string;
   turn?: HarnessProxyTurn;
   /** The inner token is a lane's session handle, not a per-turn token. */
   session?: true;
@@ -97,10 +111,14 @@ export interface SealedHarnessProxyPolicy {
   delivery?: "bridge";
   /** Where the runtime stamps a call's id on a session envelope's requests. */
   correlationKey?: string;
+  /** The backend-frozen Eval decision, carried so capture-on cannot be lost. */
+  harnessEvidence?: HarnessEvidenceDecision;
   token: string;
   serverId: string;
   policy: ToolPolicySnapshot;
   profile?: HarnessConnectionProfile;
+  /** Interactive Playground chat session id when hosted form elicitation is allowed. */
+  chatSessionId?: string;
 }
 
 export class HarnessProxyPolicySealTooLargeError extends Error {
@@ -155,7 +173,8 @@ export function isSealedHarnessProxyToken(value: string | undefined): boolean {
     (value.startsWith(`${HARNESS_PROXY_POLICY_SEAL_PREFIX}.`) ||
       value.startsWith("mcpjps2.") || value.startsWith("mcpjps3.") ||
       value.startsWith("mcpjps4.") || value.startsWith("mcpjps5.") ||
-      value.startsWith("mcpjps6."))
+      value.startsWith("mcpjps6.") || value.startsWith("mcpjps7.") ||
+      value.startsWith("mcpjps8.") || value.startsWith("mcpjps9."))
   );
 }
 
@@ -166,12 +185,15 @@ export function isSealedHarnessProxyToken(value: string | undefined): boolean {
  * a bare token.
  */
 export function sealHarnessProxyToken(args: {
+  scopeTurn?: string;
   turn?: HarnessProxyTurn;
   token: string;
   serverId: string;
   policy: ToolPolicySnapshot;
   expiresAtMs: number;
   profile?: HarnessConnectionProfile;
+  swarmMcpTraffic?: SwarmMcpTrafficScope;
+  chatSessionId?: string;
 }): string {
   const secret = readSecret();
   const deniedCount = Object.keys(args.policy.denied).length;
@@ -181,9 +203,12 @@ export function sealHarnessProxyToken(args: {
     );
   }
   const envelope: SealedPolicyEnvelope = {
-    v: args.turn ? 3 : args.profile ? 2 : 1,
+    v: args.swarmMcpTraffic ? 8 : args.turn ? 3 : args.profile ? 2 : 1,
+    ...(args.swarmMcpTraffic ? { swarmMcpTraffic: args.swarmMcpTraffic } : {}),
     ...(args.turn ? { turn: args.turn } : {}),
+    ...(args.scopeTurn ? { scopeTurn: args.scopeTurn } : {}),
     ...sealedProfile(args.profile),
+    ...(args.chatSessionId ? { cs: args.chatSessionId } : {}),
     t: args.token,
     s: args.serverId,
     exp: Math.floor(args.expiresAtMs / 1000),
@@ -242,6 +267,10 @@ export function sealHarnessSessionEnvelope(args: {
   delivery?: "bridge";
   /** The runtime's correlation key, for a runtime that stamps one. */
   correlationKey?: string;
+  swarmMcpTraffic?: SwarmMcpTrafficScope;
+  /** The backend-frozen Eval decision, carried so capture-on cannot be lost. */
+  harnessEvidence?: HarnessEvidenceDecision;
+  chatSessionId?: string;
 }): string {
   const secret = readSecret();
   const deniedCount = Object.keys(args.policy.denied).length;
@@ -253,17 +282,33 @@ export function sealHarnessSessionEnvelope(args: {
   if (args.delivery === "bridge" && !args.profile)
     throw new Error("A bridged session envelope needs its connection profile.");
   const envelope: SealedPolicyEnvelope = {
-    ...(args.correlationKey
+    ...(args.harnessEvidence
       ? {
-          v: 6 as const,
-          ck: args.correlationKey,
+          v: 7 as const,
+          he: args.harnessEvidence,
+          ...(args.correlationKey ? { ck: args.correlationKey } : {}),
           ...(args.delivery === "bridge" ? { d: "bridge" as const } : {}),
         }
-      : { v: args.delivery === "bridge" ? (5 as const) : (4 as const) }),
+      : args.correlationKey
+        ? {
+            v: 6 as const,
+            ck: args.correlationKey,
+            ...(args.delivery === "bridge" ? { d: "bridge" as const } : {}),
+          }
+        : { v: args.delivery === "bridge" ? (5 as const) : (4 as const) }),
     ...sealedProfile(args.profile),
+    // Version 9 marks a bridge with `d`, as 6 and 7 do; 5 marked it by number.
+    ...(args.swarmMcpTraffic
+      ? {
+          v: 9 as const,
+          swarmMcpTraffic: args.swarmMcpTraffic,
+          ...(args.delivery === "bridge" ? { d: "bridge" as const } : {}),
+        }
+      : {}),
     t: args.handle,
     s: args.serverId,
     p: args.policy,
+    ...(args.chatSessionId ? { cs: args.chatSessionId } : {}),
   };
   return encryptEnvelope(secret, envelope, (plaintext) =>
     createHmac("sha256", deriveIvKey(secret))
@@ -318,14 +363,35 @@ export function unsealHarnessProxyToken(
   } catch {
     return null;
   }
-  if (!envelope || ![1, 2, 3, 4, 5, 6].includes(envelope.v) || parts[0] !== `mcpjps${envelope.v}`) return null;
-  const bridged =
-    envelope.v === 5 || (envelope.v === 6 && envelope.d === "bridge");
-  if (envelope.v === 6 && (
-    typeof envelope.ck !== "string" || !envelope.ck || envelope.ck.length > 512 ||
-    (envelope.d !== undefined && envelope.d !== "bridge")
+  if (!envelope || ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(envelope.v) || parts[0] !== `mcpjps${envelope.v}`) return null;
+  const hasSwarmScope = envelope.v === 8 || envelope.v === 9;
+  const swarmMcpTraffic = hasSwarmScope ? envelope.swarmMcpTraffic : undefined;
+  if (hasSwarmScope && (
+    !swarmMcpTraffic || typeof swarmMcpTraffic.swarmRunId !== "string" ||
+    !swarmMcpTraffic.swarmRunId ||
+    (swarmMcpTraffic.swarmGeneration !== undefined &&
+      (!Number.isSafeInteger(swarmMcpTraffic.swarmGeneration) || swarmMcpTraffic.swarmGeneration < 1)) ||
+    (swarmMcpTraffic.connectionId !== undefined && typeof swarmMcpTraffic.connectionId !== "string") ||
+    (swarmMcpTraffic.requestsPerMinute !== undefined &&
+      (!Number.isSafeInteger(swarmMcpTraffic.requestsPerMinute) ||
+        swarmMcpTraffic.requestsPerMinute < 1 || swarmMcpTraffic.requestsPerMinute > 600))
   )) return null;
-  if (envelope.v === 3 && (
+  const session = envelope.v >= 4 && envelope.v !== 8;
+  const hasSessionMetadata = envelope.v === 6 || envelope.v === 7 || envelope.v === 9;
+  const bridged =
+    envelope.v === 5 || (hasSessionMetadata && envelope.d === "bridge");
+  const hasCorrelationKey = envelope.v === 6 || (hasSessionMetadata && envelope.ck !== undefined);
+  if (hasCorrelationKey && (
+    typeof envelope.ck !== "string" || !envelope.ck || envelope.ck.length > 512
+  )) return null;
+  if (hasSessionMetadata &&
+    (envelope.d !== undefined && envelope.d !== "bridge")) return null;
+  const acceptsEvidence = envelope.v === 7 || envelope.v === 9;
+  const harnessEvidence = acceptsEvidence ? readHarnessEvidenceDecision(envelope.he) : undefined;
+  const hasEvidence = envelope.he !== undefined;
+  if ((envelope.v === 7 || hasEvidence) && !harnessEvidence) return null;
+  const hasTurn = envelope.v === 3 || (envelope.v === 8 && envelope.turn !== undefined);
+  if (hasTurn && (
     typeof envelope.turn?.laneId !== "string" || !envelope.turn.laneId ||
     typeof envelope.turn?.leaseId !== "string" || !envelope.turn.leaseId
   )) return null;
@@ -333,14 +399,14 @@ export function unsealHarnessProxyToken(
   const profile =
     envelope.v === 2 ||
     bridged ||
-    ((envelope.v === 3 || envelope.v === 4 || envelope.v === 6) &&
+    ((envelope.v === 3 || envelope.v === 4 || envelope.v >= 6) &&
       envelope.profile !== undefined)
       ? harnessConnectionProfileSchema.safeParse(envelope.profile)
       : undefined;
   if (profile && !profile.success) return null;
   if (typeof envelope.t !== "string" || envelope.t.length === 0) return null;
   if (typeof envelope.s !== "string" || envelope.s !== serverId) return null;
-  if (envelope.v >= 4) {
+  if (session) {
     // A session envelope never expires: the route checks the live turn.
     if (envelope.exp !== undefined) return null;
   } else {
@@ -374,12 +440,19 @@ export function unsealHarnessProxyToken(
     if (typeof entry.classification !== "string") return null;
   }
 
+  if (envelope.cs !== undefined && (typeof envelope.cs !== "string" || !envelope.cs || envelope.cs.length > 256)) {
+    return null;
+  }
   return {
     token: envelope.t,
-    ...(envelope.v === 3 ? { turn: envelope.turn } : {}),
-    ...(envelope.v >= 4 ? { session: true as const } : {}),
+    ...(!session && typeof envelope.scopeTurn === "string" ? { scopeTurn: envelope.scopeTurn } : {}),
+    ...(hasTurn ? { turn: envelope.turn } : {}),
+    ...(session ? { session: true as const } : {}),
+    ...(swarmMcpTraffic ? { swarmMcpTraffic } : {}),
     ...(bridged ? { delivery: "bridge" as const } : {}),
-    ...(envelope.v === 6 ? { correlationKey: envelope.ck } : {}),
+    ...(hasCorrelationKey ? { correlationKey: envelope.ck } : {}),
+    ...(harnessEvidence ? { harnessEvidence } : {}),
+    ...(envelope.cs ? { chatSessionId: envelope.cs } : {}),
     serverId: envelope.s,
     policy,
     ...(profile?.success

@@ -2,10 +2,12 @@
  * Native MCP for the GitHub Copilot CLI client: the CLI's own MCP client dials
  * MCPJam's per-server proxy or, on a forwarded turn, MCPJam's forwarder.
  *
- * The CLI asks before every MCP call. That prompt reaches the host as the
- * shared approval pause, and the host decides who answers it: the person, or
- * MCPJam on a forwarded turn, where the forwarder's own gate then asks about
- * the request. A turn that approves everything (`allow-all`) is not asked.
+ * The CLI skips `onPermissionRequest` for MCP tools that declare
+ * `annotations.readOnlyHint: true`. When approval is active, `onPreToolUse`
+ * returns `{ permissionDecision: "ask" }` for configured native MCP tools so
+ * every MCP call — read-only or not — reaches `onPermissionRequest` (as
+ * `kind: "hook"`) and pauses on the host's decision before execution.
+ * A turn that approves everything (`allow-all`) is not asked.
  *
  * On a forwarded turn MCPJam's correlation id rides in `_meta`, so the
  * forwarder can file each result under the call the stream shows. A proxied
@@ -28,6 +30,7 @@ import type {
 } from "@github/copilot-sdk";
 
 type PreMcpToolCall = NonNullable<SessionHooks["onPreMcpToolCall"]>;
+type PreToolUse = NonNullable<SessionHooks["onPreToolUse"]>;
 
 /** The `_meta` key the forwarder reads (`forwardingRuntime.correlationKey`). */
 export const COPILOT_CORRELATION_KEY = "mcpjam/toolCallId";
@@ -126,9 +129,22 @@ export function createNativeMcpCalls(input: {
   servers: NativeServers;
   emit: Emit;
   ask?: AskHost;
+  hostToolNames?: ReadonlySet<string>;
 }) {
-  const { servers, emit, ask } = input;
+  const { servers, emit, ask, hostToolNames } = input;
+  const serverKeys = Object.keys(servers).sort((a, b) => b.length - a.length);
+  const matchNativeServer = (toolName: string) => {
+    if (hostToolNames?.has(toolName)) return undefined;
+    for (const server of serverKeys) {
+      const prefix = `${server}-`;
+      if (toolName.startsWith(prefix)) {
+        return { server, tool: toolName.slice(prefix.length) };
+      }
+    }
+    return undefined;
+  };
   const open = new Map<string, string>();
+  const approved = new Set<string>();
   const announce = (toolCallId: string, server: string, tool: string, args: unknown) => {
     if (open.has(toolCallId)) return;
     const toolName = `mcp__${server}__${tool}`;
@@ -144,6 +160,19 @@ export function createNativeMcpCalls(input: {
   };
 
   return {
+    finishInterrupted() {
+      for (const [toolCallId, toolName] of open) {
+        emit({
+          type: "tool-result",
+          toolCallId,
+          toolName,
+          result: { status: "inProgress", note: "still running when the turn ended" },
+          isError: true,
+        });
+      }
+      open.clear();
+      approved.clear();
+    },
     /** Tool parts for configured servers' calls; true when the event was one. */
     translate(event: SessionEvent): boolean {
       if (event.type === "tool.execution_start") {
@@ -157,6 +186,7 @@ export function createNativeMcpCalls(input: {
         const toolName = open.get(event.data.toolCallId);
         if (!toolName) return false;
         open.delete(event.data.toolCallId);
+        approved.delete(event.data.toolCallId);
         const { success, result, error } = event.data;
         emit({
           type: "tool-result",
@@ -182,23 +212,53 @@ export function createNativeMcpCalls(input: {
       return false;
     },
 
+    /**
+     * Force every configured native MCP tool — including `readOnlyHint: true`
+     * tools that Copilot CLI otherwise auto-approves — through
+     * `onPermissionRequest` when the turn asks for approval.
+     */
+    preToolUse(input: Parameters<PreToolUse>[0]): ReturnType<PreToolUse> {
+      if (!ask) return undefined;
+      if (!matchNativeServer(input.toolName)) return undefined;
+      return { permissionDecision: "ask" };
+    },
+
     /** The CLI's own permission prompt. Anything but a configured server's
      *  correlated MCP call is denied: no other tool reaches the CLI. */
-    async permission(request: PermissionRequest): Promise<PermissionRequestResult> {
+    async permission(
+      request: PermissionRequest,
+      appHandoffPending?: () => boolean,
+    ): Promise<PermissionRequestResult> {
       if (
-        request.kind !== "mcp" ||
-        !Object.hasOwn(servers, request.serverName) ||
+        appHandoffPending?.() ||
         typeof request.toolCallId !== "string" ||
         request.toolCallId.length === 0
       )
         return DENIED;
-      if (!ask) return { kind: "approve-once" };
-      // Already announced by `tool.execution_start`; this covers the reverse order.
-      const prefix = `${request.serverName}-`;
-      const tool = request.toolName.startsWith(prefix)
-        ? request.toolName.slice(prefix.length)
-        : request.toolName;
-      announce(request.toolCallId, request.serverName, tool, request.args);
+      if (request.kind === "mcp") {
+        if (!Object.hasOwn(servers, request.serverName)) return DENIED;
+        if (!ask) return { kind: "approve-once" };
+        // Already announced by `tool.execution_start`; this covers the reverse order.
+        const prefix = `${request.serverName}-`;
+        const tool = request.toolName.startsWith(prefix)
+          ? request.toolName.slice(prefix.length)
+          : request.toolName;
+        announce(request.toolCallId, request.serverName, tool, request.args);
+      } else if (request.kind === "hook") {
+        if (!ask) return DENIED;
+        const matched = matchNativeServer(request.toolName);
+        if (!open.has(request.toolCallId) && !matched) return DENIED;
+        if (matched) {
+          announce(request.toolCallId, matched.server, matched.tool, request.toolArgs);
+        }
+      } else {
+        return DENIED;
+      }
+      // Deduplicate by toolCallId in case Copilot CLI emits both `hook` and
+      // `mcp` permission prompts for the same write-tool invocation.
+      if (approved.has(request.toolCallId)) {
+        return { kind: "approve-once", approvedInteractively: true };
+      }
       // Unique per call: the host applies a stored decision to any later
       // request that reuses its id.
       const approvalId = `copilot-approval-${randomUUID()}`;
@@ -210,9 +270,10 @@ export function createNativeMcpCalls(input: {
         usage: { inputTokens: { total: undefined }, outputTokens: { total: undefined } },
       });
       const decision = await ask(approvalId);
-      return decision.approved
-        ? { kind: "approve-once", approvedInteractively: true }
-        : denied(decision.reason);
+      if (appHandoffPending?.()) return DENIED;
+      if (!decision.approved) return denied(decision.reason);
+      approved.add(request.toolCallId);
+      return { kind: "approve-once", approvedInteractively: true };
     },
   };
 }

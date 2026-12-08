@@ -1,4 +1,11 @@
-import { ResourceNotFoundError } from "@modelcontextprotocol/client";
+import {
+  ProtocolError,
+  ResourceNotFoundError,
+  SdkHttpError,
+  isJSONRPCErrorResponse,
+} from "@modelcontextprotocol/client";
+import { isRequestTimeoutError } from "../../conformance-timeout.js";
+import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";
 import type {
@@ -6,7 +13,6 @@ import type {
   MCPClientCheckDefinition,
 } from "../types.js";
 import {
-  gradeDeclaredListings,
   askUndeclaredListings,
   firstUnanswered,
 } from "./capability-listings.js";
@@ -20,6 +26,7 @@ import {
 } from "./helpers.js";
 
 const INVALID_PARAMS = -32602;
+const METHOD_NOT_FOUND = -32601;
 const LOGGING_CAPABILITY_COULD_NOT_RUN =
   "Could not verify the logging capability. Select a tool that sends logs and check the server connection, then try again.";
 
@@ -69,9 +76,23 @@ function selectCompletionReference(ctx: Parameters<
   return undefined;
 }
 
-function rpcErrorCode(error: unknown): number | undefined {
+export function rpcErrorCode(error: unknown): number | undefined {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "number" ? code : undefined;
+}
+
+/** The JSON-RPC error code in the body an HTTP transport error kept. */
+export function httpRpcErrorCode(error: unknown): number | undefined {
+  if (!(error instanceof SdkHttpError) || typeof error.data.text !== "string") {
+    return undefined;
+  }
+
+  try {
+    const response: unknown = JSON.parse(error.data.text);
+    return isJSONRPCErrorResponse(response) ? response.error.code : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function checkCapabilityConsistency(
@@ -397,6 +418,87 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     },
   },
   {
+    id: "completions-capability-declared",
+    category: "core",
+    title: "Completions Capability Declared",
+    description:
+      "Servers that support completions must declare the completions capability.",
+    async run(ctx) {
+      const startedAt = Date.now();
+      const completionReference = selectCompletionReference(ctx);
+      if (!completionReference) {
+        const unread = (ctx.unlisted ?? []).some(
+          (listing) => listing === "prompts" || listing === "resourceTemplates",
+        );
+        const listedAny =
+          ctx.availablePrompts.length > 0 ||
+          ctx.availableResourceTemplates.length > 0;
+        const message = unread
+          ? "Could not list the server's prompts or resource templates, so there was nothing to complete"
+          : listedAny
+            ? "No prompt declares an argument and no resource template has a variable, so there is nothing to complete."
+            : "The server has no prompts or resource templates, so there is nothing to complete.";
+        return unread
+          ? couldNotRunResult(this, message)
+          : notApplicableResult(this, message);
+      }
+
+      const capabilityDeclared = Boolean(
+        ctx.initializationInfo?.serverCapabilities?.completions,
+      );
+      const details = {
+        completionsCapabilityDeclared: capabilityDeclared,
+        completionReference,
+      };
+
+      try {
+        await ctx.client.complete(completionReference, {
+          signal: ctx.config.signal,
+        });
+        if (!capabilityDeclared) {
+          return failedResult(
+            this,
+            Date.now() - startedAt,
+            "The server returned a completion result without declaring the completions capability.",
+            details
+          );
+        }
+
+        return passedResult(this, Date.now() - startedAt, details);
+      } catch (error) {
+        const httpErrorCode = httpRpcErrorCode(error);
+        const errorCode = rpcErrorCode(error) ?? httpErrorCode;
+        const serverAnswered =
+          (error instanceof ProtocolError && !isRequestTimeoutError(error)) ||
+          httpErrorCode !== undefined;
+        const errorDetails = {
+          ...details,
+          errorCode,
+          ...(serverAnswered ? { serverAnswered: true } : {}),
+        };
+        if (capabilityDeclared) {
+          return notApplicableResult(
+            this,
+            "The server declared completions but returned an error, so S006 is not applicable.",
+            errorDetails
+          );
+        }
+        if (errorCode === METHOD_NOT_FOUND) {
+          return notApplicableResult(
+            this,
+            "The server did not declare completions and returned -32601, so the method is not applicable.",
+            errorDetails
+          );
+        }
+        return couldNotRunResult(
+          this,
+          "The server did not declare completions and returned another error, so support could not be determined.",
+          errorDetails
+        );
+      }
+    },
+  },
+  {
     id: "modern-client-handshake",
     category: "core",
     title: "Modern Client Handshake",
@@ -463,7 +565,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     category: "core",
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
     async run(ctx) {
       const startedAt = Date.now();
       const caps = ctx.initializationInfo?.serverCapabilities;
@@ -479,14 +581,11 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       checkCapabilityConsistency(caps, ctx, mismatches);
       const undeclared = await askUndeclaredListings(ctx, caps);
       mismatches.push(...undeclared.mismatches);
-      const declared = gradeDeclaredListings(ctx, caps);
-      mismatches.push(...declared.mismatches);
+      // Whether a DECLARED listing answers is S007's rule
+      // (`modern-declared-list-answered`), graded there only.
       const details = {
         advertisedCapabilities: Object.keys(caps),
         undeclaredListings: undeclared.answers,
-        ...(Object.keys(declared.answers).length > 0
-          ? { declaredListings: declared.answers }
-          : {}),
       };
 
       if (mismatches.length > 0) {
@@ -499,10 +598,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       }
 
       // Without a usable list, a declaration alone cannot establish a pass.
-      const unanswered = firstUnanswered({
-        ...undeclared.answers,
-        ...declared.answers,
-      });
+      const unanswered = firstUnanswered(undeclared.answers);
       if (unanswered) {
         return couldNotRunResult(
           this,
@@ -514,4 +610,5 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       return passedResult(this, Date.now() - startedAt, details);
     },
   },
+  DECLARED_LIST_ANSWERED_CHECK,
 ];

@@ -2,11 +2,22 @@ import { validateTaskOverrides } from "@mcpjam/sdk";
 import { MCP_LOG_LEVELS, type MCPConformanceConfig } from "@mcpjam/sdk";
 import { z } from "zod";
 
+const promptArgumentsSchema = z
+  .custom<Record<string, string>>(
+    (value) =>
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.values(value).every((argument) => typeof argument === "string"),
+  )
+  .transform((value) => Object.fromEntries(Object.entries(value)));
+
 /**
  * A tool an operator names as safe for the protocol suite to call. Three
  * 2026-07-28 checks can only observe something on a tool call: one that
- * emits logs (`loggingCapabilityProbe` for S005 and `logProbe` for the log
- * level filtering advice; older callers can still use `logProbe` for S005),
+ * emits logs (`loggingCapabilityProbe` for S005, `streamNotificationsProbe`
+ * for S494 and `logProbe` for the log level filtering advice; older callers
+ * can still use `logProbe` for S005 and S494),
  * one that asks for input (`inputRequiredProbe`), and one whose result the
  * output-schema check grades (`toolCallProbe`, sent to the SDK as
  * `fixtures.toolCalls`). The SDK never picks a tool on its own. Both routes
@@ -31,10 +42,36 @@ const conformanceLogProbeSchema = conformanceProbeSchema
   .extend({ level: z.enum(MCP_LOG_LEVELS).optional() })
   .strict();
 
+/**
+ * The OAuth suite's `oauth_insufficient_scope_403` check: the tool to call and
+ * the scope to leave out of the token. Either may be missing, and then the
+ * check is skipped as not applicable. Both routes accept the same shape.
+ */
+export const oauthInsufficientScopeProbeSchema = z
+  .object({
+    toolName: z.string().trim().max(256).optional(),
+    scope: z.string().trim().max(256).optional(),
+    arguments: conformanceProbeSchema.shape.arguments,
+  })
+  .strict();
+
 export const conformanceProbeFields = {
+  promptOverrides: z
+    .record(
+      z.string().min(1),
+      z
+        .object({
+          promptName: z.string().min(1).refine((name) => name.trim().length > 0),
+          arguments: promptArgumentsSchema.optional(),
+        })
+        .strict(),
+    )
+    .optional(),
   logProbe: conformanceLogProbeSchema.optional(),
   /** S005's tool; absent ⇒ the SDK falls back to `logProbe`. */
   loggingCapabilityProbe: conformanceProbeSchema.optional(),
+  /** S494's tool; absent ⇒ the SDK falls back to `logProbe`. */
+  streamNotificationsProbe: conformanceProbeSchema.optional(),
   /** The log level filtering advice's own tool; absent ⇒ it uses `logProbe`. */
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
@@ -59,8 +96,10 @@ export type ConformanceProbes = Pick<
   MCPConformanceConfig,
   | "logProbe"
   | "loggingCapabilityProbe"
+  | "streamNotificationsProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "promptOverrides"
 > & {
   toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"];
 };

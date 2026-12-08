@@ -157,10 +157,13 @@ export function nativeForwardingGaps(candidate: Candidate): string[] {
         ))
     )
       gaps.add("request-options");
+    const managedMrtrCollectorUnavailable =
+      "managedMrtrCollectorUnavailable" in config &&
+      config.managedMrtrCollectorUnavailable === true;
     if (
       config.mirrorToolParamHeaders === false ||
       config.firstPageOnly ||
-      config.supportsMrtr === false ||
+      (config.supportsMrtr === false && !managedMrtrCollectorUnavailable) ||
       config.suppressListenChannel ||
       config.dropToolListChanged ||
       config.toolCallCancellation

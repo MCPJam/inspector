@@ -52,6 +52,7 @@ describe("check intrusiveness", () => {
     // The protocol checks the Inspector's PROBE_CHECKS name a tool for.
     for (const id of [
       "modern-logs-require-log-level",
+      "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
       "modern-tool-output-schema-conformant",
     ]) {
@@ -71,6 +72,7 @@ describe("check intrusiveness", () => {
     }
     for (const id of [
       "completion-complete",
+      "completions-capability-declared",
       "logging-set-level",
       "logging-capability-declared",
       "localhost-host-rebinding-rejected",

@@ -33,7 +33,7 @@ import {
   type SwarmFundingChangedDetails,
   type SwarmFundingSummary,
 } from "@/shared/swarm-sponsorship";
-import type { LaunchRecordView, SwarmLaunchReply } from "@/shared/swarm-launch";
+import type { LaunchRecordView, SwarmLaunchReply, SwarmMcpTraffic } from "@/shared/swarm-launch";
 import type { SwarmOverviewSwarmRun } from "@/lib/swarm-run-view";
 
 // ── Convex query names (string-keyed reads) ─────────────────────────────────
@@ -333,7 +333,7 @@ export interface JourneySessionRow {
   projectId: string;
   hostId: string;
   personaRefId?: string;
-  /** Parent journey run — required for `buildSwarmSessionPath` deep links. */
+  /** Parent journey run — required for `buildSwarmPath` session deep links. */
   journeyRunId?: string;
   journeyRefId?: string;
   status?: string;
@@ -529,7 +529,8 @@ export type SwarmWaveDetectorId =
   | "error_recovered_pass"
   | "token_outlier"
   | "latency_outlier"
-  | "no_tools_used";
+  | "no_tools_used"
+  | "approval_unanswered";
 
 export interface SwarmWaveSignalCandidate {
   detector: SwarmWaveDetectorId;
@@ -1147,6 +1148,7 @@ export interface LaunchSwarmRunArgs {
    * is held to the count the server's preview gives it.
    */
   expectedSponsored?: number;
+  mcpTraffic?: SwarmMcpTraffic;
 }
 
 /** What New Swarm reads of `swarmRuns:getSwarmRun`: the swarm run's launch. */

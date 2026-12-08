@@ -39,6 +39,7 @@ import {
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
   PROBE_CHECKS,
+  STREAM_NOTIFICATIONS_CHECK,
   probeKeyFor,
   type ConformanceProbe,
   type ConformanceProbeKey,
@@ -49,17 +50,20 @@ const NONE = "__none__";
 /** What the SDK asks for when the operator picks no level. */
 const DEFAULT_LOG_LEVEL: MCPLogLevel = "warning";
 
-const PROBE_COPY: Record<
-  ConformanceProbeKey,
-  { label: string; hint: string; unsetHint?: string }
-> = {
+export interface ProbeCopy {
+  label: string;
+  hint: string;
+  unsetHint?: string;
+}
+
+const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
   logProbe: {
     label: "Tool that emits logs",
     hint: "Pick a tool that writes logs and is safe to call repeatedly. It is called up to 3 times.",
   },
   inputRequiredProbe: {
     label: "Tool that asks for input",
-    hint: "Called once. Pick one that asks the user for input before it finishes.",
+    hint: "Called once by each check that uses it, and again each time the server asks for a retry. Pick one that asks the user for input before it does anything.",
   },
   toolCallProbe: {
     label: "Tool to check output",
@@ -149,7 +153,7 @@ export function useProbeTools(server: ServerWithName | null): ProbeTools {
   return { ...taskTools, status, truncated: Boolean(data?.nextCursor) };
 }
 
-const FIELD_BOX =
+export const FIELD_BOX =
   "space-y-2 rounded-md border border-border/60 bg-muted/20 p-3";
 
 /**
@@ -320,14 +324,18 @@ function ToolOptionLabel({
 
 export function ConformanceProbeField({
   probeKey,
+  copy: copyOverride,
   tools: { tools: allTools, status, truncated },
   probe,
   onChange,
   onValidChange,
   showLevel = false,
   forCheck,
-}: {
-  probeKey: ConformanceProbeKey;
+}: (
+  | { probeKey: ConformanceProbeKey; copy?: never }
+  // A field outside the protocol and Tasks probes brings its own words.
+  | { probeKey?: never; copy: ProbeCopy }
+) & {
   tools: ProbeTools;
   probe: ConformanceProbe | undefined;
   onChange: (probe: ConformanceProbe | undefined) => void;
@@ -339,6 +347,8 @@ export function ConformanceProbeField({
   forCheck?: string;
 }) {
   const id = useId();
+  // The props require one of the two.
+  const copy = copyOverride ?? PROBE_COPY[probeKey!];
   // A tool with no output schema gives the output check nothing to grade.
   const options =
     probeKey === "toolCallProbe"
@@ -347,7 +357,7 @@ export function ConformanceProbeField({
   // With no output schema declared at all, the editor shades the output check
   // and shows no field, so this field never has to say it does not apply.
   const unsetHint =
-    PROBE_COPY[probeKey].unsetHint ??
+    copy.unsetHint ??
     "Without a tool, this check reports that it could not run.";
   // The editor reports validity from an effect keyed on this callback, so it
   // must keep one identity while the parent re-renders.
@@ -367,7 +377,6 @@ export function ConformanceProbeField({
   // Look in every tool, not just the offered ones: a saved tool that lost its
   // output schema is still called, so it keeps its warning and arguments.
   const selected = allTools.find((tool) => tool.name === toolName);
-  const copy = PROBE_COPY[probeKey];
 
   const level = probe?.level ? { level: probe.level } : {};
   const answers = probe?.inputResponses
@@ -589,7 +598,8 @@ export function CheckToolField({
 
 /**
  * What a check or advice row shows under it for its probe. The shared logging
- * field belongs to the first picked non-S005 consumer; S005 has its own field.
+ * field belongs to the first picked consumer without its own field; S005 and
+ * S494 each have their own field.
  * The log level filtering advice, when a logging check is picked too, shows
  * its own field filled with the shared tool, plus its log level.
  *
@@ -615,7 +625,8 @@ export function ProbeCheckExtra({
       | ConformanceProbeKey
       | "answers"
       | typeof LOG_LEVEL_ADVICE
-      | typeof LOGGING_CAPABILITY_CHECK,
+      | typeof LOGGING_CAPABILITY_CHECK
+      | typeof STREAM_NOTIFICATIONS_CHECK,
     valid: boolean,
   ) => void;
 }) {
@@ -623,10 +634,14 @@ export function ProbeCheckExtra({
   if (!key || key === "tasksProbe" || !isPicked(checkId)) return null;
   const showLevel = checkId === LOG_LEVEL_ADVICE;
   const loggingChecksPicked =
-    isPicked(LOGGING_CAPABILITY_CHECK) || isPicked(LOGS_CHECK);
+    isPicked(LOGGING_CAPABILITY_CHECK) ||
+    isPicked(LOGS_CHECK) ||
+    isPicked(STREAM_NOTIFICATIONS_CHECK);
   const owner = PROBE_CHECKS[key].find(
     (id) =>
-      (key !== "logProbe" || id !== LOGGING_CAPABILITY_CHECK) &&
+      (key !== "logProbe" ||
+        (id !== LOGGING_CAPABILITY_CHECK &&
+          id !== STREAM_NOTIFICATIONS_CHECK)) &&
       (!showLevel || id !== LOG_LEVEL_ADVICE) &&
       checkTitle(id) !== undefined &&
       isPicked(id),
@@ -656,6 +671,28 @@ export function ProbeCheckExtra({
         onInheritedChange={setProbe}
         onValidChange={(valid) =>
           onValidChange?.(LOGGING_CAPABILITY_CHECK, valid)
+        }
+      />
+    );
+  }
+  if (checkId === STREAM_NOTIFICATIONS_CHECK) {
+    return (
+      <CheckToolField
+        probeKey={key}
+        tools={tools}
+        inherited={probe}
+        override={probes.streamNotificationsProbe}
+        inheritLabel="Use the shared logging tool"
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={(next) => {
+          const all = { ...probes };
+          if (next) all.streamNotificationsProbe = next;
+          else delete all.streamNotificationsProbe;
+          onProbesChange(all);
+        }}
+        onInheritedChange={setProbe}
+        onValidChange={(valid) =>
+          onValidChange?.(STREAM_NOTIFICATIONS_CHECK, valid)
         }
       />
     );
