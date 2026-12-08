@@ -21602,6 +21602,7 @@
                   "hosted",
                   "org",
                   "local",
+                  "account",
                   "legacy"
                 ]
               },
@@ -24658,12 +24659,12 @@
           },
           "source": {
             "type": "string",
-            "enum": ["hosted", "org", "local"],
-            "description": "Whose credentials pay for and serve the call."
+            "enum": ["hosted", "org", "local", "account"],
+            "description": "Whose credentials pay for and serve the call. `account` is the client runtime's own account (a Cursor key, a signed-in claude.ai): it has no `connectionRef` and its `fallback.provider` is `none`."
           },
           "connectionRef": {
             "type": "object",
-            "description": "Required for `org` (`kind: orgProvider`) and `local` (`kind: localProvider`), absent for `hosted`.",
+            "description": "Required for `org` (`kind: orgProvider`) and `local` (`kind: localProvider`), absent for `hosted` and `account`.",
             "required": ["kind"],
             "additionalProperties": false,
             "properties": {
@@ -26304,13 +26305,12 @@
         "properties": {
           "url": {
             "type": "string",
-            "format": "uri",
-            "maxLength": 2048,
-            "description": "An http or https link."
+            "description": "An http or https link, at most 2048 characters after trimming. The scheme may be in any letter case. Surrounding whitespace is trimmed before both checks, and the trimmed link is stored."
           },
           "title": {
             "type": "string",
-            "maxLength": 200
+            "pattern": "\\S",
+            "description": "1–200 characters after trimming. Surrounding whitespace is trimmed, and the trimmed title is stored."
           }
         }
       },
@@ -26472,7 +26472,6 @@
           "judgeNote": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 2000,
             "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming. A longer note is refused, not cut."
           },
           "sources": {
@@ -26553,8 +26552,7 @@
             "oneOf": [
               {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 2000
+                "minLength": 1
               },
               {
                 "type": "null"
@@ -27556,7 +27554,7 @@
           "toolCallCount": {
             "type": "integer",
             "minimum": 0,
-            "description": "Tool results the session stored, from every server and from the client's own tools. Absent on sessions that predate the counter."
+            "description": "Tool results the session stored, from every server and from the client's own tools. Absent on sessions that predate the counter, and from servers that predate the field, even for a recent session."
           },
           "preview": {
             "type": "string",
@@ -31636,14 +31634,14 @@
               "string",
               "null"
             ],
-            "description": "The goal run that produced this session, for a swarm session. `null` for any other session."
+            "description": "The goal run that produced this session, for a goal-run session, in a swarm run or not. `null` for any other session."
           },
           "goalId": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The goal of that run, for a swarm session. `null` for any other session."
+            "description": "The goal of that run, for a goal-run session. `null` for any other session, and also when the run can't be read, for example for a member outside the run's project. Check `goalRunId` to tell whether the session came from a goal run."
           },
           "modelId": {
             "type": [
