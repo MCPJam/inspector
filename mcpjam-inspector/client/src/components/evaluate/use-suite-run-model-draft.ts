@@ -6,18 +6,18 @@ import {
 import { z } from "zod";
 import type { ModelSelection } from "@/components/environment-composer/environment-stack";
 
-type Draft = Record<string, ModelSelection>;
+type Draft = { hostIds?: string[]; models?: Record<string, ModelSelection> };
 
-const draftSchema = z.record(
-  z.string(),
-  z.object({
+const draftSchema = z.object({
+  hostIds: z.array(z.string()).optional(),
+  models: z.record(z.string(), z.object({
     includeClientDefaults: z.boolean(),
     explicitTargets: z.array(z.object({
       modelId: z.string(),
       selection: z.custom<SavedModel>(isModelSelection).optional(),
     })),
-  }),
-);
+  })).optional(),
+});
 
 // The picker is a one-run override. Keep it in this tab when the person
 // leaves to configure a prerequisite or a server redirects for sign-in.

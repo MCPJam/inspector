@@ -140,21 +140,29 @@ vi.mock("@/components/hosts/server-picker", () => ({
 }));
 vi.mock("../eval-target-matrix", () => ({
   EvalTargetMatrix: ({
+    onHostsChange,
     onModelSelectionChange,
     modelSelectionsByHost,
     disabled,
   }: {
+    onHostsChange: (ids: string[]) => void;
     onModelSelectionChange: (id: string, value: unknown) => void;
-    modelSelectionsByHost: unknown;
+    modelSelectionsByHost: Record<string, unknown>;
     disabled: boolean;
   }) => (
     <>
       <output data-testid="matrix">
         {JSON.stringify(modelSelectionsByHost)}
       </output>
+      <button
+        disabled={disabled}
+        onClick={() => onHostsChange([...Object.keys(modelSelectionsByHost), "mcpjam"])}
+      >
+        Add second client
+      </button>
       <button disabled={disabled} onClick={() => onModelSelectionChange("mcpjam", {
         includeClientDefaults: false, explicitTargets: [{ modelId: "sonnet" }],
-      })}>Add second client</button>
+      })}>Choose second client model</button>
       <button
         disabled={disabled}
         onClick={() =>
@@ -641,14 +649,17 @@ it("resolves changed combinations only at launch without modifying the suite", a
   expect(suite.environmentIds).toEqual(["env"]);
 });
 
-it("restores run model picks after visiting Suite settings and clears them on dismissal", () => {
+it("restores one-run overrides over current suite models and clears them on dismissal", () => {
   const onEditSettings = vi.fn();
-  const review = (
+  const review = (secondModel: string) => (
     <SuiteRunReview
       projectId="project"
-      suite={suite}
+      suite={{ ...suite, environmentIds: ["env", "second-env"] }}
       cases={cases}
-      environments={environments}
+      environments={[
+        ...environments,
+        { ...environments[0], environmentId: "second-env", hostId: "mcpjam", modelId: secondModel },
+      ]}
       hostNamesById={new Map()}
       onStart={vi.fn()}
       onClose={vi.fn()}
@@ -656,19 +667,21 @@ it("restores run model picks after visiting Suite settings and clears them on di
     />
   );
 
-  const first = render(review);
+  const first = render(review("second-old"));
   fireEvent.click(screen.getByRole("button", { name: "Change model" }));
   expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"opus"');
   fireEvent.click(screen.getByRole("button", { name: "Suite settings" }));
   expect(onEditSettings).toHaveBeenCalledOnce();
   first.unmount();
 
-  const reopened = render(review);
+  const reopened = render(review("second-new"));
   expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"opus"');
+  expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"second-new"');
+  expect(screen.getByTestId("matrix")).not.toHaveTextContent('"modelId":"second-old"');
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   reopened.unmount();
 
-  render(review);
+  render(review("second-new"));
   expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"sonnet"');
 });
 
@@ -1327,6 +1340,7 @@ it("uses the same ephemeral matrix for a single case across clients", async () =
     caseTitle="Find my account" initialIterations={3} environments={environments}
     hostNamesById={new Map()} onStart={onStart} onClose={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Add second client" }));
+  fireEvent.click(screen.getByRole("button", { name: "Choose second client model" }));
   fireEvent.click(screen.getByRole("button", { name: "Run test case" }));
   await waitFor(() => expect(onStart).toHaveBeenCalledWith(
     expect.objectContaining({ environmentIds: ["env", "second-client-env"] }),
@@ -1361,6 +1375,7 @@ it("saves the case before deriving the environments it runs in", async () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Add second client" }));
+  fireEvent.click(screen.getByRole("button", { name: "Choose second client model" }));
   fireEvent.click(screen.getByRole("button", { name: "Run test case" }));
   await waitFor(() => expect(onStart).toHaveBeenCalledOnce());
   expect(saveBeforeRun).toHaveBeenCalledOnce();

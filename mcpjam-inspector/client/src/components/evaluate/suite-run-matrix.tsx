@@ -451,9 +451,9 @@ export function ConfiguredSuiteRunReview(
   const lossless = capabilities?.environmentDerivation === true;
   const ensure = useEnsureAdhocEnvironments();
   const convex = useConvex();
-  const [draft, setDraft] = useSuiteRunModelDraft(
+  const [draft, saveDraft] = useSuiteRunModelDraft(
     reviewProps.caseTitle === undefined
-      ? `mcpjam:eval-run-models:v1:${projectId}:${suite._id}`
+      ? `mcpjam:eval-run-models:v2:${projectId}:${suite._id}`
       : null,
   );
   // A suite WITHOUT environments (made before "Where it runs", or reported by
@@ -482,17 +482,28 @@ export function ConfiguredSuiteRunReview(
   const [pickedGroup, setPickedGroup] = useState<string | null>(null);
   const [runSaved, setRunSaved] = useState(false);
   const [savedId, setSavedId] = useState<string>();
-  const selections =
-    draft ??
-    (withoutSetups
-      ? seedSuiteRunMatrix(
-          suite,
-          cases,
-          hosts,
-          projectDefault?.id,
-          new Set(availableModels.map((model) => String(model.id))),
-        )
-      : seedRunMatrix(suite, environments));
+  const defaults = withoutSetups
+    ? seedSuiteRunMatrix(
+        suite,
+        cases,
+        hosts,
+        projectDefault?.id,
+        new Set(availableModels.map((model) => String(model.id))),
+      )
+    : seedRunMatrix(suite, environments);
+  // Suite settings can change while the sheet is closed.
+  const selections = Object.fromEntries(
+    (draft?.hostIds ?? Object.keys(defaults)).map((id) => [
+      id,
+      draft?.models?.[id] ?? defaults[id] ?? emptyModelSelection(),
+    ]),
+  );
+  const selectHosts = (hostIds: string[]) => {
+    const models = Object.fromEntries(
+      Object.entries(draft?.models ?? {}).filter(([id]) => hostIds.includes(id)),
+    );
+    saveDraft({ hostIds, models });
+  };
   const group = withoutSetups
     ? (pickedGroup ?? seedSuiteRunGroup(suite, groups))
     : null;
@@ -549,7 +560,7 @@ export function ConfiguredSuiteRunReview(
   const props = {
     ...reviewProps,
     onClose: (options?: { preserveDraft: boolean }) => {
-      if (!options?.preserveDraft) setDraft(null);
+      if (!options?.preserveDraft) saveDraft(null);
       reviewProps.onClose();
     },
     preflight: useSuiteRunPreflight({
@@ -765,26 +776,13 @@ export function ConfiguredSuiteRunReview(
                   }
                   modelsEditable
                   inModal
-                  onHostsChange={(ids) =>
-                    setDraft(
-                      Object.fromEntries(
-                        ids.map((id) => [
-                          id,
-                          selections[id] ?? emptyModelSelection(),
-                        ]),
-                      ),
-                    )
-                  }
+                  onHostsChange={selectHosts}
                   onModelSelectionChange={(hostId, selection) =>
-                    setDraft({ ...selections, [hostId]: selection })
+                    saveDraft({ ...draft, models: { ...draft?.models, [hostId]: selection } })
                   }
                   onRemoveClient={(hostId) =>
-                    setDraft(
-                      Object.fromEntries(
-                        Object.entries(selections).filter(
-                          ([id]) => id !== hostId,
-                        ),
-                      ),
+                    selectHosts(
+                      Object.keys(selections).filter((id) => id !== hostId),
                     )
                   }
                 />
