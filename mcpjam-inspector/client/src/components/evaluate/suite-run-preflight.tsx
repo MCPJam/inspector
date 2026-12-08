@@ -71,8 +71,6 @@ export type RunPreflight = {
    * Absent when there are none.
    */
   orgConfigProblems?: string[];
-  /** A blocked target whose recovery already appears in its model picker. */
-  modelPickerBlocked?: boolean;
 } & AccountPreflight;
 
 export type RunPreflightState = RunPreflight & {
@@ -143,7 +141,7 @@ export function runPreflight(input: {
   if (orgConfig && orgRequiresOwnKeys(orgConfig)) {
     // Under the policy the organization's own connections are the only
     // source; "is the provider enabled" is subsumed by these problems.
-    const { messages, modelPickerBlocked } = orgConfigProblemsOf(
+    const problems = orgConfigProblemsOf(
       orgConfig,
       input.models,
       input.judge,
@@ -158,8 +156,7 @@ export function runPreflight(input: {
         ? { refusalByEnvironment: input.refusalByEnvironment }
         : {}),
       disabledProviders: [],
-      ...(messages.length > 0 ? { orgConfigProblems: messages } : {}),
-      ...(modelPickerBlocked ? { modelPickerBlocked } : {}),
+      ...(problems.length > 0 ? { orgConfigProblems: problems } : {}),
     };
   }
   const disabledProviders = new Set<string>();
@@ -179,7 +176,7 @@ export function runPreflight(input: {
     )
       disabledProviders.add(provider);
   }
-  const { messages } = orgConfigProblemsOf(orgConfig, input.models, input.judge);
+  const problems = orgConfigProblemsOf(orgConfig, input.models, input.judge);
   return {
     disconnected,
     removed,
@@ -188,7 +185,7 @@ export function runPreflight(input: {
       ? { refusalByEnvironment: input.refusalByEnvironment }
       : {}),
     disabledProviders: [...disabledProviders],
-    ...(messages.length > 0 ? { orgConfigProblems: messages } : {}),
+    ...(problems.length > 0 ? { orgConfigProblems: problems } : {}),
   };
 }
 
@@ -574,7 +571,7 @@ export function useSuiteRunPreflight({
               modelsForEnvironments(environmentIds),
               preflightJudgeOf(suite),
               noOrgModels,
-            ).messages,
+            ),
         }),
     serverName: (ref) =>
       getMcpServerDisplayName(ref, { remoteServers: projectServers }),
@@ -689,8 +686,6 @@ export function hasBlockingPreflight(preflight?: RunPreflight): boolean {
   return Boolean(
     preflight?.removed.length ||
     preflight?.refused.length ||
-    preflight?.orgConfigProblems?.length ||
-    preflight?.modelPickerBlocked ||
-    preflight?.accountProblems?.length,
+    preflight?.orgConfigProblems?.length || preflight?.accountProblems?.length,
   );
 }

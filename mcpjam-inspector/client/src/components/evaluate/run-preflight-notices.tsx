@@ -6,7 +6,7 @@ import { navigateApp, routePaths } from "@/lib/app-navigation";
 import { getProviderDisplayName } from "@/lib/provider-registry";
 import { AccountPreflightNotices } from "./suite-run-account-preflight";
 import { PreflightNotice } from "./preflight-notice";
-import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
+import { ORG_MODEL_PICKER_BLOCKED, ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
 import type { RunPreflightState } from "./suite-run-preflight";
 
 export function OrgProviderSetupNotice({
@@ -53,7 +53,7 @@ export function RunPreflightNotices({
 }) {
   const { removed, refused, disabledProviders, serverName } = preflight;
   const orgConfigProblems = (preflight.orgConfigProblems ?? []).filter(
-    (problem) => problem !== ORG_PROVIDER_SETUP_REQUIRED,
+    (problem) => problem !== ORG_PROVIDER_SETUP_REQUIRED && problem !== ORG_MODEL_PICKER_BLOCKED,
   );
   if (
     !removed.length &&

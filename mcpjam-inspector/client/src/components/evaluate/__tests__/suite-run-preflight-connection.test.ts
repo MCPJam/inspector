@@ -30,7 +30,7 @@ describe("explicit organization connection preflight", () => {
               connectionRef: { kind: "orgProvider", id },
             },
           },
-        ]).messages,
+        ]),
       ).toHaveLength(1);
     },
   );
@@ -46,7 +46,7 @@ describe("explicit organization connection preflight", () => {
             connectionRef: { kind: "orgProvider", id: "approved" },
           },
         },
-      ]).messages,
+      ]),
     ).toEqual([]);
   });
 });

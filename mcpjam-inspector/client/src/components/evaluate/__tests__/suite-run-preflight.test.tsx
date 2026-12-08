@@ -1010,8 +1010,9 @@ describe("runPreflight while the organization requires its own keys", () => {
       orgConfig: policy,
       modelPickerCanReplace: true,
     });
-    expect(preflight.orgConfigProblems).toBeUndefined();
     expect(hasBlockingPreflight(preflight)).toBe(true);
+    render(<RunPreflightNotices preflight={{ ...preflight, serverName: (ref) => ref }} />);
+    expect(screen.queryByTestId("preflight-notice")).not.toBeInTheDocument();
   });
 
   it("blocks a hosted target, a personal-key target and a hosted judge", () => {

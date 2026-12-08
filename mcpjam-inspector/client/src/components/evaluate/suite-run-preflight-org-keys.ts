@@ -138,6 +138,8 @@ export type PreflightJudge =
  */
 export { CHOOSE_ORG_JUDGE_MODEL };
 export const ORG_PROVIDER_SETUP_REQUIRED = "Set up an AI provider to run this suite";
+/** Blocks launch with recovery shown directly in the run model picker. */
+export const ORG_MODEL_PICKER_BLOCKED = "org_model_picker_blocked";
 
 /**
  * Whether a connection matching `predicate` is usable under the policy:
@@ -357,15 +359,14 @@ export function orgConfigProblemsOf(
   judge?: PreflightJudge,
   noOrgModels = false,
   modelPickerCanReplace = false,
-): { messages: string[]; modelPickerBlocked: boolean } {
-  if (!orgConfig) return { messages: [], modelPickerBlocked: false };
+): string[] {
+  if (!orgConfig) return [];
   const policy = orgRequiresOwnKeys(orgConfig);
-  const keyProblems = policy
-    ? orgKeyProblemsOf(orgConfig, models, judge, noOrgModels, modelPickerCanReplace)
-    : { messages: [], modelPickerBlocked: false };
-  const problems = new Set(keyProblems.messages);
+  const problems = new Set(
+    policy ? orgKeyProblemsOf(orgConfig, models, judge, noOrgModels, modelPickerCanReplace) : [],
+  );
   for (const model of models) {
-    if (policy && orgKeyProblemsOf(orgConfig, [model]).messages.length) continue;
+    if (policy && orgKeyProblemsOf(orgConfig, [model]).length > 0) continue;
     const problem = azureDeploymentProblem(orgConfig, model);
     if (problem) problems.add(problem);
   }
@@ -379,7 +380,7 @@ export function orgConfigProblemsOf(
     );
     if (problem) problems.add(problem);
   }
-  return { ...keyProblems, messages: [...problems] };
+  return [...problems];
 }
 
 /**
@@ -397,7 +398,6 @@ export function orgKeyProblemsOf(
 ) {
   const problems = new Set<string>();
   const emulatedModelProblems = new Set<string>();
-  let modelPickerBlocked = false;
   for (const model of models) {
     // A Claude web client, or a claude.ai model, runs on a claude.ai account,
     // never on an organization's key: the same rule the Playground reads.
@@ -432,14 +432,7 @@ export function orgKeyProblemsOf(
       orgKeyHarnessProblem(orgConfig, model, model.model) ??
       orgKeyModelProblem(orgConfig, model, model.model);
     if (problem) {
-      // The editable emulated target already shows the policy refusal on its
-      // picker. Keep blocking Start, but only show setup notices for problems
-      // that need a separate action (such as a judge or a harness key).
-      if (modelPickerCanReplace && !noOrgModels && !model.harness) {
-        modelPickerBlocked = true;
-        continue;
-      }
-      problems.add(problem);
+      problems.add(modelPickerCanReplace && !model.harness ? ORG_MODEL_PICKER_BLOCKED : problem);
       if (!model.harness) emulatedModelProblems.add(problem);
     }
   }
@@ -447,12 +440,15 @@ export function orgKeyProblemsOf(
   // An emulated target and its judge have the same first step when the
   // pickers have no organization models. Harnesses can need a specific key.
   if (noOrgModels && judgeProblem && emulatedModelProblems.size) {
-    for (const problem of emulatedModelProblems) problems.delete(problem);
-    return { messages: [ORG_PROVIDER_SETUP_REQUIRED, ...problems], modelPickerBlocked };
-  } else if (judgeProblem) {
+    return [
+      ORG_PROVIDER_SETUP_REQUIRED,
+      ...[...problems].filter((problem) => !emulatedModelProblems.has(problem)),
+    ];
+  }
+  if (judgeProblem) {
     problems.add(modelPickerCanReplace ? CHOOSE_ORG_JUDGE_MODEL : judgeProblem);
   }
-  return { messages: [...problems], modelPickerBlocked };
+  return [...problems];
 }
 
 /**
