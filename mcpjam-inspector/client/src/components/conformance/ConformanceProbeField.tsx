@@ -78,11 +78,15 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
   },
 };
 
-/** S124's own field: no other check shares this tool call. */
+/**
+ * S124's own field. Without it the SDK falls back to the run's tool call
+ * fixtures, which here is the output check's tool, so the hint says so.
+ */
 const PARAM_HEADER_MISMATCH_COPY: ProbeCopy = {
   label: "Tool with a header argument",
   hint: "Called once, with one Mcp-Param header that does not match the body. Pick a tool that marks an argument with x-mcp-header, and give that argument a value.",
-  unsetHint: "Without a tool, this check is skipped.",
+  unsetHint:
+    "Without a tool, this check uses the tool picked to check output, if it has a header argument. If not, it is skipped.",
 };
 
 interface ToolOption {
@@ -610,7 +614,7 @@ export function CheckToolField({
  * S494 each have their own field.
  * The log level filtering advice, when a logging check is picked too, shows
  * its own field filled with the shared tool, plus its log level.
- * S124 shares no tool: its row has a field of its own, saved with the server.
+ * S124's row has a field of its own, saved with the server.
  *
  * `onValidChange` names the probe, or the advice, whose input it validates.
  */
