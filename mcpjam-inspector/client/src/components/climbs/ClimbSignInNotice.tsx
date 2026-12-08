@@ -72,7 +72,7 @@ function endedSentence(reason: string | undefined, when: string): string {
       return `Your sign-in to the mock was revoked${when}.`;
     case "refresh-reused":
     case "code-reused":
-      return `The mock ended your sign-in${when} because the same token was reused. Sign in again.`;
+      return `The mock ended your sign-in${when} because an app tried to reuse it. Sign in again.`;
     default:
       return `Your sign-in to the mock ended${when}.`;
   }
@@ -233,7 +233,7 @@ export function ClimbSignInNotice({
         <>
           Rounds are refused while the fault <Mono>{blocker.fault}</Mono> is on.
           {blocker.refused
-            ? ` It last refused your ${blocker.refused.client} sign-in${ago(blocker.refused.at)}.`
+            ? ` It last refused your sign-in from ${blocker.refused.client}${ago(blocker.refused.at)}.`
             : null}{" "}
           Ask your agent to turn it off, or copy the command and run it.
         </>,

@@ -274,7 +274,7 @@ describe("ClimbPage sign-in", () => {
     show(signIn({ faultsOn: ["refresh-refused"] }), { rows: [row({ lastRefusal: refusal })] });
     const [notice] = notices();
     expect(notice.textContent).toContain(
-      "Rounds are refused while the fault refresh-refused is on. It last refused your Claude Code sign-in 2 minutes ago.",
+      "Rounds are refused while the fault refresh-refused is on. It last refused your sign-in from Claude Code 2 minutes ago.",
     );
     await act(async () => {
       fireEvent.click(within(notice).getByRole("button", { name: "Copy command" }));
