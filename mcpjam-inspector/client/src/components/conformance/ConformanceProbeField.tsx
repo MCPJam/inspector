@@ -479,6 +479,7 @@ export function ConformanceProbeField({
           inputSchema={selected?.inputSchema}
           argProperties={selected?.argProperties}
           value={probe?.arguments ?? {}}
+          includeOptionalDefaults={probeKey !== "absentParamHeaderProbe"}
           onChange={changeArguments}
           onInvalidChange={reportInvalid}
         />
