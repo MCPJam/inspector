@@ -96,6 +96,7 @@ export const MCP_CHECK_IDS = [
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
   "modern-param-header-missing-rejected",
+  "modern-param-header-not-expected-when-absent",
   "progress-values-increase",
   "progress-token-from-active-request",
   "modern-unsupported-version-error",
@@ -257,6 +258,8 @@ export interface MCPConformanceConfig {
   };
   /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** S488 tool call. Unset uses fixtures; null opts out of using fixtures. */
+  absentParamHeaderProbe?: MCPConformanceConfig["inputRequiredProbe"] | null;
   /**
    * Tool for S494 (`modern-stream-notifications-relate-to-request`), called
    * once with a log level; absent ⇒ use {@link MCPConformanceConfig.logProbe}.
@@ -347,6 +350,8 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.absentParamHeaderProbe}. */
+  absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */

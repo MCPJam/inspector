@@ -2439,7 +2439,7 @@ describe("ConformanceTab", () => {
             annotations: { readOnlyHint: true },
             inputSchema: {
               type: "object",
-              properties: { message: { type: "string" } },
+              properties: { message: { type: "string", "x-mcp-header": "Message" } },
             },
           },
           {
@@ -2455,9 +2455,9 @@ describe("ConformanceTab", () => {
     });
 
     /** Setup on 2026-07-28, where the checks that call a tool run. */
-    async function toStep2(pin = "2026-07-28") {
+    async function toStep2(pin = "2026-07-28", catalogVersion = pin) {
       const user = userEvent.setup();
-      const alpha = createHttpServer({ name: "alpha" });
+      const alpha = createHttpServer({ name: "alpha", initializationInfo: catalogVersion === "auto" ? undefined : { protocolVersion: catalogVersion } });
       render(
         <ConformanceTab
           server={alpha}
@@ -2906,14 +2906,22 @@ describe("ConformanceTab", () => {
       });
       expect(header).toHaveAttribute("aria-expanded", "false");
       expect(
-        within(header).getByText(inputBadge("8 optional checks need input")),
+        within(header).getByText(inputBadge("9 optional checks need input")),
       ).toBeInTheDocument();
       // The protocol suite runs without these tools, so the badge says so.
       expect(within(header).getByText("optional").tagName).toBe("EM");
 
       fireEvent.click(header);
-      // Eight protocol checks, the log advice, and eleven Tasks checks.
-      expect(screen.getAllByText("Needs input")).toHaveLength(20);
+      // Nine protocol checks, the log advice, and eleven Tasks checks.
+      expect(screen.getAllByText("Needs input")).toHaveLength(21);
+      const absentHeader = screen.getByRole("checkbox", {
+        name: "Run No Mcp-Param Header for Absent Arguments",
+      });
+      expect(absentHeader).toBeDisabled();
+      await user.click(screen.getByRole("combobox", { name: /Tool with an optional header argument/ }));
+      expect(screen.getByRole("option", { name: toolOption("echo", "read-only") })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: toolOption("weather", "read-only") })).toBeNull();
+      await user.keyboard("{Escape}");
       await waitFor(() =>
         expect(
           screen.getByRole("combobox", { name: "Tool that emits logs" }),
@@ -2927,9 +2935,10 @@ describe("ConformanceTab", () => {
       );
 
       expect(screen.getAllByText("Input set")).toHaveLength(4);
-      expect(screen.getAllByText("Needs input")).toHaveLength(16);
+      expect(screen.getAllByText("Needs input")).toHaveLength(17);
+      expect(absentHeader).toBeDisabled();
       expect(
-        within(header).getByText(inputBadge("5 optional checks need input")),
+        within(header).getByText(inputBadge("6 optional checks need input")),
       ).toBeInTheDocument();
     });
 
@@ -2938,7 +2947,7 @@ describe("ConformanceTab", () => {
       setupSuccessfulRunMocks();
       await toStep2();
 
-      // Eight protocol checks still need a tool: the count leaves them out,
+      // Nine protocol checks still need a tool: the count leaves them out,
       // so the suite's box shows a dash.
       const header = screen.getByRole("button", {
         name: /^Protocol.*checks selected$/,
@@ -2946,7 +2955,7 @@ describe("ConformanceTab", () => {
       const [, picked, total] = header
         .textContent!.match(/(\d+)\/(\d+) checks selected/)!
         .map(Number);
-      expect(picked).toBe(total! - 8);
+      expect(picked).toBe(total! - 9);
       const suiteBox = screen.getByRole("checkbox", { name: "Run Protocol" });
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
@@ -2964,7 +2973,7 @@ describe("ConformanceTab", () => {
 
       // The box toggles: the dash leaves the suite out, and selecting all
       // again shakes the needs-input tag as it comes back.
-      const badge = inputBadge("8 optional checks need input");
+      const badge = inputBadge("9 optional checks need input");
       expect(within(header).getByText(badge)).not.toHaveClass(
         "animate-needs-input-shake",
       );
@@ -2974,7 +2983,7 @@ describe("ConformanceTab", () => {
       expect(within(header).queryByText(/needs? input/)).toBeNull();
       fireEvent.click(suiteBox);
       expect(header).toHaveTextContent(
-        `${total! - 8}/${total} checks selected`,
+        `${total! - 9}/${total} checks selected`,
       );
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
       expect(within(header).getByText(badge)).toHaveClass(
@@ -2995,7 +3004,7 @@ describe("ConformanceTab", () => {
       expect(logsCheck).toHaveAttribute("data-state", "checked");
       expect(logsCheck).toBeEnabled();
       expect(header).toHaveTextContent(
-        `${total! - 5}/${total} checks selected`,
+        `${total! - 6}/${total} checks selected`,
       );
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
@@ -3007,6 +3016,16 @@ describe("ConformanceTab", () => {
         checkIds?: string[];
       };
       expect(checkIds).toBeUndefined();
+    });
+
+    it("accepts a modern tool name when the connected catalog uses a legacy version", async () => {
+      mockListTools.mockResolvedValue({ tools: [{ name: "legacy_tool" }] });
+      await toStep2("2026-07-28", "2025-11-25");
+      fireEvent.click(screen.getByRole("button", { name: /^Protocol.*checks selected$/ }));
+      const input = screen.getByLabelText("Tool with an optional header argument");
+      fireEvent.change(input, { target: { value: "modern_tool" } });
+      expect(input).toHaveValue("modern_tool");
+      expect(screen.getByRole("checkbox", { name: "Run No Mcp-Param Header for Absent Arguments" })).toBeEnabled();
     });
 
     it("shades the output check when no tool declares an output schema", async () => {
@@ -3034,6 +3053,9 @@ describe("ConformanceTab", () => {
         name: "Run Tool Output Schema Honored",
       });
       expect(box).toBeChecked();
+      const absentHeader = screen.getByRole("checkbox", { name: "Run No Mcp-Param Header for Absent Arguments" });
+      expect(absentHeader).toBeChecked();
+      expect(absentHeader.closest("label")!.parentElement).toHaveClass("opacity-50");
       const row = box.closest("label")!.parentElement!;
       expect(row).toHaveClass("opacity-50");
       await user.hover(within(row).getByText("Tool Output Schema Honored"));
@@ -3743,7 +3765,7 @@ describe("ConformanceTab", () => {
       });
       expect(advice).toHaveAttribute("data-state", "checked");
 
-      // Five protocol checks still need a tool, so the box shows a dash. A
+      // Six protocol checks still need a tool, so the box shows a dash. A
       // click leaves the suite out, advice included; the next picks it all
       // back and shakes the needs-input tag.
       expect(suite).toHaveAttribute("data-state", "indeterminate");
@@ -3755,7 +3777,7 @@ describe("ConformanceTab", () => {
       expect(advice).toHaveAttribute("data-state", "checked");
       expect(advice).toBeEnabled();
       expect(
-        screen.getByText(inputBadge("5 optional checks need input")),
+        screen.getByText(inputBadge("6 optional checks need input")),
       ).toHaveClass("animate-needs-input-shake");
     });
   });
