@@ -220,7 +220,7 @@ import {
   useResumedThreadPersistence,
 } from "@/hooks/use-resumed-thread-persistence";
 import { Button } from "@mcpjam/design-system/button";
-import { UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
+import { OTHER_CHAT_UNKNOWN_TURN_NOTICE, UNKNOWN_TURN_NOTICE } from "@/hooks/use-harness-approval-stop";
 import {
   Tooltip,
   TooltipContent,
@@ -1579,6 +1579,8 @@ export function PlaygroundMain({
     isStreaming,
     disableForAuthentication,
     stoppedTurnSendBlock,
+    confirmOtherChatsChecked,
+    confirmingOtherChatsChecked,
     submitBlocked: baseSubmitBlocked,
     requireToolApproval,
     setRequireToolApproval,
@@ -6640,6 +6642,9 @@ export function PlaygroundMain({
       <span>{stoppedTurnSendBlock}</span>
       {stoppedTurnSendBlock === UNKNOWN_TURN_NOTICE && (
         <Button variant="outline" size="sm" onClick={() => void handleNewChat()}>Start a new chat</Button>
+      )}
+      {stoppedTurnSendBlock === OTHER_CHAT_UNKNOWN_TURN_NOTICE && (
+        <Button variant="outline" size="sm" disabled={confirmingOtherChatsChecked} onClick={() => void confirmOtherChatsChecked()}>I've checked it</Button>
       )}
     </div>
   ) : null;

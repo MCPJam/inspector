@@ -7231,6 +7231,19 @@ describe("PlaygroundMain", () => {
       await waitFor(() => expect(mockUseChatSession.resetChat).toHaveBeenCalledOnce());
     });
 
+    it("asks the owner to check a stopped write from another chat before sending here", async () => {
+      const warning = "A stopped action in another chat has an unknown result. Check it on the server before you retry it here.";
+      mockUseChatSession.stoppedTurnSendBlock = warning;
+      mockUseChatSession.submitBlocked = true;
+      mockUseChatSession.confirmOtherChatsChecked = vi.fn().mockResolvedValue(undefined);
+      render(<PlaygroundMain {...defaultProps} />);
+      expect(screen.getByText(warning)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Start a new chat" })).not.toBeInTheDocument();
+      expect(mockChatInputProps.mock.calls.at(-1)![0].submitDisabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "I've checked it" }));
+      await waitFor(() => expect(mockUseChatSession.confirmOtherChatsChecked).toHaveBeenCalledOnce());
+    });
+
     it.each([null, { browserSessionId: "logical", state: "active" }])("makes API history view-only and describes available control: %j", async (browser) => {
       mockUseChatSession.messages = [{ id: "m1", role: "assistant", parts: [{ type: "text", text: "Saved response" }] }];
       render(<PlaygroundMain {...defaultProps} />);

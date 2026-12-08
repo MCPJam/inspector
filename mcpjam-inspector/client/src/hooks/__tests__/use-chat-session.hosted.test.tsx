@@ -13,7 +13,7 @@ import {
   vi,
 } from "vitest";
 import { useChatSession } from "../use-chat-session";
-import { useStoppedTurnSendBlock } from "../use-harness-approval-stop";
+import { OTHER_CHAT_UNKNOWN_TURN_NOTICE, UNKNOWN_TURN_NOTICE, useStoppedTurnSendBlock } from "../use-harness-approval-stop";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { useHarnessWorkdirStore } from "@/stores/harness-workdir-store";
 import { useUiToolsRegistry } from "@/lib/webmcp/ui-tools-registry";
@@ -26,6 +26,7 @@ import type { ModelSelection } from "@mcpjam/sdk/browser";
 
 const mockState = vi.hoisted(() => ({
   stoppedTurnBlocksSend: undefined as boolean | undefined,
+  stoppedTurnInOtherChat: false as boolean | undefined,
   appState: null as any,
   sendMessage: vi.fn(),
   stop: vi.fn(),
@@ -255,6 +256,7 @@ vi.mock("convex/react", async () =>
   useQuery: (name: string) => {
     if (name === "users:getCurrentUser") return { isAnonymous: false };
     if (name === "harnessApprovalCancellation:stoppedTurnBlocksSend") return mockState.stoppedTurnBlocksSend;
+    if (name === "harnessApprovalCancellation:stoppedTurnInOtherChat") return mockState.stoppedTurnInOtherChat;
     return undefined;
   },
 }));
@@ -365,6 +367,7 @@ describe("useChatSession hosted mode", () => {
     mockState.getAccessToken.mockReset();
     mockState.appState = null;
     mockState.stoppedTurnBlocksSend = undefined;
+    mockState.stoppedTurnInOtherChat = false;
     mockState.getAccessToken.mockResolvedValue("access-token");
     mockState.getGuestBearerToken.mockReset();
     mockState.getGuestBearerToken.mockResolvedValue("guest-token");
@@ -1153,6 +1156,37 @@ describe("useChatSession hosted mode", () => {
     expect(result.current.stoppedTurnSendBlock).toBeNull();
     expect(result.current.submitBlocked).toBe(false);
     expect(body).not.toThrow();
+  });
+
+  it("blocks a fresh chat while another chat's stopped write has an unknown result", async () => {
+    mockState.stoppedTurnBlocksSend = false;
+    mockState.stoppedTurnInOtherChat = true;
+    const { result, rerender } = renderHook(() => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", hostId: "host-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "codex" },
+    }), {
+      wrapper: ({ children }) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>,
+    });
+    expect(result.current.stoppedTurnSendBlock).toBe(OTHER_CHAT_UNKNOWN_TURN_NOTICE);
+    expect(result.current.submitBlocked).toBe(true);
+    mockState.authFetch.mockClear();
+    await expect(result.current.sendMessage({ text: "retry the write" })).resolves.toBe(false);
+    await expect(result.current.addToolApprovalResponse({ id: "mjfg1:{}", approved: true })).resolves.toBe(false);
+    expect(mockState.authFetch).not.toHaveBeenCalled();
+
+    mockState.stoppedTurnBlocksSend = true;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toBe(UNKNOWN_TURN_NOTICE);
+    mockState.stoppedTurnBlocksSend = false;
+    // A resubscribing read keeps the last known warning.
+    mockState.stoppedTurnInOtherChat = undefined;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toBe(OTHER_CHAT_UNKNOWN_TURN_NOTICE);
+    mockState.stoppedTurnInOtherChat = false;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toBeNull();
+    expect(result.current.submitBlocked).toBe(false);
   });
 
   it("keeps the known Stop check during an auth pause only for the same member and chat", () => {

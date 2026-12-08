@@ -1168,6 +1168,9 @@ export interface UseChatSessionReturn {
   canStopApproval: boolean;
   disableForAuthentication: boolean;
   stoppedTurnSendBlock: string | null;
+  /** Records that the owner checked the unknown results from their other chats. */
+  confirmOtherChatsChecked: () => Promise<void>;
+  confirmingOtherChatsChecked: boolean;
   submitBlocked: boolean;
   inputDisabled: boolean;
   /**
@@ -3913,8 +3916,10 @@ export function useChatSession(
   const isHostedTransport = HOSTED_MODE || hostedRequiresWebChatApi || Boolean(hostedProjectId);
   const directHarnessOwner = useMemo(() => isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
     ? { projectId: hostedProjectId, harnessId, chatSessionId } : null, [isHostedTransport, isAuthenticated, hostedProjectId, harnessId, hostedScenarioId, chatSessionId]);
-  const { reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner } =
-    useStoppedTurnSendBlock(directHarnessOwner, isMemberActor, workOsUserId);
+  const {
+    reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner,
+    confirmOtherChatsChecked, confirming: confirmingOtherChatsChecked,
+  } = useStoppedTurnSendBlock(directHarnessOwner, isMemberActor, workOsUserId);
   // Managed setup uses stable server IDs on either ingress. Endpoint choice
   // remains a deployment decision below, independent of this request shape.
   const shouldUseOrgAwareChatApi = isHostedTransport;
@@ -7631,6 +7636,8 @@ export function useChatSession(
     isStreaming,
     disableForAuthentication,
     stoppedTurnSendBlock,
+    confirmOtherChatsChecked,
+    confirmingOtherChatsChecked,
     submitBlocked,
     inputDisabled,
     hiddenEnvironmentActive,
