@@ -44,7 +44,7 @@ const SAVED_OAUTH_SETTINGS_ERROR =
   "Could not load the saved OAuth settings. Reopen the project and try again.";
 
 export const SAVED_SECRET_UNREACHABLE_ERROR =
-  "MCPJam can't use this server's saved client secret for you because its authorization server isn't reachable over HTTPS. Ask the person who added the server to make it reachable.";
+  "Ask the person who added this server to make its authorization server reachable over HTTPS. Until then, MCPJam can't use the saved client secret.";
 
 /** The one rule for where a sign-in's code is exchanged. */
 export function decideTokenExchangeRoute(
