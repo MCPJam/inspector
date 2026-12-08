@@ -59,7 +59,10 @@ function scopeList(scopes: string[]) {
   ));
 }
 
-function endedSentence(reason: string | undefined, when: string): string {
+export function endedSentence(
+  reason: string | undefined,
+  when: string,
+): string {
   switch (reason) {
     case "refresh-refused":
       return `The mock refused to renew your sign-in${when}.`;

@@ -21,6 +21,7 @@ import { STATE_WORD } from "./ClimbList";
 import { RoundDetail, RoundVerdict } from "./ClimbRound";
 import { blockersOf, faultsOffCommand, useClimbSignIn } from "./climb-sign-in-api";
 import { ClimbSignInLine } from "./ClimbSignInLine";
+import { MockSignInSheet } from "./MockSignInSheet";
 import {
   ClimbSignInNotice,
   SignedInFromLink,
@@ -64,6 +65,8 @@ export function ClimbPage({
   // Back from signing in through the agent's link: say what to do next, and
   // drop the link once the person has read it.
   const signedInFromLink = Boolean(linkMockId) && roundsCanRun;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const openDetails = ready ? () => setDetailsOpen(true) : undefined;
 
   if (detail === undefined) {
     return (
@@ -119,7 +122,11 @@ export function ClimbPage({
             </a>
           </p>
           {signInRead ? (
-            <ClimbSignInLine read={signInRead} realServerId={climb.serverId} />
+            <ClimbSignInLine
+              read={signInRead}
+              realServerId={climb.serverId}
+              onOpenDetails={openDetails}
+            />
           ) : null}
         </div>
         {climb.state !== "stopped" ? (
@@ -142,6 +149,10 @@ export function ClimbPage({
               signIn={signIn}
               realServerId={climb.serverId}
               faultsCommand={faultsOffCommand(projectId, ready.mock)}
+              // While the line is hidden, the notice leads to Sign-in details.
+              onOpenDetails={
+                ready.mock.signIn.yours.state === "live" ? undefined : openDetails
+              }
             />
           ))}
           {signIn.failure ? (
@@ -150,6 +161,17 @@ export function ClimbPage({
             </p>
           ) : null}
         </div>
+      ) : null}
+
+      {ready ? (
+        <MockSignInSheet
+          open={detailsOpen}
+          onOpenChange={setDetailsOpen}
+          read={ready}
+          server={server ?? ready.mock.signIn.yours.realAccount?.serverName ?? "the real server"}
+          faultsCommand={faultsOffCommand(projectId, ready.mock)}
+          signIn={signIn}
+        />
       ) : null}
 
       <section className="flex flex-col gap-2" aria-label="Climb for">
