@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ElicitationCallback, MrtrInputCollector } from "@mcpjam/sdk";
-import { ELICITATION_FORM_TTL_MS } from "../../config.js";
+import { ELICITATION_TIMEOUT_EXTENSION_MS } from "../../config.js";
 import { HostedElicitationBridge } from "./hosted-elicitation.js";
 import { getConvexBearerForDelegation } from "../../utils/v1-convex-token.js";
 import {
@@ -72,7 +72,7 @@ export async function createHarnessMcpInput(args: {
     elicitationCallback: host.callback,
     mrtrInputCollectorForServer: (id) =>
       id === args.serverId ? host.collectMrtrForServer(id) : undefined,
-    elicitationTimeoutExtensionMs: ELICITATION_FORM_TTL_MS,
+    elicitationTimeoutExtensionMs: ELICITATION_TIMEOUT_EXTENSION_MS,
     dispose: async () => {
       turnAbort.abort();
       await bridge.dispose();

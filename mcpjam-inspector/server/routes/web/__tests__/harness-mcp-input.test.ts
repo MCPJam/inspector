@@ -23,6 +23,7 @@ import {
   harnessMcpInputOptions,
   withHarnessMcpInputSignal,
 } from "../harness-mcp-input.js";
+import { ELICITATION_TIMEOUT_EXTENSION_MS } from "../../../config.js";
 
 describe("harness-mcp-input", () => {
   beforeEach(() => {
@@ -90,7 +91,9 @@ describe("harness-mcp-input", () => {
     expect(opts.mrtrInputCollectorForServer).toBe(
       input!.mrtrInputCollectorForServer,
     );
-    expect(opts.elicitationTimeoutExtensionMs).toBeGreaterThan(60_000);
+    expect(opts.elicitationTimeoutExtensionMs).toBe(
+      ELICITATION_TIMEOUT_EXTENSION_MS,
+    );
 
     const requestAbort = new AbortController();
     const result = await withHarnessMcpInputSignal(requestAbort.signal, () =>
