@@ -135,15 +135,29 @@ it("uses automatically captured tool catalogs without an evidence callback", asy
 
 it.each([
   {
-    type: "image",
-    image: "data:image/png;base64,AQID",
+    name: "direct image",
+    image: { type: "image", image: "data:image/png;base64,AQID" },
+    base64: "AQID",
   },
   {
-    type: "file",
-    mediaType: "image/png",
-    data: { type: "data", data: "AQID" },
+    name: "image file",
+    image: {
+      type: "file",
+      mediaType: "image/png",
+      data: { type: "data", data: "AQID" },
+    },
+    base64: "AQID",
   },
-])("sends a captured $type and preserves evaluator provenance", async (image) => {
+  {
+    name: "unpadded image file",
+    image: {
+      type: "file",
+      mediaType: "image/png",
+      data: { type: "data", data: "AQI" },
+    },
+    base64: "AQI=",
+  },
+])("sends a captured $name to the judge", async ({ image, base64 }) => {
   const { resolveScoreDefinition, finalizeScoreResult } =
     await import("../src/contract/derive.js");
   const { toEvaluatorResult, fromEvaluatorResult } =
@@ -171,7 +185,7 @@ it.each([
   const parts = mocks.generate.mock.calls[0][0].messages[0].content;
   expect(parts).toContainEqual({
     type: "image",
-    image: "data:image/png;base64,AQID",
+    image: `data:image/png;base64,${base64}`,
     mediaType: "image/png",
   });
   const finalized = finalizeScoreResult(
