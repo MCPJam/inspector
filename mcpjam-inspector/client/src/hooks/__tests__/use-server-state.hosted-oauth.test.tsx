@@ -2,7 +2,11 @@ import { toast as sonnerToast } from "sonner";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useServerState } from "../use-server-state";
-import { writeHostedOAuthPendingMarker } from "@/lib/hosted-oauth-callback";
+import {
+  readHostedOAuthPendingMarker,
+  writeHostedOAuthPendingMarker,
+} from "@/lib/hosted-oauth-callback";
+import { getScopeStepUpHostBridge } from "@/lib/scope-step-up";
 import { requestOnboardingAfterSignIn } from "@/lib/plugin-onboarding-intent";
 import { markFirstRunServerChoiceStarted } from "@/lib/onboarding-state";
 import { FIRST_RUN_OAUTH_CANCELLED_EVENT } from "@/lib/first-run-oauth-return";
@@ -272,6 +276,37 @@ describe("useServerState hosted OAuth callback guards", () => {
     });
     readStoredOAuthConfigMock.mockReturnValue({});
   });
+
+  it.each([true, false])(
+    "pins local tool sign-in only for a saved secret (hasClientSecret: %s)",
+    (hasClientSecret) => {
+      config.hostedMode = false;
+      window.history.replaceState({}, "", "/");
+      const { result } = renderHostedServerState();
+      const server = result.current.activeProject?.servers.asana;
+      if (!server) throw new Error("Missing saved server");
+
+      getScopeStepUpHostBridge()?.prepareRedirect?.(
+        { ...server, hasClientSecret },
+        { kind: "add" },
+      );
+
+      const marker = readHostedOAuthPendingMarker();
+      if (hasClientSecret) {
+        expect(marker).toMatchObject({
+          surface: "project",
+          projectId: "ws_1",
+          serverId: "srv_asana",
+          serverName: "asana",
+          serverUrl: "https://mcp.asana.com/sse",
+          accessScope: "project_member",
+          connectionIntent: { kind: "add" },
+        });
+      } else {
+        expect(marker).toBeNull();
+      }
+    },
+  );
 
   it("keeps the base connection intact when adding an account fails", async () => {
     window.history.replaceState({}, "", "/");

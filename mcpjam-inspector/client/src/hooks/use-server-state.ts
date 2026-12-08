@@ -1205,8 +1205,7 @@ export function useServerState({
       registerScopeStepUpHostBridge({
         resolveCredentialBinding: async (server, connectionId) => {
           if (!connectionId) return { kind: "none" };
-          // Local credentials live on this machine and belong to its user.
-          if (!HOSTED_MODE)
+          if (!HOSTED_MODE && !server.hasClientSecret)
             return { kind: "owned", credentialId: connectionId };
           const projectId = effectiveActiveProjectIdRef.current;
           const serverId = activeProjectServersFlatRef.current?.find(
@@ -1226,8 +1225,7 @@ export function useServerState({
             : { kind: "shared", credentialId: connectionId };
         },
         hasExistingGrant: async (server) => {
-          // Local grants are the browser's own tokens, read directly.
-          if (!HOSTED_MODE) return false;
+          if (!HOSTED_MODE && !server.hasClientSecret) return false;
           const projectId = effectiveActiveProjectIdRef.current;
           const serverId = activeProjectServersFlatRef.current?.find(
             (remote) => remote.name === server.name,
@@ -1237,7 +1235,7 @@ export function useServerState({
           return rows.shared || rows.connections.length > 0;
         },
         prepareRedirect: (server, connectionIntent, continuationId) => {
-          if (!HOSTED_MODE) return;
+          if (!HOSTED_MODE && !server.hasClientSecret) return;
           const pending = continuationId
             ? readPendingChatScopeStepUp({ continuationId })
             : undefined;
@@ -1837,9 +1835,10 @@ export function useServerState({
       serverConfig: MCPServerConfig,
       telemetry?: StatelessProtocolConnectTelemetry,
       queueSignal?: AbortSignal,
+      target?: { projectId: string; serverId: string },
     ) => {
       assertClientConfigSynced();
-      const resolved = tryResolveProjectServer(serverName);
+      const resolved = target ?? tryResolveProjectServer(serverName);
       if (resolved) {
         const configWithDefaults = withProjectConnectionDefaults(
           serverConfig,
@@ -3278,6 +3277,9 @@ export function useServerState({
               const reconnected = await guardedReconnectServer(
                 settledServerName,
                 existing.config,
+                undefined,
+                undefined,
+                localSessionTarget,
               );
               if (isCancelled()) return;
               if (reconnected?.success) {
