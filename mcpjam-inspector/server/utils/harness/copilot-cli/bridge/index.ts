@@ -140,9 +140,11 @@ await runBridge<Start>({
     const handoff = createNativeAppHandoff(turn.abortSignal, () => yieldToApp());
     const { mcpServers, mcpToolPatterns } =
       nativeMcpSessionConfig(nativeServers);
+    const hostToolNames = new Set(descriptors.map(({ name }) => name));
     const nativeMcp = createNativeMcpCalls({
       servers: nativeServers,
       emit: (part) => turn.emit(part),
+      hostToolNames,
       ...(start.permissionMode === "allow-all"
         ? {}
         : { ask: (approvalId: string) => askHost(turn, approvalId) }),
@@ -181,8 +183,18 @@ await runBridge<Start>({
         mcpToolPatterns,
       ),
       ...(mcpServers ? { mcpServers } : {}),
-      ...(mcpServers && start.correlateNativeMcp
-        ? { hooks: { onPreMcpToolCall: stampNativeMcpCall } }
+      ...(mcpServers &&
+      (start.permissionMode !== "allow-all" || start.correlateNativeMcp)
+        ? {
+            hooks: {
+              ...(start.permissionMode !== "allow-all"
+                ? { onPreToolUse: nativeMcp.preToolUse }
+                : {}),
+              ...(start.correlateNativeMcp
+                ? { onPreMcpToolCall: stampNativeMcpCall }
+                : {}),
+            },
+          }
         : {}),
       ...(start.instructions
         ? {
