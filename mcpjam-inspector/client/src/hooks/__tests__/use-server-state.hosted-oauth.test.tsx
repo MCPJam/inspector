@@ -370,6 +370,26 @@ describe("useServerState hosted OAuth callback guards", () => {
     expect(readHostedOAuthPendingMarker()).toBeNull();
   });
 
+  it.each(["missing", "ambiguous"] as const)(
+    "rejects a local Tools redirect when the project server is %s",
+    (localAccountRows) => {
+      config.hostedMode = false;
+      window.history.replaceState({}, "", "/");
+      const { result } = renderHostedServerState(vi.fn(), {
+        siblingServerFirst: true,
+        localAccountRows,
+      });
+      const server = result.current.activeProject?.servers.asana;
+      const prepare = getScopeStepUpHostBridge()?.prepareRedirect;
+      if (!server || !prepare) throw new Error("Missing server or redirect bridge");
+
+      expect(() => prepare(server, { kind: "add" })).toThrow(
+        "Could not load the saved OAuth settings",
+      );
+      expect(readHostedOAuthPendingMarker()).toBeNull();
+    },
+  );
+
   it("keeps the base connection intact when adding an account fails", async () => {
     window.history.replaceState({}, "", "/");
     const { initiateOAuth, clearOAuthData } =
@@ -432,6 +452,37 @@ describe("useServerState hosted OAuth callback guards", () => {
       }
     },
   );
+
+  it("stops hosted account sign-in if the project changes during reconnect", async () => {
+    window.history.replaceState({}, "", "/");
+    const { initiateOAuth } = await import("@/lib/oauth/mcp-oauth");
+    const { deleteServer } = await import("@/state/mcp-api");
+    vi.mocked(initiateOAuth).mockClear().mockResolvedValue({ success: false });
+    let finishDisconnect!: () => void;
+    vi.mocked(deleteServer).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishDisconnect = () => resolve({ success: true });
+        }),
+    );
+    const { result, rerender } = renderHostedServerState();
+
+    let reconnect: Promise<unknown>;
+    act(() => {
+      reconnect = result.current.handleReconnect("asana", {
+        forceOAuthFlow: true,
+      });
+    });
+    await waitFor(() => expect(finishDisconnect).toBeTypeOf("function"));
+    rerender("ws_2");
+    await act(async () => {
+      finishDisconnect();
+      await reconnect;
+    });
+
+    expect(initiateOAuth).not.toHaveBeenCalled();
+    expect(readHostedOAuthPendingMarker()).toBeNull();
+  });
 
   it("preserves inline toast suppression through a forced OAuth reconnect", async () => {
     const { initiateOAuth } = await import("@/lib/oauth/mcp-oauth");

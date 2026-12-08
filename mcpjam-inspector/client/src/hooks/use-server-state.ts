@@ -705,6 +705,8 @@ const PROJECT_SERVER_ECHO_WAIT_MS = 25_000;
 const PROJECT_SERVERS_POLL_MS = 100;
 const SERVER_PROJECT_ORG_MISMATCH_ERROR_MESSAGE =
   "Cannot save server: the selected project is not in the active organization. Refresh and try again.";
+const OAUTH_PROJECT_BINDING_ERROR_MESSAGE =
+  "Could not load the saved OAuth settings. Reopen the project and try again.";
 
 function remoteServerBelongsToProject(
   server: RemoteServer,
@@ -1277,9 +1279,11 @@ export function useServerState({
                   : undefined,
             ...(connectionIntent ? { connectionIntent } : {}),
           });
-          if (continuationId && !prepared)
+          if (!prepared)
             throw new Error(
-              "The chat sign-in could not be saved. Please try again.",
+              continuationId
+                ? "The chat sign-in could not be saved. Please try again."
+                : OAUTH_PROJECT_BINDING_ERROR_MESSAGE,
             );
         },
       }),
@@ -4436,13 +4440,25 @@ export function useServerState({
             showConnectionError(errorMessage);
             return;
           }
-          prepareHostedProjectOAuthRedirect({
-            serverId: hostedServerId,
+          const prepared = prepareHostedProjectOAuthRedirect({
+            serverId:
+              syncedConnectionTarget?.projectId ===
+              effectiveActiveProjectIdRef.current
+                ? hostedServerId
+                : undefined,
             serverName: formData.name,
             serverUrl: formData.url,
             suppressErrorToast: options?.suppressErrorToast,
             suppressSuccessToast: options?.suppressSuccessToast,
           });
+          const requiresProjectBinding =
+            ((HOSTED_MODE || oauthOptions.hasClientSecret) &&
+              isAuthenticated &&
+              !useLocalFallback) ||
+            (oauthOptions.hasClientSecret && !oauthOptions.clientSecret);
+          if (!prepared && requiresProjectBinding) {
+            throw new Error(OAUTH_PROJECT_BINDING_ERROR_MESSAGE);
+          }
           const oauthResult = await initiateOAuth(oauthOptions, {
             shouldContinue: () => !isStaleOp(formData.name, token),
           });
@@ -5803,10 +5819,8 @@ export function useServerState({
           suppressErrorToast: suppressErrors,
           suppressSuccessToast: options?.suppressSuccessToast,
         });
-        if (!prepared && !HOSTED_MODE && server.hasClientSecret) {
-          throw new Error(
-            "Could not load the saved OAuth settings. Reopen the project and try again.",
-          );
+        if (!prepared && (HOSTED_MODE || server.hasClientSecret)) {
+          throw new Error(OAUTH_PROJECT_BINDING_ERROR_MESSAGE);
         }
       };
       let statelessProtocolConnectCaptured = false;
