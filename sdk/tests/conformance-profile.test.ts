@@ -89,6 +89,7 @@ describe("conformance profile manifest", () => {
       "late-cancellation-tolerated",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
+      "progress-token-from-active-request",
     ]);
   });
 

@@ -98,6 +98,7 @@ export const MCP_CHECK_IDS = [
   "modern-param-header-missing-rejected",
   "modern-param-header-not-expected-when-absent",
   "progress-values-increase",
+  "progress-token-from-active-request",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
@@ -217,9 +218,12 @@ export interface MCPConformanceConfig {
     arguments?: Record<string, unknown>;
   };
   /**
-   * Tool the `progress-values-increase` check (S304) calls once with a
+   * Tool the progress checks (`progress-values-increase`, S304, and
+   * `progress-token-from-active-request`, audit-23a) each call once with a
    * `progressToken`, to read the progress notifications the server sends while
-   * it works. Pick one that reports progress at least twice. Opt-in for the
+   * it works. A modern run calls it again when the server asks for a retry
+   * (HTTP 400 / JSON-RPC -32020), so pick one that is safe to call more than
+   * once and reports progress at least twice. Opt-in for the
    * same reason as {@link MCPConformanceConfig.inputRequiredProbe}: no
    * metadata says which tool reports progress or is safe to call.
    *

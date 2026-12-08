@@ -80,6 +80,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-param-header-missing-rejected": ["transport-behavior.x-mcp-header"],
   "modern-param-header-not-expected-when-absent": ["transport-behavior.x-mcp-header"],
   "progress-values-increase": ["request-control.progress"],
+  "progress-token-from-active-request": ["request-control.progress"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",
