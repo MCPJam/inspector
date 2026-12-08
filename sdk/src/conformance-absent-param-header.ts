@@ -16,5 +16,5 @@ export function absentParamHeaderDeclarations(schema: unknown) {
   const scan = scanXMcpHeaderDeclarations(schema);
   if (!scan.valid || scan.declarations.some(({ type }) => type === "number")) return;
   const optional = scan.declarations.filter(({ path }) => mayBeAbsent(schema, path));
-  if (optional.length) return { declarations: scan.declarations, optional };
+  return optional.length ? { declarations: scan.declarations, optional } : undefined;
 }

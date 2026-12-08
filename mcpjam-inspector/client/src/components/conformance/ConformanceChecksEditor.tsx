@@ -164,6 +164,7 @@ export function ConformanceChecksEditor({
       return "No tool on this server declares an output schema, so this check does not apply.";
     if (key === "absentParamHeaderProbe" && !probes.absentParamHeaderProbe && !hasHeaderTool)
       return "No tool on this server has an optional argument that maps to a header.";
+    return undefined;
   };
   // A connected server's tools are on their way: the first render is "idle"
   // before the fetch starts. Until they land, a check's input status (a task
