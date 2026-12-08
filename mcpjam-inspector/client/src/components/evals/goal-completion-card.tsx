@@ -94,14 +94,14 @@ export function SavedRunJudgeRecovery(
   >,
 ) {
   const [recovering, setRecovering] = useState(false);
-  const trackRun = recovering || goalJudgeNeedsOrgModel(props.run);
-  const live = useSelectedRun(props.run.suiteId, trackRun ? props.run._id : null);
+  const live = useSelectedRun(props.run.suiteId, props.run._id);
   const run = live.run ?? props.run;
-  const request = useGoalCompletion(trackRun ? run : null);
+  const needsOrgModel = goalJudgeNeedsOrgModel(run);
+  const request = useGoalCompletion(recovering || needsOrgModel ? run : null);
   if (
     request.unavailable ||
     live.isUnavailable ||
-    (!recovering && !goalJudgeNeedsOrgModel(run))
+    (!recovering && !needsOrgModel)
   ) {
     return null;
   }
