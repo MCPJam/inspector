@@ -24,6 +24,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { ToolSet } from "ai";
 import { hasUnresolvedToolCalls } from "@/shared/http-tool-calls";
 
@@ -179,6 +180,7 @@ async function mcpjamVerdict(args: {
   progressivePlan?: unknown;
   messages?: unknown[];
   approvalMode?: "auto-deny";
+  spans?: EvalTraceSpan[];
 }): Promise<Verdict> {
   writtenChunks = [];
   global.fetch = vi.fn().mockResolvedValue(
@@ -205,6 +207,9 @@ async function mcpjamVerdict(args: {
       ? { progressivePlan: args.progressivePlan as any }
       : {}),
     ...(args.approvalMode ? { approvalMode: args.approvalMode } : {}),
+    onConversationComplete: (_history, trace) => {
+      args.spans?.push(...trace.spans);
+    },
   });
   await lastExecution;
   expect(writtenChunks.some((chunk) => chunk?.type === "tool-input-error")).toBe(false);
@@ -1024,6 +1029,7 @@ describe("a server skill in use", () => {
       // The step left the call without a result, which is what sends the loop
       // to its approval handling (stubbed `false` for the rows above).
       vi.mocked(hasUnresolvedToolCalls).mockReturnValueOnce(true);
+      const spans: EvalTraceSpan[] = [];
       await mcpjamVerdict({
         name: "bash",
         input: { command: "ls" },
@@ -1031,6 +1037,7 @@ describe("a server skill in use", () => {
         requireToolApproval: flag,
         messages: SKILL_LOADED,
         approvalMode: "auto-deny",
+        spans,
       });
       // Nobody can answer, so the call's result is a denial, and a call with
       // a result is not run.
@@ -1043,6 +1050,9 @@ describe("a server skill in use", () => {
         type: "error-text",
         value: SYNTHETIC_SESSION_APPROVAL_DENIAL,
       });
+      const span = spans.find((span) => span.toolCallId === "call-1");
+      expect(span).toMatchObject({ category: "tool", status: "error", clientRefused: true });
+      expect(span?.clientDenial).toBeUndefined();
     });
   }
 

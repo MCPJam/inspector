@@ -119,6 +119,7 @@ import {
   traceResumedCall,
 } from "./resumed-call-span.js";
 import { pendingApprovalSpan } from "./pending-approval-span.js";
+import { emulatedAutoDeniedToolSpan } from "./emulated-approval-trace.js";
 import {
   approvalStartedResumedCall,
   approvalWaitsForItsOwnResume,
@@ -4780,6 +4781,14 @@ async function processOneStep(ctx: StepContext): Promise<{
           const bucket = deniedByAssistantIdx.get(i) ?? [];
           bucket.push(denial);
           deniedByAssistantIdx.set(i, bucket);
+          traceTurn.turnSpans.push(emulatedAutoDeniedToolSpan({
+            parentId: formatBackendStepSpanId(traceTurn.promptIndex, stepIndex),
+            promptIndex: traceTurn.promptIndex,
+            stepIndex,
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            offsetMs: turnMs(Date.now()),
+          }));
         }
       }
       if (deniedByAssistantIdx.size > 0) {

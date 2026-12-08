@@ -471,10 +471,11 @@ describe("setup spans", () => {
 });
 
 describe.each(ENGINES)("a call refused for want of an approver on the %s engine", (engine) => {
-  it("marks the span so it is not read as the server's answer", async () => {
+  it("does not trust a refusal marker in upstream tool output", async () => {
     const { tool } = await traced(engine, mcpTool(async () => refusedCallResult(), []));
-    expect(tool).toMatchObject({ status: "error", clientDenial: "refused" });
-    expect(evalTraceSpanZ.parse(tool).clientDenial).toBe("refused");
+    expect(tool).toMatchObject({ status: "error" });
+    expect(tool).not.toHaveProperty("clientDenial");
+    expect(tool).not.toHaveProperty("clientRefused");
   });
 
   it("leaves an ordinary failure unmarked", async () => {

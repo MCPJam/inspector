@@ -48,7 +48,9 @@ function makeWidgetSnapshot(
 }
 
 describe("adaptTraceToUiMessages", () => {
-  it("labels a refusal only when the matching tool span recorded it", () => {
+  it.each([{ clientDenial: "refused" }, { clientRefused: true }] as const)(
+    "labels a refusal only when the matching tool span records %j",
+    (refusal) => {
     const trace: TraceEnvelope = {
       messages: [
         { role: "assistant", content: [
@@ -66,7 +68,7 @@ describe("adaptTraceToUiMessages", () => {
       ],
       spans: [
         { id: "refusal", name: "echo", category: "tool", toolCallId: "blocked",
-          startMs: 0, endMs: 1, status: "error", clientDenial: "refused" },
+          startMs: 0, endMs: 1, status: "error", ...refusal },
       ],
     };
     const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });

@@ -158,7 +158,9 @@ export function adaptTraceToUiMessages(params: {
     : undefined;
   const refusedIds = params.toolResultDisplay === "tool-card"
     ? new Set(traceSpans.flatMap((span) =>
-        span.category === "tool" && span.clientDenial === "refused" && span.toolCallId
+        span.category === "tool" &&
+        (span.clientRefused === true || span.clientDenial === "refused") &&
+        span.toolCallId
           ? [span.toolCallId]
           : [],
       ))
