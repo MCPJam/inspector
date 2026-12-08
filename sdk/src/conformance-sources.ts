@@ -168,6 +168,11 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
+  // The utilities page moved to basic/patterns in 2026-07-28.
+  "progress-values-increase": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/progress#progress-flow`,
+    modern: `${MODERN_SPEC}/basic/patterns/progress#progress-flow`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },

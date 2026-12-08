@@ -135,6 +135,7 @@ export async function sessionProxyInputs(args: {
   toolPolicy?: Record<string, ToolPolicySnapshot>;
   session: HarnessSessionTurn;
   fingerprinted?: boolean;
+  chatSessionId?: string;
 }): Promise<{
   servers: HarnessProxyServerInput[];
   harnessEvidence?: HarnessEvidenceDecision;
@@ -169,6 +170,7 @@ export async function sessionProxyInputs(args: {
         policy,
         profile,
         swarmMcpTraffic,
+        ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
         ...(harnessEvidence ? { harnessEvidence } : {}),
       });
       if (args.fingerprinted)

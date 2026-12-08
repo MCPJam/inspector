@@ -2,6 +2,11 @@ import type { PersistChatOutcome } from "../chat-ingestion.js";
 import { createHash, randomBytes } from "node:crypto";
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
 import {
+  liveChatTraceUsageFromAiSdk,
+  mergeLiveChatTraceUsage,
+  type LiveChatTraceUsage,
+} from "@/shared/live-chat-trace";
+import {
   assertHarnessPromptAllowed,
   classifyFinalizedHarnessTurn,
   harnessTurnHasUncommittedAction,
@@ -58,7 +63,7 @@ import {
   diskResumeState,
   sessionResumeStateFrom,
 } from "./local/resume-state.js";
-import { APPROVE_NATIVE_REQUEST, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
+import { APPROVE_NATIVE_REQUEST, DENIED_BY_PERSONA, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
 import { nativeMcpApprovalDriver } from "./scoped-native-approval.js";
 import { withHarnessElicitation } from "./with-harness-elicitation.js";
 import { isNativeElicitationProfile } from "./forwarding/native-elicitation-profile.js";
@@ -197,7 +202,7 @@ import {
   emitToolOutputError,
 } from "../chat-stream-chunks.js";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
-import { approvalAnswerOf, needsApprovalFor } from "@/shared/tool-approval";
+import { approvalAnswerOf, clientDenialOf, needsApprovalFor, refusedCallResultOf } from "@/shared/tool-approval";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
   pluginOriginByServerId,
@@ -450,6 +455,8 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
    * as they did before evidence existed.
    */
   evidenceScope?: { iterationId: string; turnId: string };
+  /** Interactive Playground chat session id for hosted proxy form elicitation. */
+  chatSessionId?: string;
 }) {
   const {
     manager,
@@ -477,7 +484,8 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   let mintedHarnessEvidence: HarnessEvidenceDecision | undefined;
   if (configured.length > 0 && strategy.plane === "web-authorized" && args.session) {
     const sessionInputs = await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
-      ...(args.fingerprintedSession ? { fingerprinted: true } : {}) });
+      ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
+      ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
     inputs.push(...sessionInputs.servers);
     mintedHarnessEvidence = sessionInputs.harnessEvidence;
   } else if (configured.length > 0 && strategy.plane === "web-authorized") {
@@ -529,6 +537,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
           serverId: id,
           policy,
           profile,
+          ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
           swarmMcpTraffic: swarmMcpTrafficByManager.get(manager)?.get(id),
           expiresAtMs:
             args.toolPolicySealExpiresAtMs ??
@@ -1145,9 +1154,7 @@ export async function runHarnessTurn(
   // A later lease failure must not turn a deliberate user Stop into an error.
   const isLivenessFailure = () => livenessAbort.signal.aborted &&
     effectiveAbortSignal.reason === livenessAbort.signal.reason;
-  let usage:
-    | { inputTokens?: number; outputTokens?: number; totalTokens?: number }
-    | undefined;
+  let usage: LiveChatTraceUsage | undefined;
   let turnFinishReason: FinishReason = "stop";
   // Tool calls that returned a NON-error result this turn. Read only by the
   // external-account entitlement-wall check, which must never fire on a turn
@@ -1550,9 +1557,7 @@ export async function runHarnessTurn(
     //    that carries the turn total.
     let splitNextText = false;
     let backgroundDrainActive = false;
-    let drainStepUsage:
-      | { inputTokens?: number; outputTokens?: number; totalTokens?: number }
-      | undefined;
+    let drainStepUsage: LiveChatTraceUsage | undefined;
     let drainKeepalive: ReturnType<typeof setInterval> | undefined;
     // Live command output already sent, per tool call (Codex).
     const liveOutputChars = new Map<string, number>();
@@ -1860,6 +1865,10 @@ export async function runHarnessTurn(
         // map only decides how a delivery failure is reported.
         ...(pluginServerOrigins
           ? { pluginOrigins: pluginServerOrigins }
+          : {}),
+        ...(sourceType === "direct" && !evalIterationId && !journeyRunId && !scenarioId &&
+          !options.harnessApiInput && streamSink === "ui" && chatSessionId
+          ? { chatSessionId }
           : {}),
       });
       const forwardingRuntime = qualifiedForwardingRuntime(harnessAdapter);
@@ -3173,11 +3182,13 @@ export async function runHarnessTurn(
         }
         if (useNativeForwarding) await forwardThrough(broker.forwarding, broker.expiresAt);
         connectionPreparedByBroker = true;
-        // A durable Codex approval keeps the app-server process across two
-        // broker leases. Its next model request needs a fresh connection.
-        const codexApiApproval = harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined;
-        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexApiApproval);
-        if (codexApiApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+        // A code-mode cell can yield back to Codex while a host tool still
+        // awaits approval, after the parked turn's broker lease is revoked.
+        const codexDurableApproval = harnessAdapter.id === "codex" &&
+          (options.harnessApiApproval !== undefined ||
+            (sourceType === "direct" && requireToolApproval === true && mcpPlan.delivery === "host-tools"));
+        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexDurableApproval);
+        if (codexDurableApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
         if (harnessAdapter.id === "opencode" && options.harnessApiApproval !== undefined)
           auth = { ...auth, MCPJAM_OPENCODE_API_APPROVAL: "1" };
         modelEndpoint = org.brokeredEndpoint;
@@ -3359,9 +3370,8 @@ export async function runHarnessTurn(
                 "providerIdentifier" in call.input && "toolName" in call.input && "args" in call.input
                 ? call.input.args
                 : call.input;
-              return await savedApprovalDriver({ serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal })
-                ? APPROVE_NATIVE_REQUEST
-                : DENY_UNANSWERED;
+              const answer = await savedApprovalDriver({ serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal });
+              return answer === true ? APPROVE_NATIVE_REQUEST : answer === "denied" ? DENIED_BY_PERSONA : DENY_UNANSWERED;
             }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver") })
           : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson });
       }
@@ -3979,26 +3989,25 @@ export async function runHarnessTurn(
             assistantParts.push({ type: "text", text });
           }
         };
+        let stepUsage: LiveChatTraceUsage | undefined;
+        let nextNativeStep = false;
+        let firstModelSpan: EvalTraceSpan | undefined;
         const flushSegment = (interrupted = false) => {
+          let assistantMsgIndex: number | undefined;
           if (assistantParts.length > 0) {
-            const assistantMsgIndex = messageHistory.length;
+            assistantMsgIndex = messageHistory.length;
             messageHistory.push({
               role: "assistant",
               content: [...assistantParts],
             } as unknown as ModelMessage);
             assistantParts.length = 0;
-            // Synthetic agent span: renders the "Agent:" row (llm category) and
-            // guarantees non-empty trace spans even when the step produced only
-            // text. The harness can't observe genuine LLM latency/tokens, so the
-            // span is a wall-clock envelope; cumulative usage is attached once
-            // the final flush runs after `await res.text` settles it.
-            if (!interrupted) capturedSpans.push({
+          }
+          // Turn-relative wall time, not provider latency.
+          if (!interrupted && (assistantMsgIndex !== undefined || stepUsage)) {
+            const span: EvalTraceSpan = {
               id: crypto.randomUUID(),
               name: modelId,
               category: "llm",
-              // Span times are turn-relative offsets (ms from traceBaseMs), not
-              // absolute epoch — the timeline treats endMs as an offset
-              // (getTraceSpansDurationMs = max(endMs)) and rebases turns end-to-end.
               ...createOffsetInterval(traceBaseMs, stepStartedAt, Date.now()),
               promptIndex,
               stepIndex,
@@ -4007,20 +4016,10 @@ export async function runHarnessTurn(
               messageEndIndex: assistantMsgIndex,
               modelId,
               finishReason: turnFinishReason,
-              ...(usage
-                ? {
-                    ...(typeof usage.inputTokens === "number"
-                      ? { inputTokens: usage.inputTokens }
-                      : {}),
-                    ...(typeof usage.outputTokens === "number"
-                      ? { outputTokens: usage.outputTokens }
-                      : {}),
-                    ...(typeof usage.totalTokens === "number"
-                      ? { totalTokens: usage.totalTokens }
-                      : {}),
-                  }
-                : {}),
-            });
+              ...stepUsage,
+            };
+            firstModelSpan ??= span;
+            capturedSpans.push(span);
           }
           const flushedToolCallIds = new Set(
             pendingResults.map((tr) => tr.toolCallId),
@@ -4079,8 +4078,13 @@ export async function runHarnessTurn(
         const toolStartMs = new Map<string, number>();
         const failedToolCallIds = new Set<string>();
         const finishStep = () => {
-          // Usage is only known at the harness `finish`, so intermediate steps
-          // carry what's settled (driver reads its cumulative `usage`).
+          stepUsage = undefined;
+          nextNativeStep = false;
+          if (firstModelSpan) {
+            firstModelSpan.harnessFirstRequest =
+              localPrepared?.firstGeneration?.() ?? null;
+          }
+          activeDriver.usage = usage ?? drainStepUsage;
           activeDriver.fireStepFinish(stepIndex, false);
           // Stream the cumulative spans + messages to the live Trace tab. This
           // is the event that flips the tab off its "Sample trace" placeholder.
@@ -4146,11 +4150,17 @@ export async function runHarnessTurn(
           const type = part.type;
           lastPartWasStop = type === "finish" && part.finishReason === "stop";
           if (typeof type === "string") seenHarnessPartTypes.add(type);
-          if (
+          if (type === "start-step") {
+            nextNativeStep = stepUsage !== undefined;
+          } else if (
             type === "reasoning-start" ||
             type === "reasoning-delta" ||
             type === "reasoning-end"
           ) {
+            if (nextNativeStep && type !== "reasoning-end") {
+              flushSegment();
+              finishStep();
+            }
             // Surface the harness's reasoning as a live UI reasoning part (the
             // emulated engine forwards the identical chunks from Convex).
             if (type === "reasoning-end") {
@@ -4180,7 +4190,7 @@ export async function runHarnessTurn(
             );
             if (!delta) continue;
             // Assistant text after tool results begins the next step.
-            if (pendingResults.length > 0) {
+            if (pendingResults.length > 0 || nextNativeStep) {
               flushSegment();
               finishStep();
             }
@@ -4216,7 +4226,7 @@ export async function runHarnessTurn(
             if (toolMeta.has(toolCallId)) continue;
             closeReasoning();
             // A tool-call after tool results begins the next step.
-            if (pendingResults.length > 0) {
+            if (pendingResults.length > 0 || nextNativeStep) {
               flushSegment();
               finishStep();
             }
@@ -4381,12 +4391,11 @@ export async function runHarnessTurn(
             if (hasRawHostExecuted && !errorEvent) {
               nativePresentations.set(toolCallId, { result: hostPresentation, metadata: { mcpjam: { resultPresentation: true } } });
             }
-            const output = errorEvent
-              ? harnessToolErrorText(part)
-              : hasRawHostExecuted
-              ? rawHostExecuted
-              : (part as { output?: unknown }).output ??
-                (part as { result?: unknown }).result;
+            const runtimeOutput = errorEvent ? harnessToolErrorText(part) : modelOutput;
+            // Claude Code hands a refusal back as an error carrying the marked
+            // result's JSON text; the marked result is what the call returned.
+            const output = (hasRawHostExecuted ? undefined : refusedCallResultOf(runtimeOutput)) ??
+              (errorEvent || !hasRawHostExecuted ? runtimeOutput : rawHostExecuted);
             // Surface tool failures the harness reports so eval/trace consumers
             // that key off isError classify them correctly.
             const outputError = errorEvent ? undefined : harnessToolOutputError(output);
@@ -4549,6 +4558,7 @@ export async function runHarnessTurn(
                 promptIndex,
                 stepIndex,
                 status: isError ? "error" : "ok",
+                ...(clientDenialOf(output) === "refused" ? { clientDenial: "refused" as const } : {}),
                 toolCallId,
                 toolName: meta.toolName,
                 toolOrigin:
@@ -4812,21 +4822,11 @@ export async function runHarnessTurn(
             const evidence = codexProviderEvidenceFromNotification(rawValue);
             if (evidence) rawProviderEvidence = evidence;
           } else if (type === "finish-step") {
-            const u = (part as { usage?: unknown }).usage;
-            if (u && typeof u === "object") {
-              const ur = u as Record<string, unknown>;
-              const next = { ...drainStepUsage };
-              for (const key of [
-                "inputTokens",
-                "outputTokens",
-                "totalTokens",
-              ] as const) {
-                const value = ur[key];
-                if (typeof value === "number") {
-                  next[key] = (next[key] ?? 0) + value;
-                }
-              }
-              drainStepUsage = next;
+            const reported = liveChatTraceUsageFromAiSdk(part.usage);
+            // Some bridges synthesize an all-zero finish when no usage arrived.
+            if (reported && Object.values(reported).some((value) => value > 0)) {
+              stepUsage = stepUsage ? mergeLiveChatTraceUsage(stepUsage, reported) : reported;
+              drainStepUsage = drainStepUsage ? mergeLiveChatTraceUsage(drainStepUsage, reported) : reported;
             }
           } else if (type === "finish") {
             const fr = (part as { finishReason?: unknown }).finishReason;
@@ -4835,20 +4835,8 @@ export async function runHarnessTurn(
             const u =
               (part as { totalUsage?: unknown; usage?: unknown }).totalUsage ??
               (part as { usage?: unknown }).usage;
-            if (u && typeof u === "object") {
-              const ur = u as Record<string, unknown>;
-              usage = {
-                ...(typeof ur.inputTokens === "number"
-                  ? { inputTokens: ur.inputTokens }
-                  : {}),
-                ...(typeof ur.outputTokens === "number"
-                  ? { outputTokens: ur.outputTokens }
-                  : {}),
-                ...(typeof ur.totalTokens === "number"
-                  ? { totalTokens: ur.totalTokens }
-                  : {}),
-              };
-            }
+            const reported = liveChatTraceUsageFromAiSdk(u);
+            if (reported && Object.values(reported).some((value) => value > 0)) usage = reported;
           }
         }
         nativeStreamClosed = lastPartWasStop;
@@ -5371,11 +5359,16 @@ export async function runHarnessTurn(
       // A bridge's typed provider failure is a PLAIN OBJECT (the harness wire
       // flattens Error instances), so `String(err)` would read
       // "[object Object]". Its structured fields ride separately below.
-      const errorText = livenessFailed && !unconfirmedCheckpoint
+      const rawErrorText = livenessFailed && !unconfirmedCheckpoint
         ? "This turn lost access to its runtime. Check any tool results before trying again."
         : harnessFailureMessageOf(err);
       const evidence = harnessFailureEvidenceOf(err) ?? rawProviderEvidence;
       const typedEvidence = await org.failedTurnEvidence(evidence, modelInvoked);
+      const errorText = !livenessFailed && sourceType === "direct" &&
+        modelEndpoint === "platform" && typedEvidence?.source === "harness_runtime" &&
+        typedEvidence.code === "spend_admission"
+        ? `Couldn't run ${harnessAdapter.displayName}. Your current plan doesn't cover this request with the credits available. Choose another client or ask an organization admin to review your plan and credits.`
+        : rawErrorText;
       // A runtime's provider failure says whose endpoint it came from.
       const failureEvidence =
         typedEvidence?.source === "harness_runtime" && modelEndpoint
@@ -5424,7 +5417,7 @@ export async function runHarnessTurn(
       }
       onEngineError?.({
         message: errorText,
-        rawText: errorText,
+        rawText: rawErrorText,
         ...(unconfirmedCheckpoint ? { code: ApiFormCommitUnconfirmedError.code } : {}),
         promptIndex,
         // This catch covers the WHOLE turn, preparation included: the throws

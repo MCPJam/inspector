@@ -5,9 +5,11 @@ import { isTimedOutCheck } from "../../conformance-timeout.js";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import { MCP_ERROR_CODES } from "../../mcp-client-manager/mcp-error-codes.js";
 import {
+  hasRecordedPingResult,
   metadataKeys,
   needsMetadataPing,
   pingForMetadata,
+  recordedMetadataPayload,
 } from "./meta-key-prefix-format.js";
 import { getWireField } from "../raw-capture.js";
 import type { MCPCheckResult, MCPClientCheckDefinition } from "../types.js";
@@ -30,22 +32,22 @@ export const META_PREFIX_LABEL_EDGES_CHECK: MCPClientCheckDefinition = {
   ...metadata,
   async run(ctx) {
     const start = Date.now();
+    const observations = ctx.recorder?.observations ?? [];
     if (
       needsMetadataPing(ctx) &&
-      observedLabels(
-        ctx.recorder?.observations ?? [],
-        ctx.config.protocolVersion
-      ).next().done
+      observedLabels(observations, ctx.config.protocolVersion).next().done
     ) {
       try {
         await pingForMetadata(ctx);
       } catch (error) {
         ctx.config.signal?.throwIfAborted();
-        return couldNotRunResult(metadata, "Could not read the ping reply.", {
-          incomplete: true,
-          pingFailed: !ctx.unlisted?.length,
-          ...(isAuthorizationRefusal(error) ? { status: 401 } : {}),
-        });
+        if (!hasRecordedPingResult(observations)) {
+          return couldNotRunResult(metadata, "Could not read the ping reply.", {
+            incomplete: true,
+            pingFailed: !ctx.unlisted?.length,
+            ...(isAuthorizationRefusal(error) ? { status: 401 } : {}),
+          });
+        }
       }
     }
     if (ctx.unlisted?.length) {
@@ -64,13 +66,17 @@ export const META_PREFIX_LABEL_EDGES_CHECK: MCPClientCheckDefinition = {
   },
 };
 
-function* messageKeys(message: unknown, version?: string): Generator<string> {
-  yield* metadataKeys(
-    getWireField(message, "result") ?? getWireField(message, "params")
-  );
+function* messageKeys(
+  entry: ObservedWireMessage,
+  version?: string
+): Generator<string> {
+  yield* metadataKeys(recordedMetadataPayload(entry));
+  const { message } = entry;
   // Only November 2025 gives this error a list of MCP request parameters.
   if (
     version === "2025-11-25" &&
+    entry.requestMethod !== undefined &&
+    getWireField(message, "jsonrpc") === "2.0" &&
     getWireField(message, "error.code") ===
       MCP_ERROR_CODES.UrlElicitationRequired
   ) {
@@ -94,7 +100,7 @@ function* observedLabels(
     const version =
       entry.requestProtocolVersion ?? entry.sseStream?.protocolVersion;
     if (version && protocolVersion && version !== protocolVersion) continue;
-    for (const key of messageKeys(entry.message, version ?? protocolVersion)) {
+    for (const key of messageKeys(entry, version ?? protocolVersion)) {
       const slash = key.indexOf("/");
       if (slash <= 0) continue;
       for (const label of key.slice(0, slash).split(".")) {

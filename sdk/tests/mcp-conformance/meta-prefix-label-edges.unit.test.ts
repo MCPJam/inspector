@@ -17,11 +17,11 @@ const metadata = {
   durationMs: 1,
 } as const;
 
-function grade(...messages: unknown[]) {
+function grade(...messages: Record<string, unknown>[]) {
   return gradeMetaPrefixLabelEdges(
     metadata,
     messages.map((message) => ({
-      message,
+      message: { jsonrpc: "2.0", id: 1, ...message },
       origin: "POST tools/list",
       requestMethod: "tools/list",
     })),
@@ -60,7 +60,9 @@ describe("audit 5 metadata prefix labels", () => {
 
   it("finds server notifications and nested message content", () => {
     const bad = { _meta: { "1bad/x": true } };
-    expect(grade({ params: bad }).status).toBe("failed");
+    expect(grade({ method: "notifications/example", params: bad }).status).toBe(
+      "failed"
+    );
     expect(
       grade({ result: { messages: [{ content: { resource: bad } }] } }).status
     ).toBe("failed");
@@ -77,7 +79,7 @@ describe("audit 5 metadata prefix labels", () => {
             structuredContent: data,
           },
         },
-        { params: { data } }
+        { method: "notifications/example", params: { data } }
       )
     ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
   });
@@ -97,7 +99,13 @@ describe("audit 5 metadata prefix labels", () => {
     expect(
       gradeMetaPrefixLabelEdges(
         metadata,
-        [{ message, origin: "POST tools/call" }],
+        [
+          {
+            message: { jsonrpc: "2.0", id: 1, ...message },
+            origin: "POST tools/call",
+            requestMethod: "tools/call",
+          },
+        ],
         "2026-07-28"
       ).skipReason
     ).toBe("not-applicable");
@@ -111,7 +119,12 @@ describe("audit 5 metadata prefix labels", () => {
           {
             origin: "POST server/discover",
             requestProtocolVersion: "2099-01-01",
-            message: { result: { _meta: { "1bad/x": true } } },
+            requestMethod: "server/discover",
+            message: {
+              jsonrpc: "2.0",
+              id: 1,
+              result: { _meta: { "1bad/x": true } },
+            },
           },
         ],
         VERSION
@@ -129,6 +142,7 @@ async function run(
     validList?: boolean;
     login?: boolean;
     failPing?: 503 | -32603;
+    pingReply?: (id: string | number) => Response;
     templateError?: 401 | "method-not-found";
     timeoutPing?: boolean;
   } = {}
@@ -152,6 +166,7 @@ async function run(
         await request.json();
       methods.push(method);
       if (id === undefined) return new Response(null, { status: 202 });
+      if (method === "ping" && options.pingReply) return options.pingReply(id);
       if (method === "ping" && options.timeoutPing) {
         return new Promise<Response>((_, reject) => {
           request.signal.throwIfAborted();
@@ -306,6 +321,34 @@ describe("audit 5 in the protocol runner", () => {
     expect(format?.skipReason).toBe("could-not-run");
     expect(check?.skipReason).toBe("could-not-run");
   });
+
+  it.each([
+    ["gateway", { status: "skipped", skipReason: "could-not-run" }],
+    ["uncorrelated", { status: "skipped", skipReason: "could-not-run" }],
+    ["1com/x", { status: "failed" }],
+    ["com/x", { status: "passed" }],
+    ["bare", { status: "skipped", skipReason: "not-applicable" }],
+  ] as const)(
+    "grades only MCP ping evidence on HTTP 400: %s",
+    async (scenario, expected) => {
+      const { check, methods } = await run(VERSION, {
+        withFormat: true,
+        pingReply: (id) => {
+          const gateway = scenario === "gateway";
+          const correlated = scenario !== "uncorrelated";
+          return Response.json(
+            {
+              ...(gateway ? {} : { jsonrpc: "2.0", id: correlated ? id : "other" }),
+              result: { _meta: { [gateway || !correlated ? "1com/x" : scenario]: true } },
+            },
+            { status: 400 }
+          );
+        },
+      });
+      expect(check).toMatchObject(expected);
+      expect(methods.filter((method) => method === "ping")).toHaveLength(1);
+    }
+  );
 
   describe.each(["2025-06-18", "2025-11-25"] as const)("on %s", (version) => {
     it.each([503, -32603] as const)(

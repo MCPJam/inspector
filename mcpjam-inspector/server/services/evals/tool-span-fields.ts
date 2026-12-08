@@ -4,6 +4,8 @@ import {
   type MCPClientManager,
   type McpCallSpanFields,
 } from "@mcpjam/sdk";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
+import { clientDenialOf } from "@/shared/tool-approval";
 import { toolOrigin } from "@/shared/tool-origin";
 import {
   toolSkillSpanField,
@@ -38,7 +40,9 @@ export type ToolSpanCall = {
   traceparent?: string;
 };
 
-export type ToolSpanFields = McpCallSpanFields & ToolSkillSpanField;
+export type ToolSpanFields = McpCallSpanFields &
+  ToolSkillSpanField &
+  Pick<EvalTraceSpan, "clientDenial">;
 
 type ToolSpanFieldSource = (call: ToolSpanCall) => ToolSpanFields;
 
@@ -99,6 +103,13 @@ function toolCallSummaryFields(call: ToolSpanCall): ToolSpanFields {
   return rest;
 }
 
+/** MCPJam refused the call because no one could approve it. */
+function clientDenialField(call: ToolSpanCall): ToolSpanFields {
+  return clientDenialOf(call.outcome.result) === "refused"
+    ? { clientDenial: "refused" }
+    : {};
+}
+
 /** The call stopped here to wait for the user; its resume is another span. */
 function pausedField(call: ToolSpanCall): ToolSpanFields {
   const reason = pauseReasonOf(call.outcome.error);
@@ -112,6 +123,7 @@ export const TOOL_SPAN_FIELD_SOURCES: readonly ToolSpanFieldSource[] = [
   // The skill a skill tool addressed, and the server that served it.
   ({ tool, input }) => toolSkillSpanField(tool, input),
   toolCallSummaryFields,
+  clientDenialField,
 ];
 
 /** Never throws: a source that fails adds nothing, and the span is written. */

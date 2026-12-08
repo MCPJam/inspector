@@ -541,6 +541,39 @@ describe("TraceViewer", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows first-request evidence and unavailable routes in Trace and Raw", async () => {
+    const trace = {
+      spans: [
+        { id: "first", name: "Claude", category: "llm" as const, startMs: 0, endMs: 10, promptIndex: 0, harnessFirstRequest: { inlineSchemas: 3, cacheReadTokens: 400 } },
+        { id: "second", name: "Claude", category: "llm" as const, startMs: 10, endMs: 20, promptIndex: 1, harnessFirstRequest: null },
+      ],
+    };
+    render(<TraceViewer trace={trace} />);
+    openTraceTab();
+    fireEvent.click(screen.getByText("First model request"));
+    expect(screen.getByText("Cache read tokens")).toBeInTheDocument();
+    expect(screen.getByText("Request details are not reported on this route.")).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("Raw JSON"));
+    expect(screen.getByText("First model request")).toBeInTheDocument();
+    expect(screen.getByTestId("json-editor")).toHaveTextContent("harnessFirstRequest");
+  });
+
+  it("includes approval continuation usage in the original prompt total", async () => {
+    const trace = {
+      spans: [
+        { id: "initial", name: "Claude", category: "llm" as const, startMs: 0, endMs: 10, promptIndex: 0, inputTokens: 10 },
+        { id: "continued", name: "Claude", category: "llm" as const, startMs: 10, endMs: 20, promptIndex: 0 },
+      ],
+      turns: [
+        { turnId: "before-approval", promptIndex: 0, durationMs: 10, usage: { inputTokens: 10, outputTokens: 2 } },
+        { turnId: "after-approval", promptIndex: 0, durationMs: 10, usage: { inputTokens: 20, outputTokens: 3 } },
+      ],
+    };
+    render(<TraceViewer trace={trace} />);
+    openTraceTab();
+    expect(await screen.findByText(/30 in → 5 out/)).toBeInTheDocument();
+  });
+
   it("switching Trace, Chat, and Raw works", async () => {
     render(<TraceViewer trace={simpleTextTrace} estimatedDurationMs={100} />);
     openTraceTab();
