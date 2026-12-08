@@ -641,21 +641,28 @@ vi.mock("@/components/chat-v2/chat-input", () => ({
   },
 }));
 
-// Mock ErrorBox. `onRetry` is forwarded so a test can see whether the
-// playground handed the banner a Retry action, and click it.
+// Mock ErrorBox. `onRetry` and `onResetChat` are forwarded so tests can verify
+// the actions handed to the error banner and click them.
 vi.mock("@/components/chat-v2/error", () => ({
   ErrorBox: ({
     message,
     onRetry,
+    onResetChat,
   }: {
     message: string;
     onRetry?: () => void;
+    onResetChat?: () => void;
   }) => (
     <div data-testid="error-box">
       {message}
       {onRetry && (
         <button data-testid="error-box-retry" onClick={onRetry}>
           Retry
+        </button>
+      )}
+      {onResetChat && (
+        <button data-testid="error-box-reset" onClick={onResetChat}>
+          Reset chat
         </button>
       )}
     </div>
@@ -8471,6 +8478,118 @@ describe("PlaygroundMain tester rules", () => {
       expect(onOAuthRequired).toHaveBeenCalledTimes(1);
     } finally {
       mockUseChatSession.error = null;
+    }
+  });
+
+  it("detaches active history when clicking Reset chat on a failed turn error banner", async () => {
+    const originalMessages = mockUseChatSession.messages;
+    const originalError = mockUseChatSession.error;
+    const originalResumedVersion = mockUseChatSession.resumedVersion;
+    const session = {
+      _id: "history-failed-turn",
+      chatSessionId: "chat-session-failed-turn",
+      firstMessagePreview: "Call the record_marker MCP tool",
+      status: "active" as const,
+      directVisibility: "private" as const,
+      messageCount: 2,
+      version: 2,
+      startedAt: 1,
+      lastActivityAt: 2,
+      modelId: "gpt-4",
+      modelSource: "openai",
+      messagesBlobUrl: "https://example.com/messages-v2.json",
+    };
+
+    mockConvexAuthState.isAuthenticated = true;
+    mockGetChatHistoryDetail.mockResolvedValue({
+      session,
+      widgetSnapshots: [],
+    });
+
+    try {
+      const view = render(
+        <PlaygroundMain
+          serverName="test-server"
+          pendingExecution={null}
+          onExecutionInjected={vi.fn()}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(usePlaygroundChatHistoryBridgeStore.getState().bridge).not.toBe(
+          null,
+        );
+      });
+
+      await act(async () => {
+        const bridge = usePlaygroundChatHistoryBridgeStore.getState().bridge;
+        await Promise.resolve(bridge?.onSelectThread(session));
+      });
+
+      expect(
+        usePlaygroundChatHistoryBridgeStore.getState().bridge?.activeSessionId,
+      ).toBe(session._id);
+
+      // Simulate a persisted turn that subsequently failed and rendered ErrorBox
+      // with a Reset chat action. Reactive history is at version 3, matching
+      // resumedVersion so reactive sync is initially idle.
+      mockUseChatSession.messages = [
+        {
+          id: "u1",
+          role: "user",
+          parts: [{ type: "text", text: "Call the record_marker MCP tool" }],
+        },
+      ];
+      mockUseChatSession.error = new Error(
+        "GitHub Copilot CLI cannot continue this turn after a pause.",
+      );
+      mockUseChatSession.resumedVersion = 3;
+      mockReactiveHistoryState.session = {
+        ...session,
+        version: 3,
+        messagesBlobUrl: "https://example.com/messages-v3.json",
+      };
+      mockReactiveHistoryState.widgetSnapshots = [];
+      mockUseChatSession.loadChatSession.mockClear();
+      mockUseChatSession.resetChat.mockImplementation(() => {
+        mockUseChatSession.messages = [];
+        mockUseChatSession.error = null;
+        mockUseChatSession.resumedVersion = null;
+      });
+
+      view.rerender(
+        <PlaygroundMain
+          serverName="test-server"
+          pendingExecution={null}
+          onExecutionInjected={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId("error-box-reset")).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("error-box-reset"));
+      });
+
+      view.rerender(
+        <PlaygroundMain
+          serverName="test-server"
+          pendingExecution={null}
+          onExecutionInjected={vi.fn()}
+        />,
+      );
+
+      expect(mockUseChatSession.resetChat).toHaveBeenCalledTimes(1);
+      expect(
+        usePlaygroundChatHistoryBridgeStore.getState().bridge?.activeSessionId,
+      ).toBeNull();
+      expect(mockUseChatSession.loadChatSession).not.toHaveBeenCalled();
+    } finally {
+      mockUseChatSession.messages = originalMessages;
+      mockUseChatSession.error = originalError;
+      mockUseChatSession.resumedVersion = originalResumedVersion;
+      mockUseChatSession.resetChat.mockReset();
+      invalidateChatHistoryPrefetch();
     }
   });
 });
