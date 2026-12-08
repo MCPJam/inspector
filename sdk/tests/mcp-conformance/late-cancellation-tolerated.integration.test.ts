@@ -19,6 +19,7 @@ async function run(
     | "login"
     | "gateway"
     | "baseline-error"
+    | "cancel-rejected"
     | "unrelated"
     | "sse"
     | "timeout" = "normal"
@@ -80,6 +81,15 @@ async function run(
         case "notifications/initialized":
           return new Response(null, { status: 202 });
         case "notifications/cancelled":
+          if (mode === "cancel-rejected")
+            return Response.json(
+              {
+                jsonrpc: "2.0",
+                id: null,
+                error: { code: -32602, message: "Cancellation rejected" },
+              },
+              { status: 400 }
+            );
           cancelled =
             body.params?.requestId === completed && completed !== undefined;
           return new Response(null, { status: 202 });
@@ -182,6 +192,16 @@ describe(ID, () => {
   it("reads successful pings carried as SSE", async () => {
     const { check } = await run("2025-11-25", "sse");
     expect(check.status).toBe("passed");
+  });
+
+  it("does not grade a follow-up if the cancellation was rejected", async () => {
+    const { check, sent } = await run("2025-11-25", "cancel-rejected");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: expect.stringContaining("HTTP 400") },
+    });
+    expect(sent.filter(({ body }) => body?.method === "ping")).toHaveLength(1);
   });
 
   it("does not send a late cancel if the baseline ping did not succeed", async () => {

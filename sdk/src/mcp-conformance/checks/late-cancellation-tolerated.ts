@@ -127,10 +127,12 @@ export async function runLateCancellationCheck(ctx: RawHttpCheckContext) {
         params: { requestId: completedId },
       },
     });
-    if (answeredInFrontOfServer(cancellation)) {
+    if (cancellation.status < 200 || cancellation.status >= 300) {
       return couldNotRunResult(
         meta,
-        inFrontOfServerMessage("The cancellation notification", cancellation),
+        answeredInFrontOfServer(cancellation)
+          ? inFrontOfServerMessage("The cancellation notification", cancellation)
+          : `The server rejected the cancellation notification (HTTP ${cancellation.status}).`,
         { status: cancellation.status }
       );
     }
