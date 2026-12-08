@@ -23,6 +23,7 @@ const DIRECTORIES = [
   { name: "Claude", logo: "/claude_logo.png", flow: CLAUDE_CONNECTOR_FLOW },
   { name: "ChatGPT", logo: "/openai_logo.png", flow: CHATGPT_PLUGIN_FLOW },
 ] as const;
+const UPCOMING_PHASES = ["Prepare", "Submit", "Track"];
 
 function DirectoryLabel({ name, logo }: { name: string; logo: string }) {
   return (
@@ -147,11 +148,14 @@ export function ReadinessChecks({
   const directoryChoice = DIRECTORIES[directory === "claude" ? 0 : 1];
   const server = servers.find(({ server }) => server.name === selected);
   const renderHeader = (runAction?: ReactNode) => (
-    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-border pb-4">
+    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-border">
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">
           Marketplace readiness
         </h1>
+        <p className="text-sm">
+          Check a saved server against Claude or ChatGPT before you submit.
+        </p>
         <ConformanceServerPicker
           servers={servers.map((entry) => entry.server)}
           loading={loading}
@@ -187,6 +191,17 @@ export function ReadinessChecks({
         </Select>
         {runAction}
       </div>
+      <ol
+        aria-label="Submission phases"
+        className="flex w-full list-decimal flex-wrap items-center gap-x-9 gap-y-2 border-t border-border py-3 pl-5 text-xs"
+      >
+        <li aria-current="step" className="font-semibold">
+          <Badge variant="secondary">Check</Badge>
+        </li>
+        {UPCOMING_PHASES.map((phase) => (
+          <li key={phase}>{phase} (upcoming)</li>
+        ))}
+      </ol>
     </header>
   );
 

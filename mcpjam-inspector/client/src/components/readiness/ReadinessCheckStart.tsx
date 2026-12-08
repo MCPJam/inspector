@@ -92,7 +92,7 @@ export function ReadinessCheckStart({
             Check readiness for {directoryName}
           </h2>
           <p className="text-sm text-muted-foreground">
-            See blockers and find out what you still need to verify.
+            See blockers, missing submission fields, and what needs manual review.
           </p>
         </div>
         {runNotice}

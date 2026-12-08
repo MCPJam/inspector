@@ -317,6 +317,16 @@ describe("ReadinessRoute", () => {
 
   it("previews the portal rail and shows the existing Claude and ChatGPT logos", async () => {
     renderRoute("");
+    const phases = screen.getByRole("list", { name: "Submission phases" });
+    const steps = within(phases).getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual([
+      "Check",
+      "Prepare (upcoming)",
+      "Submit (upcoming)",
+      "Track (upcoming)",
+    ]);
+    expect(steps[0]).toHaveAttribute("aria-current", "step");
+    expect(within(phases).queryByRole("button")).not.toBeInTheDocument();
     const directory = screen.getByRole("combobox", { name: "Directory" });
     expect(directory.querySelector("img")).toHaveAttribute("src", "/claude_logo.png");
     const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
@@ -328,6 +338,7 @@ describe("ReadinessRoute", () => {
     await userEvent.click(chatgpt);
     expect(screen.getByRole("combobox", { name: "Directory" }).querySelector("img")).toHaveAttribute("src", "/openai_logo.png");
     expect(screen.getByRole("heading", { name: "Check readiness for ChatGPT" })).toBeVisible();
+    expect(screen.getByRole("list", { name: "Submission phases" })).toHaveTextContent("Check");
   });
 
   it("opens the progress panel for the selected directory and returns to portal results", async () => {
