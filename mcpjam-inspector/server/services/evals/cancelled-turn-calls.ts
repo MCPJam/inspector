@@ -1,5 +1,6 @@
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { UncertainWrite } from "@/shared/eval-uncertain-writes";
+import { clientDenialOf } from "@/shared/tool-approval";
 import type {
   MCPJamToolCallEvent,
   MCPJamToolResultEvent,
@@ -26,10 +27,12 @@ export function trackTurnCalls(
 ) {
   const calls = new Map<string, MCPJamToolCallEvent>();
   const settledAt = new Map<string, number>();
+  const neverRan = new Set<string>();
   // MCP tools are assumed to write unless the server declares them read-only.
   const declaresReadOnly = (serverId: string, toolName: string) =>
     manager.getAllToolAnnotations(serverId)[toolName]?.readOnlyHint === true;
   const settledBefore = (toolCallId: string, at: number) =>
+    neverRan.has(toolCallId) ||
     (settledAt.get(toolCallId) ?? Number.POSITIVE_INFINITY) < at;
   return {
     call(event: MCPJamToolCallEvent) {
@@ -38,14 +41,21 @@ export function trackTurnCalls(
     // An error says nothing about a write that may still land: a client-side
     // timeout or a dropped connection fails the call while the server keeps
     // running it. Only a success, or a call known not to have run, settles it.
+    // A call that never ran is settled whenever its result arrives.
     result(
       event: Pick<
         MCPJamToolResultEvent,
         "toolCallId" | "isError" | "notDispatched"
-      >,
+      > &
+        Partial<Pick<MCPJamToolResultEvent, "rawResult" | "output">>,
     ) {
-      if (!event.isError || event.notDispatched)
-        settledAt.set(event.toolCallId, now());
+      const output = event.output as { value?: unknown } | undefined;
+      if (
+        event.notDispatched ||
+        (clientDenialOf(event.rawResult) ?? clientDenialOf(output?.value))
+      )
+        neverRan.add(event.toolCallId);
+      else if (!event.isError) settledAt.set(event.toolCallId, now());
     },
     /**
      * Every call the turn dispatched, and the MCP writes it cannot confirm

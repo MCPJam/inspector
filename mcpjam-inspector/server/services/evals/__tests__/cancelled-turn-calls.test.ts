@@ -3,6 +3,7 @@ import {
   trackIterationCalls,
   trackTurnCalls,
 } from "../cancelled-turn-calls";
+import { CLIENT_DENIAL_MARKER } from "@/shared/tool-approval";
 
 const call = (toolCallId: string, toolName: string, serverId?: string) => ({
   toolCallId,
@@ -75,6 +76,24 @@ describe("trackTurnCalls", () => {
       { toolName: "update_item", serverId: "items", toolCallId: "c2" },
     ]);
     expect(turn.stopped().uncertainWrites).toEqual([]);
+  });
+
+  it("settles a denied write whenever its result arrives, since it never ran", () => {
+    let clock = 100;
+    const turn = trackTurnCalls(manager, () => clock);
+    turn.call(call("c1", "create_item", "items"));
+    turn.call(call("c2", "update_item", "items"));
+    clock = 300;
+    turn.result({
+      toolCallId: "c1",
+      isError: false,
+      rawResult: { content: [], [CLIENT_DENIAL_MARKER]: "denied" },
+    });
+    turn.result({ toolCallId: "c2", isError: true, notDispatched: true });
+
+    expect(turn.stopped(200).uncertainWrites).toEqual([]);
+    // Cancel before the worker ever saw the run live.
+    expect(turn.stopped(Number.NEGATIVE_INFINITY).uncertainWrites).toEqual([]);
   });
 });
 
