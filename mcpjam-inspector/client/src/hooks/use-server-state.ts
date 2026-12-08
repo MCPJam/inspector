@@ -1239,7 +1239,7 @@ export function useServerState({
           return rows.shared || rows.connections.length > 0;
         },
         prepareRedirect: (server, connectionIntent, continuationId) => {
-          if (!HOSTED_MODE) return;
+          if (!HOSTED_MODE && !server.hasClientSecret) return;
           const pending = continuationId
             ? readPendingChatScopeStepUp({ continuationId })
             : undefined;
