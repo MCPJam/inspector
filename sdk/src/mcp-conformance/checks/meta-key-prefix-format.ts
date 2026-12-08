@@ -74,6 +74,7 @@ function recordedResult({ message, requestMethod }: ObservedWireMessage) {
   ) {
     return message.result;
   }
+  return undefined;
 }
 
 function hasRecordedPingResult(observations: readonly ObservedWireMessage[]): boolean {
@@ -126,6 +127,7 @@ function gradeAfterPingFailure(
   if (observed.status !== "skipped" || hasRecordedPingResult(observations)) {
     return observed;
   }
+  return undefined;
 }
 
 export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
