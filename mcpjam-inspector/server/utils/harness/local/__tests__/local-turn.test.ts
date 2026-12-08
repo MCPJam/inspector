@@ -716,6 +716,11 @@ describe.each(["codex", "claude-code"] as const)("a local %s runtime parked on a
 
   it("is re-adopted for the decision with a FRESH lease on the same gateway", async () => {
     const parked = await parkedSession();
+    expect(getLocalHarnessSession("s_local_1")?.grantId).toBe("grant_1");
+    resolveLocalHarnessAvailability.mockResolvedValueOnce({
+      available: true,
+      plan: { ...parked.plan, grantId: "grant_2" },
+    });
     startLoopbackModelBroker.mockResolvedValueOnce({
       ok: true,
       runId: "run_2",
@@ -739,6 +744,7 @@ describe.each(["codex", "claude-code"] as const)("a local %s runtime parked on a
     expect(startLocalModelGateway).toHaveBeenCalledOnce();
     expect(gatewayRebind).toHaveBeenCalledWith("lease.two.value");
     expect(adopted.prepared.brokerRunId).toBe("run_2");
+    expect(getLocalHarnessSession("s_local_1")?.grantId).toBe("grant_2");
     // Teardown after the continuation revokes the CURRENT lease.
     adopted.prepared.unpark();
     await adopted.prepared.teardown();

@@ -79,7 +79,10 @@ import {
   resolveLocalHarnessActor,
 } from "../../utils/harness/local/acting-user.js";
 import { registerLocalInstance } from "../../utils/harness/harness-model-broker.js";
-import { stopAllLocalHarnessSessions } from "../../utils/harness/local/session-registry.js";
+import {
+  stopAllLocalHarnessSessions,
+  stopLocalHarnessGrant,
+} from "../../utils/harness/local/session-registry.js";
 import { localEvalVenue } from "../../utils/harness/local/eval-venue.js";
 import {
   compareLocalHarnessConsent,
@@ -767,9 +770,8 @@ localHarness.post("/consent/grant", async (c) => {
 /**
  * `POST /consent/revoke` — "Forget & re-authorize".
  *
- * Scoped to a presented grant id when one is supplied, so a delayed revoke from
- * an old tab cannot sever a newer grant; unconditional otherwise, which is what
- * the user means when they click the button with nothing in flight.
+ * Forget revokes the signed-in account's project authorization even without a
+ * cached grant. Grant-only revocation leaves authorization and newer grants in place.
  */
 localHarness.post("/consent/revoke", async (c) => {
   const actor = await resolveConsentActor(c);
@@ -780,11 +782,16 @@ localHarness.post("/consent/revoke", async (c) => {
     projectId?: unknown;
     forget?: unknown;
   } | null;
+  const { userId } = actor.actor;
+  const projectId =
+    typeof body?.projectId === "string" ? body.projectId : undefined;
   const grantId = typeof body?.grantId === "string" ? body.grantId : null;
-  if (body?.forget === true || !grantId) await revokeLocalHarnessAuthorization(actor.actor.userId, typeof body?.projectId === "string" ? body.projectId : undefined);
-  const removed = await revokeLocalHarnessGrants(
-    grantId ? { grantId } : undefined,
-  );
+  if (body?.forget === true || !grantId) {
+    const removed = await revokeLocalHarnessAuthorization(userId, projectId);
+    return c.json({ ok: true, removed });
+  }
+  const removed = await revokeLocalHarnessGrants({ userId, grantId });
+  await stopLocalHarnessGrant(userId, grantId);
   return c.json({ ok: true, removed });
 });
 
