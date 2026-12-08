@@ -549,6 +549,12 @@ export function ShareUsageThreadDetail({
       messages: messages as any,
       widgetSnapshots,
       spans: hydratedSpans,
+      turns: turnTraces?.map((turn) => ({
+        turnId: turn.turnId,
+        promptIndex: turn.promptIndex,
+        durationMs: Math.max(0, turn.endedAt - turn.startedAt),
+        usage: turn.usage,
+      })),
       ...requestPayloadEnvelopeFields(requestPayloads),
       ...(renderObservations.length > 0
         ? { widgetRenderObservations: renderObservations }

@@ -13,15 +13,16 @@ const promptArgumentsSchema = z
   .transform((value) => Object.fromEntries(Object.entries(value)));
 
 /**
- * A tool an operator names as safe for the protocol suite to call. Three
- * 2026-07-28 checks can only observe something on a tool call: one that
+ * A tool an operator names as safe for the protocol suite to call. Some
+ * checks can only observe something on a tool call: one that
  * emits logs (`loggingCapabilityProbe` for S005, `streamNotificationsProbe`
  * for S494 and `logProbe` for the log level filtering advice; older callers
  * can still use `logProbe` for S005 and S494),
- * one that asks for input (`inputRequiredProbe`), and one whose result the
+ * one that asks for input (`inputRequiredProbe`), one whose result the
  * output-schema check grades (`toolCallProbe`, sent to the SDK as
- * `fixtures.toolCalls`). The SDK never picks a tool on its own. Both routes
- * accept the same shape.
+ * `fixtures.toolCalls`), and one that reports progress (`progressProbe`, for
+ * S304). The SDK never picks a tool on its own. Both routes accept the same
+ * shape.
  */
 const conformanceProbeSchema = z
   .object({
@@ -76,6 +77,7 @@ export const conformanceProbeFields = {
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
   toolCallProbe: conformanceProbeSchema.optional(),
+  progressProbe: conformanceProbeSchema.optional(),
 };
 
 /**
@@ -99,6 +101,7 @@ export type ConformanceProbes = Pick<
   | "streamNotificationsProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
+  | "progressProbe"
   | "promptOverrides"
 > & {
   toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"];

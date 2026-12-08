@@ -118,6 +118,7 @@ import {
   hostedResumedCallSink,
   traceResumedCall,
 } from "./resumed-call-span.js";
+import { pendingApprovalSpan } from "./pending-approval-span.js";
 import {
   approvalStartedResumedCall,
   approvalWaitsForItsOwnResume,
@@ -1354,7 +1355,7 @@ export interface MCPJamHandlerOptions
    * approval-required tool calls pause the loop until the user answers
    * via the next round-trip. `"auto-deny"` is the synthetic-session
    * path: each approval-required tool call resolves with an
-   * `approval-denied (synthetic session)` error result and the loop
+   * `SYNTHETIC_SESSION_APPROVAL_DENIAL` error result and the loop
    * continues so the model can adapt. Real chat call sites pass
    * `"prompt"` (or omit the option); the synthetic-session runner
    * passes `"auto-deny"`.
@@ -2610,6 +2611,7 @@ async function processStream(
   // Who and where a pill minted here is bound to (MJ-008). Required: an
   // approval id minted without it could not be verified on resume.
   approvalBinding: ToolApprovalBinding,
+  approvalMode: StepContext["approvalMode"],
   // Undoes the request's provider-safe aliases, so a call to `cart_add` is
   // handled as the server's `cart.add`.
   toolNameFromWire: (name: string) => string,
@@ -2911,6 +2913,11 @@ async function processStream(
           unfinishedTools.delete(String(chunk.toolCallId));
           const toolCallId = normalizeToolCallId(chunk.toolCallId);
           const serverIdForToolCall = readToolServerId(tools, chunk.toolName);
+          const connection = toolConnectionAttribution(
+            tools[chunk.toolName],
+            chunk.input,
+            toolCallId,
+          );
           // AND THE PAGE TOOL'S BINDING, on the same channel. It rides the
           // tool-call part to the client and back, so an approval resumed in a
           // later request can tell whether the page moved under it — see
@@ -2920,11 +2927,7 @@ async function processStream(
               withPageToolAttributionMetadata(
                 mergeMcpToolConnectionMetadata(
                   chunk.providerMetadata,
-                  toolConnectionAttribution(
-                    tools[chunk.toolName],
-                    chunk.input,
-                    toolCallId,
-                  ),
+                  connection,
                 ),
                 tools[chunk.toolName],
               ),
@@ -3006,6 +3009,19 @@ async function processStream(
                 }) ?? generateToolCallId(),
               toolCallId,
             });
+            if (serverIdForToolCall && approvalMode !== "auto-deny") {
+              traceTurn.turnSpans.push(
+                pendingApprovalSpan({
+                  promptIndex: traceTurn.promptIndex,
+                  stepIndex,
+                  toolCallId,
+                  toolName: chunk.toolName,
+                  serverId: serverIdForToolCall,
+                  connectionId: connection?.connectionId,
+                  approvalMs: Date.now() - traceTurn.turnStartedAt,
+                }),
+              );
+            }
           }
           break;
         }
@@ -4556,6 +4572,7 @@ async function processOneStep(ctx: StepContext): Promise<{
         approvalDecisions,
         messageHistory,
         approvalBinding,
+        approvalMode,
         wireToolNames.fromWire,
         onLiveTextDelta,
         abortSignal,

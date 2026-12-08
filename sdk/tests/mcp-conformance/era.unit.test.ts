@@ -136,6 +136,7 @@ describe("CHECK_ERAS map", () => {
       "completions-capability-declared",
       "protocol-invalid-method-error",
       "error-response-echoes-request-id",
+      "progress-values-increase",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
       "wire-schema-valid",
