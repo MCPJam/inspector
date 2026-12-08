@@ -1,21 +1,27 @@
 import type { EvalTraceSpan } from "@/shared/eval-trace";
-import { personaDeniedCallResult, refusedCallResult } from "@/shared/tool-approval";
+import { caseApprovalBlockedResult, personaDeniedCallResult, refusedCallResult, type ClientDenial } from "@/shared/tool-approval";
 
 type RefusalFields = Pick<EvalTraceSpan, "clientDenial" | "clientRefused">;
 
-const personaApprovalDecisions = new WeakMap<object, RefusalFields>();
+const approvalDecisions = new WeakMap<object, RefusalFields>();
 
 export function emulatedPersonaApprovalResult(deniedByPersona: boolean) {
   const result = deniedByPersona ? personaDeniedCallResult() : refusedCallResult();
-  personaApprovalDecisions.set(result, deniedByPersona
+  approvalDecisions.set(result, deniedByPersona
     ? { clientRefused: true }
     : { clientDenial: "refused" });
   return result;
 }
 
+export function emulatedCaseApprovalResult(answer: ClientDenial) {
+  const result = caseApprovalBlockedResult(answer);
+  if (answer === "refused") approvalDecisions.set(result, { clientDenial: "refused" });
+  return result;
+}
+
 export function emulatedApprovalTraceFields(result: unknown): RefusalFields {
   return (result && typeof result === "object"
-    ? personaApprovalDecisions.get(result)
+    ? approvalDecisions.get(result)
     : undefined) ?? {};
 }
 
