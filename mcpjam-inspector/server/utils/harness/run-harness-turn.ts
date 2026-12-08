@@ -3173,11 +3173,13 @@ export async function runHarnessTurn(
         }
         if (useNativeForwarding) await forwardThrough(broker.forwarding, broker.expiresAt);
         connectionPreparedByBroker = true;
-        // A durable Codex approval keeps the app-server process across two
-        // broker leases. Its next model request needs a fresh connection.
-        const codexApiApproval = harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined;
-        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexApiApproval);
-        if (codexApiApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+        // A code-mode cell can yield back to Codex while a host tool still
+        // awaits approval, after the parked turn's broker lease is revoked.
+        const codexDurableApproval = harnessAdapter.id === "codex" &&
+          (options.harnessApiApproval !== undefined ||
+            (sourceType === "direct" && requireToolApproval === true && mcpPlan.delivery === "host-tools"));
+        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexDurableApproval);
+        if (codexDurableApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
         if (harnessAdapter.id === "opencode" && options.harnessApiApproval !== undefined)
           auth = { ...auth, MCPJAM_OPENCODE_API_APPROVAL: "1" };
         modelEndpoint = org.brokeredEndpoint;
