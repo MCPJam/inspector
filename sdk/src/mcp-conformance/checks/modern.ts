@@ -3136,9 +3136,9 @@ async function runModernCheck(
               tools: walk.tools,
               complete: walk.termination === "complete" && !walk.malformedPage,
             },
-            send: (fixture, paramHeaders, omitted) =>
+            send: (id, fixture, paramHeaders, omitted) =>
               modernProbe(omitted.reduce(withoutCustomHeader, ctx), {
-                id: 8488,
+                id,
                 method: "tools/call",
                 params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
                 name: fixture.toolName,

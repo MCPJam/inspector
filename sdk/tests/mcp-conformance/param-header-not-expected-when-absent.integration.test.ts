@@ -10,6 +10,7 @@ async function run(options: {
   args?: Record<string, unknown>;
   refusal?: { status: number; code?: number };
   gatewayResult?: boolean;
+  toolReply?: (requestId: number) => unknown;
   noFixture?: boolean;
   hangs?: boolean;
   skipFixtures?: boolean;
@@ -63,6 +64,7 @@ async function run(options: {
             { status: 502 },
           );
         }
+        if (options.toolReply) return Response.json(options.toolReply(body.id));
       }
       return server(input, init);
     },
@@ -131,6 +133,20 @@ describe("S488: absent tool parameter headers", () => {
     const { check, calls } = await run({ gatewayResult: true });
     expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
     expect(check?.error?.message).toContain("HTTP 502");
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["a bare result", () => ({ result: {} })],
+    ["a result without an id", () => ({ jsonrpc: "2.0", result: {} })],
+    ["a result with the wrong id", (id: number) => ({ jsonrpc: "2.0", id: id + 1, result: {} })],
+    ["a bare error", () => ({ error: { code: -32020, message: "Header missing" } })],
+    ["an error with the wrong id", (id: number) => ({
+      jsonrpc: "2.0", id: id + 1, error: { code: -32020, message: "Header missing" },
+    })],
+  ] as const)("does not grade %s at HTTP 200", async (_label, toolReply) => {
+    const { check, calls } = await run({ toolReply });
+    expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
     expect(calls).toHaveLength(1);
   });
 

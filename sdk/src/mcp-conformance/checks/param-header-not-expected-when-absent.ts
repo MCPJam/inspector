@@ -3,6 +3,10 @@
  * "Parameter value is `null`" / "Parameter not in arguments" →
  * "Client MUST omit the header" and "Server MUST NOT expect the header".
  */
+import {
+  isJSONRPCErrorResponse,
+  isJSONRPCResultResponse,
+} from "@modelcontextprotocol/client";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { checkToolArgs } from "../../conformance-tool-args.js";
 import {
@@ -12,8 +16,7 @@ import {
 import {
   answeredInFrontOfServer,
   inFrontOfServerMessage,
-  jsonRpcError,
-  jsonRpcResult,
+  jsonRpcMessages,
   type RawHttpResult,
 } from "../raw-http.js";
 import type { MCPCheckResult } from "../types.js";
@@ -27,6 +30,7 @@ import type { ParamHeaderToolCall } from "./param-header-missing.js";
 
 const INPUT_HINT =
   "Select a tool with an optional x-mcp-header argument and leave that argument out or set it to null if its schema allows null.";
+const REQUEST_ID = 8488;
 
 function property(object: unknown, key: string): unknown {
   return object !== null &&
@@ -55,6 +59,7 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
       complete: boolean;
     };
     send: (
+      id: number,
       fixture: ParamHeaderToolCall,
       headers: Record<string, string>,
       omitted: string[],
@@ -83,11 +88,15 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
       }
       const absentHeaders = omitted.map(({ headerName }) => `Mcp-Param-${headerName}`);
       const result = await deps.send(
+        REQUEST_ID,
         fixture,
         buildMcpParamHeaders(scan.declarations, args),
         absentHeaders,
       );
-      const error = jsonRpcError(result);
+      const reply = jsonRpcMessages(result)
+        .filter((message) => isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message))
+        .find(({ id }) => id === REQUEST_ID);
+      const error = reply && "error" in reply ? reply.error : undefined;
       const details = {
         probedTool: name,
         omittedHeaders: absentHeaders,
@@ -102,7 +111,7 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
           details,
         );
       }
-      if (jsonRpcResult(result) !== undefined) {
+      if (reply && "result" in reply) {
         return passedResult(meta, Date.now() - startedAt, details);
       }
       const headers = absentHeaders.join(", ");
