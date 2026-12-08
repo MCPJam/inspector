@@ -405,6 +405,17 @@ describe("S493 no server requests on the listen stream", () => {
     expect(check.details).toMatchObject({ serverRequests: [] });
   });
 
+  it("keeps reading past a closing result sent under a custom event type", async () => {
+    // A client ignores that frame, so the request after it is still live.
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("named-completion-then-request")
+    );
+    const result = await runSubscriptionChecks(serverUrl);
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("elicitation/create");
+  });
+
   it("fails a request read before the stream broke", async () => {
     const serverUrl = await serve(
       createMisbehavingSubscriptionHandler("server-request")

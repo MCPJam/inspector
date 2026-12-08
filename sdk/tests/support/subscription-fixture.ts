@@ -240,6 +240,11 @@ export type MisbehavingSubscriptionMode =
   | "server-request"
   /** As `server-request`, but under a custom SSE `event:` type. */
   | "server-request-named-event"
+  /**
+   * Sends the closing result under a custom SSE `event:` type, then a
+   * tagged `elicitation/create` request as a normal event.
+   */
+  | "named-completion-then-request"
   /** Answers `subscriptions/listen` with HTTP 404 and JSON-RPC -32601. */
   | "method-not-found"
   /** Opens an SSE stream whose only event is a -32601 error, then closes. */
@@ -410,6 +415,7 @@ export function createMisbehavingSubscriptionHandler(
         break;
       case "server-request":
       case "server-request-named-event":
+      case "named-completion-then-request":
         extra = {
           jsonrpc: "2.0",
           id: SUBSCRIPTION_FIXTURE_SERVER_REQUEST_ID,
@@ -430,11 +436,27 @@ export function createMisbehavingSubscriptionHandler(
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
+        if (mode === "named-completion-then-request" && tail) {
+          frames.splice(frames.indexOf(tail), 0, {
+            jsonrpc: "2.0",
+            id: subscriptionId,
+            result: { resultType: "complete" },
+          });
+        }
         for (const frame of frames) {
-          const event =
-            mode === "server-request-named-event" && frame === tail
-              ? "hello-custom"
-              : "message";
+          // Sent apart from the frames before it, so a reader that stopped
+          // at the custom-type close would never see it.
+          if (mode === "named-completion-then-request" && frame === tail) {
+            setTimeout(
+              () => controller.enqueue(encoder.encode(sseFrame(frame))),
+              100
+            );
+            continue;
+          }
+          const named =
+            (mode === "server-request-named-event" && frame === tail) ||
+            (mode === "named-completion-then-request" && frame.result);
+          const event = named ? "hello-custom" : "message";
           controller.enqueue(encoder.encode(sseFrame(frame, event)));
         }
         if (mode === "close-without-completion") {
