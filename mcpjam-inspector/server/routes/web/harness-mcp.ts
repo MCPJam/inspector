@@ -513,7 +513,7 @@ async function handle(c: any) {
         },
       );
         const manager = "manager" in created ? created.manager : created;
-        return { manager, dispose: input?.dispose };
+        return { manager, authorized: created, dispose: input?.dispose };
       } catch (error) {
         await input?.dispose();
         throw error;
@@ -575,9 +575,9 @@ async function handle(c: any) {
       fn: (manager: MCPClientManager, connection?: TurnConnection) => Promise<T>,
     ) => {
       if (turnKey) return withTurnManager(turnKey, createAuthorized, fn);
-      const { manager, dispose } = await createAuthorized();
+      const { authorized, dispose } = await createAuthorized();
       try {
-        return await withManager(Promise.resolve(manager), fn);
+        return await withManager(Promise.resolve(authorized), fn);
       } finally {
         await dispose?.();
       }
@@ -724,9 +724,11 @@ async function handle(c: any) {
         const tool = body.method === "tools/call" && typeof params?.name === "string"
           ? params.name
           : undefined;
-        const inputSignal = signal
-          ? AbortSignal.any([signal, c.req.raw.signal])
-          : c.req.raw.signal;
+        const reqSignal = c.req.raw.signal;
+        const inputSignal =
+          signal && reqSignal
+            ? AbortSignal.any([signal, reqSignal])
+            : signal ?? reqSignal;
         try {
           const runDispatch = () =>
             withHarnessMcpInputSignal(inputSignal, dispatch);
