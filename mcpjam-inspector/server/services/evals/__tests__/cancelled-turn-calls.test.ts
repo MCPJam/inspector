@@ -22,7 +22,7 @@ describe("trackTurnCalls", () => {
     turn.call(call("c2", "update_item", "items"));
     turn.call(call("c3", "create_item", "items"));
     turn.call(call("c4", "Bash"));
-    turn.result({ toolCallId: "c2" });
+    turn.result({ toolCallId: "c2", isError: false });
 
     expect(turn.stopped()).toEqual({
       calls: [
@@ -43,6 +43,18 @@ describe("trackTurnCalls", () => {
     turn.call(call("c1", "list_items", "other"));
     expect(turn.stopped().uncertainWrites).toEqual([
       { toolName: "list_items", serverId: "other", toolCallId: "c1" },
+    ]);
+  });
+
+  it("keeps a write uncertain when its call failed without a server answer", () => {
+    const turn = trackTurnCalls(manager);
+    turn.call(call("c1", "create_item", "items"));
+    turn.call(call("c2", "update_item", "items"));
+    // The client gave up on c1 while the server could still commit it.
+    turn.result({ toolCallId: "c1", isError: true });
+    turn.result({ toolCallId: "c2", isError: true, notDispatched: true });
+    expect(turn.stopped().uncertainWrites).toEqual([
+      { toolName: "create_item", serverId: "items", toolCallId: "c1" },
     ]);
   });
 });
