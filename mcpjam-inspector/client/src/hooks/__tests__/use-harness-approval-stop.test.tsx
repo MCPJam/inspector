@@ -16,10 +16,10 @@ const pending: UIMessage[] = [{ id: "assistant", role: "assistant", parts: [
 ] }];
 const owner = { projectId: "project", harnessId: "opencode" as const, chatSessionId: "chat" };
 
-function useTestChat(localConsentRevoked = false) {
+function useTestChat(localConsentRevoked = false, consentRevokedError = false, initialMessages = pending) {
   const dispatchBlocked = useRef(false);
-  const [messages, setMessages] = useState(pending);
-  return { messages, dispatchBlocked, ...useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked, localConsentRevoked }) };
+  const [messages, setMessages] = useState(initialMessages);
+  return { messages, dispatchBlocked, ...useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked, localConsentRevoked, consentRevokedError }) };
 }
 
 beforeEach(() => {
@@ -52,6 +52,27 @@ describe("hosted harness approval Stop", () => {
     expect(result.current.canStopApproval).toBe(false);
     expect(lastAssistantMessageIsCompleteWithApprovalResponses({ messages: result.current.messages })).toBe(false);
     expect(result.current.messages[0].parts[1]).toMatchObject({ state: "output-denied" });
+  });
+
+  it("closes the optimistic decision when the approval continuation refuses revoked consent", () => {
+    const optimistic: UIMessage[] = [{ ...pending[0], parts: [
+      { type: "dynamic-tool", toolName: "earlier", toolCallId: "earlier", state: "approval-responded",
+        input: {}, approval: { id: "earlier", approved: true } },
+      { type: "step-start" },
+      { type: "dynamic-tool", toolName: "qa_write", toolCallId: "call", state: "approval-responded",
+        input: {}, approval: { id: "approval", approved: true } },
+    ] }];
+    const { result, rerender } = renderHook(({ refused }) => useTestChat(false, refused, optimistic), {
+      initialProps: { refused: false },
+    });
+    expect(db.mutation).not.toHaveBeenCalled();
+    rerender({ refused: true });
+    expect(result.current.messages[0].parts[0]).toMatchObject({ state: "approval-responded" });
+    expect(result.current.messages[0].parts[2]).toMatchObject({
+      state: "output-denied",
+      approval: { approved: false, reason: "Local folder consent was revoked." },
+    });
+    expect(db.mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), { ...owner, approvalIds: ["approval"] });
   });
 
   it("coalesces simultaneous Stop triggers", async () => {

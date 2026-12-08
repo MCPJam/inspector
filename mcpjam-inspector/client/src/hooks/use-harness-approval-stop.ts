@@ -109,19 +109,33 @@ export function pendingHarnessApprovalIds(messages: UIMessage[]): string[] {
   ));
 }
 
-export function closeCancelledHarnessApprovals(messages: UIMessage[], ids: string[], reason = STOPPED_HARNESS_APPROVAL_REASON): UIMessage[] {
+function latestApprovalResponseIds(messages: UIMessage[]): string[] {
+  const lastMessage = messages.at(-1);
+  if (lastMessage?.role !== "assistant") return [];
+  const { parts } = lastMessage;
+  const stepStart = parts.findLastIndex((part) => part.type === "step-start");
+  return parts.slice(stepStart + 1).flatMap((part) =>
+    isToolUIPart(part) && part.state === "approval-responded" ? [part.approval.id] : [],
+  );
+}
+
+export function closeCancelledHarnessApprovals(messages: UIMessage[], ids: string[], reason = STOPPED_HARNESS_APPROVAL_REASON, refusedIds: string[] = []): UIMessage[] {
   return messages.map((message) => ({ ...message, parts: message.parts.map((part) =>
-    isToolUIPart(part) && part.state === "approval-requested" && ids.includes(part.approval.id)
+    isToolUIPart(part) && (
+      (part.state === "approval-requested" && ids.includes(part.approval.id)) ||
+      (part.state === "approval-responded" && refusedIds.includes(part.approval.id))
+    )
       ? { ...part, state: "output-denied" as const,
           approval: { ...part.approval, approved: false as const, reason } }
       : part,
   ) }));
 }
 
-export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked, localConsentRevoked = false }: {
+export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked, localConsentRevoked = false, consentRevokedError = false }: {
   dispatchBlocked: { current: boolean };
   owner: Owner | null;
   localConsentRevoked?: boolean;
+  consentRevokedError?: boolean;
   messages: UIMessage[];
   setMessages: Dispatch<SetStateAction<UIMessage[]>>;
 }) {
@@ -133,20 +147,23 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
   const stopGeneration = useRef(0);
   useLayoutEffect(() => { currentOwner.current = ownerKey; stopGeneration.current++; dispatchBlocked.current = false; setStopping(false); setStopFailed(false); }, [ownerKey, dispatchBlocked]);
   const inFlight = useRef(false);
-  const approvalIds = useMemo(() => owner || localConsentRevoked ? pendingHarnessApprovalIds(messages) : [], [messages, owner, localConsentRevoked]);
+  const consentRevoked = localConsentRevoked || consentRevokedError;
+  const approvalIds = useMemo(() => owner || consentRevoked ? pendingHarnessApprovalIds(messages) : [], [messages, owner, consentRevoked]);
   const approvalIdsKey = JSON.stringify(approvalIds);
-  const currentApprovalIds = useRef(approvalIds);
-  currentApprovalIds.current = approvalIds;
+  const refusedIds = consentRevokedError ? latestApprovalResponseIds(messages) : [];
+  const refusedIdsKey = JSON.stringify(refusedIds);
+  const currentApprovalIds = useRef({ approvalIds, refusedIds });
+  currentApprovalIds.current = { approvalIds, refusedIds };
   // Rehydrating a saved transcript must not restore an ended approval card.
   useEffect(() => {
-    if (approvalIdsKey === "[]") return;
-    if (localConsentRevoked) {
-      const ids = currentApprovalIds.current;
+    if (approvalIdsKey === "[]" && refusedIdsKey === "[]") return;
+    if (consentRevoked) {
+      const { approvalIds, refusedIds } = currentApprovalIds.current;
       setMessages((current) => closeCancelledHarnessApprovals(
-        current, ids, REVOKED_LOCAL_FOLDER_APPROVAL_REASON,
+        current, approvalIds, REVOKED_LOCAL_FOLDER_APPROVAL_REASON, refusedIds,
       ));
       if (owner) {
-        void convex.mutation(cancelMutation, { ...owner, approvalIds: ids }).catch((error: unknown) => {
+        void convex.mutation(cancelMutation, { ...owner, approvalIds: [...approvalIds, ...refusedIds] }).catch((error: unknown) => {
           reportCaught(error, { source: "local_harness_consent_cancel_approval" });
         });
       }
@@ -163,10 +180,10 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
       reportCaught(error, { source: "harness_cancelled_approvals" });
     });
     return () => { active = false; };
-  }, [convex, owner, approvalIdsKey, setMessages, localConsentRevoked]);
+  }, [convex, owner, approvalIdsKey, refusedIdsKey, setMessages, consentRevoked]);
 
   const stopApproval = useCallback(async () => {
-    if (!owner || localConsentRevoked || !approvalIds.length || inFlight.current) return;
+    if (!owner || consentRevoked || !approvalIds.length || inFlight.current) return;
     inFlight.current = true;
     setStopping(true);
     try {
@@ -184,7 +201,7 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
       inFlight.current = false;
       setStopping(false);
     }
-  }, [convex, owner, ownerKey, approvalIds, setMessages, localConsentRevoked]);
+  }, [convex, owner, ownerKey, approvalIds, setMessages, consentRevoked]);
 
   const stopActiveTurn = useCallback(async (requestId: string) => {
     if (!owner) return;
@@ -217,5 +234,5 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
     }
   }, [convex, owner, ownerKey, messages, setMessages, dispatchBlocked]);
 
-  return { stopActiveTurn, stopFailed, canStopApproval: Boolean(owner && !localConsentRevoked && approvalIds.length), stopping, stopApproval };
+  return { stopActiveTurn, stopFailed, canStopApproval: Boolean(owner && !consentRevoked && approvalIds.length), stopping, stopApproval };
 }
