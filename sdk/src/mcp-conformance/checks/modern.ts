@@ -40,7 +40,7 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import { READINESS_CATALOG } from "../../conformance-catalog.js";
-import { extractNodeErrno } from "../../error-describer/node-errno.js";
+import { isUnansweredRequest, isUnreachable } from "./request-errors.js";
 import type {
   MCPReadinessOutcome,
   MCPCheckSkipReason,
@@ -85,6 +85,7 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
+import { runNoServerRequestsOnStream } from "./server-requests-on-stream.js";
 import { probeStateOnlyRounds } from "../raw-request-state.js";
 import {
   needsSetupDetails,
@@ -263,6 +264,13 @@ const MODERN_CHECK_METADATA = {
     title: "Input Required Only On Supported Requests",
     description:
       "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
+  },
+  "modern-no-server-requests-on-stream": {
+    id: "modern-no-server-requests-on-stream",
+    category: "protocol",
+    title: "No Server Requests On Answer Streams",
+    description:
+      "An SSE stream answering a request carries only notifications and the final response, never a request from the server. SSE answers the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     id: "modern-cacheable-result-hints",
@@ -2650,6 +2658,22 @@ async function probeSubscription(
     };
   }
 
+  // Stream frames reach the run-wide record here rather than at the
+  // `rawRequest` seam: the listen body is read INCREMENTALLY and legitimately
+  // never ends, so the buffering capture that feeds every other raw probe
+  // cannot see it. Without this the schema check would silently skip every
+  // subscription notification a run observed. Recorded before the outcome
+  // checks, so frames read before a stream broke still count.
+  ctx.recorder?.recordStreamMessages(observation.messages, {
+    origin: `${LISTEN_METHOD} stream`,
+    requestMethod: LISTEN_METHOD,
+    requestId: observation.subscriptionId,
+    sseStream: {
+      requestMethod: LISTEN_METHOD,
+      protocolVersion: protocolVersion(ctx),
+    },
+  });
+
   if (observation.outcome === "not-a-stream") {
     const code = (
       observation.json as { error?: { code?: unknown } } | undefined
@@ -2669,17 +2693,6 @@ async function probeSubscription(
       details: { httpStatus: observation.status },
     };
   }
-
-  // Stream frames reach the run-wide record here rather than at the
-  // `rawRequest` seam: the listen body is read INCREMENTALLY and legitimately
-  // never ends, so the buffering capture that feeds every other raw probe
-  // cannot see it. Without this the schema check would silently skip every
-  // subscription notification a run observed.
-  ctx.recorder?.recordStreamMessages(observation.messages, {
-    origin: `${LISTEN_METHOD} stream`,
-    requestMethod: LISTEN_METHOD,
-    requestId: observation.subscriptionId,
-  });
 
   return { kind: "observed", observation };
 }
@@ -2895,31 +2908,6 @@ const RESULT_TYPE_CHECK_IDS = new Set<ModernCheckId>([
 ]);
 
 /**
- * A request the run's own timer ended. `rawRequest` aborts without a reason,
- * so it surfaces as an `AbortError` once the run itself was not cancelled.
- */
-function isUnansweredRequest(error: unknown): boolean {
-  return (
-    isRequestTimeoutError(error) ||
-    (error instanceof Error && error.name === "AbortError")
-  );
-}
-
-/**
- * A request that never reached the server: fetch rejects it with a
- * `TypeError`, "fetch failed" in Node (with the errno, like `ECONNREFUSED`, in
- * its `cause`) and "Failed to fetch" in browsers. Any other `TypeError` is a
- * bug on our side, and must not read as an unreachable server.
- */
-function isUnreachable(error: unknown): boolean {
-  return (
-    error instanceof TypeError &&
-    (extractNodeErrno(error) !== undefined ||
-      /^(fetch failed|failed to fetch)$/i.test(error.message))
-  );
-}
-
-/**
  * A check that read nothing because the shared `server/discover` probe got no
  * result names that probe's check: it is where to look first. The status stays
  * in `details`, so a 401 is still recognized as a login to fix.
@@ -3041,6 +3029,13 @@ async function runModernCheck(
     }
     case "modern-input-required-only-on-mrtr-methods":
       return await runInputRequiredMethods(ctx, state, cacheableProbes, startedAt);
+    case "modern-no-server-requests-on-stream":
+      return await runNoServerRequestsOnStream(
+        MODERN_CHECK_METADATA[id],
+        ctx.config,
+        { discover: () => discoverOnce(ctx, state) },
+        startedAt
+      );
     case "modern-result-type-known": {
       const result = blamedOnDiscover(
         runResultTypeKnownCheck(
