@@ -42,12 +42,13 @@ function matchingReply(response: RawHttpResult) {
       continue;
     }
     const error = property(message, "error");
+    const result = property(message, "result");
+    if (error !== undefined && result !== undefined) continue;
     const code = property(error, "code");
     const errorMessage = property(error, "message");
     if (typeof code === "number" && typeof errorMessage === "string") {
       return { error: { code, message: errorMessage } };
     }
-    const result = property(message, "result");
     if (result !== null && typeof result === "object" && !Array.isArray(result)) {
       return { hasResult: true };
     }
@@ -103,6 +104,10 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
       }
       const absentHeaders = omitted.map(({ headerName }) => `Mcp-Param-${headerName}`);
       const paramHeaders = buildMcpParamHeaders(scan.declarations, args);
+      // A missing header for a supplied value can itself trigger -32020.
+      if (Object.keys(paramHeaders).length + omitted.length !== scan.declarations.length) {
+        continue;
+      }
       const result = await deps.send(
         REQUEST_ID,
         fixture,

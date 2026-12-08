@@ -3199,6 +3199,11 @@ async function runModernCheck(
       return await couldNotRunOnTimeout(meta, ctx.config, async () => {
         try {
           const walk = await walkToolsOnce(ctx, state);
+          if (walk.failedPageStatus === 401) {
+            return couldNotRunResult(meta, "tools/list returned HTTP 401.", {
+              httpStatus: walk.failedPageStatus,
+            });
+          }
           const probe = ctx.config.absentParamHeaderProbe;
           return await runParamHeaderNotExpectedWhenAbsentCheck(meta, startedAt, {
             fixtures: probe === undefined ? ctx.config.fixtures.toolCalls : probe ? [probe] : [],
