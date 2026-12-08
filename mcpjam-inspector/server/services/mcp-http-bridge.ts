@@ -1,3 +1,4 @@
+import { nativeToolCallId } from "../utils/harness/forwarding/native-results.js";
 import { MCPClientManager, describeError } from "@mcpjam/sdk";
 import type { NormalizedError } from "@mcpjam/sdk";
 import { z } from "zod";
@@ -7,6 +8,7 @@ import { bridgeRequestMetadata, bridgeRequestParams } from "./bridge-request-met
 import { bridgeInitializeResult } from "./bridge-initialize.js";
 import { awaitBridgeConnect } from "./bridge-await-connect.js";
 import { encodeModernResult, isModernRequest } from "./bridge-modern-result.js";
+import { caseApprovalBlockedResult, type ClientDenial } from "@/shared/tool-approval";
 
 // Unify JSON-RPC handling used by adapter-http and manager-http routes
 // while preserving their minor response-shape differences.
@@ -15,6 +17,8 @@ export type BridgeMode = "adapter" | "manager";
 
 export type JsonRpcBridgeOptions = {
   signal?: AbortSignal;
+  /** Apply the upstream connection's per-era tool cancellation profile. */
+  respectToolCancellationPolicy?: boolean;
   downstreamProtocolVersion?: string;
   /**
    * The manager was built for this request, so its connect may still be
@@ -32,7 +36,7 @@ export type JsonRpcBridgeOptions = {
   onToolCallError?: (context: {
     error: unknown;
     serverId: string;
-    toolCallId?: string;
+    claudeToolUseId?: string;
     toolName?: string;
     toolInput?: unknown;
   }) => void | Promise<void>;
@@ -67,6 +71,12 @@ export type JsonRpcBridgeOptions = {
    * is byte-identical to one from before evidence existed.
    */
   toolCallEvidence?: ToolCallEvidenceHook;
+  caseApproval?: (call: {
+    invocationId: JsonRpcId; serverId: string;
+    toolName: string;
+    input: Record<string, unknown>;
+    signal?: AbortSignal;
+  }) => Promise<ClientDenial | undefined>;
 };
 
 /**
@@ -495,6 +505,14 @@ export async function handleJsonRpc(
           >;
           const metadata = bridgeRequestMetadata(params?._meta);
 
+          if (options.caseApproval) {
+            const denial = await options.caseApproval({
+              invocationId: normalizeJsonRpcId(body.id), serverId: targetServerId, toolName, input: toolArguments, signal: options.signal,
+            });
+            if (denial) return respond({ result: caseApprovalBlockedResult(denial, true) });
+            options.signal?.throwIfAborted();
+          }
+
           if (evidence) {
             // `beginToolCallEvidence` NEVER THROWS — that is the whole reason
             // it exists rather than an inline `await`. A hook rejection inside
@@ -529,6 +547,7 @@ export async function handleJsonRpc(
             toolName,
             toolArguments,
             { request: { signal: options.signal },
+              ...(options.respectToolCancellationPolicy ? { respectCancellationPolicy: true } : {}),
               ...(metadata === undefined ? {} : { metadata }), },
           );
 
@@ -555,9 +574,8 @@ export async function handleJsonRpc(
             await options.onToolCallError?.({
               error: e,
               serverId: targetServerId,
-              ...(typeof id === "string" || typeof id === "number"
-                ? { toolCallId: String(id) }
-                : {}),
+              // The JSON-RPC id identifies only this transport exchange.
+              claudeToolUseId: nativeToolCallId(params),
               ...(observedToolName ? { toolName: observedToolName } : {}),
               toolInput: observedToolInput,
             });

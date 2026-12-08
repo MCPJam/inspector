@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 /**
  * Guards the swarm judge presentation helpers: the wide-shape guard, the
  * per-session badge states (completed / running / failed / absent), and the
- * rollup average label. Heavy SwarmsTab deps are stubbed — these helpers are
+ * run summary. Heavy SwarmsTab deps are stubbed — these helpers are
  * pure of Convex state.
  */
 vi.mock("convex/react", () => ({
@@ -22,10 +22,10 @@ vi.mock(
 );
 
 import {
-  goalScoreAvgLabel,
   SessionGoalScoreBadge,
   toSessionGoalScore,
 } from "../SwarmsTab";
+import { runSummaryLine } from "../journey-run-format";
 
 describe("toSessionGoalScore (wide-shape guard)", () => {
   it("rejects absent, unknown-status, and malformed completed records", () => {
@@ -104,17 +104,22 @@ describe("SessionGoalScoreBadge", () => {
   });
 });
 
-describe("goalScoreAvgLabel", () => {
-  it("returns null until something was graded", () => {
-    expect(goalScoreAvgLabel(undefined)).toBeNull();
+describe("runSummaryLine", () => {
+  it("separates completed execution, judge passes, and the partial score", () => {
     expect(
-      goalScoreAvgLabel({ gradedCount: 0, passedCount: 0, avgScore: null }),
-    ).toBeNull();
+      runSummaryLine({
+        summary: { total: 1, succeeded: 1, failed: 0, rateLimited: 0 },
+        goalScoreSummary: { gradedCount: 1, passedCount: 0, avgScore: 0.72 },
+      }),
+    ).toBe("1/1 sessions completed · goal judge: 0/1 passed (72% avg score)");
   });
 
-  it("formats the average + graded count", () => {
+  it("does not report a judge result for an ungraded run", () => {
     expect(
-      goalScoreAvgLabel({ gradedCount: 4, passedCount: 3, avgScore: 0.78 }),
-    ).toBe("goal 78% avg (4 judged)");
+      runSummaryLine({
+        summary: { total: 2, succeeded: 1, failed: 1, rateLimited: 0 },
+        goalScoreSummary: { gradedCount: 0, passedCount: 0, avgScore: null },
+      }),
+    ).toBe("1/2 sessions completed · 1 failed to complete");
   });
 });

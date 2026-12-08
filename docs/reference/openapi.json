@@ -103,6 +103,175 @@
     }
   ],
   "paths": {
+    "/chat-sessions/turns/{turnId}/inputs": {
+      "get": {
+        "operationId": "getChatTurnInputs",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Read API turn inputs",
+        "description": "Read the current form round and its requested schemas using the project API key that started the turn. Use the turn ID returned by the opted-in chat message, not the chat session ID. Form input is available for a saved hosted Codex client using the MCPJam-managed relay and an MCP 2026-07-28 server that requests form input.",
+        "parameters": [
+          {
+            "name": "turnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The operation is resuming or has reached a terminal state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnInputState"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The turn has a pending form or a saved result awaiting delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnInputState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The turn has no form checkpoint available to this key. A different key from the same owner also receives 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "operationId": "respondToChatTurnInput",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Respond to an API turn input",
+        "description": "Use the initiating project API key. Send the current round and an answer object for every form key returned by the read operation. An invalid answer leaves the form pending so you can correct it. After acceptance, repeat the same round, response key, and answers when retrying the response. If the MCP server requests another round, read that round before answering. An indeterminate outcome means the operation may have run. Verify its outcome before attempting a new turn.",
+        "parameters": [
+          {
+            "name": "turnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatTurnInputResponse"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The completed turn or the current form state, including expiry and indeterminate outcomes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatTurn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatTurnInputState"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The next form, a delivery still pending, or a subsequent tool approval.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatTurnInputState"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatTurnApprovalState"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The turn has no form checkpoint available to this key. A different key from the same owner also receives 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The saved form rejected the answers (`details.reason: FORM_RESPONSE_INVALID`), the round or idempotent retry conflicts, or the continuation is unavailable. Read the inputs for the current state, then correct an invalid answer and resubmit the same round.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/FeatureNotSupported"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/ServerUnreachable"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
     "/chat-sessions/turns/{turnId}/approvals": {
       "get": {
         "operationId": "getChatTurnApprovals",
@@ -205,11 +374,14 @@
             }
           },
           "202": {
-            "description": "The turn is waiting for decisions or is continuing.",
+            "description": "The turn is waiting for decisions or for supported form input, or is continuing.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatTurnApprovalState"
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/ChatTurnApprovalState" },
+                    { "$ref": "#/components/schemas/ChatTurnInputState" }
+                  ]
                 }
               }
             }
@@ -12052,11 +12224,14 @@
         },
         "responses": {
           "202": {
-            "description": "The turn is waiting for decisions or is continuing.",
+            "description": "An opted-in turn is waiting for a tool approval or form input, or is continuing. Use the initiating project API key to respond to the pending state.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatTurnApprovalState"
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/ChatTurnApprovalState" },
+                    { "$ref": "#/components/schemas/ChatTurnInputState" }
+                  ]
                 }
               }
             }
@@ -13650,6 +13825,112 @@
       }
     },
     "schemas": {
+      "ChatTurnInputResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "round",
+          "responseKey",
+          "responses"
+        ],
+        "properties": {
+          "round": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "responseKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Stable key for retries of an accepted answer in this round."
+          },
+          "responses": {
+            "type": "object",
+            "description": "An answer object for each key in the pending forms. Each object must match its requested schema.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "ChatTurnInputState": {
+        "type": "object",
+        "required": [
+          "turnId",
+          "status"
+        ],
+        "description": "Pending form details are present while the turn is ready for answers. A form state can also contain only the turn ID and status, such as while delivering the saved result or after terminal settlement.",
+        "properties": {
+          "turnId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "resuming",
+              "completed",
+              "failed",
+              "cancelled",
+              "expired",
+              "indeterminate"
+            ]
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostConfigId": {
+            "type": "string"
+          },
+          "continuationId": {
+            "type": "string"
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "Expiry time in Unix milliseconds."
+          },
+          "toolCallId": {
+            "type": "string"
+          },
+          "toolName": {
+            "type": "string"
+          },
+          "responseSubmitted": {
+            "type": "boolean"
+          },
+          "forms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "message",
+                "requestedSchema"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "requestedSchema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      },
       "ChatTurnApprovalDecision": {
         "type": "object",
         "additionalProperties": false,
@@ -21255,6 +21536,7 @@
                   "hosted",
                   "org",
                   "local",
+                  "account",
                   "legacy"
                 ]
               },
@@ -24311,12 +24593,12 @@
           },
           "source": {
             "type": "string",
-            "enum": ["hosted", "org", "local"],
-            "description": "Whose credentials pay for and serve the call."
+            "enum": ["hosted", "org", "local", "account"],
+            "description": "Whose credentials pay for and serve the call. `account` is the client runtime's own account (a Cursor key, a signed-in claude.ai): it has no `connectionRef` and its `fallback.provider` is `none`."
           },
           "connectionRef": {
             "type": "object",
-            "description": "Required for `org` (`kind: orgProvider`) and `local` (`kind: localProvider`), absent for `hosted`.",
+            "description": "Required for `org` (`kind: orgProvider`) and `local` (`kind: localProvider`), absent for `hosted` and `account`.",
             "required": ["kind"],
             "additionalProperties": false,
             "properties": {
@@ -28113,6 +28395,55 @@
           }
         }
       },
+      "SwarmMcpTrafficInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional MCP request settings for Swarm launches with Streamable HTTP servers and without vendor web clients.",
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "Request starts per minute, shared by all goals using the same MCP server account in this launch."
+          },
+          "backoff": {
+            "type": "boolean",
+            "description": "Pause new requests after HTTP 429 or HTTP 503 with a valid Retry-After. Defaults to true when a request rate is supplied and false otherwise."
+          }
+        }
+      },
+      "SwarmMcpTraffic": {
+        "type": "object",
+        "description": "The effective MCP request settings for this launch.",
+        "required": ["backoff"],
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "backoff": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SwarmMcpTrafficServer": {
+        "type": "object",
+        "description": "An MCP server that returned a cooldown or payment refusal during the launch.",
+        "required": ["serverId", "serverName", "resumeAt", "paymentRequired"],
+        "properties": {
+          "serverId": { "type": "string" },
+          "serverName": { "type": "string" },
+          "resumeAt": {
+            "type": "number",
+            "description": "Cooldown deadline in epoch milliseconds. Zero means no cooldown was recorded."
+          },
+          "paymentRequired": {
+            "type": "boolean",
+            "description": "Whether this MCP server returned HTTP 402 during the launch."
+          }
+        }
+      },
       "SwarmRunLaunch": {
         "type": "object",
         "description": "The launch that started a swarm run, goal by goal.",
@@ -28160,6 +28491,15 @@
           "retryAfterAt": {
             "type": "number",
             "description": "Epoch milliseconds."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTraffic"
+          },
+          "mcpTrafficServers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmMcpTrafficServer"
+            }
           },
           "goals": {
             "type": "array",
@@ -28318,6 +28658,9 @@
             "type": "integer",
             "minimum": 0,
             "description": "How many conversations you expect to be sponsored (paid from MCPJam's allowance instead of your organization's credits). The launch answers 409 with `details.code: \"swarm_funding_changed\"`, starting nothing, when fewer would be."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTrafficInput"
           }
         }
       },
@@ -28370,6 +28713,9 @@
             "type": "integer",
             "minimum": 0,
             "description": "How many conversations you expect to be sponsored (paid from MCPJam's allowance instead of your organization's credits). The launch answers 409 with `details.code: \"swarm_funding_changed\"`, starting nothing, when fewer would be."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTrafficInput"
           },
           "idempotencyKey": {
             "type": "string",
@@ -28481,6 +28827,7 @@
               "not_found",
               "environment",
               "model_policy",
+              "mcp_traffic",
               "bounds",
               "empty"
             ]
@@ -28578,6 +28925,9 @@
           },
           "sessionTotal": {
             "type": "integer"
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTraffic"
           },
           "funding": {
             "$ref": "#/components/schemas/SwarmRunFunding"
@@ -30554,7 +30904,7 @@
             "enum": [
               "durable"
             ],
-            "description": "Pause before a gated tool call. Requires a project API key and a supported saved client on a public HTTPS Inspector with a matching backend session-grant origin. Claude Code and GitHub Copilot CLI support configured MCP endpoints. Codex and OpenCode support MCP tools executed by the host. Respond with the key that initiated the turn."
+            "description": "Pause for tool approvals or supported form input. Requires a project API key and a supported saved client on a public HTTPS Inspector with a matching backend session-grant origin. Claude Code and GitHub Copilot CLI support approvals for configured MCP endpoints. Hosted Codex supports approvals and form input for tools executed by MCPJam. OpenCode supports approvals for tools executed by MCPJam. Forms require an MCP 2026-07-28 server that requests form-mode input. Read and answer pending forms at /chat-sessions/turns/{turnId}/inputs with the key that initiated the turn."
           },
           "idempotencyKey": {
             "type": "string",
@@ -35555,13 +35905,14 @@
             "nullable": true,
             "type": "string",
             "enum": [
+              "approvalUnanswered",
               "outputTruncated",
               "hallucinatedTool",
               "toolErrored",
               "noToolCalled",
               "turnCapReached"
             ],
-            "description": "`outputTruncated`, `hallucinatedTool`, `toolErrored`, `noToolCalled`, `turnCapReached`"
+            "description": "`approvalUnanswered`, `outputTruncated`, `hallucinatedTool`, `toolErrored`, `noToolCalled`, `turnCapReached`"
           }
         },
         "required": [

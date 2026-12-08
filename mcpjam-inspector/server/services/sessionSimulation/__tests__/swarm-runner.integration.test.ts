@@ -11,6 +11,7 @@
  * the same deterministic chatSessionId used to claim it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelMessage } from "ai";
 
 // This suite covers hosted boxes; local native execution has separate fixtures.
 vi.mock("../../../config.js", async () => ({
@@ -169,6 +170,7 @@ function fakeBrowserContext() {
     handleEngineToolResult: vi.fn(),
     handleDirectToolResultChunk: vi.fn(),
     drainNewArtifacts: vi.fn(() => ({ observations: [], steps: [] })),
+    drainFollowUps: vi.fn(async () => []),
     // Terminal-artifact hook the shared core calls before teardown.
     collectVideo: vi.fn(async () => null),
     dismissCarriedWidget: vi.fn(async () => {}),
@@ -237,7 +239,26 @@ beforeEach(() => {
   releaseSandboxMock.mockReset().mockResolvedValue(undefined);
   persistChatSessionToConvexMock
     .mockReset()
-    .mockResolvedValue({ outcome: "saved", version: 1 });
+    .mockImplementation((options: {
+      chatSessionId?: string;
+      requireTraceReceipt?: boolean;
+      turnTrace?: { turnId?: string };
+      turnTraceExpectedPreviousUpdateId?: string | null;
+    }) => Promise.resolve({
+      outcome: "saved",
+      version: 1,
+      ...(options.requireTraceReceipt && options.turnTrace?.turnId
+        ? {
+            turnTraceReceipt: {
+              chatSessionId: options.chatSessionId ?? "test-session",
+              sessionId: "test-session-doc",
+              turnId: options.turnTrace.turnId,
+              updateId: "integration-trace-update",
+              previousUpdateId: options.turnTraceExpectedPreviousUpdateId ?? null,
+            },
+          }
+        : {}),
+    }));
   resolveSyntheticModelSourceMock.mockReset().mockResolvedValue({
     source: "mcpjam",
   });
@@ -262,6 +283,7 @@ beforeEach(() => {
     toolCalls: [],
     toolResults: [],
     turnTrace: TURN_TRACE,
+    turnResult: { state: "finished", dispatch: "not-started" },
   }));
 });
 
@@ -361,6 +383,85 @@ describe("swarm runner — sponsored conversation, real core", () => {
 });
 
 describe("swarm runner — real core integration", () => {
+  it("shows the persona only the latest OpenCode turn's redacted tool observations", async () => {
+    const firstTurn: ModelMessage[] = [
+      {
+        role: "assistant",
+        content: [
+          { type: "tool-call", toolCallId: "call-1", toolName: "record_marker", input: {} },
+          { type: "tool-call", toolCallId: "call-2", toolName: "read_marker", input: {} },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "record_marker",
+            output: {
+              type: "json",
+              value: { receipt: "marker-001", access_token: "fixture-secret", extra: "x".repeat(800) + "past-limit" },
+            },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "call-2",
+            toolName: "read_marker",
+            output: { type: "error-text", value: "read failed" },
+          },
+        ],
+      },
+      { role: "assistant", content: "I recorded it." },
+    ];
+    runAssistantTurnMock.mockImplementationOnce(async (opts: { messages: ModelMessage[] }) => ({
+      messages: [...opts.messages, ...firstTurn],
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      turnTrace: TURN_TRACE,
+      turnResult: { state: "finished", dispatch: "not-started" },
+    }));
+    swarmPersonaNextTurnMock
+      .mockReset()
+      .mockResolvedValueOnce({ message: "record a marker", endSession: false })
+      .mockResolvedValueOnce({ message: "thanks", endSession: false })
+      .mockResolvedValue({ message: "", endSession: true });
+    const opts = baseOpts();
+    await startJourneyRun({
+      ...opts,
+      hosts: [{
+        ...opts.hosts[0]!,
+        harness: "opencode",
+        computer: { kind: "personal" },
+        computerEnvironment: { environmentId: "env-img-1", environmentBuildId: "bld-1" },
+      }],
+    });
+
+    expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(3);
+    const secondRequest = swarmPersonaNextTurnMock.mock.calls[1]?.[2].transcriptSoFar;
+    const reply = secondRequest.at(-1).content;
+    expect(reply).toContain("I recorded it.");
+    expect(reply).toContain("Current-turn tool observations");
+    expect(reply).toContain('Tool "record_marker" — success: {"receipt":"marker-001"');
+    expect(reply).toContain('Tool "read_marker" — failure: "read failed"');
+    expect(reply).toContain("[REDACTED]");
+    expect(reply).not.toContain("fixture-secret");
+    expect(reply).not.toContain("past-limit");
+    expect(swarmPersonaNextTurnMock.mock.calls[2]?.[2].transcriptSoFar).toEqual([
+      { role: "user", content: "record a marker" },
+      { role: "assistant", content: "I recorded it." },
+      { role: "user", content: "thanks" },
+      { role: "assistant", content: "hi back" },
+    ]);
+    expect(persistChatSessionToConvexMock.mock.calls.at(-1)?.[0].sessionMessages).toEqual([
+      { role: "user", content: "record a marker" },
+      ...firstTurn,
+      { role: "user", content: "thanks" },
+      { role: "assistant", content: "hi back" },
+    ]);
+  });
+
   it("persists the transcript with swarm attribution before reporting the terminal", async () => {
     await startJourneyRun(baseOpts());
 
@@ -422,6 +523,7 @@ describe("swarm runner — real core integration", () => {
       toolCalls: [],
       toolResults: [],
       turnTrace: TURN_TRACE,
+      turnResult: { state: "finished", dispatch: "not-started" },
       harnessSessionCommit: swarmCommit,
     }));
 
@@ -484,7 +586,7 @@ it("waits for a transient persona refusal and completes the same session", async
     .mockResolvedValue({ message: "", endSession: true });
   const run = startJourneyRun(baseOpts());
   await vi.advanceTimersByTimeAsync(0);
-  expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1));
   await vi.advanceTimersByTimeAsync(15000);
   await run;
   expect(
@@ -531,6 +633,7 @@ function persistenceHarnessOptions(requestId = "request-1") {
   runAssistantTurnMock.mockImplementation(async (opts: { messages: unknown[] }) => ({
     messages: [...opts.messages, { role: "assistant", content: "hi back" }],
     assistantMessages: [], toolCalls: [], toolResults: [], turnTrace: TURN_TRACE,
+    turnResult: { state: "finished", dispatch: "not-started" },
     ...(requestId ? { harnessRequestId: requestId } : {}),
     harnessSessionCommit: PERSISTENCE_COMMIT,
   }));
@@ -577,10 +680,30 @@ describe("swarm harness persistence HTTP boundary", () => {
     async ({ response, status, failed, unknown = false }) => {
       useRealPersistence = true;
       const fetchMock = vi.fn(
-        async (input: string | URL | Request, _init?: RequestInit) =>
-          String(input).endsWith("/ingest-chat")
-            ? Response.json(response, { status })
-            : Response.json({ ok: true }),
+        async (input: string | URL | Request, init?: RequestInit) => {
+          if (!String(input).endsWith("/ingest-chat")) {
+            return Response.json({ ok: true });
+          }
+          const request = JSON.parse(String(init?.body));
+          const turnTraceReceipt = request.turnTraceUpdateId
+            ? {
+                chatSessionId: request.chatSessionId,
+                sessionId: "session-doc",
+                turnId: request.turnId,
+                updateId: request.turnTraceUpdateId,
+                previousUpdateId:
+                  request.turnTraceExpectedPreviousUpdateId ?? null,
+              }
+            : undefined;
+          return Response.json(
+            {
+              ...response,
+              sessionId: "session-doc",
+              ...(turnTraceReceipt ? { turnTraceReceipt } : {}),
+            },
+            { status },
+          );
+        },
       );
       vi.stubGlobal("fetch", fetchMock);
       await startJourneyRun(persistenceHarnessOptions());
@@ -675,7 +798,12 @@ describe("swarm harness persistence failures without a usable receipt", () => {
 
     await startJourneyRun(persistenceHarnessOptions());
 
-    expect(posted("/ingest-chat")).toHaveLength(3);
+    const ingests = posted("/ingest-chat").map(([, init]) => JSON.parse(String(init?.body)));
+    expect(ingests.filter((body) => body.harnessSessionCommit)).toHaveLength(3);
+    for (const body of ingests.filter((body) => !body.harnessSessionCommit)) {
+      expect(body.sessionMessages).toEqual([]);
+      expect(body.turnTrace).toBeUndefined();
+    }
     expect(posted("/session-state/unknown-result")).toHaveLength(1);
     expect(posted("/session-state/release")).toHaveLength(0);
     expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1);
@@ -698,6 +826,7 @@ describe("swarm harness persistence failures without a usable receipt", () => {
         toolCalls: [],
         toolResults: [],
         turnTrace: TURN_TRACE,
+        turnResult: { state: "finished", dispatch: "not-started" },
         harnessRequestId: "request-1",
         // JSON.stringify throws on a cycle, so the save throws before any request.
         harnessSessionCommit: { ...PERSISTENCE_COMMIT, resumeState },
@@ -721,6 +850,33 @@ describe("swarm harness persistence failures without a usable receipt", () => {
       expect.anything(),
       expect.anything(),
       UNSAVED,
+    );
+  });
+
+  it("fails closed when a harness turn omits its disposition", async () => {
+    const opts = persistenceHarnessOptions();
+    runAssistantTurnMock.mockImplementationOnce(
+      async (turn: { messages: unknown[] }) => ({
+        messages: [...turn.messages, { role: "assistant", content: "hi back" }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: TURN_TRACE,
+        harnessSessionCommit: PERSISTENCE_COMMIT,
+      }),
+    );
+    const { posted } = stubConvex({});
+
+    await startJourneyRun(opts);
+
+    expect(posted("/ingest-chat")).toHaveLength(0);
+    expect(reportAttemptMock).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        status: "failed",
+        errorMessage: "turn result is missing",
+      }),
     );
   });
 

@@ -22,6 +22,21 @@ const BASE = {
 } as Parameters<typeof runProtocolConformance>[0];
 
 describe("runProtocolConformance tool-call probe", () => {
+  it("sends each independent logging probe to the SDK", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      logProbe: { toolName: "shared-logs" },
+      loggingCapabilityProbe: { toolName: "capability-logs" },
+      streamNotificationsProbe: { toolName: "stream-logs" },
+    });
+    expect(configs[0]).toMatchObject({
+      logProbe: { toolName: "shared-logs" },
+      loggingCapabilityProbe: { toolName: "capability-logs" },
+      streamNotificationsProbe: { toolName: "stream-logs" },
+    });
+  });
+
   it("sends the named tool to the SDK as its one tools/call fixture", async () => {
     configs.length = 0;
     await runProtocolConformance({
@@ -33,6 +48,18 @@ describe("runProtocolConformance tool-call probe", () => {
         toolCalls: [{ toolName: "weather", arguments: { city: "Lima" } }],
       },
     });
+  });
+
+  it("sends the progress check's tool as its own probe, not as a fixture", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      progressProbe: { toolName: "count-up", arguments: { steps: 3 } },
+    });
+    expect(configs[0]).toMatchObject({
+      progressProbe: { toolName: "count-up", arguments: { steps: 3 } },
+    });
+    expect(configs[0]).not.toHaveProperty("fixtures");
   });
 
   it("sends no fixtures when no tool is named", async () => {

@@ -43,7 +43,16 @@
  * The goldens are not recipe-identity-sensitive; a stream-mapping change or a
  * runtime bump that changes what the vendor CLI emits is what moves them.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -54,6 +63,8 @@ import { createInterface } from "node:readline";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import { jsonSchema, tool } from "ai";
 import { MCPClientManager } from "@mcpjam/sdk";
+import { destroySuspendedBridge } from "../../destroy-suspended-bridge.js";
+import type { HarnessCallerSessionCommitPayload } from "../../harness-session-state.js";
 import { unsealHarnessProxyToken } from "../../harness-proxy-policy-seal";
 
 const IMAGE = process.env.HARNESS_DOCKER_IMAGE?.trim() ?? "";
@@ -69,8 +80,8 @@ const mocks = vi.hoisted(() => ({
   mcpUrl: "",
   revoke: vi.fn(async () => {}),
   start: vi.fn(),
-  // The sidecar a chat turn resumes from: the previous turn's commit, when a
-  // test carries one over (see `turn`'s `chat`).
+  // The sidecar a turn resumes from: the previous turn's commit, when a test
+  // carries one over.
   claimState: null as unknown,
 }));
 
@@ -167,7 +178,7 @@ import { imagesSent, startRecordingProxy } from "./recording-proxy";
 import { HARNESS_PINNED_VERSIONS } from "@/shared/harness-model-support";
 
 type Chunk = Record<string, unknown> & { type: string };
-type HarnessId = "claude-code" | "codex";
+type HarnessId = "claude-code" | "codex" | "opencode";
 
 const HARNESSES: Record<
   HarnessId,
@@ -209,6 +220,16 @@ const HARNESSES: Record<
     // Tolerated (not required): a fix makes this a no-op, not a failure.
     cancelOrphansToolCommand: true,
   },
+  opencode: {
+    modelId: "anthropic/claude-haiku-4.5",
+    provider: "anthropic",
+    mock: "mock-anthropic.mjs",
+    shell: (cmd) => cmd,
+    mcpServerId: "probe",
+    mcpToolName: "echo",
+    vendorProcess: "opencode serve",
+    cancelOrphansToolCommand: false,
+  },
 };
 
 function docker(args: string[], options: { allowFail?: boolean } = {}): string {
@@ -223,14 +244,49 @@ function docker(args: string[], options: { allowFail?: boolean } = {}): string {
   }
 }
 
+const portListenerOwnerScript = `import glob
+import json
+import os
+import sys
+
+port = int(sys.argv[1])
+inodes = set()
+for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+    with open(table) as source:
+        next(source)
+        for line in source:
+            fields = line.split()
+            if int(fields[1].rsplit(":", 1)[1], 16) == port and fields[3] == "0A":
+                inodes.add(fields[9])
+
+owners = set()
+for fd in glob.glob("/proc/[0-9]*/fd/*"):
+    try:
+        target = os.readlink(fd)
+        if not target.startswith("socket:[") or target[8:-1] not in inodes:
+            continue
+        pid = fd.split("/")[2]
+        with open(f"/proc/{pid}/comm") as source:
+            comm = source.read().strip()
+        owners.add((pid, comm))
+    except FileNotFoundError:
+        continue
+
+print(json.dumps({"port": port, "listening": bool(inodes), "owners": [
+    {"pid": pid, "comm": comm}
+    for pid, comm in sorted(owners)
+]}, separators=(",", ":")))`;
+
 async function startMockUpstream(
   script: string,
+  probeSuffix?: string,
 ): Promise<{ url: string; child: ChildProcess }> {
   const child = spawn(process.execPath, [join(CONFORMANCE, script)], {
     env: {
       ...process.env,
       MOCK_PORT: "0",
       MOCK_LATENCY_MS: process.env.MOCK_LATENCY_MS ?? "50",
+      ...(probeSuffix ? { MOCK_PROBE_SUFFIX: probeSuffix } : {}),
     },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -465,12 +521,15 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
       beforeAll(async () => {
         vi.stubEnv("HARNESS_SANDBOX_PROVIDER", "docker");
         vi.stubEnv("COMPUTERS_TERMINAL_TOKEN_SECRET", randomUUID() + randomUUID());
-        upstream = await startMockUpstream(spec.mock);
+        upstream = await startMockUpstream(spec.mock, harness === "opencode" ? "probe__echo" : undefined);
         mocks.upstreamBaseUrl = upstream.url;
         if (harness === "claude-code") {
           mcp = await startProbeMcp(spec.mcpToolName);
           mocks.mcpUrl = mcp.url;
         }
+      }, 120_000);
+
+      beforeEach(() => {
         docker(["rm", "-f", container], { allowFail: true });
         // `--network host`: the box reaches the mock upstream and the MCP
         // endpoint on loopback, and this process reaches the bridge the same way.
@@ -488,6 +547,10 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
           IMAGE,
         ]);
       }, 120_000);
+
+      afterEach(() => {
+        docker(["rm", "-f", container], { allowFail: true });
+      });
 
       afterAll(async () => {
         docker(["rm", "-f", container], { allowFail: true });
@@ -530,12 +593,33 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
         return left;
       }
 
+      const dockerBridgeEndpoint: Parameters<typeof destroySuspendedBridge>[1] =
+        async ({ port, protocol }) => ({
+          url: `${protocol}://127.0.0.1:${port}`,
+          headers: {},
+        });
+
+      async function finishHarnessSession(
+        commit: HarnessCallerSessionCommitPayload | undefined,
+      ): Promise<void> {
+        // A finished checkpoint can leave the session live for its next turn.
+        if (!commit) throw new Error("Completed harness turn had no session checkpoint");
+        await destroySuspendedBridge(commit.resumeState, dockerBridgeEndpoint);
+      }
+
       async function turn(
         prompt: string,
         control: {
           onChunk?: (chunk: Chunk, all: Chunk[], abort: () => void) => void;
           /** A chat turn: continuity is claimed, and the turn's commit kept. */
           chat?: { id: string };
+          evalAttempt?: {
+            iterationId: string;
+            executionAttemptId: string;
+            runId: string;
+            hostConfigId: string;
+          };
+          evalRequireResume?: boolean;
           warm?: boolean;
           bridged?: boolean;
           /** Files pasted with the prompt, as the composer sends them. */
@@ -547,7 +631,7 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
         const toolResults: unknown[] = [];
         const engineErrors: Array<{ phase?: string; message?: string }> = [];
         let history: ModelMessage[] | undefined;
-        let commit: unknown;
+        let commit: HarnessCallerSessionCommitPayload | undefined;
         mocks.revoke.mockClear();
         mocks.start.mockClear();
         const messages = [
@@ -561,7 +645,7 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
         ] as unknown as ModelMessage[];
         const warmManager = control.warm ? new MCPClientManager() : undefined;
         if (warmManager) admitWarmChatManager(warmManager, "org-e2e", false);
-        const manager = warmManager ?? (harness === "codex"
+        const manager = warmManager ?? (harness !== "claude-code"
           ? probeManager(spec.mcpServerId, spec.mcpToolName, probeCalls)
           : {
               getServerConfig: (id: string) => id === spec.mcpServerId ? { url: mocks.mcpUrl } : undefined,
@@ -580,7 +664,24 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             selectedServers: control.warm ? [] : [spec.mcpServerId],
             requireToolApproval: false,
             sourceType: control.chat ? "direct" : "eval",
-            ...(control.chat ? { chatSessionId: control.chat.id } : {}),
+            ...(control.chat
+              ? { chatSessionId: control.chat.id }
+              : {
+                  evalIterationId:
+                    control.evalAttempt?.iterationId ??
+                    `iteration-${randomUUID()}`,
+                  evalExecutionAttemptId:
+                    control.evalAttempt?.executionAttemptId ??
+                    `attempt-${randomUUID()}`,
+                  ...(control.evalAttempt
+                    ? { evalRunId: control.evalAttempt.runId }
+                    : {}),
+                  evalHostConfigId:
+                    control.evalAttempt?.hostConfigId ?? "host-config-e2e",
+                  ...(control.evalRequireResume
+                    ? { evalRequireResume: true }
+                    : {}),
+                }),
             harness,
             ...(control.bridged ? { agentLoop: harness } : {}),
             harnessSandboxBinding: {
@@ -606,7 +707,7 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             onConversationComplete: (
               full: ModelMessage[],
               _trace: unknown,
-              sessionCommit: unknown,
+              sessionCommit: HarnessCallerSessionCommitPayload | undefined,
             ) => {
               history = full;
               commit = sessionCommit;
@@ -644,6 +745,25 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
         return chunks.filter((c) => TERMINAL.has(c.type));
       }
 
+      if (harness === "opencode") {
+        it("attributes both model requests of an MCP turn to their Trace steps", async () => {
+          const result = await turn("MCPPROBE", { chat: { id: "opencode-token-steps" } });
+          expect(terminalParts(result.chunks)).toEqual([expect.objectContaining({ type: "finish" })]);
+          expect(probeCalls.n).toBe(1);
+          const snapshot = result.chunks.findLast((chunk) => chunk.type === "data-trace-event" &&
+            (chunk.data as { type?: string }).type === "trace_snapshot");
+          const data = snapshot?.data as { snapshot: { spans: Array<{ category: string; inputTokens?: number; outputTokens?: number }>; usage?: { inputTokens?: number; outputTokens?: number } } } | undefined;
+          const models = data?.snapshot.spans.filter((span) => span.category === "llm");
+          expect(models?.map((span) => [span.inputTokens, span.outputTokens]))
+            .toEqual([[110, 30], [130, 12]]);
+          expect(data?.snapshot.usage).toMatchObject({
+            inputTokens: models?.reduce((sum, span) => sum + (span.inputTokens ?? 0), 0),
+            outputTokens: models?.reduce((sum, span) => sum + (span.outputTokens ?? 0), 0),
+          });
+        }, TURN_TIMEOUT_MS);
+        return;
+      }
+
       it(
         "starts on the baked runtime without installing it",
         async () => {
@@ -654,7 +774,20 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             "-c",
             "ls -a /home/user/.ai-sdk-harness/.harness-bootstrap/*/ | grep -c '^.bootstrap-.*\\.ok$'",
           ]).trim();
-          const { chunks } = await turn("COUNT");
+          const result = await turn("COUNT");
+          const { chunks } = result;
+          const port = 39271;
+          const listener = docker([
+            "exec",
+            container,
+            "python3",
+            "-c",
+            portListenerOwnerScript,
+            String(port),
+          ]).trim();
+          process.stdout.write(
+            `[hosted-harness-docker] first-count harness=${harness} port=${port} listener=${listener}\n`,
+          );
           expect(terminalParts(chunks)).toEqual([
             expect.objectContaining({ type: "finish" }),
           ]);
@@ -680,6 +813,8 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
           expect(markers).toContain(
             `"${harness}":"${HARNESS_PINNED_VERSIONS[harness]}"`,
           );
+          await finishHarnessSession(result.commit);
+          expect(await leftovers()).toEqual([]);
         },
         TURN_TIMEOUT_MS,
       );
@@ -692,11 +827,13 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
         const vendorPids = () => docker(["exec", container, "sh", "-c",
           `ps -eo pid,args | grep -F '${spec.vendorProcess}' | grep -v grep | awk '{print $1}'`]).trim();
         const before = markers();
+        let finalCommit: HarnessCallerSessionCommitPayload | undefined;
         try {
           const first = await turn("COUNT", { chat, warm: true, bridged });
           expect(terminalParts(first.chunks)).toEqual([expect.objectContaining({ type: "finish" })]);
           expect(first.engineErrors).toEqual([]);
           expect(first.commit).toBeDefined();
+          finalCommit = first.commit;
           const pid = warmPids();
           expect(pid).not.toBe("");
           const vendorPid = vendorPids();
@@ -710,12 +847,150 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
           expect(vendorPids()).toBe(vendorPid);
           expect(markers()).toBe(before);
           expect(mocks.revoke).toHaveBeenCalledTimes(1);
+          finalCommit = second.commit;
         } finally {
           mocks.claimState = null;
-          docker(["exec", "-u", "user", container, "pkill", "-f", "warm-bridge.mjs"], { allowFail: true });
         }
+        await finishHarnessSession(finalCommit);
         expect(await leftovers()).toEqual([]);
       }, TURN_TIMEOUT_MS);
+
+      it(
+        "reuses an Eval checkpoint across two prompts and ends the attempt",
+        async () => {
+          const evalAttempt = {
+            iterationId: `iteration-${randomUUID()}`,
+            executionAttemptId: `attempt-${randomUUID()}`,
+            runId: `run-${randomUUID()}`,
+            hostConfigId: "host-config-e2e",
+          };
+          const bridgeOwner = () =>
+            JSON.parse(
+              docker([
+                "exec",
+                container,
+                "python3",
+                "-c",
+                portListenerOwnerScript,
+                "39271",
+              ]),
+            ) as {
+              listening: boolean;
+              owners: Array<{ pid: string; comm: string }>;
+            };
+          const nativeSessionId = (
+            commit: HarnessCallerSessionCommitPayload,
+          ): string => {
+            const snapshot = commit.resumeState;
+            if (!snapshot || typeof snapshot !== "object") {
+              throw new Error("Eval checkpoint had no native session state");
+            }
+            const stateHarness = Reflect.get(snapshot, "harnessId");
+            const data = Reflect.get(snapshot, "data");
+            if (stateHarness !== harness || !data || typeof data !== "object") {
+              throw new Error("Eval checkpoint had no native session state");
+            }
+            const key = harness === "claude-code" ? "claudeSessionId" : "threadId";
+            const sessionId = Reflect.get(data, key);
+            if (typeof sessionId !== "string" || !sessionId.trim()) {
+              throw new Error("Eval checkpoint had no native session identity");
+            }
+            return sessionId;
+          };
+          const vendorPids = () =>
+            docker([
+              "exec",
+              container,
+              "sh",
+              "-c",
+              `ps -eo pid,args | grep -F '${spec.vendorProcess}' | grep -v grep | awk '{print $1}'`,
+            ]).trim();
+          let finalCommit: HarnessCallerSessionCommitPayload | undefined;
+          try {
+            const first = await turn("COUNT", { evalAttempt });
+            expect(terminalParts(first.chunks)).toEqual([
+              expect.objectContaining({ type: "finish" }),
+            ]);
+            expect(first.engineErrors).toEqual([]);
+            const firstCommit = first.commit;
+            if (!firstCommit || firstCommit.ownerType !== "eval-case") {
+              throw new Error("First Eval turn had no attempt checkpoint");
+            }
+            expect(firstCommit).toMatchObject({
+              evalIterationId: evalAttempt.iterationId,
+              evalExecutionAttemptId: evalAttempt.executionAttemptId,
+              evalRunId: evalAttempt.runId,
+              evalHostConfigId: evalAttempt.hostConfigId,
+              modelId: spec.modelId,
+            });
+            finalCommit = firstCommit;
+
+            const firstBridgeOwner = bridgeOwner();
+            expect(firstBridgeOwner.listening).toBe(true);
+            expect(firstBridgeOwner.owners).toHaveLength(1);
+            const firstNativeSessionId = nativeSessionId(firstCommit);
+            // Claude's query subprocess is turn-scoped; Codex's app-server stays with its detached bridge.
+            const firstVendorPids =
+              harness === "codex" ? vendorPids() : undefined;
+            if (firstVendorPids !== undefined) {
+              expect(firstVendorPids).not.toBe("");
+            }
+            process.stdout.write(
+              `[hosted-harness-docker] eval-attempt-checkpoint harness=${harness} listener=${JSON.stringify(firstBridgeOwner)} vendorPids=${firstVendorPids ?? "not-asserted"} nativeSessionPresent=true\n`,
+            );
+
+            mocks.claimState = firstCommit;
+            const second = await turn("COUNT", {
+              evalAttempt,
+              evalRequireResume: true,
+            });
+            expect(terminalParts(second.chunks)).toEqual([
+              expect.objectContaining({ type: "finish" }),
+            ]);
+            expect(second.engineErrors).toEqual([]);
+            expect(streamedText(second.chunks)).toMatch(/USER_TURNS=[2-9]/);
+            const secondCommit = second.commit;
+            if (!secondCommit || secondCommit.ownerType !== "eval-case") {
+              throw new Error("Eval follow-up had no attempt checkpoint");
+            }
+            expect(secondCommit).toMatchObject({
+              evalIterationId: evalAttempt.iterationId,
+              evalExecutionAttemptId: evalAttempt.executionAttemptId,
+              evalRunId: evalAttempt.runId,
+              evalHostConfigId: evalAttempt.hostConfigId,
+              modelId: spec.modelId,
+            });
+            expect(secondCommit.harnessSessionId).toBe(
+              firstCommit.harnessSessionId,
+            );
+            expect(secondCommit.computerId).toBe(firstCommit.computerId);
+            expect(secondCommit.runtimeFingerprint).toBe(
+              firstCommit.runtimeFingerprint,
+            );
+            const secondBridgeOwner = bridgeOwner();
+            expect(secondBridgeOwner).toEqual(firstBridgeOwner);
+            expect(nativeSessionId(secondCommit)).toBe(firstNativeSessionId);
+            if (firstVendorPids !== undefined) {
+              expect(vendorPids()).toBe(firstVendorPids);
+            }
+            process.stdout.write(
+              `[hosted-harness-docker] eval-attempt-reuse harness=${harness} listener=${JSON.stringify(secondBridgeOwner)} vendorPids=${firstVendorPids ?? "not-asserted"} nativeSessionReused=true\n`,
+            );
+            expect(mocks.revoke).toHaveBeenCalledTimes(1);
+            finalCommit = secondCommit;
+          } finally {
+            mocks.claimState = null;
+          }
+
+          await finishHarnessSession(finalCommit);
+          const remaining = await leftovers();
+          expect(remaining).toEqual([]);
+          process.stdout.write(
+            `[hosted-harness-docker] eval-attempt-cleanup harness=${harness} leftovers=${JSON.stringify(remaining)}\n`,
+          );
+        },
+        TURN_TIMEOUT_MS,
+      );
 
       it(
         "maps a native tool turn to the golden stream and evidence",
@@ -726,6 +1001,7 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
           expect(terminals[0]!.type).toBe("finish");
           expect(result.engineErrors).toEqual([]);
           expect(mocks.revoke).toHaveBeenCalledTimes(1);
+          await finishHarnessSession(result.commit);
           expect(await leftovers()).toEqual([]);
           const normalize = normalizer();
           assertGolden(`${harness}.native-tool`, {
@@ -748,16 +1024,20 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
           const recorder = await startRecordingProxy(upstream.url);
           mocks.upstreamBaseUrl = recorder.url;
+          let commit: HarnessCallerSessionCommitPayload | undefined;
           try {
-            const { toolCalls, engineErrors } = await turn("COUNT", {
+            const result = await turn("COUNT", {
               files: [{ mediaType: "image/png", filename: "shot.png", data: png }],
             });
-            expect(engineErrors).toEqual([]);
-            expect(toolCalls).toEqual([]);
+            commit = result.commit;
+            expect(result.engineErrors).toEqual([]);
+            expect(result.toolCalls).toEqual([]);
           } finally {
             mocks.upstreamBaseUrl = upstream.url;
             await recorder.close();
           }
+          await finishHarnessSession(commit);
+          expect(await leftovers()).toEqual([]);
           // What the vendor CLI sent its model: the image, when the harness
           // takes images; nothing when it keeps today's file path.
           const sent = new Set(imagesSent(recorder.bodies));
@@ -803,6 +1083,7 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             expect.objectContaining({ serverId: spec.mcpServerId }),
           ]);
           expect(mocks.revoke).toHaveBeenCalledTimes(1);
+          await finishHarnessSession(result.commit);
           expect(await leftovers()).toEqual([]);
           const normalize = normalizer();
           assertGolden(`${harness}.mcp-tool`, {
@@ -980,6 +1261,7 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
           ).toEqual(["Agent"]);
           expect(mocks.revoke).toHaveBeenCalledTimes(1);
           // The tests above leave their orphaned `sleep 45` tool shell behind.
+          await finishHarnessSession(result.commit);
           expect(await leftovers({ allowOrphanedTools: "sleep 45" })).toEqual(
             [],
           );
@@ -1031,7 +1313,7 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             const answer = /USER_TURNS=(\d+)/.exec(streamedText(second.chunks));
             expect(answer, streamedText(second.chunks)).not.toBeNull();
             expect(Number(answer![1])).toBeGreaterThanOrEqual(2);
-            stopIdleBridge();
+            await finishHarnessSession(second.commit);
             expect(await leftovers({ allowOrphanedTools: "sleep 45" })).toEqual(
               [],
             );
