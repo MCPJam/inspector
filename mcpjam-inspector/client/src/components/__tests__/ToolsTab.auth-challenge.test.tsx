@@ -5,10 +5,12 @@ import {
 } from "@/lib/scope-step-up-replay";
 import { CHAT_AUTH_RECOVERY_MESSAGE } from "@/lib/chat-auth-recovery";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ToolsTab } from "../ToolsTab";
 import {
+  connectAuthChallenge,
   registerAuthChallengeHostProfile,
+  settleSignInCallback,
   useAuthChallengeCardStore,
 } from "@/lib/auth-challenge-lifecycle";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
@@ -192,7 +194,7 @@ function signal(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function runTool(name: string, readOnlyHint = true) {
+async function runTool(name: string, readOnlyHint = true, toolServer = server) {
   mockListTools.mockResolvedValue({
     tools: [
       {
@@ -206,7 +208,7 @@ async function runTool(name: string, readOnlyHint = true) {
     <ToolsTab
       serverConfig={serverConfig}
       serverName="orders"
-      server={server}
+      server={toolServer}
     />,
   );
   await waitFor(() => expect(screen.getByText(name)).toBeInTheDocument());
@@ -248,6 +250,7 @@ describe("ToolsTab mid-session sign-in", () => {
     expect(card).toHaveTextContent(
       "orders (https://orders.example) needs you to sign in to use list_orders.",
     );
+    expect(card).toHaveTextContent("It runs again after you sign in.");
     // fireEvent dispatches an untrusted event, like a script would.
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() =>
@@ -257,6 +260,42 @@ describe("ToolsTab mid-session sign-in", () => {
     );
     expect(initiateOAuthMock).not.toHaveBeenCalled();
     expect(sessionStorage.getItem("mcp-scope-step-up-replay-v1")).toBeNull();
+  });
+
+  it("connects a saved-secret server without replaying a write tool", async () => {
+    const savedServer = { ...server, hasClientSecret: true };
+    initiateOAuthMock.mockImplementationOnce(async (options) => {
+      await options.onAuthorizationRedirect?.({ state: "member-sign-in" });
+      return { success: true };
+    });
+    mockExecuteToolApi
+      .mockResolvedValueOnce({
+        error: "Sign in required",
+        status: 401,
+        authChallenge: signal(),
+      })
+      .mockResolvedValueOnce({
+        result: { content: [{ type: "text", text: "order-updated" }] },
+      });
+    await runTool("update_order", false, savedServer);
+    expect(await screen.findByTestId("auth-challenge-card")).toHaveTextContent(
+      "After you sign in, select Run to try again.",
+    );
+    const [card] = Object.values(useAuthChallengeCardStore.getState().cards);
+    await act(async () => {
+      expect(
+        await connectAuthChallenge(card, savedServer, { isTrusted: true }),
+      ).toEqual({ kind: "started" });
+      await settleSignInCallback(savedServer.name, {
+        state: "member-sign-in",
+        credentialId: "member-credential",
+      });
+    });
+    expect(sessionStorage.getItem("mcp-scope-step-up-replay-v1")).toBeNull();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(mockExecuteToolApi).toHaveBeenCalledTimes(2));
   });
 
   it("shows only the card for a hosted sign-in refusal, not a 403 error panel", async () => {

@@ -93,9 +93,11 @@ export function AuthChallengeCard({
 
   const followUp = expired
     ? AUTH_CHALLENGE_EXPIRED_MESSAGE
-    : card.action === "notify"
-      ? "After you sign in, run it again."
-      : `It runs again after you sign in. Expires in ${formatRemaining(remaining)}.`;
+    : card.surface === "tools" && !card.replay
+      ? "After you sign in, select Run to try again."
+      : card.action === "notify"
+        ? "After you sign in, run it again."
+        : `It runs again after you sign in. Expires in ${formatRemaining(remaining)}.`;
 
   const scope = card.signal.requiredScope;
   const description = card.signal.errorDescription;
