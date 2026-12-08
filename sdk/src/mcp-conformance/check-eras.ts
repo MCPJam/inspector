@@ -157,6 +157,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   // 2025-03-26 has no `outputSchema`: see CHECK_FIRST_PROTOCOL_VERSION.
   "modern-tool-output-schema-conformant": ["legacy", "modern"],
   "modern-logs-require-log-level": ["modern"],
+  "modern-stream-notifications-relate-to-request": ["modern"],
   "modern-subscription-ack-precedes-notifications": ["modern"],
   "modern-subscription-filter-and-tagging": ["modern"],
   "wire-schema-valid": ["legacy", "modern"],
