@@ -157,6 +157,19 @@ describe("Sign-in details", () => {
     );
   });
 
+  it("says the client signs in again when the mock issues no refresh tokens", async () => {
+    const sheet = open(
+      signIn({ tokens: { accessTokenSeconds: 3600, refreshTokens: false, refreshTokenDays: 0 } }),
+      { canEndOthers: false, signIns: [runs] },
+    );
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: "Expire access token" }));
+    });
+    expect(state.toast.success).toHaveBeenCalledWith(
+      "The access token for MCPJam runs expired. Rounds can't run until you sign in to the mock again.",
+    );
+  });
+
   it("says when the access token couldn't be expired", async () => {
     state.mutations["mockSignIn:expireMockSignIn"] = vi.fn().mockRejectedValue(new Error("MOCK_SIGN_IN_NOT_FOUND"));
     const sheet = open(signIn(), { canEndOthers: false, signIns: [runs] });
@@ -193,7 +206,7 @@ describe("Sign-in details", () => {
   it("shows how the mock asks, with sources, Before sign-in, and the address", () => {
     const sheet = open(signIn({ ask: "when-needed" }), { canEndOthers: false, signIns: [runs] });
     const asks = section(sheet, "How the mock asks");
-    expect(asks.getByText("When a client calls a tool that needs a scope, with an HTTP 401.")).toBeTruthy();
+    expect(asks.getByText("When a client calls a tool that needs a scope, by refusing the request.")).toBeTruthy();
     const before = asks.getByText("Anyone can list the mock's tools.", { exact: false });
     expect(before.textContent).toBe(
       "Anyone can list the mock's tools. list_products answers from saved answers. search_catalog makes live calls to Acme Orders with no credentials.",

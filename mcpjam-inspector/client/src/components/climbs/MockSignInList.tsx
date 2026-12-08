@@ -186,10 +186,13 @@ export function MockSignInList({
   list,
   yours,
   signIn,
+  refreshTokens,
 }: {
   list: MockSignIns | null | undefined;
   yours: YourMockSignIn;
   signIn: MockSignInAction;
+  /** Whether the mock issues refresh tokens, so an expired token recovers. */
+  refreshTokens: boolean;
 }) {
   const expire = useMutation(expireMockSignIn);
   const end = useMutation(endMockSignIn);
@@ -215,7 +218,9 @@ export function MockSignInList({
     try {
       await expire({ signInId: row.id });
       toast.success(
-        `The access token for ${name} expired. Its next call refreshes it.`,
+        `The access token for ${name} expired. ${
+          refreshTokens ? "Its next call refreshes it." : endBody(row)
+        }`,
       );
     } catch {
       toast.error(`Couldn't expire the access token for ${name}. Try again.`);

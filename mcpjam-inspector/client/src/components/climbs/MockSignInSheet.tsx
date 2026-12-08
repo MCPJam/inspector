@@ -103,7 +103,7 @@ function HowTheMockAsks({
             ? "As soon as a client connects"
             : "When a client calls a tool that needs a scope"}
           {challenge === "http"
-            ? ", with an HTTP 401."
+            ? ", by refusing the request."
             : ", in the tool result."}
         </p>
       </Field>
@@ -244,6 +244,7 @@ export function MockSignInSheet({
               list={list}
               yours={mock.signIn.yours}
               signIn={signIn}
+              refreshTokens={mock.signIn.tokens.refreshTokens}
             />
           </Section>
           <Section title="Faults">
