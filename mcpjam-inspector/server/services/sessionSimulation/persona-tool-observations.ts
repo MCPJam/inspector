@@ -1,5 +1,6 @@
 import { redactSensitiveValue } from "@mcpjam/sdk";
 import type { ModelMessage } from "ai";
+import { SANDBOX_BASH_TOOL_NAME } from "../../utils/built-in-tools/sandbox-bash.js";
 
 const MAX_RESULTS = 8;
 const MAX_TOOL_NAME_CHARS = 160;
@@ -35,8 +36,15 @@ export function formatPersonaToolObservations(
         output.type === "execution-denied" ||
         (typeof value === "object" &&
           value !== null &&
-          "isError" in value &&
-          value.isError === true);
+          (("isError" in value && value.isError === true) ||
+            (part.toolName === SANDBOX_BASH_TOOL_NAME &&
+              "exitCode" in value &&
+              typeof value.exitCode === "number" &&
+              value.exitCode !== 0 &&
+              "stdout" in value &&
+              typeof value.stdout === "string" &&
+              "stderr" in value &&
+              typeof value.stderr === "string")));
       const preview = JSON.stringify(redactSensitiveValue(value)) ?? "";
       const tool = JSON.stringify(
         String(redactSensitiveValue(part.toolName)).slice(
