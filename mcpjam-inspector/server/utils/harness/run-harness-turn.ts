@@ -5371,11 +5371,16 @@ export async function runHarnessTurn(
       // A bridge's typed provider failure is a PLAIN OBJECT (the harness wire
       // flattens Error instances), so `String(err)` would read
       // "[object Object]". Its structured fields ride separately below.
-      const errorText = livenessFailed && !unconfirmedCheckpoint
+      const rawErrorText = livenessFailed && !unconfirmedCheckpoint
         ? "This turn lost access to its runtime. Check any tool results before trying again."
         : harnessFailureMessageOf(err);
       const evidence = harnessFailureEvidenceOf(err) ?? rawProviderEvidence;
       const typedEvidence = await org.failedTurnEvidence(evidence, modelInvoked);
+      const errorText = !livenessFailed && sourceType === "direct" &&
+        modelEndpoint === "platform" && typedEvidence?.source === "harness_runtime" &&
+        typedEvidence.code === "spend_admission"
+        ? `Couldn't run ${harnessAdapter.displayName}. Your current plan doesn't cover this request with the credits available. Choose another client or ask an organization admin to review your plan and credits.`
+        : rawErrorText;
       // A runtime's provider failure says whose endpoint it came from.
       const failureEvidence =
         typedEvidence?.source === "harness_runtime" && modelEndpoint
@@ -5424,7 +5429,7 @@ export async function runHarnessTurn(
       }
       onEngineError?.({
         message: errorText,
-        rawText: errorText,
+        rawText: rawErrorText,
         ...(unconfirmedCheckpoint ? { code: ApiFormCommitUnconfirmedError.code } : {}),
         promptIndex,
         // This catch covers the WHOLE turn, preparation included: the throws
