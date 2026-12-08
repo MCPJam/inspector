@@ -2090,6 +2090,12 @@ export async function runSyntheticHostSession(
         }
       }
       if (failedTurn) throw failedTurn;
+      // Nobody here can approve the call this turn needed. Another persona
+      // turn ("approve") would only meet the same refusal, so the session ends.
+      if (persistTurnTrace?.spans.some((span) => span.clientDenial === "refused")) {
+        logger.info("[sessionSimulation.runner] session ended: a call needed an approver", { runId, chatSessionId, promptIndex: turn });
+        break;
+      }
     }
 
     // The success path must have exercised the assistant. In particular, an
