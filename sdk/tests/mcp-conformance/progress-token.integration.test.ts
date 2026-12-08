@@ -23,6 +23,7 @@ import {
 } from "../../src/server-features/check-intrusiveness.js";
 import { checkRef } from "../../src/server-features/check-map/index.js";
 import { conformanceCheckSourceUrl } from "../../src/conformance-sources.js";
+import { isTimedOutCheck } from "../../src/conformance-timeout.js";
 
 const ID: MCPCheckId = "progress-token-from-active-request";
 const TOOL = "hello";
@@ -54,6 +55,12 @@ interface ServerOptions {
   listenBreaks?: boolean;
   /** (2026-07-28) The listen request never reaches the server. */
   listenUnreachable?: boolean;
+  /** Send the progress and the answer as one JSON-RPC batch in one event. */
+  batch?: boolean;
+  /** Send the progress, then keep the call open with no answer. */
+  hang?: boolean;
+  /** Send the progress, then hand the answer to polling with `retry: 1000`. */
+  pollLater?: boolean;
 }
 
 interface Sent {
@@ -201,7 +208,41 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
               id: message.id,
               result: complete({ content: [{ type: "text", text: "Done" }] }),
             };
-        return sse([...frames, answer], options.callError?.status ?? 200);
+        const status = options.callError?.status ?? 200;
+        if (options.pollLater) {
+          // The stream closes with no answer and asks for a call-back later
+          // than the check's deadline allows.
+          const body = frames
+            .map(
+              (frame, index) =>
+                `id: ev-${index + 1}\nretry: 1000\nevent: message\ndata: ${JSON.stringify(frame)}\n\n`
+            )
+            .join("");
+          return new Response(body, {
+            status,
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        }
+        if (options.hang) {
+          // The progress arrives, then the tool works past the deadline.
+          const body = frames
+            .map((frame) => `event: message\ndata: ${JSON.stringify(frame)}\n\n`)
+            .join("");
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(body));
+                init?.signal?.addEventListener("abort", () =>
+                  controller.error(new DOMException("aborted", "AbortError"))
+                );
+              },
+            }),
+            { status, headers: { "Content-Type": "text/event-stream" } }
+          );
+        }
+        return options.batch
+          ? sse([[...frames, answer]], status)
+          : sse([...frames, answer], status);
       }
       default:
         return json({ error: { code: -32601, message: "Method not found" } });
@@ -217,6 +258,7 @@ async function run(options: {
     toolName: string;
     arguments?: Record<string, unknown>;
   } | null;
+  checkTimeout?: number;
 }): Promise<{ check: MCPCheckResult; sent: Sent[] }> {
   const sent: Sent[] = [];
   const progressProbe =
@@ -228,7 +270,7 @@ async function run(options: {
     protocolVersion: options.version,
     checkIds: [ID],
     readinessIds: [],
-    checkTimeout: 5_000,
+    checkTimeout: options.checkTimeout ?? 5_000,
     ...(progressProbe ? { progressProbe } : {}),
     fetchFn: progressServer(options.server ?? {}, sent),
     __suppressTelemetry: true,
@@ -467,6 +509,88 @@ describe("audit-23a on the 2026-07-28 listen stream", () => {
       "tools/call",
     ]);
   });
+});
+
+describe("audit-23a and JSON-RPC batches", () => {
+  it("passes on the call's own token inside a 2025-03-26 batch", async () => {
+    const { check, sent } = await run({
+      version: "2025-03-26",
+      server: { own: 2, batch: true },
+    });
+
+    expect(verdict(check)).toBe("passed");
+    expect(check.details).toMatchObject({ progressTokens: [TOKEN, TOKEN] });
+    expect(calls(sent)).toHaveLength(1);
+    // The answer was in the batch, so no call-back stream is opened.
+    expect(sentOf(sent, "GET")).toHaveLength(0);
+  });
+
+  it("fails on a foreign token inside a 2025-03-26 batch", async () => {
+    const { check } = await run({
+      version: "2025-03-26",
+      server: { own: 1, others: ["nobody"], batch: true },
+    });
+
+    expect(verdict(check)).toBe("failed");
+    expect(check.details).toMatchObject({ foreignTokens: ["nobody"] });
+  });
+
+  it("does not read a batch on 2025-11-25, which has none", async () => {
+    const { check } = await run({
+      version: "2025-11-25",
+      server: { others: ["nobody"], batch: true },
+    });
+
+    expect(verdict(check)).toBe("could-not-run");
+  });
+});
+
+describe("audit-23a when the call outlasts the deadline", () => {
+  const versions = ["2025-03-26", "2025-11-25", "2026-07-28"] as const;
+
+  it.each(versions)(
+    "could not run when only the call's own token arrived in time (%s)",
+    async (version) => {
+      const { check, sent } = await run({
+        version,
+        server: { own: 1, hang: true },
+        checkTimeout: 300,
+      });
+
+      expect(verdict(check)).toBe("could-not-run");
+      expect(isTimedOutCheck(check)).toBe(true);
+      expect(check.details).toMatchObject({ progressTokens: [TOKEN] });
+      // A local deadline is not a server handoff to polling.
+      expect(sentOf(sent, "GET")).toHaveLength(0);
+    }
+  );
+
+  it("could not run when the answer is handed to polling past the deadline", async () => {
+    const { check, sent } = await run({
+      version: "2025-11-25",
+      server: { own: 1, pollLater: true },
+      checkTimeout: 300,
+    });
+
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("asked to be called back after 1000 ms");
+    expect(check.details).toMatchObject({ progressTokens: [TOKEN] });
+    expect(sentOf(sent, "GET")).toHaveLength(0);
+  });
+
+  it.each(versions)(
+    "still fails on a foreign token that arrived in time (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { own: 1, others: ["nobody"], hang: true },
+        checkTimeout: 300,
+      });
+
+      expect(verdict(check)).toBe("failed");
+      expect(check.details).toMatchObject({ foreignTokens: ["nobody"] });
+    }
+  );
 });
 
 describe("audit-23a on the 2025 wire", () => {

@@ -218,9 +218,11 @@ export interface MCPConformanceConfig {
     arguments?: Record<string, unknown>;
   };
   /**
-   * Tool the progress checks each call with a `progressToken` to read the
-   * server's progress notifications. Pick one that reports progress at least
-   * twice so all the checks can run. Opt-in for the
+   * Tool the progress checks call with a `progressToken` to read the server's
+   * progress notifications. The ordering check calls it once. The other
+   * progress checks call it again on modern when the server asks for a retry
+   * (HTTP 400 / JSON-RPC -32020), so pick one that is safe to call more than
+   * once and reports progress at least twice. Opt-in for the
    * same reason as {@link MCPConformanceConfig.inputRequiredProbe}: no
    * metadata says which tool reports progress or is safe to call.
    *

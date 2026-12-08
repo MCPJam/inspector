@@ -21,6 +21,7 @@
 import {
   dispatched,
   jsonRpcNotifications,
+  unbatched,
   type RawHttpResult,
 } from "../raw-http.js";
 import type { MCPCheckResult } from "../types.js";
@@ -31,7 +32,11 @@ import {
   notApplicableResult,
   passedResult,
 } from "./helpers.js";
-import { callProblemResult, type ProgressProbe } from "./progress-values.js";
+import {
+  callProblemResult,
+  cutOffByDeadline,
+  type ProgressProbe,
+} from "./progress-values.js";
 
 type CheckMetadata = Parameters<typeof passedResult>[0];
 
@@ -93,7 +98,9 @@ export async function gradeProgressToken(
   const evidence = (response: RawHttpResult) => ({
     probedTool: tool.toolName,
     progressToken: token,
-    progressTokens: progressTokens(jsonRpcNotifications(dispatched(response))),
+    progressTokens: progressTokens(
+      jsonRpcNotifications(dispatched(unbatched(response)))
+    ),
     httpStatus: response.status,
   });
   if (result && attempts.length === 0) attempts.push(result);
@@ -109,7 +116,7 @@ export async function gradeProgressToken(
         { ...details, foreignTokens: foreign }
       );
     }
-    if (details.progressTokens.length > 0) {
+    if (details.progressTokens.length > 0 && !cutOffByDeadline(attempt)) {
       pass ??= passedResult(meta, Date.now() - startedAt, details);
     }
   }

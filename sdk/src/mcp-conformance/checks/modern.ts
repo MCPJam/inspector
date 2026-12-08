@@ -3086,6 +3086,7 @@ async function runProgressCheck(
       {
         tool,
         signal: ctx.config.signal,
+        checkTimeout: ctx.config.checkTimeout,
         callTool: async (fixture, progressToken, callId, attempts) => {
           const options = {
             id: callId,
@@ -3098,7 +3099,9 @@ async function runProgressCheck(
             progressToken,
             observeSse: true,
           };
-          if (!observeCompletion) return modernToolCall(ctx, state, options, attempts);
+          if (!observeCompletion) {
+            return modernToolCall(ctx, state, options, attempts);
+          }
           const schema = await toolInputSchema(ctx, state, options.name);
           return modernProbe(ctx, {
             ...options,
