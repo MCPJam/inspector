@@ -67,7 +67,7 @@ export const listMockSignInsOperation: PlatformOperation<
   readOnly: true,
   permalink: noPermalink(
     "route-not-addressable",
-    "Sign-ins show on a climb's page, which a mock does not name."
+    "Sign-ins show on a climb's page, which a mock does not name. Owed route: servers/:mockId/sign-ins."
   ),
   inputSchema: listInput,
   async execute(input, context) {
