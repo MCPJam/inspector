@@ -43,11 +43,14 @@ function matchingReply(response: RawHttpResult) {
     }
     const error = property(message, "error");
     const code = property(error, "code");
-    if (typeof code === "number") {
-      const message = property(error, "message");
-      return { error: { code, message: typeof message === "string" ? message : undefined } };
+    const errorMessage = property(error, "message");
+    if (typeof code === "number" && typeof errorMessage === "string") {
+      return { error: { code, message: errorMessage } };
     }
-    if (property(message, "result") !== undefined) return { hasResult: true };
+    const result = property(message, "result");
+    if (result !== null && typeof result === "object" && !Array.isArray(result)) {
+      return { hasResult: true };
+    }
   }
   return undefined;
 }

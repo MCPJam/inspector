@@ -140,7 +140,11 @@ describe("S488: absent tool parameter headers", () => {
     ["a bare result", () => ({ result: {} })],
     ["a result without an id", () => ({ jsonrpc: "2.0", result: {} })],
     ["a result with the wrong id", (id: number) => ({ jsonrpc: "2.0", id: id + 1, result: {} })],
+    ["a null result", (id: number) => ({ jsonrpc: "2.0", id, result: null })],
     ["a bare error", () => ({ error: { code: -32020, message: "Header missing" } })],
+    ["a HeaderMismatch without an error message", (id: number) => ({
+      jsonrpc: "2.0", id, error: { code: -32020 },
+    })],
     ["an error with the wrong id", (id: number) => ({
       jsonrpc: "2.0", id: id + 1, error: { code: -32020, message: "Header missing" },
     })],
