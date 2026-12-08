@@ -477,6 +477,8 @@ async function modernProbe(
      */
     headerNameTransform?: (name: string) => string;
     envelopeVersion?: string;
+    /** Keep the SSE frames read before the deadline. See `rawRequest`. */
+    observeSse?: boolean;
   }
 ): Promise<RawHttpResult> {
   const version = protocolVersion(ctx);
@@ -507,6 +509,7 @@ async function modernProbe(
       clientCapabilities: options.clientCapabilities,
       logLevel: options.logLevel,
     }),
+    observeSse: options.observeSse,
   });
 }
 
@@ -2986,7 +2989,10 @@ async function runInputRequiredMethods(
 
 /**
  * S233; the grading lives in `server-requests-on-stream.ts`. The shared
- * `server/discover` is graded as it came back, a JSON-RPC error included.
+ * `server/discover` is graded as it came back, a JSON-RPC error included. When
+ * its SSE body broke off, as it does when the server holds the stream open
+ * awaiting a reply to its own request, it is asked again keeping the frames
+ * read before the deadline.
  */
 async function runNoServerRequestsOnStream(
   ctx: RawHttpCheckContext,
@@ -2995,11 +3001,16 @@ async function runNoServerRequestsOnStream(
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-no-server-requests-on-stream"];
   try {
-    return runNoServerRequestsOnStreamCheck(
-      meta,
-      await discoverOnce(ctx, state),
-      startedAt
-    );
+    const shared = await discoverOnce(ctx, state);
+    const discover =
+      shared.sse && shared.bodyError !== undefined
+        ? await modernProbe(ctx, {
+            id: 7233,
+            method: "server/discover",
+            observeSse: true,
+          })
+        : shared;
+    return runNoServerRequestsOnStreamCheck(meta, discover, startedAt);
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
     if (isUnreachable(error)) {

@@ -61,6 +61,10 @@ async function run(
     stream?: string[];
     before?: Record<string, unknown[]>;
     noAnswer?: string[];
+    /** Keep these streams open after `before`, as a server awaiting a reply does. */
+    holdOpen?: string[];
+    /** Answer these methods under an id the client never sent. */
+    wrongId?: string[];
     status?: number;
     hang?: string;
     checkTimeout?: number;
@@ -97,6 +101,24 @@ async function run(
       const response = await handler.fetch(request);
       if (!options.stream?.includes(method)) return response;
       const answer = (await response.json()) as Json;
+      if (options.wrongId?.includes(method)) answer.id = "not-the-request";
+      if (options.holdOpen?.includes(method)) {
+        const frames = (options.before?.[method] ?? []).map(event).join("");
+        const signal = init?.signal;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(frames));
+            const abort = () =>
+              controller.error(signal?.reason ?? new Error("aborted"));
+            if (signal?.aborted) abort();
+            signal?.addEventListener("abort", abort);
+          },
+        });
+        return new Response(body, {
+          status: response.status,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
       const body = [
         ...(options.before?.[method] ?? []).map(event),
         ...(options.noAnswer?.includes(method) ? [] : [event(answer)]),
@@ -222,6 +244,31 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
       noAnswer: ["server/discover"],
     });
     expect(verdict(check)).toBe("failed");
+  });
+
+  it("fails a request on a stream held open awaiting the client's reply", async () => {
+    const { check } = await run({
+      stream: ["server/discover"],
+      before: { "server/discover": [PROGRESS, ELICIT] },
+      holdOpen: ["server/discover"],
+      checkTimeout: 300,
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details?.serverRequests).toEqual([
+      { method: "elicitation/create", id: "srv-1", answering: "server/discover" },
+    ]);
+  });
+
+  it("could not run when the stream answers under another request's id", async () => {
+    const { check } = await run({
+      stream: ["server/discover"],
+      before: { "server/discover": [PROGRESS] },
+      wrongId: ["server/discover"],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toBe(
+      "The SSE stream answering server/discover ended before its final response, so the rest of the stream could not be checked"
+    );
   });
 
   it("could not run (Warning) when server/discover times out", async () => {

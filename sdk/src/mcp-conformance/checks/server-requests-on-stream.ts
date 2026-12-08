@@ -64,11 +64,13 @@ function serverRequest(
   return { method: record.method, id: record.id, answering };
 }
 
-function isResponse(message: unknown): boolean {
+/** With `id`, only the response to that request counts. */
+function isResponse(message: unknown, id?: unknown): boolean {
   const record = asRecord(message);
   return (
     record !== undefined &&
     "id" in record &&
+    (id === undefined || record.id === id) &&
     record.method === undefined &&
     ("result" in record || "error" in record)
   );
@@ -122,7 +124,8 @@ export function runNoServerRequestsOnStreamCheck(
       details
     );
   }
-  if (!messages.some(isResponse)) {
+  const requestId = asRecord(discover.exchange.request.json)?.id;
+  if (!messages.some((message) => isResponse(message, requestId))) {
     return couldNotRunResult(
       meta,
       `The SSE stream answering ${DISCOVER} ended before its final response, so the rest of the stream could not be checked`,
