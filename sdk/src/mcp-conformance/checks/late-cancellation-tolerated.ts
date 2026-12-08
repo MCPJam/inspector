@@ -60,11 +60,14 @@ function isReplyTo(
   );
 }
 
-function matchingReply(response: RawHttpResult, id: number, version: string) {
-  const messages = response.sse
+function responseMessages(response: RawHttpResult, version: string) {
+  return response.sse
     ? response.sse.flatMap((event) => sseMessagePayloads(event, version))
     : jsonRpcMessages(response);
-  return messages.find(
+}
+
+function matchingReply(response: RawHttpResult, id: number, version: string) {
+  return responseMessages(response, version).find(
     (message): message is Record<string, unknown> => isReplyTo(message, id)
   );
 }
@@ -150,14 +153,18 @@ export async function runLateCancellationCheck(ctx: RawHttpCheckContext) {
         params: { requestId: completedId },
       },
     });
+    const hasCancellationError = responseMessages(
+      cancellation,
+      protocolVersion
+    ).some((message) => jsonRpcError({ json: message }) !== undefined);
     if (
       cancellation.status < 200 ||
       cancellation.status >= 300 ||
-      jsonRpcError(cancellation)
+      hasCancellationError
     ) {
       return couldNotRunResult(
         meta,
-        answeredInFrontOfServer(cancellation)
+        !hasCancellationError && answeredInFrontOfServer(cancellation)
           ? inFrontOfServerMessage("The cancellation notification", cancellation)
           : `The server rejected the cancellation notification (HTTP ${cancellation.status}).`,
         { status: cancellation.status }

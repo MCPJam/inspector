@@ -31,6 +31,7 @@ async function run(
     | "baseline-error"
     | "cancel-rejected"
     | "cancel-error-200"
+    | "cancel-batch-error-200"
     | "unrelated"
     | "sse"
     | "sse-batch"
@@ -110,6 +111,19 @@ async function run(
         case "notifications/initialized":
           return new Response(null, { status: 202 });
         case "notifications/cancelled":
+          if (mode === "cancel-batch-error-200") {
+            return new Response(
+              `data: ${JSON.stringify([
+                { jsonrpc: "2.0", method: "notifications/message" },
+                {
+                  jsonrpc: "2.0",
+                  id: null,
+                  error: { code: -32602, message: "Cancellation rejected" },
+                },
+              ])}\n\n`,
+              { headers: { "Content-Type": "text/event-stream" } }
+            );
+          }
           if (mode === "cancel-rejected" || mode === "cancel-error-200")
             return Response.json(
               {
@@ -324,6 +338,18 @@ describe(ID, () => {
       status: "skipped",
       skipReason: "could-not-run",
       error: { message: expect.stringContaining(`HTTP ${status}`) },
+    });
+    expect(sent.filter(({ body }) => body?.method === "ping")).toHaveLength(1);
+  });
+
+  it("does not grade a follow-up after a March SSE batch rejects cancellation", async () => {
+    const { check, sent } = await run("2025-03-26", "cancel-batch-error-200");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: {
+        message: "The server rejected the cancellation notification (HTTP 200).",
+      },
     });
     expect(sent.filter(({ body }) => body?.method === "ping")).toHaveLength(1);
   });
