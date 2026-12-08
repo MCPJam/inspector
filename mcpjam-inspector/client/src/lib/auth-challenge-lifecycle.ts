@@ -371,8 +371,13 @@ async function decideAuthChallengePresentation(
         ? "Sign-in connects the server, but the tool does not run automatically."
         : explanation,
     expiresAt: Date.now() + SCOPE_STEP_UP_LIVE_TTL_MS,
-    ...(decision.action === "prompt" && replay && !manualToolRerun
-      ? { replay }
+    ...(decision.action === "prompt" && replay
+      ? {
+          replay:
+            manualToolRerun && replay.kind === "tool"
+              ? { ...replay, restoreOnly: true }
+              : replay,
+        }
       : {}),
     ...(input.connectionId ? { connectionId: input.connectionId } : {}),
     ...(input.onConnect ? { onConnect: input.onConnect } : {}),

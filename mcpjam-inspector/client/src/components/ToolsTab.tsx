@@ -1231,6 +1231,11 @@ export function ToolsTab({
       surface: "tools",
     });
     if (!pending) return;
+    if (pending.descriptor.kind === "tool" && pending.descriptor.restoreOnly) {
+      restoreReplaySelection(pending.descriptor);
+      clearPendingDirectScopeStepUpReplay(pending);
+      return;
+    }
     replayToolCall(pending);
   }, [isServerConnected, serverName]);
 

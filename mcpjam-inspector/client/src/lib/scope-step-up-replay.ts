@@ -21,6 +21,7 @@ export type DirectScopeStepUpReplayDescriptor = {
       serverName: string;
       toolName: string;
       parameters: Record<string, unknown>;
+      restoreOnly?: true;
       taskOptions?: { ttl?: number };
       allowTaskResult?: boolean;
     }

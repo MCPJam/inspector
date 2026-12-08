@@ -194,17 +194,26 @@ function signal(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function runTool(name: string, readOnlyHint = true, toolServer = server) {
+async function runTool(
+  name: string,
+  readOnlyHint = true,
+  toolServer = server,
+  orderId?: string,
+) {
   mockListTools.mockResolvedValue({
     tools: [
       {
         name,
-        inputSchema: { type: "object", properties: {} },
+        inputSchema: {
+          type: "object",
+          properties: orderId ? { orderId: { type: "string" } } : {},
+          ...(orderId ? { required: ["orderId"] } : {}),
+        },
         annotations: { readOnlyHint },
       },
     ],
   });
-  render(
+  const view = render(
     <ToolsTab
       serverConfig={serverConfig}
       serverName="orders"
@@ -213,10 +222,16 @@ async function runTool(name: string, readOnlyHint = true, toolServer = server) {
   );
   await waitFor(() => expect(screen.getByText(name)).toBeInTheDocument());
   fireEvent.click(screen.getByText(name));
+  if (orderId) {
+    fireEvent.change(await screen.findByPlaceholderText("Enter orderId"), {
+      target: { value: orderId },
+    });
+  }
   await waitFor(() =>
     expect(screen.getByRole("button", { name: /^run/i })).toBeInTheDocument(),
   );
   fireEvent.click(screen.getByRole("button", { name: /^run/i }));
+  return view;
 }
 
 describe("ToolsTab mid-session sign-in", () => {
@@ -262,7 +277,7 @@ describe("ToolsTab mid-session sign-in", () => {
     expect(sessionStorage.getItem("mcp-scope-step-up-replay-v1")).toBeNull();
   });
 
-  it("connects a saved-secret server without replaying a write tool", async () => {
+  it("restores a saved-secret tool form without replaying its write", async () => {
     const savedServer = { ...server, hasClientSecret: true };
     initiateOAuthMock.mockImplementationOnce(async (options) => {
       await options.onAuthorizationRedirect?.({ state: "member-sign-in" });
@@ -275,9 +290,10 @@ describe("ToolsTab mid-session sign-in", () => {
         authChallenge: signal(),
       })
       .mockResolvedValueOnce({
+        status: "completed",
         result: { content: [{ type: "text", text: "order-updated" }] },
       });
-    await runTool("update_order", false, savedServer);
+    const view = await runTool("update_order", false, savedServer, "order-123");
     expect(await screen.findByTestId("auth-challenge-card")).toHaveTextContent(
       "After you sign in, select Run to try again.",
     );
@@ -286,16 +302,30 @@ describe("ToolsTab mid-session sign-in", () => {
       expect(
         await connectAuthChallenge(card, savedServer, { isTrusted: true }),
       ).toEqual({ kind: "started" });
-      await settleSignInCallback(savedServer.name, {
-        state: "member-sign-in",
-        credentialId: "member-credential",
-      });
     });
+    view.unmount();
+    await settleSignInCallback(savedServer.name, {
+      state: "member-sign-in",
+      credentialId: "member-credential",
+    });
+    render(
+      <ToolsTab
+        serverConfig={serverConfig}
+        serverName="orders"
+        server={savedServer}
+      />,
+    );
+    expect(await screen.findByDisplayValue("order-123")).toBeVisible();
     expect(sessionStorage.getItem("mcp-scope-step-up-replay-v1")).toBeNull();
     expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     await waitFor(() => expect(mockExecuteToolApi).toHaveBeenCalledTimes(2));
+    expect(mockExecuteToolApi.mock.lastCall?.slice(0, 3)).toEqual([
+      "orders",
+      "update_order",
+      { orderId: "order-123" },
+    ]);
   });
 
   it("shows only the card for a hosted sign-in refusal, not a 403 error panel", async () => {
