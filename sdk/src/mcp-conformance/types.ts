@@ -31,6 +31,7 @@ export const MCP_CHECK_IDS = [
   "ping",
   "meta-key-prefix-format",
   "meta-key-prefix-label-edges",
+  "meta-key-prefix-label-chars",
   "logging-set-level",
   "logging-capability-declared",
   "completion-complete",

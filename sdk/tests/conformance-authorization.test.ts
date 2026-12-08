@@ -146,6 +146,7 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(result.profile?.pendingCheckIds).toEqual([
       "completions-capability-declared",
       "late-cancellation-tolerated",
+      "meta-key-prefix-label-chars",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
       "progress-only-while-in-progress",

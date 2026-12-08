@@ -56,6 +56,7 @@ describe("MCPConformanceTest", () => {
         const applies = appliesToThisServer(check.id);
         const expectedStatus =
           applies &&
+          check.id !== "meta-key-prefix-label-chars" &&
           check.id !== LOGGING_CAPABILITY_CHECK &&
           check.id !== PROMPT_RESOURCE_URI_CHECK &&
           check.id !== PROMPT_MIME_CHECK &&
@@ -142,6 +143,7 @@ describe("MCPConformanceTest", () => {
         pendingCheckIds: [
           "completions-capability-declared",
           "late-cancellation-tolerated",
+          "meta-key-prefix-label-chars",
           "modern-no-server-requests-on-stream",
           "modern-param-header-not-expected-when-absent",
           "progress-only-while-in-progress",
