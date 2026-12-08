@@ -19,6 +19,8 @@ import {
 const logProbe = { toolName: "echo", arguments: { message: "hi" } };
 const inputRequiredProbe = { toolName: "ask" };
 const loggingCapabilityProbe = { toolName: "capability-log" };
+const streamNotificationsProbe = { toolName: "stream-log" };
+const S494 = "modern-stream-notifications-relate-to-request";
 const tasksProbe = {
   toolName: "long-job",
   arguments: { seconds: 2 },
@@ -92,7 +94,17 @@ describe("probesForRun", () => {
     ).toEqual({ logProbe });
   });
 
+  it("routes the stream notifications check's tool separately", () => {
+    const probes = { logProbe, streamNotificationsProbe };
+    expect(probesForRun(probes, [S494], "2026-07-28")).toEqual(probes);
+    expect(probesForRun(probes, [S494], "2025-11-25")).toEqual({});
+    expect(
+      probesForRun(probes, ["modern-logs-require-log-level"], "2026-07-28"),
+    ).toEqual({ logProbe });
+  });
+
   it("maps each check to the tool it calls", () => {
+    expect(probeKeyFor(S494)).toBe("logProbe");
     expect(probeKeyFor("logging-capability-declared")).toBe("logProbe");
     expect(probeKeyFor("modern-logs-require-log-level")).toBe("logProbe");
     expect(probeKeyFor("readiness-log-level-filtering")).toBe("logProbe");
@@ -233,6 +245,25 @@ describe("probesAfterRun", () => {
       ),
     ).toEqual(draft);
   });
+
+  it("keeps the stream notifications override unless that check ran", () => {
+    const saved = { streamNotificationsProbe };
+    const draft = { streamNotificationsProbe: { toolName: "new-stream-log" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-logs-require-log-level"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S494] }, "2025-11-25"),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S494] }, "2026-07-28"),
+    ).toEqual(draft);
+  });
 });
 
 describe("useConformanceProbeStore", () => {
@@ -267,6 +298,17 @@ describe("useConformanceProbeStore", () => {
     expect(next.result.current.probesFor("alpha")).toEqual({
       loggingCapabilityProbe,
     });
+  });
+  it("keeps the stream notifications check's tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const { result } = renderHook(() => useConformanceProbeStore());
+    act(() => result.current.setProbes("alpha", { streamNotificationsProbe }));
+    expect(result.current.probesFor("alpha")).toEqual({
+      streamNotificationsProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
   });
   it("keeps the OAuth insufficient-scope tool and scope out of browser storage", () => {
     // The server's saved inputs in the backend are the only copy.
@@ -525,5 +567,27 @@ describe("the log level filtering advice's own tool", () => {
     const store = renderHook(() => useConformanceProbeStore());
     act(() => store.result.current.setProbes("log-override-test", after));
     expect(readStoredProbes("log-override-test")).toEqual({ logLevelOverride });
+  });
+});
+
+describe("stream notifications check input (S494)", () => {
+  const STREAM_CHECK = "modern-stream-notifications-relate-to-request";
+
+  it("is set by the shared logging tool when it has no tool of its own", () => {
+    expect(
+      probeInputStatus(STREAM_CHECK, { logProbe: { toolName: "modern-log" } }),
+    ).toBe("set");
+  });
+
+  it("is set by its own tool alone", () => {
+    expect(
+      probeInputStatus(STREAM_CHECK, {
+        streamNotificationsProbe: { toolName: "emit-log" },
+      }),
+    ).toBe("set");
+  });
+
+  it("is missing when neither tool is chosen", () => {
+    expect(probeInputStatus(STREAM_CHECK, {})).toBe("missing");
   });
 });

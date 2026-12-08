@@ -10,6 +10,10 @@
  * `harness-server-skills.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  SYNTHETIC_SESSION_APPROVAL_DENIAL,
+  refusedCallResult,
+} from "@/shared/tool-approval";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type {
   HarnessV1,
@@ -376,7 +380,7 @@ describe("MCPJam's own bash on a turn with a server skill", () => {
  * surface applies it, and whether anyone answers.
  */
 describe("a harness turn under the approval policy", () => {
-  const DENIAL = "approval-denied (synthetic session)";
+  const DENIAL = SYNTHETIC_SESSION_APPROVAL_DENIAL;
   const SWARM = {
     sourceType: "swarm",
     approvalMode: "auto-deny",
@@ -422,9 +426,9 @@ describe("a harness turn under the approval policy", () => {
       { execute: (input: unknown, options: unknown) => Promise<unknown> }
     >;
     expect(agent.toolApproval).toBeUndefined();
-    await expect(tools.write_record!.execute({}, {})).resolves.toEqual({
-      error: DENIAL,
-    });
+    await expect(tools.write_record!.execute({}, {})).resolves.toEqual(
+      refusedCallResult(),
+    );
     expect(write.execute).not.toHaveBeenCalled();
     await expect(tools.read_record!.execute({}, {})).resolves.toBe("read");
   });
@@ -443,9 +447,9 @@ describe("a harness turn under the approval policy", () => {
       string,
       { execute: (input: unknown, options: unknown) => Promise<unknown> }
     >;
-    await expect(tools.workspace_write!.execute({}, {})).resolves.toEqual({
-      error: DENIAL,
-    });
+    await expect(tools.workspace_write!.execute({}, {})).resolves.toEqual(
+      refusedCallResult(),
+    );
     expect(always.execute).not.toHaveBeenCalled();
     await expect(tools.read_record!.execute({}, {})).resolves.toBe("read");
   });

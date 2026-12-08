@@ -146,6 +146,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-method-header-mismatch": ["modern"],
   "modern-name-header-mismatch": ["modern"],
   "modern-param-header-missing-rejected": ["modern"],
+  "progress-values-increase": ["legacy", "modern"],
   "modern-unsupported-version-error": ["modern"],
   "modern-missing-method-header-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
@@ -158,6 +159,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   // 2025-03-26 has no `outputSchema`: see CHECK_FIRST_PROTOCOL_VERSION.
   "modern-tool-output-schema-conformant": ["legacy", "modern"],
   "modern-logs-require-log-level": ["modern"],
+  "modern-stream-notifications-relate-to-request": ["modern"],
   "modern-subscription-ack-precedes-notifications": ["modern"],
   "modern-subscription-filter-and-tagging": ["modern"],
   "wire-schema-valid": ["legacy", "modern"],

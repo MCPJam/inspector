@@ -134,10 +134,12 @@ export interface ConformanceProfile {
  * v2026-12-06.8 adds the S231 error response id check.
  * v2026-12-06.9 adds the S126 missing Mcp-Param header check.
  * v2026-12-06.10 adds the S147 input required only on supported requests check.
+ * v2026-12-06.11 adds the S494 stream notifications belong to the request check.
+ * v2026-12-07.1 adds the S304 progress values increase check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-06.10",
+  version: "2026-12-07.1",
   scored: [
     "server-initialize",
     "ping",
@@ -179,12 +181,14 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-method-header-mismatch",
     "modern-name-header-mismatch",
     "modern-param-header-missing-rejected",
+    "progress-values-increase",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
     "modern-input-requests-known-kinds",
     "modern-removed-methods-not-found",
     "modern-resource-not-found-invalid-params",
     "modern-logs-require-log-level",
+    "modern-stream-notifications-relate-to-request",
     "modern-subscription-ack-precedes-notifications",
     "modern-subscription-filter-and-tagging",
     "wire-schema-valid",

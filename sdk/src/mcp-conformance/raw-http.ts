@@ -301,12 +301,17 @@ export function modernEnvelope(options: {
   protocolVersion: string;
   clientCapabilities?: Record<string, unknown>;
   logLevel?: string;
+  /** `_meta.progressToken` (basic/patterns/progress.mdx). Absent ⇒ not sent. */
+  progressToken?: string | number;
 }): Record<string, unknown> {
   return {
     [PROTOCOL_VERSION_META_KEY]: options.protocolVersion,
     [CLIENT_INFO_META_KEY]: { ...CONFORMANCE_CLIENT_INFO },
     [CLIENT_CAPABILITIES_META_KEY]: options.clientCapabilities ?? {},
     ...(options.logLevel ? { [LOG_LEVEL_META_KEY]: options.logLevel } : {}),
+    ...(options.progressToken !== undefined
+      ? { progressToken: options.progressToken }
+      : {}),
   };
 }
 
@@ -318,6 +323,7 @@ export function modernRequestBody(options: {
   protocolVersion: string;
   clientCapabilities?: Record<string, unknown>;
   logLevel?: string;
+  progressToken?: string | number;
 }): Record<string, unknown> {
   return {
     jsonrpc: "2.0",
@@ -588,6 +594,27 @@ export async function rawHeadersProbe(
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+/**
+ * The answer with only the SSE events a client dispatches as JSON-RPC: an
+ * event cut off before its blank line was never dispatched, and a custom
+ * `event:` type is not a JSON-RPC message (only the default type, `message`,
+ * is).
+ */
+export function dispatched(result: RawHttpResult): RawHttpResult {
+  return result.sse
+    ? {
+        ...result,
+        sse: result.sse.filter(
+          (event) =>
+            event.terminated &&
+            (event.event === undefined ||
+              event.event === "" ||
+              event.event === "message")
+        ),
+      }
+    : result;
 }
 
 /** Every JSON-RPC message on the response, whether it arrived as JSON or SSE. */

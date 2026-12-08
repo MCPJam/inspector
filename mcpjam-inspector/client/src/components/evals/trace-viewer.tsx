@@ -23,7 +23,7 @@ import type {
   EvalTraceWidgetRenderObservationView,
 } from "@/shared/eval-trace";
 import { evalTraceVideoMetaZ } from "@/shared/eval-trace";
-import { isHiddenResumedSpan } from "./turn-trace-spans";
+import { isHiddenTimelineSpan } from "./turn-trace-spans";
 import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
@@ -33,6 +33,7 @@ import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import type { DisplayMode } from "@/stores/ui-playground-store";
 import {
   adaptTraceToUiMessages,
+  getHarnessModelRequests,
   type TraceEnvelope,
   type AdaptedTraceResult,
   type TraceMessage,
@@ -71,6 +72,7 @@ import {
 import { TraceToolCallAccounts } from "./run-accounts-context";
 import type { TraceRawRequestPayloadHistory } from "./trace-raw-view";
 import { TraceRawView } from "./trace-raw-view";
+import { HarnessRequestSummary } from "./harness-request-summary";
 import { EvalRawPayloadInspector } from "./eval-raw-payload-inspector";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import type { TraceDetailPlacement } from "./use-trace-detail-direction";
@@ -321,7 +323,7 @@ function getRecordedSpans(
   if (!Array.isArray(raw)) return undefined;
   // Only the timeline leaves rows out; Raw and the failure marks read all.
   const spans = forTimeline
-    ? raw.filter((span) => !isHiddenResumedSpan(span))
+    ? raw.filter((span) => !isHiddenTimelineSpan(span))
     : raw;
   return spans.length > 0 ? spans : undefined;
 }
@@ -538,6 +540,7 @@ export function TraceViewer({
     () => getTraceTurnRuntimeByPromptIndex(trace),
     [trace]
   );
+  const harnessRequests = useMemo(() => getHarnessModelRequests(trace), [trace]);
   const turnEventByPromptIndex = useMemo(
     () => traceTurnEventsByPromptIndex(trace),
     [trace]
@@ -975,6 +978,11 @@ export function TraceViewer({
           </div>
         ) : null}
 
+        {(effectiveViewMode === "timeline" || effectiveViewMode === "raw") &&
+          harnessRequests.length > 0 && (
+            <HarnessRequestSummary requests={harnessRequests} />
+          )}
+
         {effectiveViewMode === "raw" && (
           <div
             className={cn(
@@ -1125,6 +1133,11 @@ export function TraceViewer({
                   hasRecordedSpans ? timelineViewportMaxMs : undefined
                 }
                 turnRuntimeByPromptIndex={turnRuntimeByPromptIndex}
+                turnSummaries={
+                  !Array.isArray(trace) && "turns" in trace
+                    ? trace.turns
+                    : undefined
+                }
                 turnEventByPromptIndex={turnEventByPromptIndex}
                 fillContent={fillContent}
                 detailPlacement={traceDetailPlacement}

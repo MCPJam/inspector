@@ -28,6 +28,7 @@ import {
   type RunPreflightState,
 } from "./suite-run-preflight";
 import { RunPreflightNotices } from "./run-preflight-notices";
+import { UncertainWritesCheck } from "./uncertain-writes-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
 import {
   savedCaseTargets,
@@ -77,6 +78,8 @@ export type SuiteRunReviewProps = {
   onEditSettings?: () => void;
   disabledReason?: string | null;
   preflight?: RunPreflightState;
+  /** Tools whose write a cancelled run left unknown; Start waits for a check. */
+  uncertainWrites?: readonly string[];
 };
 
 export function suiteReviewTargets(
@@ -182,6 +185,7 @@ export function SuiteRunReviewContent({
   onEditSettings,
   disabledReason: blockedReason,
   preflight,
+  uncertainWrites,
   matrix,
 }: SuiteRunReviewProps & {
   matrix?: {
@@ -194,6 +198,7 @@ export function SuiteRunReviewContent({
 }) {
   const isCaseRun = caseTitle !== undefined;
   const targets = suiteReviewTargets(suite, environments, hostNamesById);
+  const [writesChecked, setWritesChecked] = useState(false);
   const [selected, setSelected] = useState(() =>
     targets.map((target) => target.id),
   );
@@ -555,6 +560,14 @@ export function SuiteRunReviewContent({
               </span>
             </p>
           </div>
+          {uncertainWrites?.length ? (
+            <UncertainWritesCheck
+              tools={uncertainWrites}
+              checked={writesChecked}
+              disabled={starting}
+              onCheckedChange={setWritesChecked}
+            />
+          ) : null}
           {(error || (!starting && disabledReason)) && (
             <div role="alert" className="text-xs text-destructive">
               <p>{error ?? disabledReason}</p>
@@ -578,7 +591,8 @@ export function SuiteRunReviewContent({
               !validCount ||
               !selectionCount ||
               !cases.length ||
-              Boolean(disabledReason)
+              Boolean(disabledReason) ||
+              (Boolean(uncertainWrites?.length) && !writesChecked)
             }
             onClick={() => void start()}
           >

@@ -78,6 +78,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-method-header-mismatch": ["transport-behavior.method-name-headers"],
   "modern-name-header-mismatch": ["transport-behavior.method-name-headers"],
   "modern-param-header-missing-rejected": ["transport-behavior.x-mcp-header"],
+  "progress-values-increase": ["request-control.progress"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",
@@ -102,6 +103,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // passes too (sending logs is a MAY), so a pass shows neither the messages
   // nor the per-request level.
   "modern-logs-require-log-level": "excluded",
+  "modern-stream-notifications-relate-to-request": "excluded",
   "modern-subscription-ack-precedes-notifications": [
     "subscriptions.listen",
     "subscriptions.acknowledged",
