@@ -3,6 +3,7 @@ import {
   MCPConformanceTest,
   type MCPCheckId,
 } from "../../src/mcp-conformance/index.js";
+import { withRecordedMetaPrefixes } from "../../src/mcp-conformance/checks/meta-key-prefix-format.js";
 import { parseSseEvents } from "../../src/mcp-conformance/raw-capture.js";
 import { createFixtureHandler } from "../support/dual-era-fixture.js";
 
@@ -103,6 +104,18 @@ describe(ID, () => {
       });
     }
   );
+
+  it("keeps a valid prefix without a fallback ping and still grades later replies", async () => {
+    const { check, methods } = await run("2025-11-25", (method, result) => {
+      if (method === "initialize") result._meta = { "com.example/x": true };
+    });
+    expect(methods).not.toContain("ping");
+    expect(check).toMatchObject({ status: "passed", details: { prefixCount: 1 } });
+    const [final] = withRecordedMetaPrefixes([check!], [
+      { origin: "tools/list", message: { result: { _meta: { "com..example/x": true } } } },
+    ]);
+    expect(final).toMatchObject({ status: "failed", details: { key: "com..example/x" } });
+  });
 
   it("reads discovery before client normalization and never pings a modern server", async () => {
     const { check, methods } = await run("2026-07-28", (method, result) => {
