@@ -106,6 +106,7 @@ describe("CHECK_ERAS map", () => {
       "server-initialize",
       "ping",
       "logging-set-level",
+      "late-cancellation-tolerated",
       "server-sse-polling-session",
       "server-sse-streams-functional",
       "notification-post-accepted",

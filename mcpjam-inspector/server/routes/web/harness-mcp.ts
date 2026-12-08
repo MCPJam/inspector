@@ -42,6 +42,7 @@ import {
   type ManagerCallerContext,
 } from "./auth";
 import { authorizeProxyTurn } from "../../utils/harness/proxy-turn.js";
+import { proxyCaseToolApproval } from "../../utils/harness/case-tool-decision.js";
 import { watchProxyTurn } from "../../utils/harness/proxy-turn-liveness.js";
 import {
   authorizeSessionRequest,
@@ -659,6 +660,7 @@ async function handle(c: any) {
           ? AbortSignal.any([liveness.signal, ...(call ? [call.signal] : [])])
           : call?.signal;
         const dispatch = () => handleJsonRpc(serverId, body, manager, "adapter", {
+          caseApproval: proxyCaseToolApproval(sealed, claims, boundTurnId),
           ...(signal ? { signal } : {}),
           respectToolCancellationPolicy: true,
           downstreamProtocolVersion: downstreamProtocolVersionOf(body),
