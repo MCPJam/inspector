@@ -75,6 +75,8 @@ async function run(
     breakAfter?: string[];
     /** Merged into the capabilities `server/discover` advertises. */
     capabilities?: Json;
+    /** End every line of these methods' streams with a bare CR. */
+    crOnly?: string[];
     status?: number;
     hang?: string;
     checkTimeout?: number;
@@ -155,10 +157,13 @@ async function run(
           headers: { "content-type": "text/event-stream" },
         });
       }
-      const body = [
+      const lines = [
         ...(options.before?.[method] ?? []).map(event),
         ...(options.noAnswer?.includes(method) ? [] : [event(answer)]),
       ].join("");
+      const body = options.crOnly?.includes(method)
+        ? lines.replace(/\n/g, "\r")
+        : lines;
       return new Response(body, {
         status: response.status,
         headers: { "content-type": "text/event-stream" },
@@ -336,6 +341,20 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
       { method: "elicitation/create", id: "srv-1", answering: "tools/list" },
     ]);
   });
+
+  it("fails a request on an SSE answer whose lines end with a bare CR", async () => {
+    const { check } = await run({
+      stream: ["server/discover", "tools/list"],
+      crOnly: ["tools/list"],
+      before: { "tools/list": [ELICIT] },
+      others: ["tools-list"],
+      checkTimeout: 1_500,
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details?.serverRequests).toEqual([
+      { method: "elicitation/create", id: "srv-1", answering: "tools/list" },
+    ]);
+  }, 15_000);
 
   it("fails a request read off a subscriptions/listen stream that then breaks", async () => {
     const { check } = await run({

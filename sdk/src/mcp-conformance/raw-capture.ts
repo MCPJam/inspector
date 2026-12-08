@@ -108,8 +108,9 @@ function tryJson(text: string): unknown {
  */
 export function parseSseEvents(body: string): RawSseEvent[] {
   const events: RawSseEvent[] = [];
-  // Frames are delimited by a blank line. Normalize CRLF first.
-  const normalized = body.replace(/\r\n/g, "\n");
+  // Frames are delimited by a blank line. A line ends with CRLF, LF or a
+  // bare CR, per the SSE spec; normalize all three first.
+  const normalized = body.replace(/\r\n?/g, "\n");
   const endsWithDelimiter = /\n\n$/.test(normalized);
   const frames = normalized.split(/\n\n+/);
   for (const [index, frame] of frames.entries()) {
@@ -160,21 +161,22 @@ export function parseSseEvents(body: string): RawSseEvent[] {
  * Complete SSE frames sitting in `buffer`, plus the unconsumed remainder. For
  * a reader that consumes a stream as it arrives: a frame only counts once its
  * blank-line delimiter has arrived.
+ *
+ * A trailing CR ends its line now, so a CR-only stream held open after an
+ * event still yields it. When that CR is left in `rest` it stays a CR, so an
+ * LF in the next chunk joins it as one CRLF line break.
  */
 export function drainFrames(buffer: string): {
   frames: RawSseEvent[];
   rest: string;
 } {
-  const normalized = buffer.replace(/\r\n/g, "\n");
+  const normalized = buffer.replace(/\r\n?/g, "\n");
   const lastDelimiter = normalized.lastIndexOf("\n\n");
-  if (lastDelimiter === -1) {
-    return { frames: [], rest: normalized };
-  }
-  const complete = normalized.slice(0, lastDelimiter + 2);
-  return {
-    frames: parseSseEvents(complete),
-    rest: normalized.slice(lastDelimiter + 2),
-  };
+  const complete =
+    lastDelimiter === -1 ? "" : normalized.slice(0, lastDelimiter + 2);
+  let rest = normalized.slice(complete.length);
+  if (buffer.endsWith("\r") && rest) rest = `${rest.slice(0, -1)}\r`;
+  return { frames: complete ? parseSseEvents(complete) : [], rest };
 }
 
 /**
