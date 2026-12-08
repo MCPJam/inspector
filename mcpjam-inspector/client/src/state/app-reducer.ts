@@ -265,6 +265,18 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, servers: { ...state.servers, [action.name]: setStatus(server, action.wasConnected ? "connected" : "disconnected") } };
     }
 
+    case "PROTOCOL_PIN_UNSUPPORTED": {
+      const server = state.servers[action.name];
+      if (!server) return state;
+      return {
+        ...state,
+        servers: {
+          ...state.servers,
+          [action.name]: { ...server, unsupportedHostProtocolPin: action.pin },
+        },
+      };
+    }
+
     case "RECONNECT_REQUEST": {
       // Check state.servers first, then fallback to project servers (for cloud-synced servers)
       // If server doesn't exist anywhere, create it (for servers from Convex remote projects)

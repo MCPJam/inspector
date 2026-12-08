@@ -12,6 +12,7 @@ import type {
   ProjectClientConfig,
   ProjectConnectionDefaults,
 } from "@/lib/client-config";
+import type { McpProtocolVersion } from "@/lib/client-config-v2";
 import type { OAuthTrace } from "@/lib/oauth/oauth-trace";
 
 export type ConnectionStatus =
@@ -60,6 +61,14 @@ export interface ServerWithName {
    * should prefer `lastNormalizedError` and fall back to `lastError`.
    */
   lastNormalizedError?: NormalizedError;
+  /**
+   * The active client's protocol-version pin this server turned down after a
+   * client switch. While the active client still pins it, the browser's
+   * connection negotiates the version instead. Every Compare pane uses that
+   * one connection, so a pin only the lead pane's client has must not
+   * disconnect the server for the other panes. Runtime only, like `lastError`.
+   */
+  unsupportedHostProtocolPin?: McpProtocolVersion;
   lastOAuthTrace?: OAuthTrace;
   enabled?: boolean;
   /** Whether OAuth is explicitly enabled for this server. When false, reconnect skips OAuth flow. */
@@ -257,6 +266,11 @@ export type AppAction =
       normalized?: NormalizedError;
     }
   | { type: "CONNECT_CANCELLED"; name: string; wasConnected: boolean }
+  | {
+      type: "PROTOCOL_PIN_UNSUPPORTED";
+      name: string;
+      pin: McpProtocolVersion;
+    }
   | { type: "REMOVE_SERVER"; name: string }
   | { type: "SYNC_AGENT_STATUS"; servers: AgentServerInfo[] }
   | { type: "SELECT_SERVER"; name: string }

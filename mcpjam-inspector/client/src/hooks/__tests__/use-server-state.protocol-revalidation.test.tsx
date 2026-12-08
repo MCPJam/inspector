@@ -14,7 +14,10 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppState, AppAction } from "@/state/app-types";
-import { useServerState } from "../use-server-state";
+import {
+  resolveEffectiveWireProtocolVersion,
+  useServerState,
+} from "../use-server-state";
 import { useClientConfigStore } from "@/stores/client-config-store";
 import { useHostContextStore } from "@/stores/client-context-store";
 
@@ -439,6 +442,108 @@ describe("useServerState mcpProtocolVersion re-validation", () => {
 
     await flushAsyncWork(10);
     expect(reconnectServerMock).not.toHaveBeenCalled();
+  });
+
+  const PIN_REFUSAL =
+    'MCP server "demo-server" doesn\'t support MCP protocol version 2025-06-18, which this client is pinned to. It offers 2026-07-28.';
+
+  it("keeps the server connected when a newly selected client pins a version it does not offer", async () => {
+    reconnectServerMock
+      .mockResolvedValueOnce({ success: false, error: PIN_REFUSAL })
+      .mockResolvedValueOnce({ success: true, initInfo: null });
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(dispatch, {
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "host-opencode" },
+    });
+    await flushAsyncWork(5);
+
+    rerender({
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: { ...buildHostConfig(), id: "host-codex-cli" },
+    });
+
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_SUCCESS",
+          name: "demo-server",
+        }),
+      );
+    });
+    expect(reconnectServerMock).toHaveBeenCalledTimes(2);
+    expect(
+      reconnectServerMock.mock.calls[0][2].connectionDefaults
+        .mcpProtocolVersion,
+    ).toBe("2025-06-18");
+    expect(
+      reconnectServerMock.mock.calls[1][2].connectionDefaults,
+    ).not.toHaveProperty("mcpProtocolVersion");
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "PROTOCOL_PIN_UNSUPPORTED",
+      name: "demo-server",
+      pin: "2025-06-18",
+    });
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+  });
+
+  it("still fails when the same client is re-pinned to a version the server does not offer", async () => {
+    reconnectServerMock.mockResolvedValue({
+      success: false,
+      error: PIN_REFUSAL,
+    });
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(dispatch, {
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "host-codex-cli" },
+    });
+    await flushAsyncWork(5);
+
+    rerender({
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: { ...buildHostConfig(), id: "host-codex-cli" },
+    });
+
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_FAILURE",
+          name: "demo-server",
+        }),
+      );
+    });
+    expect(reconnectServerMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("resolveEffectiveWireProtocolVersion", () => {
+  const server = buildConnectedAppState().servers["demo-server"];
+
+  it("skips only the client pin the server turned down", () => {
+    const turnedDown = {
+      ...server,
+      unsupportedHostProtocolPin: "2025-06-18" as const,
+    };
+    expect(
+      resolveEffectiveWireProtocolVersion({
+        serverConfig: server.config,
+        server: turnedDown,
+        serverOverride: undefined,
+        hostPin: "2025-06-18",
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveEffectiveWireProtocolVersion({
+        serverConfig: server.config,
+        server: turnedDown,
+        serverOverride: undefined,
+        hostPin: "2025-11-25",
+      }),
+    ).toBe("2025-11-25");
   });
 });
 
