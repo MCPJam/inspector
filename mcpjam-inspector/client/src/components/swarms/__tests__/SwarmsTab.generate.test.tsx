@@ -273,11 +273,9 @@ describe("SwarmsTab — generate persona", () => {
     expect(secondCall.name).toBeUndefined();
     expect(secondCall.goal).toBe("goal two");
 
-    // The generated persona must also be SELECTED — the detail header renders
-    // the selected persona's name, so a regression dropping onPersonaCreated
-    // would leave "Persona One" selected and fail here.
+    // Creating from the generator must also select the generated persona.
     expect(
-      await screen.findByRole("button", { name: "Curious Newcomer" }),
+      await screen.findByRole("button", { name: "Switch persona: Curious Newcomer" }),
     ).toBeVisible();
 
     // Forwards the dialog's grounding + count to the backend.

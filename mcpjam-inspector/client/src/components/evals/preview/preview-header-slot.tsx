@@ -23,6 +23,11 @@ export function PreviewHeaderSlotProvider({
   );
 }
 
+/** True when header content is hoisted into a CasePreviewPane header. */
+export function usePreviewHeaderHoisted(): boolean {
+  return useContext(PreviewHeaderSlotContext) !== null;
+}
+
 /** Renders children into the CasePreviewPane header row (below Preview | Runs). */
 export function PreviewHeaderSlot({ children }: { children: ReactNode }) {
   const onSlotChange = useContext(PreviewHeaderSlotContext);

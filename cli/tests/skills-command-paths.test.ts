@@ -67,9 +67,12 @@ function mentionedCommands(markdown: string): string[] {
     .filter((text) => text.startsWith("mcpjam "));
 }
 
-/** Splits on whitespace, keeping a quoted value such as `--header "X: a b"` whole. */
+/**
+ * Splits on whitespace, keeping a quoted value such as `--header "X: a b"` and
+ * a placeholder such as `--server <server name or ID>` whole.
+ */
 function tokenize(command: string): string[] {
-  return command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+  return command.match(/(?:[^\s"'<]+|"[^"]*"|'[^']*'|<[^>]*>|<)+/g) ?? [];
 }
 
 /** `readiness start|status|list` names three commands; expand each one. */
