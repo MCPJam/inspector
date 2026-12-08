@@ -233,6 +233,71 @@ it("ignores a gateway error page with invalid bytes", async () => {
   expect(check?.status).toBe("passed");
 });
 
+it("does not grade a non-JSON-RPC JSON reply from a gateway", async () => {
+  const { checks } = await new MCPConformanceTest({
+    serverUrl: "http://localhost/mcp",
+    protocolVersion: "2026-07-28",
+    checkIds: [ID],
+    readinessIds: [],
+    fetchFn: async () =>
+      new Response(Buffer.from('{"error":"proxy ñ"}', "latin1"), {
+        headers: { "content-type": "application/json" },
+      }),
+  }).run();
+  expect(checks[0]).toMatchObject({
+    id: ID,
+    status: "skipped",
+    skipReason: "could-not-run",
+  });
+});
+
+it.each(["utf8", "latin1"] as const)(
+  "grades a held %s discovery error when Auto fallback cannot connect",
+  async (encoding) => {
+    const methods: string[] = [];
+    const { checks } = await new MCPConformanceTest({
+      serverUrl: "http://localhost/mcp",
+      checkIds: [ID],
+      readinessIds: [],
+      fetchFn: async (input, init) => {
+        const request = new Request(input, init);
+        if (request.method !== "POST") {
+          return new Response("down", { status: 500 });
+        }
+        const { id, method } = await request.json();
+        methods.push(method);
+        if (method === "server/discover") {
+          return new Response(
+            Buffer.from(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id,
+                error: { code: -32601, message: "No discovery ñ" },
+              }),
+              encoding
+            ),
+            { headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response("down", { status: 500 });
+      },
+    }).run();
+    expect(methods).toEqual(["server/discover", "initialize"]);
+    expect(checks[0]).toMatchObject(
+      encoding === "latin1"
+        ? {
+            id: ID,
+            status: "failed",
+            error: {
+              message: "The server sent invalid UTF-8 in its reply to server/discover.",
+            },
+            details: { method: "server/discover" },
+          }
+        : { id: ID, status: "skipped", skipReason: "could-not-run" }
+    );
+  }
+);
+
 it("includes a later reply from another check", async () => {
   const handler = createFixtureHandler();
   const { checks } = await new MCPConformanceTest({

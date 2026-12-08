@@ -215,17 +215,13 @@ export class WireObservationRecorder {
       json?: unknown;
       sse?: readonly RawSseEvent[];
       status: number;
-      headers?: Record<string, string>;
     }
   ): void {
-    const { utf8, json, sse, status, headers } = response;
+    const { utf8, json, sse, status } = response;
     if (!utf8) return;
     const isMessage = isRpcPayload(json) || sse?.some((event) => isRpcPayload(event.json));
     if (isMessage) this.sawEncodedMessage = true;
-    const jsonBody =
-      headers?.["content-type"]?.split(";")[0]?.trim().toLowerCase() ===
-      "application/json";
-    if (isMessage || (status >= 200 && status < 300 && (jsonBody || sse))) {
+    if (isMessage || (status >= 200 && status < 300 && sse)) {
       this.encodings.set(utf8, method);
     }
   }

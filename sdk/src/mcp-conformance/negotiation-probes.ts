@@ -24,8 +24,8 @@ export interface NegotiationProbeHold {
   readonly discovery?: RawHttpResult;
   /** True when the exchange was held instead of recorded. */
   hold(exchange: RawExchange): boolean;
-  /** Record or drop what was held, then stop holding. */
-  settle(era: MCPCheckEra): void;
+  /** Record held encoding evidence, plus schema evidence if the era is modern. */
+  settle(era?: MCPCheckEra): void;
 }
 
 export function createNegotiationProbeHold(

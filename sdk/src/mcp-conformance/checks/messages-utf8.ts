@@ -11,7 +11,9 @@ const metadata = {
   ...PROTOCOL_CHECK_CATALOG[ID],
 } as const;
 
-// All four revisions, basic/transports. Selecting this check alone still
+// "JSON-RPC messages **MUST** be UTF-8 encoded."
+// https://modelcontextprotocol.io/specification/2026-07-28/basic/transports
+// Same rule in all four revisions. Selecting this check alone still
 // opens the normal client connection and reads the server's lists.
 export const UTF8_CHECK: MCPClientCheckDefinition = {
   ...metadata,

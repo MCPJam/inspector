@@ -541,6 +541,7 @@ async function runClientChecks(
         connectFailedCheck: handshake && { id: handshake.id, title: handshake.title },
       };
     }
+    negotiationProbes.settle();
     // Refused for credentials on an Auto run: the connection that would have
     // negotiated the era never completed, so the era is UNKNOWN — not the
     // legacy default. Gating against that default would report the other
