@@ -140,6 +140,36 @@ describe("suite run review", () => {
     expect(onStart).not.toHaveBeenCalled();
   });
 
+  it("blocks launch with the specific setup notice and no repeated footer alert", async () => {
+    const onStart = vi.fn();
+    const reason = "Choose a judge model from an organization provider.";
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[cases[0]]}
+        caseTitle=""
+        environments={environments}
+        hostNamesById={names}
+        preflight={{
+          disconnected: [],
+          removed: [],
+          refused: [],
+          disabledProviders: [],
+          orgConfigProblems: [reason],
+          serverName: (ref) => ref,
+        }}
+        onStart={onStart}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("preflight-notice")).toHaveTextContent(reason);
+    expect(screen.queryByRole("alert")).toBeNull();
+    const button = screen.getByRole("button", { name: "Run test case" });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
   it("reports a case launch refusal after closing setup", async () => {
     const onClose = vi.fn();
     render(<SuiteRunReview suite={suite} cases={[cases[0]]} caseTitle=""

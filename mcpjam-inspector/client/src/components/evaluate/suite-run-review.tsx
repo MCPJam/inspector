@@ -256,14 +256,12 @@ export function SuiteRunReviewContent({
   const unavailableRunAccounts = runAccounts.filter((account) =>
     !sharedServers?.some((server) => server.serverId === account.serverId),
   );
-  // The notices say which server; this only has to stop the launch.
   const disabledReason =
-    blockedReason ??
-    scopedPreflight?.outOfCreditsReason ??
-    (unavailableRunAccounts.length ? "Review your MCP server account choices." : null) ??
-    (hasBlockingPreflight(scopedPreflight)
-      ? "Fix the setup problem above before running."
-      : null);
+    blockedReason ?? scopedPreflight?.outOfCreditsReason;
+  const launchBlocked =
+    Boolean(disabledReason) ||
+    unavailableRunAccounts.length > 0 ||
+    hasBlockingPreflight(scopedPreflight);
   const variantsPerTarget =
     matrix || suite.environmentIds?.length
       ? cases.length
@@ -275,7 +273,7 @@ export function SuiteRunReviewContent({
       connecting ||
       !validCount ||
       !selectionCount ||
-      disabledReason ||
+      launchBlocked ||
       !cases.length
     )
       return;
@@ -591,7 +589,7 @@ export function SuiteRunReviewContent({
               !validCount ||
               !selectionCount ||
               !cases.length ||
-              Boolean(disabledReason) ||
+              launchBlocked ||
               (Boolean(uncertainWrites?.length) && !writesChecked)
             }
             onClick={() => void start()}
