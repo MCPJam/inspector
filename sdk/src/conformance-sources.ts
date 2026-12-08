@@ -139,6 +139,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-input-required-only-on-mrtr-methods": {
     modern: `${MODERN_SPEC}/basic/patterns/mrtr#supported-requests`,
   },
+  "modern-no-server-requests-on-stream": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
+  },
   "modern-cacheable-result-hints": {
     modern: `${MODERN_SPEC}/server/utilities/caching#cacheable-results`,
   },

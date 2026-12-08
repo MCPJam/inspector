@@ -80,6 +80,7 @@ describe("conformance profile manifest", () => {
     // New checks stay pending until a deliberate profile version promotes them.
     expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
       "completions-capability-declared",
+      "modern-no-server-requests-on-stream",
       "modern-server-requests-use-mrtr",
     ]);
   });

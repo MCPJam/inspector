@@ -80,6 +80,7 @@ export const MCP_CHECK_IDS = [
   "modern-result-type-present",
   "modern-result-type-known",
   "modern-input-required-only-on-mrtr-methods",
+  "modern-no-server-requests-on-stream",
   "modern-cacheable-result-hints",
   // The caching utility as SHIPPED in 2026-07-28, which is deeper than the
   // original SEP-2549 reading `modern-cacheable-result-hints` encodes: six
