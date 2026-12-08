@@ -110,7 +110,7 @@ type SessionRow = {
   browser?: Record<string, unknown> | null;
   cumulativeInputTokens?: number;
   cumulativeOutputTokens?: number;
-  /** The goal run, and its goal, that produced a swarm session. */
+  /** The goal run, and its goal, that produced a goal-run session. */
   journeyRunId?: string;
   journeyRefId?: string;
   resumeConfig?: {
@@ -287,7 +287,7 @@ export async function loadResumeHistory(
 }
 
 /**
- * The goal behind a swarm session. Ingestion stamps `journeyRefId` with
+ * The goal behind a goal-run session. Ingestion stamps `journeyRefId` with
  * `journeyRunId`, but a session written before that has only the run, so its
  * goal comes from the run. A run that can't be read leaves `goalId` null
  * rather than failing the session read: the transcript is what was asked for.
@@ -370,7 +370,8 @@ chatSessions.get("/chat-sessions/:sessionId", async (c) => {
       : {}),
     projectId: session.projectId ?? null,
     origin: session.origin ?? null,
-    // The goal run and goal behind a swarm session; null for any other kind.
+    // The goal run and goal behind a goal-run session; null for any other kind,
+    // and `goalId` is also null when the run can't be read.
     goalRunId: session.journeyRunId ?? null,
     goalId: await sessionGoalId(client, session),
     modelId: session.modelId ?? null,
