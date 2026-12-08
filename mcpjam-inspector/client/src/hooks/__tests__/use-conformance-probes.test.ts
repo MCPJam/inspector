@@ -569,3 +569,25 @@ describe("the log level filtering advice's own tool", () => {
     expect(readStoredProbes("log-override-test")).toEqual({ logLevelOverride });
   });
 });
+
+describe("stream notifications check input (S494)", () => {
+  const STREAM_CHECK = "modern-stream-notifications-relate-to-request";
+
+  it("is set by the shared logging tool when it has no tool of its own", () => {
+    expect(
+      probeInputStatus(STREAM_CHECK, { logProbe: { toolName: "modern-log" } }),
+    ).toBe("set");
+  });
+
+  it("is set by its own tool alone", () => {
+    expect(
+      probeInputStatus(STREAM_CHECK, {
+        streamNotificationsProbe: { toolName: "emit-log" },
+      }),
+    ).toBe("set");
+  });
+
+  it("is missing when neither tool is chosen", () => {
+    expect(probeInputStatus(STREAM_CHECK, {})).toBe("missing");
+  });
+});
