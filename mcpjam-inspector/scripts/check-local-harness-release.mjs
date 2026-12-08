@@ -499,8 +499,11 @@ async function checkHarness({ harnessId, facts, args, publicKeys, attest, blocke
   return advertisedTargets;
 }
 
-export async function checkRelease(argv) {
-  const args = parseArgs(argv);
+async function main() {
+  const computed = await computePackInputs();
+  const recordedInputs = JSON.parse(await readFile(join(inspectorRoot, "server/utils/harness/local/pack-inputs.generated.json"), "utf8"));
+  if (JSON.stringify(computed) !== JSON.stringify(recordedInputs)) throw new Error("Pack inputs differ from the reviewed fingerprints. Recompute and review before releasing.");
+  const args = parseArgs(process.argv.slice(2));
   const facts = await readCommittedFacts();
   const harnessFilter = typeof args.harness === "string" ? args.harness : null;
   // Two lists, and the difference between them is the point.
@@ -628,10 +631,7 @@ export async function checkRelease(argv) {
 // `pathToFileURL` so this compares equal on Windows too, where `process.argv[1]`
 // is a drive-letter path and `import.meta.url` is a file: URL.
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const computed = await computePackInputs();
-  const recordedInputs = JSON.parse(await readFile(join(inspectorRoot, "server/utils/harness/local/pack-inputs.generated.json"), "utf8"));
-  if (JSON.stringify(computed) !== JSON.stringify(recordedInputs)) throw new Error("Pack inputs differ from the reviewed fingerprints. Recompute and review before releasing.");
-  await checkRelease(process.argv.slice(2));
+  await main();
 }
 
 export { readCommittedFacts };
