@@ -236,7 +236,14 @@ describe("runHarnessTurn skill-tool spans", () => {
     );
   });
 
-  it("marks a refusal Claude Code handed back as JSON text", async () => {
+  it.each([
+    {
+      type: "tool-result",
+      isError: true,
+      output: JSON.stringify(refusedCallResult()),
+    },
+    { type: "tool-error", error: JSON.stringify(refusedCallResult()) },
+  ])("marks a refusal Claude Code handed back as JSON text ($type)", async (refusal) => {
     harnessState.streamParts = [
       {
         type: "tool-call",
@@ -244,13 +251,7 @@ describe("runHarnessTurn skill-tool spans", () => {
         toolName: "echo",
         input: { text: "hi" },
       },
-      {
-        type: "tool-result",
-        toolCallId: "echo-1",
-        toolName: "echo",
-        isError: true,
-        output: JSON.stringify(refusedCallResult()),
-      },
+      { ...refusal, toolCallId: "echo-1", toolName: "echo" },
       { type: "finish", finishReason: "stop" },
     ];
     harnessState.finalText = "";

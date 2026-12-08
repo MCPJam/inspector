@@ -4380,11 +4380,11 @@ export async function runHarnessTurn(
             if (hasRawHostExecuted && !errorEvent) {
               nativePresentations.set(toolCallId, { result: hostPresentation, metadata: { mcpjam: { resultPresentation: true } } });
             }
-            const output = errorEvent
-              ? harnessToolErrorText(part)
-              : hasRawHostExecuted
-              ? rawHostExecuted
-              : (refusedCallResultOf(modelOutput) ?? modelOutput);
+            const runtimeOutput = errorEvent ? harnessToolErrorText(part) : modelOutput;
+            // Claude Code hands a refusal back as an error carrying the marked
+            // result's JSON text; the marked result is what the call returned.
+            const output = (hasRawHostExecuted ? undefined : refusedCallResultOf(runtimeOutput)) ??
+              (errorEvent || !hasRawHostExecuted ? runtimeOutput : rawHostExecuted);
             // Surface tool failures the harness reports so eval/trace consumers
             // that key off isError classify them correctly.
             const outputError = errorEvent ? undefined : harnessToolOutputError(output);
