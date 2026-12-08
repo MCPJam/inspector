@@ -357,6 +357,19 @@ describe("conformanceSuiteConfigs", () => {
     });
   });
 
+  it("sends the input tool for S501 picked alone", () => {
+    const picked: MCPCheckId[] = ["modern-server-requests-use-mrtr"];
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: picked, protocolAdvice: [] }, probes },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: picked,
+      readinessIds: [],
+      inputRequiredProbe: echo,
+    });
+  });
+
   it("sends the log tool for the log level advice when advice is left at all", () => {
     const { protocol } = conformanceSuiteConfigs(
       { selection: { protocol: ["tools-list"] }, probes },

@@ -134,6 +134,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-undeclared-capability-error": "side-effecting",
   // Calls the operator's inputRequiredProbe tool (S132).
   "modern-input-requests-known-kinds": "side-effecting",
+  // Calls the operator's inputRequiredProbe tool (S501).
+  "modern-server-requests-use-mrtr": "side-effecting",
   // Sends resources/subscribe and logging/setLevel, among others.
   "modern-removed-methods-not-found": "side-effecting",
   "modern-resource-not-found-invalid-params": "read-only",

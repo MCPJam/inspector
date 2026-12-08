@@ -119,6 +119,7 @@ import {
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
+import { runServerRequestsUseMrtrCheck } from "./server-requests-use-mrtr.js";
 import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
@@ -333,6 +334,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
   },
+  "modern-server-requests-use-mrtr": {
+    id: "modern-server-requests-use-mrtr",
+    category: "protocol",
+    title: "Server Asks For Input Inside Its Answer",
+    description:
+      "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
   "modern-cache-hint-coverage": {
     id: "modern-cache-hint-coverage",
     category: "protocol",
@@ -469,6 +477,8 @@ async function modernProbe(
      */
     headerNameTransform?: (name: string) => string;
     envelopeVersion?: string;
+    /** Keep the SSE frames read before the deadline. See `rawRequest`. */
+    observeSse?: boolean;
   }
 ): Promise<RawHttpResult> {
   const version = protocolVersion(ctx);
@@ -499,6 +509,7 @@ async function modernProbe(
       clientCapabilities: options.clientCapabilities,
       logLevel: options.logLevel,
     }),
+    observeSse: options.observeSse,
   });
 }
 
@@ -1639,6 +1650,45 @@ async function runInputRequestKinds(
           params,
           name: String(params.name),
           clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+        }),
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+    });
+  });
+}
+
+/**
+ * S501; the grading lives in `server-requests-use-mrtr.ts`. The call keeps
+ * the SSE frames read before the deadline, so a request is still seen when
+ * the server holds the stream open waiting for its reply.
+ */
+async function runServerRequestsUseMrtr(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-server-requests-use-mrtr"];
+  return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+    const probe = ctx.config.inputRequiredProbe;
+    const discover = probe && (await discoverOnce(ctx, state));
+    if (discover && jsonRpcResult(discover) === undefined) {
+      const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
+      return blamedOnDiscover(couldNotRunResult(meta, reason), state);
+    }
+    const discovered = discover && jsonRpcResult(discover);
+    if (discovered) requireCompleteDiscovery(discovered);
+    return await runServerRequestsUseMrtrCheck(meta, startedAt, {
+      probe,
+      capabilities: discovered?.capabilities,
+      signal: ctx.config.signal,
+      send: (params, round) =>
+        modernToolCall(ctx, state, {
+          id: 8501 + round * 10,
+          method: "tools/call",
+          params,
+          name: String(params.name),
+          clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+          observeSse: true,
         }),
       badArgs: (tool, args, status) =>
         badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
@@ -3126,6 +3176,8 @@ async function runModernCheck(
       return await runUndeclaredCapabilityCheck(ctx, state);
     case "modern-input-requests-known-kinds":
       return await runInputRequestKinds(ctx, state, startedAt);
+    case "modern-server-requests-use-mrtr":
+      return await runServerRequestsUseMrtr(ctx, state, startedAt);
     case "modern-removed-methods-not-found":
       return await runRemovedMethodsCheck(ctx);
     case "modern-resource-not-found-invalid-params":

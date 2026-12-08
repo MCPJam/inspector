@@ -257,7 +257,7 @@ export function addProtocolToolOptions(command: Command): Command {
     )
     .option(
       "--input-required-tool <name>",
-      "Name of a tool that asks the client for input and is safe to call. Lets the 2026-07-28 undeclared capability check run. Nothing is called without this.",
+      "Name of a tool that asks the client for input and is safe to call. Lets the 2026-07-28 checks that need a tool asking for input run (undeclared capability, input request kinds, server asks inside its answer). Nothing is called without this.",
     )
     .option(
       "--input-required-args <json>",

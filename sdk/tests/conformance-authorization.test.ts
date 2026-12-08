@@ -139,15 +139,16 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(score.notApplicable).toBe(0);
     expect(score.passed).toBe(0);
     expect(score.failed).toBe(0);
-    // A login is the caller's to fix. S006 is pending outside the frozen
-    // profile; every scored check is "Not run" at no cost.
+    // A login is the caller's to fix. S006 and S501 are pending outside the
+    // frozen profile; every scored check is "Not run" at no cost.
     expect(score.applicable).toBe(0);
     expect(score.score).toBeNull();
-    expect(result.profile?.pendingCheckIds).toContain(
-      "completions-capability-declared"
-    );
-    expect(score.couldNotRun).toBe(result.checks.length - 1);
-    expect(score.pending).toBe(1);
+    expect(result.profile?.pendingCheckIds).toEqual([
+      "completions-capability-declared",
+      "modern-server-requests-use-mrtr",
+    ]);
+    expect(score.couldNotRun).toBe(result.checks.length - 2);
+    expect(score.pending).toBe(2);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }

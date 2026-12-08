@@ -262,6 +262,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
   },
+  "modern-server-requests-use-mrtr": {
+    title: "Server Asks For Input Inside Its Answer",
+    description:
+      "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
     description:

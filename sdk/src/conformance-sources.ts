@@ -178,6 +178,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-input-requests-known-kinds": {
     modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
   },
+  "modern-server-requests-use-mrtr": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr`,
+  },
   "modern-removed-methods-not-found": {
     modern: `${MODERN_SPEC}/deprecated#removed`,
   },

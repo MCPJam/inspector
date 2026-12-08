@@ -89,8 +89,9 @@ function inputRequestProblem(value: unknown): string | undefined {
 }
 
 /**
- * Run S132, reading a request the check's timer ended (server/discover or the
- * tool call) as could-not-run: it saw no input request, so it is no failure.
+ * Run S132 or S501, reading a request the check's timer ended (server/discover
+ * or the tool call) as could-not-run: it saw no input request, so it is no
+ * failure.
  * The run's own abort still ends the run.
  */
 export async function couldNotRunOnTimeout(
@@ -112,60 +113,108 @@ export async function couldNotRunOnTimeout(
   }
 }
 
-export async function runInputRequestKindsCheck(
+/** What a check that calls the `inputRequiredProbe` needs from its caller. */
+export interface InputRequestDeps {
+  probe: InputRequestProbe | undefined;
+  /** `capabilities` of the server/discover result, as the server sent it. */
+  capabilities: unknown;
+  signal?: AbortSignal;
+  /** Sends one `tools/call` round with these params, capabilities declared. */
+  send: (
+    params: Record<string, unknown>,
+    round: number
+  ) => Promise<RawHttpResult>;
+  /** A could-not-run for arguments that do not fit the tool, if they do not. */
+  badArgs: (
+    toolName: string,
+    args: Record<string, unknown> | undefined,
+    httpStatus: number
+  ) => Promise<MCPCheckResult | undefined>;
+}
+
+/** The probe's tool call, after its state-only rounds. */
+export interface InputRequestAnswer {
+  probe: InputRequestProbe;
+  /** Every round's answer, in order. The last one is `result`. */
+  rounds: RawHttpResult[];
+  result: RawHttpResult;
+  retries: number;
+  stateOnly: boolean;
+}
+
+/** A verdict that ends the check early, or what the step found. */
+export type InputRequestStep<T> = { done: MCPCheckResult } | T;
+
+/**
+ * Call the `inputRequiredProbe` tool, retrying a state-only answer with its
+ * requestState as a client does. With no tool to call, the check ends here.
+ * S132 and S501 share this step.
+ */
+export async function callInputRequestProbe(
   meta: CheckMetadata,
-  startedAt: number,
-  deps: {
-    probe: InputRequestProbe | undefined;
-    /** `capabilities` of the server/discover result, as the server sent it. */
-    capabilities: unknown;
-    signal?: AbortSignal;
-    /** Sends one `tools/call` round with these params, capabilities declared. */
-    send: (
-      params: Record<string, unknown>,
-      round: number
-    ) => Promise<RawHttpResult>;
-    /** A could-not-run for arguments that do not fit the tool, if they do not. */
-    badArgs: (
-      toolName: string,
-      args: Record<string, unknown> | undefined,
-      httpStatus: number
-    ) => Promise<MCPCheckResult | undefined>;
-  }
-): Promise<MCPCheckResult> {
+  deps: InputRequestDeps
+): Promise<InputRequestStep<{ answer: InputRequestAnswer }>> {
   const probe = deps.probe;
   if (!probe) {
-    return couldNotRunResult(
-      meta,
-      NO_PROBE,
-      needsSetupDetails("inputRequiredProbe", NO_PROBE_HINT)
-    );
+    return {
+      done: couldNotRunResult(
+        meta,
+        NO_PROBE,
+        needsSetupDetails("inputRequiredProbe", NO_PROBE_HINT)
+      ),
+    };
   }
   const capabilities = asRecord(deps.capabilities);
   if (!capabilities) {
-    return couldNotRunResult(
-      meta,
-      "server/discover returned no capabilities object, so whether the server serves tools is unknown and no tool was called"
-    );
+    return {
+      done: couldNotRunResult(
+        meta,
+        "server/discover returned no capabilities object, so whether the server serves tools is unknown and no tool was called"
+      ),
+    };
   }
   if (capabilities.tools === undefined) {
-    return notApplicableResult(
-      meta,
-      "Server does not advertise the tools capability"
-    );
+    return {
+      done: notApplicableResult(
+        meta,
+        "Server does not advertise the tools capability"
+      ),
+    };
   }
 
-  const toolName = probe.toolName;
-  const params = { name: toolName, arguments: probe.arguments ?? {} };
+  const params = { name: probe.toolName, arguments: probe.arguments ?? {} };
+  const rounds: RawHttpResult[] = [];
   // A state-only answer is retried with its requestState, as a client does.
   const { result, retries, stateOnly } = await probeStateOnlyRounds(
-    (round, requestState) =>
-      deps.send(
+    async (round, requestState) => {
+      const answer = await deps.send(
         requestState === undefined ? params : { ...params, requestState },
         round
-      ),
+      );
+      rounds.push(answer);
+      return answer;
+    },
     deps.signal
   );
+  return { answer: { probe, rounds, result, retries, stateOnly } };
+}
+
+/**
+ * Read the `inputRequests` map of the probe's last answer. An answer with no
+ * input request to read ends the check here. S132 and S501 share this step.
+ */
+export async function readInputRequests(
+  meta: CheckMetadata,
+  answer: InputRequestAnswer,
+  badArgs: InputRequestDeps["badArgs"]
+): Promise<
+  InputRequestStep<{
+    entries: Array<[string, unknown]>;
+    details: Record<string, unknown>;
+  }>
+> {
+  const { probe, result, retries, stateOnly } = answer;
+  const toolName = probe.toolName;
   const payload = jsonRpcResult(result);
   const error = jsonRpcError(result);
   const details: Record<string, unknown> = {
@@ -176,33 +225,42 @@ export async function runInputRequestKindsCheck(
   };
 
   if (answeredInFrontOfServer(result)) {
-    return couldNotRunResult(
-      meta,
-      inFrontOfServerMessage(`tools/call ${toolName}`, result),
-      details
-    );
+    return {
+      done: couldNotRunResult(
+        meta,
+        inFrontOfServerMessage(`tools/call ${toolName}`, result),
+        details
+      ),
+    };
   }
   // Refused for its headers: the call never reached the tool.
   if (isHeaderMismatch(result)) {
-    return couldNotRunResult(
-      meta,
-      `The server refused the call to "${toolName}" for its headers (JSON-RPC -32020${
-        error?.message ? `: ${error.message}` : ""
-      }), so the tool never ran and asked for no input`,
-      { ...details, jsonRpcCode: error?.code, jsonRpcMessage: error?.message }
-    );
+    return {
+      done: couldNotRunResult(
+        meta,
+        `The server refused the call to "${toolName}" for its headers (JSON-RPC -32020${
+          error?.message ? `: ${error.message}` : ""
+        }), so the tool never ran and asked for no input`,
+        { ...details, jsonRpcCode: error?.code, jsonRpcMessage: error?.message }
+      ),
+    };
   }
   if (!payload) {
-    return (
-      (await deps.badArgs(toolName, probe.arguments, result.status)) ??
-      couldNotRunResult(
-        meta,
-        `The server answered the call to "${toolName}" with ${
-          error ? `JSON-RPC ${error.code}` : `HTTP ${result.status}`
-        } instead of a result, so no input request was seen`,
-        { ...details, jsonRpcCode: error?.code, jsonRpcMessage: error?.message }
-      )
-    );
+    return {
+      done:
+        (await badArgs(toolName, probe.arguments, result.status)) ??
+        couldNotRunResult(
+          meta,
+          `The server answered the call to "${toolName}" with ${
+            error ? `JSON-RPC ${error.code}` : `HTTP ${result.status}`
+          } instead of a result, so no input request was seen`,
+          {
+            ...details,
+            jsonRpcCode: error?.code,
+            jsonRpcMessage: error?.message,
+          }
+        ),
+    };
   }
   // Every input_required answer carried only requestState: the server asked
   // for no input request, whether it then finished or kept answering so. A
@@ -214,61 +272,86 @@ export async function runInputRequestKindsCheck(
       payload.resultType === "complete" &&
       payload.isError !== true)
   ) {
-    return notApplicableResult(
-      meta,
-      stateOnly
-        ? `Tool "${toolName}" answered with only requestState through ${retries} retries and never sent inputRequests, so there is no input request to check.`
-        : `Tool "${toolName}" answered with only requestState, then finished on the retry, so it sent no inputRequests to check.`,
-      details
-    );
+    return {
+      done: notApplicableResult(
+        meta,
+        stateOnly
+          ? `Tool "${toolName}" answered with only requestState through ${retries} retries and never sent inputRequests, so there is no input request to check.`
+          : `Tool "${toolName}" answered with only requestState, then finished on the retry, so it sent no inputRequests to check.`,
+        details
+      ),
+    };
   }
   // With no resultType a client reads the answer as complete, so it is not an
   // input_required answer whatever it carries. Modern Result Type grades it.
   if (payload.resultType === undefined && payload.inputRequests !== undefined) {
-    return couldNotRunResult(
-      meta,
-      `Tool "${toolName}" answered with inputRequests but no resultType, so a client reads it as complete, not input_required. Modern Result Type grades the missing resultType.`,
-      details
-    );
+    return {
+      done: couldNotRunResult(
+        meta,
+        `Tool "${toolName}" answered with inputRequests but no resultType, so a client reads it as complete, not input_required. Modern Result Type grades the missing resultType.`,
+        details
+      ),
+    };
   }
   if (payload.resultType !== "input_required") {
     if (payload.isError === true) {
-      return (
-        (await deps.badArgs(toolName, probe.arguments, result.status)) ??
-        couldNotRunResult(
-          meta,
-          `Tool "${toolName}" returned a tool error instead of asking for input, so no input request was seen`,
-          { ...details, toolError: true }
-        )
-      );
+      return {
+        done:
+          (await badArgs(toolName, probe.arguments, result.status)) ??
+          couldNotRunResult(
+            meta,
+            `Tool "${toolName}" returned a tool error instead of asking for input, so no input request was seen`,
+            { ...details, toolError: true }
+          ),
+      };
     }
     const text = `Your tool "${toolName}" finished without asking for input, so there was nothing to check. Select a tool that asks for input in setup, then run again.`;
-    return couldNotRunResult(
-      meta,
-      `Tool "${toolName}" completed without asking for input, so no input request was seen`,
-      { ...details, ...needsSetupDetails("inputRequiredProbe", text) }
-    );
+    return {
+      done: couldNotRunResult(
+        meta,
+        `Tool "${toolName}" completed without asking for input, so no input request was seen`,
+        { ...details, ...needsSetupDetails("inputRequiredProbe", text) }
+      ),
+    };
   }
 
   const requests = payload.inputRequests;
   const entries = Object.entries(asRecord(requests) ?? {});
   if (requests === undefined || (asRecord(requests) && entries.length === 0)) {
-    return notApplicableResult(
-      meta,
-      `Tool "${toolName}" answered input_required without any inputRequests, so there is no input request to check.`,
-      details
-    );
+    return {
+      done: notApplicableResult(
+        meta,
+        `Tool "${toolName}" answered input_required without any inputRequests, so there is no input request to check.`,
+        details
+      ),
+    };
   }
 
   // Not a map: there is no request method to read. Its shape is the schema's.
   if (!asRecord(requests)) {
-    return couldNotRunResult(
-      meta,
-      `Tool "${toolName}" answered input_required with inputRequests that is not a map of requests, so no request method could be read. Wire Schema Valid grades its shape.`,
-      details
-    );
+    return {
+      done: couldNotRunResult(
+        meta,
+        `Tool "${toolName}" answered input_required with inputRequests that is not a map of requests, so no request method could be read. Wire Schema Valid grades its shape.`,
+        details
+      ),
+    };
   }
+  return { entries, details };
+}
 
+export async function runInputRequestKindsCheck(
+  meta: CheckMetadata,
+  startedAt: number,
+  deps: InputRequestDeps
+): Promise<MCPCheckResult> {
+  const called = await callInputRequestProbe(meta, deps);
+  if ("done" in called) return called.done;
+  const read = await readInputRequests(meta, called.answer, deps.badArgs);
+  if ("done" in read) return read.done;
+
+  const { entries, details } = read;
+  const toolName = called.answer.probe.toolName;
   const methods = Object.fromEntries(
     entries.map(([key, value]) => [key, asRecord(value)?.method])
   );
