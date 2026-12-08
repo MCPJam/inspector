@@ -136,10 +136,11 @@ export interface ConformanceProfile {
  * v2026-12-06.10 adds the S147 input required only on supported requests check.
  * v2026-12-06.11 adds the S494 stream notifications belong to the request check.
  * v2026-12-07.1 adds the S304 progress values increase check.
+ * v2026-12-08.1 adds the S048 missing MCP-Protocol-Version header check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-07.1",
+  version: "2026-12-08.1",
   scored: [
     "server-initialize",
     "ping",
@@ -196,6 +197,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-cache-hint-values-valid",
     "modern-cache-scope-stable-across-pages",
     "modern-missing-method-header-rejected",
+    "modern-missing-version-header-rejected",
     "modern-header-names-case-insensitive",
     "modern-resource-read-no-empty-contents",
     "modern-tool-output-schema-conformant",

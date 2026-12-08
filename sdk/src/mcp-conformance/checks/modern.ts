@@ -330,6 +330,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "A request that omits the required Mcp-Method header is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-missing-version-header-rejected": {
+    id: "modern-missing-version-header-rejected",
+    category: "protocol",
+    title: "Missing MCP-Protocol-Version Header Rejected",
+    description:
+      "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
+  },
   "modern-header-names-case-insensitive": {
     id: "modern-header-names-case-insensitive",
     category: "protocol",
@@ -1849,14 +1856,11 @@ async function runUndeclaredCapabilityCheck(
  * JSON-RPC error response" with code `-32020`. So this asserts both halves at
  * MUST strength, exactly like its `*-header-mismatch` siblings.
  *
- * `Mcp-Method` and NOT `MCP-Protocol-Version`, deliberately. The
- * protocol-version header carries a documented escape hatch — a server "**MAY**
- * treat a request that omits the header as protocol version `2025-03-26`" for
- * pre-2025-06-18 clients — so tolerating its absence is spec-LEGAL and cannot
- * be a failing check. That case is reported on the readiness channel instead
- * (`readiness-protocol-version-header-required`). `Mcp-Method` has no such
- * carve-out: the spec calls the standard headers "REQUIRED for compliance"
- * flatly, and the reference server rejects a request without it.
+ * `Mcp-Method` has no carve-out: the spec calls the standard headers "REQUIRED
+ * for compliance" flatly, so a server that serves the request anyway fails.
+ * A missing `MCP-Protocol-Version` has its own check,
+ * `modern-missing-version-header-rejected`, because that header has a
+ * documented escape hatch for servers that still support older clients.
  *
  * The probe targets `server/discover`, which is read-only: a NON-conforming
  * server processes whatever it was sent, and a conformance run must never fire
@@ -1900,6 +1904,132 @@ async function runMissingMethodHeaderCheck(
         Date.now() - startedAt,
         rejectionDetails(result, error)
       );
+}
+
+/** The first protocol version that defined the `MCP-Protocol-Version` header. */
+const VERSION_HEADER_INTRODUCED = "2025-06-18";
+
+/**
+ * Whether `server/discover` lists a protocol version from before the header
+ * existed. Versions are `YYYY-MM-DD` dates, so they compare as strings.
+ */
+function listsPreHeaderVersion(discover: RawHttpResult | undefined): boolean {
+  const supported = discover ? jsonRpcResult(discover)?.supportedVersions : undefined;
+  return (
+    Array.isArray(supported) &&
+    supported.some(
+      (version) =>
+        typeof version === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(version) &&
+        version < VERSION_HEADER_INTRODUCED
+    )
+  );
+}
+
+/**
+ * 2026-07-28 Streamable HTTP, Protocol Version Header: "A server that does not
+ * support such clients **MUST** reject a request without the header per Server
+ * Validation", which is HTTP 400 with JSON-RPC `-32020`. The same paragraph
+ * lets a server that still supports clients older than 2025-06-18 treat the
+ * request as `2025-03-26`, and nothing on the wire says which kind of server
+ * this is. So the check grades only what it can prove:
+ *
+ * - served normally: the escape hatch may apply, so not applicable;
+ * - refused with 400 and -32020: pass;
+ * - refused another way: fail, unless `server/discover` itself lists a version
+ *   older than 2025-06-18, which says the escape hatch applies.
+ *
+ * The probe is the normal `server/discover` with only the header left out.
+ * `server/discover` is read-only, so a server that serves it runs nothing.
+ */
+async function runMissingVersionHeaderCheck(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-missing-version-header-rejected"];
+  const startedAt = Date.now();
+  // An operator's custom header must not put back the one left out.
+  const result = await modernProbe(
+    withoutCustomHeader(ctx, "MCP-Protocol-Version"),
+    {
+      id: 7260,
+      method: "server/discover",
+      omitHeaders: ["MCP-Protocol-Version"],
+    }
+  );
+  const error = jsonRpcError(result);
+
+  if (answeredInFrontOfServer(result, 400)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage(
+        "A server/discover with no MCP-Protocol-Version header",
+        result
+      ),
+      rejectionDetails(result, error)
+    );
+  }
+  if (result.status === 401) {
+    // A login wall that answers with a JSON-RPC body: still no sign of how
+    // the server treats the missing header.
+    return couldNotRunResult(
+      meta,
+      "A server/discover with no MCP-Protocol-Version header got HTTP 401, so the server never judged the header",
+      rejectionDetails(result, error)
+    );
+  }
+
+  const { problems } = checkRejection(result, {
+    status: 400,
+    code: HEADER_MISMATCH,
+  });
+  if (problems.length === 0) {
+    return passedResult(
+      meta,
+      Date.now() - startedAt,
+      rejectionDetails(result, error)
+    );
+  }
+
+  if (
+    result.status >= 200 &&
+    result.status < 300 &&
+    !error &&
+    jsonRpcResult(result)
+  ) {
+    return notApplicableResult(
+      meta,
+      `The server answered a request with no MCP-Protocol-Version header (HTTP ${result.status}). The spec allows this for a server that still supports clients older than 2025-06-18.`,
+      rejectionDetails(result, error)
+    );
+  }
+
+  let discover: RawHttpResult | undefined;
+  try {
+    discover = await discoverOnce(ctx, state);
+  } catch {
+    ctx.config.signal?.throwIfAborted();
+    // Without a discovery answer nothing shows the escape hatch applies.
+  }
+  if (listsPreHeaderVersion(discover)) {
+    return notApplicableResult(
+      meta,
+      "The server lists a protocol version older than 2025-06-18, so it may treat a request with no MCP-Protocol-Version header as 2025-03-26.",
+      {
+        ...rejectionDetails(result, error),
+        supportedVersions: jsonRpcResult(discover!)?.supportedVersions,
+      }
+    );
+  }
+
+  return failedResult(
+    meta,
+    Date.now() - startedAt,
+    `A request with no MCP-Protocol-Version header was not refused as required: ${problems.join(
+      "; "
+    )}`,
+    rejectionDetails(result, error)
+  );
 }
 
 /**
@@ -3183,6 +3313,8 @@ async function runModernCheck(
     }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
+    case "modern-missing-version-header-rejected":
+      return await runMissingVersionHeaderCheck(ctx, state);
     case "modern-header-names-case-insensitive":
       return await runHeaderCaseInsensitivityCheck(ctx);
     case "modern-unsupported-version-error":

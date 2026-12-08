@@ -101,6 +101,7 @@ export const MCP_CHECK_IDS = [
   // required header is a distinct failure from a present-but-wrong one, and
   // case-insensitivity is an ACCEPTANCE MUST rather than a rejection MUST.
   "modern-missing-method-header-rejected",
+  "modern-missing-version-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
   "modern-input-requests-known-kinds",
@@ -387,12 +388,6 @@ export const MCP_READINESS_IDS = [
   // on the 2025 revisions, and 405-on-GET/DELETE is the 2026 revision's
   // backward-compat SHOULD; neither can fail a run.
   "readiness-session-termination",
-  // SEP-2243 makes `MCP-Protocol-Version` REQUIRED on every POST and lists its
-  // absence as a validation-failure condition — but the same section says a
-  // server supporting pre-2025-06-18 clients "MAY treat a request that omits
-  // the header as protocol version 2025-03-26". Tolerating the omission is
-  // therefore spec-legal, so it can only be advice.
-  "readiness-protocol-version-header-required",
   // 2026-07-28: "Servers SHOULD include [io.modelcontextprotocol/serverInfo]
   // in every result's `_meta`, unless specifically configured not to do so".
   // The field is optional, so a server without it can only be advised.
@@ -461,7 +456,6 @@ export const READINESS_ERAS: Record<MCPReadinessId, MCPCheckEras> = {
   // Modern: removed capabilities. Legacy: a revision older than 2025-11-25.
   "readiness-deprecated-feature-use": ["legacy", "modern"],
   "readiness-session-termination": ["legacy", "modern"],
-  "readiness-protocol-version-header-required": ["modern"],
   // The 2025 revisions carry `serverInfo` in `InitializeResult`, as a
   // required member: there it is a check's business, not advice.
   "readiness-server-identity": ["modern"],

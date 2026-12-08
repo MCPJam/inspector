@@ -81,6 +81,9 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",
   ],
+  "modern-missing-version-header-rejected": [
+    "transport-behavior.protocol-version-header",
+  ],
   "modern-header-names-case-insensitive": [
     "transport-behavior.method-name-headers",
   ],
