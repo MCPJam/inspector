@@ -3233,7 +3233,7 @@ async function emitToolResults(
             // the AI SDK's error-text output discriminator (same shape
             // PR 5a's adapter uses for its `tool_result` SSE event).
             if (onToolResult) {
-              const refusalSpan = traceTurn.turnSpans.findLast((span) =>
+              const refusalSpan = traceTurn.turnSpans.find((span) =>
                 span.category === "tool" &&
                 span.toolCallId === part.toolCallId &&
                 span.stepIndex === stepIndex &&
