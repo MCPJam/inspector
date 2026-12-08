@@ -141,7 +141,7 @@ describe("mock server operations", () => {
     expect(lastUrl().pathname).toBe(route);
     expect(bodies).toEqual([{}]);
     expect(result).toMatchObject(ended);
-    expect(endMockSignInOperation).toMatchObject({ readOnly: false, risk: "none" });
+    expect(endMockSignInOperation).toMatchObject({ readOnly: false, risk: "destructive" });
   });
 
   it("create without a server makes a mock from nothing", async () => {

@@ -89,7 +89,7 @@ export const endMockSignInOperation: PlatformOperation<
   description:
     "End a sign-in to a mock: its access and refresh tokens stop working, and its client has to sign in again, which needs the person on MCPJam's consent page. You can end your own sign-ins, and anyone's when you can edit the mock. Ending your run sign-in refuses runs on the mock until you sign in again. Ending a sign-in already ended succeeds. Refused with MOCK_SIGN_IN_NOT_FOUND for a sign-in that list_mock_sign_ins does not show you.",
   readOnly: false,
-  risk: "none",
+  risk: "destructive",
   permalink: noPermalink("mutation-only"),
   inputSchema: endInput,
   async execute(input, context) {
