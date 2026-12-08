@@ -12,21 +12,31 @@ export const caseToolScopeSchema = z.object({
   iterationId: z.string().min(1),
   attemptId: z.string().min(1).optional(),
   serverName: z.string().optional(),
-  rules: toolApprovalsSchema,
+  gatedTools: z.array(z.string().min(1)).max(20).optional(),
+  rules: toolApprovalsSchema.optional(),
   requireToolApproval: z.boolean(),
 });
 
 export type CaseToolScope = z.infer<typeof caseToolScopeSchema>;
 
 export function caseToolRequiresDecision(scope: CaseToolScope, tool: string) {
-  return scope.requireToolApproval || scope.rules.some((rule) =>
-    rule.tool === tool && (rule.server === undefined || rule.server === scope.serverName));
+  if (scope.requireToolApproval) return true;
+  if (scope.gatedTools) return scope.gatedTools.includes(tool);
+  if (scope.rules) {
+    return scope.rules.some(
+      (rule) =>
+        rule.tool === tool &&
+        (rule.server === undefined || rule.server === scope.serverName),
+    );
+  }
+  return true;
 }
 
 const resultSchema = z.object({
-  answer: z.enum(["approved", "denied", "refused"]),
+  answer: z.enum(["approved", "denied", "refused", "unmanaged"]),
   replayed: z.boolean(),
   ruleIndex: z.number().int().nonnegative().optional(),
+  matched: z.boolean().optional(),
 });
 
 type ConsumeArgs = {
@@ -44,11 +54,15 @@ type ConsumeArgs = {
 
 export async function consumeCaseToolDecision(args: ConsumeArgs) {
   const { scope, userId, projectId, tool, input } = args;
-  const orderedMatchingRules = scope.rules.flatMap((rule, index) =>
-    rule.tool === tool &&
-    (rule.server === undefined || rule.server === scope.serverName) &&
-    (rule.arguments === undefined || partialArgumentsMatch(rule.arguments, input))
-      ? [index] : []);
+  const orderedMatchingRules = scope.rules
+    ? scope.rules.flatMap((rule, index) =>
+        rule.tool === tool &&
+        (rule.server === undefined || rule.server === scope.serverName) &&
+        (rule.arguments === undefined || partialArgumentsMatch(rule.arguments, input))
+          ? [index]
+          : [],
+      )
+    : undefined;
   const invocationId = createHash("sha256").update(canonicalJson([
     args.turnId, args.serverId, args.invocationId, tool, input,
   ])).digest("hex");
@@ -66,8 +80,23 @@ export async function consumeCaseToolDecision(args: ConsumeArgs) {
         ...(args.authorization ? { authorization: args.authorization } : {}),
       },
       body: JSON.stringify({
-        iterationId: scope.iterationId, attemptId: scope.attemptId, userId, projectId,
-        invocationId, orderedMatchingRules,
+        iterationId: scope.iterationId,
+        attemptId: scope.attemptId,
+        userId,
+        projectId,
+        invocationId,
+        ...(orderedMatchingRules
+          ? { orderedMatchingRules }
+          : {
+              call: {
+                ...(scope.serverName !== undefined
+                  ? { serverName: scope.serverName }
+                  : {}),
+                tool,
+                ...(input !== undefined ? { input } : {}),
+                requireToolApproval: scope.requireToolApproval,
+              },
+            }),
       }),
       signal: args.signal ? AbortSignal.any([args.signal, timeout]) : timeout,
     });
@@ -76,7 +105,16 @@ export async function consumeCaseToolDecision(args: ConsumeArgs) {
       return;
     }
     const parsed = resultSchema.safeParse(await response.json());
-    if (parsed.success) return { ...parsed.data, matched: orderedMatchingRules.length > 0 };
+    if (parsed.success) {
+      return {
+        ...parsed.data,
+        matched:
+          parsed.data.matched ??
+          (orderedMatchingRules
+            ? orderedMatchingRules.length > 0
+            : parsed.data.ruleIndex !== undefined),
+      };
+    }
     logger.warn("[harness] invalid case tool decision");
   } catch (error) {
     logger.warn("[harness] case tool decision failed", { error: error instanceof Error ? error.name : "unknown" });
@@ -99,6 +137,7 @@ export function proxyCaseToolApproval(
       ...call, scope, userId, projectId, turnId, tool: call.toolName,
       invocationId: call.invocationId,
     });
+    if (decision?.answer === "unmanaged") return;
     if (decision?.answer === "denied") return "denied";
     return decision?.answer === "approved" && !decision.replayed ? undefined : "refused";
   };
