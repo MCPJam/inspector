@@ -302,6 +302,47 @@ describe("S494 stream notifications belong to the request", () => {
     ]);
   });
 
+  it("does not take a string id for the request's numeric id", async () => {
+    const { fetchFn } = server((body) =>
+      sse(
+        log(),
+        result(String(body.id)),
+        { jsonrpc: "2.0", method: "notifications/tools/list_changed" },
+        result(body.id)
+      )
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("failed");
+  });
+
+  it("keeps the verdict when the stream breaks after the response", async () => {
+    let sent = false;
+    const { fetchFn } = server(
+      (body) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (sent) {
+                controller.error(new Error("connection reset"));
+                return;
+              }
+              sent = true;
+              controller.enqueue(
+                new TextEncoder().encode(
+                  [log(), result(body.id)]
+                    .map((message) => `event: message\ndata: ${JSON.stringify(message)}\n\n`)
+                    .join("")
+                )
+              );
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } }
+        )
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("passed");
+  });
+
   it("could not run when only another request's response came", async () => {
     const { fetchFn } = server(() => sse(log(), result("someone-else")));
     const check = await runCheck(fetchFn);

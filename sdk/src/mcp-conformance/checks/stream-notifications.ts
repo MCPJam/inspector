@@ -101,7 +101,8 @@ function answersOwnRequest(
   const requestId = asRecord(result.exchange?.request?.json)?.id;
   return (
     isResponse(record) &&
-    (requestId === undefined || String(record.id) === String(requestId))
+    // JSON-RPC echoes the same id value: 7910 is not "7910".
+    (requestId === undefined || record.id === requestId)
   );
 }
 
@@ -162,8 +163,8 @@ function unfinishedCall(
     );
   const result = asRecord(own?.result);
   const error = jsonRpcError(delivered);
+  // A stream that breaks after the delivered response already showed it.
   if (
-    !response.bodyError &&
     own !== undefined &&
     !("error" in own) &&
     result?.resultType === "complete" &&
