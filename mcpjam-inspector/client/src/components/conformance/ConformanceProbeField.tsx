@@ -73,6 +73,10 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
     label: "Tool with an optional header argument",
     hint: "Pick a tool that is safe to call once. Leave out an optional argument that maps to a header.",
   },
+  progressProbe: {
+    label: "Tool that reports progress",
+    hint: "Called once, with a progress token. Pick one that sends at least two progress updates while it works.",
+  },
   tasksProbe: {
     label: "Tool that creates a task",
     hint: "Creates tasks for the selected checks. Checks that change a task use separate tasks.",

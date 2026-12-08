@@ -190,6 +190,7 @@ conformance.post("/protocol", async (c) => {
       inputRequiredProbe: parsed.data.inputRequiredProbe,
       toolCallProbe: parsed.data.toolCallProbe,
       absentParamHeaderProbe: parsed.data.absentParamHeaderProbe,
+      progressProbe: parsed.data.progressProbe,
     });
     return c.json({ success: true, result });
   } catch (error) {

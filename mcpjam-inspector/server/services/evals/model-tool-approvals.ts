@@ -4,7 +4,7 @@ import { redactSensitiveValue } from "@mcpjam/sdk";
 import { createToolApprovalLedger, toolApprovalsSchema } from "@mcpjam/sdk/contract";
 import type { ToolSet } from "ai";
 import { z } from "zod";
-import { CLIENT_DENIAL_MARKER, SYNTHETIC_SESSION_APPROVAL_DENIAL, type ClientDenial } from "@/shared/tool-approval";
+import { CLIENT_DENIAL_MARKER, RECORDED_APPROVAL_DENIAL, SYNTHETIC_SESSION_APPROVAL_DENIAL, type ClientDenial } from "@/shared/tool-approval";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { BrowserSessionContext } from "../browser-session-context";
 import type { ApprovalOffRecording, ClientDecisionLog } from "./client-decisions";
@@ -202,7 +202,7 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
           const denial = denials.get(options.toolCallId);
           // The case's own denial reads as the Playground's: a call that
           // never ran.
-          if (denial === "denied") return { type: "execution-denied" as const, reason: SYNTHETIC_SESSION_APPROVAL_DENIAL };
+          if (denial === "denied") return { type: "execution-denied" as const, reason: RECORDED_APPROVAL_DENIAL };
           if (denial === "refused") return { type: "text" as const, value: SYNTHETIC_SESSION_APPROVAL_DENIAL };
           return project(options);
         },
@@ -212,7 +212,7 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
         const answer = await driver.ask({ serverId, toolName, invocationId: execution.toolCallId, input, signal, promptIndex });
         if (answer !== "approved") {
           denials.set(execution.toolCallId, answer);
-          const content = [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }];
+          const content = [{ type: "text", text: answer === "denied" ? RECORDED_APPROVAL_DENIAL : SYNTHETIC_SESSION_APPROVAL_DENIAL }];
           // A denial the case decided is what the recording did, so it is not
           // a tool error. Any other denial still fails the call.
           return { ...(answer === "refused" && { isError: true }), content, [CLIENT_DENIAL_MARKER]: answer };

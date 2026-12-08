@@ -92,6 +92,18 @@ describe("protocolSdkFields", () => {
     });
   });
 
+  it("hands the progress check its own tool, apart from the output check's", () => {
+    expect(
+      protocolSdkFields({
+        checkIds: ["progress-values-increase"],
+        progressProbe: echo,
+      }),
+    ).toEqual({
+      checkIds: ["progress-values-increase"],
+      progressProbe: echo,
+    });
+  });
+
   it("leaves out every field the request did not set", () => {
     expect(protocolSdkFields({})).toEqual({});
   });
@@ -175,6 +187,15 @@ describe("stored probes", () => {
       arguments: '{"text":"hi"}',
     });
     expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("round-trips the progress check's own tool", () => {
+    const stored = encodeStoredProbes({ progressProbe: echo });
+    expect(stored.progressProbe).toEqual({
+      toolName: "echo",
+      arguments: '{"text":"hi"}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual({ progressProbe: echo });
   });
 
   it("round-trips the independent logging capability probe", () => {

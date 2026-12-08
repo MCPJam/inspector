@@ -8,37 +8,37 @@
     {
       "harnessId": "claude-code",
       "bootstrapDir": ".harness-bootstrap/claude-code",
-      "identity": "1a2a7af2a4e68fdb",
+      "identity": "6ac5d47934614d69",
       "runtimeVersion": "2.1.290"
     },
     {
       "harnessId": "claude-code",
       "bootstrapDir": ".harness-bootstrap/claude-code",
-      "identity": "7179512250f5a815",
+      "identity": "b32068d76e02eaef",
       "runtimeVersion": "2.1.290"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "48d67ad66dca8a44",
+      "identity": "070f312e3f71188e",
       "runtimeVersion": "0.163.0"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "d842b7562be94dba",
+      "identity": "bfc962ce1f521f72",
       "runtimeVersion": "0.163.0"
     },
     {
       "harnessId": "copilot-cli",
       "bootstrapDir": ".harness-bootstrap/copilot-cli",
-      "identity": "c3f390020f801585",
+      "identity": "0b85478bc7d4f617",
       "runtimeVersion": "1.0.92"
     },
     {
       "harnessId": "copilot-cli",
       "bootstrapDir": ".harness-bootstrap/copilot-cli",
-      "identity": "9789036b90bf2ebe",
+      "identity": "646f4614953e24b3",
       "runtimeVersion": "1.0.92"
     },
     {
@@ -50,7 +50,7 @@
     {
       "harnessId": "opencode",
       "bootstrapDir": ".harness-bootstrap/opencode",
-      "identity": "5c97e331ba349686",
+      "identity": "12c6c959ebbfc327",
       "runtimeVersion": "1.18.34"
     }
   ]

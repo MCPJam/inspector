@@ -247,6 +247,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "The server does not reject a tool call for omitting an Mcp-Param header when its argument is omitted or null.",
   },
+  "progress-values-increase": {
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
