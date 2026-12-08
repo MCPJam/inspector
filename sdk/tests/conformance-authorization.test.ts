@@ -146,12 +146,13 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(result.profile?.pendingCheckIds).toEqual([
       "completions-capability-declared",
       "late-cancellation-tolerated",
+      "meta-key-prefix-label-chars",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
       "progress-token-from-active-request",
     ]);
-    expect(score.couldNotRun).toBe(result.checks.length - 5);
-    expect(score.pending).toBe(5);
+    expect(score.couldNotRun).toBe(result.checks.length - 6);
+    expect(score.pending).toBe(6);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }
