@@ -284,7 +284,7 @@ describe("ToolsTab mid-session sign-in", () => {
     expect(sessionStorage.getItem("mcp-scope-step-up-replay-v1")).toBeNull();
   });
 
-  it("restores a saved-secret tool form without replaying its write", async () => {
+  it.each(["before", "after"] as const)("restores a saved-secret tool form without replaying its write when sign-in settles %s mount", async (settles) => {
     const savedServer = { ...server, hasClientSecret: true };
     initiateOAuthMock.mockImplementationOnce(async (options) => {
       await options.onAuthorizationRedirect?.({ state: "member-sign-in" });
@@ -311,10 +311,12 @@ describe("ToolsTab mid-session sign-in", () => {
       ).toEqual({ kind: "started" });
     });
     view.unmount();
-    await settleSignInCallback(savedServer.name, {
-      state: "member-sign-in",
-      credentialId: "member-credential",
-    });
+    const settle = () =>
+      settleSignInCallback(savedServer.name, {
+        state: "member-sign-in",
+        credentialId: "member-credential",
+      });
+    if (settles === "before") await settle();
     const toolList: { tools: unknown[] } =
       await mockListTools.mock.results[0].value;
     const deferredTools = Promise.withResolvers<typeof toolList>();
@@ -329,6 +331,11 @@ describe("ToolsTab mid-session sign-in", () => {
     expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
     fireEvent.keyDown(document.body, { key: "Enter" });
     expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    if (settles === "after") {
+      await act(async () => {
+        await settle();
+      });
+    }
     await act(async () => deferredTools.resolve(toolList));
     expect(await screen.findByDisplayValue("order-123")).toBeVisible();
     expect(screen.getByRole("checkbox", { name: "skip" })).toBeChecked();
@@ -346,7 +353,12 @@ describe("ToolsTab mid-session sign-in", () => {
   });
 
   it.each([
-    { wire: "legacy", taskSupport: "optional", taskOptions: { ttl: 10_000 } },
+    {
+      wire: "legacy",
+      taskSupport: "optional",
+      taskOptions: { ttl: 10_000 },
+      retry: true,
+    },
     { wire: "legacy", taskSupport: "required", taskOptions: { ttl: 10_000 } },
     { wire: "extension", taskSupport: "optional", allowTaskResult: false },
   ] satisfies Array<{
@@ -354,11 +366,13 @@ describe("ToolsTab mid-session sign-in", () => {
     taskSupport: "required" | "optional";
     taskOptions?: { ttl?: number };
     allowTaskResult?: boolean;
+    retry?: boolean;
   }>)("restores saved $wire task settings for a tool with $taskSupport task support", async ({
     wire,
     taskSupport,
     taskOptions,
     allowTaskResult,
+    retry,
   }) => {
     savePendingDirectScopeStepUpReplay({
       operation: {
@@ -389,6 +403,9 @@ describe("ToolsTab mid-session sign-in", () => {
       ],
     });
     const deferredCapabilities = Promise.withResolvers<TasksSupport>();
+    if (retry) {
+      mockGetTaskCapabilities.mockRejectedValueOnce(new Error("offline"));
+    }
     mockGetTaskCapabilities.mockReturnValueOnce(deferredCapabilities.promise);
     mockExecuteToolApi.mockResolvedValue({
       status: "completed",
@@ -406,6 +423,16 @@ describe("ToolsTab mid-session sign-in", () => {
 
     const run = screen.getByRole("button", { name: "Run" });
     expect(run).toBeDisabled();
+    if (retry) {
+      expect(run).toHaveAttribute(
+        "title",
+        "Couldn't verify task support. Refresh to try again.",
+      );
+      fireEvent.keyDown(document.body, { key: "Enter" });
+      expect(mockExecuteToolApi).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTitle("Refresh tools"));
+      expect(run).toBeDisabled();
+    }
     await act(async () => {
       deferredCapabilities.resolve({
         wire,
@@ -438,6 +465,66 @@ describe("ToolsTab mid-session sign-in", () => {
         undefined,
       );
     }
+  });
+
+  it("can load the saved tool from a later page after expanding the list", async () => {
+    savePendingDirectScopeStepUpReplay({
+      operation: {
+        resourceUrl: "https://orders.example/mcp",
+        method: "tools/call",
+        operation: "update_order",
+      },
+      descriptor: {
+        kind: "tool",
+        surface: "tools",
+        serverName: "orders",
+        toolName: "update_order",
+        parameters: {},
+        restoreOnly: true,
+      },
+    });
+    markPendingDirectScopeStepUpReplayReady("orders");
+    mockListTools.mockResolvedValueOnce({
+      tools: [{ name: "get_order", inputSchema: { type: "object" } }],
+      nextCursor: "page-2",
+    });
+    await act(async () => {
+      render(<ToolsTab serverConfig={serverConfig} serverName="orders" />);
+    });
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run).toBeDisabled();
+    const observer = vi.mocked(IntersectionObserver);
+    const before = observer.mock.calls.length;
+    fireEvent.click(screen.getByTitle("Show full tool list"));
+    expect(observer.mock.calls.length).toBeGreaterThan(before);
+
+    mockListTools.mockResolvedValueOnce({
+      tools: [{ name: "update_order", inputSchema: { type: "object" } }],
+    });
+    await act(async () => {
+      const [intersect] = observer.mock.lastCall ?? [];
+      const instance = observer.mock.results.at(-1)?.value;
+      if (!intersect || !instance) throw new Error("Missing page observer");
+      const bounds = document.body.getBoundingClientRect();
+      intersect(
+        [{
+          boundingClientRect: bounds,
+          intersectionRatio: 1,
+          intersectionRect: bounds,
+          isIntersecting: true,
+          rootBounds: null,
+          target: document.body,
+          time: 0,
+        }],
+        instance,
+      );
+    });
+    expect(mockListTools).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: "page-2" }),
+    );
+    fireEvent.click(screen.getByText("update_order"));
+    expect(run).toBeEnabled();
+    expect(mockExecuteToolApi).not.toHaveBeenCalled();
   });
 
   it("shows only the card for a hosted sign-in refusal, not a 403 error panel", async () => {

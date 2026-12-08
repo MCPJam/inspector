@@ -76,6 +76,7 @@ import {
 import {
   claimPendingDirectScopeStepUpReplay,
   clearPendingDirectScopeStepUpReplay,
+  subscribeToToolRestoreReady,
   savePendingDirectScopeStepUpReplay,
   PendingDirectReplayConflictError,
   SAVE_CALL_FOR_SIGN_IN_FAILED_MESSAGE,
@@ -437,12 +438,14 @@ export function ToolsTab({
     restoringInputs?.restoreOnly &&
     (restoringInputs.taskOptions !== undefined ||
       restoringInputs.allowTaskResult !== undefined) &&
-    taskCapabilities === undefined;
+    taskCapabilities == null;
   const executeDisabledReason = taskRequiredButTasksOff
     ? "This tool requires task execution, and tasks are disabled by the host configuration."
     : selectedToolUnlisted
       ? "The server no longer lists this tool. Pick another tool."
-      : undefined;
+      : waitingForRestoredTaskCapabilities && taskCapabilities === null
+        ? "Couldn't verify task support. Refresh to try again."
+        : undefined;
 
   const clearSelectedTool = () => {
     formSelectionRef.current = "";
@@ -589,7 +592,7 @@ export function ToolsTab({
       observer.unobserve(element);
       observer.disconnect();
     };
-  }, [filteredToolNames.length, activeTab, cursor, fetchingTools]);
+  }, [filteredToolNames.length, activeTab, cursor, fetchingTools, selectedTool]);
 
   // Fetch task capabilities for the server
   const fetchTaskCapabilities = async () => {
@@ -1251,27 +1254,31 @@ export function ToolsTab({
   };
 
   useEffect(() => {
-    if (!serverName || !isServerConnected) return;
-    const pending = claimPendingDirectScopeStepUpReplay({
-      serverName,
-      surface: "tools",
-    });
-    if (!pending) return;
-    if (pending.descriptor.kind === "tool" && pending.descriptor.restoreOnly) {
-      const { allowTaskResult, taskOptions } = pending.descriptor;
-      if (allowTaskResult !== undefined) {
-        extensionTaskDefaultAppliedRef.current = serverName;
-        setExecuteAsTask(allowTaskResult);
-      } else if (taskOptions) {
-        setExecuteAsTask(true);
+    if (!serverName || !isServerConnected || !serverConfig) return;
+    const resume = () => {
+      const pending = claimPendingDirectScopeStepUpReplay({
+        serverName,
+        surface: "tools",
+      });
+      if (!pending) return;
+      if (pending.descriptor.kind === "tool" && pending.descriptor.restoreOnly) {
+        const { allowTaskResult, taskOptions } = pending.descriptor;
+        if (allowTaskResult !== undefined) {
+          extensionTaskDefaultAppliedRef.current = serverName;
+          setExecuteAsTask(allowTaskResult);
+        } else if (taskOptions) {
+          setExecuteAsTask(true);
+        }
+        setTaskTtl(taskOptions?.ttl ?? 0);
+        restoreReplaySelection(pending.descriptor);
+        clearPendingDirectScopeStepUpReplay(pending);
+        return;
       }
-      setTaskTtl(taskOptions?.ttl ?? 0);
-      restoreReplaySelection(pending.descriptor);
-      clearPendingDirectScopeStepUpReplay(pending);
-      return;
-    }
-    replayToolCall(pending);
-  }, [isServerConnected, serverName]);
+      replayToolCall(pending);
+    };
+    resume();
+    return subscribeToToolRestoreReady(resume);
+  }, [isServerConnected, serverName, selectionIdentity]);
 
   const executeTool = async () => {
     // Captured before ANY await, as a local owned by THIS execution: the
@@ -1462,6 +1469,9 @@ export function ToolsTab({
     // Explicit user "Refresh" click ⇒ cacheMode: "refresh" server-side, so it
     // always re-fetches even if a still-fresh cached entry exists.
     void fetchTools(true, true);
+    if (waitingForRestoredTaskCapabilities && taskCapabilities === null) {
+      void fetchTaskCapabilities();
+    }
   };
 
   const filteredSavedRequests = searchQuery.trim()

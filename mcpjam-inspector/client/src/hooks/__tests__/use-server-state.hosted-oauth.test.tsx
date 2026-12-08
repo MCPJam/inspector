@@ -156,7 +156,7 @@ function renderHostedServerState(
     };
   },
 ) {
-  return renderHook(() =>
+  return renderHook((effectiveActiveProjectId: string) =>
     useServerState({
       appState: {
         activeProjectId: "ws_1",
@@ -235,7 +235,7 @@ function renderHostedServerState(
           updatedAt: new Date(),
         },
       } as any,
-      effectiveActiveProjectId: "ws_1",
+      effectiveActiveProjectId,
       activeProjectServersFlat: [
         ...(options?.siblingServerFirst
           ? [
@@ -262,7 +262,7 @@ function renderHostedServerState(
         error: vi.fn(),
         debug: vi.fn(),
       },
-    }),
+    }), { initialProps: "ws_1" },
   );
 }
 
@@ -343,6 +343,23 @@ describe("useServerState hosted OAuth callback guards", () => {
       }
     },
   );
+
+  it("rejects a saved-secret redirect started before a project switch", () => {
+    config.hostedMode = false;
+    window.history.replaceState({}, "", "/");
+    const { result, rerender } = renderHostedServerState(vi.fn(), {
+      siblingServerFirst: true,
+    });
+    const server = result.current.activeProject?.servers.asana;
+    const prepare = getScopeStepUpHostBridge()?.prepareRedirect;
+    if (!server || !prepare) throw new Error("Missing server or redirect bridge");
+
+    rerender("ws_2");
+
+    expect(() => prepare({ ...server, hasClientSecret: true }, undefined))
+      .toThrow("The project changed before sign-in");
+    expect(readHostedOAuthPendingMarker()).toBeNull();
+  });
 
   it("keeps the base connection intact when adding an account fails", async () => {
     window.history.replaceState({}, "", "/");

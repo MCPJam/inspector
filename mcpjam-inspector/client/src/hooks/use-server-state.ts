@@ -1246,6 +1246,11 @@ export function useServerState({
         },
         prepareRedirect: (server, connectionIntent, continuationId) => {
           if (!HOSTED_MODE && !server.hasClientSecret) return;
+          if (effectiveActiveProjectIdRef.current !== effectiveActiveProjectId) {
+            throw new Error(
+              "The project changed before sign-in. Try again from the original project.",
+            );
+          }
           const pending = continuationId
             ? readPendingChatScopeStepUp({ continuationId })
             : undefined;
@@ -1278,7 +1283,11 @@ export function useServerState({
             );
         },
       }),
-    [prepareHostedProjectOAuthRedirect, resolveScopeStepUpTarget],
+    [
+      effectiveActiveProjectId,
+      prepareHostedProjectOAuthRedirect,
+      resolveScopeStepUpTarget,
+    ],
   );
 
   // Mid-session sign-in decides per call, from the host the user is
