@@ -2455,9 +2455,9 @@ describe("ConformanceTab", () => {
     });
 
     /** Setup on 2026-07-28, where the checks that call a tool run. */
-    async function toStep2(pin = "2026-07-28") {
+    async function toStep2(pin = "2026-07-28", catalogVersion = pin) {
       const user = userEvent.setup();
-      const alpha = createHttpServer({ name: "alpha" });
+      const alpha = createHttpServer({ name: "alpha", initializationInfo: catalogVersion === "auto" ? undefined : { protocolVersion: catalogVersion } });
       render(
         <ConformanceTab
           server={alpha}
@@ -3016,6 +3016,16 @@ describe("ConformanceTab", () => {
         checkIds?: string[];
       };
       expect(checkIds).toBeUndefined();
+    });
+
+    it("accepts a modern tool name when the connected catalog uses a legacy version", async () => {
+      mockListTools.mockResolvedValue({ tools: [{ name: "legacy_tool" }] });
+      await toStep2("2026-07-28", "2025-11-25");
+      fireEvent.click(screen.getByRole("button", { name: /^Protocol.*checks selected$/ }));
+      const input = screen.getByLabelText("Tool with an optional header argument");
+      fireEvent.change(input, { target: { value: "modern_tool" } });
+      expect(input).toHaveValue("modern_tool");
+      expect(screen.getByRole("checkbox", { name: "Run No Mcp-Param Header for Absent Arguments" })).toBeEnabled();
     });
 
     it("shades the output check when no tool declares an output schema", async () => {

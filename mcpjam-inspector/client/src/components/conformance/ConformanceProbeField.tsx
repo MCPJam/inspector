@@ -17,6 +17,7 @@ import {
 } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
+import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import {
@@ -116,6 +117,8 @@ export interface ProbeTools {
   status: ToolsDataStatus;
   /** The server kept paging past the cap: `tools` is not the whole list. */
   truncated?: boolean;
+  /** S488 uses the 2026-07-28 tool declarations even on a legacy connection. */
+  differentHeaderCatalog?: boolean;
 }
 
 /**
@@ -158,7 +161,12 @@ export function useProbeTools(server: ServerWithName | null): ProbeTools {
         acceptsEmptyToolArguments(automatic.inputSchema),
     };
   }, [data]);
-  return { ...taskTools, status, truncated: Boolean(data?.nextCursor) };
+  return {
+    ...taskTools,
+    status,
+    truncated: Boolean(data?.nextCursor),
+    differentHeaderCatalog: server?.initializationInfo?.protocolVersion !== "2026-07-28",
+  };
 }
 
 export const FIELD_BOX =
@@ -333,7 +341,7 @@ function ToolOptionLabel({
 export function ConformanceProbeField({
   probeKey,
   copy: copyOverride,
-  tools: { tools: allTools, status, truncated },
+  tools: { tools: allTools, status, truncated, differentHeaderCatalog },
   probe,
   onChange,
   onValidChange,
@@ -358,10 +366,11 @@ export function ConformanceProbeField({
   // The props require one of the two.
   const copy = copyOverride ?? PROBE_COPY[probeKey!];
   // A tool with no output schema gives the output check nothing to grade.
+  const enterToolName = probeKey === "absentParamHeaderProbe" && differentHeaderCatalog;
   const options =
     probeKey === "toolCallProbe"
       ? allTools.filter((tool) => tool.hasOutputSchema)
-      : probeKey === "absentParamHeaderProbe"
+      : probeKey === "absentParamHeaderProbe" && !enterToolName
         ? allTools.filter((tool) => absentParamHeaderDeclarations(tool.inputSchema))
         : allTools;
   // With no output schema declared at all, the editor shades the output check
@@ -414,46 +423,64 @@ export function ConformanceProbeField({
       </Label>
       {/* Above the dropdown: what to pick is read before picking. */}
       <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-        {copy.hint}
+        {enterToolName
+          ? "Enter the tool name for this protocol version. Leave out the optional argument that maps to a header."
+          : copy.hint}
       </p>
-      <Select
-        value={toolName}
-        onValueChange={changeTool}
-        disabled={status === "loading" || status === "idle"}
-      >
-        {/* The value and item text stretch so a tool's badge sits at the right. */}
-        <SelectTrigger
-          id={id}
-          className="h-8 w-full text-xs *:data-[slot=select-value]:flex-1"
-          aria-label={forCheck ? `${copy.label} for ${forCheck}` : undefined}
-          aria-describedby={`${id}-hint`}
-        >
-          <SelectValue
-            placeholder={status === "loading" ? "Loading tools..." : "Not set"}
+      {enterToolName ? (
+        <>
+          <Input
+            id={id}
+            list={id + "-tools"}
+            placeholder="Enter tool name"
+            aria-describedby={id + "-hint"}
+            value={probe?.toolName ?? ""}
+            onChange={(event) => changeTool(event.target.value || NONE)}
           />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NONE}>Not set</SelectItem>
-          {!listed && toolName !== NONE ? (
-            <SelectItem value={toolName} className="*:[span]:last:flex-1">
-              {selected ? (
-                <ToolOptionLabel tool={selected} />
-              ) : (
-                `${toolName} (not listed by the server)`
-              )}
-            </SelectItem>
-          ) : null}
-          {options.map((tool) => (
-            <SelectItem
-              key={tool.name}
-              value={tool.name}
-              className="*:[span]:last:flex-1"
-            >
-              <ToolOptionLabel tool={tool} />
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <datalist id={id + "-tools"}>
+            {allTools.map((tool) => <option key={tool.name} value={tool.name} />)}
+          </datalist>
+        </>
+      ) : (
+        <Select
+          value={toolName}
+          onValueChange={changeTool}
+          disabled={status === "loading" || status === "idle"}
+        >
+          {/* The value and item text stretch so a tool's badge sits at the right. */}
+          <SelectTrigger
+            id={id}
+            className="h-8 w-full text-xs *:data-[slot=select-value]:flex-1"
+            aria-label={forCheck ? `${copy.label} for ${forCheck}` : undefined}
+            aria-describedby={`${id}-hint`}
+          >
+            <SelectValue
+              placeholder={status === "loading" ? "Loading tools..." : "Not set"}
+            />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE}>Not set</SelectItem>
+            {!listed && toolName !== NONE ? (
+              <SelectItem value={toolName} className="*:[span]:last:flex-1">
+                {selected ? (
+                  <ToolOptionLabel tool={selected} />
+                ) : (
+                  `${toolName} (not listed by the server)`
+                )}
+              </SelectItem>
+            ) : null}
+            {options.map((tool) => (
+              <SelectItem
+                key={tool.name}
+                value={tool.name}
+                className="*:[span]:last:flex-1"
+              >
+                <ToolOptionLabel tool={tool} />
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
       {toolName === NONE ? (
         <p className="text-xs text-muted-foreground">{unsetHint}</p>
       ) : // The SDK still calls it, but with no schema there is nothing to
@@ -483,8 +510,8 @@ export function ConformanceProbeField({
         // Keyed by tool: its form, or the Raw JSON switch, starts over.
         <ConformanceToolArgs
           key={toolName}
-          inputSchema={selected?.inputSchema}
-          argProperties={selected?.argProperties}
+          inputSchema={enterToolName ? undefined : selected?.inputSchema}
+          argProperties={enterToolName ? undefined : selected?.argProperties}
           value={probe?.arguments ?? {}}
           includeOptionalDefaults={probeKey !== "absentParamHeaderProbe"}
           onChange={changeArguments}

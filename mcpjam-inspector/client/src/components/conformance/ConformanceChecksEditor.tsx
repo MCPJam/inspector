@@ -68,7 +68,7 @@ export function ConformanceChecksEditor({
       new Set(
         PROBE_KEYS.filter((key) => {
           const probe = probes[key];
-          if (!probe) return false;
+          if (!probe || (key === "absentParamHeaderProbe" && probeTools.differentHeaderCatalog)) return false;
           const tool = probeTools.tools.find(
             (item) => item.name === probe.toolName,
           );
@@ -79,7 +79,7 @@ export function ConformanceChecksEditor({
           );
         }),
       ),
-    [probes, probeTools.tools],
+    [probes, probeTools.tools, probeTools.differentHeaderCatalog],
   );
   // The advice's own log tool counts only while a logging check is picked.
   const usedProbes = protocolProbesFor(probes, selection.protocol);
@@ -162,7 +162,7 @@ export function ConformanceChecksEditor({
     const key = probeKeyFor(checkId);
     if (key === "toolCallProbe" && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
       return "No tool on this server declares an output schema, so this check does not apply.";
-    if (key === "absentParamHeaderProbe" && !probes.absentParamHeaderProbe && !hasHeaderTool)
+    if (key === "absentParamHeaderProbe" && !probeTools.differentHeaderCatalog && !probes.absentParamHeaderProbe && !hasHeaderTool)
       return "No tool on this server has an optional argument that maps to a header.";
     return undefined;
   };
