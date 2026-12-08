@@ -35,6 +35,7 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 }));
 
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
+import { trackIterationCalls } from "../cancelled-turn-calls";
 import type { ToolCallStep } from "@/shared/steps";
 import type {
   PromptTraceSummary,
@@ -1826,7 +1827,8 @@ it("keeps a cancelled turn's dispatched calls and names its open write", async (
     ...params.mcpClientManager,
     getAllToolAnnotations: () => ({}),
   } as never;
-  params.acc.uncertainWrites = [];
+  const iterationCalls = trackIterationCalls(params.mcpClientManager);
+  params.acc.iterationCalls = iterationCalls;
 
   expect(await driveHostedEvalTurn(params)).toEqual({ kind: "cancelled" });
   expect(params.acc.toolsCalledByPrompt).toEqual([
@@ -1835,7 +1837,7 @@ it("keeps a cancelled turn's dispatched calls and names its open write", async (
       { toolName: "create_item", arguments: { name: "a" }, toolCallId: "c2" },
     ],
   ]);
-  expect(params.acc.uncertainWrites).toEqual([
+  expect(iterationCalls.uncertainWrites()).toEqual([
     { toolName: "create_item", serverId: "items", toolCallId: "c2" },
   ]);
 });

@@ -97,8 +97,7 @@ import {
   wrapToolSetForEvalTrace,
 } from "./eval-trace-capture";
 import type { ToolPolicyGate } from "./tool-policy-gate";
-import { trackTurnCalls } from "./cancelled-turn-calls";
-import type { UncertainWrite } from "@/shared/eval-uncertain-writes";
+import { trackTurnCalls, type IterationCalls } from "./cancelled-turn-calls";
 import type { UsageTotals } from "./types";
 import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { harnessFailureEvidenceOf } from "../../utils/harness/harness-provider-error.js";
@@ -444,8 +443,8 @@ export interface DriveHostedEvalTurnParams {
     evidenceHadHole?: { value: boolean };
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
-    /** Writes a cancelled turn left without a result. */
-    uncertainWrites?: UncertainWrite[];
+    /** Every turn's dispatched calls, read for uncertain writes on a stop. */
+    iterationCalls?: IterationCalls;
     committedNativeCheckpointAttemptId?: string;
     cursorReplay?: {
       attemptId?: string;
@@ -708,12 +707,16 @@ export async function driveHostedEvalTurn(
     promptIndex
   ] ??= []);
   const promptToolsBaseline = promptToolsCalled.length;
-  const turnCalls = trackTurnCalls(params.mcpClientManager);
-  // A cancelled turn keeps the calls it dispatched; open writes are uncertain.
+  const turnCalls =
+    acc.iterationCalls?.turn() ?? trackTurnCalls(params.mcpClientManager);
+  // A cancelled turn keeps the calls it dispatched. The iteration names its
+  // uncertain writes when it records the stop.
   const cancelledTurn = (): HostedEvalTurnOutcome => {
-    const stopped = turnCalls.stopped();
-    promptToolsCalled.splice(promptToolsBaseline, Infinity, ...stopped.calls);
-    acc.uncertainWrites?.push(...stopped.uncertainWrites);
+    promptToolsCalled.splice(
+      promptToolsBaseline,
+      Infinity,
+      ...turnCalls.stopped().calls,
+    );
     return { kind: "cancelled" };
   };
 
