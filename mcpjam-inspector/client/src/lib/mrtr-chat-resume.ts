@@ -160,7 +160,9 @@ function codedError(code: string): Error {
  * resume turn without waiting for it, so the answer's outcome waits here:
  * applied once the turn resolves the tool call or asks for its next round,
  * failed with the turn's stream error, and withdrawn (AbortError, never
- * recorded) when the turn ends with neither, as when the person stops it.
+ * recorded) only when the turn was aborted. A turn that finishes normally
+ * with neither is `refused`: the server ends a resume it skips (a stale or
+ * already-resolved tool call) that way, so the answer was never applied.
  * `track` settles with nothing when applied, else with that error; it never
  * rejects, so an answer nobody observes leaves no unhandled rejection.
  */
@@ -180,7 +182,12 @@ export function createMrtrResumeOutcomes() {
     fail(error: unknown) {
       turnError = error;
     },
-    track(toolCallId: string, turn: () => Promise<unknown>): Promise<unknown> {
+    track(
+      toolCallId: string,
+      turn: () => Promise<unknown>,
+      /** Whether the turn that just ended was aborted (`onFinish`'s `isAbort`). */
+      aborted: () => boolean,
+    ): Promise<unknown> {
       turnError = undefined;
       const applied = new Promise<unknown>((resolve) =>
         pending.set(toolCallId, (error) => {
@@ -199,7 +206,9 @@ export function createMrtrResumeOutcomes() {
         () =>
           failed(
             turnError ??
-              new DOMException("The resume turn ended early", "AbortError"),
+              (aborted()
+                ? new DOMException("The resume turn was stopped", "AbortError")
+                : codedError("refused")),
           ),
         failed,
       );

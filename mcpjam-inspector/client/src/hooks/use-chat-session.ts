@@ -5473,6 +5473,7 @@ export function useChatSession(
             applied: mrtrResumeOutcomes.track(
               round.pluginModelOperation.toolCallId,
               () => baseSendMessage(undefined, { body }),
+              () => turnAbortedRef.current,
             ),
           };
         }

@@ -88,8 +88,11 @@ export function ServerSettingsView({
     setError(false);
     setResult(undefined);
     setPending(undefined);
-    void createServerSettingsApi(scope, serverId, (...args) =>
-      approveRef.current(...args),
+    void createServerSettingsApi(
+      scope,
+      serverId,
+      (...args) => approveRef.current(...args),
+      launchProfile,
     )
       .open(abort.signal)
       .then((value) => {

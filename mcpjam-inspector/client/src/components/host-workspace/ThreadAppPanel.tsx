@@ -290,8 +290,20 @@ export function useThreadAppWorkspace(
   );
   const invokeGate = useRef(options.canInvoke);
   invokeGate.current = options.canInvoke;
+  const profileRef = useRef<ExtensionLaunchProfile>(
+    options.launchProfile ?? "chatgpt",
+  );
+  profileRef.current = options.launchProfile ?? "chatgpt";
   const api = useMemo(
-    () => (scope ? createThreadAppApi(scope, "", () => invokeGate.current?.() ?? true) : null),
+    () =>
+      scope
+        ? createThreadAppApi(
+            scope,
+            "",
+            () => invokeGate.current?.() ?? true,
+            () => profileRef.current,
+          )
+        : null,
     [scope],
   );
   const lifetime = useMemo(
@@ -310,10 +322,6 @@ export function useThreadAppWorkspace(
   const { rows, waits, controller } = lifetime;
   const capabilitiesRef = useRef(capabilities);
   capabilitiesRef.current = capabilities;
-  const profileRef = useRef<ExtensionLaunchProfile>(
-    options.launchProfile ?? "chatgpt",
-  );
-  profileRef.current = options.launchProfile ?? "chatgpt";
   /** The App's first render finished; with its execution, the launch counts. */
   const renderOutcome = (rowKey: string, outcome: "ready" | "error") => {
     const row = rows.get(rowKey);

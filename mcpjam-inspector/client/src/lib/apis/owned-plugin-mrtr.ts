@@ -3,6 +3,7 @@ import {
   type MrtrElicitationResponse,
 } from "@/shared/mrtr-continuation";
 import type { PluginFormProfile } from "@/shared/plugin-extensions/form-plan";
+import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { useHostedMrtrStore } from "@/stores/hosted-mrtr-store";
 import { createPrivateFormAnswer } from "./private-form-answer";
 import {
@@ -53,6 +54,8 @@ export async function driveOwnedPluginMrtr(
     signal: AbortSignal;
     onInputPending?: (pending: boolean) => void;
     formScope?: { projectId: string; workspaceId: string };
+    /** The client the operation runs as, recorded on each round's outcome. */
+    hostProfile?: ExtensionLaunchProfile;
     submit: (resume: {
       continuationId: string;
       round: number;
@@ -121,6 +124,9 @@ export async function driveOwnedPluginMrtr(
               timestamp: new Date().toISOString(),
               pluginFormProfile: round.pluginFormProfile,
               pluginFormServiceScope: options.formScope,
+              ...(options.hostProfile
+                ? { hostProfile: options.hostProfile }
+                : {}),
             },
             {
               submit: async (

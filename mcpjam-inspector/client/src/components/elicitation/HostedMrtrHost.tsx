@@ -139,9 +139,9 @@ function asSchemaObject(value: unknown): Record<string, unknown> | undefined {
 export function HostedMrtrHost({
   hostProfile,
 }: {
-  /** The client profile for a round that names none (an App or Settings
-   * operation). ponytail: a compare lane's App round takes the host's; stamp
-   * it at enqueue if lanes mix runtimes. */
+  /** The client profile for a round enqueued without one. Chat, App and
+   * Settings rounds stamp their own, so a compare lane's round keeps its
+   * lane's profile. */
   hostProfile?: ExtensionOperationProfile;
 } = {}) {
   const isPrimary = useIsPrimaryHostedMrtrHost();

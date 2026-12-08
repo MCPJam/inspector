@@ -10,6 +10,7 @@ import { appendPluginDiagnostics } from "@/lib/plugin-diagnostics";
 import { withPluginOperationAuthorization } from "@/lib/plugin-operation-authorization";
 import { watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 
 export type ServerSettingsAction = {
   name: string;
@@ -20,6 +21,8 @@ export function createServerSettingsApi(
   scope: ThreadAppScope,
   serverId: string,
   approve: ApproveAppTool,
+  /** The client Settings runs as, for its form outcomes. */
+  hostProfile?: ExtensionLaunchProfile,
 ) {
   const owner = {
     projectId: scope.projectId,
@@ -181,6 +184,7 @@ export function createServerSettingsApi(
               projectId: scope.projectId,
               workspaceId: scope.pluginWorkspace.workspaceId,
             },
+            hostProfile,
             submit: async (resume) => accepted(await send({ ...body, resume })),
           }),
         );

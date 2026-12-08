@@ -494,9 +494,25 @@ describe("useChatSession hosted MRTR", () => {
       });
     });
 
+    const finishTurn = (isAbort: boolean) =>
+      mockState.sendMessage.mockImplementationOnce((async () => {
+        mockState.chatOnFinish?.({
+          isAbort,
+          message: { id: "reply" },
+          finishReason: isAbort ? "other" : "stop",
+        });
+      }) as never);
+
     it("is withdrawn, not failed, when the resumed turn is stopped", async () => {
+      finishTurn(true);
       const { applied } = await answerOwnedRound();
       await expect(applied).resolves.toMatchObject({ name: "AbortError" });
+    });
+
+    it("is refused when the resumed turn finishes without applying the answer", async () => {
+      finishTurn(false);
+      const { applied } = await answerOwnedRound();
+      await expect(applied).resolves.toMatchObject({ code: "refused" });
     });
   });
 
