@@ -190,8 +190,8 @@ describe("submit_climb_round sign-in link", () => {
   const refused = (details: Record<string, unknown>) => async () => {
     throw new PlatformApiError(
       "Sign in to Acme Orders mock once so runs can use it.",
-      "VALIDATION_ERROR",
-      { status: 400, details }
+      "CONFLICT",
+      { status: 409, details }
     );
   };
 
@@ -200,7 +200,7 @@ describe("submit_climb_round sign-in link", () => {
     ["MOCK_SIGN_IN_SCOPES_MISSING", { missing: ["orders:write"] }],
     [
       "MOCK_REAL_ACCOUNT_UNAVAILABLE",
-      { serverName: "Acme Orders", account: "needs-reconnect" },
+      { serverName: "Acme Orders", reason: "needs-reconnect" },
     ],
   ])("adds the climb page's link to %s", async (code, extra) => {
     const details = {
@@ -219,7 +219,7 @@ describe("submit_climb_round sign-in link", () => {
     ).toBe(url);
     const error = outcome as PlatformApiError;
     expect(error).toBeInstanceOf(PlatformApiError);
-    expect(error.status).toBe(400);
+    expect(error.status).toBe(409);
     expect(error.details).toEqual({ ...details, signInUrl: url });
     expect(error.message).toContain(`then submit the round again: ${url}`);
     expect(

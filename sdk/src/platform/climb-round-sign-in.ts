@@ -89,7 +89,7 @@ export function climbSignInUrl({
 export function withClimbSignInLink(error: unknown, ids: RoundIds): unknown {
   if (!isPlatformApiError(error)) return error;
   const details = error.details ?? {};
-  // v1 answers these as VALIDATION_ERROR; the refusal's own code is in details.
+  // v1 answers these as 409 CONFLICT; the refusal's own code is in details.
   const code = typeof details.code === "string" ? details.code : "";
   if (!MOCK_RUN_SIGN_IN_REFUSALS.includes(code)) return error;
   const mockId =
