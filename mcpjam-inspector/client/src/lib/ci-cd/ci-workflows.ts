@@ -106,11 +106,19 @@ export function buildConformanceWorkflow({
     "",
     "jobs:",
     tokenHeader ? "  mcp-conformance-authenticated:" : "  mcp-conformance:",
-    // Fork and Dependabot pull requests get no secrets, so only a protected
-    // server's job skips them.
-    ...(tokenHeader ? SAME_REPO_GUARD : []),
     "    runs-on: ubuntu-latest",
     "    steps:",
+    ...(tokenHeader
+      ? [
+          "      - name: Check pull request access",
+          "        if: >-",
+          "          github.event.pull_request.head.repo.full_name != github.repository ||",
+          "          github.actor == 'dependabot[bot]'",
+          "        run: |",
+          `          echo "::error::Couldn't run conformance. This workflow doesn't use ${SERVER_TOKEN_SECRET} on fork or Dependabot pull requests."`,
+          "          exit 1",
+        ]
+      : []),
     `      - uses: ${SETUP_NODE_ACTION}`,
     "        with:",
     "          node-version: '24'",

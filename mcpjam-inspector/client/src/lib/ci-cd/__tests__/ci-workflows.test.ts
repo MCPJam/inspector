@@ -32,6 +32,9 @@ describe("buildConformanceWorkflow", () => {
     const parsed = parse(yaml);
     expect(parsed.name).toBe("MCPJam conformance");
     expect(Object.keys(parsed.jobs)).toEqual(["mcp-conformance"]);
+    expect(parsed.jobs["mcp-conformance"].if).toBeUndefined();
+    expect(parsed.jobs["mcp-conformance"].steps).toHaveLength(2);
+    expect(yaml).not.toContain("dependabot");
     expect(yaml).toContain('MCP_SERVER_URL: "https://mcp.example.com/mcp"');
     expect(yaml).toContain("--suite protocol\n          --suite apps");
     expect(yaml).not.toContain("MCP_SERVER_TOKEN");
@@ -52,7 +55,7 @@ describe("buildConformanceWorkflow", () => {
     expect(yaml).toContain("MCP_SERVER_TOKEN: ${{ secrets.MCP_SERVER_TOKEN }}");
     expect(yaml).toContain('--access-token "$MCP_SERVER_TOKEN"');
     expect(yaml).toContain("--protocol-version \"2025-06-18\"");
-    expect(parsed.jobs["mcp-conformance-authenticated"].steps[1].run).toBe(
+    expect(parsed.jobs["mcp-conformance-authenticated"].steps[2].run).toBe(
       [
         'if [ -z "$MCP_SERVER_TOKEN" ]; then',
         '  echo "::error::Couldn\'t run conformance. Add MCP_SERVER_TOKEN to GitHub Actions secrets."',
@@ -65,21 +68,31 @@ describe("buildConformanceWorkflow", () => {
 });
 
 describe("pull request guard", () => {
-  it("skips fork and Dependabot pull requests only when a secret is needed", () => {
-    const evals = buildEvalsWorkflow({ projectId: "p", suiteId: "s" }).yaml;
-    const target = { url: "https://mcp.example.com/mcp", suites: ["protocol"] };
-    const protectedYaml = buildConformanceWorkflow({
-      ...target,
+  it("fails the authenticated check before using secrets on fork and Dependabot pull requests", () => {
+    const { yaml } = buildConformanceWorkflow({
+      url: "https://mcp.example.com/mcp",
+      suites: ["protocol"],
       tokenHeader: "Authorization",
-    }).yaml;
-    const publicYaml = buildConformanceWorkflow({
-      ...target,
-      tokenHeader: null,
-    }).yaml;
-    for (const yaml of [evals, protectedYaml]) {
-      expect(yaml).toContain("github.actor != 'dependabot[bot]'");
-    }
-    expect(publicYaml).not.toContain("dependabot");
+    });
+    const { jobs } = parse(yaml);
+    const job = jobs["mcp-conformance-authenticated"];
+    expect(job.if).toBeUndefined();
+    const [guard, setup, run] = job.steps;
+    expect(guard).toEqual({
+      name: "Check pull request access",
+      if: "github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'",
+      run: `echo "::error::Couldn't run conformance. This workflow doesn't use MCP_SERVER_TOKEN on fork or Dependabot pull requests."\nexit 1\n`,
+    });
+    expect(setup.uses).toMatch(/^actions\/setup-node@/);
+    expect(run.name).toBe("Run MCPJam conformance");
+    expect(run.if).toBeUndefined();
+  });
+
+  it("still skips Evals on fork and Dependabot pull requests", () => {
+    const { yaml } = buildEvalsWorkflow({ projectId: "p", suiteId: "s" });
+    expect(parse(yaml).jobs["mcp-evals"].if).toBe(
+      "github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'",
+    );
   });
 
   it("sends an API key or cookie credential in its own header", () => {
@@ -90,7 +103,7 @@ describe("pull request guard", () => {
     });
     expect(yaml).toContain('--header "X-API-Key: $MCP_SERVER_TOKEN"');
     const parsed = parse(yaml);
-    const run = parsed.jobs["mcp-conformance-authenticated"].steps[1].run;
+    const run = parsed.jobs["mcp-conformance-authenticated"].steps[2].run;
     expect(run.split("\n").at(-1)).toBe(
       'npx -y @mcpjam/cli@7.1.0 conformance run --url "$MCP_SERVER_URL" --suite protocol --header "X-API-Key: $MCP_SERVER_TOKEN" --format human',
     );
