@@ -56,4 +56,15 @@ describe("saved client send preparation", () => {
     rerender({ signature: "b:chat-a", conversation: "chat-a" });
     expect(() => result.current.assertCurrent()).toThrow("settings changed");
   });
+
+  it("refuses a reopened conversation that comes back on a different client", () => {
+    const { result, rerender } = renderHook(
+      ({ signature, conversation }) => useSavedClientSendGuard(signature, conversation),
+      { initialProps: { signature: "codex:chat-a", conversation: "chat-a" } },
+    );
+    result.current.begin();
+    rerender({ signature: "codex:chat-b", conversation: "chat-b" });
+    rerender({ signature: "opencode:chat-a", conversation: "chat-a" });
+    expect(() => result.current.assertCurrent()).toThrow("settings changed");
+  });
 });
