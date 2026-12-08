@@ -19,7 +19,7 @@ function isProbeReply(message: unknown, requestId: unknown): message is { result
   );
 }
 
-export function hasProbeResult(body: unknown, headers: Headers, requestId: unknown): boolean {
+function hasProbeResult(body: unknown, headers: Headers, requestId: unknown): boolean {
   const replies =
     typeof body === "string" && isEventStream(headers.get("content-type") ?? "")
       ? parseSseEvents(body).filter((event) => event.terminated).map((event) => event.json)
@@ -45,7 +45,7 @@ function probeRedirectUrl(url: string, status: number, headers: Headers): string
 
 // Streamable HTTP may keep the connection open after replying. Keep the
 // original text as evidence, but stop reading as soon as the probe is answered.
-export async function readMcpProbeResponse(response: Response, requestId: unknown): Promise<string> {
+async function readMcpProbeResponse(response: Response, requestId: unknown): Promise<string> {
   if (!response.body || !isEventStream(response.headers.get("content-type") ?? "")) {
     return response.text();
   }
@@ -76,10 +76,18 @@ export async function readMcpProbeResponse(response: Response, requestId: unknow
  * data is returned to unauthorized parties.”
  * 2025-03-26: “Resource servers MUST validate access tokens as described in
  * Section 5.2.” A JSON-RPC result carries processing evidence even on HTTP 401.
+ *
+ * The refusal format is its own rule, in all four revisions: “Invalid or
+ * expired tokens MUST receive a HTTP 401 response.” Any other HTTP answer
+ * fails `oauth_invalid_token`, whatever the first verdict is.
+ *
+ * `anonymousAllowed`: the server answered a request with no token. Both checks
+ * skip only when this request returns a result with no token.
  */
 export async function runInvalidTokenChecks(
   config: NormalizedOAuthConformanceConfig,
   trackedRequest: TrackedRequestFn,
+  anonymousAllowed = false,
 ): Promise<Verdict[]> {
   const startedAt = Date.now();
   const request = buildUnauthenticatedMcpRequest(config);
@@ -104,7 +112,18 @@ export async function runInvalidTokenChecks(
   const notARejection = (message: string) =>
     verdict(REJECTION_FORMAT, "skipped", message, "not-applicable");
   let response: Awaited<ReturnType<TrackedRequestFn>>;
+  let returnedResult = false;
   try {
+    if (anonymousAllowed) {
+      const open = buildUnauthenticatedMcpRequest(config);
+      const reply = await trackedRequest(open, {
+        readBody: (response) => readMcpProbeResponse(response, open.body.id),
+      });
+      if (reply.status >= 200 && reply.status < 300 && hasProbeResult(reply.body, new Headers(reply.headers), open.body.id)) {
+        const message = "This request is available without an access token.";
+        return [verdict(VALIDATION, "skipped", message, "not-applicable"), notARejection(message)];
+      }
+    }
     const startUrl = new URL(request.url);
     startUrl.hash = "";
     let url = request.url;
@@ -115,13 +134,8 @@ export async function runInvalidTokenChecks(
         readBody: (response) => readMcpProbeResponse(response, REQUEST_ID),
       });
       const headers = new Headers(response.headers);
-      if (hasProbeResult(response.body, headers, REQUEST_ID)) {
-        return [
-          verdict(VALIDATION, "failed", "The server returned a JSON-RPC result for a request with an invalid access token."),
-          notARejection("The server returned a result, so there is no rejection to check."),
-        ];
-      }
-      const next = probeRedirectUrl(url, response.status, headers);
+      returnedResult = hasProbeResult(response.body, headers, REQUEST_ID);
+      const next = returnedResult ? undefined : probeRedirectUrl(url, response.status, headers);
       if (!next || visited.has(next) || visited.size > MAX_REDIRECTS) break;
       visited.add(next);
       url = next;
@@ -135,32 +149,34 @@ export async function runInvalidTokenChecks(
     ];
   }
 
+  const { status } = response;
   const headers = new Headers(response.headers);
   const body: unknown = response.body;
 
   const challenges = parseBearerChallenges(headers.get("www-authenticate") ?? undefined);
   const challenge = challenges.length > 0;
   const invalidTokenError =
-    response.status >= 400 &&
-    response.status < 500 &&
+    status >= 400 &&
+    status < 500 &&
     (challenges.some(({ error }) => error === "invalid_token") ||
       (typeof body === "object" &&
         body !== null &&
         "error" in body &&
         body.error === "invalid_token"));
-  if (response.status === 401 || (response.status === 403 && challenge) || invalidTokenError) {
-    return [
-      verdict(VALIDATION, "passed"),
-      response.status !== 401
-        ? verdict(REJECTION_FORMAT, "failed", `The server refused the invalid access token with HTTP ${response.status}; expected HTTP 401.`)
-        : challenge
-          ? verdict(REJECTION_FORMAT, "passed")
-          : verdict(REJECTION_FORMAT, "failed", "MCP server rejected the invalid token with HTTP 401 but omitted the WWW-Authenticate: Bearer challenge"),
-    ];
-  }
+  const refused = !returnedResult && (status === 401 || (status === 403 && challenge) || invalidTokenError);
 
   return [
-    verdict(VALIDATION, "skipped", "The response did not show whether the server validated the access token.", "could-not-run"),
-    notARejection("No token refusal was available to check."),
+    returnedResult
+      ? verdict(VALIDATION, "failed", "The server returned a JSON-RPC result for a request with an invalid access token.")
+      : refused
+        ? verdict(VALIDATION, "passed")
+        : verdict(VALIDATION, "skipped", "The response did not show whether the server validated the access token.", "could-not-run"),
+    status === 401
+      ? challenge
+        ? verdict(REJECTION_FORMAT, "passed")
+        : verdict(REJECTION_FORMAT, "failed", "MCP server rejected the invalid token with HTTP 401 but omitted the WWW-Authenticate: Bearer challenge")
+      : status >= 300 && status < 400
+        ? notARejection("The server redirected the request, so there is no token refusal to check.")
+        : verdict(REJECTION_FORMAT, "failed", `The server ${refused ? "refused" : "answered"} the invalid access token with HTTP ${status}; expected HTTP 401.`),
   ];
 }

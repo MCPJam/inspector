@@ -415,7 +415,23 @@ describe("oauth conformance unit checks", () => {
         message: expect.stringContaining("returned a JSON-RPC result"),
       },
     });
-    expect(rejection).toMatchObject({ step: "oauth_invalid_token", status: "skipped", skipReason: "not-applicable" });
+    expect(rejection).toMatchObject({
+      step: "oauth_invalid_token",
+      status: "failed",
+      error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
+    });
+  });
+
+  it.each([403, 500])("fails the rejection format for a bare HTTP %i that is not a clear token refusal", async (status) => {
+    const [validation, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      jest.fn().mockResolvedValue({ status }),
+    );
+    expect(validation).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+    expect(rejection).toMatchObject({
+      status: "failed",
+      error: { message: `The server answered the invalid access token with HTTP ${status}; expected HTTP 401.` },
+    });
   });
 
   it("fails when dynamic client registration accepts a non-loopback http redirect URI", async () => {

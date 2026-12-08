@@ -39,7 +39,7 @@ import {
   runInvalidClientCheck,
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
-import { hasProbeResult, readMcpProbeResponse, runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
+import { runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
@@ -287,8 +287,8 @@ function buildStepResult(
  * instead — so a missing header says nothing about whether auth is required.
  * Only the absence of a challenge does.
  *
- * `"required"` and `"inconclusive"` both run the suite. Only a 2xx with a
- * matching JSON-RPC result can yield `"not-required"`. It means the server
+ * `"required"` and `"inconclusive"` both run the suite. Only an unambiguous
+ * 2xx yields `"not-required"`, and even that is scoped: it means the server
  * did not require authorization *for this request*. Authorization may still be
  * enforced on later ones, which is why the sibling
  * `oauth_unauthenticated_challenge` check calls a 2xx unverifiable rather than
@@ -302,18 +302,11 @@ async function probeAuthorizationRequirement(
   trackedRequest: TrackedRequestFn,
 ): Promise<{ requirement: AuthorizationRequirement; detail: string }> {
   try {
-    const request = buildUnauthenticatedMcpRequest(config);
-    const response = await trackedRequest(request, {
-      readBody: (response) => readMcpProbeResponse(response, request.body.id),
-    });
+    const response = await trackedRequest(
+      buildUnauthenticatedMcpRequest(config),
+    );
 
     if (response.status >= 200 && response.status < 300) {
-      if (!hasProbeResult(response.body, new Headers(response.headers), request.body.id)) {
-        return {
-          requirement: "inconclusive",
-          detail: `the server returned HTTP ${response.status} without a matching JSON-RPC result`,
-        };
-      }
       // SERVING ANONYMOUSLY IS NOT THE SAME AS HAVING NO AUTHORIZATION. A
       // lazy-authentication server answers the unauthenticated `initialize`,
       // serves its public tools, and asks for sign-in only on a protected
@@ -1206,23 +1199,16 @@ export class OAuthConformanceTest {
             redirectUrl: oauthCheckRedirectUrl,
           }),
         );
-        const probeAuthRequirement =
-          authRequirement.requirement === "optional" && wireVersion !== this.config.protocolVersion
-            ? (await probeAuthorizationRequirement(gradingConfig, trackedRequest)).requirement
-            : authRequirement.requirement;
-        if (probeAuthRequirement === "optional" || probeAuthRequirement === "not-required") {
-          const message = "This request is available without an access token.";
-          steps.push(
-            buildSkippedStepResult(
-              OAUTH_TOKEN_VALIDATION_CHECK_ID, "not-applicable", message,
-            ),
-            buildSkippedStepResult("oauth_invalid_token", "not-applicable", message),
-          );
-        } else {
-          await recordOAuthCheck(OAUTH_TOKEN_VALIDATION_CHECK_ID, () =>
-            runInvalidTokenChecks(gradingConfig, trackedRequest),
-          );
-        }
+        // The pre-flight only saw a 2xx. The check asks again, at the
+        // negotiated version, whether this request returns a result with no
+        // token before it skips.
+        await recordOAuthCheck(OAUTH_TOKEN_VALIDATION_CHECK_ID, () =>
+          runInvalidTokenChecks(
+            gradingConfig,
+            trackedRequest,
+            authRequirement.requirement === "optional",
+          ),
+        );
         if (oauthCheckRedirectUrl) {
           await recordOAuthCheck("oauth_invalid_redirect", () =>
             runInvalidRedirectCheck({

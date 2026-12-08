@@ -36,6 +36,7 @@ async function runFlow({
   invalidTokenGatewayStatus,
   invalidTokenSse = false,
   anonymousToolsListSse = false,
+  anonymousJsonError = false,
 }: {
   protocolVersion?: OAuthConformanceConfig["protocolVersion"];
   registrationStrategy?: OAuthConformanceConfig["registrationStrategy"];
@@ -52,6 +53,7 @@ async function runFlow({
   invalidTokenGatewayStatus?: number;
   invalidTokenSse?: boolean;
   anonymousToolsListSse?: boolean | "error";
+  anonymousJsonError?: boolean;
 } = {}) {
   const authServerUrl = "https://auth.example.com";
   const serverUrl = `${authServerUrl}/mcp`;
@@ -78,6 +80,9 @@ async function runFlow({
       const invalidToken = authorization === "Bearer invalid-access-token";
       if (invalidToken && invalidTokenGatewayStatus) {
         return new Response("Gateway unavailable", { status: invalidTokenGatewayStatus });
+      }
+      if (anonymousJsonError && !authorization) {
+        return jsonResponse({ jsonrpc: "2.0", id: body.id, error: { code: -32001, message: "Authorization required" } });
       }
       if (headers.get("Mcp-Session-Id")) {
         return jsonResponse({ error: "unknown_session" }, 404);
@@ -255,9 +260,13 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
     expect(mcpRequests.findIndex(({ authorization }) => authorization === "Bearer access-token")).toBeLessThan(mcpRequests.indexOf(probeRequests[0]));
     if (status === "failed") {
       expect(validation?.error?.message).toBe("The server returned a JSON-RPC result for a request with an invalid access token.");
-      expect(rejectionFormat).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
-      expect(result.outcome).toBe("passed");
-      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 0, pending: 1 });
+      // The run still fails: an answer that is not HTTP 401 breaks the scored check.
+      expect(rejectionFormat).toMatchObject({
+        status: "failed",
+        error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
+      });
+      expect(result.outcome).toBe("failed");
+      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 1, pending: 1 });
       expect(toConformanceReport(result).groups[0].cases).toContainEqual(
         expect.objectContaining({ id: VALIDATION, status: "failed", pending: true }),
       );
@@ -324,10 +333,22 @@ it("runs both token checks when negotiated tools/list returns an anonymous SSE e
   expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
 });
 
-it("fails validation rather than grading the rejection format when a 401 carries a result", async () => {
+it("fails validation and still grades the rejection format when a 401 carries a result", async () => {
   const { result } = await runFlow({ acceptAnyBearerToken: true, invalidTokenResultStatus: 401 });
   expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("failed");
-  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({
+    status: "failed",
+    error: { message: expect.stringContaining("omitted the WWW-Authenticate: Bearer challenge") },
+  });
+});
+
+it("grades the flow when a request without a token gets HTTP 200 with a JSON-RPC error", async () => {
+  const { result, mcpRequests } = await runFlow({ anonymousJsonError: true });
+  expect(result.outcome).toBe("passed");
+  for (const id of [VALIDATION, REJECTION_FORMAT]) {
+    expect(result.steps.find((step) => step.step === id)?.status).toBe("passed");
+  }
+  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
 });
 
 it("does not mistake an HTTP gateway failure for a token refusal", async () => {
@@ -337,6 +358,11 @@ it("does not mistake an HTTP gateway failure for a token refusal", async () => {
     skipReason: "could-not-run",
     error: { message: "The response did not show whether the server validated the access token." },
   });
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({
+    status: "failed",
+    error: { message: "The server answered the invalid access token with HTTP 502; expected HTTP 401." },
+  });
+  expect(result.outcome).toBe("failed");
 });
 
 it("records a JSON-RPC result on an event stream without waiting for it to close", async () => {
