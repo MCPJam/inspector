@@ -14,6 +14,11 @@ import { verifyHarnessProxyToken } from "../harness-proxy-token.js";
 import { harnessConnectionProfileSchema } from "../harness-connection-profile.js";
 import { sessionPolicyDigest } from "../session-mcp-config.js";
 import { signTestProxyToken } from "./sign-test-token.js";
+import {
+  evalCaseApprovalForTurn,
+  withEvalNativeModelApprovals,
+  withModelToolApprovals,
+} from "../../../services/evals/model-tool-approvals.js";
 
 const SECRET = "test-harness-proxy-secret-32-chars-min";
 
@@ -460,5 +465,57 @@ describe("a profile's negotiation across a mixed fleet", () => {
     expect(unsealHarnessProxyToken(sessionA, "srv-a")?.chatSessionId).toBe(
       "chat-session-123",
     );
+  });
+
+  it("seals a compact reference when Eval case rules carry large argument matchers", () => {
+    const largeRules = [0, 1, 2].map((index) => ({
+      server: "fixture",
+      tool: "create_item",
+      arguments: { payload: `${index}-${"x".repeat(3000)}` },
+      action: index === 0 ? ("deny" as const) : ("approve" as const),
+      times: 1,
+    }));
+    const scoped = withModelToolApprovals(
+      {
+        rules: largeRules,
+        selectedServerIds: ["srv-a", "srv-b"],
+        serverName: (id) => (id === "srv-a" ? "fixture" : "other"),
+        requireToolApproval: false,
+        browser: undefined,
+      },
+      () =>
+        withEvalNativeModelApprovals(0, () => {
+          const approval = evalCaseApprovalForTurn()!;
+          return {
+            matching: approval.proxyScope("srv-a"),
+            unrelated: approval.proxyScope("srv-b"),
+          };
+        }),
+    );
+
+    expect(scoped.matching).toBeDefined();
+    const caseToolScope = {
+      ...scoped.matching!,
+      iterationId: "iteration_large_rules",
+      attemptId: "attempt_1",
+    };
+
+    const perTurn = seal({ caseToolScope });
+    expect(perTurn).toMatch(/^mcpjps12\./);
+    expect(unsealHarnessProxyToken(perTurn, "srv-a")?.caseToolScope).toEqual(
+      caseToolScope,
+    );
+
+    const sessionToken = sealHarnessSessionEnvelope({
+      handle: "session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      caseToolScope,
+    });
+    expect(sessionToken).toMatch(/^mcpjps13\./);
+    expect(
+      unsealHarnessProxyToken(sessionToken, "srv-a")?.caseToolScope,
+    ).toEqual(caseToolScope);
+    expect(scoped.unrelated).toBeUndefined();
   });
 });

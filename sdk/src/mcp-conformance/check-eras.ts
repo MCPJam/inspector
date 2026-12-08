@@ -130,6 +130,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "completions-capability-declared": ["legacy", "modern"],
   "protocol-invalid-method-error": ["legacy", "modern"],
   "error-response-echoes-request-id": ["legacy", "modern"],
+  "late-cancellation-tolerated": ["legacy"],
   "modern-client-handshake": ["modern"],
   "modern-server-discover": ["modern"],
   "modern-declared-list-answered": ["modern"],
