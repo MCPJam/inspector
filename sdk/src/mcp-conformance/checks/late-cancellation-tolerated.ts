@@ -94,11 +94,14 @@ export async function runLateCancellationCheck(ctx: RawHttpCheckContext) {
     }
     const headers = legacyHeaders({ sessionId, protocolVersion });
     const ping = async (id: number) => {
-      const response = await rawRequest(ctx, {
+      const captured = await rawRequest(ctx, {
         headers,
         body: { jsonrpc: "2.0", id, method: "ping" },
         observeSse: true,
       });
+      const response = captured.sse
+        ? { ...captured, sse: captured.sse.filter((event) => event.terminated) }
+        : captured;
       return response.bodyTimedOut
         ? response
         : resumePolledStream(ctx, response, { sessionId, protocolVersion });

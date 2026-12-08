@@ -22,6 +22,8 @@ async function run(
     | "cancel-rejected"
     | "unrelated"
     | "sse"
+    | "sse-truncated-baseline"
+    | "sse-truncated-follow-up"
     | "timeout" = "normal"
 ) {
   const sent: Array<{
@@ -109,10 +111,18 @@ async function run(
             });
           }
           completed = body.id;
-          if (mode === "sse") {
-            return new Response(`data: ${JSON.stringify(reply({}))}\n\n`, {
-              headers: { "Content-Type": "text/event-stream" },
-            });
+          if (
+            mode === "sse" ||
+            mode === "sse-truncated-baseline" ||
+            mode === "sse-truncated-follow-up"
+          ) {
+            const truncated = mode === (
+              cancelled ? "sse-truncated-follow-up" : "sse-truncated-baseline"
+            );
+            return new Response(
+              `data: ${JSON.stringify(reply({}))}${truncated ? "\n" : "\n\n"}`,
+              { headers: { "Content-Type": "text/event-stream" } }
+            );
           }
           return Response.json(reply({}));
         default:
@@ -193,6 +203,23 @@ describe(ID, () => {
     const { check } = await run("2025-11-25", "sse");
     expect(check.status).toBe("passed");
   });
+
+  it.each([
+    ["sse-truncated-baseline", 0],
+    ["sse-truncated-follow-up", 1],
+  ] as const)(
+    "does not accept an undelimited %s reply",
+    async (mode, cancellations) => {
+      const { check, sent } = await run("2025-11-25", mode);
+      expect(check).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+      expect(
+        sent.filter(({ body }) => body?.method === "notifications/cancelled")
+      ).toHaveLength(cancellations);
+    }
+  );
 
   it("does not grade a follow-up if the cancellation was rejected", async () => {
     const { check, sent } = await run("2025-11-25", "cancel-rejected");
