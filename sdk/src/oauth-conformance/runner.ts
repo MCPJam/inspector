@@ -1199,14 +1199,13 @@ export class OAuthConformanceTest {
             redirectUrl: oauthCheckRedirectUrl,
           }),
         );
-        // The pre-flight only saw a 2xx. The check asks again, at the
-        // negotiated version, whether this request returns a result with no
-        // token before it skips.
+        // Confirm anonymous access at the negotiated version before skipping.
         await recordOAuthCheck(OAUTH_TOKEN_VALIDATION_CHECK_ID, () =>
           runInvalidTokenChecks(
             gradingConfig,
             trackedRequest,
-            authRequirement.requirement === "optional",
+            authRequirement.requirement === "optional" ||
+              authRequirement.requirement === "inconclusive",
           ),
         );
         if (oauthCheckRedirectUrl) {

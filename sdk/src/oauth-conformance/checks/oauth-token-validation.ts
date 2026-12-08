@@ -81,13 +81,13 @@ async function readMcpProbeResponse(response: Response, requestId: unknown): Pro
  * expired tokens MUST receive a HTTP 401 response.” Any other HTTP answer
  * fails `oauth_invalid_token`, whatever the first verdict is.
  *
- * `anonymousAllowed`: the server answered a request with no token. Both checks
- * skip only when this request returns a result with no token.
+ * `recheckAnonymousAccess`: both checks skip only when this request returns a
+ * result with no token.
  */
 export async function runInvalidTokenChecks(
   config: NormalizedOAuthConformanceConfig,
   trackedRequest: TrackedRequestFn,
-  anonymousAllowed = false,
+  recheckAnonymousAccess = false,
 ): Promise<Verdict[]> {
   const startedAt = Date.now();
   const request = buildUnauthenticatedMcpRequest(config);
@@ -111,19 +111,24 @@ export async function runInvalidTokenChecks(
 
   const notARejection = (message: string) =>
     verdict(REJECTION_FORMAT, "skipped", message, "not-applicable");
-  let response: Awaited<ReturnType<TrackedRequestFn>>;
-  let returnedResult = false;
-  try {
-    if (anonymousAllowed) {
+  if (recheckAnonymousAccess) {
+    try {
       const open = buildUnauthenticatedMcpRequest(config);
       const reply = await trackedRequest(open, {
         readBody: (response) => readMcpProbeResponse(response, open.body.id),
       });
+      config.signal?.throwIfAborted();
       if (reply.status >= 200 && reply.status < 300 && hasProbeResult(reply.body, new Headers(reply.headers), open.body.id)) {
         const message = "This request is available without an access token.";
         return [verdict(VALIDATION, "skipped", message, "not-applicable"), notARejection(message)];
       }
+    } catch {
+      config.signal?.throwIfAborted();
     }
+  }
+  let response: Awaited<ReturnType<TrackedRequestFn>>;
+  let returnedResult = false;
+  try {
     const startUrl = new URL(request.url);
     startUrl.hash = "";
     let url = request.url;

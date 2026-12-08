@@ -162,6 +162,37 @@ describe("oauth conformance unit checks", () => {
     }
   });
 
+  it("grades an invalid token when the no-token recheck times out", async () => {
+    const trackedRequest = jest.fn()
+      .mockRejectedValueOnce(new Error("Step timed out"))
+      .mockResolvedValueOnce({ status: 401, headers: { "www-authenticate": "Bearer" } });
+    const verdicts = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      trackedRequest,
+      true,
+    );
+
+    expect(trackedRequest.mock.calls[0][0].headers.Authorization).toBeUndefined();
+    expect(trackedRequest.mock.calls[1][0].headers.Authorization).toBe("Bearer invalid-access-token");
+    expect(verdicts.map(({ status }) => status)).toEqual(["passed", "passed"]);
+  });
+
+  it("does not probe with an invalid token when canceled during the no-token recheck", async () => {
+    const controller = new AbortController();
+    const canceled = new Error("Canceled");
+    const trackedRequest = jest.fn(async () => {
+      controller.abort(canceled);
+      throw canceled;
+    });
+
+    await expect(runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig({ ...baseNegativeInput.config, signal: controller.signal }),
+      trackedRequest,
+      true,
+    )).rejects.toBe(canceled);
+    expect(trackedRequest).toHaveBeenCalledTimes(1);
+  });
+
   it("probes 2026-07-28 with a stateless tools/list request, not initialize", async () => {
     const trackedRequest = jest.fn().mockResolvedValue({
       ok: false,

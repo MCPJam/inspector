@@ -36,6 +36,7 @@ async function runFlow({
   invalidTokenGatewayStatus,
   invalidTokenSse = false,
   anonymousToolsListSse = false,
+  anonymousInitializeSse = false,
   anonymousJsonError = false,
 }: {
   protocolVersion?: OAuthConformanceConfig["protocolVersion"];
@@ -53,6 +54,7 @@ async function runFlow({
   invalidTokenGatewayStatus?: number;
   invalidTokenSse?: boolean;
   anonymousToolsListSse?: boolean | "error";
+  anonymousInitializeSse?: boolean;
   anonymousJsonError?: boolean;
 } = {}) {
   const authServerUrl = "https://auth.example.com";
@@ -63,6 +65,7 @@ async function runFlow({
   const mcpRequests: { authorization: string | null; method: string; protocolVersion: string | null; body: Record<string, unknown> }[] = [];
   const clientId = "registered-client";
   const clientSecret = "registered-secret";
+  let preflightAborted = false;
 
   const fetchFn: typeof fetch = vi.fn(async (input, init) => {
     const url = String(input);
@@ -90,20 +93,29 @@ async function runFlow({
       if (omitInvalidTokenChallenge && invalidToken) {
         return new Response(null, { status: 401 });
       }
-      if (anonymousToolsListSse && body.method === "tools/list" &&
-          (!authorization || (invalidToken && anonymousToolsListSse === true))) {
+      const sseReply = body.method === "tools/list" ? anonymousToolsListSse :
+        body.method === "initialize" && anonymousInitializeSse;
+      if (sseReply && (!authorization || (invalidToken && sseReply === true))) {
+        const isPreflight = mcpRequests.length === 1;
         const encoder = new TextEncoder();
         const reply = {
           jsonrpc: "2.0",
           id: body.id,
-          ...(anonymousToolsListSse === "error"
+          ...(sseReply === "error"
             ? { error: { code: -32000, message: "Authorization required" } }
-            : { result: { tools: [] } }),
+            : { result: body.method === "tools/list" ? { tools: [] } : {
+                protocolVersion: resolveInitializeProtocolVersion(protocolVersion),
+                serverInfo: { name: "mock-server", version: "1.0.0" },
+                capabilities: {},
+              } }),
         };
         return new Response(new ReadableStream({
           start(controller) {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(reply)}\n\n`));
-            init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+            init?.signal?.addEventListener("abort", () => {
+              if (isPreflight) preflightAborted = true;
+              controller.error(init.signal?.reason);
+            }, { once: true });
           },
         }), { headers: { "Content-Type": "text/event-stream" } });
       }
@@ -213,7 +225,7 @@ async function runFlow({
       redirectUrl,
       fetchFn,
       oauthConformanceChecks,
-      ...(anonymousToolsListSse ? { stepTimeout: 100 } : {}),
+      ...(anonymousToolsListSse || anonymousInitializeSse ? { stepTimeout: 100 } : {}),
     },
     {
       completeHeadlessAuthorization: async () => ({ code: "auth-code" }),
@@ -221,7 +233,7 @@ async function runFlow({
     }
   );
 
-  return { result: await test.run(), registrationRequests, mcpRequests };
+  return { result: await test.run(), registrationRequests, mcpRequests, preflightAborted };
 }
 
 const VALIDATION = "oauth_token_validated_before_processing";
@@ -300,6 +312,23 @@ it("grades token refusals when anonymous initialize negotiates to protected tool
       body: expect.objectContaining({ method: "tools/list", id: 999 }),
     }),
   ]);
+});
+
+it("skips both token checks when the initial open SSE preflight times out but the recheck confirms anonymous access", async () => {
+  const { result, mcpRequests, preflightAborted } = await runFlow({
+    protocolVersion: "2025-03-26",
+    anonymousInitializeSse: true,
+  });
+
+  expect(mcpRequests[0]).toMatchObject({ authorization: null, body: { method: "initialize" } });
+  expect(preflightAborted).toBe(true);
+  for (const id of [VALIDATION, REJECTION_FORMAT]) {
+    expect(result.steps.find((step) => step.step === id)).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
+  }
+  expect(mcpRequests.some(({ authorization }) => authorization === "Bearer invalid-access-token")).toBe(false);
 });
 
 it("skips both token checks when negotiated tools/list is public over an open event stream", async () => {
