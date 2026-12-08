@@ -2128,12 +2128,24 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     }
     // Remote servers redeem authorization codes server-side via Convex so
     // non-creator project members never hit the creator-only reveal route.
-    // Loopback/private servers cannot be reached by cloud Convex and are only
-    // reachable on the creator's own machine.
-    if (
-      !this.convexBinding?.hasClientSecret ||
-      !isLocalOnlyUrl(this.serverUrl)
-    ) {
+    // Loopback/private endpoints cannot be reached by cloud Convex and stay
+    // local.
+    const discovery = this.discoveryState();
+    const isLocalOnly =
+      isLocalOnlyUrl(this.serverUrl) ||
+      isLocalOnlyUrl(discovery?.authorizationServerUrl) ||
+      isLocalOnlyUrl(
+        typeof discovery?.authorizationServerMetadata?.issuer === "string"
+          ? discovery.authorizationServerMetadata.issuer
+          : undefined
+      ) ||
+      isLocalOnlyUrl(
+        typeof discovery?.authorizationServerMetadata?.token_endpoint ===
+          "string"
+          ? discovery.authorizationServerMetadata.token_endpoint
+          : undefined
+      );
+    if (!this.convexBinding?.hasClientSecret || !isLocalOnly) {
       return undefined;
     }
     if (!this.storedClientSecretPromise) {
