@@ -204,7 +204,19 @@ export function caseApprovalBlockedResult(answer: ClientDenial, native = false) 
         content: [{ type: "text" as const, text: RECORDED_APPROVAL_DENIAL }],
         [CLIENT_DENIAL_MARKER]: "denied" as const,
       };
-  return native ? { ...result, structuredContent: { [CLIENT_DENIAL_MARKER]: answer } } : result;
+  if (!native) return result;
+  // Native clients validate structuredContent against the tool's success schema
+  // and may drop custom result fields, so carry the denial in the error text.
+  return {
+    ...result,
+    isError: true,
+    content: [{ type: "text" as const, text: nativeCaseDenialText(answer) }],
+  };
+}
+
+function nativeCaseDenialText(answer: ClientDenial): string {
+  const reason = answer === "denied" ? RECORDED_APPROVAL_DENIAL : SYNTHETIC_SESSION_APPROVAL_DENIAL;
+  return `${reason}\n[${CLIENT_DENIAL_MARKER}:${answer}]`;
 }
 
 /** The result of a call the simulated user was asked about and denied. It
@@ -233,10 +245,21 @@ export function clientDenialResultOf(
     typeof text === "string" && text.includes(CLIENT_DENIAL_MARKER)
       ? parsedJson(text)
       : text;
+  const content = Array.isArray(result) ? result
+    : result && typeof result === "object" && "content" in result ? result.content
+    : undefined;
+  const block: unknown = Array.isArray(content) && content.length === 1 ? content[0] : undefined;
+  const blockText = block && typeof block === "object" && "type" in block &&
+    block.type === "text" && "text" in block ? block.text : undefined;
+  for (const answer of ["denied", "refused"] as const) {
+    const marker = nativeCaseDenialText(answer);
+    if ([text, blockText].some((value) => typeof value === "string" && value.trimEnd().endsWith(marker))) {
+      return { ...caseApprovalBlockedResult(answer), isError: true };
+    }
+  }
   if (result === null || typeof result !== "object") return undefined;
   if (CLIENT_DENIAL_MARKER in result && clientDenialOf(result)) return result;
-  // Copilot's completion event retains structuredContent, not arbitrary
-  // fields from the MCP result.
+  // Results from older Copilot turns may carry the marker in structuredContent.
   const structuredDenial = "structuredContent" in result
     ? clientDenialOf(result.structuredContent)
     : undefined;

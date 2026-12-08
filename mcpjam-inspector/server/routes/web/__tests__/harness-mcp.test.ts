@@ -172,11 +172,22 @@ describe("/api/web/harness-mcp", () => {
         mcpServerName: "fixture", mcpToolName: "create_item", arguments: { name: "blocked" },
       } });
       bridge.translate({ ...event, type: "tool.execution_complete", data: {
-        toolCallId: "call", success: true,
-        result: { content: "This tool call was denied, so nothing ran.", contents: denied.content, structuredContent: denied.structuredContent },
+        toolCallId: "call", success: false,
+        error: { message: `MCP server 'fixture': ${denied.content[0].text}` },
       } });
       expect(results).toHaveLength(1);
       expect(clientDenialOf(clientDenialResultOf(results[0]))).toBe("denied");
+
+      bridge.translate({ ...event, type: "tool.execution_start", data: {
+        toolCallId: "call-with-result", toolName: "fixture-create_item",
+        mcpServerName: "fixture", mcpToolName: "create_item", arguments: { name: "blocked" },
+      } });
+      bridge.translate({ ...event, type: "tool.execution_complete", data: {
+        toolCallId: "call-with-result", success: false,
+        result: { content: denied.content[0].text, contents: denied.content },
+        error: { message: "Tool execution failed" },
+      } });
+      expect(clientDenialOf(clientDenialResultOf(results[1]))).toBe("denied");
 
       mockManager.executeTool.mockResolvedValueOnce({ content: [{ type: "text", text: "created" }] });
       await call("control", 2);

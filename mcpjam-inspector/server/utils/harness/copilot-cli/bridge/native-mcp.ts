@@ -28,6 +28,7 @@ import type {
   SessionEvent,
   SessionHooks,
 } from "@github/copilot-sdk";
+import { clientDenialResultOf } from "../../../../../shared/tool-approval.js";
 
 type PreMcpToolCall = NonNullable<SessionHooks["onPreMcpToolCall"]>;
 type PreToolUse = NonNullable<SessionHooks["onPreToolUse"]>;
@@ -193,20 +194,20 @@ export function createNativeMcpCalls(input: {
         open.delete(event.data.toolCallId);
         decisions.delete(event.data.toolCallId);
         const { success, result, error } = event.data;
+        const mcpResult = {
+          content: result?.contents ?? [
+            { type: "text", text: result?.content ?? "" },
+          ],
+          ...(result?.structuredContent !== undefined
+            ? { structuredContent: result.structuredContent }
+            : {}),
+        };
         emit({
           type: "tool-result",
           toolCallId: event.data.toolCallId,
           toolName,
-          result: success
-            ? {
-                content: result?.contents ?? [
-                  { type: "text", text: result?.content ?? "" },
-                ],
-                ...(result?.structuredContent !== undefined
-                  ? { structuredContent: result.structuredContent }
-                  : {}),
-              }
-            : {
+          result: success ? mcpResult
+            : clientDenialResultOf(mcpResult) ?? {
                 content: [{ type: "text", text: error?.message ?? "" }],
                 isError: true,
               },
