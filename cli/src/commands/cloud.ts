@@ -3,6 +3,7 @@ import { addPlatformOptions } from "../lib/platform-command.js";
 import { registerAuthCommands } from "./auth.js";
 import { registerCloudLinkCommands } from "./cloud-link.js";
 import { registerEvalCommands } from "./eval.js";
+import { registerEnvironmentsCommands } from "./environments.js";
 import { registerFeedbackCommand } from "./feedback.js";
 import { registerClientsCommands } from "./clients.js";
 import { registerCloudConformanceCommands } from "./conformance-cloud.js";
@@ -49,6 +50,7 @@ export function registerCloudCommands(program: Command): Command {
 
   cloud.commandsGroup("Eval and setup:");
   registerEvalCommands(cloud);
+  registerEnvironmentsCommands(cloud);
   registerClientsCommands(cloud);
   registerSecretsCommands(cloud);
   // Server accounts sit beside secrets: each stores a credential runs use, and

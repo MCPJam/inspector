@@ -26,6 +26,7 @@ const CLOUD_COMMAND_FILES = [
   "climbs.ts",
   "eval.ts",
   "eval-insights.ts",
+  "environments.ts",
   "export-destinations.ts",
   "feedback.ts",
   "goals.ts",

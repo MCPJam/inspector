@@ -1,23 +1,56 @@
 /**
- * Help hides a command when every platform operation bound to it belongs to
- * a beta the caller's organization doesn't have (`CLI_BINDINGS` names each
- * operation's command; `OPERATION_FEATURES` in the SDK names its beta). A
- * command with no bound operation, local or released, is always listed, and
- * a group is hidden only when everything under it is.
+ * Help hides a command when every operation bound to it is unavailable to the
+ * caller. `CLI_BINDINGS` names each command, feature and visibility scope.
+ * Project-organization scopes use the selected project's organization; other
+ * bindings use the global feature report. A command with no bound operation,
+ * local or released, is always listed, and a group is hidden only when all its
+ * operations and children are unavailable.
  *
- * Hidden is not removed: the command still runs, and the backend refuses a
- * beta's call on its own.
+ * Hidden commands remain parseable. The CLI and backend enforce access when
+ * a command runs.
  */
 import { Help, type Command } from "commander";
 import {
   isOperationAvailable,
+  resolveProject,
   type FeatureAvailability,
+  type PlatformFeatureKey,
+  type PlatformProject,
 } from "@mcpjam/sdk/platform";
 import { CLI_BINDINGS } from "./op-bindings.js";
 
+export interface ProjectOrganizationFeatureScope {
+  organizations: ReadonlyArray<{
+    organizationId: string;
+    enabled: readonly string[];
+  }>;
+  projects: ReadonlyArray<{
+    id: string;
+    name: string;
+    organizationId: string | null;
+    updatedAt: number | null;
+  }>;
+  selector?: string;
+  selectorValid?: boolean;
+}
+
 /** Each bound command path (flags dropped) to the operations it runs. */
-function operationsByCommand(): Map<string, string[]> {
-  const byCommand = new Map<string, string[]>();
+function operationsByCommand(): Map<
+  string,
+  Array<{
+    operation: string;
+    feature?: PlatformFeatureKey;
+    featureScope?: "project-organization";
+  }>
+> {
+  const byCommand = new Map<
+    string,
+    Array<{
+      operation: string;
+      feature?: PlatformFeatureKey;
+      featureScope?: "project-organization";
+    }>
+  >();
   for (const [operation, binding] of Object.entries(CLI_BINDINGS)) {
     if (!("command" in binding)) continue;
     const commandPath = binding.command
@@ -26,10 +59,62 @@ function operationsByCommand(): Map<string, string[]> {
       .join(" ");
     byCommand.set(commandPath, [
       ...(byCommand.get(commandPath) ?? []),
-      operation,
+      {
+        operation,
+        ...(binding.feature ? { feature: binding.feature } : {}),
+        ...(binding.featureScope ? { featureScope: binding.featureScope } : {}),
+      },
     ]);
   }
   return byCommand;
+}
+
+function bindingUnavailable(
+  binding: {
+    operation: string;
+    feature?: PlatformFeatureKey;
+    featureScope?: "project-organization";
+  },
+  features: FeatureAvailability,
+  projectScope?: ProjectOrganizationFeatureScope,
+): boolean {
+  if (binding.featureScope === "project-organization") {
+    const feature = binding.feature;
+    if (
+      !feature ||
+      !projectScope ||
+      projectScope.selectorValid === false
+    ) {
+      return true;
+    }
+    const resolution = resolveProject(
+      projectScope.projects.map(
+        (project): PlatformProject => ({
+          id: project.id,
+          name: project.name,
+          description: null,
+          icon: null,
+          organizationId: project.organizationId,
+          visibility: null,
+          createdAt: null,
+          updatedAt: project.updatedAt,
+        }),
+      ),
+      projectScope.selector,
+    );
+    return (
+      !resolution.ok ||
+      !resolution.project.organizationId ||
+      !projectScope.organizations.some(
+        (organization) =>
+          organization.organizationId === resolution.project.organizationId &&
+          organization.enabled.includes(feature),
+      )
+    );
+  }
+  return binding.feature
+    ? features[binding.feature] !== true
+    : !isOperationAvailable(binding.operation, features);
 }
 
 function commandPathOf(command: Command): string {
@@ -48,6 +133,7 @@ function commandPathOf(command: Command): string {
 export function unavailableCommandPaths(
   program: Command,
   features: FeatureAvailability,
+  projectScope?: ProjectOrganizationFeatureScope,
 ): Set<string> {
   const byCommand = operationsByCommand();
   const hidden = new Set<string>();
@@ -56,7 +142,9 @@ export function unavailableCommandPaths(
     const own = byCommand.get(commandPathOf(command)) ?? [];
     const ownUnavailable =
       own.length > 0
-        ? own.every((operation) => !isOperationAvailable(operation, features))
+        ? own.every((binding) =>
+            bindingUnavailable(binding, features, projectScope),
+          )
         : children.length > 0;
     const unavailable = ownUnavailable && children.every(Boolean);
     if (unavailable) hidden.add(commandPathOf(command));
@@ -70,8 +158,9 @@ export function unavailableCommandPaths(
 export function hideUnavailableCommands(
   program: Command,
   features: FeatureAvailability,
+  projectScope?: ProjectOrganizationFeatureScope,
 ): void {
-  const hidden = unavailableCommandPaths(program, features);
+  const hidden = unavailableCommandPaths(program, features, projectScope);
   if (hidden.size === 0) return;
   const configure = (command: Command): void => {
     command.configureHelp({
