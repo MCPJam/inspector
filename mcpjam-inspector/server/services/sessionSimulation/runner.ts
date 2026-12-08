@@ -1522,8 +1522,9 @@ export async function runSyntheticHostSession(
           return await withAdmissionRetry(
             () => withNativeMcpApprovalDriver(
           harness && presentClientDecisions && clientDriver
-            ? ({ serverId, toolName, invocationId, signal, input }) =>
-                clientDriver.approve(toolName, serverId, invocationId, signal, input)
+            ? async ({ serverId, toolName, invocationId, signal, input }) =>
+                await clientDriver.approve(toolName, serverId, invocationId, signal, input) ||
+                (clientDriver.deniedByPersona(invocationId) ? "denied" as const : false)
             : undefined,
           () => drainAssistantTurn({
             messages,
@@ -1774,6 +1775,8 @@ export async function runSyntheticHostSession(
       let latestTurn = await runDecoratedAssistantTurn(messageHistory);
       const { history: updatedHistory } = latestTurn;
       let turnTrace = latestTurn.turnTrace;
+      // App follow-ups replace the trace, so a refusal in any of them counts.
+      let approverMissing = hasRefusedCall(turnTrace);
       let hasAssistantTrace = turnTrace !== undefined;
       let turnModelSource = latestTurn.modelSource;
       let harnessSessionCommit = latestTurn.harnessSessionCommit;
@@ -1892,6 +1895,7 @@ export async function runSyntheticHostSession(
           }
           messageHistory = latestTurn.history;
           turnTrace = latestTurn.turnTrace;
+          approverMissing ||= hasRefusedCall(turnTrace);
           hasAssistantTrace ||= turnTrace !== undefined;
           turnModelSource = latestTurn.modelSource;
           harnessSessionCommit = latestTurn.harnessSessionCommit;
@@ -2111,6 +2115,12 @@ export async function runSyntheticHostSession(
         }
       }
       if (failedTurn) throw failedTurn;
+      // Nobody here can approve the call this turn needed. Another persona
+      // turn ("approve") would only meet the same refusal, so the session ends.
+      if (approverMissing) {
+        logger.info("[sessionSimulation.runner] session ended: a call needed an approver", { runId, chatSessionId, promptIndex: turn });
+        break;
+      }
     }
 
     // The success path must have exercised the assistant. In particular, an
@@ -3086,6 +3096,11 @@ export async function drainAssistantTurn(
       ? { harnessSessionCommit: chatHarnessSessionCommit }
       : {}),
   };
+}
+
+/** A call in this trace needed an approver nobody could be. */
+function hasRefusedCall(trace: PersistedTurnTrace | undefined): boolean {
+  return trace?.spans.some((span) => span.clientDenial === "refused") ?? false;
 }
 
 function extractAssistantText(history: ModelMessage[]): string {

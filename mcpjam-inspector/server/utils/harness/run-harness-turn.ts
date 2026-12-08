@@ -58,7 +58,7 @@ import {
   diskResumeState,
   sessionResumeStateFrom,
 } from "./local/resume-state.js";
-import { APPROVE_NATIVE_REQUEST, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
+import { APPROVE_NATIVE_REQUEST, DENIED_BY_PERSONA, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
 import { nativeMcpApprovalDriver } from "./scoped-native-approval.js";
 import { withHarnessElicitation } from "./with-harness-elicitation.js";
 import { isNativeElicitationProfile } from "./forwarding/native-elicitation-profile.js";
@@ -197,7 +197,7 @@ import {
   emitToolOutputError,
 } from "../chat-stream-chunks.js";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
-import { approvalAnswerOf, needsApprovalFor } from "@/shared/tool-approval";
+import { approvalAnswerOf, clientDenialOf, needsApprovalFor, refusedCallResultOf } from "@/shared/tool-approval";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
   pluginOriginByServerId,
@@ -3369,9 +3369,8 @@ export async function runHarnessTurn(
                 "providerIdentifier" in call.input && "toolName" in call.input && "args" in call.input
                 ? call.input.args
                 : call.input;
-              return await savedApprovalDriver({ serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal })
-                ? APPROVE_NATIVE_REQUEST
-                : DENY_UNANSWERED;
+              const answer = await savedApprovalDriver({ serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal });
+              return answer === true ? APPROVE_NATIVE_REQUEST : answer === "denied" ? DENIED_BY_PERSONA : DENY_UNANSWERED;
             }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver") })
           : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson });
       }
@@ -4391,12 +4390,11 @@ export async function runHarnessTurn(
             if (hasRawHostExecuted && !errorEvent) {
               nativePresentations.set(toolCallId, { result: hostPresentation, metadata: { mcpjam: { resultPresentation: true } } });
             }
-            const output = errorEvent
-              ? harnessToolErrorText(part)
-              : hasRawHostExecuted
-              ? rawHostExecuted
-              : (part as { output?: unknown }).output ??
-                (part as { result?: unknown }).result;
+            const runtimeOutput = errorEvent ? harnessToolErrorText(part) : modelOutput;
+            // Claude Code hands a refusal back as an error carrying the marked
+            // result's JSON text; the marked result is what the call returned.
+            const output = (hasRawHostExecuted ? undefined : refusedCallResultOf(runtimeOutput)) ??
+              (errorEvent || !hasRawHostExecuted ? runtimeOutput : rawHostExecuted);
             // Surface tool failures the harness reports so eval/trace consumers
             // that key off isError classify them correctly.
             const outputError = errorEvent ? undefined : harnessToolOutputError(output);
@@ -4559,6 +4557,7 @@ export async function runHarnessTurn(
                 promptIndex,
                 stepIndex,
                 status: isError ? "error" : "ok",
+                ...(clientDenialOf(output) === "refused" ? { clientDenial: "refused" as const } : {}),
                 toolCallId,
                 toolName: meta.toolName,
                 toolOrigin:

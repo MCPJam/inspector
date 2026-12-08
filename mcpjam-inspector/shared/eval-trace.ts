@@ -107,6 +107,8 @@ export type EvalTraceSpan = {
    * happen".
    */
   evidenceStatus?: "complete" | "incomplete";
+  /** MCPJam refused the call because no one could approve it: not the server's answer. */
+  clientDenial?: "refused";
 } & McpCallSpanFields &
   ToolSkillSpanField;
 
@@ -624,6 +626,7 @@ export const evalTraceSpanZ = z.object({
     })
     .optional()
     .catch(undefined),
+  clientDenial: z.literal("refused").optional().catch(undefined),
   // Harness evidence provenance — see EvalTraceSpan for what each claims.
   outputSource: z
     .union([
