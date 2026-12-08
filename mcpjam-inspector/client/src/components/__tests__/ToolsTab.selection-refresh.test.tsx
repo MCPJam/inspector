@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getTaskCapabilities } from "@/lib/apis/mcp-tasks-api";
 import { ToolsTab } from "../ToolsTab";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
 
@@ -68,13 +69,22 @@ async function refreshWithoutSelectedTool({
   nextCursor,
   beforeRefresh,
   refreshFails = false,
+  taskSupport,
 }: {
   selected?: string;
   nextCursor?: string;
   beforeRefresh?: () => void;
   refreshFails?: boolean;
+  taskSupport?: "optional";
 } = {}) {
-  mockListTools.mockResolvedValueOnce({ tools: [tool(selected)] });
+  mockListTools.mockResolvedValueOnce({
+    tools: [
+      {
+        ...tool(selected),
+        ...(taskSupport ? { execution: { taskSupport } } : {}),
+      },
+    ],
+  });
   render(
     <ToolsTab
       serverConfig={{ command: "node" } as MCPServerConfig}
@@ -176,6 +186,42 @@ describe("ToolsTab selection across a list refresh", () => {
         "old-tool",
         {},
       ]),
+    );
+  });
+
+  it("keeps requested legacy task execution when the selected tool moves to a later page", async () => {
+    vi.mocked(getTaskCapabilities).mockResolvedValueOnce({
+      wire: "legacy",
+      toolCalls: true,
+      list: false,
+      cancel: false,
+      update: false,
+      inlineResult: false,
+    });
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
+    await refreshWithoutSelectedTool({
+      nextCursor: "page-2",
+      taskSupport: "optional",
+      beforeRefresh: () => {
+        fireEvent.click(
+          screen.getByRole("checkbox", { name: "Execute as task" }),
+        );
+        const ttl = screen.getByTitle("TTL in milliseconds");
+        fireEvent.change(ttl, { target: { value: "10000" } });
+        fireEvent.blur(ttl);
+      },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(mockExecuteToolApi).toHaveBeenLastCalledWith(
+      "test-server",
+      "old-tool",
+      {},
+      { ttl: 10_000 },
+      undefined,
     );
   });
 
