@@ -262,7 +262,7 @@ describe("the packs a release selects", () => {
 });
 
 describe("the release gate's conformance evidence", () => {
-  const script = fileURLToPath(new URL("../../../../../scripts/check-local-harness-release.mjs", import.meta.url));
+  const script = new URL("../../../../../scripts/check-local-harness-release.mjs", import.meta.url);
   let dir: string;
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), "mcpjam-evidence-"));
@@ -309,8 +309,9 @@ describe("the release gate's conformance evidence", () => {
   }
 
   async function gate(extra: string[] = []) {
+    const run = `import { checkRelease } from ${JSON.stringify(script.href)}; await checkRelease(process.argv.slice(1));`;
     try {
-      const { stdout } = await execFileP(process.execPath, [script, "--version", "9.9.9", "--evidence", dir, "--commit", "c0ffee", ...extra], {
+      const { stdout } = await execFileP(process.execPath, ["--input-type=module", "-e", run, "--", "--version", "9.9.9", "--evidence", dir, "--commit", "c0ffee", ...extra], {
         cwd: fileURLToPath(new URL("../../../../../", import.meta.url)),
       });
       return { code: 0, out: stdout };
