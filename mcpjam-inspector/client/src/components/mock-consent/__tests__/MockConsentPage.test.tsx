@@ -405,7 +405,7 @@ describe("MockConsentPage", () => {
         clientName: "Claude",
         clientDocument: { host: "claude.ai", problem: "timeout" },
       }),
-      "Couldn't read Claude's client details",
+      "Start sign-in again from Claude",
     ],
   ])("shows %s without a way to send a code", async (_, answer, title) => {
     serve(answer);
@@ -445,7 +445,7 @@ describe("MockConsentPage", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Start sign-in again from Claude\./),
+      screen.getByText("Start sign-in again from Claude"),
     ).toBeInTheDocument();
   });
 

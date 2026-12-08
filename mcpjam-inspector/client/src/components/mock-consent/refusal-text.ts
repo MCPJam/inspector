@@ -47,11 +47,9 @@ export function refusalText(
       `Continue in that browser, or start sign-in again from ${client} in this one. If you didn't start this sign-in, close this tab.`,
     ],
     client_document_unreadable: [
-      clientName
-        ? `Couldn't read ${clientName}'s client details`
-        : "Couldn't read the client's details",
+      `Start sign-in again from ${client}`,
       `${(document && PROBLEMS[document.problem]?.(document.host)) ?? "MCPJam couldn't read the document that describes this client."} MCPJam sent no code.`,
-      `${startAgain} If this keeps happening, tell the app's developer.`,
+      "If this keeps happening, tell the app's developer.",
     ],
   };
   return screens[reason];
