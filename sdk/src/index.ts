@@ -10,6 +10,7 @@ import "./deployment/node-entry.js";
 
 // MCPClientManager from new modular implementation
 export { MCPClientManager } from "./mcp-client-manager/index.js";
+export { markAuthRefreshDeclined } from "./mcp-client-manager/auth-provider-recovery.js";
 
 // Server configuration types
 export type {
