@@ -135,8 +135,6 @@ export interface InputRequestDeps {
 /** The probe's tool call, after its state-only rounds. */
 export interface InputRequestAnswer {
   probe: InputRequestProbe;
-  /** Every round's answer, in order. The last one is `result`. */
-  rounds: RawHttpResult[];
   result: RawHttpResult;
   retries: number;
   stateOnly: boolean;
@@ -183,20 +181,16 @@ export async function callInputRequestProbe(
   }
 
   const params = { name: probe.toolName, arguments: probe.arguments ?? {} };
-  const rounds: RawHttpResult[] = [];
   // A state-only answer is retried with its requestState, as a client does.
   const { result, retries, stateOnly } = await probeStateOnlyRounds(
-    async (round, requestState) => {
-      const answer = await deps.send(
+    (round, requestState) =>
+      deps.send(
         requestState === undefined ? params : { ...params, requestState },
         round
-      );
-      rounds.push(answer);
-      return answer;
-    },
+      ),
     deps.signal
   );
-  return { answer: { probe, rounds, result, retries, stateOnly } };
+  return { answer: { probe, result, retries, stateOnly } };
 }
 
 /**

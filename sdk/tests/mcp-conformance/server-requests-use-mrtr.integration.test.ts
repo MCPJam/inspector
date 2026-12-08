@@ -54,13 +54,16 @@ interface Stream {
   noAnswer?: boolean;
   /** Leave the answer out and keep the stream open, as a server awaiting a reply does. */
   hold?: boolean;
+  /** Answer with this JSON-RPC error and HTTP status instead of the result. */
+  refuse?: { status: number; code: number; message: string };
 }
 
 /**
  * Run S501 against the MRTR fixture. `rewrite` changes the result of every
  * `tools/call`; `stream` sends a round's answer as SSE (round 0 is the first
  * call); `error` answers every `tools/call` with that JSON-RPC error;
- * `status` answers everything with that HTTP status and no JSON-RPC body.
+ * `status` answers everything with that HTTP status and no JSON-RPC body;
+ * `hangFrom` leaves every `tools/call` from that round on unanswered.
  */
 async function run(
   options: {
@@ -72,6 +75,7 @@ async function run(
     protocolVersion?: string;
     noTools?: boolean;
     hang?: "tools/call";
+    hangFrom?: number;
     checkTimeout?: number;
   } = {}
 ): Promise<{ check: MCPCheckResult; calls: Json[] }> {
@@ -98,7 +102,12 @@ async function run(
       if (method === "tools/call") {
         calls.push((await request.clone().json()).params);
       }
-      if (options.hang && method === options.hang) {
+      const hangs =
+        (options.hang && method === options.hang) ||
+        (method === "tools/call" &&
+          options.hangFrom !== undefined &&
+          round >= options.hangFrom);
+      if (hangs) {
         return await new Promise<Response>((_, reject) => {
           const abort = () =>
             reject(
@@ -141,8 +150,16 @@ async function run(
         });
         return new Response(body, { headers: sse });
       }
-      const body = stream.noAnswer ? frames : frames + event(answer);
-      return new Response(body, { headers: sse });
+      const { refuse } = stream;
+      const reply = refuse
+        ? {
+            jsonrpc: "2.0",
+            id: answer.id,
+            error: { code: refuse.code, message: refuse.message },
+          }
+        : answer;
+      const body = stream.noAnswer ? frames : frames + event(reply);
+      return new Response(body, { status: refuse?.status, headers: sse });
     },
   }).run();
   const check = result.checks.find((entry) => entry.id === ID);
@@ -226,6 +243,37 @@ describe("S501: the server asks for input inside an input_required answer", () =
       "sent 2 JSON-RPC requests of its own (elicitation/create, roots/list)"
     );
     expect(calls[1]?.requestState).toBe("only-state");
+  });
+
+  it("fails a request already sent when the retry after it times out", async () => {
+    const { check, calls } = await run({
+      rewrite: () => ({ resultType: "input_required", requestState: "s-1" }),
+      stream: (round) => (round === 0 ? { before: [ELICIT] } : undefined),
+      hangFrom: 1,
+      checkTimeout: 300,
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details?.serverRequests).toEqual([
+      { method: "elicitation/create", id: "srv-1" },
+    ]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("fails a request on an answer a header retry replaced", async () => {
+    const { check, calls } = await run({
+      stream: (round) =>
+        round === 0
+          ? {
+              before: [ELICIT],
+              refuse: { status: 400, code: -32020, message: "Header mismatch" },
+            }
+          : undefined,
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details?.serverRequests).toEqual([
+      { method: "elicitation/create", id: "srv-1" },
+    ]);
+    expect(calls).toHaveLength(2);
   });
 
   it("could not run when the stream ends before its answer and carried no request", async () => {

@@ -37,6 +37,16 @@ export interface ServerRequestSeen {
   id: unknown;
 }
 
+/** What S501 needs: S132's deps, plus every answer the sends got. */
+export interface ServerRequestsDeps extends InputRequestDeps {
+  /**
+   * Every HTTP answer to the probe's calls, in order, filled while the check
+   * runs: each round, and an answer a header retry replaced. A request on any
+   * of them was sent, whatever came after it.
+   */
+  seen: readonly RawHttpResult[];
+}
+
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -58,9 +68,9 @@ function messagesOn(result: RawHttpResult): unknown[] {
 
 /** JSON-RPC requests on the answers: a string `method` and an `id`. */
 export function serverRequestsOn(
-  rounds: readonly RawHttpResult[]
+  answers: readonly RawHttpResult[]
 ): ServerRequestSeen[] {
-  return rounds.flatMap((round) =>
+  return answers.flatMap((round) =>
     messagesOn(round).flatMap((message) => {
       const record = asRecord(message);
       return typeof record?.method === "string" && "id" in record
@@ -70,12 +80,55 @@ export function serverRequestsOn(
   );
 }
 
+/** The Fail for requests the server sent of its own, if it sent any. */
+function failOnServerRequests(
+  meta: CheckMetadata,
+  startedAt: number,
+  toolName: string,
+  details: Record<string, unknown>,
+  seen: readonly RawHttpResult[]
+): MCPCheckResult | undefined {
+  const requests = serverRequestsOn(seen);
+  if (requests.length === 0) return undefined;
+  const methods = [...new Set(requests.map((request) => request.method))];
+  const count = requests.length;
+  return failedResult(
+    meta,
+    Date.now() - startedAt,
+    `MCPJam called tool "${toolName}", declaring elicitation (form and URL), sampling (with tools) and roots. The server sent ${
+      count === 1
+        ? "its own JSON-RPC request"
+        : `${count} JSON-RPC requests of its own`
+    } (${methods.join(", ")}) while answering the call. On 2026-07-28 a server asks the client for input only inside an input_required answer, in inputRequests.`,
+    { ...details, serverRequests: requests }
+  );
+}
+
 export async function runServerRequestsUseMrtrCheck(
   meta: CheckMetadata,
   startedAt: number,
-  deps: InputRequestDeps
+  deps: ServerRequestsDeps
 ): Promise<MCPCheckResult> {
-  const called = await callInputRequestProbe(meta, deps);
+  let called: Awaited<ReturnType<typeof callInputRequestProbe>>;
+  try {
+    called = await callInputRequestProbe(meta, deps);
+  } catch (error) {
+    // A later round timed out or broke, but a request already sent still
+    // fails the check.
+    const toolName = deps.probe?.toolName;
+    const failed =
+      toolName === undefined
+        ? undefined
+        : failOnServerRequests(
+            meta,
+            startedAt,
+            toolName,
+            { probedTool: toolName, httpStatus: deps.seen.at(-1)?.status },
+            deps.seen
+          );
+    if (failed) return failed;
+    throw error;
+  }
   if ("done" in called) return called.done;
 
   const { answer } = called;
@@ -88,21 +141,14 @@ export async function runServerRequestsUseMrtrCheck(
   };
 
   // A request already sent fails the check, whatever came after it.
-  const requests = serverRequestsOn(answer.rounds);
-  if (requests.length > 0) {
-    const methods = [...new Set(requests.map((request) => request.method))];
-    const count = requests.length;
-    return failedResult(
-      meta,
-      Date.now() - startedAt,
-      `MCPJam called tool "${toolName}", declaring elicitation (form and URL), sampling (with tools) and roots. The server sent ${
-        count === 1
-          ? "its own JSON-RPC request"
-          : `${count} JSON-RPC requests of its own`
-      } (${methods.join(", ")}) while answering the call. On 2026-07-28 a server asks the client for input only inside an input_required answer, in inputRequests.`,
-      { ...details, serverRequests: requests }
-    );
-  }
+  const failed = failOnServerRequests(
+    meta,
+    startedAt,
+    toolName,
+    details,
+    deps.seen
+  );
+  if (failed) return failed;
 
   // The stream ended (or the timer did) before the answer to the call, and
   // carried no request before that: nothing to grade either way.

@@ -1074,7 +1074,10 @@ async function collectCacheableOperations(
       });
       continue;
     }
-    const result = await modernProbe(ctx, { id: id++, method: operation.method });
+    const result = await modernProbe(ctx, {
+      id: id++,
+      method: operation.method,
+    });
     probes.push({ method: operation.method, result });
 
     if (operation.method === "resources/list") {
@@ -1110,9 +1113,7 @@ async function collectCacheableOperations(
  */
 type UngradedReason = "no-result" | "not-complete";
 
-function whyNotCacheable(
-  result: RawHttpResult
-): UngradedReason | undefined {
+function whyNotCacheable(result: RawHttpResult): UngradedReason | undefined {
   const payload = jsonRpcResult(result);
   if (!payload) return "no-result";
   return cacheablePayload(result) ? undefined : "not-complete";
@@ -1389,7 +1390,10 @@ async function runProtocolVersionHeaderMismatchCheck(
   if (answeredInFrontOfServer(result, 400)) {
     return couldNotRunResult(
       meta,
-      inFrontOfServerMessage("A server/discover with a mismatched MCP-Protocol-Version header", result),
+      inFrontOfServerMessage(
+        "A server/discover with a mismatched MCP-Protocol-Version header",
+        result
+      ),
       rejectionDetails(result, undefined)
     );
   }
@@ -1429,7 +1433,10 @@ async function runMethodHeaderMismatchCheck(
   if (answeredInFrontOfServer(result, 400)) {
     return couldNotRunResult(
       meta,
-      inFrontOfServerMessage("A server/discover with a mismatched Mcp-Method header", result),
+      inFrontOfServerMessage(
+        "A server/discover with a mismatched Mcp-Method header",
+        result
+      ),
       rejectionDetails(result, undefined)
     );
   }
@@ -1652,7 +1659,15 @@ async function runInputRequestKinds(
           clientCapabilities: INPUT_REQUEST_CAPABILITIES,
         }),
       badArgs: (tool, args, status) =>
-        badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+        badArgsResult(
+          ctx,
+          state,
+          meta,
+          tool,
+          args,
+          "inputRequiredProbe",
+          status
+        ),
     });
   });
 }
@@ -1677,21 +1692,36 @@ async function runServerRequestsUseMrtr(
     }
     const discovered = discover && jsonRpcResult(discover);
     if (discovered) requireCompleteDiscovery(discovered);
+    const seen: RawHttpResult[] = [];
     return await runServerRequestsUseMrtrCheck(meta, startedAt, {
       probe,
       capabilities: discovered?.capabilities,
       signal: ctx.config.signal,
+      seen,
       send: (params, round) =>
-        modernToolCall(ctx, state, {
-          id: 8501 + round * 10,
-          method: "tools/call",
-          params,
-          name: String(params.name),
-          clientCapabilities: INPUT_REQUEST_CAPABILITIES,
-          observeSse: true,
-        }),
+        modernToolCall(
+          ctx,
+          state,
+          {
+            id: 8501 + round * 10,
+            method: "tools/call",
+            params,
+            name: String(params.name),
+            clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+            observeSse: true,
+          },
+          seen
+        ),
       badArgs: (tool, args, status) =>
-        badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+        badArgsResult(
+          ctx,
+          state,
+          meta,
+          tool,
+          args,
+          "inputRequiredProbe",
+          status
+        ),
     });
   });
 }
@@ -1708,7 +1738,7 @@ async function runUndeclaredCapabilityCheck(
     return couldNotRunResult(
       meta,
       "No inputRequiredProbe configured: set inputRequiredProbe.toolName to a tool that requests input so the check can prove the -32021 rejection",
-      { missingInput: "inputRequiredProbe" },
+      { missingInput: "inputRequiredProbe" }
     );
   }
 
@@ -1720,7 +1750,8 @@ async function runUndeclaredCapabilityCheck(
       modernToolCall(ctx, state, {
         id: 7600 + round,
         method: "tools/call",
-        params: requestState === undefined ? params : { ...params, requestState },
+        params:
+          requestState === undefined ? params : { ...params, requestState },
         name: probe.toolName,
         clientCapabilities: {},
       }),
@@ -1748,7 +1779,9 @@ async function runUndeclaredCapabilityCheck(
   const payload = jsonRpcResult(result);
   if (
     stateOnly ||
-    (retries > 0 && payload?.resultType === "complete" && payload.isError !== true)
+    (retries > 0 &&
+      payload?.resultType === "complete" &&
+      payload.isError !== true)
   ) {
     return couldNotRunResult(
       meta,
@@ -1888,7 +1921,10 @@ async function runMissingMethodHeaderCheck(
   if (answeredInFrontOfServer(result, 400)) {
     return couldNotRunResult(
       meta,
-      inFrontOfServerMessage("A server/discover with no Mcp-Method header", result),
+      inFrontOfServerMessage(
+        "A server/discover with no Mcp-Method header",
+        result
+      ),
       rejectionDetails(result, undefined)
     );
   }
@@ -2313,8 +2349,7 @@ async function runResourceEmptyContentsCheck(
   ctx: RawHttpCheckContext,
   state: ModernRunState
 ): Promise<MCPCheckResult> {
-  const meta =
-    MODERN_CHECK_METADATA["modern-resource-read-no-empty-contents"];
+  const meta = MODERN_CHECK_METADATA["modern-resource-read-no-empty-contents"];
   const startedAt = Date.now();
   const capabilities = advertisedCapabilities(await discoverOnce(ctx, state));
 
@@ -2602,7 +2637,7 @@ function skippedFromProbe(
   check: Parameters<typeof notApplicableResult>[0],
   reason: string,
   skipReason: MCPCheckSkipReason,
-  details?: Record<string, unknown>,
+  details?: Record<string, unknown>
 ): MCPCheckResult {
   return skipReason === "could-not-run"
     ? couldNotRunResult(check, reason, details)
@@ -2645,8 +2680,7 @@ function subscribableFilter(
     );
   };
   const resources = capabilities.resources as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const watchedUri = ctx.surface?.resourceUris[0];
 
   return {
@@ -2784,7 +2818,12 @@ async function runSubscriptionAckOrderingCheck(
   const startedAt = Date.now();
   const probe = await subscriptionOnce(ctx, state);
   if (probe.kind === "unavailable") {
-    return skippedFromProbe(meta, probe.reason, probe.skipReason, probe.details);
+    return skippedFromProbe(
+      meta,
+      probe.reason,
+      probe.skipReason,
+      probe.details
+    );
   }
 
   const { observation } = probe;
@@ -2837,7 +2876,12 @@ async function runSubscriptionFilterAndTaggingCheck(
   const startedAt = Date.now();
   const probe = await subscriptionOnce(ctx, state);
   if (probe.kind === "unavailable") {
-    return skippedFromProbe(meta, probe.reason, probe.skipReason, probe.details);
+    return skippedFromProbe(
+      meta,
+      probe.reason,
+      probe.skipReason,
+      probe.details
+    );
   }
 
   const { observation } = probe;
@@ -2987,11 +3031,15 @@ function blamedOnDiscover(
   ) {
     return result;
   }
-  return blockedResult(result, MODERN_CHECK_METADATA["modern-server-discover"], {
-    ...result.details,
-    httpStatus: discover.status,
-    reason: result.error?.message,
-  });
+  return blockedResult(
+    result,
+    MODERN_CHECK_METADATA["modern-server-discover"],
+    {
+      ...result.details,
+      httpStatus: discover.status,
+      reason: result.error?.message,
+    }
+  );
 }
 
 /**
@@ -3009,7 +3057,11 @@ async function runInputRequiredMethods(
   const meta =
     MODERN_CHECK_METADATA["modern-input-required-only-on-mrtr-methods"];
   try {
-    const graded = runInputRequiredMethodsCheck(meta, await cacheableProbes(), startedAt);
+    const graded = runInputRequiredMethodsCheck(
+      meta,
+      await cacheableProbes(),
+      startedAt
+    );
     return blamedOnDiscover(graded, state);
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
@@ -3064,7 +3116,11 @@ async function runModernCheck(
       );
     }
     const capabilities = result.capabilities;
-    if (!capabilities || typeof capabilities !== "object" || Array.isArray(capabilities)) {
+    if (
+      !capabilities ||
+      typeof capabilities !== "object" ||
+      Array.isArray(capabilities)
+    ) {
       return couldNotRunResult(
         MODERN_CHECK_METADATA[id],
         "server/discover did not return a capabilities object",
@@ -3090,7 +3146,12 @@ async function runModernCheck(
       return result;
     }
     case "modern-input-required-only-on-mrtr-methods":
-      return await runInputRequiredMethods(ctx, state, cacheableProbes, startedAt);
+      return await runInputRequiredMethods(
+        ctx,
+        state,
+        cacheableProbes,
+        startedAt
+      );
     case "modern-result-type-known": {
       const result = blamedOnDiscover(
         runResultTypeKnownCheck(
@@ -3136,33 +3197,39 @@ async function runModernCheck(
       const meta = MODERN_CHECK_METADATA[id];
       const discover = await discoverOnce(ctx, state);
       if (advertisedCapabilities(discover).tools === undefined) {
-        return notApplicableResult(meta, "Server does not advertise the tools capability");
+        return notApplicableResult(
+          meta,
+          "Server does not advertise the tools capability"
+        );
       }
       // A tool call the check's timer ended saw no refusal and no result, so
       // it is no failure. The run's own abort still ends the run, and the
       // side-effecting call is not retried.
       return await couldNotRunOnTimeout(meta, ctx.config, () =>
         runParamHeaderMissingCheck(meta, startedAt, {
-        fixtures: ctx.config.fixtures.toolCalls,
-        inputSchema: (name) => toolInputSchema(ctx, state, name),
-        listingComplete: async () => {
-          try {
-            const walk = await walkToolsOnce(ctx, state);
-            return walk.termination === "complete" && !walk.malformedPage;
-          } catch {
-            // A listing that could not be read is not a complete one.
-            return false;
-          }
-        },
-        // An operator's custom header must not put back the one left out.
-        send: (fixture, paramHeaders, omitted) =>
-          modernProbe(withoutCustomHeader(ctx, omitted), {
-            id: 8126,
-            method: "tools/call",
-            params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
-            name: fixture.toolName,
-            paramHeaders,
-          }),
+          fixtures: ctx.config.fixtures.toolCalls,
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: async () => {
+            try {
+              const walk = await walkToolsOnce(ctx, state);
+              return walk.termination === "complete" && !walk.malformedPage;
+            } catch {
+              // A listing that could not be read is not a complete one.
+              return false;
+            }
+          },
+          // An operator's custom header must not put back the one left out.
+          send: (fixture, paramHeaders, omitted) =>
+            modernProbe(withoutCustomHeader(ctx, omitted), {
+              id: 8126,
+              method: "tools/call",
+              params: {
+                name: fixture.toolName,
+                arguments: fixture.arguments ?? {},
+              },
+              name: fixture.toolName,
+              paramHeaders,
+            }),
         })
       );
     }
@@ -3229,7 +3296,10 @@ async function runXMcpHeaderDeclarationsCheck(
 
   const discover = await discoverOnce(ctx, state);
   if (advertisedCapabilities(discover).tools === undefined) {
-    return notApplicableResult(meta, "Server does not advertise the tools capability");
+    return notApplicableResult(
+      meta,
+      "Server does not advertise the tools capability"
+    );
   }
 
   // Shared with the other full-listing checks: one bounded, cycle-safe walk,
@@ -3389,8 +3459,7 @@ export async function runModernChecks(
   const cacheableProbes = () =>
     (cacheable ??= collectCacheableResults(ctx, state));
   let cacheableOps:
-    | Awaited<ReturnType<typeof collectCacheableOperations>>
-    | undefined;
+    Awaited<ReturnType<typeof collectCacheableOperations>> | undefined;
   const cacheableOperations = async () => {
     cacheableOps ??= await collectCacheableOperations(ctx, state);
     return cacheableOps;
