@@ -1,3 +1,4 @@
+import { getNumericStatus } from "../../mcp-client-manager/errors.js";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import type { MCPCheckResult, MCPClientCheckDefinition } from "../types.js";
 import type { ObservedWireMessage } from "../wire-observations.js";
@@ -98,7 +99,9 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
     const observations = ctx.recorder?.observations ?? [];
     const needsPing =
       ctx.config.era === "legacy" &&
-      !observations.some((entry) => entry.requestMethod === "ping");
+      !observations.some(({ requestMethod, message }) =>
+        requestMethod === "ping" && isObject(message) && isObject(message.result)
+      );
     if (needsPing) {
       try {
         await ctx.manager.pingServer(ctx.serverId, {
@@ -111,7 +114,7 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
         return couldNotRunResult(
           metadata,
           "The server did not return a usable ping reply to check for metadata.",
-          { reason: errorMessage(error) }
+          { pingFailed: true, reason: errorMessage(error), status: getNumericStatus(error) }
         );
       }
     }
@@ -126,9 +129,14 @@ export function withRecordedMetaPrefixes(
   checks: MCPCheckResult[],
   observations: readonly ObservedWireMessage[]
 ): MCPCheckResult[] {
-  return checks.map((check) =>
-    check.id === ID && check.details?.prefixCount !== undefined
+  return checks.map((check) => {
+    if (check.id !== ID) return check;
+    if (check.details?.pingFailed && check.details.status !== 401) {
+      const observed = grade(observations, check.durationMs);
+      return observed.status === "failed" ? observed : check;
+    }
+    return check.details?.prefixCount !== undefined
       ? grade(observations, check.durationMs)
-      : check
-  );
+      : check;
+  });
 }
