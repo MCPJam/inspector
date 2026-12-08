@@ -104,7 +104,7 @@ import {
 import { openChatDeepLink } from "@/components/host-workspace/chat-deep-links";
 import { ChatDeepLinkProvider } from "@/components/chat-v2/thread/chat-links";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
-import { ensureLocalHarnessReady, LocalFolderConsentRevokedError, type LocalHarnessConsentExpectations } from "@/lib/local-harness-consent";
+import { asLocalHarnessClientId, ensureLocalHarnessReady, LocalFolderConsentRevokedError, type LocalHarnessConsentExpectations } from "@/lib/local-harness-consent";
 import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
 import { resolveRestoredModel } from "@/lib/model-selection";
@@ -355,7 +355,7 @@ import { useHostedOrgModelConfig } from "@/hooks/use-hosted-org-model-config";
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import { isOrgKeysDisallowedRow } from "@/components/chat-v2/shared/available-models";
 import { resolvePlaygroundClientColumn } from "@/lib/playground-client-columns";
-import { effectiveHarnessId } from "@/shared/harness-descriptors";
+import { effectiveHarnessId, type LocalHarnessId } from "@/shared/harness-descriptors";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import { useHostContextStore } from "@/stores/client-context-store";
@@ -2946,6 +2946,7 @@ export function PlaygroundMain({
     const byColumn = new Map<string, {
       execution: typeof localHarnessExecutionOption;
       secondaryConsent?: CompareLaneLocalConsentScope;
+      autoApproveHarness: LocalHarnessId | null;
     }>();
     for (const column of multiHostColumns) {
       const columnHarness = effectiveHarnessId(column.hostConfig);
@@ -2968,6 +2969,9 @@ export function PlaygroundMain({
         secondaryConsent: columnInScope && !inheritsPreview && columnHarness
           ? { harnessId: columnHarness, userKey: localHarnessUserKey }
           : undefined,
+        autoApproveHarness: columnInScope && column.executionConfig.requireToolApproval !== true
+          ? asLocalHarnessClientId(columnHarness)
+          : null,
       });
     }
     return byColumn;
@@ -5098,13 +5102,21 @@ export function PlaygroundMain({
     servers,
   ]);
 
-  const localAutoApprove = useLocalAutoApproveConsent({
-    enabled: localHarnessRequested && requireToolApproval === false,
+  const compareConsentColumns = isMultiHostMode
+    ? multiHostColumns.map(({ compareId, targetKey }) => ({
+        compareId, targetKey, harness: localHarnessByColumn.get(compareId)?.autoApproveHarness,
+      }))
+    : undefined;
+  const { ensure: ensureLocalAutoApprove, ...localAutoApprove } = useLocalAutoApproveConsent({
+    enabled: !isMultiHostMode && localHarnessRequested && requireToolApproval === false,
     ready: localHarness.phase === "ready",
     projectId: convexProjectId,
     harnessId: localHarness.harnessId ?? "claude-code",
-    scopeKey: localHarnessScopeKey,
+    scopeKey: JSON.stringify([localHarnessScopeKey, localHarnessUserKey, convexProjectId, multiModelSessionGeneration, compareConsentColumns]),
     acknowledged: localHarness.availability?.autoApproveAcknowledged === true,
+    compareHarnesses: compareConsentColumns && (convexProjectId
+      ? [...new Set(compareConsentColumns.flatMap(({ harness }) => harness ? [harness] : []))]
+      : []),
     onCancel: () => setRequireToolApproval(true),
     onAcknowledged: localHarness.refresh,
   });
@@ -5112,12 +5124,12 @@ export function PlaygroundMain({
     if (consentRevokedError) {
       refreshLocalHarness();
     } else if (
-      localHarnessRequested &&
+      !isMultiHostMode && localHarnessRequested &&
       error?.message.includes("auto-approve-consent-required")
     ) {
       void localAutoApprove.request();
     }
-  }, [error, consentRevokedError, refreshLocalHarness, localHarnessRequested, localAutoApprove.request]);
+  }, [error, consentRevokedError, refreshLocalHarness, isMultiHostMode, localHarnessRequested, localAutoApprove.request]);
 
   // Handle follow-up messages from widgets
   const ensureLocalHarnessReadyForSend =
@@ -5133,7 +5145,7 @@ export function PlaygroundMain({
       // route re-checks it); only Off still confirms consent first.
       if (action === "send" && localHarness.phase === "ready") {
         try {
-          return await localAutoApprove.ensure();
+          return await ensureLocalAutoApprove();
         } catch (error) {
           toast.error(
             error instanceof Error
@@ -5161,7 +5173,7 @@ export function PlaygroundMain({
           setupApproval?.expect,
         );
         if (signal?.aborted) return false;
-        return action !== "send" || await localAutoApprove.ensure();
+        return action !== "send" || await ensureLocalAutoApprove();
       } catch (error) {
         if (signal?.aborted) return false;
         if (error instanceof LocalFolderConsentRevokedError) {
@@ -5189,9 +5201,20 @@ export function PlaygroundMain({
       localHarness.harnessName,
       localHarness.beginSetup,
       refreshLocalHarness,
-      localAutoApprove.ensure,
+      ensureLocalAutoApprove,
     ],
   );
+
+  const ensureComposerLocalConsent = useCallback(async () => {
+    if (!(await ensureLocalHarnessReadyForSend())) return false;
+    if (!isMultiHostMode) return true;
+    try {
+      return await ensureLocalAutoApprove(true);
+    } catch (error) {
+      if (error instanceof Error) toast.error(error.message);
+      return false;
+    }
+  }, [isMultiHostMode, ensureLocalHarnessReadyForSend, ensureLocalAutoApprove]);
 
   const extensionOwnerScope = JSON.stringify([
     currentUserForSender?._id,
@@ -5399,7 +5422,7 @@ export function PlaygroundMain({
     modelContextQueue,
     ensureSelectedServerReadyForChat,
     ensureThreadReadyForSend,
-    ensureLocalHarnessReadyForSend,
+    ensureLocalHarnessReadyForSend: ensureComposerLocalConsent,
     handleSendFollowUp,
     beginThreadSend,
     broadcastSequence,
@@ -5964,7 +5987,7 @@ export function PlaygroundMain({
     // AFTER the other gates and before anything is consumed: a dialog that
     // opened and was cancelled must leave the draft, the attachments and the
     // prompt/skill results exactly as they were.
-    if (!(await ensureLocalHarnessReadyForSend()) || !isCurrent()) {
+    if (!(await ensureComposerLocalConsent()) || !isCurrent()) {
       return false;
     }
 
@@ -6097,7 +6120,7 @@ export function PlaygroundMain({
     sendBlocked,
     ensureSelectedServerReadyForChat,
     ensureThreadReadyForSend,
-    ensureLocalHarnessReadyForSend,
+    ensureComposerLocalConsent,
     isCompareMode,
     displayMode,
     isWidgetFullscreen,
@@ -6435,7 +6458,7 @@ export function PlaygroundMain({
         }
         // Same gate as the composer's, and the same restore on refusal: a
         // cancelled dialog must leave the prompt where the user can see it.
-        if (!(await ensureLocalHarnessReadyForSend()) || !isCurrent()) {
+        if (!(await ensureComposerLocalConsent()) || !isCurrent()) {
           refuse();
           return;
         }
@@ -6486,7 +6509,7 @@ export function PlaygroundMain({
       composerDisabled,
       ensureSelectedServerReadyForChat,
       ensureThreadReadyForSend,
-      ensureLocalHarnessReadyForSend,
+      ensureComposerLocalConsent,
       fileAttachments,
       isCompareMode,
       mcpPromptResults,
@@ -6530,7 +6553,7 @@ export function PlaygroundMain({
         refuse();
         return;
       }
-      if (!(await ensureLocalHarnessReadyForSend()) || !isCurrent()) {
+      if (!(await ensureComposerLocalConsent()) || !isCurrent()) {
         refuse();
         return;
       }
@@ -6568,7 +6591,7 @@ export function PlaygroundMain({
       sendBlocked,
       ensureSelectedServerReadyForChat,
       ensureThreadReadyForSend,
-      ensureLocalHarnessReadyForSend,
+      ensureComposerLocalConsent,
       isCompareMode,
       queueBroadcastRequest,
       trackSendMessage,
@@ -7531,8 +7554,9 @@ export function PlaygroundMain({
           because there are six composers and a compare view mounts several at
           once — each owning its own would race one approval. */}
       <LocalHarnessAutoApproveDialog
+        key={localAutoApprove.promptHarness}
         open={localAutoApprove.open}
-        name={HARNESS_DESCRIPTORS[previewedHost?.config?.agentLoop ?? previewedHost?.config?.harness ?? "claude-code"].displayName}
+        name={HARNESS_DESCRIPTORS[localAutoApprove.promptHarness ?? "claude-code"].displayName}
         onCancel={localAutoApprove.cancel}
         onApprove={localAutoApprove.approve}
       />
