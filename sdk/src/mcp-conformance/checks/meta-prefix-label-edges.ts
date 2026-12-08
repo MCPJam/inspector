@@ -3,6 +3,7 @@ import {
   isAuthorizationRequiredCheck,
 } from "../../conformance-authorization.js";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
+import { MCP_ERROR_CODES } from "../../mcp-client-manager/mcp-error-codes.js";
 import { getWireField } from "../raw-capture.js";
 import type {
   MCPCheckResult,
@@ -73,7 +74,24 @@ const MCP_CHILDREN = new Set([
   "roots",
 ]);
 
-function* metadataKeys(message: unknown): Generator<string> {
+function* metadataKeys(message: unknown, version?: string): Generator<string> {
+  // Only November 2025 gives this error a list of MCP request parameters.
+  if (
+    version === "2025-11-25" &&
+    getWireField(message, "error.code") ===
+      MCP_ERROR_CODES.UrlElicitationRequired
+  ) {
+    const elicitations = getWireField(message, "error.data.elicitations");
+    if (Array.isArray(elicitations)) {
+      for (const params of elicitations) {
+        const meta = getWireField(params, "_meta");
+        if (meta && typeof meta === "object" && !Array.isArray(meta)) {
+          yield* Object.keys(meta);
+        }
+      }
+    }
+  }
+
   const pending = [
     getWireField(message, "result"),
     getWireField(message, "params"),
@@ -117,7 +135,10 @@ export function gradeMetaPrefixLabelEdges(
       entry.requestProtocolVersion ?? entry.sseStream?.protocolVersion;
     if (version && config.protocolVersion && version !== config.protocolVersion)
       continue;
-    for (const key of metadataKeys(entry.message)) {
+    for (const key of metadataKeys(
+      entry.message,
+      version ?? config.protocolVersion
+    )) {
       const slash = key.indexOf("/");
       if (slash <= 0) continue;
       for (const label of key.slice(0, slash).split(".")) {

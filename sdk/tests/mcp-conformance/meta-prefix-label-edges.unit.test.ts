@@ -82,6 +82,30 @@ describe("audit 5 metadata prefix labels", () => {
     ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
   });
 
+  it("checks only the November 2025 URL elicitation parameters in errors", () => {
+    const data = { elicitations: [{ _meta: { "1bad/x": true } }] };
+    const message = { error: { code: -32042, data } };
+    expect(
+      grade({ result: { _meta: { "com.example/pong": true } } }, message)
+    ).toMatchObject({
+      status: "failed",
+      details: { key: "1bad/x" },
+    });
+    expect(grade({ error: { code: -32603, data } }).skipReason).toBe(
+      "not-applicable"
+    );
+    expect(
+      gradeMetaPrefixLabelEdges(
+        metadata,
+        [{ message, origin: "POST tools/call" }],
+        {
+          era: "modern",
+          protocolVersion: "2026-07-28",
+        }
+      ).skipReason
+    ).toBe("not-applicable");
+  });
+
   it("ignores messages from probes sent with a different protocol version", () => {
     expect(
       gradeMetaPrefixLabelEdges(
