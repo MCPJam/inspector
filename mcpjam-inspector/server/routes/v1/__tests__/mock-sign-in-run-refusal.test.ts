@@ -131,9 +131,9 @@ describe("v1 eval run on a mock with sign-in", () => {
       oauthRequired(MOCK_ID, HOSTED),
     );
     const { status, body } = await startRun(MOCK_ID);
-    expect(status).toBe(400);
+    expect(status).toBe(409);
     expect(body).toEqual({
-      code: "VALIDATION_ERROR",
+      code: "CONFLICT",
       message: SIGN_IN,
       details: {
         code: "MOCK_SIGN_IN_REQUIRED",
@@ -153,9 +153,9 @@ describe("v1 eval run on a mock with sign-in", () => {
       }),
     );
     const { status, body } = await startRun(MOCK_ID);
-    expect(status).toBe(400);
+    expect(status).toBe(409);
     expect(body).toEqual({
-      code: "VALIDATION_ERROR",
+      code: "CONFLICT",
       message: SIGN_IN,
       details: {
         code: "MOCK_SIGN_IN_REQUIRED",

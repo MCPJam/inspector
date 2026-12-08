@@ -7,11 +7,10 @@
  * `MOCK_REAL_ACCOUNT_UNAVAILABLE`) when the person starting the run has no
  * usable sign-in. A hosted launch connects every server before it asks the
  * backend, though, and a mock with no stored sign-in refuses that connect as
- * an OAuth challenge at its hosted address. Both answer the same v1 error, the
- * one an unbranched backend refusal already gets: 400 `VALIDATION_ERROR` with
- * the backend's message and its code in `details.code`, plus the backend's own
- * details (`mockId`, `mockName`, ...), so a caller can send the person to sign
- * in.
+ * an OAuth challenge at its hosted address. Both answer 409 `CONFLICT`, as
+ * other run preconditions do, with the backend's message and its code in
+ * `details.code`, plus the backend's own details (`mockId`, `mockName`, ...),
+ * so a caller can send the person to sign in.
  */
 import { MOCK_ROUTE_PREFIX } from "../../../shared/mock-address.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
@@ -56,8 +55,8 @@ export function mockSignInRunRefusal(
   const mockName =
     typeof serverName === "string" && serverName ? serverName : serverId;
   return new WebRouteError(
-    400,
-    ErrorCode.VALIDATION_ERROR,
+    409,
+    ErrorCode.CONFLICT,
     signInRequiredMessage(mockName),
     { code: "MOCK_SIGN_IN_REQUIRED", mockId: serverId, mockName },
   );
@@ -90,7 +89,7 @@ export function backendMockRunRefusal(
       if (typeof value === "string" || strings) details[key] = value;
     }
   }
-  return new WebRouteError(400, ErrorCode.VALIDATION_ERROR, message.trim(), {
+  return new WebRouteError(409, ErrorCode.CONFLICT, message.trim(), {
     ...details,
     code: trimmed,
   });
