@@ -71,8 +71,17 @@ export const COVERED: Readonly<Record<string, string>> = {};
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "climbRounds:setDecision": "Only a member overrules a round.",
+  "reviewFindings:decide": "Only a member decides which findings are real.",
+  "reviewFindings:undo": "Only a member decides which findings are real.",
+  "eventSubscriptions:access":
+    "Gates the signed-in Events UI and supplies the allowlist for its inbox token; Events operations enforce access independently",
   "harnessApprovalCancellation:stoppedTurnBlocksSend":
     "Shows the signed-in owner whether they can send from a stopped Playground chat; the execution endpoint enforces its own admission",
+  "harnessApprovalCancellation:stoppedTurnInOtherChat":
+    "Warns the signed-in owner in a new Playground chat that a write they stopped elsewhere has an unknown result; agent turns do not open chats beside a stopped one",
+  "harnessApprovalCancellation:confirmStoppedTurnsChecked":
+    "Records the person's own acknowledgement of that warning; the stopped chats stay fenced",
   "chatSessions:recordBrowserArtifacts":
     "Writes the person's own Playground decisions onto their saved turn as they happen; agents read them with get_chat_session_trace",
   "chatSessionAppActivity:record":

@@ -8,8 +8,13 @@
  */
 import { createHmac } from "node:crypto";
 import { describe, it, expect, beforeAll, vi } from "vitest";
+import { createServer } from "node:http";
 import { InsufficientScopeError } from "@modelcontextprotocol/client";
 import { Hono } from "hono";
+import { MCPClientManager } from "@mcpjam/sdk";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { createMcpBackpressureFetch } from "../../../utils/mcp-backpressure.js";
 
 // vi.hoisted so the mock manager exists when the hoisted vi.mock factory runs.
 const { mockManager } = vi.hoisted(() => ({
@@ -72,6 +77,9 @@ import { SESSION_GRANT_HEADER } from "../../../utils/harness/session-grant.js";
 import { HARNESS_EVIDENCE_TURN_HEADER } from "../../../utils/harness/mcp-config.js";
 import { sessionPolicyDigest } from "../../../utils/harness/session-mcp-config.js";
 import { sealHarnessSessionEnvelope } from "../../../utils/harness/harness-proxy-policy-seal.js";
+import { evalCaseApprovalForTurn, withModelToolApprovals, withEvalNativeModelApprovals } from "../../../services/evals/model-tool-approvals";
+import { createNativeMcpCalls } from "../../../utils/harness/copilot-cli/bridge/native-mcp";
+import { clientDenialOf, clientDenialResultOf } from "@/shared/tool-approval";
 
 beforeAll(() => {
   process.env.COMPUTERS_TERMINAL_TOKEN_SECRET =
@@ -119,6 +127,289 @@ const sessionHandle = (serverId: string) => {
 };
 
 describe("/api/web/harness-mcp", () => {
+  it("checks signed Eval tools/call at dispatch without a runtime approval request", async () => {
+    const rules = [
+      { tool: "create_item", server: "fixture", action: "deny" as const, times: 1, arguments: { name: "blocked" } },
+      { tool: "create_item", action: "approve" as const, times: 1, arguments: { name: "control" } },
+    ];
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"), serverId: "srv-a", scopeTurn: crypto.randomUUID(),
+      expiresAtMs: Date.now() + 60_000,
+      policy: { mode: "default", denied: {}, known: ["create_item"], unknownTool: "allow" },
+      caseToolScope: { iterationId: "iteration_1", serverName: "fixture", rules, requireToolApproval: false },
+    });
+    const writes = mockManager.executeTool.mock.calls.length;
+    const consume = vi.fn().mockResolvedValueOnce(Response.json({ answer: "denied", replayed: false }))
+      .mockResolvedValueOnce(Response.json({ answer: "approved", replayed: false }))
+      .mockResolvedValueOnce(Response.json({ answer: "approved", replayed: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "inspector-service-token-for-tests");
+    vi.stubGlobal("fetch", consume);
+    const call = async (name: string, id: number) => {
+      const response = await app.request("/api/web/harness-mcp/srv-a", {
+        method: "POST",
+        headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "create_item", arguments: { name } } }),
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()).result;
+    };
+    try {
+      const denied = await call("blocked", 1);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes);
+      expect(clientDenialOf(clientDenialResultOf({ type: "error-text", value: JSON.stringify(denied) }))).toBe("denied");
+      const results: unknown[] = [];
+      const bridge = createNativeMcpCalls({
+        servers: { fixture: { type: "http", url: "https://fixture.example" } },
+        emit: (part) => {
+          if (part.type === "tool-result") results.push(part.result);
+        },
+      });
+      const event = { id: "e", parentId: null, timestamp: "t" };
+      bridge.translate({ ...event, type: "tool.execution_start", data: {
+        toolCallId: "call", toolName: "fixture-create_item",
+        mcpServerName: "fixture", mcpToolName: "create_item", arguments: { name: "blocked" },
+      } });
+      bridge.translate({ ...event, type: "tool.execution_complete", data: {
+        toolCallId: "call", success: false,
+        error: { message: `MCP server 'fixture': ${denied.content[0].text}` },
+      } });
+      expect(results).toHaveLength(1);
+      expect(clientDenialOf(clientDenialResultOf(results[0]))).toBe("denied");
+
+      bridge.translate({ ...event, type: "tool.execution_start", data: {
+        toolCallId: "call-with-result", toolName: "fixture-create_item",
+        mcpServerName: "fixture", mcpToolName: "create_item", arguments: { name: "blocked" },
+      } });
+      bridge.translate({ ...event, type: "tool.execution_complete", data: {
+        toolCallId: "call-with-result", success: false,
+        result: { content: denied.content[0].text, contents: denied.content },
+        error: { message: "Tool execution failed" },
+      } });
+      expect(clientDenialOf(clientDenialResultOf(results[1]))).toBe("denied");
+
+      mockManager.executeTool.mockResolvedValueOnce({ content: [{ type: "text", text: "created" }] });
+      await call("control", 2);
+      expect(clientDenialOf(await call("control", 2))).toBe("refused");
+      expect(clientDenialOf(await call("blocked", 3))).toBe("refused");
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 1);
+      const cases = consume.mock.calls.map(([url, init]) => ({
+        path: new URL(url).pathname, body: JSON.parse(init.body),
+      }));
+      expect(cases.map(({ path, body }) => [path, body.orderedMatchingRules])).toEqual([
+        ["/internal/harness/case-tool-decision", [0]],
+        ["/internal/harness/case-tool-decision", [1]],
+        ["/internal/harness/case-tool-decision", [1]],
+        ["/internal/harness/case-tool-decision", [0]],
+      ]);
+      expect(cases[1]?.body.invocationId).toBe(cases[2]?.body.invocationId);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("evaluates compact Eval case references on the backend without sealing rules", async () => {
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"),
+      serverId: "srv-a",
+      scopeTurn: crypto.randomUUID(),
+      expiresAtMs: Date.now() + 60_000,
+      policy: {
+        mode: "default",
+        denied: {},
+        known: ["create_item", "read_item"],
+        unknownTool: "allow",
+      },
+      caseToolScope: {
+        iterationId: "iteration_compact",
+        attemptId: "attempt_1",
+        serverName: "fixture",
+        gatedTools: ["create_item"],
+        requireToolApproval: false,
+      },
+    });
+    expect(token).toMatch(/^mcpjps12\./);
+    const writes = mockManager.executeTool.mock.calls.length;
+    const largeArg = `payload-${"x".repeat(3000)}`;
+    const consume = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ answer: "denied", replayed: false, ruleIndex: 0, matched: true }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ answer: "approved", replayed: false, ruleIndex: 1, matched: true }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ answer: "unmanaged", replayed: false, matched: false }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ answer: "refused", replayed: false, matched: false }),
+      );
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "inspector-service-token-for-tests");
+    vi.stubGlobal("fetch", consume);
+    const call = async (name: string, args: Record<string, unknown>, id: number) => {
+      const response = await app.request("/api/web/harness-mcp/srv-a", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-MCPJam-Proxy-Token": token,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()).result;
+    };
+    try {
+      // Ungated tool skips the backend decision route.
+      mockManager.executeTool.mockResolvedValueOnce({
+        content: [{ type: "text", text: "ok" }],
+      });
+      await call("read_item", { id: 1 }, 1);
+      expect(consume).not.toHaveBeenCalled();
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 1);
+
+      // Denied gated tool blocks without executing.
+      expect(
+        clientDenialOf(await call("create_item", { payload: largeArg }, 2)),
+      ).toBe("denied");
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 1);
+
+      // Approved gated tool executes.
+      mockManager.executeTool.mockResolvedValueOnce({
+        content: [{ type: "text", text: "created" }],
+      });
+      await call("create_item", { payload: largeArg }, 3);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 2);
+
+      // Unmanaged response lets the tool execute.
+      mockManager.executeTool.mockResolvedValueOnce({
+        content: [{ type: "text", text: "created-2" }],
+      });
+      await call("create_item", { payload: "other" }, 4);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 3);
+
+      // Refused response blocks as refused.
+      expect(
+        clientDenialOf(await call("create_item", { payload: "blocked" }, 5)),
+      ).toBe("refused");
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writes + 3);
+
+      const posted = consume.mock.calls.map(([url, init]) => ({
+        path: new URL(url).pathname,
+        body: JSON.parse(init.body),
+      }));
+      expect(posted).toHaveLength(4);
+      expect(posted[0]).toMatchObject({
+        path: "/internal/harness/case-tool-decision",
+        body: {
+          iterationId: "iteration_compact",
+          attemptId: "attempt_1",
+          call: {
+            serverName: "fixture",
+            tool: "create_item",
+            input: { payload: largeArg },
+            requireToolApproval: false,
+          },
+        },
+      });
+      expect(posted[0]?.body.orderedMatchingRules).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("refuses signed unattended Swarm MCP calls without dispatching", async () => {
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"), serverId: "srv-a", scopeTurn: crypto.randomUUID(),
+      expiresAtMs: Date.now() + 60_000,
+      policy: { mode: "default", denied: {}, known: ["create_item"], unknownTool: "allow" },
+      swarmMcpTraffic: { swarmRunId: "swarm-test" },
+      refuseUnattendedTools: true,
+    });
+    const writes = mockManager.executeTool.mock.calls.length;
+    const response = await app.request("/api/web/harness-mcp/srv-a", {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_item", arguments: {} } }),
+    });
+    expect(response.status).toBe(200);
+    expect(clientDenialOf((await response.json()).result)).toBe("refused");
+    expect(mockManager.executeTool).toHaveBeenCalledTimes(writes);
+  });
+
+  it("holds Copilot native MCP calls at the Eval case gate before the signed proxy", async () => {
+    const turnId = crypto.randomUUID();
+    const writesBefore = mockManager.executeTool.mock.calls.length;
+    mockManager.executeTool.mockResolvedValueOnce({ content: [{ type: "text", text: "created" }] });
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"), serverId: "srv-a", scopeTurn: turnId, expiresAtMs: Date.now() + 60_000,
+      policy: { mode: "default", denied: {}, known: ["create_item"], unknownTool: "allow" },
+    });
+    await withModelToolApprovals({
+      rules: [
+        { tool: "create_item", action: "deny", arguments: { name: "example" }, times: 1 },
+        { tool: "create_item", action: "approve", arguments: { name: "control" }, times: 1 },
+      ],
+      selectedServerIds: ["srv-a"],
+      serverName: () => "fixture",
+      requireToolApproval: false,
+      browser: undefined,
+    }, () => withEvalNativeModelApprovals(0, async () => {
+      const driver = evalCaseApprovalForTurn();
+      if (!driver) throw new Error("Missing Eval case driver");
+      const pending = new Map<string, { invocationId: string; input: unknown }>();
+      const answers: string[] = [];
+      const bridge = createNativeMcpCalls({
+        servers: { fixture: { type: "http", url: "https://fixture.example" } },
+        approvalTools: { fixture: driver.toolNames("srv-a") },
+        emit(part) {
+          if (part.type === "tool-call") pending.set(part.toolCallId, {
+            invocationId: part.toolCallId, input: JSON.parse(part.input),
+          });
+          if (part.type === "tool-approval-request") {
+            const call = pending.get(part.toolCallId);
+            if (call) pending.set(part.approvalId, call);
+          }
+        },
+        async ask(id) {
+          const call = pending.get(id);
+          if (!call) throw new Error("Missing native tool call");
+          const answer = await driver.decide({ ...call, serverId: "srv-a", toolName: "create_item" });
+          answers.push(answer);
+          return { approved: answer === "approved" };
+        },
+      });
+      const call = async (name: string, id: number) => {
+        const request = {
+          kind: "mcp" as const, toolCallId: String(id), serverName: "fixture",
+          toolName: "fixture-create_item", toolTitle: "create_item", args: { name }, readOnly: false,
+        };
+        const permission = await bridge.permission(request);
+        if (permission.kind !== "approve-once") return;
+        const response = await app.request("/api/web/harness-mcp/srv-a", {
+          method: "POST",
+          headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+          body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "create_item", arguments: { name } } }),
+        });
+        expect(response.status).toBe(200);
+      };
+      await call("example", 1);
+      await call("example", 2);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writesBefore);
+      await call("control", 3);
+      expect(answers).toEqual(["denied", "refused", "approved"]);
+      expect(mockManager.executeTool).toHaveBeenCalledTimes(writesBefore + 1);
+    }));
+  });
   it("attributes each session proxy call to its authorized Eval turn without cross-turn evidence", async () => {
     const oldFetch = globalThis.fetch;
     const oldConvexUrl = process.env.CONVEX_HTTP_URL;
@@ -307,6 +598,100 @@ describe("/api/web/harness-mcp", () => {
       serverId: "srv-a",
     });
     expect(vi.mocked(createAuthorizedManager).mock.lastCall?.[7]).toHaveProperty("inputAnswers");
+  });
+  it("rebuilds the paced connection with the swarm scope from the sealed token", async () => {
+    const swarmMcpTraffic = {
+      swarmRunId: "sr_fixture",
+      swarmGeneration: 3,
+      connectionId: "account-a",
+    };
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"),
+      serverId: "srv-a",
+      expiresAtMs: Date.now() + 60_000,
+      policy: { mode: "default", denied: {}, known: [], unknownTool: "allow" },
+      swarmMcpTraffic,
+    });
+    expect((await post("srv-a", { "X-MCPJam-Proxy-Token": token })).status).toBe(200);
+    expect(vi.mocked(createAuthorizedManager).mock.lastCall?.[7]).toMatchObject({
+      swarmMcpTraffic,
+      connectionIds: { "srv-a": "account-a" },
+    });
+  });
+  it("holds the harness connection after a direct request is throttled", async () => {
+    const handleMcp = toNodeHandler(createMcpHandler(() => {
+      const mcp = new McpServer({ name: "pacing-fixture", version: "1" });
+      mcp.registerTool("echo", {}, () => ({ content: [{ type: "text", text: "hello" }] }));
+      return mcp;
+    }));
+    const incoming = vi.fn();
+    const server = createServer((req, res) => {
+      incoming(req.url);
+      if (req.url === "/direct") {
+        res.writeHead(429, { "Retry-After": "1" }).end("Slow down");
+        return;
+      }
+      void handleMcp(req, res);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const manager = new MCPClientManager();
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Missing fixture port");
+      const origin = `http://127.0.0.1:${address.port}`;
+      let blocked = false;
+      const report = vi.fn(async () => { blocked = true; });
+      const waited = vi.fn();
+      const coordinator = {
+        admit: async () => ({ allowed: !blocked, retryAfterMs: 25, reason: "cooldown" }),
+        report,
+      };
+      const wrap = () => createMcpBackpressureFetch({
+        key: "sr_fixture:srv-a",
+        fetch: globalThis.fetch,
+        coordinator,
+        jitter: () => 0,
+        onWait: waited,
+        swarm: {},
+      });
+      const direct = wrap();
+      expect((await direct(`${origin}/direct`, { method: "POST" })).status).toBe(429);
+      expect(report).toHaveBeenCalledExactlyOnceWith({ status: 429, retryAfterMs: 1000 });
+      vi.mocked(createAuthorizedManager).mockImplementationOnce(async () => {
+        await manager.connectToServer("srv-a", { url: `${origin}/mcp`, timeout: 5_000, baseFetch: wrap() });
+        return { manager, oauthServerUrls: {} };
+      });
+      const token = sealHarnessProxyToken({
+        token: webToken("srv-a"),
+        serverId: "srv-a",
+        expiresAtMs: Date.now() + 60_000,
+        policy: { mode: "default", denied: {}, known: [], unknownTool: "allow" },
+        swarmMcpTraffic: { swarmRunId: "sr_fixture" },
+      });
+      const reply = post("srv-a", { "X-MCPJam-Proxy-Token": token });
+      await vi.waitFor(() => expect(waited).toHaveBeenCalled());
+      expect(incoming.mock.calls).toEqual([["/direct"]]);
+      blocked = false;
+      const result = await (await reply).json();
+      expect(result.result.tools).toEqual([expect.objectContaining({ name: "echo" })]);
+      expect(incoming.mock.calls.filter(([path]) => path === "/direct")).toHaveLength(1);
+
+      blocked = true;
+      waited.mockClear();
+      incoming.mockClear();
+      const toolResult = manager.executeTool("srv-a", "echo", {});
+      await vi.waitFor(() => expect(waited).toHaveBeenCalled());
+      expect(incoming).not.toHaveBeenCalled();
+      blocked = false;
+      await expect(toolResult).resolves.toMatchObject({
+        content: [{ type: "text", text: "hello" }],
+      });
+      expect(incoming).toHaveBeenCalledExactlyOnceWith("/mcp");
+    } finally {
+      await manager.disconnectAllServers();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
   it("401s without a token (token IS the auth here)", async () => {
     expect((await post("srv-a")).status).toBe(401);

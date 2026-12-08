@@ -17,7 +17,7 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from concurrent.futures import Future
 from importlib import metadata
 from typing import Any, TypeVar, cast
@@ -366,7 +366,7 @@ class Driver:
             cause = self._origins.get(caused_by) if isinstance(caused_by, int) else None
             args: list[Any] = params.get("args") or []
             result = await self.callbacks.invoke(str(params["callbackId"]), args, cause)
-            reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "result": self._refs(result)}
+            reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "result": await self._refs(result)}
         except asyncio.CancelledError:
             # The driver still waits for an answer; without one its call never ends.
             cancelled = {"code": -32012, "message": "The callback was cancelled.", "data": {"name": "CancelledError"}}
@@ -383,13 +383,19 @@ class Driver:
         with contextlib.suppress(ConnectionClosedError, OSError, RuntimeError):
             self._send(reply)
 
-    def _refs(self, value: Any) -> Any:
+    async def _refs(self, value: Any) -> Any:
         """A callback's answer, with any function in it registered as a
-        callback, as ``resolve_mcpjam`` answers with ``get_auth``."""
+        callback (as ``resolve_mcpjam`` answers with ``get_auth``) and any
+        engine object turned into its handle (as an events coordinator's
+        ``inbox`` answers with a ``MemoryEventInbox``)."""
+        value = getattr(value, "_mcpjam_async", value)
+        wire_ref: Callable[[Driver], Awaitable[dict[str, str]]] | None = getattr(value, "wire_ref", None)
+        if wire_ref is not None:
+            return await wire_ref(self)
         if isinstance(value, Mapping):
-            return {str(key): self._refs(item) for key, item in cast(Mapping[Any, Any], value).items()}
+            return {str(key): await self._refs(item) for key, item in cast(Mapping[Any, Any], value).items()}
         if isinstance(value, (list, tuple)):
-            return [self._refs(item) for item in cast(Sequence[Any], value)]
+            return [await self._refs(item) for item in cast(Sequence[Any], value)]
         if callable(value):
             return self.callbacks.register(value)
         return value

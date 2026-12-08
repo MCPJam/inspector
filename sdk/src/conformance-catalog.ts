@@ -84,14 +84,61 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompts List",
     description: "Server lists prompts with name and description.",
   },
+  "prompt-embedded-resource-uri-valid": {
+    title: "Prompt Embedded Resource URI Valid",
+    description: "Embedded prompt resources include a valid URI.",
+  },
+  "prompt-embedded-resource-mime-type": {
+    title: "Prompt Embedded Resource MIME Type Present",
+    description: "Each embedded resource has a nonblank MIME type.",
+  },
+  "prompt-embedded-resource-text-or-blob": {
+    title: "Prompt Embedded Resource Text Or Blob",
+    description: "Embedded prompt resources include text or Base64 blob data.",
+  },
+  "prompt-image-data-base64": {
+    title: "Prompt Image Data Base64",
+    description: "Prompt image data uses standard Base64 encoding.",
+  },
+  "prompt-audio-data-base64": {
+    title: "Prompt Audio Data Base64",
+    description: "Prompt audio data uses standard Base64 encoding.",
+  },
+  "prompt-image-mime-type-valid": {
+    title: "Prompt Image MIME Type Valid",
+    description: "Each prompt image has a valid MIME type.",
+  },
+  "prompt-audio-mime-type-valid": {
+    title: "Prompt Audio MIME Type Valid",
+    description: "Each prompt audio block has a valid MIME type.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
+  },
+  "resource-uri-valid": {
+    title: "Resource URI Valid",
+    description: "Listed resources include a valid URI.",
+  },
+  "resource-custom-uri-scheme-rfc3986": {
+    title: "Resource URI Scheme",
+    description:
+      "Resource URI schemes and literal resource-template scheme prefixes conform to RFC 3986.",
   },
   "protocol-invalid-method-error": {
     title: "Invalid Method Error",
     description:
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
+  },
+  "error-response-echoes-request-id": {
+    title: "Error Response Echoes Request ID",
+    description:
+      "Server's error response to a readable request carries that request's id, not null or another value.",
+  },
+  "late-cancellation-tolerated": {
+    title: "Late Cancellation Tolerated",
+    description:
+      "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
   },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
@@ -144,7 +191,22 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-result-type-present": {
     title: "Modern Result Type",
     description:
-      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
+      "Every modern result carries the wire member resultType. Tool results the run already got are read too.",
+  },
+  "modern-result-type-known": {
+    title: "Known Result Types",
+    description:
+      "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
+  },
+  "modern-input-required-only-on-mrtr-methods": {
+    title: "Input Required Only On Supported Requests",
+    description:
+      "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
+  },
+  "modern-no-server-requests-on-stream": {
+    title: "No Server Requests On Answer Streams",
+    description:
+      "An SSE stream answering a request carries only notifications and the final response, never a request from the server. SSE answers the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
@@ -180,6 +242,26 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-missing-rejected": {
+    title: "Missing Mcp-Param Header Rejected",
+    description:
+      "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-not-expected-when-absent": {
+    title: "No Mcp-Param Header for Absent Arguments",
+    description:
+      "The server does not reject a tool call for omitting an Mcp-Param header when its argument is omitted or null.",
+  },
+  "progress-values-increase": {
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
+  },
+  "progress-token-from-active-request": {
+    title: "Progress Token From Active Request",
+    description:
+      "Every progress notification uses a progress token that an open request gave.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
@@ -199,6 +281,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Undeclared Client Capability",
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
+  },
+  "modern-input-requests-known-kinds": {
+    title: "Input Requests Known Kinds",
+    description:
+      "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
@@ -224,6 +311,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Logs Require A Log Level",
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
+  },
+  "modern-stream-notifications-relate-to-request": {
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
   },
   "modern-subscription-ack-precedes-notifications": {
     title: "Subscription Acknowledgement Ordering",

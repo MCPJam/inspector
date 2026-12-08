@@ -592,6 +592,23 @@ describe("ShareUsageThreadDetail", () => {
     );
   });
 
+  it("passes saved turn usage even when the recorded model span has no usage", async () => {
+    const usage = { inputTokens: 50, outputTokens: 12, totalTokens: 62 };
+    mockTurnTracesState.traces = [
+      { turnId: "turn-1", promptIndex: 0, startedAt: 1000, endedAt: 1010, usage, spanCount: 1 },
+    ];
+    mockHydrateTurnTraceSpans.mockResolvedValue([
+      { id: "model", name: "Claude", category: "llm", startMs: 0, endMs: 10 },
+    ]);
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Trace" }));
+    await waitFor(() =>
+      expect(mockTraceViewer.mock.lastCall?.[0].trace).toMatchObject({
+        turns: [{ turnId: "turn-1", promptIndex: 0, usage }],
+      }),
+    );
+  });
+
   it("fades Raw's scroll edges from the same switch as Chat", async () => {
     // Both panes of a session scroll, and the complaint that started this was
     // about the edge, not about what was behind it — so one flag covers both

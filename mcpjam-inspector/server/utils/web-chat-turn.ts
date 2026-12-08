@@ -3,6 +3,9 @@ import type { TurnAuthorization } from "../services/turn-authorization.js";
 import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
 import { HOSTED_MODE, traceContextEnabled } from "../config.js";
+import { completedTurnPersistence } from "../services/completed-turn-persistence.js";
+import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
+import type { TurnResult } from "./turn-result.js";
 import { assertNativeDiscovery } from "./harness/native-discovery.js";
 import { buildLocalScopeStepUpResume, buildLocalScopeStepUpCancellation, readProtectedResourceUrl } from "../services/chat-turn/local-interactions.js";
 import { createLocalScopeStepUpContinuation } from "./scope-step-up-continuation.js";
@@ -11,6 +14,7 @@ import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stre
 import { createDirectCallPricer } from "./call-cost/direct-call-pricer.js";
 import { DEFAULT_TURN_MAX_STEPS } from "../../shared/turn-step-budget.js";
 import { capturePreparedWebSetup } from "../services/chat-turn/setup-manifest.js";
+import { buildOnPartialTurn } from "../services/chat-turn/partial-turn-save.js";
 import type { ResolvedEnvironmentRuntime } from "../services/environments/runtime.js";
 import { assertConversationExecution, conversationExecutionArgs } from './harness/conversation-execution.js';
 import { assertAgentLoopResume } from './harness/agent-loop-dispatch.js';
@@ -23,6 +27,7 @@ import { modelWorkloadFor } from "./model-workload.js";
 import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
 import type { ResumeExecutionTarget } from "@/shared/execution-target";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
@@ -160,6 +165,7 @@ import {
   buildHostedScopeStepUpCancellation,
   buildHostedScopeStepUpResume,
   createHostedScopeStepUpContinuation,
+  hostedSignInResumeTool,
 } from "./hosted-scope-step-up-continuation.js";
 import { endsWithNewUserMessage } from "./direct-chat-scope-step-up.js";
 import {
@@ -447,6 +453,8 @@ export interface WebChatTurnPersistContext {
    * the live `turn_start`; like `turnProvenance`, it never reaches the model.
    */
   eventAtTurn?: EventAtTurn;
+  /** The App whose `ui/message` started this turn: turn trace only, for export. */
+  appMessageAtTurn?: AppMessageAtTurn;
 }
 
 /**
@@ -581,6 +589,8 @@ export interface WebChatTurnPrepareInputs {
 
 /** Runtime knobs (auth, abort, rpc collector, Hono context for cleanup). */
 export interface WebChatTurnRuntime {
+  isGuest?: boolean;
+  hostedMode?: boolean;
   turnAuthorization?: TurnAuthorization;
   /** This turn's stage timing; the harness adds its stages and first text. */
   turnTiming?: TurnTiming;
@@ -906,6 +916,10 @@ export async function streamChatTurn(
     prepared = await prepareChatV2({
       mcpClientManager: manager,
       modelToolExecutor: prepare.modelToolExecutor,
+      resumeTool: hostedSignInResumeTool(
+        runtime.scopeStepUp?.resumeRequest,
+        modelMessages,
+      ),
       selectedServers: prepare.selectedServerIds,
       ...(serverNames ? { serverNames } : {}),
       isolatedServers: prepare.isolatedServers?.serverIds,
@@ -1095,6 +1109,7 @@ export async function streamChatTurn(
           manager,
           messages: modelMessages,
           tools: preparedTools,
+          replayTools: prepared.replayTools,
           modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
           abortSignal: runtime.abortSignal,
         })
@@ -1460,6 +1475,8 @@ export async function streamChatTurn(
       fullHistory: ModelMessage[],
       turnTrace: PersistedTurnTrace,
       harnessSessionCommit?: HarnessCallerSessionCommitPayload,
+      _turnResult?: TurnResult,
+      interruptedLease?: InterruptedTurnLease,
     ) => {
       const chatHarnessSessionCommit =
         assertChatHarnessSessionCommit(harnessSessionCommit);
@@ -1498,10 +1515,10 @@ export async function streamChatTurn(
       // rather than inferring it from a version poll.
       let authHeader: string | undefined;
       let authorizationFailure: { status?: number } | undefined;
+      const getAuthorization = interrupted
+        ? runtime.turnAuthorization?.getCleanupAuthorization ?? persist.getAuthorization
+        : persist.getAuthorization;
       try {
-        const getAuthorization = interrupted
-          ? runtime.turnAuthorization?.getCleanupAuthorization ?? persist.getAuthorization
-          : persist.getAuthorization;
         authHeader = getAuthorization ? await getAuthorization() : runtime.authHeader;
       } catch (error) {
         const status =
@@ -1515,7 +1532,9 @@ export async function streamChatTurn(
       const persistOptions: Parameters<typeof persistChatSessionToConvex>[0] = {
         chatSessionId: hostedChatSessionId,
         authorizationFailure,
+        ...(interrupted && HOSTED_MODE && getAuthorization ? { refreshInterruptedAuthorization: getAuthorization } : {}),
         retryOwner: persist.retryOwner,
+        interruptedLease,
         // Applied to the SERIALIZED ingest body, so it covers every payload
         // this call can carry — session messages, the tool snapshot, assistant
         // text, a nested JSON string a tool returned — without a per-field list
@@ -1674,6 +1693,9 @@ export async function streamChatTurn(
             ...(persist.eventAtTurn
               ? { eventAtTurn: persist.eventAtTurn }
               : {}),
+            ...(persist.appMessageAtTurn
+              ? { appMessageAtTurn: persist.appMessageAtTurn }
+              : {}),
           };
         })(),
         ...(persist.expectedVersion !== undefined
@@ -1689,6 +1711,28 @@ export async function streamChatTurn(
       return await persistChatSessionToConvex(persistOptions, c);
     };
   };
+
+  // A stopped turn, or one that failed without its conversation saved, keeps
+  // its trace: same conversation, caller and provenance as the save above.
+  const onPartialTurn = buildOnPartialTurn({
+    chatSessionId: hostedChatSessionId,
+    sourceType: persist.sourceType,
+    projectId: persist.projectId,
+    scenarioId: persist.scenarioId,
+    getAuthorization:
+      runtime.turnAuthorization?.getCleanupAuthorization ??
+      persist.getAuthorization,
+    authHeader: runtime.authHeader,
+    ...(secretScrubber ? { secretScrubber } : {}),
+    turnFields: () => ({
+      ...(persist.turnProvenance ?? {}),
+      ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
+      ...(persist.appMessageAtTurn
+        ? { appMessageAtTurn: persist.appMessageAtTurn }
+        : {}),
+    }),
+    c,
+  });
 
   if (!usesMcpjamFreePath && prepare.directProvider) {
     const provider = await prepareDirectProvider({
@@ -1762,6 +1806,7 @@ export async function streamChatTurn(
       discoveryState,
       abortSignal: runtime.abortSignal,
       chatSessionId: persist.chatSessionId,
+      onPartialTurn,
       scopeStepUpResume,
       ...(settleSuspendedHistoryToolCall
         ? { settleSuspendedHistoryToolCall }
@@ -1919,6 +1964,7 @@ export async function streamChatTurn(
         serverIds: persist.selectedServerIds,
         requireToolApproval: persist.requireToolApproval,
         onConversationComplete,
+        onPartialTurn,
         onStreamComplete: cleanupStream,
         ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
         onStreamWriterReady: (writer) => {
@@ -1953,6 +1999,9 @@ export async function streamChatTurn(
       failureReporter,
       providerKey: orgRuntime.providerKey,
       modelId,
+      contextWindowTokens: prepare.modelDefinition.contextLength,
+      hostedMode: runtime.hostedMode,
+      isGuest: runtime.isGuest,
       ...(prepare.routingSelection?.source === "org"
         ? { modelSelection: { ...prepare.routingSelection, source: "org" as const }, modelSelectionOrigin: prepare.routingSelectionOrigin }
         : {}),
@@ -1988,6 +2037,7 @@ export async function streamChatTurn(
       // steps, so it is the one that gets this.
       ...(refreshTools ? { refreshTools } : {}),
       onConversationComplete,
+      onPartialTurn,
       onStreamComplete: cleanupStream,
       ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
       onStreamWriterReady: (writer) => {
@@ -2029,6 +2079,9 @@ export async function streamChatTurn(
     mcpjamModelId,
     rail.modelSource,
   );
+  const interruptedSaveOwner = persist.retryOwner && persist.chatSessionId
+    ? { ...persist.retryOwner, chatSessionId: persist.chatSessionId }
+    : undefined;
   warnIfChatAbortSignalMissing(runtime.abortSignal, "web/chat-v2");
 
   // Harness MCP proxy — WEB-AUTHORIZED plane: this is an /api/web request, so
@@ -2073,6 +2126,9 @@ export async function streamChatTurn(
       ? { failureCapture: runtime.failureCapture }
       : {}),
     modelId: mcpjamModelId,
+    contextWindowTokens: prepare.modelDefinition.contextLength,
+    isGuest: runtime.isGuest,
+    hostedMode: runtime.hostedMode,
     provider: prepare.modelDefinition.provider,
     chatSessionId: hostedChatSessionId,
     ...(persist.hostId ? { hostId: persist.hostId } : {}),
@@ -2206,6 +2262,15 @@ export async function streamChatTurn(
       : {}),
     abortSignal: runtime.abortSignal,
     onConversationComplete,
+    onPartialTurn,
+    ...(interruptedSaveOwner ? {
+      onInterruptedSaveSkipped: async (turnId: string) => {
+        await completedTurnPersistence.rememberInterrupted(
+          { ...interruptedSaveOwner, turnId },
+          { outcome: "skipped" },
+        );
+      },
+    } : {}),
     onStreamComplete: async (turnResult) => {
       if (turnResult?.state === "awaiting") {
         logger.info("[chat] harness turn parked", {

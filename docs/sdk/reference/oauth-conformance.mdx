@@ -144,6 +144,7 @@ When enabled, six extra checks run after a successful flow:
 4. **Invalid token**: sends an authenticated MCP initialize request with an obviously invalid bearer token; expects HTTP 401 from the MCP server.
 5. **Invalid redirect at the token endpoint**: sends a token request with a mismatched `redirect_uri` to look for redirect exact-match enforcement. This step may be `skipped` if the request is rejected for another reason before redirect validation is demonstrated.
 6. **Token format**: validates the token response includes `access_token`, `token_type`, and expiration metadata.
+7. **Refresh token rotation**: refreshes the token once and expects a new, different refresh token, as the MCP authorization spec requires for public clients (from `2025-06-18`). It is `skipped` for a confidential client, when no refresh token was issued, and on `2025-03-26`.
 
 ```typescript
 const test = new OAuthConformanceTest({
@@ -156,7 +157,7 @@ const test = new OAuthConformanceTest({
 const result = await test.run();
 // result.steps will include oauth_dcr_http_redirect_uri, oauth_invalid_client,
 // oauth_invalid_authorize_redirect, oauth_invalid_token,
-// oauth_invalid_redirect, and oauth_token_format
+// oauth_invalid_redirect, oauth_token_format, and oauth_refresh_token_rotation
 ```
 
 <Note>

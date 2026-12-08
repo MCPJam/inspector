@@ -104,12 +104,16 @@ describe.each(["local", "hosted"] as const)(
         status: "ready",
         protocolVersion: "2025-06-18",
       });
-      expect(check).toHaveBeenCalledWith(expect.anything(), "auto", {
+      const [, version, budget, binding] = check.mock.calls[0];
+      expect(version).toBe("auto");
+      expect(budget).toEqual({
         runTimeoutSeconds: undefined,
         remainingRunTimeoutMs: undefined,
         requestStartedAt: expect.any(Number),
         signal: expect.any(AbortSignal),
       });
+      // No stored headers on this server, so nothing to bind.
+      expect(binding).toBeUndefined();
     });
 
     it("uses the authorized target and saved login, ignoring body credentials", async () => {
