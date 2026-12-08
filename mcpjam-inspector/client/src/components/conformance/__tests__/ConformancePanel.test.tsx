@@ -2307,9 +2307,13 @@ describe("ConformanceTab", () => {
     onSaveServerDefaults.mockRejectedValueOnce(
       new Error("[Request ID: abc] Server Error"),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    });
     await waitFor(() => expect(screen.queryByText("Counting checks")).toBeNull());
-    fireEvent.click(screen.getByRole("checkbox", { name: "Run Tasks" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("checkbox", { name: "Run Tasks" }));
+    });
 
     // A fixed message, not the raw backend error; the box goes back.
     await waitFor(() =>
