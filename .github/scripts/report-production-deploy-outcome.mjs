@@ -280,6 +280,9 @@ export function buildDeploymentNotification(
     `/${PRODUCTION_REPOSITORY}/actions/runs/${run.id}`,
     baseUrl,
   );
+  if (Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0) {
+    runUrl.pathname += `/attempts/${run.run_attempt}`;
+  }
   const details = problems
     .map(({ name, outcome }) => `\`${name}\` ${outcome}`)
     .join("; ");
