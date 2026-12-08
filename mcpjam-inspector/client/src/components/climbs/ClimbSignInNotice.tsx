@@ -72,7 +72,7 @@ function endedSentence(reason: string | undefined, when: string): string {
       return `Your sign-in to the mock was revoked${when}.`;
     case "refresh-reused":
     case "code-reused":
-      return `The mock ended your sign-in${when} because a token was used twice.`;
+      return `The mock ended your sign-in${when} because the same token was reused. Sign in again.`;
     default:
       return `Your sign-in to the mock ended${when}.`;
   }
@@ -197,7 +197,9 @@ export function ClimbSignInNotice({
     case "account-removed":
       return notice(
         signInButton("Sign in again"),
-        `Rounds can't run because your sign-in makes live calls to ${blocker.server}${blocker.account ? ` as ${blocker.account}` : ""}, and that account was removed. Sign in again to choose another account.`,
+        blocker.account
+          ? `Rounds can't run because your ${blocker.server} account ${blocker.account} was removed. Sign in again to choose another account.`
+          : `Rounds can't run because the ${blocker.server} account your sign-in uses was removed. Sign in again to choose another account.`,
       );
     case "account-reconnect":
       return notice(

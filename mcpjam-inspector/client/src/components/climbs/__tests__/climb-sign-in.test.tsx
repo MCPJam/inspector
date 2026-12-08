@@ -238,7 +238,7 @@ describe("ClimbPage sign-in", () => {
     expect(runsAs()).toBe("Runs asAAda·Acme Orders mock");
     const [notice] = notices();
     expect(notice.textContent).toContain(
-      "your sign-in makes live calls to Acme Orders, and that account was removed. Sign in again to choose another account.",
+      "the Acme Orders account your sign-in uses was removed. Sign in again to choose another account.",
     );
     expect(within(notice).getByRole("button", { name: "Sign in again" })).toBeTruthy();
   });
