@@ -193,6 +193,7 @@ import { markServerVerifiedApproval } from "../../tool-approval-token.js";
 import { getHarnessAdapter } from "../registry.js";
 import { HOSTED_APPROVAL_SANDBOX_POLICY } from "../codex-appserver/hosted-sandbox-policy.js";
 import { withModelToolApprovals, withEvalNativeModelApprovals } from "../../../services/evals/model-tool-approvals";
+import { withAgentStepDecider } from "../../../services/evals/agent-step/decisions";
 import { engineApprovalMode } from "@/shared/tool-approval";
 
 function baseOptions(overrides: Record<string, unknown> = {}) {
@@ -321,6 +322,78 @@ describe("runHarnessTurn forwards host tool-construction options", () => {
         vi.unstubAllEnvs();
         vi.unstubAllGlobals();
       }
+    }
+  });
+  it("maps unmanaged hosted case-tool decisions to no-rule for needsApproval tools when requireToolApproval is off", async () => {
+    const actual = await vi.importActual<typeof import("../host-executed-mcp-tools.js")>("../host-executed-mcp-tools.js");
+    projectSpy.mockImplementationOnce(actual.projectSelectedMcpServersAsHostTools);
+    const options = baseOptions({
+      harness: "codex",
+      approvalMode: engineApprovalMode("eval"),
+      harnessMcpProxy: { plane: "web-authorized" },
+    });
+    const consume = vi.fn().mockResolvedValue(
+      Response.json({ answer: "unmanaged", replayed: false, matched: false }),
+    );
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex.example");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "inspector-service-token-for-tests");
+    vi.stubGlobal("fetch", (url: URL | string, init: RequestInit) =>
+      new URL(url).pathname === "/internal/harness/case-tool-decision"
+        ? consume(url, init)
+        : Promise.resolve(new Response(null, { status: 404 })));
+
+    const execute = vi.fn(async () => ({ content: [{ type: "text", text: "deleted" }] }));
+    const manager = {
+      ...options.mcpClientManager,
+      getToolsForAiSdk: async () => ({
+        create_item: { execute: vi.fn(async () => ({ content: [] })), needsApproval: false },
+        delete_item: { execute, needsApproval: true },
+      }),
+    };
+    const approve = vi.fn(async () => true);
+    const performClientAction = vi.fn(async () => {});
+    const onDecision = vi.fn();
+
+    try {
+      await withModelToolApprovals({
+        rules: [
+          { server: "fixture", tool: "create_item", action: "approve", times: 1 },
+        ],
+        selectedServerIds: ["srv-a"],
+        serverName: () => "fixture",
+        requireToolApproval: false,
+        browser: { performClientAction },
+        agentCanApprove: true,
+        onDecision,
+      }, () => withAgentStepDecider({
+        canApprove: true,
+        answer: vi.fn(),
+        approve,
+      }, () => withEvalNativeModelApprovals(0, async () => {
+        await runHarnessTurn({ ...options, mcpClientManager: manager } as never, "none");
+        const { tools } = agentConstruction.last as {
+          tools: Record<string, {
+            execute(input: unknown, options: { toolCallId: string; messages: [] }): Promise<unknown>;
+          }>;
+        };
+        const deleteEntry = Object.entries(tools).find(([name]) => name.endsWith("delete_item"));
+        const deleteTool = deleteEntry?.[1];
+        if (!deleteTool) throw new Error("Missing projected delete_item tool");
+        const result = await deleteTool.execute({ id: "42" }, { toolCallId: "call-unmanaged-1", messages: [] });
+        expect(result).toEqual({ content: [{ type: "text", text: "deleted" }] });
+      })));
+
+      expect(consume).toHaveBeenCalledTimes(1);
+      expect(approve).toHaveBeenCalledTimes(1);
+      expect(performClientAction).toHaveBeenCalledTimes(1);
+      expect(execute).toHaveBeenCalledExactlyOnceWith({ id: "42" }, expect.anything());
+      expect(onDecision).toHaveBeenCalledWith(expect.objectContaining({
+        name: "Agent step approved the call",
+        status: "ok",
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
     }
   });
   it("projects the admitted app generation into actual Codex host tools", async () => {

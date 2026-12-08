@@ -135,6 +135,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Server's error response to a readable request carries that request's id, not null or another value.",
   },
+  "late-cancellation-tolerated": {
+    title: "Late Cancellation Tolerated",
+    description:
+      "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
+  },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
     description:
