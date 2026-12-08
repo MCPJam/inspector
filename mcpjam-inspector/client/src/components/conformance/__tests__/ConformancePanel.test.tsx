@@ -3632,6 +3632,47 @@ describe("ConformanceTab", () => {
       });
     });
 
+    it("marks S501 by its own tool, not the shared one", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          { name: "weather", annotations: { readOnlyHint: true } },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+
+      // The shared tool still needs its required argument.
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that asks for input" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Server Asks For Input Inside Its Answer/,
+      });
+      expect(row).toHaveTextContent("Needs input");
+
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that asks for input for Server Asks For Input Inside Its Answer",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Input set");
+    });
+
     it("drops and brings back the advice with the suite's box", async () => {
       const user = userEvent.setup();
       await openProtocolChecks();

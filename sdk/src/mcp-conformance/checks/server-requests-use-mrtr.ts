@@ -20,6 +20,7 @@
 import type { MCPCheckResult } from "../types.js";
 import {
   jsonRpcError,
+  jsonRpcMessages,
   jsonRpcResult,
   type RawHttpResult,
 } from "../raw-http.js";
@@ -55,16 +56,23 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * The messages the server sent on one answer. An SSE frame counts once it
- * was closed by its blank line; a cut-off tail was not fully sent.
+ * One answer as a client gets it. An SSE event counts once its blank line
+ * closed it (SSE drops a cut-off tail), and only as a message event: the
+ * client SDK skips other named events.
  */
+function delivered(result: RawHttpResult): RawHttpResult {
+  if (!result.sse) return result;
+  return {
+    ...result,
+    sse: result.sse.filter(
+      (event) => event.terminated && (!event.event || event.event === "message")
+    ),
+  };
+}
+
+/** The messages the server sent on one answer. */
 function messagesOn(result: RawHttpResult): unknown[] {
-  if (result.sse) {
-    return result.sse
-      .filter((event) => event.terminated && event.json !== undefined)
-      .map((event) => event.json);
-  }
-  return result.json === undefined ? [] : [result.json];
+  return jsonRpcMessages(delivered(result));
 }
 
 /** JSON-RPC requests on the answers: a string `method` and an `id`. */
@@ -110,10 +118,18 @@ export async function runServerRequestsUseMrtrCheck(
   startedAt: number,
   deps: ServerRequestsDeps
 ): Promise<MCPCheckResult> {
+  // Grade and retry on the answers as a client gets them; `seen` keeps them
+  // as sent.
+  const probeDeps: InputRequestDeps = {
+    ...deps,
+    send: async (params, round) => delivered(await deps.send(params, round)),
+  };
   let called: Awaited<ReturnType<typeof callInputRequestProbe>>;
   try {
-    called = await callInputRequestProbe(meta, deps);
+    called = await callInputRequestProbe(meta, probeDeps);
   } catch (error) {
+    // A cancelled run ends here, without a grade.
+    deps.signal?.throwIfAborted();
     // A later round timed out or broke, but a request already sent still
     // fails the check.
     const toolName = deps.probe?.toolName;
@@ -153,17 +169,13 @@ export async function runServerRequestsUseMrtrCheck(
 
   // The stream ended (or the timer did) before the answer to the call, and
   // carried no request before that: nothing to grade either way. An answer
-  // cut off before its blank line counts as missing: SSE drops that event.
-  const finished = result.sse && {
-    ...result,
-    sse: result.sse.filter((event) => event.terminated),
-  };
+  // cut off before its blank line is missing here too (see `delivered`).
   if (
-    finished &&
+    result.sse &&
     result.status >= 200 &&
     result.status < 300 &&
-    !jsonRpcResult(finished) &&
-    !jsonRpcError(finished)
+    !jsonRpcResult(result) &&
+    !jsonRpcError(result)
   ) {
     return couldNotRunResult(
       meta,

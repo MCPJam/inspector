@@ -15,6 +15,8 @@ import {
   type MCPCheckId,
   type MCPCheckResult,
 } from "../../src/mcp-conformance/index.js";
+import { runServerRequestsUseMrtrCheck } from "../../src/mcp-conformance/checks/server-requests-use-mrtr.js";
+import type { RawHttpResult } from "../../src/mcp-conformance/raw-http.js";
 import { createMrtrFixtureHandler } from "../support/mrtr-fixture.js";
 
 const ID: MCPCheckId = "modern-server-requests-use-mrtr";
@@ -48,7 +50,7 @@ type Json = Record<string, unknown>;
 
 /** How the answer to one `tools/call` round goes back as an SSE stream. */
 interface Stream {
-  /** Messages sent ahead of the answer. */
+  /** Messages sent ahead of the answer; a string goes out as a raw SSE event. */
   before?: unknown[];
   /** Leave the answer out and close the stream. */
   noAnswer?: boolean;
@@ -140,7 +142,11 @@ async function run(
       }
       const stream = options.stream?.(round);
       if (!stream) return Response.json(answer, { headers: response.headers });
-      const frames = (stream.before ?? []).map(event).join("");
+      const frames = (stream.before ?? [])
+        .map((message) =>
+          typeof message === "string" ? message : event(message)
+        )
+        .join("");
       const sse = { "content-type": "text/event-stream" };
       if (stream.hold) {
         const signal = init?.signal;
@@ -317,6 +323,28 @@ describe("S501: the server asks for input inside an input_required answer", () =
     expect(check.error?.message).toContain("ended before its final response");
   });
 
+  it("does not retry a requestState-only answer the stream never finished", async () => {
+    const { check, calls } = await run({
+      rewrite: (result, round) =>
+        round === 0
+          ? { resultType: "input_required", requestState: "cut-state" }
+          : result,
+      stream: (round) => (round === 0 ? { cutAnswer: true } : undefined),
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("passes when a request-shaped frame is a named non-message event", async () => {
+    // The client SDK reads only default and `message` events.
+    const { check } = await run({
+      stream: () => ({
+        before: [`event: ping\ndata: ${JSON.stringify(ELICIT)}\n\n`],
+      }),
+    });
+    expect(verdict(check)).toBe("passed");
+  });
+
   it("could not run when a held-open stream carried no request", async () => {
     const { check } = await run({
       stream: () => ({ before: [LOG], hold: true }),
@@ -395,4 +423,33 @@ describe("S501: the server asks for input inside an input_required answer", () =
       expect(calls).toEqual([]);
     }
   );
+
+  it("ends without a grade when the run is cancelled after a request was seen", async () => {
+    const controller = new AbortController();
+    const sent = {
+      status: 200,
+      sse: [{ terminated: true, data: JSON.stringify(ELICIT), json: ELICIT }],
+    } as unknown as RawHttpResult;
+    const grading = runServerRequestsUseMrtrCheck(
+      {
+        id: ID,
+        category: "protocol",
+        title: "S501",
+        description: "S501",
+      } as Parameters<typeof runServerRequestsUseMrtrCheck>[0],
+      Date.now(),
+      {
+        probe: PROBE,
+        capabilities: { tools: {} },
+        signal: controller.signal,
+        seen: [sent],
+        send: async () => {
+          controller.abort();
+          throw new DOMException("This operation was aborted", "AbortError");
+        },
+        badArgs: async () => undefined,
+      }
+    );
+    await expect(grading).rejects.toThrow(/abort/i);
+  });
 });
