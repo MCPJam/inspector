@@ -284,6 +284,7 @@ import {
 } from "@/shared/types";
 import { classifyModelIdProvider } from "@/shared/model-provider";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import {
   failsOnToolError,
   withFailOnToolError,
@@ -2132,7 +2133,16 @@ function toIterationDto(
   const isTerminal = isEvalIterationTerminalStatus(iteration.status);
   const durationMs =
     isTerminal && startedAt !== null && typeof iteration.updatedAt === "number"
-      ? Math.max(iteration.updatedAt - startedAt, 0)
+      ? Math.max(
+          iterationFinishedAt({
+            finishedAt:
+              typeof iteration.finishedAt === "number"
+                ? iteration.finishedAt
+                : undefined,
+            updatedAt: iteration.updatedAt,
+          }) - startedAt,
+          0,
+        )
       : null;
   return {
     id: String(iteration._id),

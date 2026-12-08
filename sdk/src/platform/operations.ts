@@ -2650,6 +2650,7 @@ const SUITE_SELECTOR_DESCRIPTION = "Eval suite name or ID.";
 // because the eval inputs below are built at module-init time and would hit the
 // temporal dead zone of a later `const`.
 const ENVIRONMENT_SELECTOR_DESCRIPTION = "Project environment name or ID.";
+const SERVER_SELECTOR_DESCRIPTION = "Saved MCP server name or ID.";
 const SUITE_ENVIRONMENT_SELECTOR_DESCRIPTION =
   "Project environment name or ID. Must be one the suite has attached (set them with set_eval_suite_environments). Omit it when the suite has exactly one attached environment — that one is used; a suite with several requires naming one. Mutually exclusive with `servers`: an environment supplies its own closed server set.";
 
@@ -3743,7 +3744,7 @@ const modelSelectionInput = z
     source: z
       .enum(MODEL_SELECTION_SOURCES)
       .describe(
-        "Whose credentials pay for and serve the call: `hosted` (MCPJam), `org` (an organization provider) or `local` (a provider on the user's own machine)."
+        "Whose credentials pay for and serve the call: `hosted` (MCPJam), `org` (an organization provider), `local` (a provider on the user's own machine) or `account` (the client runtime's own account, such as Cursor or a signed-in claude.ai)."
       ),
     connectionRef: z
       .union([

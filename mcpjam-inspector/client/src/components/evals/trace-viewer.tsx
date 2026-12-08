@@ -23,6 +23,7 @@ import type {
   EvalTraceWidgetRenderObservationView,
 } from "@/shared/eval-trace";
 import { evalTraceVideoMetaZ } from "@/shared/eval-trace";
+import { isHiddenResumedSpan } from "./turn-trace-spans";
 import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
@@ -310,14 +311,19 @@ function getTraceMessages(
 }
 
 function getRecordedSpans(
-  trace: TraceEnvelope | TraceMessage | TraceMessage[] | null
+  trace: TraceEnvelope | TraceMessage | TraceMessage[] | null,
+  forTimeline = false
 ): EvalTraceSpan[] | undefined {
   if (!trace || Array.isArray(trace)) return undefined;
   if (typeof trace !== "object") return undefined;
   if (!("spans" in trace)) return undefined;
   const raw = (trace as TraceEnvelope).spans;
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  return raw as EvalTraceSpan[];
+  if (!Array.isArray(raw)) return undefined;
+  // Only the timeline leaves rows out; Raw and the failure marks read all.
+  const spans = forTimeline
+    ? raw.filter((span) => !isHiddenResumedSpan(span))
+    : raw;
+  return spans.length > 0 ? spans : undefined;
 }
 
 type TraceTurnRuntime = {
@@ -506,7 +512,7 @@ export function TraceViewer({
     [evaluateIterationEvidence, steps, trace],
   );
   const effectiveViewMode = forcedViewMode ?? viewMode;
-  const recordedSpans = useMemo(() => getRecordedSpans(trace), [trace]);
+  const recordedSpans = useMemo(() => getRecordedSpans(trace, true), [trace]);
   // Marked from the trace's own failure records, so the diff reads an
   // identical call after a failed one as its retry, as the verdict did.
   const gradedActualToolCalls = useMemo(

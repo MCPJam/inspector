@@ -2,7 +2,8 @@
  * A 2026-07-28 server with one tool, `hello-region`, whose `region` argument
  * is marked `x-mcp-header: "Region"`. Like a conforming server, it refuses a
  * `tools/call` whose `Mcp-Param-Region` header is missing or differs from the
- * body, with HTTP 400 and JSON-RPC `-32020`.
+ * body, with HTTP 400 and JSON-RPC `-32020`. `missingHeader` plays a server
+ * that gets the missing case wrong.
  *
  * It is a plain function from a request to an answer, so a unit test can use
  * it as a scripted `fetch` and an integration test can put it behind a socket.
@@ -17,6 +18,12 @@ export interface RegionServerOptions {
    * schema and only learns about the header by listing again.
    */
   listingsWithoutTheMark?: number;
+  /**
+   * What a call with `region` in the body and no `Mcp-Param-Region` gets:
+   * served as if the header were there (`serve`), or refused with HTTP 400
+   * and `-32602` instead of `-32020` (`invalid-params`).
+   */
+  missingHeader?: "serve" | "invalid-params";
   /** Refuse every call with `-32020`, whatever headers it carries. */
   alwaysRefuse?: boolean;
   /**
@@ -172,14 +179,25 @@ export function createRegionServer(
           return refuse("Mcp-Param-Region header is not accepted");
         }
         if (request.paramRegion === undefined) {
-          return refuse("Missing Mcp-Param-Region header");
-        }
-        if (request.paramRegion !== args?.region) {
+          if (options.missingHeader === "invalid-params") {
+            return {
+              status: 400,
+              body: {
+                jsonrpc: "2.0",
+                id: request.id,
+                error: { code: -32602, message: "Missing Mcp-Param-Region header" },
+              },
+            };
+          }
+          if (options.missingHeader !== "serve") {
+            return refuse("Missing Mcp-Param-Region header");
+          }
+        } else if (request.paramRegion !== args?.region) {
           return refuse("Mcp-Param-Region header does not match");
         }
         return ok({
-          content: [{ type: "text", text: `Hello from ${args.region}` }],
-          structuredContent: { greeting: `Hello from ${String(args.region)}` },
+          content: [{ type: "text", text: `Hello from ${String(args?.region)}` }],
+          structuredContent: { greeting: `Hello from ${String(args?.region)}` },
         });
       }
       default:
