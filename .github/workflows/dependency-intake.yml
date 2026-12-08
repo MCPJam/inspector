@@ -2,10 +2,11 @@ name: Dependency Intake
 
 # A PR that adds a package to any package.json gets the `new-dependency` label
 # and fails this check until its description has a "Dependency intake:" block
-# naming each new package and someone other than the author approves the
-# current head (.github/scripts/dependency-intake.mjs, STI-292). Dependabot
-# bumps add no names, so they pass. `edited` re-runs it when the description is
-# filled in; review events re-run it when someone approves or dismisses.
+# naming each new package and someone with write access other than the author
+# approves the current head (.github/scripts/dependency-intake.mjs, STI-292).
+# Dependabot bumps keep each package's source, so they pass. `edited` re-runs
+# it when the description is filled in; review events re-run it when someone
+# approves or dismisses.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
@@ -48,7 +49,16 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node .github/scripts/dependency-intake.mjs
+        # Run the base branch's copy, so a PR can't edit the script that gates
+        # it. Only the PR that first adds the script runs its own copy.
+        run: |
+          script=.github/scripts/dependency-intake.mjs
+          if git cat-file -e "HEAD^1:$script" 2>/dev/null; then
+            git show "HEAD^1:$script" > "$RUNNER_TEMP/dependency-intake.mjs"
+          else
+            cp "$script" "$RUNNER_TEMP/dependency-intake.mjs"
+          fi
+          node "$RUNNER_TEMP/dependency-intake.mjs"
 
   # Separate job so the write token never sits next to the PR's checked-out
   # code. A fork PR's token is read-only, so it is skipped there; the check
