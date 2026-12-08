@@ -31,15 +31,19 @@ export function observeCheckoutLinks(
   const content: unknown[] = [result.structuredContent];
   if (Array.isArray(result.content)) {
     for (const block of result.content.slice(0, MAX_ITEMS - 1)) {
-      if (!block || typeof block !== "object") continue;
-      if ("type" in block && block.type === "text" && "text" in block) {
+      if (!block || typeof block !== "object" || !("type" in block)) continue;
+      if (block.type === "text" && "text" in block) {
         content.push(block.text);
-      } else if (
-        "type" in block &&
-        block.type === "resource_link" &&
-        "uri" in block
-      ) {
+      } else if (block.type === "resource_link" && "uri" in block) {
         content.push(block.uri);
+      } else if (
+        block.type === "resource" &&
+        "resource" in block &&
+        block.resource &&
+        typeof block.resource === "object" &&
+        "text" in block.resource
+      ) {
+        content.push(block.resource.text);
       }
     }
   }

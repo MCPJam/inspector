@@ -10,4 +10,21 @@ describe("checkout links in MCP results", () => {
     });
     expect(evidence).toEqual({ inspectedResponses: 1, responsesWithCandidate: 1 });
   });
+
+  it("finds a checkout link only present in an embedded text resource", () => {
+    const evidence = { inspectedResponses: 0, responsesWithCandidate: 0 };
+    observeCheckoutLinks(evidence, {
+      content: [
+        {
+          type: "resource",
+          resource: {
+            uri: "file:///plan.md",
+            mimeType: "text/markdown",
+            text: "[Checkout](https://example.com/checkout?session=opaque)",
+          },
+        },
+      ],
+    });
+    expect(evidence).toEqual({ inspectedResponses: 1, responsesWithCandidate: 1 });
+  });
 });
