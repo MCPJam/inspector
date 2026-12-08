@@ -22,7 +22,13 @@ const { createRunMock, startRunMock, rolloutMock, queryMock, localMock, ensureMo
   startRunMock: vi.fn(),
   rolloutMock: vi.fn(), queryMock: vi.fn(), localMock: vi.fn(), ensureMock: vi.fn(), finalizeMock: vi.fn(),
 }));
+const { sharedInterfaceEnabled } = vi.hoisted(() => ({
+  sharedInterfaceEnabled: vi.fn(),
+}));
 
+vi.mock("../../../utils/shared-client-rollout.js", () => ({
+  sharedInterfaceEnabled,
+}));
 vi.mock("../../swarm-agent.js", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return { ...actual, createJourneyRun: createRunMock, finalizePendingAttempts: finalizeMock };
@@ -84,6 +90,8 @@ beforeEach(() => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://convex.test");
   startRunMock.mockResolvedValue(undefined);
   rolloutMock.mockResolvedValue(false);
+  sharedInterfaceEnabled.mockResolvedValue(false);
+  finalizeMock.mockResolvedValue(undefined);
   localMock.mockResolvedValue(true);
   queryMock.mockImplementation(async (name: string) => {
     if (name === "journeys:getJourney") return { hostIds: ["h1"] };
@@ -110,6 +118,63 @@ describe("launchJourneyRun", () => {
     // The create runs inside the request, so it uses the request's bearer.
     expect(createRunMock.mock.calls[0]![1]).toBe("create-jwt");
     expect(startRunMock).toHaveBeenCalledTimes(1);
+  });
+
+  const approvalRun = () => {
+    const run = created();
+    return {
+      ...run,
+      snapshot: {
+        ...run.snapshot,
+        hosts: [{
+          ...run.snapshot.hosts[0],
+          harness: "codex",
+          modelId: "gpt-5-nano",
+          requireToolApproval: true,
+          serverIds: ["echo"],
+        }],
+      },
+    };
+  };
+
+  it.each([
+    [false, true, "persona_client_actions_disabled", "Swarm persona actions are off"],
+    [true, false, "shared_client_interface_unavailable", "The shared client interface is unavailable"],
+  ])("refuses approval-required Codex with rollout settings %s/%s", async (actions, shared, reason, message) => {
+    vi.stubEnv("MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS", String(actions));
+    sharedInterfaceEnabled.mockResolvedValue(shared);
+    createRunMock.mockResolvedValue(approvalRun());
+
+    await expect(launchJourneyRun(DEPS, INPUT)).rejects.toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+      message: expect.stringContaining(message),
+      details: { code: "persona_approval_unavailable", reason },
+    });
+    await settle();
+    expect(startRunMock).not.toHaveBeenCalled();
+    expect(finalizeMock).toHaveBeenCalledWith("https://convex.test", "run-jwt", {
+      runId: "run_1",
+      projectId: "proj_1",
+      terminalStatus: "failed",
+      errorCode: "persona_approval_unavailable",
+      errorMessage: expect.stringContaining(message),
+    });
+  });
+
+  it("carries preflight approval admission into the runner when both prerequisites are enabled", async () => {
+    vi.stubEnv("MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS", "true");
+    sharedInterfaceEnabled.mockResolvedValue(true);
+    createRunMock.mockResolvedValue(approvalRun());
+
+    await expect(launchJourneyRun(DEPS, INPUT)).resolves.toEqual({ runId: "run_1" });
+    await settle();
+
+    expect(sharedInterfaceEnabled).toHaveBeenCalledWith("Bearer create-jwt");
+    expect(startRunMock).toHaveBeenCalledWith(
+      expect.objectContaining({ personaApprovalsAdmitted: true }),
+    );
+    expect(finalizeMock).not.toHaveBeenCalled();
   });
 
   it("passes expectedSponsored to the create and returns the funding it reports", async () => {

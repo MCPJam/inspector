@@ -2,11 +2,7 @@ import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
 import { resolveToolTaskSeam } from "../../utils/task-seam.js";
 import { describeError, originOf, readTasksPolicy } from "@mcpjam/sdk";
-import {
-  DEFAULT_BROWSER_HOST_CAPABILITIES,
-  resolveBrowserHostCapabilities,
-} from "../../utils/browser-host-capabilities.js";
-import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
+import { resolveBrowserHostCapabilities } from "../../utils/browser-host-capabilities.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import { orgKeyHarnessName } from "@/shared/org-key-surfaces";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
@@ -36,6 +32,12 @@ import { logger } from "../../utils/logger.js";
 import { withDeadline } from "../../utils/run-supervisor/deadline.js";
 import type { ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import { swarmRunBudgets } from "./swarm-run-budgets.js";
+import {
+  missingSwarmPersonaApprovalPrerequisite,
+  personaClientActionsEnabled,
+  PERSONA_APPROVAL_UNAVAILABLE,
+  requiresSwarmPersonaApprovals,
+} from "./swarm-persona-approvals.js";
 import { buildSyntheticModelDefinition } from "../../utils/org-model-config.js";
 import {
   backendModelSelection,
@@ -370,6 +372,7 @@ export interface StartJourneyRunOptions {
    * definition is always the backend's pinned copy.
    */
   hasRubric?: boolean;
+  personaApprovalsAdmitted?: true;
   /**
    * Per-conversation funding from the create response (stable planned order).
    * Absent (an older backend, or a runner that advertised no sponsorship) means
@@ -481,10 +484,6 @@ function runsLocally(
     return harness !== undefined && opts.localHarnessIds.includes(harness);
   }
   return isLocalHarnessVenue(harness, "unattended");
-}
-
-function personaClientActionsEnabled(): boolean {
-  return process.env.MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS?.trim().toLowerCase() === "true";
 }
 
 export async function startJourneyRun(
@@ -982,7 +981,8 @@ async function runJourneyFanOut(
       const modelDefinition = swarmTargetModelDefinition(target);
       const modelSelection = swarmTargetBackendSelection(target);
       const targetSettings = swarmTargetSettings(target, modelDefinition);
-      const personaClientActions = personaClientActionsEnabled();
+      const personaClientActions =
+        opts.personaApprovalsAdmitted ?? personaClientActionsEnabled();
       let requiresPersonaApprovals = false;
 
       // B-isolation F4/phase 6 — a harness target runs on ITS OWN disposable box
@@ -1021,14 +1021,7 @@ async function runJourneyFanOut(
       // rule it failed to evaluate.
       try {
         const dispatch = resolveAgentLoop(target);
-        requiresPersonaApprovals = Boolean(
-          dispatch.harnessId &&
-            !webClientTarget &&
-            appliedToolApproval("synthetic", target.requireToolApproval) &&
-            hasSelectedMcpServersForAdmission(target) &&
-            (resolveBrowserHostCapabilities(target) ?? DEFAULT_BROWSER_HOST_CAPABILITIES)
-              .serverTools,
-        );
+        requiresPersonaApprovals = requiresSwarmPersonaApprovals(target);
         // The target asked for a harness but its configuration can never yield a
         // box — no computer attached, or the environment pins no usable image. That
         // is knowable before the first attempt, so say it once, precisely.
@@ -1169,15 +1162,15 @@ async function runJourneyFanOut(
         );
       }
 
-      if (
+      const missingApprovalPrerequisite =
         requiresPersonaApprovals &&
         !harnessTargetBlockedReason &&
-        (!personaClientActions ||
-          !(await sharedInterfaceEnabled(`Bearer ${bearer}`)))
-      ) {
-        const errorCode = "persona_approval_unavailable";
-        const errorMessage =
-          "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.";
+        !opts.personaApprovalsAdmitted
+          ? await missingSwarmPersonaApprovalPrerequisite(bearer)
+          : undefined;
+      if (missingApprovalPrerequisite) {
+        const errorCode = PERSONA_APPROVAL_UNAVAILABLE;
+        const errorMessage = missingApprovalPrerequisite.message;
         if (targetId) {
           await finalizeTargetAttempts(
             { convexHttpUrl, bearer, projectId, runId, target },

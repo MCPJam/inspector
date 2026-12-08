@@ -19,8 +19,8 @@ import {
  * `createJourneyRun` returns, a durable run row exists. Anything that throws
  * after that point orphans it — a run in the database with no runner, visible
  * in the UI, advancing to nothing until the backend's stale-run cron reaps it.
- * So validation happens BEFORE the create, and everything after it is either
- * infallible or explicitly deferred into the detached runner.
+ * Validate before creation where possible. If a frozen snapshot must be
+ * refused, close its pending attempts before replying.
  *
  * THE BEARER IS A THUNK, not a string. The runner detaches after the caller
  * gets its 202 and can fan out for hours; a delegated JWT lives about two.
@@ -40,14 +40,10 @@ import { xaaPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import { WEB_STREAM_TIMEOUT_MS } from "../../config.js";
 import {
   createJourneyRun,
-  finalizePendingAttempts,
   SwarmAgentError,
 } from "../swarm-agent.js";
 import { startJourneyRun } from "./swarm-runner.js";
-import {
-  readFrozenSwarmBudgets,
-  UNREADABLE_SWARM_BUDGETS_CODE,
-} from "./frozen-swarm-budgets.js";
+import { admitPinnedJourneyRun } from "./admit-pinned-journey-run.js";
 import { resolveTargetPluginServerIds } from "../journeys/plugin-servers.js";
 import { createConvexClient } from "../evals/route-helpers.js";
 import { buildHostConnectionPins } from "../host-connection-pins.js";
@@ -544,36 +540,12 @@ async function createAndStartJourneyRun(
   }
   const hosts = snapshot.hosts;
 
-  // The run's clocks, frozen by the backend at launch and captured here once:
-  // claims and heartbeats never carry them, so no later edit reaches a running
-  // run. Unreadable budgets refuse the launch rather than default, and the run
-  // row that already exists is closed now instead of waiting for the stale
-  // sweep.
-  const frozenBudgets = readFrozenSwarmBudgets(snapshot);
-  if (!frozenBudgets.ok) {
-    logger.warn("[swarm-runs] refused a launch with unreadable budgets", {
-      runId,
-      issues: frozenBudgets.issues,
-    });
-    // The bearer is minted inside the guard too: closing the run is best
-    // effort, and nothing that fails here may replace the refusal.
-    try {
-      await finalizePendingAttempts(convexHttpUrl, await deps.getRunBearer(), {
-        projectId,
-        runId,
-        terminalStatus: "failed",
-        errorCode: UNREADABLE_SWARM_BUDGETS_CODE,
-        errorMessage: frozenBudgets.message,
-      });
-    } catch (error) {
-      // The backend's stale-run cron still ends the run.
-      logger.warn("[swarm-runs] could not close the refused run", {
-        runId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-    throw new WebRouteError(409, ErrorCode.CONFLICT, frozenBudgets.message);
-  }
+  const { budgets, personaApprovalsAdmitted } = await admitPinnedJourneyRun(
+    created,
+    convexHttpUrl,
+    deps.bearerToken,
+    deps.getRunBearer,
+  );
 
   // Client for the run's D2 re-gates. Constructed PER CALL and deliberately
   // not memoized: a client bakes its auth token in at construction, so a
@@ -623,7 +595,8 @@ async function createAndStartJourneyRun(
       personaSnapshot: snapshot.personaSnapshot,
       sessionsPerTarget: snapshot.sessionsPerTarget,
       maxTurns: snapshot.maxTurns,
-      ...(frozenBudgets.budgets ? { budgets: frozenBudgets.budgets } : {}),
+      ...(budgets ? { budgets } : {}),
+      ...(personaApprovalsAdmitted ? { personaApprovalsAdmitted: true } : {}),
       ...(created.sessions?.length ? { sessionFunding: created.sessions } : {}),
       setupWrites: snapshot.setupWrites,
       goal: snapshot.goal,
