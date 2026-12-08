@@ -1910,20 +1910,35 @@ async function runMissingMethodHeaderCheck(
 const VERSION_HEADER_INTRODUCED = "2025-06-18";
 
 /**
- * Whether `server/discover` lists a protocol version from before the header
- * existed. Versions are `YYYY-MM-DD` dates, so they compare as strings.
+ * Whether a listed version is from before the header existed. Versions are
+ * `YYYY-MM-DD` dates, so they compare as strings.
  */
-function listsPreHeaderVersion(discover: RawHttpResult | undefined): boolean {
-  const supported = discover ? jsonRpcResult(discover)?.supportedVersions : undefined;
+function isPreHeaderVersion(version: unknown): boolean {
   return (
-    Array.isArray(supported) &&
-    supported.some(
-      (version) =>
-        typeof version === "string" &&
-        /^\d{4}-\d{2}-\d{2}$/.test(version) &&
-        version < VERSION_HEADER_INTRODUCED
-    )
+    typeof version === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(version) &&
+    version < VERSION_HEADER_INTRODUCED
   );
+}
+
+/**
+ * `supportedVersions` from a 2xx `server/discover` result, or `undefined` when
+ * discovery failed or did not list them.
+ */
+async function discoveredVersions(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<unknown[] | undefined> {
+  let discover: RawHttpResult;
+  try {
+    discover = await discoverOnce(ctx, state);
+  } catch {
+    ctx.config.signal?.throwIfAborted();
+    return undefined;
+  }
+  if (discover.status < 200 || discover.status >= 300) return undefined;
+  const supported = jsonRpcResult(discover)?.supportedVersions;
+  return Array.isArray(supported) ? supported : undefined;
 }
 
 /**
@@ -1937,7 +1952,8 @@ function listsPreHeaderVersion(discover: RawHttpResult | undefined): boolean {
  * - served normally: the escape hatch may apply, so not applicable;
  * - refused with 400 and -32020: pass;
  * - refused another way: fail, unless `server/discover` itself lists a version
- *   older than 2025-06-18, which says the escape hatch applies.
+ *   older than 2025-06-18, which says the escape hatch applies; when discovery
+ *   cannot be read, the check could not run.
  *
  * The probe is the normal `server/discover` with only the header left out.
  * `server/discover` is read-only, so a server that serves it runs nothing.
@@ -2004,21 +2020,22 @@ async function runMissingVersionHeaderCheck(
     );
   }
 
-  let discover: RawHttpResult | undefined;
-  try {
-    discover = await discoverOnce(ctx, state);
-  } catch {
-    ctx.config.signal?.throwIfAborted();
-    // Without a discovery answer nothing shows the escape hatch applies.
+  const supported = await discoveredVersions(ctx, state);
+  if (supported === undefined) {
+    // Unreadable discovery does not prove the escape hatch is absent.
+    return couldNotRunResult(
+      meta,
+      `The server did not refuse a request with no MCP-Protocol-Version header as required (${problems.join(
+        "; "
+      )}), and server/discover did not list its supported versions, so the check cannot tell whether the server still supports clients older than 2025-06-18`,
+      rejectionDetails(result, error)
+    );
   }
-  if (listsPreHeaderVersion(discover)) {
+  if (supported.some(isPreHeaderVersion)) {
     return notApplicableResult(
       meta,
       "The server lists a protocol version older than 2025-06-18, so it may treat a request with no MCP-Protocol-Version header as 2025-03-26.",
-      {
-        ...rejectionDetails(result, error),
-        supportedVersions: jsonRpcResult(discover!)?.supportedVersions,
-      }
+      { ...rejectionDetails(result, error), supportedVersions: supported }
     );
   }
 

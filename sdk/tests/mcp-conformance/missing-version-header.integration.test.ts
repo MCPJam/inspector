@@ -42,6 +42,8 @@ interface FakeServerOptions {
   status?: number;
   /** `supportedVersions` in the server/discover result. */
   supportedVersions?: unknown;
+  /** How a normal server/discover (with the header) is answered. */
+  discover?: "ok" | "error500" | "noVersions";
   protocolVersion?: string;
   customHeaders?: Record<string, string>;
 }
@@ -88,6 +90,17 @@ async function run(options: FakeServerOptions = {}): Promise<{
         },
       };
       if (headers["mcp-protocol-version"] !== undefined) {
+        if (options.discover === "error500") {
+          return json(500, {
+            jsonrpc: "2.0",
+            id: body.id,
+            error: { code: -32603, message: "Internal error" },
+          });
+        }
+        if (options.discover === "noVersions") {
+          const { supportedVersions: _dropped, ...rest } = discover.result;
+          return json(200, { ...discover, result: rest });
+        }
         return json(200, discover);
       }
       const refusal = (code: number) => ({
@@ -194,6 +207,26 @@ describe("S048 missing MCP-Protocol-Version header rejected", () => {
       expect(check.status).toBe("failed");
     }
   );
+
+  it.each(["error500", "noVersions"] as const)(
+    "could not run on a wrong refusal when server/discover is %s",
+    async (discover) => {
+      const { check } = await run({ missing: "code32600", discover });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.error?.message).toContain(
+        "did not list its supported versions"
+      );
+      expect(check.details).toMatchObject({
+        httpStatus: 400,
+        jsonRpcCode: -32600,
+      });
+    }
+  );
+
+  it("still passes a right refusal when server/discover cannot be read", async () => {
+    const { check } = await run({ missing: "reject", discover: "error500" });
+    expect(check.status).toBe("passed");
+  });
 
   it("W1: could not run when the server answers 401", async () => {
     const { check } = await run({ status: 401 });
