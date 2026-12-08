@@ -7,6 +7,7 @@ import {
   opensInStepsEditor,
 } from "../case-steps/case-steps-page";
 import type { SuiteRunReviewProps } from "../suite-run-review";
+import { suiteHasJudgeInputs } from "../suite-run-preflight-org-keys";
 
 const state = vi.hoisted(() => ({
   suite: undefined as unknown,
@@ -48,10 +49,14 @@ vi.mock("../suite-run-review", () => ({
   SuiteRunReview: ({
     onStart,
     suite,
+    cases,
     caseTitle,
     saveBeforeRun,
   }: SuiteRunReviewProps) => (
     <div role="dialog" aria-label={`Run ${caseTitle}`}>
+      <output data-testid="judge-needed">
+        {String(suiteHasJudgeInputs(suite, cases))}
+      </output>
       <button onClick={() => onStart(suite, { iterationOverride: 2 })}>
         Start
       </button>
@@ -236,6 +241,49 @@ describe("CaseStepsPage", () => {
       "case-1",
       expect.objectContaining({ skipJudge: true }),
     );
+  });
+
+  it.each([
+    ["", "The result is visible", true],
+    ["The result is visible", "", false],
+  ])("preflights the render case after editing outcome from %j to %j", async (
+    savedOutcome,
+    draftOutcome,
+    needsJudge,
+  ) => {
+    state.cases = [
+      {
+        ...storedCase,
+        query: 'Tool call: echo on "Fixture"',
+        expectedOutput: savedOutcome,
+        steps: [
+          {
+            id: "call",
+            kind: "toolCall",
+            serverName: "Fixture",
+            toolName: "echo",
+            arguments: {},
+          },
+          {
+            id: "check",
+            kind: "assert",
+            assertion: { type: "noToolErrors" },
+          },
+        ],
+      },
+    ];
+    renderPage();
+    const user = userEvent.setup();
+    const outcome = await screen.findByRole("textbox", {
+      name: "Expected outcome",
+    });
+    if (savedOutcome) await user.clear(outcome);
+    if (draftOutcome) await user.type(outcome, draftOutcome);
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByTestId("judge-needed")).toHaveTextContent(
+      String(needsJudge),
+    );
+    expect(state.update).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -133,6 +133,7 @@ vi.mock("@/components/evaluate/suite-run-review", () => ({
       <div role="dialog" aria-label="Set up run">
         <span>{props.caseTitle}</span>
         <output data-testid="suite-run-cases">{JSON.stringify(props.cases.map((item: any) => item._id))}</output>
+        <output data-testid="case-run-outcome">{props.cases[0]?.expectedOutput}</output>
         <output data-testid="case-run-client-names">{JSON.stringify(Array.from(props.hostNamesById.entries()))}</output>
         <output data-testid="case-run-block">{props.disabledReason}</output>
         <button onClick={async () => {
@@ -2515,6 +2516,9 @@ describe("TestTemplateEditor run view from route", () => {
     );
     expect(onRunCase).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText("Expected outcome"), "renders");
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByTestId("case-run-outcome")).toHaveTextContent("renders");
+    expect(updateTestCaseMutationMock).not.toHaveBeenCalled();
     await user.click(screen.getAllByRole("button", { name: /^save/i })[0]!);
     await waitFor(() => {
       expect(updateTestCaseMutationMock).toHaveBeenCalled();

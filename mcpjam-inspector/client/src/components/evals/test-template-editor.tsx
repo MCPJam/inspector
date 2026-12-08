@@ -20,6 +20,7 @@ import {
   buildCaseSavePayload,
   buildDraftTestCase,
   caseAccountsChanged,
+  caseForRunReview,
   normalizeAdvancedConfig,
   useCaseSaveMutations,
   type CaseSaveForm,
@@ -5175,7 +5176,13 @@ export function TestTemplateEditor({
                         environments: projectEnvironmentViews,
                         hostNamesById,
                       })}
-                      cases={[editForm?.accounts === undefined ? currentTestCase : { ...currentTestCase, accounts: editForm.accounts }]}
+                      cases={[
+                        caseForRunReview(
+                          currentTestCase,
+                          hasUnsavedChanges ? editForm : undefined,
+                          workspaceIsNegative,
+                        ),
+                      ]}
                       caseTitle={editForm?.title || currentTestCase.title}
                       initialIterations={
                         editForm?.runs ?? DEFAULTS.RUNS_PER_TEST

@@ -18,6 +18,7 @@ import { EVAL_RECORDED_CASES_FLAG } from "@/hooks/use-decision-recording";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { isPromptStep } from "@/shared/steps";
 import { CaseAccountPicker } from "@/components/evals/shared-account-pickers";
+import { caseForRunReview } from "@/components/evals/case-save-payload";
 import { getStepsBlockReason } from "@/components/evals/test-template-editor";
 import type {
   CaseRunLaunchOptions,
@@ -26,6 +27,7 @@ import type {
 } from "@/components/evals/types";
 import { CaseWorkspaceLayout } from "../case-workspace/case-workspace-layout";
 import { SuiteRunReview, type SuiteRunReviewProps } from "../suite-run-review";
+import { isNegativeCase } from "../simple-case/simple-case-model";
 import { CaseStepsEditor } from "./case-steps-editor";
 import {
   CaseHeader,
@@ -367,7 +369,13 @@ function CasePage({
         <SuiteRunReview
           {...launchReview}
           disabledReason={runDisabledReason}
-          cases={[draft.accounts === undefined ? testCase : { ...testCase, accounts: draft.accounts }]}
+          cases={[
+            caseForRunReview(
+              testCase,
+              unsaved ? draft : undefined,
+              isNegativeCase(draft.steps, draft.toolsChoice),
+            ),
+          ]}
           caseTitle={draft.title || testCase.title}
           initialIterations={draft.runs}
           onClose={() => setRunOpen(false)}
