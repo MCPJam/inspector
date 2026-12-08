@@ -99,6 +99,13 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
         jsonRpcCode: error?.code,
         jsonRpcMessage: error?.message,
       };
+      if (answeredInFrontOfServer(result)) {
+        return couldNotRunResult(
+          meta,
+          inFrontOfServerMessage(`tools/call ${name}`, result),
+          details,
+        );
+      }
       if (jsonRpcResult(result) !== undefined) {
         return passedResult(meta, Date.now() - startedAt, details);
       }
@@ -113,9 +120,7 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
       }
       return couldNotRunResult(
         meta,
-        answeredInFrontOfServer(result)
-          ? inFrontOfServerMessage(`tools/call ${name}`, result)
-          : `tools/call ${name} returned HTTP ${result.status}${error ? ` with JSON-RPC ${error.code}` : ""}. No tool result or header validation error was observed.`,
+        `tools/call ${name} returned HTTP ${result.status}${error ? ` with JSON-RPC ${error.code}` : ""}. No tool result or header validation error was observed.`,
         details,
       );
     }

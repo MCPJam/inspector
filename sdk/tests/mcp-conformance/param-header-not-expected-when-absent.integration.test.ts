@@ -10,6 +10,7 @@ async function run(options: {
   nestedRegion?: boolean;
   args?: Record<string, unknown>;
   refusal?: { status: number; code?: number };
+  gatewayResult?: boolean;
   noFixture?: boolean;
   hangs?: boolean;
   skipFixtures?: boolean;
@@ -65,6 +66,12 @@ async function run(options: {
                 { jsonrpc: "2.0", id: body.id, error: { code, message: "Header missing" } },
                 { status }
               );
+        }
+        if (options.gatewayResult) {
+          return Response.json(
+            { result: { message: "Bad Gateway" } },
+            { status: 502 },
+          );
         }
       }
       return server(input, init);
@@ -138,6 +145,13 @@ describe("S488: absent tool parameter headers", () => {
       details: { missingInput: "absentParamHeaderProbe" },
     });
     expect(calls).toHaveLength(0);
+  });
+
+  it("does not accept a gateway's bare result as a tool result", async () => {
+    const { check, calls } = await run({ gatewayResult: true });
+    expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+    expect(check?.error?.message).toContain("HTTP 502");
+    expect(calls).toHaveLength(1);
   });
 
   it("warns when the one tool call times out", async () => {
