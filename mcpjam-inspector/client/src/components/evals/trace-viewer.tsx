@@ -23,7 +23,7 @@ import type {
   EvalTraceWidgetRenderObservationView,
 } from "@/shared/eval-trace";
 import { evalTraceVideoMetaZ } from "@/shared/eval-trace";
-import { isHiddenResumedSpan } from "./turn-trace-spans";
+import { isHiddenTimelineSpan } from "./turn-trace-spans";
 import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
@@ -321,7 +321,7 @@ function getRecordedSpans(
   if (!Array.isArray(raw)) return undefined;
   // Only the timeline leaves rows out; Raw and the failure marks read all.
   const spans = forTimeline
-    ? raw.filter((span) => !isHiddenResumedSpan(span))
+    ? raw.filter((span) => !isHiddenTimelineSpan(span))
     : raw;
   return spans.length > 0 ? spans : undefined;
 }
