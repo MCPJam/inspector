@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { useChatSession } from "../use-chat-session";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
 import { invalidateChatHistoryPrefetch } from "@/components/chat-v2/history/chat-history-prefetch";
 
 const mockState = vi.hoisted(() => ({
@@ -372,6 +373,72 @@ describe("useChatSession fork preservation", () => {
         expect(await result.current.sendMessage({ text: "retry" })).toBe(true);
       });
       expect(mockState.sendMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it("lets a chat's pending approval continue after visiting another chat", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })));
+      const { result } = renderHook(() => useChatSession(options));
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      for (const chatSessionId of ["other-chat", staged]) {
+        act(() => {
+          void result.current.loadChatSession({ chatSessionId, messagesBlobUrl: null, version: 1 });
+        });
+        await waitFor(() => expect(result.current.chatSessionId).toBe(chatSessionId));
+      }
+      expect(() => mockState.lastTransportOptions.body()).not.toThrow();
+      act(() => result.current.stop());
+      expect(() => mockState.lastTransportOptions.body()).toThrow("settings changed");
+    });
+
+    it("refuses a pending approval after the chat switches to another client", async () => {
+      const { result, rerender } = renderHook(
+        ({ hostId }: { hostId: string }) => useChatSession({
+          ...options,
+          hostedContext: { ...options.hostedContext, executionTarget: { kind: "host" as const, hostId } },
+        }),
+        { initialProps: { hostId: "codex-host" } },
+      );
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      rerender({ hostId: "opencode-host" });
+      expect(result.current.chatSessionId).toBe(staged);
+      expect(() => mockState.lastTransportOptions.body()).toThrow(ContinuationChangedError);
+    });
+
+    it("refuses a reopened chat's pending approval when it comes back on another client", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })));
+      const { result, rerender } = renderHook(
+        ({ hostId }: { hostId: string }) => useChatSession({
+          ...options,
+          hostedContext: { ...options.hostedContext, executionTarget: { kind: "host" as const, hostId } },
+        }),
+        { initialProps: { hostId: "codex-host" } },
+      );
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      act(() => {
+        void result.current.loadChatSession({ chatSessionId: "other-chat", messagesBlobUrl: null, version: 1 });
+      });
+      await waitFor(() => expect(result.current.chatSessionId).toBe("other-chat"));
+      rerender({ hostId: "opencode-host" });
+      act(() => {
+        void result.current.loadChatSession({ chatSessionId: staged, messagesBlobUrl: null, version: 1 });
+      });
+      await waitFor(() => expect(result.current.chatSessionId).toBe(staged));
+      expect(() => mockState.lastTransportOptions.body()).toThrow(ContinuationChangedError);
     });
   });
 

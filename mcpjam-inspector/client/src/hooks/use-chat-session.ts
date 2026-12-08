@@ -4185,6 +4185,7 @@ export function useChatSession(
         ? { ...sendIdentity, selectedServers, requestChoice }
         : sendIdentity,
     ),
+    chatSessionId,
   );
   // Preparing a send waits on server-id preflight; a selection or model change
   // in that window refuses the send.
