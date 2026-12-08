@@ -16,6 +16,7 @@ import {
   HARNESS_TURN_STARTS,
 } from "./harness-turn-event";
 import { isLogConvexIdShape } from "./strict-log";
+import { CHAT_SEND_VALIDATION_REASONS } from "../server/utils/chat-send-validation-reasons.js";
 
 /** Methods a v1 usage event records (`HEAD` is served by the `GET` route). */
 const OPERATION_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -228,6 +229,19 @@ export function rebuildServerAnalytics(
       properties.chat_observed_at_ms = input.chat_observed_at_ms;
     if (properties.http_status === 200 && input.chat_turn_completed === true)
       properties.chat_turn_completed = true;
+    if (
+      properties.http_status === 400 &&
+      typeof input.chat_validation_reason === "string" &&
+      CHAT_SEND_VALIDATION_REASON_SET.has(input.chat_validation_reason)
+    ) {
+      properties.chat_validation_reason = input.chat_validation_reason;
+      // The server sets this only from its own schema's keys.
+      if (
+        typeof input.chat_validation_field === "string" &&
+        /^[a-z][A-Za-z]{0,39}$/.test(input.chat_validation_field)
+      )
+        properties.chat_validation_field = input.chat_validation_field;
+    }
   }
   const harness = input.harness_id;
   const packVersion = input.pack_version;
@@ -248,6 +262,9 @@ export function rebuildServerAnalytics(
 }
 
 const V1_OPERATION_METHODS = new Set<string>(OPERATION_METHODS);
+const CHAT_SEND_VALIDATION_REASON_SET = new Set<string>(
+  CHAT_SEND_VALIDATION_REASONS,
+);
 const CHAT_SEND_OPERATIONS = new Set([
   "POST /api/v1/chat-sessions/messages",
   "POST /api/v1/chat-sessions/turns/:turnId/approvals",
