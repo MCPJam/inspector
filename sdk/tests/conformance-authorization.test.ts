@@ -152,8 +152,8 @@ describe("protocol conformance against a server that requires authorization", ()
       "progress-only-while-in-progress",
       "progress-token-from-active-request",
     ]);
-    expect(score.couldNotRun).toBe(result.checks.length - 6);
-    expect(score.pending).toBe(6);
+    expect(score.couldNotRun).toBe(result.checks.length - 7);
+    expect(score.pending).toBe(7);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }
