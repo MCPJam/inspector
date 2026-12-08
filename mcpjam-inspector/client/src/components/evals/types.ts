@@ -3,7 +3,10 @@ import type {
   ModelCostRollup,
   RequestedModelSelection,
 } from "@mcpjam/sdk/browser";
-import type { CaseSource } from "@mcpjam/sdk/contract";
+import type {
+  CaseSource,
+  IterationGoalJudgeAnswer,
+} from "@mcpjam/sdk/contract";
 import type {
   EvalSuiteFileCaseImport,
   SuiteGatePolicyV1,
@@ -603,6 +606,11 @@ export type EvalIterationUsage = {
 };
 export type EvalIteration = {
   _id: string;
+  /**
+   * Where this iteration stands with each judge, as the backend decides it.
+   * Absent from a backend that predates it; readers then infer the state.
+   */
+  judges?: { goalCompletion?: IterationGoalJudgeAnswer };
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {

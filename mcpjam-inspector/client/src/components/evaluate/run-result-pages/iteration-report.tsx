@@ -97,6 +97,7 @@ export function IterationReport({
       skippedForCase,
     }),
     run: fullRun,
+    goalJudge: iteration.judges?.goalCompletion,
   });
 
   return (

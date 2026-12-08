@@ -14,7 +14,9 @@ import {
   judgeAnswerState,
   type JudgeAnswerState,
 } from "./judge-answer-row";
+import { answerStateFromStatus, awaitingFromStatus } from "./goal-judge-status";
 import { isRequiredRole } from "@mcpjam/sdk/predicates";
+import type { IterationGoalJudgeAnswer } from "@mcpjam/sdk/contract";
 
 type JudgedIteration = {
   _id?: string;
@@ -22,6 +24,7 @@ type JudgedIteration = {
   suiteRunId?: string | null;
   iterationNumber?: number;
   testCaseSnapshot?: { caseKey?: string } | null;
+  judges?: EvalIteration["judges"];
 };
 
 /** What the judge row says about one trial. Shared with `awaitingJudgeEvidence`. */
@@ -34,6 +37,25 @@ export function caseJudgeAnswerState(input: {
 }): JudgeAnswerState {
   const { run } = input;
   const judgeConfig = run?.configSnapshot?.judgeConfig?.goalCompletion;
+  const judgeCase = resolveIterationJudge(input.iteration, run ? [run] : []);
+  const threshold =
+    run?.goalCompletion?.threshold ??
+    judgeConfig?.threshold ??
+    GOAL_COMPLETION_DEFAULTS.threshold;
+  // Either spelling: storage said `"gating"` before the rename and says
+  // `"required"` after it, and this row renders both old and new runs.
+  const gating = isRequiredRole(judgeConfig?.role);
+  const answer = input.iteration?.judges?.goalCompletion;
+  if (answer) {
+    return answerStateFromStatus({
+      answer,
+      judgeCase,
+      threshold,
+      gating,
+      hidden: input.hidden,
+    });
+  }
+  // A backend without the per-iteration answer: infer it from the run.
   // The judge grades completed iterations only, so another status never
   // waits on it and a failed grading run does not offer a retry for it.
   const status = input.iteration?.status;
@@ -44,14 +66,9 @@ export function caseJudgeAnswerState(input: {
     judgeEnabledOnSuite: judgeConfig?.enabled !== false,
     skippedForCase: input.skippedForCase,
     runJudgeStatus: graded ? run?.goalCompletionStatus : undefined,
-    judgeCase: resolveIterationJudge(input.iteration, run ? [run] : []),
-    threshold:
-      run?.goalCompletion?.threshold ??
-      judgeConfig?.threshold ??
-      GOAL_COMPLETION_DEFAULTS.threshold,
-    // Either spelling: storage said `"gating"` before the rename and says
-    // `"required"` after it, and this row renders both old and new runs.
-    gating: isRequiredRole(judgeConfig?.role),
+    judgeCase,
+    threshold,
+    gating,
   });
 }
 
@@ -62,7 +79,10 @@ export function caseJudgeAnswerState(input: {
 export function awaitingJudgeEvidence(input: {
   answer: JudgeAnswerState;
   run: Pick<EvalSuiteRun, "goalCompletionStageFanout"> | null | undefined;
+  /** The backend's answer for this iteration, when it sends one. */
+  goalJudge?: IterationGoalJudgeAnswer;
 }): boolean {
+  if (input.goalJudge) return awaitingFromStatus(input.goalJudge);
   if (input.answer.kind === "judging") return true;
   return (
     input.answer.kind === "scored" &&

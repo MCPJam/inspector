@@ -180,3 +180,62 @@ export const IMPORT_MAPPING_STATUSES = [
 ] as const;
 export type ImportMappingStatus = (typeof IMPORT_MAPPING_STATUSES)[number];
 export const importMappingStatusSchema = z.enum(IMPORT_MAPPING_STATUSES);
+
+/**
+ * Where one eval iteration stands with the goal-completion judge. The backend
+ * decides it when the iteration is read, from the same rule the judge's job
+ * uses, so every reader shows that answer instead of re-deriving it from the
+ * run's fields.
+ *
+ *   - `not_applicable` — the judge has no business with this iteration; the
+ *     answer's `reason` says why (`quick_run`, `judge_off`, `case_opted_out`,
+ *     `iteration_not_completed`, `no_anchor`, `run_not_completed`).
+ *   - `not_requested`  — a manual judge nobody has asked for yet.
+ *   - `queued`         — the judge runs by itself once the run finishes.
+ *   - `pending`        — a grading job is working on it.
+ *   - `scored`         — the judge answered with a score.
+ *   - `error`          — the judge has no score for it; `errorCode` says why.
+ */
+export const ITERATION_GOAL_JUDGE_STATUSES = [
+  "not_applicable",
+  "not_requested",
+  "queued",
+  "pending",
+  "scored",
+  "error",
+] as const;
+export type IterationGoalJudgeStatus =
+  (typeof ITERATION_GOAL_JUDGE_STATUSES)[number];
+export const iterationGoalJudgeStatusSchema = z.enum(
+  ITERATION_GOAL_JUDGE_STATUSES
+);
+
+/**
+ * Whether a judge answer has reached the iteration's User value stage:
+ * waiting for delivery, delivered, or given up on. Not a verdict: an
+ * `abandoned` delivery says nothing about the user value itself.
+ */
+export const ITERATION_GOAL_JUDGE_STAGE_DELIVERIES = [
+  "pending",
+  "applied",
+  "abandoned",
+] as const;
+export type IterationGoalJudgeStageDelivery =
+  (typeof ITERATION_GOAL_JUDGE_STAGE_DELIVERIES)[number];
+export const iterationGoalJudgeStageDeliverySchema = z.enum(
+  ITERATION_GOAL_JUDGE_STAGE_DELIVERIES
+);
+
+/** One iteration's goal-judge answer, as `judges.goalCompletion` carries it. */
+export const iterationGoalJudgeAnswerSchema = z.object({
+  status: iterationGoalJudgeStatusSchema,
+  /** Why a `not_applicable`, `queued` or `pending` status holds. */
+  reason: z.string().nullable(),
+  /** Set only with `error`. */
+  errorCode: z.string().nullable(),
+  /** Set only with `scored` or `error`. */
+  stageDelivery: iterationGoalJudgeStageDeliverySchema.nullable(),
+});
+export type IterationGoalJudgeAnswer = z.infer<
+  typeof iterationGoalJudgeAnswerSchema
+>;
