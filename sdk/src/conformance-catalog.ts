@@ -43,6 +43,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Ping",
     description: "Server responds to ping requests.",
   },
+  "meta-key-prefix-format": {
+    title: "Metadata Key Prefix Format",
+    description:
+      "The server uses dot-separated labels followed by a slash for each _meta key prefix.",
+  },
   "meta-key-prefix-label-edges": {
     title: "Metadata Prefix Labels",
     description:

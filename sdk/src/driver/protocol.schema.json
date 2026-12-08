@@ -10059,6 +10059,7 @@
                           "enum": [
                             "server-initialize",
                             "ping",
+                            "meta-key-prefix-format",
                             "meta-key-prefix-label-edges",
                             "logging-set-level",
                             "logging-capability-declared",
@@ -10294,6 +10295,7 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
                         "meta-key-prefix-label-edges",
                         "logging-set-level",
                         "logging-capability-declared",
@@ -17054,6 +17056,7 @@
                           "enum": [
                             "server-initialize",
                             "ping",
+                            "meta-key-prefix-format",
                             "meta-key-prefix-label-edges",
                             "logging-set-level",
                             "logging-capability-declared",
@@ -17289,6 +17292,7 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
                         "meta-key-prefix-label-edges",
                         "logging-set-level",
                         "logging-capability-declared",
@@ -17419,6 +17423,7 @@
                             "enum": [
                               "server-initialize",
                               "ping",
+                              "meta-key-prefix-format",
                               "meta-key-prefix-label-edges",
                               "logging-set-level",
                               "logging-capability-declared",
@@ -17654,6 +17659,7 @@
                         "enum": [
                           "server-initialize",
                           "ping",
+                          "meta-key-prefix-format",
                           "meta-key-prefix-label-edges",
                           "logging-set-level",
                           "logging-capability-declared",
@@ -17858,6 +17864,7 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
                         "meta-key-prefix-label-edges",
                         "logging-set-level",
                         "logging-capability-declared",
@@ -18093,6 +18100,7 @@
                   "enum": [
                     "server-initialize",
                     "ping",
+                    "meta-key-prefix-format",
                     "meta-key-prefix-label-edges",
                     "logging-set-level",
                     "logging-capability-declared",

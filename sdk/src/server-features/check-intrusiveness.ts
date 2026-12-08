@@ -68,6 +68,7 @@ type EventsIntrusiveness = {
 export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "server-initialize": "read-only",
   ping: "read-only",
+  "meta-key-prefix-format": "read-only",
   "meta-key-prefix-label-edges": "read-only",
   // Changes the session's log level on the server.
   "logging-set-level": "side-effecting",

@@ -4,6 +4,7 @@ import {
 } from "../../conformance-authorization.js";
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import { MCP_ERROR_CODES } from "../../mcp-client-manager/mcp-error-codes.js";
+import { metadataKeys, pingForMetadata } from "./meta-key-prefix-format.js";
 import { getWireField } from "../raw-capture.js";
 import type {
   MCPCheckResult,
@@ -32,17 +33,14 @@ export const META_PREFIX_LABEL_EDGES_CHECK: MCPClientCheckDefinition = {
   ...metadata,
   async run(ctx) {
     const start = Date.now();
-    const { checkIds, era, signal } = ctx.config;
-    if (era === "legacy" && checkIds && !checkIds.includes("ping")) {
-      try {
-        await ctx.manager.pingServer(ctx.serverId, { signal });
-      } catch (error) {
-        signal?.throwIfAborted();
-        return couldNotRunResult(metadata, "Could not read the ping reply.", {
-          incomplete: true,
-          ...(isAuthorizationRefusal(error) ? { status: 401 } : {}),
-        });
-      }
+    try {
+      await pingForMetadata(ctx);
+    } catch (error) {
+      ctx.config.signal?.throwIfAborted();
+      return couldNotRunResult(metadata, "Could not read the ping reply.", {
+        incomplete: true,
+        ...(isAuthorizationRefusal(error) ? { status: 401 } : {}),
+      });
     }
     if (ctx.unlisted?.length) {
       const login = [...(ctx.listingErrors?.values() ?? [])].some(
@@ -59,22 +57,10 @@ export const META_PREFIX_LABEL_EDGES_CHECK: MCPClientCheckDefinition = {
   },
 };
 
-// Visit only MCP containers. User data, JSON Schemas and metadata values
-// can have their own unrelated properties called _meta.
-const MCP_CHILDREN = new Set([
-  "tools",
-  "prompts",
-  "resources",
-  "resourceTemplates",
-  "contents",
-  "messages",
-  "content",
-  "resource",
-  "params",
-  "roots",
-]);
-
-function* metadataKeys(message: unknown, version?: string): Generator<string> {
+function* messageKeys(message: unknown, version?: string): Generator<string> {
+  yield* metadataKeys(
+    getWireField(message, "result") ?? getWireField(message, "params")
+  );
   // Only November 2025 gives this error a list of MCP request parameters.
   if (
     version === "2025-11-25" &&
@@ -88,29 +74,6 @@ function* metadataKeys(message: unknown, version?: string): Generator<string> {
         if (meta && typeof meta === "object" && !Array.isArray(meta)) {
           yield* Object.keys(meta);
         }
-      }
-    }
-  }
-
-  const pending = [
-    getWireField(message, "result"),
-    getWireField(message, "params"),
-  ];
-  while (pending.length) {
-    const item = pending.pop();
-    if (!item || typeof item !== "object") continue;
-    if (Array.isArray(item)) {
-      for (const child of item) pending.push(child);
-      continue;
-    }
-    for (const [field, value] of Object.entries(item)) {
-      if (!value || typeof value !== "object") continue;
-      if (field === "_meta" && !Array.isArray(value)) {
-        yield* Object.keys(value);
-      } else if (field === "inputRequests") {
-        for (const request of Object.values(value)) pending.push(request);
-      } else if (MCP_CHILDREN.has(field)) {
-        pending.push(value);
       }
     }
   }
@@ -135,7 +98,7 @@ export function gradeMetaPrefixLabelEdges(
       entry.requestProtocolVersion ?? entry.sseStream?.protocolVersion;
     if (version && config.protocolVersion && version !== config.protocolVersion)
       continue;
-    for (const key of metadataKeys(
+    for (const key of messageKeys(
       entry.message,
       version ?? config.protocolVersion
     )) {

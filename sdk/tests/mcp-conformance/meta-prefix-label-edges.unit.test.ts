@@ -127,6 +127,7 @@ async function run(
   protocolVersion: McpProtocolVersion,
   options: {
     withPing?: boolean;
+    withFormat?: boolean;
     badList?: boolean;
     login?: boolean;
     failPing?: boolean;
@@ -136,7 +137,11 @@ async function run(
   const result = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
     protocolVersion,
-    checkIds: options.withPing ? ["ping", ID] : [ID],
+    checkIds: [
+      ...(options.withPing ? ["ping" as const] : []),
+      ...(options.withFormat ? ["meta-key-prefix-format" as const] : []),
+      ID,
+    ],
     readinessIds: [],
     fetchFn: async (input, init) => {
       const request = new Request(input, init);
@@ -183,6 +188,9 @@ async function run(
     },
   }).run();
   return {
+    format: result.checks.find(
+      (entry) => entry.id === "meta-key-prefix-format"
+    ),
     check: result.checks.find((entry) => entry.id === ID),
     methods,
     passed: result.passed,
@@ -223,6 +231,26 @@ describe("audit 5 in the protocol runner", () => {
     const { check, methods } = await run(VERSION, { withPing: true });
     expect(methods.filter((m) => m === "ping")).toHaveLength(1);
     expect(check?.status).toBe("passed");
+  });
+
+  it("shares one ping and grades separators and label edges independently", async () => {
+    const { methods, check, format } = await run(VERSION, {
+      withFormat: true,
+      badList: true,
+    });
+    expect(methods.filter((m) => m === "ping")).toHaveLength(1);
+    expect(format?.status).toBe("passed");
+    expect(check?.status).toBe("failed");
+  });
+
+  it("shares a failed ping between the two metadata checks", async () => {
+    const { methods, check, format } = await run(VERSION, {
+      withFormat: true,
+      failPing: true,
+    });
+    expect(methods.filter((m) => m === "ping")).toHaveLength(1);
+    expect(format?.skipReason).toBe("could-not-run");
+    expect(check?.skipReason).toBe("could-not-run");
   });
 
   it("keeps a known violation when a different reply is missing", async () => {

@@ -25,6 +25,7 @@ describe("MCPConformanceTest", () => {
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") &&
     id !== OUTPUT_SCHEMA_CHECK &&
+    id !== "meta-key-prefix-format" &&
     id !== "meta-key-prefix-label-edges";
 
   it("passes the full conformance suite against the dedicated mock server", async () => {
@@ -70,10 +71,12 @@ describe("MCPConformanceTest", () => {
         result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
       // The mock sends no prefixed metadata keys.
-      expect(result.checks.find((check) => check.id === "meta-key-prefix-label-edges")).toMatchObject({
-        status: "skipped",
-        skipReason: "not-applicable",
-      });
+      for (const id of ["meta-key-prefix-format", "meta-key-prefix-label-edges"]) {
+        expect(result.checks.find((check) => check.id === id)).toMatchObject({
+          status: "skipped",
+          skipReason: "not-applicable",
+        });
+      }
       // No prompt is selected, so the embedded resource URI check is a setup
       // gap: it could not run, but it does not hold the verdict back.
       expect(

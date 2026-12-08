@@ -113,6 +113,7 @@ describe("CHECK_ERAS map", () => {
       "session-id-visible-ascii",
     ];
     const bothEras: MCPCheckId[] = [
+      "meta-key-prefix-format",
       "capabilities-consistent",
       "meta-key-prefix-label-edges",
       "logging-capability-declared",
