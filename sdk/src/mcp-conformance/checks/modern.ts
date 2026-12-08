@@ -2570,22 +2570,29 @@ async function runStreamNotifications(
   const meta =
     MODERN_CHECK_METADATA["modern-stream-notifications-relate-to-request"];
   const startedAt = Date.now();
-  return await runStreamNotificationsCheck(meta, startedAt, {
-    probe: ctx.config.streamNotificationsProbe ?? ctx.config.logProbe,
-    call: (probe) =>
-      captureLogProbe(ctx, state, meta, {
-        id: 7910,
-        method: "tools/call",
-        params: { name: probe.toolName, arguments: probe.arguments ?? {} },
-        name: probe.toolName,
-        logLevel: STREAM_NOTIFICATIONS_LOG_LEVEL,
-        progressToken: STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
-        // A stream that breaks after an unrelated notice still showed it.
-        observeSse: true,
-      }),
-    badArgs: (tool, args, status) =>
-      badArgsResult(ctx, state, meta, tool, args, "logProbe", status),
-  });
+  // A call the check's timer ended saw no answer, so it is no failure. The
+  // run's own abort still ends the run.
+  return await couldNotRunOnTimeout(meta, ctx.config, () =>
+    runStreamNotificationsCheck(meta, startedAt, {
+      probe: ctx.config.streamNotificationsProbe ?? ctx.config.logProbe,
+      inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
+      send: (probe, paramHeaders) =>
+        modernProbe(ctx, {
+          id: 7910,
+          method: "tools/call",
+          params: { name: probe.toolName, arguments: probe.arguments ?? {} },
+          name: probe.toolName,
+          logLevel: STREAM_NOTIFICATIONS_LOG_LEVEL,
+          progressToken: STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
+          paramHeaders,
+          // A stream that breaks after an unrelated notice still showed it.
+          observeSse: true,
+        }),
+      signal: ctx.config.signal,
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "logProbe", status),
+    })
+  );
 }
 
 /**

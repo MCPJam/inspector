@@ -311,6 +311,54 @@ describe("S494 stream notifications belong to the request (2026-07-28)", () => {
     );
   });
 
+  describe("a -32020 that is not this call's answer", () => {
+    const headerMismatch = (id: unknown): Message => ({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32020, message: "Header mismatch" },
+    });
+
+    it("passes, sending once, when -32020 sits in a custom SSE event", async () => {
+      const seen: Seen[] = [];
+      const base = scriptedServer({}, seen);
+      const result = await new MCPConformanceTest({
+        serverUrl: "http://localhost/mcp",
+        protocolVersion: "2026-07-28",
+        checkIds: [ID],
+        readinessIds: [],
+        checkTimeout: 5_000,
+        logProbe: { toolName: TOOL },
+        fetchFn: async (input, init) => {
+          const body = JSON.parse(String(init?.body));
+          if (body.method !== "tools/call") return base(input, init);
+          seen.push({ method: body.method, headers: {}, body });
+          const own = {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { resultType: "complete", content: [] },
+          };
+          return new Response(
+            `event: diagnostic\ndata: ${JSON.stringify(headerMismatch(body.id))}\n\n` +
+              `data: ${JSON.stringify(log())}\n\ndata: ${JSON.stringify(own)}\n\n`,
+            { status: 400, headers: { "Content-Type": "text/event-stream" } }
+          );
+        },
+      }).run();
+      const check = result.checks.find((entry) => entry.id === ID)!;
+      expect(check.status).toBe("passed");
+      expect(seen.filter((entry) => entry.method === "tools/call")).toHaveLength(1);
+    });
+
+    it("passes, sending once, when -32020 answers another request id", async () => {
+      const { check, calls } = await run({
+        callStatus: 400,
+        before: [headerMismatch("someone-else"), log()],
+      });
+      expect(check.status).toBe("passed");
+      expect(calls).toHaveLength(1);
+    });
+  });
+
   describe("HTTP status and the layer in front of the server", () => {
     it("passes a finished result at a non-2xx status: the request ran", async () => {
       const { check } = await run({ before: [log()], callStatus: 400 });
@@ -371,18 +419,22 @@ describe("S494 stream notifications belong to the request (2026-07-28)", () => {
       expect(calls).toEqual(["tools/call Mcp-Param-Region=eu"]);
     });
 
-    it("sends the call again once after a refusal, and never a third time", async () => {
-      // The refused call did not run, so the tool still runs at most once.
+    it("sends the call once: a refusal is not sent again", async () => {
       const { check, calls } = await runRegion({
         alwaysRefuse: true,
         logOnRefusal: true,
       });
       expect(verdict(check)).toBe("could-not-run");
-      expect(calls).toEqual([
-        "tools/call Mcp-Param-Region=eu",
-        "tools/call Mcp-Param-Region=eu",
-      ]);
+      expect(calls).toEqual(["tools/call Mcp-Param-Region=eu"]);
       expect(check.details).toMatchObject({ httpStatus: 400, jsonRpcCode: -32020 });
+    });
+
+    it("sends the call once even when the listing never marked the header", async () => {
+      // A stale schema gives no header; the server refuses; no relist, no retry.
+      const { check, calls } = await runRegion({ listingsWithoutTheMark: 99 });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.details).toMatchObject({ httpStatus: 400, jsonRpcCode: -32020 });
+      expect(calls).toEqual(["tools/call Mcp-Param-Region=(none)"]);
     });
   });
 });

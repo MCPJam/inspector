@@ -25,7 +25,9 @@
  *
  * Nothing in a tool's metadata says which tool streams notifications, so the
  * check calls the operator's logging tool with a log level, the same tool the
- * logging checks call.
+ * logging checks call. The call has side effects, so it is sent once and never
+ * again: with the `Mcp-Param-*` headers the run's tool listing asks for, and no
+ * second try after a header refusal.
  */
 
 import type { MCPCheckResult } from "../types.js";
@@ -34,15 +36,18 @@ import {
   inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcMessages,
+  mcpParamHeaders,
   type RawHttpResult,
 } from "../raw-http.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import {
   couldNotRunResult,
+  errorMessage,
   failedResult,
   notApplicableResult,
   passedResult,
 } from "./helpers.js";
+import { isUnansweredRequest } from "./request-errors.js";
 
 type CheckMetadata = Parameters<typeof passedResult>[0];
 
@@ -240,15 +245,18 @@ export async function runStreamNotificationsCheck(
   startedAt: number,
   deps: {
     probe: StreamNotificationsProbe | undefined;
+    /** The tool's `inputSchema` from the run's tool listing, if it has one. */
+    inputSchema: (toolName: string) => Promise<unknown>;
     /**
-     * Sends the probe's `tools/call` with a log level and the check's
-     * progress token. `attempts` holds every answer, a refused first try
-     * included; `unavailable` is set when the call threw.
+     * Sends the probe's `tools/call` once, with a log level, the check's
+     * progress token and these `Mcp-Param-*` headers.
      */
-    call: (probe: StreamNotificationsProbe) => Promise<
-      | { response: RawHttpResult; attempts: RawHttpResult[] }
-      | { unavailable: MCPCheckResult; attempts: RawHttpResult[] }
-    >;
+    send: (
+      probe: StreamNotificationsProbe,
+      paramHeaders: Record<string, string>
+    ) => Promise<RawHttpResult>;
+    /** The run's own cancel signal. */
+    signal?: AbortSignal;
     /** A could-not-run for arguments that do not fit the tool, if they do not. */
     badArgs: (
       toolName: string,
@@ -266,10 +274,37 @@ export async function runStreamNotificationsCheck(
     );
   }
 
-  const call = await deps.call(probe);
-  // Every answer counts, a refused first try included: an unrelated
-  // notification is the violation whether or not the call went on to succeed.
-  const seen = call.attempts.flatMap(notificationsBeforeResponse);
+  let known: unknown;
+  try {
+    known = await deps.inputSchema(probe.toolName);
+  } catch {
+    // The listing could not be read, so the schema is unknown. The call still
+    // goes out, with no `Mcp-Param-*` headers, as it would for an unlisted tool.
+    known = undefined;
+  }
+  let response: RawHttpResult;
+  try {
+    response = await deps.send(
+      probe,
+      mcpParamHeaders(known, probe.arguments ?? {})
+    );
+  } catch (error) {
+    // A cancelled run stops here, and the check's timer is reported by the
+    // caller's timeout wrapper; neither is a call the server failed.
+    deps.signal?.throwIfAborted();
+    if (isUnansweredRequest(error)) throw error;
+    return couldNotRunResult(
+      meta,
+      `Could not complete the logging probe: ${errorMessage(error)}`,
+      {
+        probedTool: probe.toolName,
+        requestedLogLevel: STREAM_NOTIFICATIONS_LOG_LEVEL,
+      }
+    );
+  }
+  // An unrelated notification is the violation whether or not the call went
+  // on to finish.
+  const seen = notificationsBeforeResponse(response);
   const details = {
     probedTool: probe.toolName,
     requestedLogLevel: STREAM_NOTIFICATIONS_LOG_LEVEL,
@@ -297,9 +332,7 @@ export async function runStreamNotificationsCheck(
       { ...details, unrelatedNotifications: reasons }
     );
   }
-  if ("unavailable" in call) return call.unavailable;
-
-  const unfinished = unfinishedCall(meta, call.response, probe.toolName);
+  const unfinished = unfinishedCall(meta, response, probe.toolName);
   if (unfinished) {
     // An answer from in front of the server says nothing about the arguments.
     if (unfinished.inFront) return unfinished.gap;
@@ -307,7 +340,7 @@ export async function runStreamNotificationsCheck(
       (await deps.badArgs(
         probe.toolName,
         probe.arguments,
-        call.response.status
+        response.status
       )) ?? unfinished.gap
     );
   }
