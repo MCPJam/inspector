@@ -187,10 +187,12 @@ The **Evaluators** table lists what grades each iteration, grouped by **Stage of
 | Row | What it grades | Settings |
 | --- | --- | --- |
 | **Goal completion judge** | Whether the iteration accomplished the case's goal, scored 0 to 1. | On or off, threshold, and role (Required or Advisory). The model is under **Judge model**. |
-| **Groundedness judge** | Whether the final answer is supported by what the tools returned. | None. Always advisory. Runs on demand: click **Run judge** on the **Groundedness** card of a completed run's page. The card appears only when the run as a whole completed, not on a cancelled or timed-out run. It grades only the run's completed iterations and uses credits. |
+| **Groundedness judge** | Whether the final answer is supported by what the tools returned. | None. Always advisory. Runs on demand. |
 | **Rubric checks** | Each grading criterion, asked on its own as a yes or no question. | On or off. Always advisory. Shown when your deployment grades rubric checks. |
 
 {/* Screenshot: Evaluators table with the User value stage expanded, showing Goal completion judge, Groundedness judge and Rubric checks rows after Edit evaluators */}
+
+To run the Groundedness judge, click **Run judge** on the **Groundedness** card of a completed run's page. The card appears only when the run as a whole completed, not on a cancelled or timed-out run. It grades only the run's completed iterations and uses credits. After a failed attempt the button reads **Retry**, and once there's a result it reads **Re-run judge**.
 
 ### Goal completion judge defaults
 
@@ -201,7 +203,7 @@ The **Evaluators** table lists what grades each iteration, grouped by **Stage of
 | When it runs | Automatically, for completed iterations only |
 | Role | Advisory: the score is shown and never fails the iteration |
 
-An iteration that fails to complete, is cancelled or times out gets no pass/fail verdict from any evaluator, and its scorecard shows **Not run for this iteration** for the judge. There is no judge grade to retry, so rerun the case instead: click **Run again** on the run page to start a new run of the suite, or run `mcpjam cloud eval rerun <run-id> --failed` to start a new run of only the cases that did not pass. That includes a case with a timed-out iteration, but not one that was only cancelled; see [`cloud eval rerun`](/cli/reference#cloud-eval-rerun).
+An iteration that fails to complete, is cancelled or times out is not graded by any evaluator; it counts as failed, cancelled or timed out, and its scorecard shows **Not run for this iteration** for the judge. There is no judge grade to retry, so rerun the case instead: click **Run again** on the run page to review and start a new run of the suite, or run `mcpjam cloud eval rerun <run-id> --failed` to start a new run of only the cases that did not pass. That includes a case with a timed-out iteration, but not one whose only non-passing iterations were cancelled or skipped; see [`cloud eval rerun`](/cli/reference#cloud-eval-rerun).
 
 **Retry** appears on the scorecard only when the judge ran on a completed iteration and the row reads **The judge could not grade this iteration**. It shows once the run has completed, and grades every completed iteration in the run again without rerunning any case.
 
