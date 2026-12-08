@@ -22,19 +22,24 @@
  *   mcpjam cloud mocks run reset --mock "docs (mock)" --run-id <id> --expected-epoch 1
  *   mcpjam cloud mocks run close --mock "docs (mock)" --run-id <id>
  *
- * For a mock that asks for sign-in, expire your own run sign-in's access token
- * to check that the next call refreshes it:
+ * For a mock that asks for sign-in, list its sign-ins, expire an access token
+ * (your own run sign-in's without --sign-in) to check that the next call
+ * refreshes it, or end a sign-in so its client signs in again:
  *
- *   mcpjam cloud mocks sign-ins expire --mock "docs (mock)"
+ *   mcpjam cloud mocks sign-ins list --mock "docs (mock)"
+ *   mcpjam cloud mocks sign-ins expire --mock "docs (mock)" [--sign-in <id>]
+ *   mcpjam cloud mocks sign-ins end --mock "docs (mock)" --sign-in <id>
  */
 import { readFileSync } from "node:fs";
 import type { Command } from "commander";
 import {
   closeMockRunOperation,
   createMockServerOperation,
+  endMockSignInOperation,
   expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   getMockServerOperation,
+  listMockSignInsOperation,
   openMockRunOperation,
   patchMockServerOperation,
   refreshMockServerOperation,
@@ -352,14 +357,46 @@ export function registerMocksCommands(cloud: Command): void {
   bindOperation(
     addProjectOption(
       signIns
-        .command("expire")
-        .description(
-          "Expire the access token of your own run sign-in for a mock, so the next call refreshes it. The sign-in goes on",
-        )
+        .command("list")
+        .description("List a mock's sign-ins: your own, or everyone's when you can edit the mock")
         .requiredOption("--mock <id-or-name>", "Mock server ID or name"),
     ),
-    expireMockSignInOperation,
+    listMockSignInsOperation,
     (options: MockOptions) => ({ project: options.project, mock: options.mock }),
+  );
+
+  bindOperation(
+    addProjectOption(
+      signIns
+        .command("expire")
+        .description(
+          "Expire a sign-in's access token, so the next call refreshes it. The sign-in goes on. Without --sign-in, your own run sign-in",
+        )
+        .requiredOption("--mock <id-or-name>", "Mock server ID or name")
+        .option("--sign-in <id>", "The sign-in's ID, from sign-ins list"),
+    ),
+    expireMockSignInOperation,
+    (options: MockOptions & { signIn?: string }) => ({
+      project: options.project,
+      mock: options.mock,
+      signIn: options.signIn,
+    }),
+  );
+
+  bindOperation(
+    addProjectOption(
+      signIns
+        .command("end")
+        .description("End a sign-in: its client has to sign in again. Your own, or anyone's when you can edit the mock")
+        .requiredOption("--mock <id-or-name>", "Mock server ID or name")
+        .requiredOption("--sign-in <id>", "The sign-in's ID, from sign-ins list"),
+    ),
+    endMockSignInOperation,
+    (options: MockOptions & { signIn: string }) => ({
+      project: options.project,
+      mock: options.mock,
+      signIn: options.signIn,
+    }),
   );
 
   const policy = mocks

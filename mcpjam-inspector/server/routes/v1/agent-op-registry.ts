@@ -170,7 +170,9 @@ import {
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
   expireMockSignInOperation,
+  endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   getReviewQueueOperation,
@@ -1826,8 +1828,12 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: openMockRunOperation, tier: "direct" },
   { operation: resetMockRunOperation, tier: "direct" },
   { operation: closeMockRunOperation, tier: "direct" },
-  // Ends only an access token of the caller's own sign-in; the next call refreshes it.
+  { operation: listMockSignInsOperation, tier: "direct" },
+  // Expire ends only an access token; the next call refreshes it. End needs a
+  // new sign-in, which only the person gives, on MCPJam's consent page. The
+  // backend lets each person act on their own sign-ins, editors on anyone's.
   { operation: expireMockSignInOperation, tier: "direct" },
+  { operation: endMockSignInOperation, tier: "direct" },
   { operation: getMockForwardingPolicyOperation, tier: "direct" },
   {
     // Decides whether every mock in a workspace may call its real server: who

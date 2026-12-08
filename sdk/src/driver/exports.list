@@ -3435,6 +3435,7 @@ platform:draftDirectorySubmissionTestPlanOperation	app-internal
 platform:driveChatSessionBrowserOperation	app-internal
 platform:duplicateClientOperation	app-internal
 platform:duplicateHostOperation	not-applicable undocumented
+platform:endMockSignInOperation	app-internal
 platform:ensureAdhocEnvironmentOperation	app-internal
 platform:evalIterationRef	not-applicable undocumented
 platform:expandComposeModelChoices	app-internal
@@ -3568,6 +3569,7 @@ platform:listImagesOperation	app-internal
 platform:listJourneyRunSessionsOperation	not-applicable undocumented
 platform:listJourneyRunsOperation	not-applicable undocumented
 platform:listJourneysOperation	not-applicable undocumented
+platform:listMockSignInsOperation	app-internal
 platform:listModelsOperation	app-internal
 platform:listOrganizationsOperation	app-internal
 platform:listPersonasOperation	app-internal

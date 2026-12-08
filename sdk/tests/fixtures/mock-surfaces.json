@@ -113,5 +113,43 @@
     "mockId": "mockxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "signInId": "signin-1",
     "expired": true
+  },
+  "signIns": {
+    "projectId": "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "mockId": "mockxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "canEndOthers": true,
+    "signIns": [
+      {
+        "id": "signin-1",
+        "mine": true,
+        "runSignIn": true,
+        "person": { "name": "Ada" },
+        "identity": { "name": "Test user", "subject": "test-user" },
+        "realAccount": { "name": "Work", "state": "ok" },
+        "client": { "id": "client-mcpjam", "name": "MCPJam" },
+        "scopes": ["orders:read", "orders:write"],
+        "createdAt": 1000,
+        "lastUsedAt": 2000
+      },
+      {
+        "id": "signin-2",
+        "mine": false,
+        "runSignIn": false,
+        "person": { "name": "Grace" },
+        "identity": { "name": "Grace", "email": "grace@acme.test", "subject": "grace" },
+        "client": { "id": "https://client.acme.test/metadata.json", "name": "Acme Orders desktop" },
+        "scopes": ["orders:read"],
+        "createdAt": 900,
+        "lastRefusal": { "at": 1500, "error": "invalid_grant", "fault": "refresh-refused" },
+        "endedAt": 1600,
+        "endedReason": "ended-by-editor"
+      }
+    ]
+  },
+  "signInEnded": {
+    "projectId": "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "mockId": "mockxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "signInId": "signin-2",
+    "ended": true
   }
 }
