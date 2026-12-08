@@ -408,9 +408,9 @@ export function createStreamTranslator(input: {
     }
 
     if (steps.itemCompleted(item.id, item.type)) {
-      // Codex can emit the request's usage after the last tool completes.
-      if (stepUsage) emitStepFinish("tool-calls");
-      else awaitingToolStepUsage = true;
+      // Even if an earlier request reported usage, the tool request can
+      // report its own usage after this boundary.
+      awaitingToolStepUsage = true;
     }
   };
 
@@ -518,7 +518,7 @@ export function createStreamTranslator(input: {
           tokensBeforeCompaction = usage.total.totalTokens;
         }
         if (usage.last) {
-          stepUsage = usage.last;
+          stepUsage = addBreakdowns(stepUsage ?? {}, usage.last);
           summedLast = addBreakdowns(summedLast, usage.last);
           if (awaitingToolStepUsage) emitStepFinish("tool-calls");
         }
@@ -616,7 +616,7 @@ export function createStreamTranslator(input: {
     }
     closeAllBlocks();
     if (awaitingToolStepUsage) emitStepFinish("tool-calls");
-    if (steps.closeStep()) emitStepFinish("stop");
+    if (steps.closeStep() || stepUsage) emitStepFinish("stop");
     if (outcome.error && outcome.error.message !== lastTerminalError) {
       emitError({ error: outcome.error.message });
     }

@@ -241,6 +241,20 @@ describe("codex app-server stream translation", () => {
     expect(warnings.join(" ")).toMatch(/Model metadata .* not found/);
   });
 
+  it("includes every reported request in the Trace steps when Codex groups requests", () => {
+    const { parts } = replay("hosted-three-requests");
+    const steps = parts.filter((part) => part.type === "finish-step");
+    const finish = parts.find((part) => part.type === "finish");
+    const input = steps.map((step) => step.usage.inputTokens.total ?? 0);
+    const output = steps.map((step) => step.usage.outputTokens.total ?? 0);
+    expect(input.map((value, index) => value + output[index])).toEqual([20809, 10677]);
+    expect(finish?.totalUsage).toMatchObject({
+      inputTokens: { total: input.reduce((sum, value) => sum + value, 0) },
+      outputTokens: { total: output.reduce((sum, value) => sum + value, 0) },
+      raw: { totalTokens: 31486 },
+    });
+  });
+
   it("reports an interrupted turn as a non-stop finish", () => {
     const parts: BridgeEvent[] = [];
     const translator = createStreamTranslator({
