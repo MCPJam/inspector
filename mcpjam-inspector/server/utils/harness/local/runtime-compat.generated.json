@@ -196,58 +196,58 @@
     },
     "opencode": {
       "conformance": {
-        "version": "published-opencode-1.0.1-e85c42f1c943",
-        "evidence": "https://github.com/MCPJam/inspector/actions/runs/46363541618"
+        "version": "published-opencode-1.0.2-a38f61705f44",
+        "evidence": "https://github.com/MCPJam/inspector/actions/runs/48009975543"
       },
       "targets": {
         "darwin-arm64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:ac162c46aa1b202afb562902ccd365553b2381e2cc76d5e757a36e366d37bdab"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:6dccec2fb4324a8eefefa6924e1e2a490ef519233aaaa0d9a748c1fd1faab896"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:dcb7ab3aa0b1ec24298c958a0e58cb80b35a48addad9ce4a62c36fa895229323"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:ac162c46aa1b202afb562902ccd365553b2381e2cc76d5e757a36e366d37bdab"
           }
         },
         "darwin-x64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:aeae09999e0f46411231b767bb8ad80952d79b467a1916ba6eb9d8b97120268b"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:8d2578396a4c87d236756c587c03d2550aa8fbf0be2ecc2d794ed230f9c2e156"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:2a0a7840c98e9c74a919f11cfdd4caa226a032afbbc0340db43f48fb91008dbe"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:aeae09999e0f46411231b767bb8ad80952d79b467a1916ba6eb9d8b97120268b"
           }
         },
         "linux-arm64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:d3d8c57c913f79c501677eaf202cf47ad26d0fc6f7beec69ef2cf6f5afb40ef2"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:1df52912aaba4a6d9abb460ebb28083ed2be1a3264b078fb4ba5956d07dc0f97"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:f7deac901f7ee9f1dc6a76e0d2876b78dcb3f58966699706bc923ff856048505"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:d3d8c57c913f79c501677eaf202cf47ad26d0fc6f7beec69ef2cf6f5afb40ef2"
           }
         },
         "linux-x64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:f9be99aafa4fb553a91a9286da0f89f167fcde25b705d9a9796665da30c1529b"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:f21914895417e5b0a2ab9f2fcc41a8a534724b5d60a2babfe89ef51cd0f578a5"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:fa247378795971f170e26c5c65a81ef072e84f1b37b162f9c20ee55fa3821515"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:f9be99aafa4fb553a91a9286da0f89f167fcde25b705d9a9796665da30c1529b"
           }
         },
         "win32-x64": {
           "desired": {
-            "packVersion": "1.0.1",
-            "treeDigest": "sha256:e21142b345f6cc62c4004b235c2d1103d514c3699b8fe6eaea1c57769f0c75f2"
+            "packVersion": "1.0.2",
+            "treeDigest": "sha256:ff9fd6f7e38d2035ca102baadd100b0716ee335f1573a49c9d028333c92b2e2a"
           },
           "permitted": {
-            "packVersion": "1.0.0",
-            "treeDigest": "sha256:a4b53abd602830eaa72a95b940817ad554f031b3d449674d7489fad173debf94"
+            "packVersion": "1.0.1",
+            "treeDigest": "sha256:e21142b345f6cc62c4004b235c2d1103d514c3699b8fe6eaea1c57769f0c75f2"
           }
         }
       }
