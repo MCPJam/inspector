@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -18,6 +18,11 @@ vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
   useMutation: () => requestGoalCompletion,
 }));
+
+beforeEach(() => {
+  selectedRun.mockReset();
+  requestGoalCompletion.mockReset();
+});
 
 // Whether the deployment stores saved selections. Most tests run against one
 // that does; one test flips it to prove the card falls back to the bare id.
@@ -738,7 +743,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
       goalCompletionStatus: "failed",
       goalCompletionErrorCode: "org_keys_required",
     });
-    selectedRun.mockReturnValueOnce({ run });
+    selectedRun.mockReturnValue({ run });
     requestGoalCompletion.mockRejectedValueOnce(
       Object.assign(
         new Error(
