@@ -38,6 +38,7 @@ export const MCP_CHECK_IDS = [
   "completions-capability-declared",
   "capabilities-consistent",
   "messages-utf8-encoded",
+  "meta-key-name-edges",
   "tools-list",
   "tools-input-schemas-valid",
   // SEP-2243 (2026-07-28): `x-mcp-header` declarations are part of the tool
