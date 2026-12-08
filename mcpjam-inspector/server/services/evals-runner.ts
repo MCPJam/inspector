@@ -3133,7 +3133,13 @@ async function markIterationStopped(args: {
       ...(args.attemptId ? { attemptId: args.attemptId } : {}),
       status: terminal,
       result: terminal,
-      actualToolCalls: args.toolCalls ?? [],
+      actualToolCalls: sanitizeForConvexTransport(
+        (args.toolCalls ?? []).map(({ toolName, arguments: input, toolCallId }) => ({
+          toolName,
+          arguments: input,
+          ...(toolCallId ? { toolCallId } : {}),
+        })),
+      ),
       tokensUsed: 0,
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
       messages: [{ role: "assistant", content: message }],
