@@ -21,8 +21,7 @@ export function useSuiteRunModelDraft(key: string | null, defaults: Record<strin
   const [draft, setDraft] = useState<z.infer<typeof draftSchema> | null>(() => {
     if (!key) return null;
     try {
-      const raw = sessionStorage.getItem(key);
-      const parsed = draftSchema.safeParse(raw === null ? null : JSON.parse(raw));
+      const parsed = draftSchema.safeParse(JSON.parse(sessionStorage.getItem(key) ?? "null"));
       return parsed.success ? parsed.data : null;
     } catch {
       console.debug("Evaluate run draft could not be restored");
@@ -36,9 +35,8 @@ export function useSuiteRunModelDraft(key: string | null, defaults: Record<strin
   }
   const updateDraft = (picks: typeof selections | null) => {
     // Record only run-specific picks and removals, so untouched rows follow the suite.
-    const hostIds = Object.keys({ ...defaults, ...draft, ...picks });
     const next = picks && Object.fromEntries(
-      hostIds
+      Object.keys({ ...defaults, ...draft, ...picks })
         .filter((id) => picks[id] !== defaults[id] || (!picks[id] && draft?.[id] === null))
         .map((id) => [id, picks[id] ?? null]),
     );
