@@ -294,6 +294,10 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#token-handling`,
     modern: `${MODERN_AUTHORIZATION}#token-handling`,
   },
+  oauth_token_validated_before_processing: {
+    legacy: `${LEGACY_AUTHORIZATION}#access-token-privilege-restriction`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#access-token-privilege-restriction`,
+  },
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),
   oauth_unauthenticated_challenge: {

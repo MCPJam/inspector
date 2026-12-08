@@ -1,0 +1,122 @@
+import { drainFrames, isEventStream, parseSseEvents } from "../../mcp-conformance/raw-capture.js";
+import { hasBearerChallenge } from "../../oauth/state-machines/shared/challenges.js";
+import { OAUTH_TOKEN_VALIDATION_CHECK_ID as VALIDATION, type NormalizedOAuthConformanceConfig, type StepResult, type TrackedRequestFn } from "../types.js";
+import { buildUnauthenticatedMcpRequest } from "./oauth-server-obligations.js";
+
+type Verdict = Pick<StepResult, "step" | "status" | "skipReason" | "durationMs" | "error">;
+const REQUEST_ID = 999;
+const REJECTION_FORMAT = "oauth_invalid_token";
+
+function isProbeReply(message: unknown): message is { result?: unknown; error?: unknown } {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    "jsonrpc" in message &&
+    message.jsonrpc === "2.0" &&
+    "id" in message &&
+    message.id === REQUEST_ID
+  );
+}
+
+// Streamable HTTP may keep the connection open after replying. Keep the
+// original text as evidence, but stop reading as soon as the probe is answered.
+async function readInvalidTokenResponse(response: Response): Promise<string> {
+  if (!response.body || !isEventStream(response.headers.get("content-type") ?? "")) {
+    return response.text();
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let text = "";
+  let rest = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return text;
+      text += value;
+      const drained = drainFrames(rest + value);
+      rest = drained.rest;
+      if (drained.frames.some(({ json }) => isProbeReply(json) && ("result" in json || "error" in json))) {
+        await reader.cancel();
+        return text;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/**
+ * MCP Authorization, 2025-06-18 onward: “MCP servers MUST validate access
+ * tokens before processing the request, ensuring the access token is issued
+ * specifically for the MCP server, and take all necessary steps to ensure no
+ * data is returned to unauthorized parties.”
+ * 2025-03-26: “Resource servers MUST validate access tokens as described in
+ * Section 5.2.” A JSON-RPC result carries processing evidence even on HTTP 401.
+ */
+export async function runInvalidTokenChecks(
+  config: NormalizedOAuthConformanceConfig,
+  trackedRequest: TrackedRequestFn,
+): Promise<Verdict[]> {
+  const startedAt = Date.now();
+  const request = buildUnauthenticatedMcpRequest(config);
+  request.headers.Authorization = "Bearer invalid-access-token";
+  request.body.id = REQUEST_ID;
+
+  function verdict(
+    step: Verdict["step"],
+    status: Verdict["status"],
+    message?: string,
+    skipReason?: Verdict["skipReason"],
+  ): Verdict {
+    return {
+      step,
+      status,
+      durationMs: Date.now() - startedAt,
+      ...(message ? { error: { message } } : {}),
+      ...(skipReason ? { skipReason } : {}),
+    };
+  }
+
+  const notARejection = (message: string) =>
+    verdict(REJECTION_FORMAT, "skipped", message, "not-applicable");
+  let response: Awaited<ReturnType<TrackedRequestFn>>;
+  try {
+    response = await trackedRequest(request, { redirect: "manual", readBody: readInvalidTokenResponse });
+  } catch (error) {
+    config.signal?.throwIfAborted();
+    const detail = error instanceof Error ? error.message : String(error);
+    return [
+      verdict(VALIDATION, "skipped", `The server's response could not be read: ${detail}`, "could-not-run"),
+      notARejection("No token refusal was available to check."),
+    ];
+  }
+
+  const headers = new Headers(response.headers);
+  const body: unknown = response.body;
+  const replies =
+    typeof body === "string" && isEventStream(headers.get("content-type") ?? "")
+      ? parseSseEvents(body).filter((event) => event.terminated).map((event) => event.json)
+      : [body];
+  if (replies.some((reply) => isProbeReply(reply) && "result" in reply)) {
+    return [
+      verdict(VALIDATION, "failed", "The server returned a JSON-RPC result for a request with an invalid access token."),
+      notARejection("The server returned a result, so there is no rejection to check."),
+    ];
+  }
+
+  const challenge = hasBearerChallenge(headers.get("www-authenticate") ?? undefined);
+  if (response.status === 401 || (response.status === 403 && challenge)) {
+    return [
+      verdict(VALIDATION, "passed"),
+      response.status !== 401
+        ? verdict(REJECTION_FORMAT, "failed", `The server refused the invalid access token with HTTP ${response.status}; expected HTTP 401.`)
+        : challenge
+          ? verdict(REJECTION_FORMAT, "passed")
+          : verdict(REJECTION_FORMAT, "failed", "MCP server rejected the invalid token with HTTP 401 but omitted the WWW-Authenticate: Bearer challenge"),
+    ];
+  }
+
+  return [
+    verdict(VALIDATION, "skipped", "The response did not show whether the server validated the access token.", "could-not-run"),
+    notARejection("No token refusal was available to check."),
+  ];
+}

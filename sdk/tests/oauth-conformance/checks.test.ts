@@ -2,10 +2,11 @@ import {
   runDcrHttpRedirectUriCheck,
   runInvalidAuthorizeRedirectCheck,
   runInvalidClientCheck,
-  runInvalidTokenCheck,
   runInvalidRedirectCheck,
 } from "../../src/oauth-conformance/checks/oauth-negative.js";
+import { runInvalidTokenChecks } from "../../src/oauth-conformance/checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "../../src/oauth-conformance/checks/oauth-token-format.js";
+import { normalizeOAuthConformanceConfig } from "../../src/oauth-conformance/validation.js";
 import {
   runResourceMetadataChallengeCheck,
   runStaleSessionRejectionCheck,
@@ -15,8 +16,9 @@ import {
 const baseNegativeInput = {
   config: {
     serverUrl: "https://mcp.example.com",
-    protocolVersion: "2025-11-25",
-    auth: { mode: "headless" },
+    protocolVersion: "2025-11-25" as const,
+    registrationStrategy: "dcr" as const,
+    auth: { mode: "headless" as const },
   },
   state: {
     authorizationServerMetadata: {
@@ -138,9 +140,9 @@ describe("oauth conformance unit checks", () => {
     [undefined, "failed"],
     ['Basic realm="Bearer"', "failed"],
   ] as const)("grades a 401 with challenge %s as %s", async (challenge, expected) => {
-    const result = await runInvalidTokenCheck({
-      ...(baseNegativeInput as any),
-      trackedRequest: jest.fn().mockResolvedValue({
+    const [, result] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      jest.fn().mockResolvedValue({
         ok: false,
         status: 401,
         statusText: "Unauthorized",
@@ -149,7 +151,7 @@ describe("oauth conformance unit checks", () => {
           error: "invalid_token",
         },
       }),
-    });
+    );
 
     expect(result).toMatchObject({
       step: "oauth_invalid_token",
@@ -169,14 +171,13 @@ describe("oauth conformance unit checks", () => {
       body: { error: "invalid_token" },
     });
 
-    const result = await runInvalidTokenCheck({
-      ...(baseNegativeInput as any),
-      config: {
+    const [, result] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig({
         ...baseNegativeInput.config,
         protocolVersion: "2026-07-28",
-      },
+      }),
       trackedRequest,
-    });
+    );
 
     const request = trackedRequest.mock.calls[0][0];
     expect(request.body.method).toBe("tools/list");
@@ -186,6 +187,34 @@ describe("oauth conformance unit checks", () => {
       step: "oauth_invalid_token",
       status: "passed",
     });
+  });
+
+  it("passes validation but fails the rejection format for HTTP 403 with a Bearer challenge", async () => {
+    const [validation, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      jest.fn().mockResolvedValue({
+        status: 403,
+        headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' },
+      }),
+    );
+    expect(validation.status).toBe("passed");
+    expect(rejection).toMatchObject({
+      status: "failed",
+      error: { message: "The server refused the invalid access token with HTTP 403; expected HTTP 401." },
+    });
+  });
+
+  it("reports a probe timeout as could-not-run, not as a violation", async () => {
+    const [validation, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      jest.fn().mockRejectedValue(new Error("Step timed out after 500ms")),
+    );
+    expect(validation).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: "The server's response could not be read: Step timed out after 500ms" },
+    });
+    expect(rejection).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
   });
 
   it("passes when the authorization endpoint rejects a mismatched redirect_uri", async () => {
@@ -279,27 +308,29 @@ describe("oauth conformance unit checks", () => {
   });
 
   it("fails when the MCP server accepts an invalid bearer token", async () => {
-    const result = await runInvalidTokenCheck({
-      ...(baseNegativeInput as any),
-      trackedRequest: jest.fn().mockResolvedValue({
+    const [result, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      jest.fn().mockResolvedValue({
         ok: true,
         status: 200,
         statusText: "OK",
         headers: { "WWW-Authenticate": "Bearer" },
         body: {
           jsonrpc: "2.0",
+          id: 999,
           result: {},
         },
       }),
-    });
+    );
 
     expect(result).toMatchObject({
-      step: "oauth_invalid_token",
+      step: "oauth_token_validated_before_processing",
       status: "failed",
       error: {
-        message: expect.stringContaining("expected HTTP 401"),
+        message: expect.stringContaining("returned a JSON-RPC result"),
       },
     });
+    expect(rejection).toMatchObject({ step: "oauth_invalid_token", status: "skipped", skipReason: "not-applicable" });
   });
 
   it("fails when dynamic client registration accepts a non-loopback http redirect URI", async () => {

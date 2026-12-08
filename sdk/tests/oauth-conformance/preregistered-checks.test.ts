@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { scoreFromOAuthResult } from "../../src/conformance-score.js";
+import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../../src/oauth/client-identity.js";
@@ -27,6 +28,11 @@ async function runFlow({
   invalidClientError = "invalid_client",
   omitInvalidTokenChallenge = false,
   advertiseRegistration = true,
+  acceptAnyBearerToken = false,
+  anonymous = false,
+  invalidTokenResultStatus = 200,
+  invalidTokenGatewayStatus,
+  invalidTokenSse = false,
 }: {
   protocolVersion?: OAuthConformanceConfig["protocolVersion"];
   registrationStrategy?: OAuthConformanceConfig["registrationStrategy"];
@@ -35,12 +41,18 @@ async function runFlow({
   invalidClientError?: string;
   omitInvalidTokenChallenge?: boolean;
   advertiseRegistration?: boolean;
+  acceptAnyBearerToken?: boolean;
+  anonymous?: boolean;
+  invalidTokenResultStatus?: number;
+  invalidTokenGatewayStatus?: number;
+  invalidTokenSse?: boolean;
 } = {}) {
   const authServerUrl = "https://auth.example.com";
   const serverUrl = `${authServerUrl}/mcp`;
   const resourceMetadataUrl = `${authServerUrl}/.well-known/oauth-protected-resource/mcp`;
   const redirectUrl = "http://127.0.0.1:3333/callback";
   const registrationRequests: string[] = [];
+  const mcpRequests: { authorization: string | null; method: string; protocolVersion: string | null; body: Record<string, unknown> }[] = [];
   const clientId = "registered-client";
   const clientSecret = "registered-secret";
 
@@ -49,13 +61,25 @@ async function runFlow({
     const headers = new Headers(init?.headers);
 
     if (url === serverUrl) {
+      const authorization = headers.get("Authorization");
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      mcpRequests.push({
+        authorization,
+        method: init?.method ?? "GET",
+        protocolVersion: headers.get("MCP-Protocol-Version"),
+        body,
+      });
+      const invalidToken = authorization === "Bearer invalid-access-token";
+      if (invalidToken && invalidTokenGatewayStatus) {
+        return new Response("Gateway unavailable", { status: invalidTokenGatewayStatus });
+      }
       if (headers.get("Mcp-Session-Id")) {
         return jsonResponse({ error: "unknown_session" }, 404);
       }
-      if (omitInvalidTokenChallenge && headers.get("Authorization") === "Bearer invalid-access-token") {
+      if (omitInvalidTokenChallenge && invalidToken) {
         return new Response(null, { status: 401 });
       }
-      if (headers.get("Authorization") !== "Bearer access-token") {
+      if (!anonymous && authorization !== "Bearer access-token" && !(acceptAnyBearerToken && /^Bearer .+/i.test(authorization ?? ""))) {
         return new Response(null, {
           status: 401,
           headers: {
@@ -63,8 +87,17 @@ async function runFlow({
           },
         });
       }
+      if (invalidToken && invalidTokenSse) {
+        const encoder = new TextEncoder();
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} })}\n\n`));
+          },
+        }), { headers: { "Content-Type": "text/event-stream" } });
+      }
       return jsonResponse({
         jsonrpc: "2.0",
+        id: body.id,
         result:
           protocolVersion === "2026-07-28"
             ? { tools: [] }
@@ -74,18 +107,18 @@ async function runFlow({
                 serverInfo: { name: "mock-server", version: "1.0.0" },
                 capabilities: {},
               },
-      });
+      }, invalidToken ? invalidTokenResultStatus : 200);
     }
 
     if (url === resourceMetadataUrl) {
-      return jsonResponse({
+      return anonymous ? jsonResponse({ error: "not_found" }, 404) : jsonResponse({
         resource: serverUrl,
         authorization_servers: [authServerUrl],
       });
     }
 
     if (url === `${authServerUrl}/.well-known/oauth-authorization-server`) {
-      return jsonResponse({
+      return anonymous ? jsonResponse({ error: "not_found" }, 404) : jsonResponse({
         issuer: authServerUrl,
         authorization_endpoint: `${authServerUrl}/authorize`,
         token_endpoint: `${authServerUrl}/token`,
@@ -155,8 +188,76 @@ async function runFlow({
     { completeHeadlessAuthorization: async () => ({ code: "auth-code" }) }
   );
 
-  return { result: await test.run(), registrationRequests };
+  return { result: await test.run(), registrationRequests, mcpRequests };
 }
+
+const VALIDATION = "oauth_token_validated_before_processing";
+const REJECTION_FORMAT = "oauth_invalid_token";
+
+const validationCases = [
+  { caseId: "P1", fixture: {}, status: "passed" },
+  { caseId: "F1", fixture: { acceptAnyBearerToken: true }, status: "failed" },
+  { caseId: "S1", fixture: { anonymous: true }, status: "skipped" },
+] as const;
+
+describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
+  it.each(validationCases)("$caseId grades the validation probe as $status", async ({ fixture, status }) => {
+    const { result, mcpRequests } = await runFlow({ protocolVersion, ...fixture });
+    const validation = result.steps.find((step) => step.step === VALIDATION);
+    const rejectionFormat = result.steps.find((step) => step.step === REJECTION_FORMAT);
+    expect(validation).toMatchObject({ status });
+    const probeRequests = mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token");
+
+    if (status === "skipped") {
+      expect(validation?.skipReason).toBe("not-applicable");
+      expect(probeRequests).toEqual([]);
+      return;
+    }
+
+    expect(probeRequests).toEqual([
+      expect.objectContaining({
+        method: "POST",
+        protocolVersion: protocolVersion === "2025-03-26" ? null : protocolVersion,
+        body: expect.objectContaining({
+          jsonrpc: "2.0",
+          method: protocolVersion === "2026-07-28" ? "tools/list" : "initialize",
+        }),
+      }),
+    ]);
+    expect(mcpRequests.findIndex(({ authorization }) => authorization === "Bearer access-token")).toBeLessThan(mcpRequests.indexOf(probeRequests[0]));
+    if (status === "failed") {
+      expect(validation?.error?.message).toBe("The server returned a JSON-RPC result for a request with an invalid access token.");
+      expect(rejectionFormat).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+      expect(result.outcome).toBe("passed");
+      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 0, pending: 1 });
+      expect(toConformanceReport(result).groups[0].cases).toContainEqual(
+        expect.objectContaining({ id: VALIDATION, status: "failed", pending: true }),
+      );
+    } else {
+      expect(rejectionFormat?.status).toBe("passed");
+    }
+  });
+});
+
+it("fails validation rather than grading the rejection format when a 401 carries a result", async () => {
+  const { result } = await runFlow({ acceptAnyBearerToken: true, invalidTokenResultStatus: 401 });
+  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("failed");
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+});
+
+it("does not mistake an HTTP gateway failure for a token refusal", async () => {
+  const { result } = await runFlow({ invalidTokenGatewayStatus: 502 });
+  expect(result.steps.find((step) => step.step === VALIDATION)).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    error: { message: "The response did not show whether the server validated the access token." },
+  });
+});
+
+it("records a JSON-RPC result on an event stream without waiting for it to close", async () => {
+  const { result } = await runFlow({ acceptAnyBearerToken: true, invalidTokenSse: true });
+  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("failed");
+});
 
 it("leaves client_credentials incomplete on invalid_grant", async () => {
   const { result } = await runFlow({
@@ -172,6 +273,7 @@ it("leaves client_credentials incomplete on invalid_grant", async () => {
 
 it("fails the run when only the invalid-token response lacks a Bearer challenge", async () => {
   const { result } = await runFlow({ omitInvalidTokenChallenge: true });
+  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("passed");
   const failures = result.steps.filter((step) => step.status === "failed");
   expect(failures.map((step) => step.step)).toEqual(["oauth_invalid_token"]);
   expect(result.outcome).toBe("failed");
