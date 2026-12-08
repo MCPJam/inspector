@@ -1133,7 +1133,11 @@ export function TraceViewer({
                   hasRecordedSpans ? timelineViewportMaxMs : undefined
                 }
                 turnRuntimeByPromptIndex={turnRuntimeByPromptIndex}
-                turnSummaries={trace && !Array.isArray(trace) && "turns" in trace ? trace.turns : undefined}
+                turnSummaries={
+                  !Array.isArray(trace) && "turns" in trace
+                    ? trace.turns
+                    : undefined
+                }
                 turnEventByPromptIndex={turnEventByPromptIndex}
                 fillContent={fillContent}
                 detailPlacement={traceDetailPlacement}
