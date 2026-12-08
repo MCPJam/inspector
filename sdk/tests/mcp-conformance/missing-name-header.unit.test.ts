@@ -69,7 +69,11 @@ const TOOLS = [
 
 function server(
   answer: (call: Call) => Response | Promise<Response>,
-  options: { capabilities?: Record<string, unknown> } = {}
+  options: {
+    capabilities?: Record<string, unknown>;
+    /** The answer to `tools/list`, instead of the whole `TOOLS` list. */
+    listTools?: (call: Call) => Response;
+  } = {}
 ) {
   const sent: Sent[] = [];
   const fetchFn: typeof fetch = async (_input, init) => {
@@ -88,7 +92,9 @@ function server(
         serverInfo: { name: "scripted", version: "1.0.0" },
       });
     }
-    if (body.method === "tools/list") return result({ tools: TOOLS });
+    if (body.method === "tools/list") {
+      return options.listTools?.(body) ?? result({ tools: TOOLS });
+    }
     return await answer(body);
   };
   return { fetchFn, sent };
@@ -236,6 +242,46 @@ describe("S128 missing Mcp-Name header error code", () => {
     const check = await runCheck(fetchFn);
     expect(check.status).toBe("skipped");
     expect(check.skipReason).toBe("could-not-run");
+  });
+
+  it("could not run, and sends no tool call, when the tools listing cannot be read", async () => {
+    // Without the listing, the Mcp-Param headers a client sends are unknown,
+    // so a -32020 could be about them and not about Mcp-Name.
+    const { fetchFn, sent } = server(refusal(-32020), {
+      listTools: refusal(-32603, 200),
+    });
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+    expect(check.error?.message).toContain("tools listing could not be read");
+    expect(toolCalls(sent)).toHaveLength(0);
+  });
+
+  it("still sends the call for a tool a complete listing does not name", async () => {
+    const { fetchFn, sent } = server(refusal(-32020));
+    const check = await runCheck(fetchFn, {
+      missingNameHeaderErrorCodeProbe: { toolName: "hidden" },
+    });
+    expect(check.status).toBe("passed");
+    const calls = toolCalls(sent);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body.params?.name).toBe("hidden");
+    expect(calls[0].headers.has("mcp-name")).toBe(false);
+  });
+
+  it("refuses a tool pick whose arguments are not an object", () => {
+    expect(() =>
+      normalizeMCPConformanceConfig({
+        serverUrl: "https://name-header.example.test/mcp",
+        protocolVersion: VERSION,
+        missingNameHeaderErrorCodeProbe: {
+          toolName: "hello",
+          arguments: [] as never,
+        },
+      })
+    ).toThrow(
+      "missingNameHeaderErrorCodeProbe.arguments must be an object mapping argument names to values, got array"
+    );
   });
 
   it("uses the first tool call fixture when the check has no tool of its own", async () => {

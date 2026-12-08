@@ -60,6 +60,8 @@ export async function runMissingNameHeaderErrorCodeCheck(
     toolCall: MissingNameHeaderToolCall | undefined;
     /** The tool's declared `inputSchema`, or undefined when it is unknown. */
     inputSchema: (toolName: string) => Promise<unknown>;
+    /** Whether the run read the whole tools listing. */
+    listingComplete: () => Promise<boolean>;
     /**
      * Sends the `tools/call` once, with these `Mcp-Param-*` headers and no
      * `Mcp-Name` header.
@@ -82,10 +84,21 @@ export async function runMissingNameHeaderErrorCodeCheck(
   try {
     schema = await deps.inputSchema(toolName);
   } catch {
-    // A cancelled run stops here. Otherwise the schema is unknown, and the
-    // call goes out with no `Mcp-Param-*` headers, as for an unlisted tool.
+    // A cancelled run stops here. Otherwise the schema is unknown.
     deps.signal?.throwIfAborted();
     schema = undefined;
+  }
+  // A tool missing from a listing that was not read to the end may still
+  // mirror arguments into `Mcp-Param-*` headers. Without them the call would
+  // lack more than `Mcp-Name`, and a -32020 could be about the other headers,
+  // so nothing is sent. A tool missing from a complete listing has no headers
+  // to mirror, for a client either.
+  if (schema === undefined && !(await deps.listingComplete())) {
+    return couldNotRunResult(
+      meta,
+      `The tools listing could not be read to the end, so the Mcp-Param headers a client sends with tools/call ${toolName} are unknown. No tools/call was sent.`,
+      { probedTool: toolName, omittedHeader: MISSING_NAME_HEADER }
+    );
   }
 
   let result: RawHttpResult;

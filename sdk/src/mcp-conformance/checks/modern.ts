@@ -3194,6 +3194,15 @@ async function runModernCheck(
             ctx.config.missingNameHeaderErrorCodeProbe ??
             ctx.config.fixtures.toolCalls[0],
           inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: async () => {
+            try {
+              const walk = await walkToolsOnce(ctx, state);
+              return walk.termination === "complete" && !walk.malformedPage;
+            } catch {
+              // A listing that could not be read is not a complete one.
+              return false;
+            }
+          },
           signal: ctx.config.signal,
           // An operator's custom header must not put back the one left out.
           send: (toolCall, paramHeaders) =>
