@@ -24,6 +24,7 @@ import { legacyInitialize } from "../legacy-handshake.js";
 import {
   DEFAULT_LEGACY_PROTOCOL_VERSION,
   answeredInFrontOfServer,
+  dispatched,
   inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcNotifications,
@@ -59,7 +60,8 @@ export interface ProgressProbe {
   callTool: (
     tool: ProgressToolCall,
     progressToken: string,
-    id: number
+    id: number,
+    attempts: RawHttpResult[]
   ) => Promise<RawHttpResult>;
   /**
    * The setup-gap verdict when the arguments do not fit the tool's own
@@ -97,7 +99,7 @@ export function progressValues(
   token: string
 ): number[] {
   const values: number[] = [];
-  for (const notification of jsonRpcNotifications(result)) {
+  for (const notification of jsonRpcNotifications(dispatched(result))) {
     if (notification.method !== "notifications/progress") continue;
     const params = notification.params;
     if (params === null || typeof params !== "object") continue;
@@ -119,17 +121,19 @@ function firstNotIncreasing(values: readonly number[]): number | undefined {
 }
 
 /**
- * The verdict for a call that brought too little progress to judge and did
- * not complete: it may have been the one to report progress, so the rule went
- * unchecked rather than not applying. `undefined` when the call returned a
- * result. `unknown` ends each message ("whether ... is unknown").
+ * The verdict for a call that did not complete, or `undefined` when it
+ * returned a result: a gateway answered, the arguments do not fit the tool,
+ * the tool reported an error, or the server refused the call. Such a call may
+ * have been the one to send progress, so the rule went unchecked rather than
+ * not applying.
  */
 export async function callProblemResult(
   meta: CheckMetadata,
   probe: ProgressProbe,
   result: RawHttpResult,
   details: Record<string, unknown>,
-  unknown: string
+  unknown: string,
+  toolErrorWhen: string
 ): Promise<MCPCheckResult | undefined> {
   const { tool } = probe;
   if (answeredInFrontOfServer(result)) {
@@ -139,14 +143,23 @@ export async function callProblemResult(
       details
     );
   }
-  if (jsonRpcResult(result) !== undefined) return undefined;
+  const delivered = dispatched(result);
+  const payload = jsonRpcResult(delivered);
+  if (payload !== undefined && payload.isError !== true) return undefined;
   const setup = await probe.badArgs(
     tool.toolName,
     tool.arguments,
     result.status
   );
   if (setup) return setup;
-  const error = jsonRpcError(result);
+  if (payload?.isError === true) {
+    return couldNotRunResult(
+      meta,
+      `tools/call ${tool.toolName} reported a tool error ${toolErrorWhen}.`,
+      { ...details, toolError: true }
+    );
+  }
+  const error = jsonRpcError(delivered);
   const problem = error
     ? `tools/call ${tool.toolName} was refused with HTTP ${result.status} and ${error.code} (${error.message})`
     : `tools/call ${tool.toolName} returned HTTP ${result.status} with no JSON-RPC result`;
@@ -160,31 +173,34 @@ export async function gradeProgressValues(
 ): Promise<MCPCheckResult> {
   const { tool } = probe;
   const token = PROGRESS_TOKEN;
-  let result: RawHttpResult;
+  const attempts: RawHttpResult[] = [];
+  let result: RawHttpResult | undefined;
+  let callError: unknown;
   try {
-    result = await probe.callTool(tool, token, 8304);
+    result = await probe.callTool(tool, token, 8304, attempts);
   } catch (error) {
     probe.signal?.throwIfAborted();
-    return couldNotRunResult(
-      meta,
-      `tools/call ${tool.toolName} did not complete (${errorMessage(error)}), so whether the server's progress values increase is unknown.`,
-      { probedTool: tool.toolName }
-    );
+    callError = error;
   }
 
-  const values = progressValues(result, token);
-  const details = {
+  // Each retry starts a new sequence. A later answer (or transport error)
+  // cannot undo a violation already observed on a refused attempt.
+  const evidence = (response: RawHttpResult) => ({
     probedTool: tool.toolName,
     progressToken: token,
-    progressValues: values,
-    httpStatus: result.status,
-  };
-  // Two values are enough to judge, whatever the call's own answer was: the
-  // rule binds every notification the server sends.
-  if (values.length >= 2) {
+    progressValues: progressValues(response, token),
+    httpStatus: response.status,
+  });
+  if (result && attempts.length === 0) attempts.push(result);
+  let pass: MCPCheckResult | undefined;
+  for (const attempt of attempts) {
+    const details = evidence(attempt);
+    const values = details.progressValues;
+    if (values.length < 2) continue;
     const at = firstNotIncreasing(values);
     if (at === undefined) {
-      return passedResult(meta, Date.now() - startedAt, details);
+      pass = passedResult(meta, Date.now() - startedAt, details);
+      continue;
     }
     return failedResult(
       meta,
@@ -193,13 +209,24 @@ export async function gradeProgressValues(
       details
     );
   }
+  if (pass) return pass;
+  if (!result) {
+    return couldNotRunResult(
+      meta,
+      `tools/call ${tool.toolName} did not complete (${errorMessage(callError)}), so whether the server's progress values increase is unknown.`,
+      { probedTool: tool.toolName }
+    );
+  }
 
+  const details = evidence(result);
+  const values = details.progressValues;
   const problem = await callProblemResult(
     meta,
     probe,
     result,
     details,
-    "whether the server's progress values increase is unknown"
+    "whether the server's progress values increase is unknown",
+    "before two progress updates arrived"
   );
   if (problem) return problem;
   return notApplicableResult(
@@ -223,7 +250,7 @@ export async function runLegacyProgressCheck(
   ctx: RawHttpCheckContext,
   meta: CheckMetadata,
   grade: ProgressGrader,
-  observeSse?: boolean
+  observeCompletion = false
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
   const protocolVersion =
@@ -271,8 +298,8 @@ export async function runLegacyProgressCheck(
           await resumePolledStream(
             ctx,
             await rawRequest(ctx, {
-              observeSse,
               headers: legacyHeaders({ protocolVersion, sessionId }),
+              observeSse: true,
               body: {
                 jsonrpc: "2.0",
                 id,
@@ -284,7 +311,7 @@ export async function runLegacyProgressCheck(
                 },
               },
             }),
-            { sessionId, protocolVersion, inspectAllMessages: observeSse }
+            { sessionId, protocolVersion, inspectAllMessages: observeCompletion }
           ),
         badArgs: async (toolName, args, httpStatus) => {
           // On a 401 the login is the gap to report, not the arguments.

@@ -175,6 +175,7 @@ function normalizeToolProbe(
     | "progressProbe"
     | "logProbe"
     | "loggingCapabilityProbe"
+    | "streamNotificationsProbe"
     | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
@@ -396,6 +397,10 @@ export function normalizeMCPConformanceConfig(
     loggingCapabilityProbe: normalizeToolProbe(
       config.loggingCapabilityProbe,
       "loggingCapabilityProbe",
+    ),
+    streamNotificationsProbe: normalizeToolProbe(
+      config.streamNotificationsProbe,
+      "streamNotificationsProbe",
     ),
     ...(config.logLevelFilteringProbe
       ? {

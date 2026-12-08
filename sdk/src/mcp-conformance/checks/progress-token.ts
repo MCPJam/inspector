@@ -18,7 +18,11 @@
  * - Progress a 2025 server sends on its standalone GET stream is not seen.
  */
 
-import { jsonRpcNotifications, type RawHttpResult } from "../raw-http.js";
+import {
+  dispatched,
+  jsonRpcNotifications,
+  type RawHttpResult,
+} from "../raw-http.js";
 import type { MCPCheckResult } from "../types.js";
 import {
   couldNotRunResult,
@@ -75,46 +79,57 @@ export async function gradeProgressToken(
 
   const { tool } = probe;
   const token = ACTIVE_REQUEST_PROGRESS_TOKEN;
-  let result: RawHttpResult;
+  const attempts: RawHttpResult[] = [];
+  let result: RawHttpResult | undefined;
+  let callError: unknown;
   try {
-    result = await probe.callTool(tool, token, 8230);
+    result = await probe.callTool(tool, token, 8230, attempts);
   } catch (error) {
     probe.signal?.throwIfAborted();
+    callError = error;
+  }
+
+  // A retry cannot undo a foreign token already sent on a refused attempt.
+  const evidence = (response: RawHttpResult) => ({
+    probedTool: tool.toolName,
+    progressToken: token,
+    progressTokens: progressTokens(jsonRpcNotifications(dispatched(response))),
+    httpStatus: response.status,
+  });
+  if (result && attempts.length === 0) attempts.push(result);
+  let pass: MCPCheckResult | undefined;
+  for (const attempt of attempts) {
+    const details = evidence(attempt);
+    const foreign = details.progressTokens.filter((entry) => entry !== token);
+    if (foreign.length > 0) {
+      return failedResult(
+        meta,
+        Date.now() - startedAt,
+        `MCPJam called ${tool.toolName} with progressToken "${token}". The server sent notifications/progress for progressToken ${shown(foreign)}, which no open request gave. ${RULE}`,
+        { ...details, foreignTokens: foreign }
+      );
+    }
+    if (details.progressTokens.length > 0) {
+      pass ??= passedResult(meta, Date.now() - startedAt, details);
+    }
+  }
+  if (pass) return pass;
+  if (!result) {
     return couldNotRunResult(
       meta,
-      `tools/call ${tool.toolName} did not complete (${errorMessage(error)}), so which progress tokens the server uses is unknown.`,
+      `tools/call ${tool.toolName} did not complete (${errorMessage(callError)}), so which progress tokens the server uses is unknown.`,
       { probedTool: tool.toolName }
     );
   }
 
-  const tokens = progressTokens(jsonRpcNotifications(result));
-  const foreign = tokens.filter((entry) => entry !== token);
-  const details = {
-    probedTool: tool.toolName,
-    progressToken: token,
-    progressTokens: tokens,
-    httpStatus: result.status,
-  };
-  // The rule binds every notification the server sends, whatever the call's
-  // own answer was.
-  if (foreign.length > 0) {
-    return failedResult(
-      meta,
-      Date.now() - startedAt,
-      `MCPJam called ${tool.toolName} with progressToken "${token}". The server sent notifications/progress for progressToken ${shown(foreign)}, which no open request gave. ${RULE}`,
-      { ...details, foreignTokens: foreign }
-    );
-  }
-  if (tokens.length > 0) {
-    return passedResult(meta, Date.now() - startedAt, details);
-  }
-
+  const details = evidence(result);
   const problem = await callProblemResult(
     meta,
     probe,
     result,
     details,
-    "which progress tokens the server uses is unknown"
+    "which progress tokens the server uses is unknown",
+    "before any progress update arrived"
   );
   if (problem) return problem;
   return notApplicableResult(

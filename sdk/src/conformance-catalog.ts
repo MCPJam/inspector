@@ -198,6 +198,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
   },
+  "modern-no-server-requests-on-stream": {
+    title: "No Server Requests On Answer Streams",
+    description:
+      "An SSE stream answering a request carries only notifications and the final response, never a request from the server. SSE answers the run already got are read too.",
+  },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
     description: "Cacheable modern results carry ttlMs and cacheScope.",
@@ -301,6 +306,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Logs Require A Log Level",
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
+  },
+  "modern-stream-notifications-relate-to-request": {
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
   },
   "modern-subscription-ack-precedes-notifications": {
     title: "Subscription Acknowledgement Ordering",

@@ -176,13 +176,168 @@ describe("the CLI's own permission prompt", () => {
       mcp({ serverName: "other" }),
       mcp({ toolCallId: undefined }),
       { kind: "shell", fullCommandText: "rm -rf /" } as PermissionRequest,
+      { kind: "hook", toolCallId: "call_h1", toolName: "other-lookup" } as PermissionRequest,
+      { kind: "hook", toolCallId: undefined, toolName: "weather-lookup" } as PermissionRequest,
     ])
       await expect(native.permission(request)).resolves.toEqual({ kind: "reject" });
     const { calls: none } = calls();
     const empty = createNativeMcpCalls({ servers: {}, emit: () => {} });
     await expect(empty.permission(mcp())).resolves.toEqual({ kind: "reject" });
     await expect(none.permission(mcp({ serverName: "other" }))).resolves.toEqual({ kind: "reject" });
+    await expect(
+      none.permission({ kind: "hook", toolCallId: "call_h2", toolName: "weather-lookup" } as PermissionRequest),
+    ).resolves.toEqual({ kind: "reject" });
     expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("forces read-only and write native MCP tools through hook approval when asking, leaving host tools and allow-all untouched", async () => {
+    const hyphenServers = parseNativeMcpServers({
+      weather: { type: "http", url: "https://forwarder.example/mcp/weather" },
+      "weather-pro": { type: "http", url: "https://forwarder.example/mcp/weather-pro" },
+    });
+    const hookInput = (toolName: string) => ({
+      toolName,
+      toolArgs: { key: "k1" },
+      sessionId: "s",
+      timestamp: new Date(),
+      workingDirectory: "/w",
+    });
+
+    // allow-all (no ask): preToolUse does not force an approval prompt.
+    const allowAll = createNativeMcpCalls({
+      servers: hyphenServers,
+      emit: () => {},
+      hostToolNames: new Set(["weather-host_tool"]),
+    });
+    expect(allowAll.preToolUse(hookInput("weather-lookup_readonly"))).toBeUndefined();
+
+    // Approval active: configured native MCP tools return permissionDecision: "ask",
+    // while host tools and unconfigured tools are left untouched.
+    let answer!: (decision: { approved: boolean; reason?: string }) => void;
+    const ask = vi.fn(
+      () => new Promise<{ approved: boolean; reason?: string }>((resolve) => { answer = resolve; }),
+    );
+    const parts: Record<string, unknown>[] = [];
+    const gated = createNativeMcpCalls({
+      servers: hyphenServers,
+      emit: (p) => parts.push(p),
+      ask,
+      hostToolNames: new Set(["weather-host_tool", "web_search"]),
+    });
+    expect(gated.preToolUse(hookInput("weather-pro-zz_lookup"))).toEqual({
+      permissionDecision: "ask",
+    });
+    expect(gated.preToolUse(hookInput("weather-host_tool"))).toBeUndefined();
+    expect(gated.preToolUse(hookInput("web_search"))).toBeUndefined();
+    expect(gated.preToolUse(hookInput("other-tool"))).toBeUndefined();
+
+    // Reverse order (hook permission arrives before tool.execution_start):
+    // longest server prefix matches `weather-pro`, announces once, pauses until answered.
+    const pending = gated.permission({
+      kind: "hook",
+      toolCallId: "call_ro_1",
+      toolName: "weather-pro-zz_lookup",
+      toolArgs: { id: 42 },
+    } as PermissionRequest);
+    let settled = false;
+    void pending.then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    const approvalId = ask.mock.calls[0]![0];
+    expect(approvalId).toMatch(/^copilot-approval-/);
+    expect(parts.map((part) => part.type)).toEqual([
+      "tool-call",
+      "tool-approval-request",
+      "finish-step",
+    ]);
+    expect(parts[0]).toEqual(
+      expect.objectContaining({
+        toolCallId: "call_ro_1",
+        toolName: "mcp__weather-pro__zz_lookup",
+        input: JSON.stringify({ id: 42 }),
+      }),
+    );
+    expect(parts[1]).toEqual({
+      type: "tool-approval-request",
+      approvalId,
+      toolCallId: "call_ro_1",
+    });
+    answer({ approved: true });
+    await expect(pending).resolves.toEqual({
+      kind: "approve-once",
+      approvedInteractively: true,
+    });
+
+    // Subsequent tool.execution_start for the same call does not emit a duplicate tool-call.
+    gated.translate(
+      start({
+        toolCallId: "call_ro_1",
+        toolName: "weather-pro-zz_lookup",
+        mcpServerName: "weather-pro",
+        mcpToolName: "zz_lookup",
+      }),
+    );
+    expect(parts.filter((part) => part.type === "tool-call")).toHaveLength(1);
+
+    // Denial returns feedback so the model hears it without executing the tool.
+    const denied = createNativeMcpCalls({
+      servers: hyphenServers,
+      emit: () => {},
+      ask: async () => ({ approved: false, reason: "User declined lookup." }),
+    });
+    await expect(
+      denied.permission({
+        kind: "hook",
+        toolCallId: "call_ro_2",
+        toolName: "weather-pro-zz_lookup",
+        toolArgs: {},
+      } as PermissionRequest),
+    ).resolves.toEqual({ kind: "reject", feedback: "User declined lookup." });
+  });
+
+  it("prompts once for a write tool (readOnlyHint: false) and deduplicates a follow-up mcp request for the same toolCallId", async () => {
+    const ask = vi.fn(async () => ({ approved: true }));
+    const { parts, calls: native } = calls(ask);
+    expect(
+      native.preToolUse({
+        toolName: "weather-record_write",
+        toolArgs: { note: "one" },
+        sessionId: "s",
+        timestamp: new Date(),
+        workingDirectory: "/w",
+      }),
+    ).toEqual({ permissionDecision: "ask" });
+
+    // First permission request arrives as `hook`; host approves once.
+    await expect(
+      native.permission({
+        kind: "hook",
+        toolCallId: "call_write_1",
+        toolName: "weather-record_write",
+        toolArgs: { note: "one" },
+      } as PermissionRequest),
+    ).resolves.toEqual({ kind: "approve-once", approvedInteractively: true });
+
+    // Even if the CLI also fires an `mcp` permission request (readOnly: false)
+    // for the same toolCallId, it must not emit a second approval prompt.
+    await expect(
+      native.permission(mcp({ toolCallId: "call_write_1", readOnly: false })),
+    ).resolves.toEqual({ kind: "approve-once", approvedInteractively: true });
+
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(parts.filter((part) => part.type === "tool-approval-request")).toHaveLength(1);
+    expect(parts.filter((part) => part.type === "tool-call")).toHaveLength(1);
+
+    // A separate write call with a new toolCallId still prompts.
+    await expect(
+      native.permission({
+        kind: "hook",
+        toolCallId: "call_write_2",
+        toolName: "weather-record_write",
+        toolArgs: { note: "two" },
+      } as PermissionRequest),
+    ).resolves.toEqual({ kind: "approve-once", approvedInteractively: true });
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 });
 

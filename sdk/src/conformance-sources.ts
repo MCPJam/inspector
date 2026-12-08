@@ -139,6 +139,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-input-required-only-on-mrtr-methods": {
     modern: `${MODERN_SPEC}/basic/patterns/mrtr#supported-requests`,
   },
+  "modern-no-server-requests-on-stream": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
+  },
   "modern-cacheable-result-hints": {
     modern: `${MODERN_SPEC}/server/utilities/caching#cacheable-results`,
   },
@@ -204,6 +207,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-tool-output-schema-conformant": bothEras("/server/tools#output-schema"),
   "modern-logs-require-log-level": {
     modern: `${MODERN_SPEC}/server/utilities/logging#per-request-log-level`,
+  },
+  "modern-stream-notifications-relate-to-request": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
   },
   "modern-subscription-ack-precedes-notifications": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#acknowledgment`,

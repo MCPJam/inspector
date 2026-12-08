@@ -35,6 +35,11 @@ const VERSIONS = [
 type Version = (typeof VERSIONS)[number];
 
 interface ServerOptions {
+  toolError?: boolean;
+  streamEnd?: "reset" | "cut-progress" | "cut-result";
+  discoveryFailure?: boolean;
+  headerMismatchOnce?: boolean;
+  retryFailure?: boolean;
   /** The `progress` values sent for the call's own token, per call, in order. */
   values?: unknown[] | ((call: number) => unknown[]);
   /** Send the notifications with this token instead of the call's own. */
@@ -109,6 +114,7 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
         );
       }
       case "server/discover":
+        if (options.discoveryFailure) throw new TypeError("fetch failed");
         return json({
           result: complete({ supportedVersions: ["2026-07-28"], capabilities }),
         });
@@ -137,26 +143,51 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
           method: "notifications/progress",
           params: { progressToken: token, progress },
         }));
-        const answer = options.callError
+        if (calls === 2 && options.retryFailure) throw new TypeError("fetch failed");
+        const callError = options.headerMismatchOnce && calls === 1
+          ? { status: 400, code: -32020 }
+          : options.callError;
+        const answer = callError
           ? {
               jsonrpc: "2.0",
               id: message.id,
-              error: { code: options.callError.code, message: "Tool failed" },
+              error: { code: callError.code, message: "Tool failed" },
             }
           : {
               jsonrpc: "2.0",
               id: message.id,
-              result: complete({ content: [{ type: "text", text: "Done" }] }),
+              result: complete({
+                content: [{ type: "text", text: "Done" }],
+                ...(options.toolError ? { isError: true } : {}),
+              }),
             };
-        return new Response(
-          [...frames, answer]
-            .map((frame) => `event: message\ndata: ${JSON.stringify(frame)}\n\n`)
-            .join(""),
-          {
-            status: options.callError?.status ?? 200,
-            headers: { "Content-Type": "text/event-stream" },
-          }
-        );
+        const encode = (frame: unknown) =>
+          `event: message\ndata: ${JSON.stringify(frame)}\n\n`;
+        const updates = frames.map(encode).join("");
+        const headers = { "Content-Type": "text/event-stream" };
+        if (options.streamEnd === "reset") {
+          let sent = false;
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                if (sent) {
+                  controller.error(new Error("connection reset"));
+                  return;
+                }
+                sent = true;
+                controller.enqueue(new TextEncoder().encode(updates));
+              },
+            }),
+            { headers }
+          );
+        }
+        const body = options.streamEnd === "cut-progress"
+          ? updates
+          : updates + encode(answer);
+        return new Response(options.streamEnd ? body.trimEnd() : body, {
+          status: callError?.status ?? 200,
+          headers,
+        });
       }
       default:
         return json({ error: { code: -32601, message: "Method not found" } });
@@ -324,6 +355,34 @@ describe("S304 on 2025-11-25 and 2026-07-28", () => {
     );
   });
 
+  it.each(both)("reports a tool error before two updates as could not run (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [1], toolError: true } });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details).toMatchObject({ toolError: true });
+  });
+
+  it.each(both)("keeps a decrease even when the tool reports an error (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [3, 2], toolError: true } });
+    expect(verdict(check)).toBe("failed");
+  });
+
+  it.each(both)("keeps completed progress updates before a reset (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [3, 2], streamEnd: "reset" } });
+    expect(verdict(check)).toBe("failed");
+    expect(check.details).toMatchObject({ progressValues: [3, 2] });
+  });
+
+  it.each(both)("ignores an unterminated progress event (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [3, 2], streamEnd: "cut-progress" } });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details).toMatchObject({ progressValues: [3] });
+  });
+
+  it.each(both)("ignores an unterminated tool result (%s)", async (version) => {
+    const { check } = await run({ version, server: { values: [1], streamEnd: "cut-result" } });
+    expect(verdict(check)).toBe("could-not-run");
+  });
+
   it.each(both)("could not run when a gateway answers the call (%s)", async (version) => {
     const { check } = await run({ version, server: { callGateway: 502 } });
 
@@ -339,6 +398,47 @@ describe("S304 on 2025-11-25 and 2026-07-28", () => {
 
     expect(verdict(check)).toBe("not-applicable");
     expect(calls(sent)).toHaveLength(0);
+  });
+});
+
+describe("S304 on the 2026 wire", () => {
+  const version = "2026-07-28";
+
+  it("cannot run when discovery fails before the call", async () => {
+    const { check, sent } = await run({ version, server: { discoveryFailure: true } });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("server/discover");
+    expect(calls(sent)).toHaveLength(0);
+  });
+
+  it.each([false, true])("keeps a decrease across a retry (retry fails: %s)", async (retryFailure) => {
+    const { check, sent } = await run({
+      version,
+      server: {
+        headerMismatchOnce: true,
+        retryFailure,
+        values: (call) => call === 1 ? [3, 2] : [1, 2],
+      },
+    });
+    expect(calls(sent)).toHaveLength(2);
+    expect(verdict(check)).toBe("failed");
+    expect(check.details).toMatchObject({ progressValues: [3, 2] });
+  });
+
+  it("compares progress only within each attempt", async () => {
+    const { check } = await run({
+      version,
+      server: { headerMismatchOnce: true, values: (call) => call === 1 ? [3, 4] : [1, 2] },
+    });
+    expect(verdict(check)).toBe("passed");
+  });
+
+  it("still grades the retry after an increasing first attempt", async () => {
+    const { check } = await run({
+      version,
+      server: { headerMismatchOnce: true, values: (call) => call === 1 ? [1, 2] : [3, 2] },
+    });
+    expect(verdict(check)).toBe("failed");
   });
 });
 

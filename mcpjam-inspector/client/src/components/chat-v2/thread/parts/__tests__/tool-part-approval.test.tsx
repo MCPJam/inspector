@@ -294,6 +294,46 @@ describe("ToolPart approval expansion", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("asks again when the chat refuses the approval", async () => {
+    const user = userEvent.setup();
+    const onApprove = vi.fn().mockResolvedValue(false);
+    render(
+      <ToolPart
+        part={{ ...basePart, state: "approval-requested" } as any}
+        uiType="mcp-apps"
+        approvalId="approval-1"
+        onApprove={onApprove}
+      />
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^approve$/i }));
+
+    expect(onApprove).toHaveBeenCalledWith("approval-1");
+    expect(
+      await screen.findByRole("button", { name: /^approve$/i })
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Approved")).not.toBeInTheDocument();
+  });
+
+  it("keeps Approved once the chat takes the approval", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToolPart
+        part={{ ...basePart, state: "approval-requested" } as any}
+        uiType="mcp-apps"
+        approvalId="approval-1"
+        onApprove={vi.fn().mockResolvedValue(true)}
+      />
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^approve$/i }));
+
+    expect(await screen.findByText("Approved")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^approve$/i })
+    ).not.toBeInTheDocument();
+  });
+
   it("shows why an approved call did not run, instead of a bare denial", async () => {
     // An approval the server refuses after the user approved — it expired, or
     // it was already used — arrives as an error with the reason (MJ-008).

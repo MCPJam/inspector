@@ -36,7 +36,7 @@ export async function gradeProgressOrdering(
   const request = `tools/call ${tool.toolName}`;
   let result: RawHttpResult;
   try {
-    result = await probe.callTool(tool, TOKEN, CALL_ID);
+    result = await probe.callTool(tool, TOKEN, CALL_ID, []);
   } catch (error) {
     probe.signal?.throwIfAborted();
     return couldNotRunResult(meta, `${request} did not complete (${errorMessage(error)}), so ${UNKNOWN}.`, {
@@ -105,7 +105,8 @@ export async function gradeProgressOrdering(
     probe,
     { ...result, sse: undefined, json: answer },
     details,
-    UNKNOWN
+    UNKNOWN,
+    `without reporting progress, so ${UNKNOWN}`
   );
   if (answer === undefined && result.status >= 200 && result.status < 300 && !problem?.details?.missingInput) {
     return couldNotRunResult(meta, `${request} returned no JSON-RPC response for its request ID, so ${UNKNOWN}.`, details);

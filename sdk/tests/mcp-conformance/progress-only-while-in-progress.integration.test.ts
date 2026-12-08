@@ -4,7 +4,7 @@ import { MCPConformanceTest, type MCPCheckId } from "../../src/mcp-conformance/i
 const ID: MCPCheckId = "progress-only-while-in-progress";
 const VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const;
 type Version = (typeof VERSIONS)[number];
-type Frame = "progress" | "answer" | "error" | "foreign-progress" | "foreign-answer" | "partial";
+type Frame = "progress" | "answer" | "error" | "tool-error" | "foreign-progress" | "foreign-answer" | "partial";
 
 function sse(body: BodyInit) {
   return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
@@ -82,6 +82,7 @@ async function run(version: Version, frames: (Frame | Frame[])[] | "login" | "re
               case "answer": return answer;
               case "foreign-answer": return { ...answer, id: "another request" };
               case "error": return { jsonrpc: "2.0", id, error: { code: -32000, message: "Work failed" } };
+              case "tool-error": return reply({ isError: true, content: [{ type: "text", text: "Work failed" }] });
               case "partial": return undefined;
               case "progress":
               case "foreign-progress": return {
@@ -150,6 +151,16 @@ describe.each(VERSIONS)("audit-23b progress ordering (%s)", (version) => {
 it("fails late progress even after the first and only answer is an error", async () => {
   const { check } = await run("2026-07-28", ["error", "progress"]);
   expect(check?.status).toBe("failed");
+});
+
+it("reports a matching tool error without progress as could not run", async () => {
+  const { check } = await run("2026-07-28", ["tool-error"]);
+  expect(check).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    details: { toolError: true },
+    error: { message: expect.stringContaining("reported a tool error") },
+  });
 });
 
 it("fails when late progress arrives in a separate resumed chunk after the answer", async () => {

@@ -23,6 +23,7 @@ import {
 } from "./forwarding/native-clients.js";
 import { withForwardingResume } from "./forwarding/bridge-refresh.js";
 import { withClaudeForwardingResume } from "./forwarding/claude-resume.js";
+import { hasOnlyRelayProxyEntries } from "./forwarding/paused-proxy-relay.js";
 import { createClaudeCodeHarness } from "./claude-code-bootstrap.js";
 import { createHostedClaudeCodeHarness } from "./claude-code-typed-errors.js";
 export { patchClaudeCodeHarnessBootstrap } from "./claude-code-bootstrap.js";
@@ -1344,10 +1345,12 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
     // Stamped by the bridge's pre-call hook with the stream's tool call id.
     correlationKey: COPILOT_CORRELATION_KEY,
     nativeClient: COPILOT_CLI_NATIVE_CLIENT,
-    // The lane's session configuration is the one the paused turn started
-    // with, so only a turn on per-turn credentials has anything to refuse.
-    refresh: (runtime, _servers, _policyDigest, context) =>
-      context?.sessionStable ? runtime : refuseForwardedContinuation(runtime),
+    refresh: (runtime, servers, policyDigest, context) => {
+      if (context?.sessionStable) return runtime;
+      if (hasOnlyRelayProxyEntries(servers))
+        return withForwardingResume(runtime, servers, policyDigest);
+      return refuseForwardedContinuation(runtime);
+    },
   },
   supportsSkills: true,
   skills: HARNESS_SKILLS["copilot-cli"],

@@ -20,6 +20,8 @@ type ChatSource = Pick<UseChatSessionReturn, "messages" | "status" | "pendingEli
   projectId?: string | null;
   profileId?: string | null;
   profile?: Parameters<typeof resolveClientSessionCapabilities>[0]["profile"] | null;
+  /** True while the chat can't take a tool approval, such as behind a stopped write's warning. */
+  refusesApprovals?: () => boolean;
   /** Tool name to the server that serves it, as the chat's tool list has it. */
   toolServerMap?: Readonly<Record<string, string>>;
   /** Set while recording is on: keeps a receipt for each decision the person made. */
@@ -103,6 +105,7 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
     },
     async execute(intent) {
       if (!source) return { ok: false, reason: "stale" };
+      if (intent.kind === "decide" && source.refusesApprovals?.()) return { ok: false, reason: "refused" };
       // Only a decision the server or the chat took counts: a refused or
       // failed one must not leave a receipt behind.
       let taken: boolean;
@@ -139,10 +142,10 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
     kind: "approval" | "question",
     requestId: string,
     makeDecision: (request: PendingItem) => ClientDecision,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const state = session.view();
     const matches = state.pending.filter((item) => item.kind === kind && item.requestId === requestId);
-    if (matches.length !== 1) return;
+    if (matches.length !== 1) return false;
     const id = `${kind}:${requestId}`;
     if (source?.decisionRecorder && source.sessionId && !contexts.has(id)) {
       contexts.set(id, {
@@ -155,7 +158,7 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
             source.messages, source.toolServerMap),
       });
     }
-    await session.dispatch({ ...makeDecision(matches[0]), target: expected, id });
+    return (await session.dispatch({ ...makeDecision(matches[0]), target: expected, id })).ok;
   }
 
   /**
