@@ -13,6 +13,7 @@ vi.mock("convex/react", () => ({
     return args === "skip" ? undefined : data[getFunctionName(ref)];
   },
   useMutation: (ref: never) => (mutations[getFunctionName(ref)] ??= vi.fn()),
+  useQueries: () => ({}),
 }));
 vi.mock("@/lib/app-navigation", async (orig) => ({
   ...(await orig<object>()),
