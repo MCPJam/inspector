@@ -2035,7 +2035,7 @@ export async function runHarnessTurn(
                       action: result.answer === "approved" ? "approve" : "deny",
                       index: result.ruleIndex,
                     };
-                    if (result.answer === "refused") return { action: "deny", reason: result.matched ? "over-cap" : "no-rule" };
+                    if (result.answer === "refused" || result.answer === "unmanaged") return { action: "deny", reason: result.matched ? "over-cap" : "no-rule" };
                   },
                 }),
               } : caseApproval),
