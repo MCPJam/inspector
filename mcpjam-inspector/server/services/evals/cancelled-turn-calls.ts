@@ -27,10 +27,12 @@ export function trackTurnCalls(
 ) {
   const calls = new Map<string, MCPJamToolCallEvent>();
   const settledAt = new Map<string, number>();
+  const neverRan = new Set<string>();
   // MCP tools are assumed to write unless the server declares them read-only.
   const declaresReadOnly = (serverId: string, toolName: string) =>
     manager.getAllToolAnnotations(serverId)[toolName]?.readOnlyHint === true;
   const settledBefore = (toolCallId: string, at: number) =>
+    neverRan.has(toolCallId) ||
     (settledAt.get(toolCallId) ?? Number.POSITIVE_INFINITY) < at;
   return {
     call(event: MCPJamToolCallEvent) {
@@ -52,7 +54,7 @@ export function trackTurnCalls(
         event.notDispatched ||
         (clientDenialOf(event.rawResult) ?? clientDenialOf(output?.value))
       )
-        settledAt.set(event.toolCallId, Number.NEGATIVE_INFINITY);
+        neverRan.add(event.toolCallId);
       else if (!event.isError) settledAt.set(event.toolCallId, now());
     },
     /**
