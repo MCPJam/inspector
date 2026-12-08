@@ -17,8 +17,8 @@ type DispatchedCall = {
  * A cancelled turn returns no trace, so without this record the iteration
  * shows no calls even when a write reached its server. Every real client
  * harness reports each call through the engine's `onToolCall` before it runs
- * and its result through `onToolResult`; a call with no result when the turn
- * stops has an unknown outcome.
+ * and its result through `onToolResult`; a call with no successful result when
+ * the turn stops has an unknown outcome.
  */
 export function trackTurnCalls(
   manager: Pick<MCPClientManager, "getAllToolAnnotations">,
@@ -32,8 +32,16 @@ export function trackTurnCalls(
     call(event: MCPJamToolCallEvent) {
       if (event.toolName) calls.set(event.toolCallId, event);
     },
-    result(event: Pick<MCPJamToolResultEvent, "toolCallId">) {
-      settled.add(event.toolCallId);
+    // An error says nothing about a write that may still land: a client-side
+    // timeout or a dropped connection fails the call while the server keeps
+    // running it. Only a success, or a call known not to have run, settles it.
+    result(
+      event: Pick<
+        MCPJamToolResultEvent,
+        "toolCallId" | "isError" | "notDispatched"
+      >,
+    ) {
+      if (!event.isError || event.notDispatched) settled.add(event.toolCallId);
     },
     /** Every call the turn dispatched, and the MCP writes still open. */
     stopped(): { calls: DispatchedCall[]; uncertainWrites: UncertainWrite[] } {
