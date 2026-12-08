@@ -103,6 +103,8 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
         requestMethod === "ping" && isObject(message) && isObject(message.result)
       );
     if (needsPing) {
+      const existing = grade(observations, Date.now() - startedAt);
+      if (existing.status === "failed") return existing;
       try {
         await ctx.manager.pingServer(ctx.serverId, {
           signal: ctx.config.signal,
