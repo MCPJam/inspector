@@ -244,6 +244,7 @@ import LoadingScreen from "./components/LoadingScreen";
 import { StartupScreen } from "./components/startup/StartupScreen";
 import { OccupationGate } from "./components/signup/OccupationGate";
 import { Header } from "./components/Header";
+import { useChecklistChromeStore } from "./components/home/checklist/checklist-chrome-store";
 import { ThemePreset } from "./types/preferences/theme";
 import type {
   ActiveServerSelectorProps,
@@ -3023,6 +3024,7 @@ export default function App() {
     setOptimisticallyDeletedOrganizationIds,
   ] = useState<string[]>([]);
   const [playgroundOnboarding, setPlaygroundOnboarding] = useState(false);
+  const homeChecklistShown = useChecklistChromeStore((s) => s.checklistShown);
   const [firstRunOverlayDismissed, setFirstRunOverlayDismissed] =
     useState(false);
   const [initialFirstRunServerChoiceState] = useState(() =>
@@ -6677,7 +6679,8 @@ export default function App() {
   // Shared by the top bar and the middle panel: the panel's 16px top radius +
   // shadow are only correct when the bar is above them.
   const appChromeHeaderHidden =
-    playgroundOnboarding || (activeTab === "home" && !!workOsUser);
+    playgroundOnboarding ||
+    (activeTab === "home" && !!workOsUser && !homeChecklistShown);
 
   const settingsProject =
     activeProject?.organizationId === activeOrganizationId

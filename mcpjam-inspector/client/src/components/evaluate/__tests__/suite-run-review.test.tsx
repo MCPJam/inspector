@@ -217,6 +217,20 @@ describe("suite run review", () => {
     );
     expect(close).toHaveBeenCalledOnce();
   });
+  it("waits for a check of an uncertain write before running again", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    render(
+      <SuiteRunReview suite={suite} cases={cases} environments={environments}
+        hostNamesById={names} onStart={start} onClose={vi.fn()} uncertainWrites={["create_item"]} />,
+    );
+    expect(screen.getByText("Running again can repeat create_item.")).toBeVisible();
+    const startRun = screen.getByRole("button", { name: "Start run" });
+    expect(startRun).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "I checked my server. Run it again." }));
+    await user.click(startRun);
+    expect(start).toHaveBeenCalledOnce();
+  });
   it("reopens with the iteration count of the last started run", async () => {
     const user = userEvent.setup();
     const props = {

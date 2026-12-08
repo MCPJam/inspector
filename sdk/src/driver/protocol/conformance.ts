@@ -42,6 +42,20 @@ import {
 
 const record = z.record(z.string(), z.unknown());
 const headers = z.record(z.string(), z.string());
+const promptArguments = z
+  .custom<Record<string, string>>(
+    (value) =>
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.values(value).every((argument) => typeof argument === "string"),
+  )
+  .transform((value) => Object.fromEntries(Object.entries(value)))
+  .meta({
+    type: "object",
+    propertyNames: { type: "string" },
+    additionalProperties: { type: "string" },
+  });
 
 /** A tool the operator declares safe to call. */
 const toolProbe = z
@@ -49,6 +63,12 @@ const toolProbe = z
   .strict();
 const logProbe = toolProbe
   .extend({ level: z.enum(MCP_LOG_LEVELS).optional() })
+  .strict();
+const promptOverride = z
+  .object({
+    promptName: z.string(),
+    arguments: promptArguments.optional(),
+  })
   .strict();
 
 /** A current id, or a retired or removed one the engine maps or drops. */
@@ -73,6 +93,7 @@ const mcpOptions = {
   clientName: z.string().optional(),
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   inputRequiredProbe: toolProbe.optional(),
+  progressProbe: toolProbe.optional(),
   logProbe: logProbe.optional(),
   logLevelFilteringProbe: logProbe.optional(),
   fixtures: z
@@ -81,23 +102,31 @@ const mcpOptions = {
       promptGets: z
         .array(
           z
-            .object({ promptName: z.string(), arguments: headers.optional() })
+            .object({ promptName: z.string(), arguments: promptArguments.optional() })
             .strict()
         )
         .optional(),
     })
     .strict()
     .optional(),
+  promptOverrides: z
+    .partialRecord(z.enum(MCP_CHECK_IDS), promptOverride)
+    .optional(),
 };
 
 /**
  * Not carried: `signal` and `fetchFn` can't cross a process boundary;
  * `__suppressTelemetry` is set by hosts that count the run themselves;
- * `loggingCapabilityProbe`, the tool the logging-capability check calls, is
- * undocumented.
+ * `loggingCapabilityProbe`, `streamNotificationsProbe`, and
+ * `absentParamHeaderProbe` are Inspector inputs.
  */
 type JsOnly =
-  "signal" | "fetchFn" | "__suppressTelemetry" | "loggingCapabilityProbe";
+  | "signal"
+  | "fetchFn"
+  | "__suppressTelemetry"
+  | "loggingCapabilityProbe"
+  | "streamNotificationsProbe"
+  | "absentParamHeaderProbe";
 
 export const mcpConformanceConfig = z
   .object({ serverUrl: z.string(), ...mcpOptions })

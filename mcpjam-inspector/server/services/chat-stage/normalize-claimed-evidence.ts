@@ -105,6 +105,7 @@ export function normalizeSpans(spans: unknown): StageSpanLike[] {
     if (promptIndex !== undefined) entry.promptIndex = promptIndex;
     const mcpErrorCode = finiteNumber(span.mcpErrorCode);
     if (mcpErrorCode !== undefined) entry.mcpErrorCode = mcpErrorCode;
+    if (span.clientDenial === "refused") entry.clientDenial = "refused";
     normalized.push(entry);
   }
   return normalized;
