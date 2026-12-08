@@ -28,6 +28,21 @@ export type AuthRefreshSpanField = {
   failed?: true;
 };
 
+/**
+ * A tool call that stopped to wait for the user and finished in a later
+ * request, which is its own trace. Both spans carry the reason and share the
+ * tool call id.
+ */
+export type PauseSpanField = {
+  reason: "approval" | "question" | "sign_in" | "scope_step_up";
+  /** This span ended by stopping to wait. Not a failure. */
+  paused?: true;
+  /** This span ran after the wait. */
+  resumed?: true;
+  /** Ms from the pause to this run's start, 0 to 3,600,000; only with `resumed`. */
+  waitMs?: number;
+};
+
 export type McpCallSpanFields = {
   /** The failure cause: a JSON-RPC code, an HTTP status or a named value. */
   errorType?: string;
@@ -71,6 +86,8 @@ export type McpCallSpanFields = {
    * happened: some are never tied to a call (the backend's conventions doc).
    */
   authRefresh?: AuthRefreshSpanField;
+  /** The wait for the user this call stopped for, or ran after. */
+  pause?: PauseSpanField;
 };
 
 export type EvalTraceSpanInput = {

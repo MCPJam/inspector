@@ -395,6 +395,19 @@ describe("explicit chat selections", () => {
     expect(resolve(raw, { model, allowLocal: false, harnessId: "codex" }).ok).toBe(false);
     expect(resolve(raw, { allowLocal: false, harnessId: "cursor" }).ok).toBe(false);
   });
+  it("admits a claude.ai account choice only on a client whose runtime has its own account", () => {
+    const model = { id: "claude-web/opus-5.5", provider: "anthropic" };
+    const raw = {
+      modelId: model.id,
+      source: "account",
+      settings: { reasoningEffort: "high" },
+      fallback: { provider: "none", model: "none" },
+    };
+    expect(resolve(raw, { model, allowLocal: false, harnessId: "claude-web" })).toMatchObject({ ok: true, selection: raw });
+    expect(resolve(raw, { model, allowLocal: false, harnessId: "codex" }).ok).toBe(false);
+    expect(resolve(raw, { model, allowLocal: false }).ok).toBe(false);
+    expect(decideTurnRail({ selection: raw as RequestedModelSelection, model })).toBe("own-key");
+  });
   it("the explicit object overrides the host without rebinding its connection", () => {
     const raw = { ...inherited, connectionRef: { kind: "orgProvider", id: "other" } };
     expect(resolve(raw)).toEqual({ ok: true, selection: raw, requestSelection: raw });

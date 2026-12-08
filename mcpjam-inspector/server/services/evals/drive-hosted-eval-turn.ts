@@ -1,5 +1,6 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
 import { bindEvalModelToolApprovals, withEvalNativeModelApprovals } from "./model-tool-approvals";
+import { engineSpansOnRunClock, mergeHostedEvalSpans } from "./hosted-eval-spans";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { createConvexEvidenceReadTransport } from "../../utils/harness/harness-evidence-reader.js";
 import { expandPersistedRequestPayloads } from "@/shared/live-chat-trace";
@@ -100,6 +101,10 @@ import type { UsageTotals } from "./types";
 import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { harnessFailureEvidenceOf } from "../../utils/harness/harness-provider-error.js";
 import { WebClientRunError, webClientFailureEvidenceOf } from "../web-clients/web-client-harness-turn.js";
+import { isWebClientRuntimeId } from "@/shared/web-clients";
+import { webTurnEvidenceSteps } from "./web-turn-evidence.js";
+import type { WebTurnSteps } from "./web-turn-steps.js";
+import type { WebTurnVideos } from "./web-turn-video.js";
 
 type ToolCall = {
   toolName: string;
@@ -190,6 +195,10 @@ export interface HostedEvalTurnSinkContext {
 }
 
 export interface DriveHostedEvalTurnParams {
+  /** A web client case's steps on the vendor's App: holds each turn's page for them. */
+  webTurnSteps?: WebTurnSteps;
+  /** A web client iteration's video: collects each turn's. */
+  webTurnVideos?: WebTurnVideos;
   harnessExecutionTarget?: RunAssistantTurnOptions["harnessExecutionTarget"];
   promptIndex: number;
   prompt: string;
@@ -879,6 +888,12 @@ export async function driveHostedEvalTurn(
   // gives the parsed `{ code?, message, details? }` so failure branches can
   // surface the actual reason instead of the generic fallback.
   let lastEngineError: MCPJamEngineErrorEvent | undefined;
+  // Claude web and ChatGPT web draw their own Apps on the vendor's page.
+  const vendorDrawsApps = isWebClientRuntimeId(params.harness);
+  // The last prompt's page closes first: its windows would hold this turn's connector.
+  const webTurnSteps = vendorDrawsApps ? params.webTurnSteps : undefined;
+  const webTurnVideos = vendorDrawsApps ? params.webTurnVideos : undefined;
+  await webTurnSteps?.release();
   /**
    * What the run FROZE about evidence, as the mint reported it on this turn.
    *
@@ -1096,13 +1111,15 @@ export async function driveHostedEvalTurn(
       // actually rendered. SSE sinks compose around the browser hooks:
       // `onToolResult` SSE fires BEFORE the render so live consumers don't
       // wait on Chromium.
+      // A web client's site draws its own App, so MCPJam never renders a
+      // second copy that could act on the server (D12).
       onToolCall: (event) => {
-        browser.noteToolCallInput(event);
+        if (!vendorDrawsApps) browser.noteToolCallInput(event);
         sinks.onToolCall?.(event);
       },
       onToolResult: async (event) => {
         await sinks.onToolResult?.(event);
-        await browser.handleEngineToolResult(event);
+        if (!vendorDrawsApps) await browser.handleEngineToolResult(event);
       },
       ...(sinks.onStepFinish ? { onStepFinish: sinks.onStepFinish } : {}),
       onEngineError: (event: MCPJamEngineErrorEvent) => {
@@ -1112,6 +1129,12 @@ export async function driveHostedEvalTurn(
       // here as well as forwarded to the caller: this turn needs it to decide
       // whether to read evidence at all, and the caller needs it to decide how
       // the iteration is graded.
+      // A web client turn's pictures of the vendor's page join the steps, through the session's secrets guard.
+      onWebTurnEvidence: (event) =>
+        browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event).map((step) => browser.secrets.keep(step))),
+      ...(webTurnSteps ? { onWebTurnHeld: (held) => webTurnSteps.hold(held, browser) } : {}),
+      // A turn whose window wasn't recorded adds a note that says why.
+      ...(webTurnVideos ? { onWebTurnVideo: (video) => browser.browserInteractionSteps.push(...webTurnVideos.add(video)) } : {}),
       onHarnessEvidenceDecision: (decision) => {
         harnessEvidence = decision;
         params.onHarnessEvidenceDecision?.(decision);
@@ -1162,7 +1185,10 @@ export async function driveHostedEvalTurn(
   // one looked right.
   // Native SDK harnesses index a turn starting with one input message. The
   // trace starts that same message after all earlier prompts and results.
-  const engineSpans = (turnResult.turnTrace?.spans ?? []).map((span) =>
+  const engineSpans = engineSpansOnRunClock(
+    turnResult.turnTrace,
+    params.runStartedAt,
+  ).map((span) =>
     nativeSdkHarness
       ? {
           ...span,
@@ -1176,7 +1202,8 @@ export async function driveHostedEvalTurn(
         }
       : span,
   );
-  const turnSpans = [...traceCtx.recordedSpans, ...engineSpans];
+  // Each call once: the engine's span stays, the driver's copy goes.
+  const turnSpans = mergeHostedEvalSpans(traceCtx.recordedSpans, engineSpans);
   // The turn's OWN messages: the engine returns the full transcript, and
   // reconciling against all of it would try to match this turn's evidence
   // to earlier turns' calls. ONE slice, consumed by the reconciler, the

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CLAUDE_WEB_ORG_KEYS_REASON } from "@/shared/claude-web-models";
 import { preflightTargets, runPreflight } from "../suite-run-preflight";
 import type { EvalSuite } from "../../evals/types";
 
@@ -293,6 +294,24 @@ describe("a harness client under the policy", () => {
       ).toBeUndefined();
     },
   );
+
+  it("refuses Claude web, on a claude.ai account, only while the policy is on", () => {
+    const claudeWebProblems = (
+      orgConfig: Parameters<typeof runPreflight>[0]["orgConfig"],
+    ) =>
+      runPreflight({
+        serverRefs: [],
+        servers: {},
+        models: [
+          { model: "claude-web/opus-5.5", provider: "anthropic", harness: "claude-web" },
+          // A claude.ai model saved without its client is refused the same way.
+          { model: "claude-web/haiku-5.5", provider: "anthropic" },
+        ],
+        orgConfig,
+      }).orgConfigProblems;
+    expect(claudeWebProblems(strict)).toEqual([CLAUDE_WEB_ORG_KEYS_REASON]);
+    expect(claudeWebProblems({ providers: strict.providers })).toBeUndefined();
+  });
 
   it("decides a Cursor client on its key while its selection is unknown", () => {
     const cursorProblems = (readiness: "ready" | "missing") =>
