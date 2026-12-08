@@ -732,6 +732,7 @@ async function prepareWithReservedRuntime(outer: {
         sessionRecord.grantId = grantId;
       },
       restartWallClock: () => supervisor.restartWallClock(args.sessionId),
+      resetFirstGeneration: started?.resetFirstGeneration,
       rebindLease: (next) => {
         credential.rebind(next);
         sessionRecord.brokerRunId = next.runId;

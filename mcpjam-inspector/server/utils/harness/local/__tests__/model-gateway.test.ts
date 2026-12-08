@@ -815,6 +815,33 @@ describe("the host and path rules on their own", () => {
 });
 
 describe("holding a session parked on an approval", () => {
+  it("captures a new first generation when the same Codex gateway starts another prompt", async () => {
+    const g = await gateway({
+      upstreamBaseUrl: "https://api.example.test/web/harness/model-proxy/openai/v1",
+      fetchImpl: async (_url, init) => {
+        const { tools } = JSON.parse(String(init?.body));
+        return Response.json({ usage: { input_tokens: tools.length * 100 } });
+      },
+    });
+    const send = async (names: string[]) =>
+      (await fetch(`${g.baseUrl}/responses`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${g.sessionCapability}` },
+        body: JSON.stringify({
+          tools: names.map((name) => ({ type: "function", name, parameters: { type: "object" } })),
+        }),
+      })).json();
+
+    await send(["first"]);
+    expect(g.firstGeneration?.()).toMatchObject({ inlineSchemas: 1, inputTokens: 100 });
+    g.hold();
+    g.rebind(fakeLease("jti_next_prompt"));
+    g.resetFirstGeneration?.();
+    expect(g.firstGeneration?.()).toBeUndefined();
+    await send(["second", "third"]);
+    expect(g.firstGeneration?.()).toMatchObject({ inlineSchemas: 2, inputTokens: 200 });
+  });
+
   it("refuses model traffic while held, then forwards with the rebound lease on the same port", async () => {
     const seen: string[] = [];
     const g = await gateway({

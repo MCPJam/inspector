@@ -135,6 +135,7 @@ export interface LocalModelGateway {
   /** Revoke and close the listener. */
   close: () => Promise<void>;
   firstGeneration?: () => HarnessModelRequestReceipt | undefined;
+  resetFirstGeneration?: () => void;
   stats: () => {
     requests: number;
     rejected: number;
@@ -482,6 +483,9 @@ export async function startLocalModelGateway(
     },
     stats: () => ({ ...stats }),
     firstGeneration: () => firstGeneration && { ...firstGeneration },
+    resetFirstGeneration: () => {
+      firstGeneration = undefined;
+    },
   };
 }
 
