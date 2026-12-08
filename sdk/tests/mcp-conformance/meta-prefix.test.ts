@@ -125,6 +125,22 @@ describe("audit 6 metadata prefix labels", () => {
     expect(checks.map((c) => c.status)).toEqual(["passed", "passed", "failed"]);
   });
 
+  it("leaves an invalid trailing character to Audit 5", async () => {
+    const { checks } = await run(
+      "2025-11-25",
+      { "tools/list": { tools: [], _meta: { "com.a-0_/x": true } } },
+      ["meta-key-prefix-label-edges", ID]
+    );
+    expect(checks).toMatchObject([
+      {
+        id: "meta-key-prefix-label-edges",
+        status: "failed",
+        details: { key: "com.a-0_/x" },
+      },
+      { id: ID, status: "passed" },
+    ]);
+  });
+
   it("keeps the observed format grade when the shared Ping fails", async () => {
     const { methods, checks } = await run(
       "2025-11-25",
@@ -184,6 +200,10 @@ describe("audit 6 metadata prefix labels", () => {
       });
       expect(check).toMatchObject({
         status: "failed",
+        error: {
+          message:
+            'The _meta key "com.exa_mple/x" in tools/list has an invalid character inside the prefix label "exa_mple". Use only letters, digits and hyphens between the first and last characters.',
+        },
         details: {
           method: "tools/list",
           key: "com.exa_mple/x",
@@ -255,7 +275,7 @@ describe("audit 6 metadata prefix labels", () => {
     );
   }
 
-  it.each(["a.b+c.d/x", "bad name/x", "a.ñame/"])(
+  it.each(["a.b+c.d/x", "bad name/x", "a.eñame/"])(
     "rejects %s on a listed tool",
     (key) => {
       expect(
@@ -280,11 +300,15 @@ describe("audit 6 metadata prefix labels", () => {
     expect(
       grade({
         result: {
-          _meta: { "1com..example-/a_b": data },
+          _meta: {
+            "1com..example-/a_b": data,
+            "a.ñame/": true,
+            "a-0\u{1F642}/x": true,
+          },
           tools: [{ inputSchema: data }],
           structuredContent: data,
         },
       })
-    ).toMatchObject({ status: "passed", details: { prefixedKeys: 1 } });
+    ).toMatchObject({ status: "passed", details: { prefixedKeys: 3 } });
   });
 });

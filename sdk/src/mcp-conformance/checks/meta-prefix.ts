@@ -1,3 +1,8 @@
+/**
+ * MCP 2025-06-18, 2025-11-25 and 2026-07-28:
+ * https://modelcontextprotocol.io/specification/2025-11-25/basic/index#_meta
+ * "Labels MUST start with a letter and end with a letter or digit; interior characters can be letters, digits, or hyphens (`-`)."
+ */
 import { PROTOCOL_CHECK_CATALOG } from "../../conformance-catalog.js";
 import type { MCPCheckResult, MCPClientCheckDefinition } from "../types.js";
 import { eraForProtocolVersion } from "../validation.js";
@@ -55,12 +60,12 @@ export function gradeMetaPrefixes(
     const label = key
       .slice(0, slash)
       .split(".")
-      .find((part) => /[^A-Za-z0-9-]/.test(part));
+      .find((part) => /[^A-Za-z0-9-]/.test([...part].slice(1, -1).join("")));
     if (label !== undefined) {
       return failedResult(
         metadata,
         check.durationMs,
-        `The _meta key ${JSON.stringify(key)} in ${method} has an invalid prefix label ${JSON.stringify(label)}. Use only letters, digits and hyphens.`,
+        `The _meta key ${JSON.stringify(key)} in ${method} has an invalid character inside the prefix label ${JSON.stringify(label)}. Use only letters, digits and hyphens between the first and last characters.`,
         { method, key, label }
       );
     }

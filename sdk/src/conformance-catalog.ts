@@ -56,7 +56,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "meta-key-prefix-label-chars": {
     title: "Metadata Prefix Label Characters",
     description:
-      "The server uses only letters, digits and hyphens in each dot-separated label of a _meta key prefix.",
+      "Between the first and last characters of each label in a _meta key prefix, the server uses only letters, digits and hyphens.",
   },
   "logging-set-level": {
     title: "Logging Set Level",
