@@ -10,7 +10,9 @@ import { useMemo, useState, type MouseEvent } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { AlertTriangle, Loader2, Play, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ProjectLinkRowActions } from "@/components/sharing/project-link-share";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { resolveHostLogo } from "@/lib/host-logo";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { cn } from "@/lib/utils";
@@ -32,6 +34,7 @@ import type {
 } from "../evals/types";
 
 interface SuitesOverviewProps {
+  projectId?: string | null;
   environments?: readonly Pick<
     ProjectEnvironmentView,
     "environmentId" | "hostId" | "modelId"
@@ -68,7 +71,7 @@ const ACTION_COL = "flex w-40 shrink-0 items-center justify-end gap-1";
 export function ConnectedSuitesOverview({
   projectId,
   ...props
-}: SuitesOverviewProps & { projectId?: string | null }) {
+}: SuitesOverviewProps) {
   const { isAuthenticated } = useConvexAuth();
   const environments = useProjectEnvironments(projectId ?? null, {
     includeAdhoc: true,
@@ -81,6 +84,7 @@ export function ConnectedSuitesOverview({
   return (
     <SuitesOverview
       {...props}
+      projectId={projectId}
       environments={environments}
       hostNamesById={new Map(hosts.map((host) => [host.hostId, host.name]))}
       hostStylesById={
@@ -116,6 +120,7 @@ export function SuitesOverview(props: SuitesOverviewProps) {
 }
 
 function OverviewBody({
+  projectId,
   environments = [],
   hostNamesById = new Map(),
   hostStylesById = new Map(),
@@ -369,6 +374,16 @@ function OverviewBody({
                   onCancelRun={onCancelRun}
                   rerunningSuiteId={rerunningSuiteId}
                   cancellingRunId={cancellingRunId}
+                />
+                <ProjectLinkRowActions
+                  target={{
+                    projectId: entry.suite.projectId ?? projectId,
+                    resourceName: entry.suite.name || "Untitled suite",
+                    path: buildEvaluatePath({
+                      type: "suite-overview",
+                      suiteId: entry.suite._id,
+                    }),
+                  }}
                 />
                 {onDelete && (canDeleteSuite?.(entry.suite) ?? true) ? (
                   <RowDeleteControl
