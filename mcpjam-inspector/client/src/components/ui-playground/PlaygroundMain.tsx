@@ -2515,9 +2515,10 @@ export function PlaygroundMain({
       profile: previewedHost?.config, messages, status, pendingElicitations,
       respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
       appStepRecorder: appStepRecording,
+      refusesApprovals: () => Boolean(stoppedTurnSendBlock) || conversationSendBlockedRef.current,
     });
   }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
-    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, stoppedTurnSendBlock, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
@@ -7284,12 +7285,12 @@ export function PlaygroundMain({
                       restoringTarget === null &&
                       !studyComposerBlocked
                     }
-                    onToolApprovalResponse={(response) => {
-                      if (!conversationSendBlockedRef.current)
-                        return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
+                    onToolApprovalResponse={stoppedTurnSendBlock ? undefined : (response) =>
+                      conversationSendBlockedRef.current
+                        ? Promise.resolve(false)
+                        : playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
                           ...response, kind: "decide", request,
-                        }));
-                    }}
+                        }))}
                     toolRenderOverrides={mergedToolRenderOverrides}
                     mcpToolResultImageRendering={
                       effectiveMcpToolResultImageRendering
@@ -8331,9 +8332,11 @@ export function PlaygroundMain({
       <ElicitationRequestDialog
         key={pendingElicitations[0]?.rendezvousId ?? "none"}
         request={pendingElicitations[0] ?? null}
-        onRespond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
-          kind: "answer", request, action: answer.action, content: answer.content,
-        }))}
+        onRespond={async (answer) => {
+          await playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+            kind: "answer", request, action: answer.action, content: answer.content,
+          }));
+        }}
         loading={elicitationResponding}
       />
       <PlaygroundLocalElicitation
