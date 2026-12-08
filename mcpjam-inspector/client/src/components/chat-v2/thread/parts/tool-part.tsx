@@ -80,7 +80,7 @@ import { webSearchRefusalCodeOf } from "@/lib/web-search-refusal";
 import { WebSearchRefusalNotice } from "./web-search-refusal-notice";
 
 import { ToolApprovalCard, type ApprovalVisualState } from "./tool-approval-card";
-import { STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
+import { REVOKED_LOCAL_FOLDER_APPROVAL_REASON, STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
 
 export function ToolPart({
   part,
@@ -247,7 +247,8 @@ export function ToolPart({
   const toolState = getToolStateMeta(state);
   const StatusIcon = toolState?.Icon;
   const approvalStopped = part.state === "output-denied" &&
-    part.approval?.reason === STOPPED_HARNESS_APPROVAL_REASON;
+    (part.approval?.reason === STOPPED_HARNESS_APPROVAL_REASON ||
+      part.approval?.reason === REVOKED_LOCAL_FOLDER_APPROVAL_REASON);
   const themeMode = usePreferencesStore((s) => s.themeMode);
   const scenarioHostTheme = useScenarioHostTheme();
   const resolvedThemeMode = scenarioHostTheme ?? themeMode;

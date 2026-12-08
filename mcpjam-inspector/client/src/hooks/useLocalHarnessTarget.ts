@@ -544,7 +544,10 @@ export function useLocalHarnessController(
   }, [consent]);
 
   useEffect(() => {
-    const recheck = () => setExpiryCheckedAt(Date.now());
+    const recheck = () => {
+      setExpiryCheckedAt(Date.now());
+      setRefreshToken((n) => n + 1);
+    };
     window.addEventListener("focus", recheck);
     document.addEventListener("visibilitychange", recheck);
     window.addEventListener("online", recheck);
@@ -581,7 +584,7 @@ export function useLocalHarnessController(
     return () => {
       cancelled = true;
     };
-  }, [offerable, inScope, refreshToken, projectId, harnessId, availabilityScope]);
+  }, [offerable, inScope, refreshToken, consentSnapshot, projectId, harnessId, availabilityScope]);
 
   // Re-read on remount, focus and reconnect. Cheap, and it is what makes a
   // second window notice the first one's finished install.

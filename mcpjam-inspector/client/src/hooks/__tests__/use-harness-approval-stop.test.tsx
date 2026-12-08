@@ -16,10 +16,10 @@ const pending: UIMessage[] = [{ id: "assistant", role: "assistant", parts: [
 ] }];
 const owner = { projectId: "project", harnessId: "opencode" as const, chatSessionId: "chat" };
 
-function useTestChat() {
+function useTestChat(localConsentRevoked = false) {
   const dispatchBlocked = useRef(false);
   const [messages, setMessages] = useState(pending);
-  return { messages, dispatchBlocked, ...useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked }) };
+  return { messages, dispatchBlocked, ...useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked, localConsentRevoked }) };
 }
 
 beforeEach(() => {
@@ -28,6 +28,22 @@ beforeEach(() => {
 });
 
 describe("hosted harness approval Stop", () => {
+  it("closes the local approval and cancels its checkpoint without submitting a decision after revocation", () => {
+    const { result, rerender } = renderHook(({ revoked }) => useTestChat(revoked), {
+      initialProps: { revoked: false },
+    });
+    expect(result.current.messages[0].parts[1]).toMatchObject({ state: "approval-requested" });
+    rerender({ revoked: true });
+    expect(result.current.messages[0].parts[1]).toMatchObject({
+      state: "output-denied",
+      approval: { approved: false, reason: "Local folder consent was revoked." },
+    });
+    expect(lastAssistantMessageIsCompleteWithApprovalResponses({ messages: result.current.messages })).toBe(false);
+    expect(db.mutation).toHaveBeenCalledWith(expect.anything(), { ...owner, approvalIds: ["approval"] });
+    rerender({ revoked: false });
+    expect(result.current.messages[0].parts[1]).toMatchObject({ state: "output-denied" });
+  });
+
   it("waits for durable cancellation and does not synthesize a Deny continuation", async () => {
     const { result } = renderHook(useTestChat);
     expect(result.current.canStopApproval).toBe(true);

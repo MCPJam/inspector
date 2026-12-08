@@ -643,6 +643,7 @@ export interface UseChatSessionOptions {
    */
   localHarnessExecution?: {
     requested: boolean;
+    consentRevoked?: boolean;
     resolveSendTarget: () => {
       serverAuthorized?: boolean;
       target: LocalHarnessTargetIds;
@@ -7424,6 +7425,7 @@ export function useChatSession(
    */
   const { canStopApproval, stopApproval, stopActiveTurn, stopping: stoppingHarness, stopFailed } = useHarnessApprovalStop({
     owner: directHarnessOwner,
+    localConsentRevoked: localHarnessExecution?.consentRevoked === true,
     dispatchBlocked: harnessStopBlockedRef,
     messages,
     setMessages,

@@ -6,7 +6,7 @@ import { makeFunctionReference } from "convex/server";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
 import { toast } from "sonner";
 import { reportCaught } from "@/lib/error-reporting";
-import { STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
+import { REVOKED_LOCAL_FOLDER_APPROVAL_REASON, STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
 
 type Owner = { projectId: string; harnessId: Harness; chatSessionId: string };
 const cancelledQuery = makeFunctionReference<"query", Owner, string[]>(
@@ -109,18 +109,19 @@ export function pendingHarnessApprovalIds(messages: UIMessage[]): string[] {
   ));
 }
 
-export function closeCancelledHarnessApprovals(messages: UIMessage[], ids: string[]): UIMessage[] {
+export function closeCancelledHarnessApprovals(messages: UIMessage[], ids: string[], reason = STOPPED_HARNESS_APPROVAL_REASON): UIMessage[] {
   return messages.map((message) => ({ ...message, parts: message.parts.map((part) =>
     isToolUIPart(part) && part.state === "approval-requested" && ids.includes(part.approval.id)
       ? { ...part, state: "output-denied" as const,
-          approval: { ...part.approval, approved: false as const, reason: STOPPED_HARNESS_APPROVAL_REASON } }
+          approval: { ...part.approval, approved: false as const, reason } }
       : part,
   ) }));
 }
 
-export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked }: {
+export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchBlocked, localConsentRevoked = false }: {
   dispatchBlocked: { current: boolean };
   owner: Owner | null;
+  localConsentRevoked?: boolean;
   messages: UIMessage[];
   setMessages: Dispatch<SetStateAction<UIMessage[]>>;
 }) {
@@ -132,12 +133,26 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
   const stopGeneration = useRef(0);
   useLayoutEffect(() => { currentOwner.current = ownerKey; stopGeneration.current++; dispatchBlocked.current = false; setStopping(false); setStopFailed(false); }, [ownerKey, dispatchBlocked]);
   const inFlight = useRef(false);
-  const approvalIds = useMemo(() => owner ? pendingHarnessApprovalIds(messages) : [], [messages, owner]);
+  const approvalIds = useMemo(() => owner || localConsentRevoked ? pendingHarnessApprovalIds(messages) : [], [messages, owner, localConsentRevoked]);
   const approvalIdsKey = JSON.stringify(approvalIds);
-
+  const currentApprovalIds = useRef(approvalIds);
+  currentApprovalIds.current = approvalIds;
   // Rehydrating a saved transcript must not restore an ended approval card.
   useEffect(() => {
-    if (!owner || approvalIdsKey === "[]") return;
+    if (approvalIdsKey === "[]") return;
+    if (localConsentRevoked) {
+      const ids = currentApprovalIds.current;
+      setMessages((current) => closeCancelledHarnessApprovals(
+        current, ids, REVOKED_LOCAL_FOLDER_APPROVAL_REASON,
+      ));
+      if (owner) {
+        void convex.mutation(cancelMutation, { ...owner, approvalIds: ids }).catch((error: unknown) => {
+          reportCaught(error, { source: "local_harness_consent_cancel_approval" });
+        });
+      }
+      return;
+    }
+    if (!owner) return;
     let active = true;
     void convex.query(cancelledQuery, owner).then((ids) => {
       if (active && ids?.length) {
@@ -148,10 +163,10 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
       reportCaught(error, { source: "harness_cancelled_approvals" });
     });
     return () => { active = false; };
-  }, [convex, owner, approvalIdsKey, setMessages]);
+  }, [convex, owner, approvalIdsKey, setMessages, localConsentRevoked]);
 
   const stopApproval = useCallback(async () => {
-    if (!owner || !approvalIds.length || inFlight.current) return;
+    if (!owner || localConsentRevoked || !approvalIds.length || inFlight.current) return;
     inFlight.current = true;
     setStopping(true);
     try {
@@ -169,7 +184,7 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
       inFlight.current = false;
       setStopping(false);
     }
-  }, [convex, owner, ownerKey, approvalIds, setMessages]);
+  }, [convex, owner, ownerKey, approvalIds, setMessages, localConsentRevoked]);
 
   const stopActiveTurn = useCallback(async (requestId: string) => {
     if (!owner) return;
@@ -202,5 +217,5 @@ export function useHarnessApprovalStop({ owner, messages, setMessages, dispatchB
     }
   }, [convex, owner, ownerKey, messages, setMessages, dispatchBlocked]);
 
-  return { stopActiveTurn, stopFailed, canStopApproval: Boolean(owner && approvalIds.length), stopping, stopApproval };
+  return { stopActiveTurn, stopFailed, canStopApproval: Boolean(owner && !localConsentRevoked && approvalIds.length), stopping, stopApproval };
 }

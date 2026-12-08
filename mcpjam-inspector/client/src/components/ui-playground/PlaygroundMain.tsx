@@ -104,7 +104,8 @@ import {
 import { openChatDeepLink } from "@/components/host-workspace/chat-deep-links";
 import { ChatDeepLinkProvider } from "@/components/chat-v2/thread/chat-links";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
-import { ensureLocalHarnessReady, type LocalHarnessConsentExpectations } from "@/lib/local-harness-consent";
+import { ensureLocalHarnessReady, LocalFolderConsentRevokedError, type LocalHarnessConsentExpectations } from "@/lib/local-harness-consent";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
 import { resolveRestoredModel } from "@/lib/model-selection";
 import {
@@ -1336,6 +1337,8 @@ export function PlaygroundMain({
   });
   const localHarnessRequested =
     localHarnessInScope && localHarness.requestedTarget === "local-native";
+  const localFolderConsentRevoked =
+    localHarnessInScope && localHarness.availability?.consentRevoked === true;
   const initialLocalHarnessSetup =
     localHarness.availability?.setupAvailable === true &&
     localHarness.availability.preferredVenue !== "local";
@@ -1343,9 +1346,10 @@ export function PlaygroundMain({
   const localHarnessExecutionOption = useMemo(
     () => ({
       requested: localHarnessRequested,
+      consentRevoked: localFolderConsentRevoked,
       resolveSendTarget: localHarnessResolveSendTarget,
     }),
-    [localHarnessRequested, localHarnessResolveSendTarget],
+    [localHarnessRequested, localFolderConsentRevoked, localHarnessResolveSendTarget],
   );
   // A client chat composes its plugins unless an explicit environment owns them.
   // Plugins reach a turn only through an environment, so a chat in a project
@@ -1714,6 +1718,11 @@ export function PlaygroundMain({
       composerOnResetRef.current();
     },
   });
+
+  const formattedChatError = useMemo(() => formatErrorMessage(error), [error]);
+  const consentRevokedError =
+    localHarnessInScope && formattedChatError?.code === LOCAL_FOLDER_CONSENT_REVOKED;
+  const refreshLocalHarness = localHarness.refresh;
 
   const onOAuthRequired = tester?.onOAuthRequired;
   const reportedOAuthErrorRef = useRef<unknown>(null);
@@ -2515,9 +2524,9 @@ export function PlaygroundMain({
       profile: previewedHost?.config, messages, status, pendingElicitations,
       respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
       appStepRecorder: appStepRecording,
-      refusesApprovals: () => Boolean(stoppedTurnSendBlock) || conversationSendBlockedRef.current,
+      refusesApprovals: () => localFolderConsentRevoked || Boolean(stoppedTurnSendBlock) || conversationSendBlockedRef.current,
     });
-  }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
+  }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, localFolderConsentRevoked, messages, multiHostProjectId, pendingElicitations,
     playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, stoppedTurnSendBlock, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
@@ -2972,6 +2981,7 @@ export function PlaygroundMain({
       byColumn.set(column.compareId, {
         requested:
           columnInScope && localHarness.requestedTarget === "local-native",
+        consentRevoked: columnInScope && localFolderConsentRevoked,
         resolveSendTarget: localHarnessResolveSendTarget,
       });
     }
@@ -2981,6 +2991,7 @@ export function PlaygroundMain({
     isSharedSession,
     replayingAnotherUsersThread,
     localHarness.requestedTarget,
+    localFolderConsentRevoked,
     localHarnessResolveSendTarget,
     previewedHarnessId,
   ]);
@@ -3209,11 +3220,12 @@ export function PlaygroundMain({
    * the disabled Send is never unexplained.
    */
   const localHarnessBlocksSend =
-    localHarnessRequested &&
-    (localHarness.availability?.status === "ownership-unprovable" ||
-      localHarness.phase === "installing" ||
-      localHarness.phase === "authorizing" ||
-      localHarness.phase === "unavailable");
+    localFolderConsentRevoked ||
+    (localHarnessRequested &&
+      (localHarness.availability?.status === "ownership-unprovable" ||
+        localHarness.phase === "installing" ||
+        localHarness.phase === "authorizing" ||
+        localHarness.phase === "unavailable"));
   // Out of credits, a send on a locked MCPJam model could only be refused, so
   // every send path (composer, starter prompts, fullscreen, edits) is off and
   // Send says why. A compare grid drops locked models itself.
@@ -5093,13 +5105,15 @@ export function PlaygroundMain({
     onAcknowledged: localHarness.refresh,
   });
   useEffect(() => {
-    if (
+    if (consentRevokedError) {
+      refreshLocalHarness();
+    } else if (
       localHarnessRequested &&
       error?.message.includes("auto-approve-consent-required")
     ) {
       void localAutoApprove.request();
     }
-  }, [error, localHarnessRequested, localAutoApprove.request]);
+  }, [error, consentRevokedError, refreshLocalHarness, localHarnessRequested, localAutoApprove.request]);
 
   // Handle follow-up messages from widgets
   const ensureLocalHarnessReadyForSend =
@@ -5146,6 +5160,10 @@ export function PlaygroundMain({
         return action !== "send" || await localAutoApprove.ensure();
       } catch (error) {
         if (signal?.aborted) return false;
+        if (error instanceof LocalFolderConsentRevokedError) {
+          refreshLocalHarness();
+          return false;
+        }
         toast.error(
           error instanceof Error
             ? error.message
@@ -5166,6 +5184,7 @@ export function PlaygroundMain({
       localHarness.harnessId,
       localHarness.harnessName,
       localHarness.beginSetup,
+      refreshLocalHarness,
       localAutoApprove.ensure,
     ],
   );
@@ -6300,7 +6319,9 @@ export function PlaygroundMain({
     handleSendFollowUp,
   ]);
 
-  const errorMessage = formatErrorMessage(error);
+  const errorMessage = consentRevokedError && localFolderConsentRevoked
+    ? null
+    : formattedChatError;
 
   // The organization AI-key policy's two temporary refusals
   // (`ai_key_policy_unavailable`, `provider_unavailable`) lift on their own, so
@@ -6613,7 +6634,7 @@ export function PlaygroundMain({
    * and hide the control that re-enables it.
    */
   const openLocalHarnessSetup = () => {
-    if (initialLocalHarnessSetup) {
+    if (initialLocalHarnessSetup || localFolderConsentRevoked) {
       setLocalHarnessDialog({ trigger: "setup" });
       return;
     }
@@ -6621,7 +6642,7 @@ export function PlaygroundMain({
   };
   const localHarnessNotice =
     localHarnessInScope &&
-    (localHarness.phase !== "unavailable" || localHarnessRequested) ? (
+    (localHarness.phase !== "unavailable" || localHarnessRequested || localFolderConsentRevoked) ? (
       <LocalHarnessComposerNotice
         controller={
           localHarnessPreparing
@@ -7285,7 +7306,7 @@ export function PlaygroundMain({
                       restoringTarget === null &&
                       !studyComposerBlocked
                     }
-                    onToolApprovalResponse={stoppedTurnSendBlock ? undefined : (response) =>
+                    onToolApprovalResponse={localFolderConsentRevoked || stoppedTurnSendBlock ? undefined : (response) =>
                       conversationSendBlockedRef.current
                         ? Promise.resolve(false)
                         : playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
