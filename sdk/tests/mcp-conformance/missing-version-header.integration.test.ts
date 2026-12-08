@@ -37,7 +37,14 @@ interface SentRequest {
 interface FakeServerOptions {
   /** How the server answers a request with no MCP-Protocol-Version header. */
   missing?:
-    "reject" | "status200" | "code32600" | "serve" | "bare400" | "gateway502";
+    | "reject"
+    | "status200"
+    | "code32600"
+    | "serve"
+    | "bare400"
+    | "gateway502"
+    | "hang"
+    | "unreachable";
   /** Every request answers this status with a JSON body (a login wall). */
   status?: number;
   /** `supportedVersions` in the server/discover result. */
@@ -68,7 +75,7 @@ async function run(options: FakeServerOptions = {}): Promise<{
     protocolVersion: options.protocolVersion ?? MODERN,
     checkIds: [ID],
     readinessIds: [],
-    checkTimeout: 5_000,
+    checkTimeout: options.missing === "hang" ? 300 : 5_000,
     ...(options.customHeaders ? { customHeaders: options.customHeaders } : {}),
     fetchFn: async (_input, init) => {
       const headers = Object.fromEntries(new Headers(init?.headers).entries());
@@ -109,6 +116,16 @@ async function run(options: FakeServerOptions = {}): Promise<{
         error: { code, message: "Missing MCP-Protocol-Version header" },
       });
       switch (missing) {
+        case "hang":
+          return await new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(
+                new DOMException("The operation was aborted.", "AbortError")
+              )
+            );
+          });
+        case "unreachable":
+          throw new TypeError("fetch failed");
         case "reject":
           return json(400, refusal(-32020));
         case "status200":
@@ -227,6 +244,17 @@ describe("S048 missing MCP-Protocol-Version header rejected", () => {
     const { check } = await run({ missing: "reject", discover: "error500" });
     expect(check.status).toBe("passed");
   });
+
+  it.each(["hang", "unreachable"] as const)(
+    "could not run when the probe gets no answer (%s)",
+    async (missing) => {
+      const { check } = await run({ missing });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.error?.message).toMatch(
+        missing === "hang" ? /did not answer within/ : /could not be reached/
+      );
+    }
+  );
 
   it("W1: could not run when the server answers 401", async () => {
     const { check } = await run({ status: 401 });

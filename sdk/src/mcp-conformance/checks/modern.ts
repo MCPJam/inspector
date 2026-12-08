@@ -1964,15 +1964,28 @@ async function runMissingVersionHeaderCheck(
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-missing-version-header-rejected"];
   const startedAt = Date.now();
-  // An operator's custom header must not put back the one left out.
-  const result = await modernProbe(
-    withoutCustomHeader(ctx, "MCP-Protocol-Version"),
-    {
-      id: 7260,
-      method: "server/discover",
-      omitHeaders: ["MCP-Protocol-Version"],
+  let result: RawHttpResult;
+  try {
+    // An operator's custom header must not put back the one left out.
+    result = await modernProbe(
+      withoutCustomHeader(ctx, "MCP-Protocol-Version"),
+      {
+        id: 7260,
+        method: "server/discover",
+        omitHeaders: ["MCP-Protocol-Version"],
+      }
+    );
+  } catch (thrown) {
+    ctx.config.signal?.throwIfAborted();
+    // The server never judged the header. A timeout is handled by the caller.
+    if (isUnreachable(thrown)) {
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached: ${errorMessage(thrown)}`
+      );
     }
-  );
+    throw thrown;
+  }
   const error = jsonRpcError(result);
 
   if (answeredInFrontOfServer(result, 400)) {
@@ -3331,7 +3344,10 @@ async function runModernCheck(
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
     case "modern-missing-version-header-rejected":
-      return await runMissingVersionHeaderCheck(ctx, state);
+      // A probe with no answer saw no refusal and no result: no failure.
+      return await couldNotRunOnTimeout(MODERN_CHECK_METADATA[id], ctx.config, () =>
+        runMissingVersionHeaderCheck(ctx, state)
+      );
     case "modern-header-names-case-insensitive":
       return await runHeaderCaseInsensitivityCheck(ctx);
     case "modern-unsupported-version-error":
