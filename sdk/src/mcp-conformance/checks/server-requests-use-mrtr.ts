@@ -29,7 +29,13 @@ import {
   readInputRequests,
   type InputRequestDeps,
 } from "./input-request-kinds.js";
-import { couldNotRunResult, failedResult, passedResult } from "./helpers.js";
+import {
+  couldNotRunResult,
+  errorMessage,
+  failedResult,
+  passedResult,
+} from "./helpers.js";
+import { isUnreachable } from "./request-errors.js";
 
 type CheckMetadata = Parameters<typeof passedResult>[0];
 
@@ -75,18 +81,48 @@ function messagesOn(result: RawHttpResult): unknown[] {
   return jsonRpcMessages(delivered(result));
 }
 
-/** JSON-RPC requests on the answers: a string `method` and an `id`. */
+/**
+ * JSON-RPC requests on the answers: `jsonrpc: "2.0"`, a string `method` and
+ * an `id`. JSON without that envelope (a gateway's own) is not one.
+ */
 export function serverRequestsOn(
   answers: readonly RawHttpResult[]
 ): ServerRequestSeen[] {
   return answers.flatMap((round) =>
     messagesOn(round).flatMap((message) => {
       const record = asRecord(message);
-      return typeof record?.method === "string" && "id" in record
+      return record?.jsonrpc === "2.0" &&
+        typeof record.method === "string" &&
+        "id" in record
         ? [{ method: record.method, id: record.id }]
         : [];
     })
   );
+}
+
+/** Stops the tool calls: an answer already carried a server request. */
+class RequestAlreadySeen extends Error {
+  constructor() {
+    super("The server sent its own request, so the tool is not called again");
+  }
+}
+
+/**
+ * Keeps each HTTP answer the calls get in `seen` (a header retry's first
+ * answer too), and stops at the first one that carries a server request.
+ * That already fails the check, so the tool, which may have side effects, is
+ * not called again by a `requestState` retry or a header retry.
+ */
+export function answerRecorder(
+  seen: RawHttpResult[]
+): Pick<RawHttpResult[], "push"> {
+  return {
+    push(...results) {
+      seen.push(...results);
+      if (serverRequestsOn(results).length > 0) throw new RequestAlreadySeen();
+      return seen.length;
+    },
+  };
 }
 
 /** The Fail for requests the server sent of its own, if it sent any. */
@@ -130,8 +166,8 @@ export async function runServerRequestsUseMrtrCheck(
   } catch (error) {
     // A cancelled run ends here, without a grade.
     deps.signal?.throwIfAborted();
-    // A later round timed out or broke, but a request already sent still
-    // fails the check.
+    // A request already sent fails the check: the calls stopped at it
+    // (`answerRecorder`), or a later round timed out or broke.
     const toolName = deps.probe?.toolName;
     const failed =
       toolName === undefined
@@ -144,6 +180,12 @@ export async function runServerRequestsUseMrtrCheck(
             deps.seen
           );
     if (failed) return failed;
+    if (isUnreachable(error)) {
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached, so how it asks for input was not seen: ${errorMessage(error)}`
+      );
+    }
     throw error;
   }
   if ("done" in called) return called.done;
@@ -184,6 +226,19 @@ export async function runServerRequestsUseMrtrCheck(
         ...details,
         ...(result.bodyError ? { bodyError: result.bodyError } : {}),
       }
+    );
+  }
+
+  // A tool error is not graded, even one that also carries inputRequests.
+  const payload = jsonRpcResult(result);
+  if (payload?.resultType === "input_required" && payload.isError === true) {
+    return (
+      (await deps.badArgs(toolName, answer.probe.arguments, result.status)) ??
+      couldNotRunResult(
+        meta,
+        `Tool "${toolName}" answered input_required with isError: true, a tool error, so how it asks for input was not graded`,
+        { ...details, toolError: true }
+      )
     );
   }
 

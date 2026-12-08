@@ -60,6 +60,8 @@ interface Stream {
   refuse?: { status: number; code: number; message: string };
   /** Close the stream before the blank line that ends the answer's event. */
   cutAnswer?: boolean;
+  /** HTTP status of the stream answer (default 200). */
+  httpStatus?: number;
 }
 
 /**
@@ -83,6 +85,8 @@ async function run(
     hang?: "tools/call";
     hangFrom?: number;
     checkTimeout?: number;
+    /** `tools/call` never reaches the server. */
+    unreachable?: boolean;
   } = {}
 ): Promise<{ check: MCPCheckResult; calls: Json[] }> {
   const handler = createMrtrFixtureHandler();
@@ -123,6 +127,9 @@ async function run(
           if (init?.signal?.aborted) abort();
           init?.signal?.addEventListener("abort", abort);
         });
+      }
+      if (method === "tools/call" && options.unreachable) {
+        throw new TypeError("fetch failed");
       }
       if (method === "tools/call" && options.error) {
         const id = (await request.clone().json()).id;
@@ -173,7 +180,10 @@ async function run(
         ? event(reply).trimEnd()
         : event(reply);
       const body = stream.noAnswer ? frames : frames + answerEvent;
-      return new Response(body, { status: refuse?.status, headers: sse });
+      return new Response(body, {
+        status: refuse?.status ?? stream.httpStatus,
+        headers: sse,
+      });
     },
   }).run();
   const check = result.checks.find((entry) => entry.id === ID);
@@ -274,7 +284,7 @@ describe("S501: the server asks for input inside an input_required answer", () =
     expect(calls[1]?.requestState).toBe("only-state");
   });
 
-  it("fails a request already sent when the retry after it times out", async () => {
+  it("fails at a request before a requestState-only answer, without the retry", async () => {
     const { check, calls } = await run({
       rewrite: () => ({ resultType: "input_required", requestState: "s-1" }),
       stream: (round) => (round === 0 ? { before: [ELICIT] } : undefined),
@@ -285,10 +295,11 @@ describe("S501: the server asks for input inside an input_required answer", () =
     expect(check.details?.serverRequests).toEqual([
       { method: "elicitation/create", id: "srv-1" },
     ]);
-    expect(calls).toHaveLength(2);
+    // The grade is known, so the tool is not called again.
+    expect(calls).toHaveLength(1);
   });
 
-  it("fails a request on an answer a header retry replaced", async () => {
+  it("fails at a request on an answer refused for its headers, without a header retry", async () => {
     const { check, calls } = await run({
       stream: (round) =>
         round === 0
@@ -302,7 +313,8 @@ describe("S501: the server asks for input inside an input_required answer", () =
     expect(check.details?.serverRequests).toEqual([
       { method: "elicitation/create", id: "srv-1" },
     ]);
-    expect(calls).toHaveLength(2);
+    // The grade is known, so the tool is not called again.
+    expect(calls).toHaveLength(1);
   });
 
   it("could not run when the stream ends before its answer and carried no request", async () => {
@@ -343,6 +355,32 @@ describe("S501: the server asks for input inside an input_required answer", () =
       }),
     });
     expect(verdict(check)).toBe("passed");
+  });
+
+  it("does not count a gateway's own JSON frame as a server request", async () => {
+    // No `jsonrpc` envelope: something in front of the server sent it.
+    const { check } = await run({
+      stream: () => ({
+        before: [{ method: "POST", id: "gateway-trace" }],
+        noAnswer: true,
+        httpStatus: 502,
+      }),
+    });
+    expect(verdict(check)).toBe("could-not-run");
+  });
+
+  it("could not run, not failed, when the server cannot be reached", async () => {
+    const { check } = await run({ unreachable: true });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("could not be reached");
+  });
+
+  it("could not run on an input_required answer that is a tool error", async () => {
+    const { check } = await run({
+      rewrite: (result) => ({ ...result, isError: true }),
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details).toMatchObject({ toolError: true });
   });
 
   it("could not run when a held-open stream carried no request", async () => {

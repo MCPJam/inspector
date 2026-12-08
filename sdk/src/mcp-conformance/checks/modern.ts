@@ -120,7 +120,10 @@ import {
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
-import { runServerRequestsUseMrtrCheck } from "./server-requests-use-mrtr.js";
+import {
+  answerRecorder,
+  runServerRequestsUseMrtrCheck,
+} from "./server-requests-use-mrtr.js";
 import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
@@ -635,7 +638,8 @@ async function modernToolCall(
   ctx: RawHttpCheckContext,
   state: ModernRunState,
   options: Parameters<typeof modernProbe>[1] & { name: string },
-  attempts?: RawHttpResult[]
+  /** Gets every answer, a header retry's first one too; may throw to stop. */
+  attempts?: Pick<RawHttpResult[], "push">
 ): Promise<RawHttpResult> {
   const toolName = options.name;
   return await mirroredToolCall({
@@ -1705,7 +1709,7 @@ async function runServerRequestsUseMrtr(
             clientCapabilities: INPUT_REQUEST_CAPABILITIES,
             observeSse: true,
           },
-          seen
+          answerRecorder(seen)
         ),
       badArgs: (tool, args, status) =>
         badArgsResult(
