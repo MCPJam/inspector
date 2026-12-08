@@ -51,7 +51,7 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
   deps: {
     fixtures: readonly ParamHeaderToolCall[];
     listing: {
-      tools: readonly { name: string; inputSchema?: unknown }[];
+      tools: readonly { name?: unknown; inputSchema?: unknown }[];
       complete: boolean;
     };
     send: (
@@ -63,6 +63,7 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
 ): Promise<MCPCheckResult> {
   let available = false;
   for (const { name, inputSchema } of deps.listing.tools) {
+    if (typeof name !== "string") continue;
     const scan = scanXMcpHeaderDeclarations(inputSchema);
     if (!scan.valid || scan.declarations.some(({ type }) => type === "number")) continue;
     const optional = scan.declarations.filter(({ path }) =>
