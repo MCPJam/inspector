@@ -868,7 +868,7 @@ describe("a refused box provision", () => {
     expect(body.code).toBe("RATE_LIMITED");
     expect(body.details).toMatchObject({
       reason: "PLAYGROUND_SANDBOX_PROVISION_FAILED",
-      code: "at_capacity",
+      code: "sandbox_at_capacity",
     });
     expect(response.headers.get("retry-after")).toBe("3");
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();

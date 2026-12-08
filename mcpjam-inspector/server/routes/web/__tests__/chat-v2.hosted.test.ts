@@ -2322,6 +2322,40 @@ describe("web routes — chat-v2 hosted mode", () => {
       expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [503, "at_capacity", 503],
+      [400, undefined, 502],
+      [503, undefined, 502],
+      [409, "provider_internal", 502],
+    ])(
+      "sanitizes a Playground sandbox refusal (%s, %s)",
+      async (status, code, expectedStatus) => {
+        vi.mocked(acquirePlaygroundHarnessBox).mockResolvedValueOnce({
+          ok: false,
+          refusal: {
+            status,
+            ...(code ? { code } : {}),
+            error: "Uncaught ProviderProvisionError: see https://e2b.dev/docs/billing at provision (../../convex/lib/computerProviders/e2b.ts:510:8)",
+          },
+        });
+        const response = await post({}, claudeCode);
+        const body = await response.json();
+        expect(JSON.stringify(body)).not.toMatch(
+          /ProviderProvisionError|e2b\.dev|convex\/lib|provider_internal|"at_capacity"/,
+        );
+        expect(response.status).toBe(expectedStatus);
+        expect(body.message).toBe(
+          expectedStatus === 503
+            ? "Sandboxes are busy right now. Please try again in a moment."
+            : "Couldn't start a sandbox. Please try again.",
+        );
+        expect(body.details.code).toBe(
+          expectedStatus === 503 ? "sandbox_at_capacity" : undefined,
+        );
+        expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
+      },
+    );
+
     it("an operator state (broker delivery off) stays 503; a turn setting is 422 FEATURE_NOT_SUPPORTED", async () => {
       checkHarnessRuntimeAvailableMock.mockReturnValueOnce({
         ok: false,
