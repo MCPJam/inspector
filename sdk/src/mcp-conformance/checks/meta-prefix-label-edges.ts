@@ -26,20 +26,27 @@ const metadata = {
   ...PROTOCOL_CHECK_CATALOG[ID],
 } as const;
 
-// The client already captured discovery and the lists. When selected alone
-// on 2025, collect the same ping reply the normal core run would see.
 export const META_PREFIX_LABEL_EDGES_CHECK: MCPClientCheckDefinition = {
   ...metadata,
   async run(ctx) {
     const start = Date.now();
-    try {
-      if (needsMetadataPing(ctx)) await pingForMetadata(ctx);
-    } catch (error) {
-      ctx.config.signal?.throwIfAborted();
-      return couldNotRunResult(metadata, "Could not read the ping reply.", {
-        incomplete: true,
-        ...(isAuthorizationRefusal(error) ? { status: 401 } : {}),
-      });
+    if (
+      needsMetadataPing(ctx) &&
+      observedLabels(
+        ctx.recorder?.observations ?? [],
+        ctx.config.protocolVersion
+      ).next().done
+    ) {
+      try {
+        await pingForMetadata(ctx);
+      } catch (error) {
+        ctx.config.signal?.throwIfAborted();
+        return couldNotRunResult(metadata, "Could not read the ping reply.", {
+          incomplete: true,
+          pingFailed: !ctx.unlisted?.length,
+          ...(isAuthorizationRefusal(error) ? { status: 401 } : {}),
+        });
+      }
     }
     if (ctx.unlisted?.length) {
       const login = [...(ctx.listingErrors?.values() ?? [])].some(
@@ -79,21 +86,10 @@ function* messageKeys(message: unknown, version?: string): Generator<string> {
   }
 }
 
-export function gradeMetaPrefixLabelEdges(
-  check: MCPCheckResult,
+function* observedLabels(
   observations: readonly ObservedWireMessage[],
   protocolVersion?: string
-): MCPCheckResult {
-  if (check.id !== ID) return check;
-  // Lists arrive before ping. Its deadline can block this check even when
-  // a list has already shown a bad key.
-  const incomplete =
-    check.details?.incomplete ||
-    check.details?.[BLOCKED_BY_DETAIL] === "ping" ||
-    isTimedOutCheck(check);
-  if (check.status !== "passed" && !incomplete) return check;
-
-  let labelsChecked = 0;
+) {
   for (const entry of observations) {
     const version =
       entry.requestProtocolVersion ?? entry.sseStream?.protocolVersion;
@@ -103,30 +99,52 @@ export function gradeMetaPrefixLabelEdges(
       if (slash <= 0) continue;
       for (const label of key.slice(0, slash).split(".")) {
         // Audit 4 covers empty labels. Audit 6 covers interior characters.
-        if (!label) continue;
-        labelsChecked++;
-        if (/^[A-Za-z]/.test(label) && /[A-Za-z0-9]$/.test(label)) continue;
-        const method =
-          entry.requestMethod ?? getWireField(entry.message, "method");
-        return failedResult(
-          metadata,
-          check.durationMs,
-          `The prefix label ${JSON.stringify(label)} in _meta key ${JSON.stringify(key)} must start with a letter and end with a letter or digit.`,
-          {
-            key,
-            label,
-            method: typeof method === "string" ? method : undefined,
-          }
-        );
+        if (label) yield { entry, key, label };
       }
     }
   }
-  // A confirmed violation is decisive even when another reply was lost.
+}
+
+export function gradeMetaPrefixLabelEdges(
+  check: MCPCheckResult,
+  observations: readonly ObservedWireMessage[],
+  protocolVersion?: string
+): MCPCheckResult {
+  if (check.id !== ID) return check;
+  const missingPing =
+    check.details?.pingFailed ||
+    check.details?.[BLOCKED_BY_DETAIL] === "ping" ||
+    isTimedOutCheck(check);
+  if (check.status !== "passed" && !missingPing && !check.details?.incomplete) {
+    return check;
+  }
+
+  let labelsChecked = 0;
+  for (const { entry, key, label } of observedLabels(
+    observations,
+    protocolVersion
+  )) {
+    labelsChecked++;
+    if (/^[A-Za-z]/.test(label) && /[A-Za-z0-9]$/.test(label)) continue;
+    const method = entry.requestMethod ?? getWireField(entry.message, "method");
+    return failedResult(
+      metadata,
+      check.durationMs,
+      `The prefix label ${JSON.stringify(label)} in _meta key ${JSON.stringify(key)} must start with a letter and end with a letter or digit.`,
+      { key, label, method: typeof method === "string" ? method : undefined }
+    );
+  }
+
+  if (
+    labelsChecked &&
+    (check.status === "passed" ||
+      (missingPing && check.details?.status !== 401))
+  ) {
+    return passedResult(metadata, check.durationMs, { labelsChecked });
+  }
   if (check.status !== "passed") return check;
-  return labelsChecked
-    ? passedResult(metadata, check.durationMs, { labelsChecked })
-    : notApplicableResult(
-        metadata,
-        "The server sent no _meta prefix labels to check."
-      );
+  return notApplicableResult(
+    metadata,
+    "The server sent no _meta prefix labels to check."
+  );
 }
