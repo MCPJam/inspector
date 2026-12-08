@@ -5,7 +5,7 @@ import { isLogConvexIdShape } from "../../shared/strict-log.js";
 import { HOSTED_MODE } from "../config.js";
 import { getRequestLocal, setRequestLocal } from "../middleware/request-local.js";
 import { deriveLabeledKey } from "./signing-keys.js";
-import type { ChatSendValidationReason } from "./chat-send-validation-reasons.js";
+import type { ChatSendValidationReason } from "../../shared/chat-send-validation-reasons.js";
 import { ErrorCode, WebRouteError } from "../routes/web/errors.js";
 
 export const chatSendIdempotencyKey = z

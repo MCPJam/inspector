@@ -16,7 +16,7 @@ import {
   HARNESS_TURN_STARTS,
 } from "./harness-turn-event";
 import { isLogConvexIdShape } from "./strict-log";
-import { CHAT_SEND_VALIDATION_REASONS } from "../server/utils/chat-send-validation-reasons.js";
+import { CHAT_SEND_VALIDATION_REASONS } from "./chat-send-validation-reasons";
 
 /** Methods a v1 usage event records (`HEAD` is served by the `GET` route). */
 const OPERATION_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
