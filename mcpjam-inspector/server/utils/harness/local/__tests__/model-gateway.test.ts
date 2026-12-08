@@ -68,6 +68,41 @@ async function gateway(
 }
 
 describe("the gateway's front door", () => {
+  it("keeps only first-generation counts, skipping count_tokens", async () => {
+    const g = await gateway({
+      fetchImpl: async (url) =>
+        new Response(String(url).endsWith("count_tokens") ? "{}" :
+          'data: {"message":{"usage":{"input_tokens":8,"cache_read_input_tokens":5000,' +
+          '"cache_creation_input_tokens":3000,"output_tokens":1}}}\n\n' +
+          'data: {"usage":{"output_tokens":155}}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    });
+    const post = async (path: string, body: unknown) =>
+      (await fetch(g.baseUrl + path, {
+        method: "POST",
+        headers: { "x-api-key": g.sessionCapability },
+        body: JSON.stringify(body),
+      })).text();
+    await post("/v1/messages/count_tokens", {});
+    expect(g.firstGeneration?.()).toBeUndefined();
+    await post("/v1/messages", {
+      tools: [
+        { name: "fixture", input_schema: { type: "object" } },
+        { name: "secret_fixture", input_schema: { type: "object" }, defer_loading: true },
+        { type: "tool_search_tool_regex_20251119" },
+      ],
+      messages: [{ content: [{ type: "tool_result", content: [
+        { type: "tool_reference", tool_name: "secret_fixture" },
+      ] }] }],
+    });
+    await post("/v1/messages", {});
+    expect(g.firstGeneration?.()).toEqual({
+      inlineSchemas: 1, deferredDefinitions: 1, references: 1,
+      inputTokens: 8008, outputTokens: 155, cacheReadTokens: 5000, cacheWriteTokens: 3000,
+    });
+  });
+
   it("binds loopback on a port nobody predicted", async () => {
     const g = await gateway();
     expect(g.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);

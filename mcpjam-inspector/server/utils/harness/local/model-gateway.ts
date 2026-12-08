@@ -57,6 +57,8 @@ import type { Socket } from "node:net";
 import { logger } from "../../logger.js";
 import { LOOPBACK_HOST_V4 } from "./bridge-endpoint.js";
 import { leaseJti, signProxiedRequest } from "./instance-key.js";
+import { countRequestTools, observeResponseUsage } from "./model-request-receipt.js";
+import type { HarnessModelRequestReceipt } from "@/shared/harness-model-request";
 
 /** Upstream request body ceiling. A model request is prompt-sized, not
  *  file-sized; anything past this is not a request we forward. */
@@ -132,6 +134,7 @@ export interface LocalModelGateway {
   rebind: (lease: string) => void;
   /** Revoke and close the listener. */
   close: () => Promise<void>;
+  firstGeneration?: () => HarnessModelRequestReceipt | undefined;
   stats: () => {
     requests: number;
     rejected: number;
@@ -173,6 +176,7 @@ export async function startLocalModelGateway(
   let jti: string = parsedJti;
   let lease: string = options.lease;
   let held = false;
+  let firstGeneration: HarnessModelRequestReceipt | undefined;
   const upstream = new URL(options.upstreamBaseUrl);
   // The lease is a bearer token on every forwarded request. Plaintext is only
   // ever acceptable when the bytes do not leave the machine, which is what the
@@ -333,6 +337,11 @@ export async function startLocalModelGateway(
       jti,
       nonce: randomBytes(16).toString("base64url"),
     });
+    const endpoint = stripQuery(path);
+    const anthropic = endpoint === "/v1/messages";
+    const receipt = !firstGeneration && (anthropic || endpoint === "/responses" || endpoint === "/chat/completions")
+      ? (firstGeneration = countRequestTools(body))
+      : undefined;
 
     let upstreamResponse: Response;
     try {
@@ -394,6 +403,9 @@ export async function startLocalModelGateway(
     // Streamed, so a generation reaches the CLI token by token rather than
     // being buffered here — and so nothing accumulates a transcript in memory.
     const reader = upstreamResponse.body.getReader();
+    const usage = receipt && upstreamResponse.ok
+      ? observeResponseUsage(receipt, anthropic, upstreamResponse.headers.get("content-type")?.includes("text/event-stream") === true)
+      : undefined;
     // `close` on a ServerResponse fires when the socket goes, whether or not we
     // finished writing — `writableFinished` is what tells the two apart.
     let clientGone = false;
@@ -406,10 +418,12 @@ export async function startLocalModelGateway(
       while (!clientGone) {
         const { done, value } = await reader.read();
         if (done) {
+          usage?.finish();
           completed = true;
           break;
         }
         if (value === undefined || clientGone) continue;
+        usage?.chunk(value);
         // A `false` from `write` means the socket's buffer is full. Waiting for
         // it to drain is what stops a fast generation from being pulled out of
         // the upstream at memory speed and held HERE while a slow CLI works
@@ -467,6 +481,7 @@ export async function startLocalModelGateway(
       await closeServer(server);
     },
     stats: () => ({ ...stats }),
+    firstGeneration: () => firstGeneration && { ...firstGeneration },
   };
 }
 

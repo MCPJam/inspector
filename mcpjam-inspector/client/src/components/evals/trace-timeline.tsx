@@ -14,6 +14,7 @@ import {
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { track } from "@/lib/analytics";
+import type { LiveChatTraceTurnSummary } from "@/shared/live-chat-trace";
 import {
   AlertCircle,
   Bot,
@@ -1916,6 +1917,7 @@ function TimelineDetailPane({
 }
 
 export interface TraceTimelineProps {
+  turnSummaries?: LiveChatTraceTurnSummary[];
   recordedSpans?: EvalTraceSpan[] | null;
   /**
    * Widget "Interact" steps (app-side eval artifacts). Rendered as leaf rows
@@ -1954,6 +1956,7 @@ export interface TraceTimelineProps {
 
 export function TraceTimeline({
   recordedSpans: sourceSpans,
+  turnSummaries,
   projectedMessages = false,
   interactionSteps,
   estimatedDurationMs,
@@ -2298,7 +2301,9 @@ export function TraceTimeline({
         group.messageEndIndex,
       );
 
-      const aggTokens = aggregateLlmTokenTotals(group.spans);
+      const aggTokens = turnSummaries?.find(
+        (turn) => turn.promptIndex === group.promptIndex,
+      )?.usage ?? aggregateLlmTokenTotals(group.spans);
       const turnEvent = turnEventByPromptIndex?.get(group.promptIndex);
 
       nextRows.push({
@@ -2339,6 +2344,7 @@ export function TraceTimeline({
     projectedMessages,
     costedSpanIds,
     turnEventByPromptIndex,
+    turnSummaries,
   ]);
 
   const fullyExpandedStepIds = useMemo(

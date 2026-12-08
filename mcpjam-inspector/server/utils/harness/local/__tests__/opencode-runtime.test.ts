@@ -69,6 +69,12 @@ describe("the OpenCode runtime's definition", () => {
     expect(seed).toBeLessThan(bridge.indexOf("const server = await createOpencodeServer("));
   });
 
+  it("includes cached input in the compiled-local bridge's input total", async () => {
+    const bridge = await bridgeOf();
+    expect(bridge).toContain("total: value.input + cacheRead + value.cache.write");
+    expect(bridge).toContain("noCache: value.input");
+  });
+
   it("names exactly the bootstrap commands and bridge files of the adapter it pins", async () => {
     const recipe = await localOpenCodeBootstrapRecipe();
     expect(recipe.bootstrapDir).toBe(runtime.manifest.adapterBootstrapDir);

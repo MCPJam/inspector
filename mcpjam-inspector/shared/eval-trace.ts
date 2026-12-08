@@ -10,6 +10,7 @@ import {
 } from "@mcpjam/sdk/browser";
 import { parseSpanCallId } from "./span-call-id";
 import type { ToolSkillSpanField } from "./tool-skill";
+import { harnessFirstRequestZ, type HarnessModelRequestReceipt } from "./harness-model-request";
 
 /** Persisted eval trace span categories (Convex: use the same literals in traceSpanValidator). */
 export type EvalTraceSpanCategory =
@@ -36,6 +37,7 @@ export type EvalTraceSpan = {
   connectionId?: string;
   modelId?: string;
   inputTokens?: number;
+  harnessFirstRequest?: HarnessModelRequestReceipt | null;
   outputTokens?: number;
   totalTokens?: number;
   /**
@@ -598,6 +600,7 @@ export const evalTraceSpanZ = z.object({
   connectionId: z.string().optional(),
   modelId: z.string().optional(),
   inputTokens: z.number().optional(),
+  harnessFirstRequest: harnessFirstRequestZ,
   outputTokens: z.number().optional(),
   totalTokens: z.number().optional(),
   // A malformed cost is dropped and the span kept: hydration drops spans that

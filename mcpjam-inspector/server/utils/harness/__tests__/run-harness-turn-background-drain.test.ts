@@ -393,6 +393,27 @@ describe("runHarnessTurn background drain", () => {
     expect(assistantTexts(result.messageHistory)).toEqual(["One answer."]);
   });
 
+  it("records native step usage separately from terminal totals", async () => {
+    harnessState.script = [
+      { type: "start-step" },
+      { type: "text-delta", delta: "First" },
+      { type: "finish-step", usage: { inputTokens: 83, outputTokens: 7 } },
+      { type: "start-step" },
+      { type: "text-delta", delta: "Second" },
+      { type: "finish-step", usage: { inputTokens: 90 } },
+      { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 173, outputTokens: 19 } },
+    ];
+    harnessState.finalText = "Second";
+
+    const { turnTrace } = await runHarnessTurn(options() as any, "none");
+    const steps = turnTrace?.spans.filter((span) => span.category === "llm");
+    expect(steps).toHaveLength(2);
+    expect(steps?.[0]).toMatchObject({ stepIndex: 0, inputTokens: 83, outputTokens: 7 });
+    expect(steps?.[1]).toMatchObject({ stepIndex: 1, inputTokens: 90 });
+    expect(steps?.[1]).not.toHaveProperty("outputTokens");
+    expect(turnTrace?.usage).toMatchObject({ inputTokens: 173, outputTokens: 19 });
+  });
+
   it("destroys an approval turn when Stop ends its iterator without a final part", async () => {
     const stop = new AbortController();
     harnessState.script = [
