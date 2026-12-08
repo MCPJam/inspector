@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 56 checks of v2026-12-06.10", () => {
+  it("scores exactly the 57 checks of v2026-12-07.1", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -46,8 +46,10 @@ describe("conformance profile manifest", () => {
     // Audit-32 prompt audio MIME type check; v2026-12-06.8 the S231 error
     // response id check; v2026-12-06.9 the S126 missing Mcp-Param header check;
     // v2026-12-06.10 the S147 input required only on supported requests check.
-    expect(PROFILE.version).toBe("2026-12-06.10");
-    expect(PROFILE.scored).toHaveLength(56);
+    // v2026-12-07.1 adds the Audit-4 metadata key prefix format check.
+    expect(PROFILE.version).toBe("2026-12-07.1");
+    expect(PROFILE.scored).toHaveLength(57);
+    expect(PROFILE.scored).toContain("meta-key-prefix-format");
     expect(PROFILE.scored).toContain("prompt-audio-mime-type-valid");
     expect(PROFILE.scored).toContain("prompt-audio-data-base64");
     expect(PROFILE.scored).toContain("error-response-echoes-request-id");
