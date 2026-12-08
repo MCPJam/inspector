@@ -9,7 +9,8 @@ import {
   type ProjectEnvironmentView,
 } from "@/hooks/useProjectEnvironments";
 import { useProjectServerAttachments } from "@/hooks/useViews";
-import { shouldQueryProjectId } from "@/hooks/useProjects";
+import { shouldQueryProjectId, useProjectServers } from "@/hooks/useProjects";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { useEvalComposeCapable } from "@/components/environment-composer/use-eval-compose-capable";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { ServerPicker } from "@/components/hosts/server-picker";
@@ -39,6 +40,7 @@ import { MAX_SUITE_ENVIRONMENTS } from "@/components/project-environments/enviro
 import { isModelFree } from "@/shared/steps";
 import { caseStepsForRun, onlyModelFreeCases } from "@/lib/evals/case-run-steps";
 import { getEffectiveSuiteServers } from "../evals/helpers";
+import { normalizeSuiteServerRefs } from "../evals/use-eval-handlers";
 import type { EvalCase, EvalServerAttachment, EvalSuite } from "../evals/types";
 import { EvalTargetMatrix } from "./eval-target-matrix";
 import {
@@ -53,7 +55,7 @@ import {
   SuiteRunReviewContent,
   type SuiteRunReviewProps,
 } from "./suite-run-review";
-import { useSuiteRunPreflight } from "./suite-run-preflight";
+import { runPreflight, useSuiteRunPreflight } from "./suite-run-preflight";
 import { SuiteRunVenues } from "./suite-run-venues";
 import { useLocalHarnessEvalVenues } from "./use-local-harness-eval-venues";
 import { asLocalHarnessClientId, type LocalHarnessClientId } from "@/lib/local-harness-consent";
@@ -455,6 +457,25 @@ export function ConfiguredSuiteRunReview(
   // models. The suite itself is never changed.
   const withoutSetups = !suite.environmentIds?.length;
   const sdkSuite = withoutSetups && suite.source === "sdk";
+  const modelFree = onlyModelFreeCases(cases);
+  const legacyRenderSuite = modelFree && withoutSetups && !sdkSuite;
+  const { servers: projectServers } = useProjectServers({
+    projectId: legacyRenderSuite ? projectId : null,
+    isAuthenticated,
+  });
+  const appState = useOptionalSharedAppState();
+  const legacyServers = legacyRenderSuite
+    ? normalizeSuiteServerRefs(getEffectiveSuiteServers(suite))
+    : [];
+  const legacyServersUsable =
+    legacyServers.length > 0 &&
+    !legacyServers.includes(DELETED_SERVER) &&
+    !runPreflight({
+      serverRefs: legacyServers,
+      servers: appState?.servers ?? {},
+      projectServers,
+      models: [],
+    }).removed.length;
   const attachedSetupNeedsModel = environments.some(
     (environment) =>
       suite.environmentIds?.includes(environment.environmentId) &&
@@ -464,10 +485,8 @@ export function ConfiguredSuiteRunReview(
   // Environment launch still requires a configured model, even when a case
   // doesn't use it. Keep the one-run override for setups missing that model.
   const useSavedSetup =
-    onlyModelFreeCases(cases) &&
-    (withoutSetups
-      ? !sdkSuite && getEffectiveSuiteServers(suite).length > 0
-      : !attachedSetupNeedsModel);
+    modelFree &&
+    (withoutSetups ? legacyServersUsable : !attachedSetupNeedsModel);
   const { serverAttachments: groups, isLoading: groupsLoading } =
     useProjectServerAttachments({
       isAuthenticated,

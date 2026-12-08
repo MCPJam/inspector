@@ -1039,6 +1039,25 @@ describe("a suite without environments", () => {
     );
     expect(ensure).not.toHaveBeenCalled();
   });
+
+  it("keeps the replacement server group picker when a legacy render server is gone", () => {
+    projectServers.value = [{ _id: "replacement", name: "Replacement" }];
+    render(
+      <SuiteRunReview
+        projectId="project"
+        suite={{
+          ...legacy,
+          serverAttachmentId: undefined,
+          environment: { ...legacy.environment, servers: ["removed"] },
+        }}
+        cases={renderCases}
+        hostNamesById={new Map()}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("server-picker")).toBeEnabled();
+  });
   it("pre-fills its servers, the project's default client and the cases' models, then runs one-run cells", async () => {
     ensure.mockResolvedValue([{ environment: { environmentId: "one-run" } }]);
     const onStart = vi.fn();
