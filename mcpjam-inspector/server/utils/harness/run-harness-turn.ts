@@ -3398,6 +3398,7 @@ export async function runHarnessTurn(
         harnessRuntime = withServerSkillCommandGate(harnessRuntime, {
           ...commandGate,
           pendingApprovals: approvalContinuations,
+          onClientDenial: rememberClientDenial,
           log: { harness: harnessAdapter.id, turnId },
         });
       }

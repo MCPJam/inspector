@@ -35,7 +35,7 @@ export type NativeRequestDecision =
 
 type Answer = Exclude<NativeRequestDecision, { kind: "ask" }>;
 type ApprovalRequest = { approvalId: string; toolCallId: string };
-type OnClientDenial = (toolCallId: string, decision: ClientDenial, reason?: string) => void;
+export type OnClientDenial = (toolCallId: string, decision: ClientDenial, reason?: string) => void;
 
 /** The runtime words a refused call's result as the user's rejection; the
  *  turn reports what happened instead. */
