@@ -3841,6 +3841,88 @@ describe("ConformanceTab", () => {
       expect(row).toHaveTextContent("Needs input");
     });
 
+    it("marks S500 by its own tool, not the shared one", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          { name: "weather", annotations: { readOnlyHint: true } },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+
+      // The shared tool still needs its required argument.
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that asks for input" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Input Request Keys Are Unique/,
+      });
+      expect(row).toHaveTextContent("Needs input");
+
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that asks for input for Input Request Keys Are Unique",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Input set");
+    });
+
+    it("marks S500 by its own tool when only that tool needs an argument", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          { name: "weather", annotations: { readOnlyHint: true } },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that asks for input" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Input Request Keys Are Unique/,
+      });
+      expect(row).toHaveTextContent("Input set");
+
+      // S500's own tool still needs its required argument.
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that asks for input for Input Request Keys Are Unique",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Needs input");
+    });
+
     it("gives S500 its own input tool next to the shared one, and sends both", async () => {
       const user = userEvent.setup();
       setupSuccessfulRunMocks();
