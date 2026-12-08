@@ -922,7 +922,10 @@ describe("a suite without environments", () => {
   it("preflights the picked group's servers, not the suite's own", () => {
     projectServers.value = [{ _id: "server-1", name: "Excalidraw (App)" }];
     renderLegacy({ environment: { servers: ["gone-from-project"] } } as never);
-    expect(screen.getByText(/Excalidraw \(App\) isn't connected/)).toBeTruthy();
+    expect(screen.getByTestId("run-review-servers")).toHaveTextContent(
+      "Excalidraw (App)",
+    );
+    expect(screen.queryByTestId("preflight-notice")).not.toBeInTheDocument();
     expect(screen.queryByText(/gone-from-project/)).toBeNull();
     expect(screen.getByRole("button", { name: "Start run" })).toHaveProperty(
       "disabled",
