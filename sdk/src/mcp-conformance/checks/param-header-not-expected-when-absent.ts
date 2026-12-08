@@ -11,6 +11,7 @@ import {
 } from "../../mcp-client-manager/mcp-header-mirror.js";
 import {
   answeredInFrontOfServer,
+  dispatched,
   inFrontOfServerMessage,
   jsonRpcMessages,
   type RawHttpResult,
@@ -37,7 +38,7 @@ function property(object: unknown, key: string): unknown {
 }
 
 function matchingReply(response: RawHttpResult) {
-  for (const message of jsonRpcMessages(response)) {
+  for (const message of jsonRpcMessages(dispatched(response))) {
     if (property(message, "jsonrpc") !== "2.0" || property(message, "id") !== REQUEST_ID) {
       continue;
     }
@@ -47,7 +48,7 @@ function matchingReply(response: RawHttpResult) {
     const code = property(error, "code");
     const errorMessage = property(error, "message");
     if (typeof code === "number" && typeof errorMessage === "string") {
-      return { error: { code, message: errorMessage } };
+      return { error: { code } };
     }
     if (result !== null && typeof result === "object" && !Array.isArray(result)) {
       return { hasResult: true };
@@ -122,7 +123,6 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
         sentHeaders: Object.keys(paramHeaders),
         httpStatus: result.status,
         jsonRpcCode: error?.code,
-        jsonRpcMessage: error?.message,
       };
       if (answeredInFrontOfServer(result)) {
         return couldNotRunResult(

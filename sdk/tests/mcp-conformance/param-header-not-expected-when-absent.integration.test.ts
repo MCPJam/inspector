@@ -13,6 +13,7 @@ async function run(options: {
   refusal?: { status: number; code?: number };
   gatewayResult?: boolean;
   toolReply?: (requestId: number) => unknown;
+  streamReply?: (requestId: number) => string;
   noFixture?: boolean;
   hangs?: boolean;
   skipFixtures?: boolean;
@@ -69,6 +70,9 @@ async function run(options: {
             { result: { message: "Bad Gateway" } },
             { status: 502 },
           );
+        }
+        if (options.streamReply) {
+          return new Response(options.streamReply(body.id), { headers: { "Content-Type": "text/event-stream" } });
         }
         if (options.toolReply) return Response.json(options.toolReply(body.id));
       }
@@ -191,6 +195,16 @@ describe("S488: absent tool parameter headers", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it.each(["unterminated", "custom event"])("ignores a %s SSE reply", async (kind) => {
+    const { check } = await run({
+      streamReply: (id) => {
+        const data = "data: " + JSON.stringify({ jsonrpc: "2.0", id, result: {} });
+        return kind === "unterminated" ? data + "\n" : "event: custom\n" + data + "\n\n";
+      },
+    });
+    expect(check).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+  });
+
   it("passes a matching result with an extra top-level member", async () => {
     const { check, calls } = await run({
       toolReply: (id) => ({ jsonrpc: "2.0", id, result: {}, traceId: "trace-1" }),
@@ -210,8 +224,9 @@ describe("S488: absent tool parameter headers", () => {
     });
     expect(check).toMatchObject({
       status: "failed",
-      details: { jsonRpcCode: -32020, jsonRpcMessage: "Header missing" },
+      details: { jsonRpcCode: -32020 },
     });
+    expect(check?.details).not.toHaveProperty("jsonRpcMessage");
     expect(calls).toHaveLength(1);
   });
 
