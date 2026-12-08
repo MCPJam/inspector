@@ -26,7 +26,7 @@ vi.mock("@/hooks/useEventsEnabled", () => ({
   useEventsEnabledState: () => true,
 }));
 vi.mock("convex/react", () => ({
-  useQuery: () => undefined,
+  useQueries: () => ({}),
   useMutation: () => vi.fn(),
 }));
 vi.mock("@/components/ui-playground/hooks/use-playground-state", () => ({
@@ -51,7 +51,7 @@ vi.mock("@/components/events/use-events-feed", () => ({
 vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: () => false }));
 vi.mock("@/lib/events-traffic", () => ({ logEventsFeedEntries: vi.fn() }));
 vi.mock("@/lib/apis/mcp-events-api", () => ({
-  EVENT_SUBSCRIPTIONS_API: { list: "list", create: "create" },
+  EVENT_SUBSCRIPTIONS_API: { access: "access", list: "list", create: "create" },
   createLocalEventSubscription: (...args: unknown[]) => mocks.create(...args),
   fetchLocalEventsFeed: (...args: unknown[]) => mocks.watermark(...args),
   loadEventsCatalog: (...args: unknown[]) => mocks.catalog(...args),

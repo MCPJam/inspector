@@ -1101,6 +1101,7 @@ export {
   scanXMcpHeaderDeclarations,
   stripXMcpHeaderAnnotations,
 } from "./mcp-client-manager/mcp-header-mirror.js";
+export { absentParamHeaderDeclarations } from "./conformance-absent-param-header.js";
 export type {
   DecodedMcpHeaderValue,
   McpHeaderAssessment,

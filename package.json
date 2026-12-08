@@ -80,8 +80,9 @@
   "overrides": {
     "shell-quote": "^1.11.0",
     "source-map-js": "^1.2.2",
-    "tar": "^7.5.22",
-    "ws": "^8.21.3",
+    "tar@^6.0.0": "^7.5.24",
+    "tar@^7.0.0": "^8.0.2",
+    "ws": "^8.23.0",
     "ip-address": "^10.7.0",
     "postcss": "^8.5.23",
     "@ai-sdk/provider-utils@^3.0.0": "3.0.30",
@@ -104,9 +105,13 @@
       "zod": "^4.6.6"
     },
     "@sentry/bundler-plugins": {
-      "glob": "^14.0.2"
+      "glob": "^14.0.6"
     },
-    "minimatch@^9.0.0": "^11.0.4",
-    "minimatch@^10.0.0": "^11.0.4"
+    "@joshwooding/vite-plugin-react-docgen-typescript": {
+      "glob": "^14.0.6"
+    },
+    "minimatch@^9.0.0": "^11.0.8",
+    "minimatch@^10.0.0": "^11.0.8",
+    "cross-spawn@^6.0.0": "^6.0.7"
   }
 }

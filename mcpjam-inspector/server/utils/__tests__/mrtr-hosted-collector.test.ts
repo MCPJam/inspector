@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { MrtrLegResult, MrtrOperationState } from "@mcpjam/sdk";
+import { executeInputRequiredLeg, type MrtrLegResult, type MrtrOperationState } from "@mcpjam/sdk";
 import {
   MrtrSuspendedSignal,
   buildInputRequestDisplays,
@@ -13,6 +13,7 @@ import {
 } from "../mrtr-hosted-collector";
 import {
   encodeResumeState,
+  resumeStateSuspendedAt,
   type ClaimedContinuationState,
 } from "../mrtr-continuation-state";
 import type { MrtrContinuationEvent } from "@/shared/mrtr-continuation";
@@ -422,6 +423,7 @@ describe("hosted MRTR collector (suspend, do not block)", () => {
       emit: (e) => events.push(e),
       create: create as never,
       mintId: () => "cont-1",
+      now: () => 1_765_108_800_000,
     });
 
     const state = makeState();
@@ -436,6 +438,10 @@ describe("hosted MRTR collector (suspend, do not block)", () => {
       create.mock.calls[0] as unknown as [unknown, { resumeState: string }]
     )[1];
     expect(typeof createArgs.resumeState).toBe("string");
+    // When it paused, so the resumed run's span can carry the wait (KES-1101).
+    expect(resumeStateSuspendedAt(createArgs.resumeState)).toBe(
+      1_765_108_800_000,
+    );
 
     // Emitted exactly one input_required part, and it NEVER carries the secret.
     expect(events).toHaveLength(1);
@@ -485,6 +491,8 @@ function makeFakeStore(seed: {
   bindingFingerprint?: string;
   round?: number;
   expiresAt?: number;
+  /** When the operation paused, as the collector stamps it (KES-1101). */
+  suspendedAt?: number;
   /** Inject a store-write failure to exercise the post-wire outcome mapping. */
   failFinalize?: { status: number; error: string };
   failResuspend?: { status: number; error: string };
@@ -509,7 +517,7 @@ function makeFakeStore(seed: {
     sideEffecting: seed.sideEffecting ?? false,
     negotiatedEra: "modern",
     projectId: "proj-1",
-    resumeState: encodeResumeState(seed.state),
+    resumeState: encodeResumeState(seed.state, undefined, seed.suspendedAt),
     round: seed.round ?? seed.state.round,
     maxRounds: seed.state.maxRounds,
     attempt: 0,
@@ -552,12 +560,15 @@ function makeFakeStore(seed: {
       }) as never,
       resuspend: (async (
         _bearer: string,
-        args: { round: number; responses?: any },
+        args: { round: number; resumeState?: string },
       ) => {
         calls.resuspend.push(args.round);
         if (seed.failResuspend) {
           return { ok: false as const, ...seed.failResuspend };
         }
+        claimedState.round = args.round;
+        claimedState.resumeState = args.resumeState;
+        delete claimedState.currentRoundResponses;
         stateVersion += 1;
         return {
           ok: true as const,
@@ -593,6 +604,65 @@ describe("resumeMrtrContinuationLeg", () => {
     round: 0,
     responses: { q1: { action: "accept" as const, content: { name: "Ada" } } },
   };
+
+  it("continues state-only legs and replays consecutive public form rounds", async () => {
+    const state = makeState({ round: 1 });
+    const store = makeFakeStore({ continuationId: "cont-1", state, sideEffecting: true, bindingFingerprint: "fp" });
+    const sender = vi.fn()
+      .mockResolvedValueOnce({ resultType: "input_required", requestState: "opaque / +=" })
+      .mockResolvedValueOnce({
+        resultType: "input_required", requestState: "second-form",
+        inputRequests: state.pendingInputRequests,
+      })
+      .mockResolvedValueOnce({ resultType: "complete", content: [] });
+    const resume = (round: number, bindingFingerprint = "fp") => resumeMrtrContinuationLeg({
+      ...store.deps, bearer: "b", apiForm: true, bindingFingerprint,
+      submission: { ...submission, round },
+      driveLeg: (operation, responses) =>
+        executeInputRequiredLeg({ sender, state: operation, currentRoundResponses: responses }),
+    });
+    expect(await resume(1, "other-key")).toMatchObject({ status: 409 });
+    expect(sender).not.toHaveBeenCalled();
+    expect(await resume(1)).toMatchObject({ outcome: "input_required", round: 2 });
+    expect(store.calls.resuspend).toEqual([2]);
+    expect(sender.mock.calls[0]).toMatchObject([
+      { method: state.method, params: { ...state.originalParams, requestState: SECRET, inputResponses: submission.responses } },
+      { opId: state.opId, round: 1 },
+    ]);
+    expect(sender.mock.calls[1]).toMatchObject([
+      { method: state.method, params: { ...state.originalParams, requestState: "opaque / +=" } },
+      { opId: state.opId, round: 2 },
+    ]);
+    expect(sender.mock.calls[1][0].params).not.toHaveProperty("inputResponses");
+    expect(await resume(1)).toMatchObject({ outcome: "input_required", round: 2 });
+    expect(sender).toHaveBeenCalledTimes(2);
+    expect(await resume(2)).toMatchObject({ outcome: "completed" });
+    expect(sender.mock.calls[2]).toMatchObject([
+      { method: state.method, params: { ...state.originalParams, requestState: "second-form" } },
+      { opId: state.opId, round: 3 },
+    ]);
+    expect(store.calls.markWireStarted).toBe(2);
+    expect(store.calls.finalize).toEqual(["completed"]);
+  });
+
+  it.each(["limit", "lost response"] as const)("stops automatic retries after %s", async (stop) => {
+    const state = makeState({ round: 1, maxRounds: 2 });
+    const store = makeFakeStore({ continuationId: "cont-1", state, sideEffecting: true });
+    const stateOnly = { resultType: "input_required", requestState: "opaque" };
+    const sender = vi.fn().mockResolvedValueOnce(stateOnly);
+    if (stop === "limit") sender.mockResolvedValue(stateOnly);
+    else sender.mockRejectedValue(new Error("connection closed"));
+    const result = await resumeMrtrContinuationLeg({
+      ...store.deps, bearer: "b", apiForm: true, bindingFingerprint: "fp",
+      submission: { ...submission, round: 1 },
+      driveLeg: (operation, responses) =>
+        executeInputRequiredLeg({ sender, state: operation, currentRoundResponses: responses }),
+    });
+    expect(result.outcome).toBe("indeterminate");
+    expect(sender).toHaveBeenCalledTimes(2);
+    expect(store.calls.resuspend).toEqual([]);
+    expect(store.calls.cancel).toEqual(["resume_error_indeterminate"]);
+  });
 
   it("prepares wire-only input, verifies the exact same lease/version, then commits immediately before the wire", async () => {
     const store = makeFakeStore({
@@ -708,6 +778,34 @@ describe("resumeMrtrContinuationLeg", () => {
     expect(store.calls.submit).toBe(1);
     expect(store.calls.finalize).toEqual(["completed"]);
     expect(driveLeg).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the leg the user's answer resumes when the operation paused (KES-1101)", async () => {
+    const driveLeg = vi.fn(
+      async (): Promise<MrtrLegResult<unknown>> => ({
+        status: "complete",
+        result: { content: [] },
+      }),
+    );
+    for (const suspendedAt of [1_765_108_800_000, undefined]) {
+      const store = makeFakeStore({
+        continuationId: "cont-1",
+        state: makeState(),
+        suspendedAt,
+      });
+      await resumeMrtrContinuationLeg({
+        bearer: "b",
+        submission,
+        bindingFingerprint: "fp",
+        driveLeg,
+        ...store.deps,
+      });
+      expect(driveLeg).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        { suspendedAt },
+      );
+    }
   });
 
   it("is idempotent for a duplicate submission of the same round", async () => {

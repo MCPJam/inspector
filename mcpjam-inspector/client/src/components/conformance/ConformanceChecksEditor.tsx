@@ -1,7 +1,8 @@
-import { isTasksToolCheck } from "@mcpjam/sdk/browser";
+import { absentParamHeaderDeclarations, isTasksToolCheck } from "@mcpjam/sdk/browser";
 import { TasksSuiteDefaults, TasksCheckOverride } from "./TasksCheckOverride";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import { isPromptOverrideCheck } from "@/shared/conformance-prompt-overrides";
 import {
   isHttpServer,
   type ConformanceSelection,
@@ -10,7 +11,9 @@ import {
 import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
+  STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
+  promptSelectionInputStatus,
   PROBE_KEYS,
   probeKeyFor,
   probesApply,
@@ -20,16 +23,17 @@ import {
 } from "@/hooks/use-conformance-probes";
 import { ConformanceCheckPicker } from "./ConformanceCheckPicker";
 import { ProbeCheckExtra, useProbeTools } from "./ConformanceProbeField";
+import { PromptCheckOverride } from "./PromptCheckOverride";
 import {
   INSUFFICIENT_SCOPE_CHECK,
   InsufficientScopeField,
 } from "./InsufficientScopeField";
 import { OAUTH_CATALOG } from "./conformance-catalogs";
+import { acceptsToolArguments } from "./conformance-tool-input";
 
 const OAUTH_CHECK_TITLE = OAUTH_CATALOG.find(
   (entry) => entry.id === INSUFFICIENT_SCOPE_CHECK,
 )?.title;
-import { acceptsToolArguments } from "./conformance-tool-input";
 
 /** One editor for setup drafts and server defaults. */
 export function ConformanceChecksEditor({
@@ -64,7 +68,7 @@ export function ConformanceChecksEditor({
       new Set(
         PROBE_KEYS.filter((key) => {
           const probe = probes[key];
-          if (!probe) return false;
+          if (!probe || (key === "absentParamHeaderProbe" && probeTools.differentHeaderCatalog)) return false;
           const tool = probeTools.tools.find(
             (item) => item.name === probe.toolName,
           );
@@ -75,7 +79,7 @@ export function ConformanceChecksEditor({
           );
         }),
       ),
-    [probes, probeTools.tools],
+    [probes, probeTools.tools, probeTools.differentHeaderCatalog],
   );
   // The advice's own log tool counts only while a logging check is picked.
   const usedProbes = protocolProbesFor(probes, selection.protocol);
@@ -84,7 +88,9 @@ export function ConformanceChecksEditor({
       ? usedProbes.tasksOverrides?.[checkId]
       : checkId === LOG_LEVEL_ADVICE
         ? usedProbes.logLevelOverride
-        : undefined;
+        : checkId === STREAM_NOTIFICATIONS_CHECK
+          ? usedProbes.streamNotificationsProbe
+          : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -95,6 +101,10 @@ export function ConformanceChecksEditor({
       (!protocolAdvice || (protocolAdvice as string[]).includes(id))
     );
   };
+  const promptValidationContext = `prompt:${probeServer?.name ?? ""}:${probeServer?.connectionStatus ?? ""}:`;
+  const previousPromptValidationContext = useRef(promptValidationContext);
+  const promptValidationContextChanged =
+    previousPromptValidationContext.current !== promptValidationContext;
   // The parts whose draft blocks Run. A protocol field reports as
   // "row|part", and only a picked row's report counts: an off row's field,
   // shown while it is open, is not used. Opened beside the picked log level
@@ -102,6 +112,14 @@ export function ConformanceChecksEditor({
   // own report.
   const blocking = Object.entries(probeValid).flatMap(([report, ok]) => {
     if (ok) return [];
+    if (report.startsWith("prompt:")) {
+      const id = report.slice(promptValidationContext.length);
+      return !promptValidationContextChanged &&
+        report.startsWith(promptValidationContext) &&
+        protocolPicked(id)
+        ? [id]
+        : [];
+    }
     // OAuth runs every check as one flow, so its field counts whenever the
     // suite runs.
     if (report === INSUFFICIENT_SCOPE_CHECK)
@@ -135,21 +153,19 @@ export function ConformanceChecksEditor({
       ? "missing"
       : probeInputStatus(checkId, usedProbes);
   };
-  // With no output schema declared, the output check has nothing to grade, so
-  // it does not apply. A cut-off list cannot show that: a later tool may
-  // declare one.
-  const noOutputSchemas =
-    probeTools.status === "ready" &&
-    !probeTools.truncated &&
-    !probeTools.tools.some((tool) => tool.hasOutputSchema);
-  // A saved output tool still gets called, so its field stays shown until the
-  // user clears it.
-  const outputCheckNotApplicable = (suite: string, checkId: string) =>
-    suite === "protocol" &&
-    protocolProbes &&
-    noOutputSchemas &&
-    !probes.toolCallProbe &&
-    probeKeyFor(checkId) === "toolCallProbe";
+  const hasHeaderTool = useMemo(
+    () => probeTools.tools.some((tool) => absentParamHeaderDeclarations(tool.inputSchema)),
+    [probeTools.tools],
+  );
+  const checkNotApplicable = (suite: string, checkId: string) => {
+    if (suite !== "protocol" || !protocolProbes || probeTools.status !== "ready" || probeTools.truncated) return;
+    const key = probeKeyFor(checkId);
+    if (key === "toolCallProbe" && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
+      return "No tool on this server declares an output schema, so this check does not apply.";
+    if (key === "absentParamHeaderProbe" && !probeTools.differentHeaderCatalog && !probes.absentParamHeaderProbe && !hasHeaderTool)
+      return "No tool on this server has an optional argument that maps to a header.";
+    return undefined;
+  };
   // A connected server's tools are on their way: the first render is "idle"
   // before the fetch starts. Until they land, a check's input status (a task
   // tool picked automatically, an output check that does not apply) is a
@@ -159,8 +175,24 @@ export function ConformanceChecksEditor({
     (probeTools.status === "idle" || probeTools.status === "loading");
   const valid = blocking.length === 0;
   useEffect(() => {
+    if (promptValidationContextChanged) {
+      previousPromptValidationContext.current = promptValidationContext;
+      setProbeValid((current) => {
+        const next = Object.fromEntries(
+          Object.entries(current).filter(([report]) => !report.startsWith("prompt:")),
+        );
+        return Object.keys(next).length === Object.keys(current).length
+          ? current
+          : next;
+      });
+    }
     onValidChange(valid);
-  }, [valid, onValidChange]);
+  }, [
+    valid,
+    onValidChange,
+    promptValidationContextChanged,
+    promptValidationContext,
+  ]);
   return (
     <ConformanceCheckPicker
       versionPin={versionPin}
@@ -199,8 +231,37 @@ export function ConformanceChecksEditor({
                   }
                 />
               ) : suite === "protocol" &&
+                isPromptOverrideCheck(checkId) &&
+                isHttpServer(probeServer) ? (
+                // The Protocol suite runs only over HTTP, so a stdio pick
+                // would never be used.
+                <PromptCheckOverride
+                  key={`${promptValidationContext}${checkId}:${probes.promptOverrides?.[checkId]?.promptName ?? ""}`}
+                  server={probeServer}
+                  picked={shown(checkId)}
+                  override={probes.promptOverrides?.[checkId]}
+                  onChange={(override) => {
+                    const promptOverrides = { ...(probes.promptOverrides ?? {}) };
+                    if (override) promptOverrides[checkId] = override;
+                    else delete promptOverrides[checkId];
+                    onProbesChange({
+                      ...probes,
+                      promptOverrides:
+                        Object.keys(promptOverrides).length > 0
+                          ? promptOverrides
+                          : undefined,
+                    });
+                  }}
+                  onInvalidChange={(valid) =>
+                    setProbeValid((prev) => ({
+                      ...prev,
+                      [`${promptValidationContext}${checkId}`]: valid,
+                    }))
+                  }
+                />
+              ) : suite === "protocol" &&
                 protocolProbes &&
-                !outputCheckNotApplicable(suite, checkId) ? (
+                !checkNotApplicable(suite, checkId) ? (
                 <ProbeCheckExtra
                   checkId={checkId}
                   checkTitle={checkTitle}
@@ -247,8 +308,19 @@ export function ConformanceChecksEditor({
           : undefined
       }
       checkInputStatus={(suite, checkId) => {
+        if (suite === "protocol" && isPromptOverrideCheck(checkId)) {
+          if (!probeServer || !isHttpServer(probeServer)) return undefined;
+          const promptsCapability =
+            probeServer?.connectionStatus === "connected"
+              ? probeServer.initializationInfo?.serverCapabilities?.prompts
+              : undefined;
+          return promptSelectionInputStatus(
+            Boolean(probes.promptOverrides?.[checkId]),
+            promptsCapability,
+          );
+        }
         if (suite === "protocol" && protocolProbes) {
-          return outputCheckNotApplicable(suite, checkId)
+          return checkNotApplicable(suite, checkId)
             ? undefined
             : inputStatusFor(checkId);
         }
@@ -269,20 +341,18 @@ export function ConformanceChecksEditor({
         }
         return undefined;
       }}
-      allowMissingDeselect={(suite, checkId) =>
-        suite === "protocol" &&
-        checkId === LOGGING_CAPABILITY_CHECK &&
-        Boolean(
-          probes.loggingCapabilityProbe &&
-            !probes.loggingCapabilityProbe.toolName.trim(),
-        )
-      }
+      allowMissingDeselect={(suite, checkId) => {
+        if (suite !== "protocol") return false;
+        const own =
+          checkId === LOGGING_CAPABILITY_CHECK
+            ? probes.loggingCapabilityProbe
+            : checkId === STREAM_NOTIFICATIONS_CHECK
+              ? probes.streamNotificationsProbe
+              : undefined;
+        return Boolean(own && !own.toolName.trim());
+      }}
       inputsSettling={inputsSettling}
-      checkNotApplicable={(suite, checkId) =>
-        outputCheckNotApplicable(suite, checkId)
-          ? "No tool on this server declares an output schema, so this check does not apply."
-          : undefined
-      }
+      checkNotApplicable={checkNotApplicable}
     />
   );
 }
