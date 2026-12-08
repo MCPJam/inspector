@@ -4,6 +4,7 @@ import {
   type RequestedModelSelection,
 } from "@mcpjam/sdk/browser";
 import { compactModelIdTail } from "@/lib/environment-label";
+import { iterationDurationMs } from "@/shared/eval-iteration-times";
 import {
   modelIdFromTargetKey,
   runTargetKey,
@@ -196,11 +197,9 @@ function trendResultFromCounts(
 }
 
 function iterationLatencyMs(iter: EvalIteration): number | null {
-  if (!iter.startedAt || !iter.updatedAt || iter.status !== "completed") {
-    return null;
-  }
-  const latency = iter.updatedAt - iter.startedAt;
-  return latency > 0 ? latency : null;
+  if (iter.status !== "completed") return null;
+  const latency = iterationDurationMs(iter);
+  return latency !== null && latency > 0 ? latency : null;
 }
 
 /**

@@ -130,6 +130,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
   },
+  "error-response-echoes-request-id": {
+    title: "Error Response Echoes Request ID",
+    description:
+      "Server's error response to a readable request carries that request's id, not null or another value.",
+  },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
     description:
@@ -221,6 +226,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Mcp-Name Header Mismatch",
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-missing-rejected": {
+    title: "Missing Mcp-Param Header Rejected",
+    description:
+      "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",

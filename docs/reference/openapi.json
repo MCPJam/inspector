@@ -26239,16 +26239,12 @@
         "properties": {
           "url": {
             "type": "string",
-            "format": "uri",
-            "pattern": "^https?://",
-            "maxLength": 2048,
-            "description": "An http or https link."
+            "description": "An http or https link, at most 2048 characters after trimming. The scheme may be in any letter case. Surrounding whitespace is trimmed before both checks, and the trimmed link is stored."
           },
           "title": {
             "type": "string",
             "pattern": "\\S",
-            "maxLength": 200,
-            "description": "Not blank after trimming."
+            "description": "1–200 characters after trimming. Surrounding whitespace is trimmed, and the trimmed title is stored."
           }
         }
       },
@@ -26379,7 +26375,6 @@
           "judgeNote": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 2000,
             "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming. A longer note is refused, not cut."
           },
           "sources": {
@@ -26460,8 +26455,7 @@
             "oneOf": [
               {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 2000
+                "minLength": 1
               },
               {
                 "type": "null"

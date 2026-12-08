@@ -40,6 +40,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   "resource-custom-uri-scheme-rfc3986": ["resources.uri-schemes"],
   // Method-not-found is generic JSON-RPC error handling; no catalog row owns it.
   "protocol-invalid-method-error": "excluded",
+  // Generic JSON-RPC response framing; no catalog row owns it either.
+  "error-response-echoes-request-id": "excluded",
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
@@ -71,6 +73,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   "modern-method-header-mismatch": ["transport-behavior.method-name-headers"],
   "modern-name-header-mismatch": ["transport-behavior.method-name-headers"],
+  "modern-param-header-missing-rejected": ["transport-behavior.x-mcp-header"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",

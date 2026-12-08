@@ -174,6 +174,7 @@ export async function createHostedAuthChallengeContinuation(input: {
     toolName: input.toolName,
     toolInput: input.toolInput,
     inputHash: hashInput(input.toolInput),
+    suspendedAt: Date.now(),
   };
   const created = await createContinuation(
     input.bearer,
