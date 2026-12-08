@@ -231,7 +231,7 @@ describe("combined run report", () => {
         }
       />,
     );
-    expect(screen.getByText("Recover Cursor · anthropic/sonnet: a")).toBeVisible();
+    expect(screen.getByText("Recover Cursor · sonnet: a")).toBeVisible();
   });
 
   it("shows each case's live state, not the rows the history read fetched", () => {
