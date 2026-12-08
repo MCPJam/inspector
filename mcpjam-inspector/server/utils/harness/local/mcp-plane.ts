@@ -86,6 +86,7 @@ export async function startLocalHarnessMcpPlane(args: LocalHarnessMcpPlaneArgs) 
         downstreamProtocolVersion: downstreamProtocolVersionOf(parsed.body),
         failureReporter: current.failureReporter,
         caseApproval: current.caseApproval,
+        proxyDenialScope: { plane: "local", turnId: current.turnId },
         ...(current.evidence ? { toolCallEvidence: current.evidence() } : {}),
         onToolCallError: context => publishHarnessScopeStepUpFromToolError(current.turnId, context, current.turnId),
       });
