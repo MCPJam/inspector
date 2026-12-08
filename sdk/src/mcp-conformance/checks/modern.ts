@@ -399,7 +399,7 @@ const MODERN_CHECK_METADATA = {
     category: "transport",
     title: "Stream Notifications Belong To The Request",
     description:
-      "While answering a request over a stream, the server only sends notifications about that request, not unrelated ones like a tool list change.",
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
   },
   "modern-subscription-ack-precedes-notifications": {
     id: "modern-subscription-ack-precedes-notifications",
@@ -2575,8 +2575,6 @@ async function runStreamNotifications(
         // A stream that breaks after an unrelated notice still showed it.
         observeSse: true,
       }),
-    unavailable: (response, toolName) =>
-      unavailableLogProbe(meta, response, toolName),
     badArgs: (tool, args, status) =>
       badArgsResult(ctx, state, meta, tool, args, "logProbe", status),
   });

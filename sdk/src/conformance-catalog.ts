@@ -290,7 +290,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-stream-notifications-relate-to-request": {
     title: "Stream Notifications Belong To The Request",
     description:
-      "While answering a request over a stream, the server only sends notifications about that request, not unrelated ones like a tool list change.",
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
   },
   "modern-subscription-ack-precedes-notifications": {
     title: "Subscription Acknowledgement Ordering",

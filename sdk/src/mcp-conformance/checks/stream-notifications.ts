@@ -1,10 +1,9 @@
 /**
  * S494 (`modern-stream-notifications-relate-to-request`), 2026-07-28
- * basic/transports/streamable-http.mdx:112-116: on the SSE stream that answers
- * a request, the server "**MAY** send JSON-RPC _notifications_ ... before the
- * final response. These notifications **MUST** relate to the originating
- * client request." The 2025 revisions only say SHOULD, so the check is
- * modern-only.
+ * basic/transports/streamable-http.mdx:112-116, about the notifications a
+ * server sends on the SSE stream that answers a request, before the final
+ * response: "These notifications **MUST** relate to the originating client
+ * request." The 2025 revisions only say SHOULD, so the check is modern-only.
  *
  * The spec does not say what "relate" means, and a log record carries no
  * request id, so the check fails only what the spec itself places elsewhere:
@@ -13,15 +12,16 @@
  *   stream (streamable-http.mdx:127-131, basic/patterns/subscriptions.mdx:44-47),
  *   not on the answer to some other request.
  * - `notifications/progress` naming a token this request did not carry. A
- *   progress notification "**MUST** only reference tokens that ... were
- *   provided in an active request" (basic/patterns/progress.mdx:60), and it
- *   flows "only on the response stream of the request [it relates] to"
+ *   progress notification must only name a token given in an active request
+ *   (basic/patterns/progress.mdx:60-62), and request-scoped notifications
+ *   "flow only on the response stream of the request they relate to."
  *   (streamable-http.mdx:132-134). The check sends its own token, so any
  *   other token on this stream belongs to another request.
  *
  * Logs, progress with the check's own token, and methods the spec does not
  * place elsewhere are never a failure. Only notifications sent BEFORE the
- * final response count: the sentence is about those.
+ * final response count: the sentence is about those. The rule is about an
+ * SSE response stream, so a plain JSON body is never judged.
  *
  * Nothing in a tool's metadata says which tool streams notifications, so the
  * check calls the operator's logging tool with a log level, the same tool the
@@ -29,7 +29,14 @@
  */
 
 import type { MCPCheckResult } from "../types.js";
-import { jsonRpcMessages, type RawHttpResult } from "../raw-http.js";
+import {
+  answeredInFrontOfServer,
+  inFrontOfServerMessage,
+  jsonRpcError,
+  jsonRpcMessages,
+  jsonRpcResult,
+  type RawHttpResult,
+} from "../raw-http.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import {
   couldNotRunResult,
@@ -81,21 +88,76 @@ export function notificationsBeforeResponse(
   result: RawHttpResult
 ): Array<Record<string, unknown>> {
   const notifications: Array<Record<string, unknown>> = [];
+  // The rule covers an SSE response stream only: a plain JSON body that looks
+  // like a notification is not one sent on a stream.
+  if (!result.sse) return notifications;
   // An SSE event cut off before its blank line was never dispatched.
-  const delivered = result.sse
-    ? { ...result, sse: result.sse.filter((event) => event.terminated) }
-    : result;
+  const delivered = {
+    ...result,
+    sse: result.sse.filter((event) => event.terminated),
+  };
   for (const message of jsonRpcMessages(delivered)) {
     const record = asRecord(message);
     if (!record) continue;
     if (record.id !== undefined && ("result" in record || "error" in record)) {
       break;
     }
-    if (typeof record.method === "string" && record.id === undefined) {
+    if (
+      record.jsonrpc === "2.0" &&
+      typeof record.method === "string" &&
+      record.id === undefined
+    ) {
       notifications.push(record);
     }
   }
   return notifications;
+}
+
+/**
+ * Why the call did not show a finished stream, or undefined when it did. A
+ * finished tool result means the request ran, whatever the HTTP status.
+ */
+function unfinishedCall(
+  meta: CheckMetadata,
+  response: RawHttpResult,
+  probedTool: string
+): { gap: MCPCheckResult; inFront: boolean } | undefined {
+  // A non-2xx with no JSON-RPC reply came from in front of the server.
+  if (answeredInFrontOfServer(response)) {
+    return {
+      inFront: true,
+      gap: couldNotRunResult(
+        meta,
+        inFrontOfServerMessage(`tools/call ${probedTool}`, response),
+        { probedTool, httpStatus: response.status }
+      ),
+    };
+  }
+  const result = jsonRpcResult(response);
+  const error = jsonRpcError(response);
+  if (
+    !response.bodyError &&
+    !error &&
+    result?.resultType === "complete" &&
+    result.isError !== true
+  ) {
+    return undefined;
+  }
+  return {
+    inFront: false,
+    gap: couldNotRunResult(
+      meta,
+      "Could not complete the supplied logging tool call",
+      {
+        probedTool,
+        httpStatus: response.status,
+        jsonRpcCode: error?.code,
+        bodyError: response.bodyError,
+        resultType: result?.resultType,
+        toolError: result?.isError === true,
+      }
+    ),
+  };
 }
 
 /** Why one notification is not about this request, or undefined when it may be. */
@@ -131,11 +193,6 @@ export async function runStreamNotificationsCheck(
       | { response: RawHttpResult; attempts: RawHttpResult[] }
       | { unavailable: MCPCheckResult; attempts: RawHttpResult[] }
     >;
-    /** A could-not-run when the call did not complete, else undefined. */
-    unavailable: (
-      response: RawHttpResult,
-      toolName: string
-    ) => MCPCheckResult | undefined;
     /** A could-not-run for arguments that do not fit the tool, if they do not. */
     badArgs: (
       toolName: string,
@@ -182,14 +239,16 @@ export async function runStreamNotificationsCheck(
   }
   if ("unavailable" in call) return call.unavailable;
 
-  const gap = deps.unavailable(call.response, probe.toolName);
-  if (gap) {
+  const unfinished = unfinishedCall(meta, call.response, probe.toolName);
+  if (unfinished) {
+    // An answer from in front of the server says nothing about the arguments.
+    if (unfinished.inFront) return unfinished.gap;
     return (
       (await deps.badArgs(
         probe.toolName,
         probe.arguments,
         call.response.status
-      )) ?? gap
+      )) ?? unfinished.gap
     );
   }
   if (seen.length === 0) {
