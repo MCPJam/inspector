@@ -197,10 +197,10 @@ export function ToolsTab({
   // The last page arrived since the list was cleared; a failed fetch says none.
   const [toolListComplete, setToolListComplete] = useState(false);
   const formSelectionRef = useRef("");
-  const restoringInputsRef = useRef<{
-    toolName: string;
-    parameters: Record<string, unknown>;
-  } | null>(null);
+  const [restoringInputs, setRestoringInputs] = useState<Extract<
+    DirectScopeStepUpReplayDescriptor,
+    { kind: "tool" }
+  > | null>(null);
   // A list fetch reads these refs after its `await`, a render ahead of state.
   const [selectedTool, setSelectedTool, selectedToolRef] =
     useStateWithRef<string>("");
@@ -430,6 +430,9 @@ export function ToolsTab({
   // Kept for its running call's result, but it cannot run or be saved again.
   const selectedToolUnlisted =
     !!selectedTool && toolListComplete && !Object.hasOwn(tools, selectedTool);
+  const selectedToolReady =
+    Object.hasOwn(tools, selectedTool) &&
+    restoringInputs?.toolName !== selectedTool;
   const executeDisabledReason = taskRequiredButTasksOff
     ? "This tool requires task execution, and tasks are disabled by the host configuration."
     : selectedToolUnlisted
@@ -438,7 +441,7 @@ export function ToolsTab({
 
   const clearSelectedTool = () => {
     formSelectionRef.current = "";
-    restoringInputsRef.current = null;
+    setRestoringInputs(null);
     setSelectedTool("");
     setFormFields([]);
     setResult(null);
@@ -627,10 +630,11 @@ export function ToolsTab({
   useEffect(() => {
     if (selectedTool && tools[selectedTool]) {
       const sameTool = formSelectionRef.current === selectedTool;
-      const restoring = restoringInputsRef.current;
       const restoredParameters =
-        restoring?.toolName === selectedTool ? restoring.parameters : undefined;
-      restoringInputsRef.current = null;
+        restoringInputs?.toolName === selectedTool
+          ? restoringInputs.parameters
+          : undefined;
+      if (restoringInputs) setRestoringInputs(null);
       formSelectionRef.current = selectedTool;
       setFormFields((current) => {
         const fields = generateFormFieldsFromSchema(
@@ -655,7 +659,7 @@ export function ToolsTab({
         );
       });
     }
-  }, [selectedTool, tools]);
+  }, [selectedTool, tools, restoringInputs]);
 
   useEffect(() => {
     track("tools_tab_viewed", {
@@ -1166,10 +1170,7 @@ export function ToolsTab({
   const restoreReplaySelection = (
     descriptor: Extract<DirectScopeStepUpReplayDescriptor, { kind: "tool" }>,
   ) => {
-    restoringInputsRef.current = {
-      toolName: descriptor.toolName,
-      parameters: descriptor.parameters,
-    };
+    setRestoringInputs(descriptor);
     setLastToolName(descriptor.toolName);
     setSelectedTool(descriptor.toolName);
   };
@@ -1260,8 +1261,8 @@ export function ToolsTab({
     // not the one active when the (possibly much later) task_created
     // response arrives — and a concurrent execution must not clobber it.
     const scopeAtCall = getTrackedTaskScope();
-    if (!selectedTool || selectedToolUnlisted) {
-      logger.warn("Cannot execute tool: no listed tool selected");
+    if (!selectedTool || !selectedToolReady) {
+      logger.warn("Cannot execute tool: selected tool is not ready");
       return;
     }
     // Guarded HERE, not only at the button: the global Enter keydown and
@@ -1377,7 +1378,7 @@ export function ToolsTab({
         e.key === "Enter" &&
         !e.shiftKey &&
         selectedTool &&
-        !selectedToolUnlisted &&
+        selectedToolReady &&
         isServerConnected &&
         !loadingExecuteTool
       ) {
@@ -1403,12 +1404,7 @@ export function ToolsTab({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    selectedTool,
-    selectedToolUnlisted,
-    isServerConnected,
-    loadingExecuteTool,
-  ]);
+  }, [executeTool]);
 
   const handleSaveCurrent = () => {
     if (!selectedTool) return;
@@ -1570,7 +1566,7 @@ export function ToolsTab({
       taskTtl={taskTtl}
       taskWire={tasksWire}
       tasksDisabledByHost={tasksDisabledByHost}
-      executeDisabled={taskRequiredButTasksOff || selectedToolUnlisted}
+      executeDisabled={taskRequiredButTasksOff || !selectedToolReady}
       executeDisabledReason={executeDisabledReason}
       onTaskTtlChange={tasksWire === "extension" ? undefined : setTaskTtl}
       serverSupportsTaskToolCalls={serverSupportsTaskToolCalls}

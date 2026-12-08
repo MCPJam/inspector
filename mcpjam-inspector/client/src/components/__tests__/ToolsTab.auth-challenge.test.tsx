@@ -314,6 +314,9 @@ describe("ToolsTab mid-session sign-in", () => {
       state: "member-sign-in",
       credentialId: "member-credential",
     });
+    const toolList = await mockListTools.mock.results[0].value;
+    const deferredTools = Promise.withResolvers<typeof toolList>();
+    mockListTools.mockReturnValueOnce(deferredTools.promise);
     render(
       <ToolsTab
         serverConfig={serverConfig}
@@ -321,12 +324,17 @@ describe("ToolsTab mid-session sign-in", () => {
         server={savedServer}
       />,
     );
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    await act(async () => deferredTools.resolve(toolList));
     expect(await screen.findByDisplayValue("order-123")).toBeVisible();
     expect(screen.getByRole("checkbox", { name: "skip" })).toBeChecked();
     expect(sessionStorage.getItem("mcp-scope-step-up-replay-v1")).toBeNull();
     expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    fireEvent.keyDown(document.body, { key: "Enter" });
     await waitFor(() => expect(mockExecuteToolApi).toHaveBeenCalledTimes(2));
     expect(mockExecuteToolApi.mock.lastCall?.slice(0, 3)).toEqual([
       "orders",
