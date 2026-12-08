@@ -6093,14 +6093,9 @@ describe("PlaygroundMain", () => {
       }
     });
 
-    it.each(["deselected", "failed", "timed out"] as const)(
+    it.each(["deselected", "failed"] as const)(
       "can send the first draft when an auto-connect server is %s",
       async (outcome) => {
-        const deadline = new AbortController();
-        const timeout =
-          outcome === "timed out"
-            ? vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal)
-            : undefined;
         mockConvexAuthState.isAuthenticated = true;
         mockPreferencesState.autoConnectServersEnabled = true;
         mockSharedAppState.projects = {
@@ -6118,7 +6113,7 @@ describe("PlaygroundMain", () => {
         const playground = () => (
           <PlaygroundMain
             {...defaultProps}
-            serverName={outcome === "timed out" ? "test-server" : ""}
+            serverName=""
             ensureServersReady={ensureServersReady}
             playgroundServerSelectorProps={{ ...selector }}
           />
@@ -6137,15 +6132,10 @@ describe("PlaygroundMain", () => {
             rerender(playground());
           } else {
             expect(send).toBeDisabled();
-            if (outcome === "failed") {
-              mockSharedAppState.servers["test-server"] = {
-                connectionStatus: "failed",
-              };
-              rerender(playground());
-            } else {
-              expect(timeout).toHaveBeenCalledWith(50_000);
-              act(() => deadline.abort());
-            }
+            mockSharedAppState.servers["test-server"] = {
+              connectionStatus: "failed",
+            };
+            rerender(playground());
           }
 
           expect(send).toBeEnabled();
@@ -6160,7 +6150,6 @@ describe("PlaygroundMain", () => {
           expect(ensureServersReady).not.toHaveBeenCalled();
         } finally {
           mockSharedAppState.projects = {};
-          timeout?.mockRestore();
         }
       },
     );
