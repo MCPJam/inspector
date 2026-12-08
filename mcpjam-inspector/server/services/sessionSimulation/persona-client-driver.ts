@@ -136,13 +136,13 @@ export function createPersonaWidgetToolCallPolicy(options: {
     isCurrentView?: () => boolean,
   ): Promise<unknown> => {
     const signal = options.turnSignal?.();
-    if (!selected.has(serverId)) return widgetToolApprovalDenied();
+    if (!selected.has(serverId)) return unavailableWidgetTool();
     signal?.throwIfAborted();
     const tool = await findCurrentTool(options.manager, serverId, toolName, {
       cacheMode: "bypass",
       signal,
     });
-    if (!tool || isVisibleToModelOnly(tool._meta)) return widgetToolApprovalDenied();
+    if (!tool || isVisibleToModelOnly(tool._meta)) return unavailableWidgetTool();
 
     const invocationId = crypto.randomUUID();
     if (
@@ -174,6 +174,13 @@ export function createPersonaWidgetToolCallPolicy(options: {
 
 export function widgetToolApprovalDenied() {
   return refusedCallResult();
+}
+
+function unavailableWidgetTool() {
+  return {
+    isError: true,
+    content: [{ type: "text", text: "Couldn't run this App action because its tool isn't available on the selected servers." }],
+  };
 }
 
 function inactiveWidgetAction() {
