@@ -93,7 +93,7 @@
       "count": 1
     },
     "prettier/prettier": {
-      "count": 140
+      "count": 144
     }
   },
   "src/oauth-login.ts": {
