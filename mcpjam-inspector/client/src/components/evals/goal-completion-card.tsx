@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
@@ -140,6 +140,7 @@ export function GoalCompletionCard({
   onManageOrgProviders,
   onAddProvider,
 }: GoalCompletionCardProps) {
+  const judgeModelId = useId();
   const completedRun = run.status === "completed";
 
   // Seed inputs from (in order): persisted run override → suite snapshot →
@@ -399,14 +400,14 @@ export function GoalCompletionCard({
               trigger a no-op grading that still spends an LLM call. */}
           <div className="flex flex-wrap items-end gap-3 border-t border-border/50 px-3 py-3">
             <div className="flex min-w-[12rem] flex-1 flex-col gap-1">
-              <Label htmlFor="goal-judge-model" className="text-xs">
+              <Label htmlFor={judgeModelId} className="text-xs">
                 Judge model
               </Label>
               {/* Judge-eligible hosted models, plus the managed default and
                   the current value (shown, but not offered again when it is
                   not eligible). */}
               <JudgeModelPicker
-                id="goal-judge-model"
+                id={judgeModelId}
                 className="w-full"
                 value={selectedModelId}
                 selection={selectedSelection}
