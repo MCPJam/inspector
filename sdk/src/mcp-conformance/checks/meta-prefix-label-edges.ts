@@ -79,6 +79,7 @@ function* messageKeys(
     version === "2025-11-25" &&
     entry.requestMethod !== undefined &&
     getWireField(message, "jsonrpc") === "2.0" &&
+    typeof getWireField(message, "method") !== "string" &&
     getWireField(message, "error.code") ===
       MCP_ERROR_CODES.UrlElicitationRequired
   ) {

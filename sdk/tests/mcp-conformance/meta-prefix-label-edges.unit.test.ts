@@ -21,9 +21,15 @@ function grade(...messages: Record<string, unknown>[]) {
   return gradeMetaPrefixLabelEdges(
     metadata,
     messages.map((message) => ({
-      message: { jsonrpc: "2.0", id: 1, ...message },
+      message: {
+        jsonrpc: "2.0",
+        ...("method" in message ? {} : { id: 1 }),
+        ...message,
+      },
       origin: "POST tools/list",
-      requestMethod: "tools/list",
+      ...(!("method" in message) || message.id === 1
+        ? { requestMethod: "tools/list" }
+        : {}),
     })),
     VERSION
   );
@@ -81,6 +87,26 @@ describe("audit 5 metadata prefix labels", () => {
         },
         { method: "notifications/example", params: { data } }
       )
+    ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+  });
+
+  it.each([
+    { id: 1 },
+    { result: {} },
+    {
+      id: 1,
+      error: {
+        code: -32042,
+        data: { elicitations: [{ _meta: { "1bad/x": true } }] },
+      },
+    },
+  ])("ignores malformed notifications with fields %j", (fields) => {
+    expect(
+      grade({
+        method: "notifications/example",
+        params: { _meta: { "1bad/x": true } },
+        ...fields,
+      })
     ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
   });
 
