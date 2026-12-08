@@ -26,7 +26,6 @@ import { withClaudeForwardingResume } from "./forwarding/claude-resume.js";
 import { hasOnlyRelayProxyEntries } from "./forwarding/paused-proxy-relay.js";
 import { createClaudeCodeHarness } from "./claude-code-bootstrap.js";
 import { createHostedClaudeCodeHarness } from "./claude-code-typed-errors.js";
-import { runtimeToolNameSegment } from "./harness-tool-names.js";
 export { patchClaudeCodeHarnessBootstrap } from "./claude-code-bootstrap.js";
 import { createCursor } from "@ai-sdk/harness-cursor";
 import { createCursorHarness } from "./cursor-harness.js";
@@ -76,6 +75,7 @@ import {
 import {
   attributeCursorToolCall,
   parseHarnessToolName,
+  runtimeToolNameSegment,
   toAcpMcpServers,
   type HarnessMcpJson,
 } from "./mcp-config.js";
