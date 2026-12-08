@@ -201,6 +201,8 @@ The **Evaluators** table lists what grades each iteration, grouped by **Stage of
 | When it runs | Automatically, for completed iterations only |
 | Role | Advisory: the score is shown and never fails the iteration |
 
+Iterations that fail, are cancelled or time out are skipped; their scorecard shows **Not run for this iteration** and has no judge grade to retry.
+
 Set the role to Required to let the judge fail an iteration; a judge error then counts toward **Any required evaluator errored** and **Maximum evaluator error rate**. Judge scores are not comparable across suites, so choose the threshold per suite. The judge sends the recorded conversation and trace to a model provider; see [What a run can access](/evaluate/what-a-run-can-access).
 
 To turn the judge off, clear the **Goal completion judge** checkbox and save. **Rubric checks** pause while it is off, because they run on the iterations it grades. To skip it for one case, use **Skip the judge for this case** in the case editor.
