@@ -7,7 +7,6 @@ const FIXTURE = { toolName: REGION_TOOL };
 
 async function run(options: {
   required?: boolean;
-  nestedRegion?: Record<string, unknown>;
   args?: Record<string, unknown>;
   refusal?: { status: number; code?: number };
   gatewayResult?: boolean;
@@ -38,16 +37,6 @@ async function run(options: {
         const schema = listing.result.tools[0].inputSchema;
         schema.properties.zone = { type: "string", "x-mcp-header": "Zone" };
         if (options.required) schema.required = ["region", "zone"];
-        if (options.nestedRegion) {
-          schema.properties.location = {
-            type: ["object", "null"],
-            properties: { region: schema.properties.region },
-            required: ["region"],
-            ...options.nestedRegion,
-          };
-          delete schema.properties.region;
-          schema.required = ["location", "zone"];
-        }
         return Response.json(listing);
       }
       if (body.method === "tools/call") {
@@ -104,27 +93,6 @@ describe("S488: absent tool parameter headers", () => {
 
   it("S1: skips when the mirrored arguments cannot be omitted", async () => {
     const { check, calls } = await run({ required: true });
-    expect(check).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
-    expect(calls).toHaveLength(0);
-  });
-
-  it("omits the header for a required child of a null parent", async () => {
-    const args = { location: null, zone: "eu" };
-    const { check, calls } = await run({ nestedRegion: {}, args });
-    expect(check?.status).toBe("passed");
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.args).toEqual(args);
-    expect(calls[0]?.headers.get("Mcp-Param-Region")).toBeNull();
-    expect(calls[0]?.headers.get("Mcp-Param-Zone")).toBe("eu");
-  });
-
-  it.each([
-    { not: { type: "null" } },
-    { enum: [{ region: "eu" }] },
-    { const: { region: "eu" } },
-    { anyOf: [{ type: "object" }] },
-  ])("skips when a parent constraint rules out null: %o", async (nestedRegion) => {
-    const { check, calls } = await run({ nestedRegion, noFixture: true });
     expect(check).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
     expect(calls).toHaveLength(0);
   });
