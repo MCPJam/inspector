@@ -21,6 +21,7 @@ import {
 let lastExecution: Promise<void> | null = null;
 let writtenChunks: any[] = [];
 let approvalEmittedAt: number | undefined;
+let onWriteChunk: ((chunk: UIMessageChunk) => void) | undefined;
 
 const createSseResponse = (events: any[]) => {
   const payload = `${events
@@ -45,6 +46,7 @@ vi.mock("ai", async () => {
     createUIMessageStream: vi.fn(({ execute, onFinish }) => {
       const writer = {
         write: vi.fn((chunk: UIMessageChunk) => {
+          onWriteChunk?.(chunk);
           if (chunk.type === "tool-approval-request") {
             approvalEmittedAt = Date.now();
           }
@@ -165,6 +167,7 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
       history: onConversationComplete.mock.calls[0]?.[0] as any[] | undefined,
       spans: (onConversationComplete.mock.calls[0]?.[1]?.spans ?? []) as any[],
       startedAt: onConversationComplete.mock.calls[0]?.[1]?.startedAt,
+      endedAt: onConversationComplete.mock.calls[0]?.[1]?.endedAt,
     };
   };
 
@@ -217,13 +220,21 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
     execute.mockClear();
   });
   afterEach(() => {
+    onWriteChunk = undefined;
     global.fetch = originalFetch;
     vi.useRealTimers();
   });
 
   it("persists a paused MCP tool span at the approval request, without running it", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const { chunks, spans, startedAt } = await turn(
+    const turnStartMs = 1_000;
+    const approvalMs = 1_250;
+    const turnEndMs = 1_600;
+    vi.useFakeTimers({ toFake: ["Date"], now: turnStartMs });
+    onWriteChunk = (chunk) => {
+      if (chunk.type === "tool-input-available") vi.setSystemTime(approvalMs);
+      if (chunk.type === "finish") vi.setSystemTime(turnEndMs);
+    };
+    const { chunks, spans, startedAt, endedAt } = await turn(
       [{ role: "user", content: "write it" }],
       { modelSteps: callStep },
     );
@@ -245,6 +256,9 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
       }),
     ]);
     const pending = spans.find((span) => span.toolCallId === "write-1");
+    expect(startedAt).toBe(turnStartMs);
+    expect(approvalEmittedAt).toBe(approvalMs);
+    expect(endedAt).toBe(turnEndMs);
     expect(pending.startMs).toBe(pending.endMs);
     expect(pending.endMs + startedAt).toBe(approvalEmittedAt);
     expect(pending.errorType).toBeUndefined();
