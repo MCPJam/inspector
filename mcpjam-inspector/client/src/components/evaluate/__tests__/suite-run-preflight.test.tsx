@@ -22,13 +22,18 @@ import type { EvalCase, EvalSuite } from "../../evals/types";
 import type { ComponentProps } from "react";
 import type { ServerDetailModal } from "../../connection/ServerDetailModal";
 
-vi.mock("../../connection/ServerDetailModal", () => ({
-  ServerDetailModal: ({ server, defaultTab, onClose }: Partial<ComponentProps<typeof ServerDetailModal>> & { server?: { name: string }; defaultTab?: string }) => (
-    <div role="dialog" aria-label={`${server?.name} ${defaultTab}`}>
-      <button onClick={onClose}>Close configuration</button>
-    </div>
-  ),
-}));
+vi.mock("../../connection/ServerDetailModal", async () => {
+  const { Dialog, DialogContent, DialogTitle } = await import("@mcpjam/design-system/dialog");
+  return {
+    ServerDetailModal: (props: ComponentProps<typeof ServerDetailModal>) => (
+      <Dialog open={props.isOpen} onOpenChange={(open) => !open && props.onClose()}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>{props.plugin ? props.plugin.serverName : `${props.server.name} ${props.defaultTab}`}</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    ),
+  };
+});
 
 const connected = { connectionStatus: "connected" };
 const anthropicOff = {
@@ -396,7 +401,8 @@ describe("Run review server actions", () => {
     await userEvent.keyboard("{Enter}");
     await userEvent.click(screen.getByRole("menuitem", { name: "Configure" }));
     expect(screen.getByRole("dialog", { name: "crm configuration" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Close configuration" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "crm configuration" })).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: /Set up run/ })).toBeInTheDocument();
     await userEvent.click(actions);
