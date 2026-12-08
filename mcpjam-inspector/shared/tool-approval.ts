@@ -206,7 +206,7 @@ export function caseApprovalBlockedResult(answer: ClientDenial) {
       };
 }
 
-export function nativeDenialReceiptOf(output: unknown) {
+export function nativeDenialReceiptOf(output: unknown): { decision: ClientDenial; receipt: string } | undefined {
   const text = textOutputValue(output) ?? output;
   const decoded = typeof text === "string" && text.includes(CLIENT_DENIAL_MARKER)
     ? parsedJson(text)
