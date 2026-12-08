@@ -97,6 +97,8 @@ import {
   wrapToolSetForEvalTrace,
 } from "./eval-trace-capture";
 import type { ToolPolicyGate } from "./tool-policy-gate";
+import { trackTurnCalls } from "./cancelled-turn-calls";
+import type { UncertainWrite } from "@/shared/eval-uncertain-writes";
 import type { UsageTotals } from "./types";
 import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { harnessFailureEvidenceOf } from "../../utils/harness/harness-provider-error.js";
@@ -115,7 +117,7 @@ type ToolCall = {
 
 export type HostedEvalTurnOutcome =
   | { kind: "completed" }
-  /** Abort fired (between callbacks or mid-engine); record nothing. */
+  /** Abort fired (between callbacks or mid-engine); keeps dispatched calls. */
   | { kind: "cancelled" }
   /** Turn failed; the runner records the iteration with this error. */
   | {
@@ -442,6 +444,8 @@ export interface DriveHostedEvalTurnParams {
     evidenceHadHole?: { value: boolean };
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
+    /** Writes a cancelled turn left without a result. */
+    uncertainWrites?: UncertainWrite[];
     committedNativeCheckpointAttemptId?: string;
     cursorReplay?: {
       attemptId?: string;
@@ -704,6 +708,14 @@ export async function driveHostedEvalTurn(
     promptIndex
   ] ??= []);
   const promptToolsBaseline = promptToolsCalled.length;
+  const turnCalls = trackTurnCalls(params.mcpClientManager);
+  // A cancelled turn keeps the calls it dispatched; open writes are uncertain.
+  const cancelledTurn = (): HostedEvalTurnOutcome => {
+    const stopped = turnCalls.stopped();
+    promptToolsCalled.splice(promptToolsBaseline, Infinity, ...stopped.calls);
+    acc.uncertainWrites?.push(...stopped.uncertainWrites);
+    return { kind: "cancelled" };
+  };
 
   // Built inside the pre-turn try below; `{}` until then so the failure
   // mapper can always call `sinks.onTurnFailure?.()` safely.
@@ -803,7 +815,7 @@ export async function driveHostedEvalTurn(
       logger.debug(
         `[evals] backend iteration${logSuffix} aborted due to cancellation`,
       );
-      return { kind: "cancelled" };
+      return cancelledTurn();
     }
 
     acc.capturedSpans.push(...traceCtx.recordedSpans);
@@ -1114,10 +1126,12 @@ export async function driveHostedEvalTurn(
       // A web client's site draws its own App, so MCPJam never renders a
       // second copy that could act on the server (D12).
       onToolCall: (event) => {
+        turnCalls.call(event);
         if (!vendorDrawsApps) browser.noteToolCallInput(event);
         sinks.onToolCall?.(event);
       },
       onToolResult: async (event) => {
+        turnCalls.result(event);
         await sinks.onToolResult?.(event);
         if (!vendorDrawsApps) await browser.handleEngineToolResult(event);
       },
@@ -1163,9 +1177,9 @@ export async function driveHostedEvalTurn(
   // aborted run as a verdict failure.
   if (cancelledMidTurn()) {
     logger.debug(
-      `[evals] backend iteration${logSuffix} aborted mid-turn; skipping record`,
+      `[evals] backend iteration${logSuffix} aborted mid-turn; keeping its calls`,
     );
-    return { kind: "cancelled" };
+    return cancelledTurn();
   }
 
   // Drain per-turn outputs into the iteration-level accumulators BEFORE the
