@@ -1154,8 +1154,9 @@ export function CaseSpine({
               id="spine-expected-outcome-help"
               className="text-sm leading-5 text-secondary-foreground dark:text-muted-foreground"
             >
-              Describe what success looks like. An AI judge checks
-              whether this goal was met.
+              {card.judge.judge?.runsForCase
+                ? "Describe what success looks like. An AI judge checks whether this goal was met."
+                : "Describe what this case should accomplish."}
             </p>
             <Textarea
               id="spine-expected-outcome"

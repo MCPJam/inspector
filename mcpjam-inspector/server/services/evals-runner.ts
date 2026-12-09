@@ -280,6 +280,7 @@ import type {
 import {
   deriveLegacyPromptFields,
   isAgentStep,
+  isAssertStep,
   isPinnedOnly,
   isPinnedTurn,
   turnsNeedModel,
@@ -5636,15 +5637,14 @@ const runLocalIteration = async ({
   // Maps account-routed calls back to the server's tools. Declared out here
   // because the catch below records a failed turn's calls too.
   let accountRouting: AccountRouting | undefined;
-  // A pinned-only case (render check) with no authored predicates defaults to
-  // "the widget rendered" — the model-free equivalent of the legacy probe
-  // verdict. Mirrors the former runIterationWithAiSdk post-loop. Out here so
-  // the failure path declares the same checks. A frozen run's prompts become
-  // pinned calls, and a prompt case has no such default, so only a frozen case
-  // that had prompt steps goes without it.
+  // The legacy default covers unchecked pinned cases. An authored assertion
+  // can check the tool result without requiring a widget. Frozen prompt cases
+  // keep their original grading even though replay turns are pinned.
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : !test.frozenRun?.hasPromptSteps && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
+    : !test.frozenRun?.hasPromptSteps &&
+        !resolvedSteps.some(isAssertStep) &&
+        isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)
@@ -8262,7 +8262,8 @@ const runHostedIterationWithBrowser = async (
   );
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
+    : !resolvedSteps.some(isAssertStep) &&
+        isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)

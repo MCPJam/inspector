@@ -223,18 +223,18 @@ it.each([
   render(<Review />);
   const start = screen.getByRole("button", { name: "Start run" });
   const judgeNotice = /choose a judge model from an organization provider/i;
-  if (expectedOutput) {
+  const requiresJudge = Boolean(expectedOutput) && !skip;
+  if (requiresJudge) {
     expect(start).toBeDisabled();
     const notice = screen.getByText(judgeNotice);
     expect(notice).toBeVisible();
     expect(notice).toHaveTextContent(/“Render”.*expected outcome/);
-    expect(/even if you skip grading/i.test(notice.textContent ?? "")).toBe(skip);
   } else {
     expect(start).toBeEnabled();
     expect(screen.queryByText(judgeNotice)).toBeNull();
   }
   await userEvent.setup().click(start);
-  expect(onStart).toHaveBeenCalledTimes(expectedOutput ? 0 : 1);
+  expect(onStart).toHaveBeenCalledTimes(requiresJudge ? 0 : 1);
 });
 
 it("blocks Cursor only when its environment is selected", () => {

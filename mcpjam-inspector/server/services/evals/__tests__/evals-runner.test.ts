@@ -5133,6 +5133,10 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
   });
 
   describe("PR2 — streaming quick-run routes by step kind", () => {
+    afterEach(() => {
+      finalizePassedStub.useReal = false;
+    });
+
     const streamBase = {
       tools: {},
       selectedServers: [] as string[],
@@ -5294,18 +5298,25 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       });
     });
 
-    it("PR5: streams a model-free pinned-only case", async () => {
-      const emitted: Array<Record<string, unknown>> = [];
-      await expect(
-        streamTestCase({
+    it.each<[string, boolean]>([
+      ["Pinned result", true],
+      ["Wrong result", false],
+    ])(
+      "streams a pinned case with a tool-result assertion for %s",
+      async (needle, passed) => {
+        finalizePassedStub.useReal = true;
+        const emitted: Array<Record<string, unknown>> = [];
+        const result = await streamTestCase({
           budgets: defaultEvalExecutionBudgets(),
           ...streamBase,
+          gradingMode: "enforce",
           selectedServers: ["amazon"],
           test: {
             title: "Model-free pinned",
             query: "",
             runs: 1,
-            ...LOCAL_EVAL_MODEL,
+            model: "widget-probe",
+            provider: "none",
             expectedToolCalls: [],
             steps: [
               {
@@ -5315,36 +5326,37 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
                 toolName: "search-products",
                 arguments: { query: "redbull" },
               },
+              {
+                id: "assert-result",
+                kind: "assert",
+                assertion: {
+                  type: "toolResultContains",
+                  toolName: "search-products",
+                  needle,
+                },
+              },
             ],
             testCaseId: "case-modelfree",
           },
           testCaseId: "case-modelfree",
           emit: (event) => emitted.push(event as Record<string, unknown>),
-        } as any),
-      ).resolves.toBeDefined();
-      const statuses = emitted.filter((e) => e.type === "step_status");
-      expect(statuses.some((e) => e.kind === "toolCall")).toBe(true);
-      expect(emitted.find((e) => e.type === "tool_call")).toMatchObject({
-        toolName: "search-products",
-        args: { query: "redbull" },
-      });
-      expect(emitted.find((e) => e.type === "tool_result")).toMatchObject({
-        result: { content: [{ type: "text", text: "Pinned result" }] },
-      });
-      expect(
-        emitted.find(
-          (e) =>
-            e.type === "trace_snapshot" && e.snapshotKind === "turn_finish",
-        ),
-      ).toMatchObject({
-        actualToolCalls: [
-          {
-            toolName: "search-products",
-            arguments: { query: "redbull" },
-          },
-        ],
-      });
-    });
+        });
+        expect(result[0]?.evaluation.passed).toBe(passed);
+        expect(emitted).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: "step_status",
+              stepId: "assert-result",
+              status: passed ? "ok" : "fail",
+            }),
+            expect.objectContaining({
+              type: "tool_result",
+              result: { content: [{ type: "text", text: "Pinned result" }] },
+            }),
+          ]),
+        );
+      },
+    );
   });
 
   describe("PR 5a — streamIterationWithAiSdk on runDirectChatTurn + adapter", () => {

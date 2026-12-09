@@ -79,7 +79,6 @@ export type RunPreflightState = RunPreflight & {
   judgeRequirement?: {
     input: NonNullable<ReturnType<typeof caseJudgeInput>>;
     caseTitle: string;
-    skippedForCase: boolean;
   };
   /** Every model the launch runs is out of MCPJam credits: why it cannot start. */
   outOfCreditsReason?: string | null;
@@ -510,8 +509,6 @@ export function useSuiteRunPreflight({
       judgeRequirement = {
         input,
         caseTitle: testCase.title?.trim() || "Untitled test case",
-        skippedForCase:
-          testCase.judgeConfigOverride?.goalCompletion?.enabled === false,
       };
       break;
     }

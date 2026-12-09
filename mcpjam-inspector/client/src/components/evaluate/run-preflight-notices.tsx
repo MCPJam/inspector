@@ -123,9 +123,7 @@ export function RunPreflightNotices({
               <PreflightNotice key={`org-config:${message}`} action={action}>
                 <p className="text-destructive">
                   {requirement
-                    ? requirement.skippedForCase
-                      ? `Even if you skip grading, choose a judge model from an organization provider to run “${requirement.caseTitle}” with ${JUDGE_INPUT_LABEL[requirement.input]}.`
-                      : `Choose a judge model from an organization provider to run “${requirement.caseTitle}” with ${JUDGE_INPUT_LABEL[requirement.input]}.`
+                    ? `Choose a judge model from an organization provider to run “${requirement.caseTitle}” with ${JUDGE_INPUT_LABEL[requirement.input]}.`
                     : message}
                 </p>
                 {/* A missing Cursor key's sentence already says who adds it, and where. */}
