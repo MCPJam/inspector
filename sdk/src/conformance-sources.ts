@@ -354,6 +354,7 @@ export const OAUTH_CHECK_SOURCES = {
     },
   },
   oauth_authorization_response_single_code: everyEra(`${OAUTH_2_RFC}#section-3.1`),
+  oauth_authorization_response_single_state: everyEra(`${OAUTH_2_RFC}#section-3.1`),
   oauth_unauthenticated_challenge: {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,

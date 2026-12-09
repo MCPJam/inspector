@@ -504,6 +504,7 @@ export interface SubmitOAuthConformanceCodeInput {
   sessionId: string;
   code: string;
   codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
   /** RFC 9207 `iss` from the callback, for the runner's issuer check. */
   iss?: string;
@@ -522,6 +523,7 @@ export function submitOAuthConformanceCode(
     input.owner,
     input.iss,
     input.codeParameterCount,
+    input.stateParameterCount,
   );
 }
 

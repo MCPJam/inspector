@@ -81,6 +81,7 @@ const submitCodeRef = makeFunctionReference<
     state?: string;
     iss?: string;
     codeParameterCount?: number;
+    stateParameterCount?: number;
   },
   { ok: boolean; reason?: string }
 >("conformanceOAuthRendezvous:submitCode");
@@ -206,11 +207,11 @@ export async function createRendezvous(
  * cases the in-memory flow answers 404. One retry on a transport error, safe
  * because the first code wins.
  *
- * The callback's code count rides along for the one-code check. A backend
- * that does not know the field yet refuses the whole call, and production
- * Convex redacts why, so it cannot be told from a transport error. The retry
- * therefore always goes without the count: sign-in still completes and the
- * check reports that it could not run.
+ * The callback's code and state counts ride along for the one-code and
+ * one-state checks. A backend that does not know a field yet refuses the
+ * whole call, and production Convex redacts why, so it cannot be told from a
+ * transport error. The retry therefore always goes without the counts:
+ * sign-in still completes and the checks report that they could not run.
  */
 export async function submitRendezvousCode(
   bearer: string,
@@ -220,6 +221,7 @@ export async function submitRendezvousCode(
     state?: string;
     iss?: string;
     codeParameterCount?: number;
+    stateParameterCount?: number;
   },
 ): Promise<"accepted" | "gone"> {
   const submit = (withCount: boolean) =>
@@ -231,6 +233,9 @@ export async function submitRendezvousCode(
         ...(input.iss !== undefined ? { iss: input.iss } : {}),
         ...(withCount && input.codeParameterCount !== undefined
           ? { codeParameterCount: input.codeParameterCount }
+          : {}),
+        ...(withCount && input.stateParameterCount !== undefined
+          ? { stateParameterCount: input.stateParameterCount }
           : {}),
       }),
     );
@@ -353,6 +358,7 @@ async function pollForCode(
       state?: string;
       iss?: string;
       codeParameterCount?: number;
+      stateParameterCount?: number;
     } | null;
     try {
       const polled = await serviceRoute<{
@@ -386,6 +392,9 @@ async function pollForCode(
         ...(row.iss !== undefined ? { iss: row.iss } : {}),
         ...(row.codeParameterCount !== undefined
           ? { codeParameterCount: row.codeParameterCount }
+          : {}),
+        ...(row.stateParameterCount !== undefined
+          ? { stateParameterCount: row.stateParameterCount }
           : {}),
       });
       // Only after the run has the code: a lost ack just leaves it for the

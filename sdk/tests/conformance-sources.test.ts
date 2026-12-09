@@ -86,12 +86,15 @@ describe("conformance check sources", () => {
 describe("conformanceCheckSourceUrl", () => {
   it.each([
     "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28",
-  ])("links the OAuth code check to RFC 6749 for MCP %s", (version) => {
-    expect(
-      conformanceCheckSourceUrl("oauth_authorization_response_single_code", version),
-    ).toBe(
-      "https://www.rfc-editor.org/rfc/rfc6749#section-3.1",
-    );
+  ])("links the OAuth code and state checks to RFC 6749 for MCP %s", (version) => {
+    for (const checkId of [
+      "oauth_authorization_response_single_code",
+      "oauth_authorization_response_single_state",
+    ]) {
+      expect(conformanceCheckSourceUrl(checkId, version)).toBe(
+        "https://www.rfc-editor.org/rfc/rfc6749#section-3.1",
+      );
+    }
   });
 
   it.each([

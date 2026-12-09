@@ -32,16 +32,19 @@ it("keeps newly shipped OAuth checks out of the score", () => {
 });
 
 it.each([
-  { status: "failed", pending: true },
-  { status: "passed", pending: true },
-  { status: "skipped", pending: undefined },
-] as const)("keeps S091 ($status) out of the OAuth score and verdict", ({ status, pending }) => {
+  ...(["oauth_authorization_response_single_code", "oauth_authorization_response_single_state"] as const)
+    .flatMap((checkId) => [
+      { checkId, status: "failed", pending: true },
+      { checkId, status: "passed", pending: true },
+      { checkId, status: "skipped", pending: undefined },
+    ] as const),
+])("keeps $checkId ($status) out of the OAuth score and verdict", ({ checkId, status, pending }) => {
   const evidence = { title: "", summary: "", durationMs: 0, logs: [], httpAttempts: [] };
   const steps: ConformanceResult["steps"] = [
     { ...evidence, step: "request_without_token", status: "passed" },
     {
       ...evidence,
-      step: "oauth_authorization_response_single_code",
+      step: checkId,
       status,
       ...(status === "skipped" ? { skipReason: "could-not-run" as const } : {}),
     },

@@ -42,6 +42,7 @@ export type OAuthConformanceCheckId =
   | "oauth_token_format"
   | "oauth_token_response_no_store"
   | "oauth_authorization_response_single_code"
+  | "oauth_authorization_response_single_state"
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
@@ -144,6 +145,13 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     title: "OAuth Check: One Authorization Code",
     alwaysUnscored: true,
     summary: "Check that the OAuth callback does not repeat the code parameter.",
+    teachableMoments: [],
+  },
+  oauth_authorization_response_single_state: {
+    title: "OAuth Check: One State Parameter",
+    alwaysUnscored: true,
+    summary:
+      "Check that the OAuth callback does not repeat the state parameter.",
     teachableMoments: [],
   },
   oauth_token_response_no_store: {
