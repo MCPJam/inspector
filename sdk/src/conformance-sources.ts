@@ -120,6 +120,10 @@ export const PROTOCOL_CHECK_SOURCES = {
   "notification-post-accepted": {
     legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
   },
+  "notification-refusal-http-error": {
+    legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
+    modern: `${MODERN_STREAMABLE_HTTP}#sending-messages`,
+  },
   "get-stream-or-405": {
     legacy: `${LEGACY_TRANSPORTS}#listening-for-messages-from-the-server`,
   },
