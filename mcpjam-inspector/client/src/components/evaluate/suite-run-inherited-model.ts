@@ -1,4 +1,3 @@
-import { applyWorkloadCapabilityLocks } from "@/components/chat-v2/shared/available-models";
 import { findModelForStoredChoice } from "@/components/chat-v2/shared/model-selection";
 import type { ModelSelection } from "@/components/environment-composer/environment-stack";
 import { useHostDetails } from "@/hooks/use-host-harness-targets";
@@ -6,7 +5,7 @@ import type { HostDetail } from "@/hooks/useClients";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { dedupeModelTargets, modelTargetKey, type ModelTarget } from "@/lib/model-target";
-import { evalModelRows, orgSelectionTarget } from "@/lib/org-keys-model-target";
+import { orgSelectionTarget, selectableOrgEvalModelRows } from "@/lib/org-keys-model-target";
 import { isVendorAccountModel } from "@/shared/model-provider";
 import { isMCPJamProvidedModel, type ModelDefinition } from "@/shared/types";
 import { isLegacySelection } from "@mcpjam/sdk/browser";
@@ -49,17 +48,22 @@ export function useRunClientDefaults(
     ? Object.keys(selections).filter((id) => selections[id].includeClientDefaults)
     : [];
   const hosts = useHostDetails(ids);
-  const defaults = Object.fromEntries(ids.map((id) => {
+  const readableHosts = ids.flatMap((id) => {
     const host = hosts[id];
-    return [id, host ? runClientDefault(host, models, canOverride) : null];
+    return host && !(host instanceof Error) ? [{ id, host }] : [];
+  });
+  const defaults = readableHosts.map(({ id, host }) => ({
+    id,
+    ...runClientDefault(host, models, canOverride),
   }));
   return {
     loading: ids.some((id) => hosts[id] === undefined),
-    rows: Object.fromEntries(ids.map((id) => [id, defaults[id]?.current ?? null])),
-    overrides: Object.fromEntries(ids.map((id) => [id, defaults[id]?.override])),
-    hostSelections: Object.fromEntries(ids.flatMap((id) => {
-      const config = hosts[id]?.config;
-      return config?.modelId ? [[id, config.modelSelection ?? {
+    missing: ids.filter((id) => hosts[id] === null),
+    failed: ids.filter((id) => hosts[id] instanceof Error),
+    rows: Object.fromEntries(defaults.map(({ id, current }) => [id, current ?? null])),
+    overrides: Object.fromEntries(defaults.map(({ id, override }) => [id, override])),
+    hostSelections: Object.fromEntries(readableHosts.flatMap(({ id, host: { config } }) => {
+      return config.modelId ? [[id, config.modelSelection ?? {
         modelId: config.modelId,
         source: isMCPJamProvidedModel(config.modelId) ? "hosted" : "legacy",
       }]] : [];
@@ -104,10 +108,7 @@ export function runClientDefault(
   canOverride: boolean,
 ): RunClientDefault {
   const { modelId = "", modelSelection } = host.config;
-  const rows = applyWorkloadCapabilityLocks(
-    evalModelRows(models, [harnessTargetOfHost(host)], true),
-    "evalTarget",
-  ).filter((row) => !row.disabled);
+  const rows = selectableOrgEvalModelRows(models, [harnessTargetOfHost(host)]);
   const current = isVendorAccountModel(modelId)
     ? rows.find((row) => row.id === modelId)
     : findModelForStoredChoice(

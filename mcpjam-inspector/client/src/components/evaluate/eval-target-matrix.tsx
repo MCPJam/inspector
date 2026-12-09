@@ -16,6 +16,7 @@ import {
   emptyModelSelection,
   modelSelectionForHost,
   type ModelSelection,
+  type ModelTarget,
 } from "@/components/environment-composer/environment-stack";
 import { modelTargetLabel } from "@/lib/environment-label";
 
@@ -123,6 +124,8 @@ export function EvalTargetMatrix({
   modelSelection,
   modelSelectionsByHost,
   inheritedModels,
+  inheritedOverrides,
+  unreadableClients,
   availableModels,
   maxTargets,
   projectId,
@@ -141,6 +144,8 @@ export function EvalTargetMatrix({
   modelSelection: ModelSelection | undefined;
   modelSelectionsByHost?: Record<string, ModelSelection>;
   inheritedModels?: Record<string, ModelDefinition | null>;
+  inheritedOverrides?: Record<string, ModelTarget | undefined>;
+  unreadableClients?: readonly string[];
   availableModels: readonly TargetMatrixModel[];
   singleClient?: boolean;
   /** Custom models cell. `harness` is the row client's harness target, for
@@ -296,6 +301,8 @@ export function EvalTargetMatrix({
                     disabled={disabled}
                     testId={`create-suite-model-${row.hostId}`}
                     inheritedModel={inheritedModels?.[row.hostId]}
+                    inheritedOverride={Boolean(inheritedOverrides?.[row.hostId])}
+                    inheritedUnavailable={unreadableClients?.includes(row.hostId)}
                     defaultModelId={
                       hosts.find((host) => host.hostId === row.hostId)?.modelId
                     }
@@ -406,6 +413,8 @@ function EvalModelPicker({
   testId,
   defaultModelId,
   inheritedModel,
+  inheritedOverride,
+  inheritedUnavailable,
   harness,
 }: {
   harness?: HarnessModelTarget | null;
@@ -417,6 +426,8 @@ function EvalModelPicker({
   testId: string;
   defaultModelId?: string;
   inheritedModel?: ModelDefinition | null;
+  inheritedOverride?: boolean;
+  inheritedUnavailable?: boolean;
 }) {
   const {
     availableModels,
@@ -434,6 +445,8 @@ function EvalModelPicker({
         testId,
         defaultModelId,
         inheritedModel,
+        inheritedOverride,
+        inheritedUnavailable,
         availableModels,
         harnessTargets: [harness],
         requireOrgKeys,

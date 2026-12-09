@@ -690,12 +690,23 @@ export function ConfiguredSuiteRunReview(
       ? "Pick a server group to run this suite."
       : null;
   const serverGroupErrorId = `${serverGroupId}-error`;
+  const unavailableClientIds = [...defaults.failed, ...defaults.missing];
+  const failedClients = defaults.failed.map((id) =>
+    hosts.find((host) => host.hostId === id)?.name ?? "a selected client",
+  );
+  const clientLoadProblem = runInSaved
+    ? null
+    : failedClients.length
+      ? `Couldn't load client settings for ${failedClients.join(", ")}. Reopen run setup or choose another client.`
+      : defaults.missing.length
+        ? "A selected client is no longer available. Choose another client."
+        : null;
   const blocked =
     props.disabledReason ??
     (isLoading || pending || modelsPending || unresolved || loadingSetups ||
       (!runInSaved && defaults.loading)
       ? "Loading clients and models…"
-      : runInSaved
+      : clientLoadProblem ?? (runInSaved
         ? savedEnvironment
           ? venues.startBlockedReason
           : "Pick the environment to run this suite in."
@@ -709,7 +720,7 @@ export function ConfiguredSuiteRunReview(
                 ? withoutSetups
                   ? null
                   : "A selected client has no server group, so its run would connect no servers. Pick a server group in suite settings."
-                : venues.startBlockedReason);
+                : venues.startBlockedReason));
   const startMatrix: SuiteRunReviewProps["onStart"] = async (_, options) => {
     const missing = plan.filter((item) => !item.environmentId);
     if (missing.length) {
@@ -867,6 +878,8 @@ export function ConfiguredSuiteRunReview(
                   modelSelectionsByHost={selections}
                   availableModels={availableModels}
                   inheritedModels={defaults.rows}
+                  inheritedOverrides={defaults.overrides}
+                  unreadableClients={unavailableClientIds}
                   maxTargets={MAX_SUITE_ENVIRONMENTS}
                   projectId={projectId}
                   disabled={

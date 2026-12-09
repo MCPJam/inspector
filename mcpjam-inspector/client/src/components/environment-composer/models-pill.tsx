@@ -52,8 +52,10 @@ import { modelTarget } from "@/lib/model-target";
 import {
   orgSavableModels,
   pickedModelTarget,
+  selectableOrgEvalModelRows,
 } from "@/lib/org-keys-model-target";
 import { useAvailableModels } from "@/hooks/use-available-models";
+import type { HostDetail } from "@/hooks/useClients";
 import {
   reasoningEffortOptions,
   reasoningEffortRouteForRow,
@@ -61,7 +63,7 @@ import {
 import { setEffortForRow } from "@/lib/reasoning-effort-selection";
 import { modelTargetLabel } from "@/lib/environment-label";
 import type { ModelReasoningEffort } from "@mcpjam/sdk/browser";
-import type { HarnessModelTarget } from "@/lib/harness-model-locks";
+import { harnessTargetOfHost, type HarnessModelTarget } from "@/lib/harness-model-locks";
 import type { HarnessModelPurpose } from "@/shared/harness-model-support";
 import { cn } from "@/lib/utils";
 import type { ModelDefinition } from "@/shared/types";
@@ -84,6 +86,7 @@ export function ModelsPill({
   inModal = false,
   budget,
   clientDefaultLabel: inheritedModelLabel,
+  clientDefaultHost,
   variant = "pill",
   workload = "evalTarget",
   harnessTargets,
@@ -101,6 +104,9 @@ export function ModelsPill({
   budget?: TargetBudgetContext;
   /** Secondary text on the Client-defaults row (the previewed host's model). */
   clientDefaultLabel?: string | null;
+  clientDefaultHost?: Pick<HostDetail, "runtime"> & {
+    config: Pick<HostDetail["config"], "modelId" | "modelSelection" | "harness" | "agentLoop">;
+  };
   /**
    * The harness each selected client runs (`null`/absent = emulated or not
    * known yet), with its runtime version when known (else the adapter's pinned
@@ -124,6 +130,7 @@ export function ModelsPill({
     requireOrgKeys,
     onManageOrgProviders,
     onAddProvider,
+    pending: modelsPending,
   } = useAvailableModels({ projectId, harnessTargets });
   const availableModels = useMemo(
     () => orgSavableModels(listedModels, requireOrgKeys),
@@ -173,13 +180,30 @@ export function ModelsPill({
   const staleExplicit = [
     ...new Set(pickedRows.filter(({ row }) => !row).map(({ id }) => id)),
   ];
-  // Keep a disallowed saved choice removable without displaying its name.
+  const defaultConfig = clientDefaultHost?.config;
+  const defaultRow = requireOrgKeys && workload === "evalTarget" && clientDefaultHost && defaultConfig?.modelId
+    ? findModelForStoredChoice(
+        { modelId: defaultConfig.modelId, selection: defaultConfig.modelSelection },
+        selectableOrgEvalModelRows(availableModels, [harnessTargetOfHost(clientDefaultHost)]),
+        undefined,
+        { exactSelection: true },
+      )
+    : undefined;
+  const blockedDefault =
+    requireOrgKeys && workload === "evalTarget" && !modelsPending && !defaultRow
+      ? defaultConfig?.modelId
+      : undefined;
+  const includeDefaults = value.includeClientDefaults;
   const disallowedNotice =
-    requireOrgKeys && staleExplicit.length > 0
+    requireOrgKeys && (staleExplicit.length > 0 || (includeDefaults && blockedDefault))
       ? ORG_MODEL_PICKER_PLACEHOLDER
       : undefined;
-  const clientDefaultLabel = requireOrgKeys ? undefined : inheritedModelLabel;
-  const includeDefaults = value.includeClientDefaults;
+  const clientDefaultLabel = requireOrgKeys
+    ? blockedDefault ? ORG_MODEL_PICKER_PLACEHOLDER : defaultRow?.name
+    : inheritedModelLabel;
+  const defaultDescription = blockedDefault
+    ? `${compactModelLabel(blockedDefault)} isn’t available here. Choose an organization model.`
+    : clientDefaultLabel;
   const nameForId = (id: string): string => {
     const row = pickedRows.find((picked) => picked.id === id)?.row;
     if (requireOrgKeys && !row) return ORG_MODEL_PICKER_PLACEHOLDER;
@@ -191,7 +215,9 @@ export function ModelsPill({
     );
   };
   const triggerLabel = modelsPillTriggerLabel(value, {
-    clientDefaultLabel,
+    clientDefaultLabel: requireOrgKeys
+      ? compactModelLabel(clientDefaultLabel)
+      : clientDefaultLabel && nameForId(clientDefaultLabel),
     modelName: nameForId,
   });
 
@@ -354,7 +380,7 @@ export function ModelsPill({
     {
       id: "client-defaults",
       label: "Client defaults",
-      ...(clientDefaultLabel ? { description: clientDefaultLabel } : {}),
+      ...(defaultDescription ? { description: defaultDescription } : {}),
       checked: includeDefaults,
       disabled: defaultsCapBlocked,
       ...(defaultsCapBlocked && capReason ? { disabledReason: capReason } : {}),
@@ -367,7 +393,7 @@ export function ModelsPill({
       id: `stale:${id}`,
       label: requireOrgKeys ? "Remove unavailable model" : id,
       description: requireOrgKeys
-        ? "Not allowed here. Choose an organization model."
+        ? `${compactModelLabel(id)} isn’t available here.`
         : "No longer in the catalog",
       checked: true,
       onSelect: () => removeStaleTargets(id),
@@ -395,7 +421,11 @@ export function ModelsPill({
         ) : null}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
           {includeDefaults || targets.length === 0 ? (
-            <span>{includeDefaults ? "Client defaults" : "Select models"}</span>
+            <span>
+              {includeDefaults
+                ? (requireOrgKeys && clientDefaultLabel) || "Client defaults"
+                : "Select models"}
+            </span>
           ) : null}
           {pickedRows.map(({ id, key, row, target }) => {
             const model = row ?? savedModelRow(id, availableModels);
@@ -596,17 +626,14 @@ export function ModelsPill({
 export function modelsPillTriggerLabel(
   value: ModelSelection,
   options?: {
-    /** Inherited model id or display name when Client defaults is the only pick. */
+    /** Display name for the inherited model. */
     clientDefaultLabel?: string | null;
-    /** Resolve a catalog id (or already-display string) to a compact label. */
+    /** Resolve an explicit target id to a display name. */
     modelName?: (id: string) => string;
   },
 ): string {
   const n = value.explicitTargets.length;
-  const inheritedRaw = options?.clientDefaultLabel?.trim() ?? "";
-  const inherited = inheritedRaw
-    ? options?.modelName?.(inheritedRaw) || inheritedRaw
-    : "";
+  const inherited = options?.clientDefaultLabel?.trim() ?? "";
   if (value.includeClientDefaults && n === 0) return inherited || "models";
   if (value.includeClientDefaults && n > 0) {
     return inherited ? `${inherited} +${n}` : `models +${n}`;

@@ -34,17 +34,17 @@ export function useHostHarnessTargets(
   return useMemo(
     () => Object.fromEntries(
       Object.entries(hosts).flatMap(([id, host]) =>
-        host ? [[id, harnessTargetOfHost(host)]] : [],
+        host && !(host instanceof Error) ? [[id, harnessTargetOfHost(host)]] : [],
       ),
     ),
     [hosts],
   );
 }
 
-/** Absent while loading, null when the host details could not be read. */
+/** Absent while loading, null for a missing host, and Error for a failed read. */
 export function useHostDetails(
   hostIds: readonly string[],
-): Record<string, HostDetail | null> {
+): Record<string, HostDetail | null | Error> {
   const isUserReady = useDbUserReady();
   const key = isUserReady
     ? [...new Set(hostIds.map((id) => id.trim()).filter(Boolean))]
@@ -61,11 +61,11 @@ export function useHostDetails(
   const results = useQueries(queries);
 
   return useMemo(() => {
-    const byHost: Record<string, HostDetail | null> = {};
+    const byHost: Record<string, HostDetail | null | Error> = {};
     for (const hostId of key ? key.split(",") : []) {
       const result = results[hostId] as HostDetail | null | Error | undefined;
       if (result === undefined) continue;
-      byHost[hostId] = result instanceof Error ? null : result;
+      byHost[hostId] = result;
     }
     return byHost;
   }, [key, results]);

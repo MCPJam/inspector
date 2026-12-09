@@ -65,6 +65,8 @@ export function EvalModelChoices({
   testId,
   defaultModelId,
   inheritedModel,
+  inheritedOverride,
+  inheritedUnavailable,
   availableModels: catalogModels,
   harnessTargets,
   effortEditable = true,
@@ -98,6 +100,8 @@ export function EvalModelChoices({
   defaultModelId?: string;
   /** The run's resolved inherited row, or null when it needs a choice. */
   inheritedModel?: ModelDefinition | null;
+  inheritedOverride?: boolean;
+  inheritedUnavailable?: boolean;
   availableModels: ModelDefinition[];
   /**
    * The client(s) the picked models run on (`null`/`undefined` = emulated or
@@ -136,7 +140,9 @@ export function EvalModelChoices({
       ? [
           {
             key: "default",
-            model: inheritedModel === null
+            model: inheritedUnavailable
+              ? { id: "Client default", name: "Client default", provider: "unknown" as const }
+              : inheritedModel === null
               ? orgKeysDisallowedRow({ id: "Client default", name: "Client default", provider: "unknown" })
               : inheritedModel ?? resolveModel(
                 defaultModelId ?? "Client default",
@@ -282,6 +288,10 @@ export function EvalModelChoices({
     <div data-testid={testId} className="space-y-1">
       {choices.map(({ key, model, inherited, target }) => {
         const effort = selectionReasoningEffort(target?.selection);
+        const disallowed = isOrgKeysDisallowedRow(model);
+        const removeLabel = disallowed
+          ? "Remove unavailable model"
+          : `Remove ${model.name} model`;
         return (
           <div key={key} className="flex min-w-0 items-start">
             <ModelSelector
@@ -330,7 +340,7 @@ export function EvalModelChoices({
                   disabled={disabled}
                   className="h-auto min-h-8 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal whitespace-normal"
                 >
-                  {isOrgKeysDisallowedRow(model) ? (
+                  {disallowed ? (
                     <>
                       <OrgKeysDisallowedTriggerLabel />
                       {/* Tells apart two targets of one model. */}
@@ -349,6 +359,11 @@ export function EvalModelChoices({
                       />
                       <span className="min-w-0 flex-1 break-words">
                         {compactModelLabel(model.name)}
+                        {inherited && inheritedOverride && (
+                          <span className="block text-xs text-muted-foreground">
+                            For this run. The client’s model is blocked by your organization’s policy.
+                          </span>
+                        )}
                         {effort ? (
                           <span className="text-muted-foreground">
                             {" "}
@@ -369,8 +384,8 @@ export function EvalModelChoices({
                 size="icon"
                 disabled={disabled}
                 className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                aria-label={`Remove ${model.name} model`}
-                title={`Remove ${model.name} model`}
+                aria-label={removeLabel}
+                title={removeLabel}
                 onClick={() => changeChoice(key, inherited)}
               >
                 <X className="size-3.5" />

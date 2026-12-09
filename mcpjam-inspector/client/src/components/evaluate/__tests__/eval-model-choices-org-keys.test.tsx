@@ -29,6 +29,23 @@ const ORG_MODELS = [
 ] as ModelDefinition[];
 
 describe("EvalModelChoices — organization requires its own keys", () => {
+  it("labels an automatically substituted client model for this run", () => {
+    render(
+      <EvalModelChoices
+        harnessTargets={[]}
+        value={{ includeClientDefaults: true, explicitTargets: [] }}
+        inheritedModel={ORG_MODELS[0]}
+        inheritedOverride
+        onChange={vi.fn()}
+        disabled={false}
+        testId="choices"
+        availableModels={ORG_MODELS}
+        requireOrgKeys
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Claude Sonnet 4.5.*For this run/ })).toBeVisible();
+  });
+
   it("prompts for a replacement without displaying the saved hosted target", async () => {
     render(
       <EvalModelChoices

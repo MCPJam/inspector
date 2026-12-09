@@ -684,6 +684,13 @@ export function SuiteRunReviewContent({
               Checking organization models…
             </p>
           )}
+          {!starting && !disabledReason && !scopedPreflight?.orgModelsLoading &&
+            matrix?.needsModelChoice &&
+            !scopedPreflight?.orgConfigProblems?.includes(ORG_PROVIDER_SETUP_REQUIRED) && (
+              <p role="status" className="text-sm text-foreground">
+                Choose an organization model for the flagged clients.
+              </p>
+            )}
           <Button
             className="w-full"
             disabled={
