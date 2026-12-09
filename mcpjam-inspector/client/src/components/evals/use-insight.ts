@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import type { EvalSuiteRun } from "./types";
-import { describeConvexFailure } from "@/lib/convex-error";
 import { signInRequiredMessage } from "@/lib/sign-in-required";
 
 export type InsightStatus = "pending" | "completed" | "failed" | undefined;
@@ -20,6 +19,8 @@ export interface InsightConfig<TResult, TRun = EvalSuiteRun> {
   requestMutation: string;
   /** Convex mutation path for cancelling generation, e.g. "runInsights:cancelRunInsights". */
   cancelMutation: string;
+  /** Opt in to actionable request errors that clear when generation progresses. */
+  requestFailureMessage?: (error: unknown) => string | null;
 }
 
 export interface InsightHookResult<TResult> {
@@ -97,12 +98,15 @@ export function __resetAutoRequestClaims(): void {
   autoRequestClaims.clear();
 }
 
-function classifyInsightError(err: unknown): {
+function classifyInsightError(
+  err: unknown,
+  requestFailureMessage?: (error: unknown) => string | null,
+): {
   unavailable: boolean;
   permanent: boolean;
   /** The caller is anonymous. Render a sign-in call to action, not an error. */
   signInRequired?: boolean;
-  message: string;
+  message: string | null;
 } {
   const raw = err instanceof Error ? err.message : String(err);
 
@@ -122,11 +126,16 @@ function classifyInsightError(err: unknown): {
     };
   }
 
-  // Application refusals can carry the same "Server Error" wrapper as
-  // deployment errors. Their payload explains why the request was declined.
-  const failure = describeConvexFailure(err, raw);
-  if (failure.refusal) {
-    return { unavailable: false, permanent: false, message: failure.message };
+  if (requestFailureMessage) {
+    const missing =
+      /Could not find public function|Could not find Convex client|Function not found/i.test(
+        raw,
+      );
+    return {
+      unavailable: missing,
+      permanent: missing,
+      message: missing ? null : requestFailureMessage(err),
+    };
   }
 
   if (raw.includes("insights_daily_limit_reached")) {
@@ -212,12 +221,14 @@ export function useInsight<
   // never stay stuck disabled.
   const latestResultStampRef = useRef<number | undefined>(undefined);
   const requestedAtStampRef = useRef<number | undefined>(undefined);
+  const requestedAtStatusRef = useRef<InsightStatus>(undefined);
 
   const requestMut = useMutation(config.requestMutation as any);
   const cancelMut = useMutation(config.cancelMutation as any);
 
   const status = run ? config.getStatus(run) : undefined;
   const result = run ? config.getResult(run) : undefined;
+  const { requestFailureMessage } = config;
   latestResultStampRef.current = resultGeneratedAt(result);
 
   const canRequest =
@@ -253,13 +264,14 @@ export function useInsight<
       setError(null);
       setSignInRequired(false);
       requestedAtStampRef.current = latestResultStampRef.current;
+      requestedAtStatusRef.current = status;
       setRequested(true);
       requestMut({ suiteRunId: run._id, force, ...extraArgs } as any).catch(
         (err: unknown) => {
           if (autoClaimedRunId) {
             releaseAutoRequest(config.requestMutation, autoClaimedRunId);
           }
-          const classified = classifyInsightError(err);
+          const classified = classifyInsightError(err, requestFailureMessage);
           // A missing backend function is a fact about the DEPLOYMENT — not
           // about this run and not about who was asking — so it stands however
           // long the request took and wherever the viewer has navigated to.
@@ -271,6 +283,7 @@ export function useInsight<
           // but an explicit press can. Only the newest assertion sets it.
           if (
             classified.signInRequired &&
+            classified.message !== null &&
             explicitRequestGenerationRef.current === generationAtRequest
           ) {
             signInRefusedRef.current = true;
@@ -297,7 +310,14 @@ export function useInsight<
         },
       );
     },
-    [run, unavailable, requestMut, config.requestMutation],
+    [
+      run,
+      status,
+      unavailable,
+      requestMut,
+      config.requestMutation,
+      requestFailureMessage,
+    ],
   );
 
   const cancelInsight = useCallback(async () => {
@@ -335,6 +355,7 @@ export function useInsight<
       }
       hasAutoAttemptedRef.current = false;
       requestedAtStampRef.current = undefined;
+      requestedAtStatusRef.current = undefined;
     }
   }, [runKey]);
 
@@ -344,7 +365,7 @@ export function useInsight<
   // and allow a duplicate request). Progress is either:
   //   - status flips to `pending` (job started); or
   //   - a fresh result lands — its `generatedAt` advances past the value
-  //     captured at request time.
+  //     captured at request time, or grading reaches `completed` after a refusal.
   // Both completion AND failure write a fresh `generatedAt` (the failed
   // fallback in each *Action's catch stamps Date.now()), so a re-run that ends
   // in failure clears here too; the request mutation's catch covers a request
@@ -352,11 +373,19 @@ export function useInsight<
   useEffect(() => {
     if (
       status === "pending" ||
-      resultGeneratedAt(result) !== requestedAtStampRef.current
+      resultGeneratedAt(result) !== requestedAtStampRef.current ||
+      (requestFailureMessage &&
+        status === "completed" &&
+        requestedAtStatusRef.current !== "completed")
     ) {
       setRequested(false);
+      if (requestFailureMessage && !signInRefusedRef.current) {
+        // Another viewer may have started grading even if our request failed.
+        attemptRef.current += 1;
+        setError(null);
+      }
     }
-  }, [status, result, run?._id]);
+  }, [status, result, run?._id, requestFailureMessage]);
 
   // Auto-request on first view of a completed run with no insight.
   useEffect(() => {

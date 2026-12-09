@@ -343,7 +343,8 @@ export function GoalCompletionCard({
   const headerSubtitle = (() => {
     if (pending) return "Grading…";
     if (requested) return "Requesting…";
-    if (error || failedGeneration) return "Grading failed";
+    if (error) return "Couldn't start grading";
+    if (failedGeneration) return "Grading failed";
     if (!isJudgeConfigured) return "Disabled";
     if (!goalCompletion) return "Not run yet";
     if (cases.length === 0) return "Couldn’t grade";

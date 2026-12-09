@@ -16,6 +16,8 @@ beforeEach(() => {
 });
 
 import { useInsight, __resetAutoRequestClaims } from "../use-insight";
+import { useGoalCompletion } from "../use-goal-completion";
+import { useServerQuality } from "../use-server-quality";
 import type { EvalSuiteRun } from "../types";
 
 type GoalRun = EvalSuiteRun & {
@@ -43,6 +45,18 @@ const config = {
   requestMutation: "goalCompletion:requestGoalCompletion",
   cancelMutation: "goalCompletion:cancelGoalCompletion",
 };
+
+function convexRejection(
+  mutation: string,
+  data: { code: string; message: string },
+) {
+  return Object.assign(
+    new Error(
+      `[CONVEX M(${mutation})] [Request ID: deadbeef12345678] Server Error\n  Called by client`,
+    ),
+    { data },
+  );
+}
 
 describe("useInsight auto-request de-duplication (CONVEX-AR)", () => {
   it("fires ONCE when several components observe the same run", async () => {
@@ -99,6 +113,23 @@ describe("useInsight auto-request de-duplication (CONVEX-AR)", () => {
     renderHook(() => useInsight(run, config));
 
     expect(requestMutationMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't display API conflict wording on auto-requested server quality", async () => {
+    requestMutationMock.mockRejectedValueOnce(
+      convexRejection("serverQuality:requestServerQuality", {
+        code: "CONFLICT",
+        message:
+          "Server quality already completed. Pass force: true to regenerate.",
+      }),
+    );
+    const run = makeRun();
+    const { result } = renderHook(() => useServerQuality(run));
+    await act(async () => {});
+
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBeNull();
+    expect(result.current.unavailable).toBe(true);
   });
 
   it("does not claim when auto-request is off", () => {
@@ -205,37 +236,73 @@ describe("useInsight requested lifecycle", () => {
     expect(result.current.failedGeneration).toBe(true);
   });
 
+  const azureReason =
+    "Azure OpenAI has no deployment for gpt-4o. Pick the deployment in the organization's Azure OpenAI provider settings.";
+  const selectionReason =
+    "this judge model runs on a client's own account, which the judge cannot use. Choose a hosted judge model or one from an organization provider.";
+
   it.each([
-    [
-      "ORGANIZATION_SPEND_BUDGET_REACHED",
-      "This organization's spend budget is reached. An owner or admin can raise it in Organization → Budget.",
-    ],
+    ["invalid_model", `runOverride.judgeModel: ${azureReason}`, azureReason],
     [
       "VALIDATION",
-      "Choose an eligible judge model.",
+      `runOverride.judgeSelection: ${selectionReason}`,
+      selectionReason.replace(/^this/, "This"),
     ],
-  ])("preserves the judge control and shows the request rejection (%s)", async (code, message) => {
+  ])("shows the judge eligibility reason without its field path (%s)", async (code, message, expected) => {
     requestMutationMock.mockRejectedValueOnce(
-      Object.assign(
-        new Error(
-          "[CONVEX M(goalCompletion:requestGoalCompletion)] [Request ID: deadbeef12345678] Server Error\n  Called by client",
-        ),
-        { data: { code, message } },
-      ),
+      convexRejection(config.requestMutation, { code, message }),
     );
     const run = makeRun({ goalCompletionStatus: "failed" });
-    const { result } = renderHook(() =>
-      useInsight(run, config, { autoRequest: false }),
-    );
+    const { result } = renderHook(() => useGoalCompletion(run));
 
     await act(async () => {
-      result.current.requestInsight(true);
+      result.current.requestGoalCompletion({}, true);
     });
 
-    expect(result.current.error).toBe(message);
+    expect(result.current.error).toBe(expected);
     expect(result.current.unavailable).toBe(false);
     expect(result.current.requested).toBe(false);
     expect(result.current.canRequest).toBe(true);
+  });
+
+  it("leaves an already-started grade in the hands of the live run", async () => {
+    requestMutationMock.mockRejectedValueOnce(
+      convexRejection(config.requestMutation, {
+        code: "CONFLICT",
+        message: "Goal completion are already being generated",
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ run }) => useGoalCompletion(run),
+      { initialProps: { run: makeRun({ goalCompletionStatus: "failed" }) } },
+    );
+    await act(async () => result.current.requestGoalCompletion({}, true));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.unavailable).toBe(false);
+    expect(result.current.requested).toBe(false);
+
+    rerender({ run: makeRun({ goalCompletionStatus: "pending" }) });
+    expect(result.current.pending).toBe(true);
+    expect(result.current.canRequest).toBe(false);
+  });
+
+  it("doesn't show a late request refusal after another grade has completed", async () => {
+    const request = Promise.withResolvers<void>();
+    requestMutationMock.mockReturnValueOnce(request.promise);
+    const { result, rerender } = renderHook(
+      ({ run }) => useGoalCompletion(run),
+      { initialProps: { run: makeRun({ goalCompletionStatus: "failed" }) } },
+    );
+    act(() => result.current.requestGoalCompletion({}, true));
+    expect(result.current.requested).toBe(true);
+    rerender({ run: makeRun({ goalCompletionStatus: "completed" }) });
+
+    await act(async () => {
+      request.reject(new Error("Server Error"));
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.requested).toBe(false);
   });
 
   it("resets `unavailable` when the run changes", async () => {
@@ -266,12 +333,12 @@ describe("useInsight requested lifecycle", () => {
       new Error("Could not find public function for 'goalCompletion:x'"),
     );
     const { result, rerender } = renderHook(
-      ({ run }) => useInsight(run, config, { autoRequest: false }),
+      ({ run }) => useGoalCompletion(run),
       { initialProps: { run: makeRun({ _id: "run-1" }) } },
     );
 
     await act(async () => {
-      result.current.requestInsight(false);
+      result.current.requestGoalCompletion();
       await Promise.resolve();
     });
     expect(result.current.unavailable).toBe(true);
