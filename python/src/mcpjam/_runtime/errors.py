@@ -6,7 +6,7 @@ errors (``sdk/src/driver/errors.ts``), so each code maps to one class.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 
 class MCPJamError(Exception):
@@ -29,6 +29,87 @@ class EngineError(DriverError):
     """An ``@mcpjam/sdk`` method threw. ``data["name"]`` is the JS error name."""
 
     code = -32000
+
+    @property
+    def engine_code(self) -> str | int | None:
+        """The engine error's own ``code`` (``code`` is the driver protocol's)."""
+        return self.data.get("code")
+
+    def _field(self, name: str) -> Any:
+        fields = self.data.get("fields")
+        return cast(dict[str, Any], fields).get(name) if isinstance(fields, dict) else None
+
+
+class EvalReportingError(EngineError):
+    """Saving results to MCPJam failed. Mirrors ``EvalReportingError``."""
+
+    @property
+    def status_code(self) -> int | None:
+        return self._field("statusCode")
+
+    @property
+    def endpoint(self) -> str | None:
+        return self._field("endpoint")
+
+    @property
+    def attempt_count(self) -> int | None:
+        return self._field("attemptCount")
+
+    @property
+    def is_billing_limit_reached(self) -> bool:
+        return self._field("isBillingLimitReached") is True
+
+    @property
+    def is_reporting_backend_incompatible(self) -> bool:
+        return self._field("isReportingBackendIncompatible") is True
+
+
+class SuiteFileRunError(EngineError):
+    """A suite file couldn't run. Mirrors ``SuiteFileRunError``: ``engine_code``
+    is its stable code, ``phase`` and ``category`` say where and why."""
+
+    @property
+    def phase(self) -> str | None:
+        return self._field("phase")
+
+    @property
+    def category(self) -> str | None:
+        return self._field("category")
+
+    @property
+    def details(self) -> dict[str, Any] | None:
+        return self._field("details")
+
+    @property
+    def partial_result(self) -> dict[str, Any] | None:
+        """The evidence gathered before the run stopped, when there is any."""
+        return self._field("partialResult")
+
+
+class MCPEventsWireError(EngineError):
+    """An events request went to a server that doesn't declare MCP Events.
+    Mirrors ``MCPEventsWireError``. ``handshake_observed`` is false when the
+    connection's handshake wasn't seen, so the capability is unknown."""
+
+    @property
+    def method(self) -> str | None:
+        return self._field("method")
+
+    @property
+    def server_id(self) -> str | None:
+        return self._field("serverId")
+
+    @property
+    def handshake_observed(self) -> bool | None:
+        return self._field("handshakeObserved")
+
+
+#: Engine errors that get their own class, by their JavaScript name.
+_ENGINE_ERRORS: dict[str, type[EngineError]] = {
+    "EvalReportingError": EvalReportingError,
+    "MCPEventsWireError": MCPEventsWireError,
+    "SuiteFileRunError": SuiteFileRunError,
+}
 
 
 class ProtocolMismatchError(DriverError):
@@ -98,8 +179,12 @@ _BY_CODE: dict[int, type[DriverError]] = {
 def error_from_rpc(error: dict[str, Any]) -> DriverError:
     """Builds the exception for a JSON-RPC error object."""
     code = int(error.get("code", -32000))
+    raw = error.get("data")
+    data = cast(dict[str, Any], raw) if isinstance(raw, dict) else None
     cls = _BY_CODE.get(code, DriverError)
-    return cls(str(error.get("message", "The driver returned an error.")), code=code, data=error.get("data"))
+    if cls is EngineError and data is not None:
+        cls = _ENGINE_ERRORS.get(str(data.get("name")), EngineError)
+    return cls(str(error.get("message", "The driver returned an error.")), code=code, data=data)
 
 
 class DriverExitedError(MCPJamError):
@@ -120,6 +205,11 @@ class DriverProtocolError(DriverExitedError):
 
 class DriverNotFoundError(MCPJamError):
     """No driver bundle or Node runtime could be found."""
+
+
+class NodeStartError(DriverNotFoundError):
+    """The bundled Node couldn't start because this system is older than the
+    oldest one it runs on (glibc 2.28, macOS 13.5)."""
 
 
 class NodeVersionError(MCPJamError):

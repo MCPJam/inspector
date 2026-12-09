@@ -9,6 +9,7 @@ export interface InteractiveAuthorizationSession {
     expectedState?: string;
     timeoutMs: number;
     signal?: AbortSignal;
+    recordCallbackCodeCount?: (count: number) => void;
     openUrl?: (url: string) => Promise<void>;
   }): Promise<AuthorizationCodeResult>;
   stop(): Promise<void>;
@@ -315,11 +316,13 @@ export async function createInteractiveAuthorizationSession(options?: {
   let pendingReject: ((error: unknown) => void) | undefined;
   let timeoutHandle: NodeJS.Timeout | undefined;
   let activeExpectedState: string | undefined;
+  let recordActiveCallbackCodeCount: ((count: number) => void) | undefined;
 
   const clearPending = (): void => {
     pendingResolve = undefined;
     pendingReject = undefined;
     activeExpectedState = undefined;
+    recordActiveCallbackCodeCount = undefined;
   };
 
   const failPending = (error: unknown): void => {
@@ -343,6 +346,15 @@ export async function createInteractiveAuthorizationSession(options?: {
       return;
     }
 
+    const state = requestUrl.searchParams.get("state") ?? undefined;
+    if (
+      pendingResolve &&
+      (activeExpectedState === undefined || state === activeExpectedState)
+    ) {
+      recordActiveCallbackCodeCount?.(
+        requestUrl.searchParams.getAll("code").length,
+      );
+    }
     const oauthError = requestUrl.searchParams.get("error");
     if (oauthError) {
       const description = requestUrl.searchParams.get("error_description");
@@ -386,7 +398,6 @@ export async function createInteractiveAuthorizationSession(options?: {
       return;
     }
 
-    const state = requestUrl.searchParams.get("state") ?? undefined;
     if (activeExpectedState !== undefined && state !== activeExpectedState) {
       const message = `Authorization state mismatch. Expected ${activeExpectedState}, received ${state ?? "missing"}`;
       res.statusCode = 400;
@@ -448,6 +459,7 @@ export async function createInteractiveAuthorizationSession(options?: {
       expectedState,
       timeoutMs,
       signal,
+      recordCallbackCodeCount,
       openUrl = openUrlInBrowser,
     }) {
       if (pendingResolve || pendingReject) {
@@ -455,6 +467,7 @@ export async function createInteractiveAuthorizationSession(options?: {
       }
       signal?.throwIfAborted();
       activeExpectedState = expectedState;
+      recordActiveCallbackCodeCount = recordCallbackCodeCount;
 
       const codePromise = new Promise<AuthorizationCodeResult>(
         (resolve, reject) => {

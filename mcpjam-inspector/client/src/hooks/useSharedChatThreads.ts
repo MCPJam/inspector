@@ -22,6 +22,7 @@ export interface SharedChatThread {
   _id: string;
   sourceType: SharedChatSourceType | "direct" | "eval";
   projectId?: string;
+  journeyRunId?: string;
   surface?: "preview" | "share_link";
   shareId?: string;
   scenarioId?: string;
@@ -190,6 +191,7 @@ export interface SharedChatThread {
    */
   goalScore?: {
     status?: string;
+    generationId?: string;
     score?: number;
     passed?: boolean;
     threshold?: number;

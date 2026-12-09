@@ -15,6 +15,8 @@ export const MCP_APPS_CHECK_CATEGORIES = ["tools", "resources"] as const;
 
 export type MCPAppsCheckCategory = (typeof MCP_APPS_CHECK_CATEGORIES)[number];
 
+import { NEW_MCP_APPS_CHECK_IDS } from "../conformance-new-check-ids.js";
+
 export const MCP_APPS_CHECK_IDS = [
   "ui-tool-metadata-valid",
   "ui-listed-resources-valid",
@@ -30,7 +32,13 @@ export const MCP_APPS_SELECTABLE_CHECK_IDS = [
   "ui-tools-present",
 ] as const;
 
-export type MCPAppsCheckId = (typeof MCP_APPS_CHECK_IDS)[number];
+/**
+ * Every Apps check id: the main list, plus the checks behind the
+ * `conformance-new-checks` flag ({@link NEW_MCP_APPS_CHECK_IDS}).
+ */
+export type MCPAppsCheckId =
+  | (typeof MCP_APPS_CHECK_IDS)[number]
+  | (typeof NEW_MCP_APPS_CHECK_IDS)[number];
 
 /**
  * The Apps suite's advice channel, typed with its spec strength like the
@@ -91,6 +99,12 @@ export type MCPAppsConformanceConfig = MCPServerConfig & {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
+  /**
+   * @internal set by a host that resolved the `conformance-new-checks` flag
+   * (the CLI, the Inspector). Absent means off: the checks in
+   * `conformance-new-check-ids.ts` are left out and refused by id.
+   */
+  __newChecks?: boolean;
   checkIds?: (typeof MCP_APPS_SELECTABLE_CHECK_IDS)[number][];
 };
 
@@ -109,6 +123,8 @@ export interface NormalizedMCPAppsConformanceConfig {
   serverConfig: MCPServerConfig;
   target: string;
   timeout: number;
+  /** See `MCPAppsConformanceConfig.__newChecks`. */
+  newChecks?: boolean;
   checkIds?: MCPAppsCheckId[];
 }
 
@@ -172,6 +188,12 @@ export interface MCPAppsConformanceSuiteConfig {
   name?: string;
   /** @internal set by a host that counts the run itself. See `captureConformanceRun`. */
   __suppressTelemetry?: boolean;
+  /**
+   * @internal set by a host that resolved the `conformance-new-checks` flag
+   * (the CLI, the Inspector). Absent means off: the checks in
+   * `conformance-new-check-ids.ts` are left out and refused by id.
+   */
+  __newChecks?: boolean;
   target: MCPServerConfig;
   defaults?: MCPAppsConformanceSuiteDefaults;
   runs: MCPAppsConformanceSuiteRun[];

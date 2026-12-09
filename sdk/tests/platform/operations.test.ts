@@ -21,6 +21,7 @@ import {
   getEvalRunOperation,
   getEvalRunStepsOperation,
   getPluginVersionOperation,
+  getProjectServerOperation,
   getRegistryDirectoryServerOperation,
   getServerPromptOperation,
   installRegistryDirectoryServerOperation,
@@ -383,6 +384,18 @@ function makeClient(overrides: FixtureOverrides = {}): {
     }
     if (/^\/api\/v1\/projects\/[^/]+\/servers$/.test(path)) {
       return Response.json({ items: servers });
+    }
+    const serverRead = path.match(/^\/api\/v1\/projects\/[^/]+\/servers\/([^/]+)$/);
+    if (serverRead && (init?.method ?? "GET") === "GET") {
+      const server = (servers as Array<{ id: string }>).find(
+        (candidate) => candidate.id === decodeURIComponent(serverRead[1]!)
+      );
+      return server
+        ? Response.json(server)
+        : Response.json(
+            { code: "NOT_FOUND", message: "Server not found" },
+            { status: 404 }
+          );
     }
     if (
       /^\/api\/v1\/projects\/[^/]+\/eval-suites$/.test(path) &&
@@ -1437,6 +1450,31 @@ describe("createEvalSuiteOperation", () => {
     expect(body.tests[0]).toMatchObject({ inputAnswers, toolApprovals });
   });
 
+  it("sends a case's failOnToolError to the suite", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+    const input = createEvalSuiteOperation.inputSchema.parse({
+      name: "Recovers",
+      servers: ["echo"],
+      model: "anthropic/claude-haiku-4.5",
+      cases: [
+        {
+          title: "recovers from a tool error",
+          steps: [{ id: "s1", kind: "prompt", prompt: "try it" }],
+          failOnToolError: false,
+        },
+      ],
+    });
+    await createEvalSuiteOperation.execute(input, { client });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([target, init]) =>
+        String(target).endsWith("/eval-suites") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+    const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
+    expect(body.tests[0].failOnToolError).toBe(false);
+  });
+
   it("refuses a case that sets both `checks` and `predicates`", async () => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
     const gate = { mode: "replace", list: [] };
@@ -2481,8 +2519,23 @@ describe("operation catalog consistency", () => {
     open_mock_run: { mock: "m" },
     reset_mock_run: { mock: "m", runId: "r", expectedEpoch: 1 },
     close_mock_run: { mock: "m", runId: "r" },
+    list_mock_sign_ins: { mock: "m" },
+    expire_mock_sign_in: { mock: "m" },
+    end_mock_sign_in: { mock: "m", signIn: "s" },
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
+    get_review_queue: { run: "r" },
+    list_session_notes: { session: "s" },
+    add_session_note: { session: "s", anchor: { kind: "session" }, body: "b" },
+    update_session_note: { note: "n", body: "b" },
+    remove_session_note: { note: "n" },
+    propose_findings: { run: "r", findings: [{ title: "t" }] },
+    list_review_findings: { run: "r" },
+    start_climb: { run: "r", server: "s" },
+    get_climb: { climb: "c" },
+    list_climbs: {},
+    submit_climb_round: { climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
+    stop_climb: { climb: "c" },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -3095,7 +3148,17 @@ describe("operation catalog consistency", () => {
       "open_mock_run",
       "reset_mock_run",
       "close_mock_run",
+      "expire_mock_sign_in",
+      "end_mock_sign_in",
       "set_mock_forwarding_policy",
+      // Session review notes and findings, and a climb's start, stop and rounds.
+      "add_session_note",
+      "update_session_note",
+      "remove_session_note",
+      "propose_findings",
+      "start_climb",
+      "submit_climb_round",
+      "stop_climb",
       "archive_goal",
       "create_swarm",
       "update_swarm",
@@ -3307,6 +3370,57 @@ describe("server live operations", () => {
       { client }
     );
     expect(resource.result.requestBody).toEqual({ uri: "file:///a" });
+  });
+});
+
+describe("getProjectServerOperation", () => {
+  it("reads a server by name, as the other server tools accept", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    const server = await getProjectServerOperation.execute(
+      { project: "new", serverId: "echo" },
+      { client }
+    );
+
+    expect(server.id).toBe("server-http");
+    expect(callsTo(fetchMock, "/servers/server-http")).toHaveLength(1);
+  });
+
+  it("still reads a server by id", async () => {
+    const { client } = makeClient({ servers: HTTP_SERVERS });
+
+    const server = await getProjectServerOperation.execute(
+      { project: "new", serverId: "server-disabled" },
+      { client }
+    );
+
+    expect(server.name).toBe("Retired");
+  });
+
+  // Reading a row is not a live operation, so stdio servers stay readable.
+  it("reads a stdio server", async () => {
+    const { client } = makeClient();
+
+    const server = await getProjectServerOperation.execute(
+      { project: "new", serverId: "Docs" },
+      { client }
+    );
+
+    expect(server.transportType).toBe("stdio");
+  });
+
+  it("names the saved servers when the selector matches none", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    await expect(
+      getProjectServerOperation.execute(
+        { project: "new", serverId: "mcpjam-docs" },
+        { client }
+      )
+    ).rejects.toThrow(
+      'Server "mcpjam-docs" was not found in project "New". Available: Echo (id: server-http), Retired (id: server-disabled), Docs (id: server-1).'
+    );
+    expect(callsTo(fetchMock, "/servers/")).toHaveLength(0);
   });
 });
 

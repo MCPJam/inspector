@@ -48,7 +48,7 @@ export class McpAppViewTools {
       mount: () => ViewMount | null;
       dismiss: (viewId: string) => Promise<void>;
       beginAction: (viewId: string) => void;
-      drain: () => Promise<{
+      drain: (followUpSignal?: AbortSignal) => Promise<{
         widgetToolCalls: WidgetToolCall[];
         followUps: string[];
       }>;
@@ -119,6 +119,7 @@ export class McpAppViewTools {
     name: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
+    onFollowUpQueued?: () => void,
   ) {
     if (!this.io.enabled) throw new Error("View tools are unavailable");
     if (new TextEncoder().encode(JSON.stringify(args)).length > 256 * 1024)
@@ -159,7 +160,8 @@ export class McpAppViewTools {
           return result;
         } finally {
           completeRecording?.(record.ok);
-          Object.assign(record, await this.io.drain());
+          Object.assign(record, await this.io.drain(onFollowUpQueued ? innerSignal : undefined));
+          if (!innerSignal.aborted && record.followUps.length) onFollowUpQueued?.();
         }
       },
       {

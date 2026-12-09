@@ -206,6 +206,12 @@ function PairingPassList({
                 value={String(pairing.cancelled)}
               />
             ) : null}
+            {pairing.leftRecording > 0 ? (
+              <PairingStat
+                label="Left the recording"
+                value={String(pairing.leftRecording)}
+              />
+            ) : null}
           </div>
 
           <div className="flex min-w-0 flex-wrap items-start gap-x-8 gap-y-3 border-l border-border/60 pl-9">

@@ -376,3 +376,41 @@ it("runs a replay in the mode the backend recorded for it", async () => {
   await live.execute();
   expect(runEvalSuiteWithAiSdkMock.mock.calls.at(-1)?.[0]).not.toHaveProperty("mode");
 });
+
+describe("prepareSuiteReplayFromRun — the budgets the replay froze", () => {
+  it("runs a replay under its own frozen budgets and its own case limit", async () => {
+    const original = startSuiteRunWithRecorderMock.getMockImplementation()!;
+    const budgets = {
+      turnTimeoutMs: 360_000,
+      unitTimeoutMs: 600_000,
+      runTimeoutMs: 1_800_000,
+      turnRetries: 2,
+      maxConcurrentCases: 1,
+      sources: {
+        turnTimeoutMs: "default",
+        unitTimeoutMs: "default",
+        runTimeoutMs: "default",
+        turnRetries: "default",
+        maxConcurrentCases: "authored",
+      },
+    };
+    startSuiteRunWithRecorderMock.mockImplementationOnce(async () => ({
+      ...(await original()),
+      executionBudgets: budgets,
+    }));
+    const prepared = await prepareSuiteReplayFromRun({
+      convexClient: convexClient(),
+      convexAuthToken: "token",
+      sourceRunId: "source-run-1",
+    });
+    await prepared.execute();
+    const options = runEvalSuiteWithAiSdkMock.mock.calls.at(-1)![0] as {
+      executionBudgets?: unknown;
+      caseJobKey?: string;
+    };
+    expect(options.executionBudgets).toEqual(budgets);
+    // Its own launch: keyed by the replay's run, never by the source run.
+    expect(options.caseJobKey).toContain("replay-run-1");
+    expect(options.caseJobKey).not.toContain("source-run-1");
+  });
+});

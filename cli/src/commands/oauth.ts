@@ -39,6 +39,7 @@ import {
   writeResult,
 } from "../lib/output.js";
 import { loadOAuthSuiteConfig } from "../lib/config-file.js";
+import { loadNewChecksFlag, newChecksInput } from "../lib/new-checks-flag.js";
 import {
   renderOAuthConformanceResult,
   renderOAuthConformanceSuiteResult,
@@ -146,6 +147,8 @@ export interface OAuthCommandOptions {
   header?: string[];
   verifyTools?: boolean;
   verifyCallTool?: string;
+  insufficientScopeTool?: string;
+  insufficientScopeDrop?: string;
   conformanceChecks?: boolean;
   adviceId?: string[];
   printUrl?: boolean;
@@ -390,6 +393,14 @@ export function registerOAuthCommands(program: Command): void {
       "After listing tools, also call the named tool",
     )
     .option(
+      "--insufficient-scope-tool <name>",
+      "Tool that needs the scope in --insufficient-scope-drop. With both set, oauth_insufficient_scope_403 checks the server answers 403 to a token without that scope.",
+    )
+    .option(
+      "--insufficient-scope-drop <scope>",
+      "Scope to leave out of the token for oauth_insufficient_scope_403",
+    )
+    .option(
       "--conformance-checks",
       "Deprecated: the OAuth negative checks now always run. Accepted and ignored.",
     )
@@ -415,11 +426,13 @@ export function registerOAuthCommands(program: Command): void {
     .action(async (options, command) => {
       const reporter = parseReporterFormat(options.reporter as string | undefined);
       const format = getOAuthConformanceFormat(command, reporter);
+      await loadNewChecksFlag();
       const config = buildOAuthConformanceConfig(options as OAuthCommandOptions);
       // The CLI counts the run itself, under its own opt-outs.
       const test = new OAuthConformanceTest({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("oauth", "single");
       const result = await test.run();
@@ -521,9 +534,11 @@ export function registerOAuthCommands(program: Command): void {
       }
 
       // The CLI counts the run itself, under its own opt-outs.
+      await loadNewChecksFlag();
       const suite = new OAuthConformanceSuite({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("oauth", "suite");
       const result = await suite.run();
@@ -810,6 +825,14 @@ export function buildOAuthFlowConfig<
     // bad input is half of OAuth conformance. `--conformance-checks` is kept
     // only so existing scripts still parse.
     oauthConformanceChecks: true,
+    ...(options.insufficientScopeTool || options.insufficientScopeDrop
+      ? {
+          insufficientScopeProbe: {
+            toolName: options.insufficientScopeTool,
+            scope: options.insufficientScopeDrop,
+          },
+        }
+      : {}),
     ...(readinessIds && readinessIds.length > 0
       ? {
           readinessIds:

@@ -7,10 +7,19 @@ import {
   TASKS_CHECK_SOURCES,
   conformanceCheckSourceUrl,
 } from "../src/conformance-sources.js";
-import { CHECK_ERAS, MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
-import { MCP_APPS_CHECK_IDS } from "../src/apps-conformance/types.js";
-import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
+import { CHECK_ERAS } from "../src/mcp-conformance/types.js";
 import { CONFORMANCE_CHECK_METADATA } from "../src/oauth-conformance/types.js";
+
+import {
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
+} from "../src/conformance-new-checks.js";
+
+// The records cover the checks behind the `conformance-new-checks` flag too.
+const MCP_CHECK_IDS = visibleMcpCheckIds(true);
+const MCP_APPS_CHECK_IDS = visibleMcpAppsCheckIds(true);
+const MCP_TASKS_CHECK_IDS = visibleMcpTasksCheckIds(true);
 
 const SUITES = {
   protocol: PROTOCOL_CHECK_SOURCES,
@@ -74,6 +83,69 @@ describe("conformance check sources", () => {
 });
 
 describe("conformanceCheckSourceUrl", () => {
+  it.each([
+    "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28",
+  ])("links the OAuth code check to RFC 6749 for MCP %s", (version) => {
+    expect(
+      conformanceCheckSourceUrl("oauth_authorization_response_single_code", version),
+    ).toBe(
+      "https://www.rfc-editor.org/rfc/rfc6749#section-3.1",
+    );
+  });
+
+  it.each(["prompt-embedded-resource-uri-valid", "prompt-embedded-resource-text-or-blob"])(
+    "links %s to embedded resources on every rubric revision",
+    (checkId) => {
+      const versions = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
+
+      for (const version of versions) {
+        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+          "/server/prompts#embedded-resources"
+        );
+      }
+    }
+  );
+
+  it.each(["prompt-image-data-base64", "prompt-image-mime-type-valid"])(
+    "links %s to image content on every rubric revision",
+    (checkId) => {
+      for (const version of [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ]) {
+        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+          "/server/prompts#image-content"
+        );
+      }
+    }
+  );
+
+  it.each(["prompt-audio-data-base64", "prompt-audio-mime-type-valid"])(
+    "links %s to audio content on every rubric revision",
+    (checkId) => {
+      for (const version of [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ]) {
+        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+          "/server/prompts#audio-content"
+        );
+      }
+    }
+  );
+
+  it("links resource-uri-valid to resource security on every rubric revision", () => {
+    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]) {
+      expect(conformanceCheckSourceUrl("resource-uri-valid", version)).toContain(
+        "/server/resources#security-considerations"
+      );
+    }
+  });
+
   it("picks the section of the negotiated revision", () => {
     expect(conformanceCheckSourceUrl("tools-list", "2025-06-18")).toBe(
       "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools"
@@ -88,6 +160,19 @@ describe("conformanceCheckSourceUrl", () => {
       conformanceCheckSourceUrl("server-sse-streams-functional", "2025-11-25")
     ).toBe(
       "https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#multiple-connections"
+    );
+  });
+
+  it("links the completions capability check to both era specs", () => {
+    expect(
+      conformanceCheckSourceUrl("completions-capability-declared", "2025-11-25"),
+    ).toBe(
+      "https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/completion",
+    );
+    expect(
+      conformanceCheckSourceUrl("completions-capability-declared", "2026-07-28"),
+    ).toBe(
+      "https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/completion",
     );
   });
 

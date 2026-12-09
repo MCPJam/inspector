@@ -372,15 +372,13 @@ export function useConformanceRun({
   const handleOAuthCallback = useCallback(
     async (
       sessionId: string,
-      code: string,
+      callback: Omit<Parameters<typeof submitOAuthConformanceCode>[0], "sessionId">,
       runToken: number,
       serverName: string,
-      state?: string,
-      iss?: string,
     ) => {
       if (!isOAuthRunActive(runToken, serverName)) return;
       try {
-        await submitOAuthConformanceCode({ sessionId, code, state, ...(iss ? { iss } : {}) }, ...(runBudget().signal ? [{ signal: runBudget().signal }] : []));
+        await submitOAuthConformanceCode({ sessionId, ...callback }, ...(runBudget().signal ? [{ signal: runBudget().signal }] : []));
         if (!isOAuthRunActive(runToken, serverName)) return;
         setOAuth((prev) => ({
           ...prev,
@@ -436,14 +434,8 @@ export function useConformanceRun({
             return;
           }
           if (!message.code) return;
-          void handleOAuthCallback(
-            sessionId,
-            message.code,
-            runToken,
-            serverName,
-            message.state ?? undefined,
-            message.iss ?? undefined,
-          );
+          const { code, state, iss, codeParameterCount } = message;
+          void handleOAuthCallback(sessionId, { code, state: state ?? undefined, iss, codeParameterCount }, runToken, serverName);
         },
       });
       const popup = handoff.popup;
@@ -472,6 +464,8 @@ export function useConformanceRun({
       currentServer: ServerWithName,
       protocolVersion: McpProtocolVersion,
       readinessIds?: MCPOAuthReadinessId[],
+      // Taken at run start, like the other suites: later Settings edits miss it.
+      scopeProbe?: ConformanceProbes["insufficientScopeProbe"],
     ) => {
       if (!isHttpServer(currentServer) || !isRunActive(runToken, currentServer.name)) return;
 
@@ -509,6 +503,7 @@ export function useConformanceRun({
           oauthProfile: { ...baseProfile, protocolVersion },
           callbackOrigin,
           readinessIds,
+          ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
         });
 
         if (!isRunActive(runToken, serverName)) return;
@@ -689,7 +684,13 @@ export function useConformanceRun({
     if (httpServerNow) {
       if (picked?.oauth !== false && resolved) {
         promises.push(
-          runOAuth(runToken, currentServer, resolved, picked?.oauthAdvice),
+          runOAuth(
+            runToken,
+            currentServer,
+            resolved,
+            picked?.oauthAdvice,
+            probes.insufficientScopeProbe,
+          ),
         );
       } else if (!loginRequired) {
         setOAuth(NOT_SELECTED);

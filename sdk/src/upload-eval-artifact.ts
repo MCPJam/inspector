@@ -103,20 +103,15 @@ export async function uploadEvalArtifact(
         "Eval artifact exceeds the configured byte limit; split the artifact before parsing"
       );
     const results = await parseArtifactResults(input);
-    return await reportEvalResultsInternal({
-      suiteName: input.suiteName,
-      suiteDescription: input.suiteDescription,
-      serverNames: input.serverNames,
-      notes: input.notes,
-      passCriteria: input.passCriteria,
-      externalRunId: input.externalRunId,
-      framework: input.framework,
-      ci: input.ci,
-      apiKey: input.apiKey,
-      baseUrl: input.baseUrl,
-      strict: input.strict,
-      results,
-    });
+    // All but the artifact's own fields are reporting options: pass them on,
+    // since a field named by hand is one a caller can set and silently lose.
+    const {
+      artifact: _artifact,
+      format: _format,
+      customParser: _customParser,
+      ...reporting
+    } = input;
+    return await reportEvalResultsInternal({ ...reporting, results });
   } catch (error) {
     // A refused address is configuration, not a reporting failure: nothing
     // was sent, and there is nothing for Sentry to learn from it.

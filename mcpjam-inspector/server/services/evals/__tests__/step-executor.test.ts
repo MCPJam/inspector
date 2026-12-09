@@ -320,6 +320,36 @@ describe("step-executor", () => {
     expect(stepsVerdict(state).passed).toBe(false);
   });
 
+  it("makes a step that can't run on the vendor's page a setup failure, never the App's", async () => {
+    const refused = { ok: false, code: "unsupported_on_vendor_page" as const, reason: "CSS and test-id locators can't reach into the vendor's App." };
+    const css = { css: "button.edit" };
+    const cases: Array<{ step: TestStep; browser: BrowserMock }> = [
+      {
+        step: { id: "s1", kind: "interact", toolName: "create_view", action: { kind: "click", target: css } },
+        browser: makeBrowser({ replayInteractStep: vi.fn(async () => refused) }),
+      },
+      {
+        step: { id: "s1", kind: "assert", assertion: { kind: "elementVisible", toolName: "create_view", target: css } },
+        browser: makeBrowser({ evaluateWidgetAssertion: vi.fn(async () => refused) }),
+      },
+    ];
+    for (const { step, browser } of cases) {
+      const state = createStepExecutionState();
+      const onStepStatus = vi.fn();
+      const later: TestStep = { id: "s2", kind: "prompt", prompt: "again" };
+      const result = await executeSteps({ steps: [step, later], state, browser, handlers: makeHandlers(), onStepStatus });
+      expect(result).toMatchObject({ iterationError: refused.reason, errorSource: "setup", setupFailure: true });
+      expect(state.interactionFailures).toEqual([]);
+      expect(state.assertionResults).toEqual([]);
+      expect(state.skippedSteps.map((skipped) => skipped.stepId)).toEqual(["s1", "s2"]);
+      expect(onStepStatus.mock.calls.map(([event]) => [event.stepId, event.status])).toEqual([
+        ["s1", "running"],
+        ["s1", "skipped"],
+        ["s2", "skipped"],
+      ]);
+    }
+  });
+
   it("folds widget→host tool calls from an interact step into the transcript so a later toolCalledWith assert passes", async () => {
     const steps: TestStep[] = [
       {

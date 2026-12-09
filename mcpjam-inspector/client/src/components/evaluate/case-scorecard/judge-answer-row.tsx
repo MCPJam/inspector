@@ -22,6 +22,7 @@ export type JudgeAnswerState =
   | { kind: "scored"; judgeCase: JudgeCase; threshold: number; gating: boolean }
   | { kind: "judging" }
   | { kind: "failed" }
+  | { kind: "needsOrgModel"; gating: boolean }
   | { kind: "notRun" }
   | { kind: "quickRun" }
   | { kind: "suiteOff" }
@@ -144,6 +145,30 @@ function Body({
   if (state.kind === "judging") {
     return <span className="text-xs text-muted-foreground">Judging…</span>;
   }
+  if (state.kind === "needsOrgModel") {
+    return (
+      <>
+        <span className="text-xs text-muted-foreground">
+          {!state.gating
+            ? "Grading needs an organization judge model. Choose one on the run results to grade this run."
+            : onOpenSuiteSettings
+              ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
+              : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
+        </span>
+        {state.gating && onOpenSuiteSettings ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-[11px] text-muted-foreground"
+            onClick={onOpenSuiteSettings}
+          >
+            Open suite settings
+          </Button>
+        ) : null}
+      </>
+    );
+  }
   if (state.kind === "failed") {
     return (
       <>
@@ -164,7 +189,7 @@ function Body({
   if (state.kind === "quickRun") {
     return (
       <span className="text-xs text-muted-foreground">
-        Quick runs are not graded — use Run test
+        Quick runs are not graded. Use Run test to grade this case.
       </span>
     );
   }
@@ -230,6 +255,7 @@ export function judgeAnswerState(input: {
   judgeEnabledOnSuite: boolean;
   skippedForCase: boolean;
   runJudgeStatus: "pending" | "completed" | "failed" | undefined;
+  needsOrgModel?: boolean;
   judgeCase: JudgeCase | null | undefined;
   threshold: number;
   gating: boolean;
@@ -252,6 +278,8 @@ export function judgeAnswerState(input: {
     };
   }
   if (input.runJudgeStatus === "pending") return { kind: "judging" };
+  if (input.needsOrgModel)
+    return { kind: "needsOrgModel", gating: input.gating };
   if (input.runJudgeStatus === "failed") return { kind: "failed" };
   return { kind: "notRun" };
 }

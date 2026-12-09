@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { useState } from "react";
 import {
   act,
   render,
@@ -6,8 +7,19 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ToolsTab } from "../ToolsTab";
+import { ProjectScopedToolsTab } from "../tools/ProjectScopedToolsTab";
+import { WebApiError } from "@/lib/apis/web/base";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
 
 // Mock posthog
 vi.mock("posthog-js/react", () => ({
@@ -21,10 +33,16 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 const mockListTools = vi.fn();
 const mockExecuteToolApi = vi.fn();
 const mockRespondToElicitationApi = vi.fn();
+const mockGetToolElicitationStatusApi = vi.fn();
+const mockGetToolExecutionResultApi = vi.fn();
 
 vi.mock("@/lib/apis/mcp-tools-api", () => ({
   listTools: (...args: unknown[]) => mockListTools(...args),
   executeToolApi: (...args: unknown[]) => mockExecuteToolApi(...args),
+  getToolElicitationStatusApi: (...args: unknown[]) =>
+    mockGetToolElicitationStatusApi(...args),
+  getToolExecutionResultApi: (...args: unknown[]) =>
+    mockGetToolExecutionResultApi(...args),
   respondToElicitationApi: (...args: unknown[]) =>
     mockRespondToElicitationApi(...args),
 }));
@@ -104,24 +122,52 @@ vi.mock("../ElicitationDialog", () => ({
   ElicitationDialog: ({
     elicitationRequest,
     onResponse,
+    expired,
+    loading,
   }: {
-    elicitationRequest: unknown;
-    onResponse: (action: "accept") => void;
-  }) =>
-    elicitationRequest ? (
-      <button
-        data-testid="elicitation-accept"
-        onClick={() => onResponse("accept")}
-      >
-        accept-elicitation
-      </button>
-    ) : null,
+    elicitationRequest: { requestId: string } | null;
+    onResponse: (action: "accept" | "decline" | "cancel") => void;
+    expired?: boolean;
+    loading?: boolean;
+  }) => {
+    const [answer, setAnswer] = useState("");
+    return elicitationRequest ? (
+      <div role="dialog">
+        <input
+          data-testid="elicitation-answer"
+          value={answer}
+          onChange={(event) => setAnswer(event.target.value)}
+          disabled={expired}
+        />
+        {expired && (
+          <>
+            <button
+              data-testid="elicitation-close"
+              data-elicitation-request-id={elicitationRequest.requestId}
+              onClick={() => onResponse("cancel")}
+            >
+              close
+            </button>
+          </>
+        )}
+        <button
+          data-testid="elicitation-accept"
+          data-elicitation-request-id={elicitationRequest.requestId}
+          disabled={expired || loading}
+          onClick={() => onResponse("accept")}
+        >
+          accept-elicitation
+        </button>
+      </div>
+    ) : null;
+  },
 }));
 
 // Mock app navigation — the task_created success branch navigates to /tasks;
 // stub it so tests don't need a router mounted.
+const { mockNavigateApp } = vi.hoisted(() => ({ mockNavigateApp: vi.fn() }));
 vi.mock("@/lib/app-navigation", () => ({
-  navigateApp: vi.fn(),
+  navigateApp: (...args: unknown[]) => mockNavigateApp(...args),
 }));
 
 // Mock ResizablePanelGroup to simplify rendering
@@ -153,6 +199,10 @@ describe("ToolsTab", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockExecuteToolApi.mockReset();
+    mockRespondToElicitationApi.mockReset();
+    mockGetToolElicitationStatusApi.mockReset();
+    mockGetToolExecutionResultApi.mockReset();
     mockUseToolQualityEnabled.mockReturnValue(true);
     mockUseQuery.mockReturnValue(undefined);
     mockListTools.mockResolvedValue({ tools: [] });
@@ -164,11 +214,1896 @@ describe("ToolsTab", () => {
       update: false,
       inlineResult: false,
     });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockGetToolExecutionResultApi.mockResolvedValue(null);
     mockApplyToolCallStepUp.mockResolvedValue({
       action: "reauthorize",
       scopes: [],
       attempt: 0,
     });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("marks an aborted elicitation expired without sending a late Accept", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-expired",
+        requestId: "req-expired",
+        request: { message: "Choose a date" },
+        timestamp: "2026-12-04T00:00:00Z",
+      })
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-current",
+        requestId: "req-current",
+        request: { message: "Choose another date" },
+        timestamp: "2026-12-04T00:01:00Z",
+      });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockGetToolExecutionResultApi
+      .mockResolvedValueOnce({ status: "result_unavailable" })
+      .mockResolvedValue({ status: "pending" });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    const answer = screen.getByTestId("elicitation-answer");
+    await userEvent.setup().type(answer, "July 2");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() =>
+      expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(mockGetToolElicitationStatusApi).toHaveBeenCalledWith(
+        "exec-expired",
+        "req-expired",
+      );
+    });
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-expired",
+            requestId: "req-expired",
+          }),
+        }),
+      ),
+    );
+
+    expect(await screen.findByTestId("elicitation-close")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("elicitation-close"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await waitFor(() => expect(eventSources).toHaveLength(2));
+    await waitFor(() => {
+      expect(screen.getByTestId("elicitation-accept")).toHaveAttribute(
+        "data-elicitation-request-id",
+        "req-current",
+      );
+    });
+
+    act(() =>
+      eventSources[1].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-expired",
+            requestId: "req-expired",
+          }),
+        }),
+      ),
+    );
+    await waitFor(() => {
+      expect(mockGetToolElicitationStatusApi).toHaveBeenCalledTimes(3);
+    });
+    expect(screen.queryByTestId("elicitation-close")).toBeNull();
+
+    act(() => eventSources[1].onopen?.(new Event("open")));
+    await waitFor(() => {
+      expect(mockGetToolElicitationStatusApi).toHaveBeenCalledWith(
+        "exec-current",
+        "req-current",
+      );
+    });
+    expect(screen.queryByTestId("elicitation-close")).toBeNull();
+
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: false });
+    act(() => eventSources[1].onerror?.(new Event("error")));
+    act(() => eventSources[1].onopen?.(new Event("open")));
+    expect(await screen.findByTestId("elicitation-close")).toBeTruthy();
+    expect(mockGetToolElicitationStatusApi).toHaveBeenLastCalledWith(
+      "exec-current",
+      "req-current",
+    );
+    expect(screen.getByTestId("elicitation-accept")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("elicitation-accept"));
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+  });
+
+  it("does not rerun the tool when Enter closes an expired elicitation", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-expired-enter",
+        requestId: "req-expired-enter",
+        request: { message: "Choose a date" },
+        timestamp: "2026-12-04T00:00:00Z",
+      })
+      .mockResolvedValue({
+        status: "completed",
+        result: { content: [{ type: "text", text: "Unexpected rerun" }] },
+      });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    const answer = screen.getByTestId("elicitation-answer");
+    await userEvent.setup().type(answer, "July 2");
+    expect(answer).toHaveValue("July 2");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-expired-enter",
+            requestId: "req-expired-enter",
+          }),
+        }),
+      ),
+    );
+
+    const close = await screen.findByTestId("elicitation-close");
+    const closeClick = vi.fn();
+    close.addEventListener("click", closeClick);
+    close.focus();
+    const user = userEvent.setup();
+    await user.keyboard("{Enter}");
+
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(closeClick).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+  });
+
+  it("expires the matching form for an explicitly terminal Submit failure", async () => {
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-submit-terminal-failure",
+      requestId: "req-submit-terminal-failure",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockRespondToElicitationApi.mockResolvedValueOnce({
+      error: "The tool failed after the response.",
+      status: 500,
+      terminalExecutionFailure: true,
+    });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    const answer = screen.getByTestId("elicitation-answer");
+    await userEvent.setup().type(answer, "July 2");
+    fireEvent.click(screen.getByTestId("elicitation-accept"));
+
+    await waitFor(() =>
+      expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1),
+    );
+    await screen.findByTestId("elicitation-close");
+    expect(answer).toHaveValue("July 2");
+    expect(answer).toBeDisabled();
+    expect(screen.getByTestId("elicitation-accept")).toBeDisabled();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a recovered unavailable error when direct Submit succeeds", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-unavailable-before-submit",
+      requestId: "req-unavailable-before-submit",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    const unavailableRead = deferred<{ status: "result_unavailable" }>();
+    const submittedResult = deferred<{
+      status: "completed";
+      result: { content: { type: "text"; text: string }[] };
+    }>();
+    mockGetToolExecutionResultApi.mockReturnValueOnce(unavailableRead.promise);
+    mockRespondToElicitationApi.mockReturnValueOnce(submittedResult.promise);
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    const answer = screen.getByTestId("elicitation-answer");
+    await userEvent.setup().type(answer, "July 2");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() =>
+      expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+    );
+    fireEvent.click(screen.getByTestId("elicitation-accept"));
+    await waitFor(() =>
+      expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1),
+    );
+
+    await act(async () => {
+      unavailableRead.resolve({ status: "result_unavailable" });
+      await unavailableRead.promise;
+    });
+    expect(
+      await screen.findByText(
+        "Couldn't retrieve the tool result. The tool may have completed; check the original operation for its outcome.",
+      ),
+    ).toBeInTheDocument();
+    expect(answer).toHaveValue("July 2");
+    expect(answer).toBeDisabled();
+
+    await act(async () => {
+      submittedResult.resolve({
+        status: "completed",
+        result: {
+          content: [{ type: "text", text: "Booked from direct Submit" }],
+        },
+      });
+      await submittedResult.promise;
+    });
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+    expect(await screen.findByText(/Booked from direct Submit/)).toBeVisible();
+    expect(
+      screen.queryByText(/Couldn't retrieve the tool result/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores an unavailable result read that completes after direct Submit", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-submit-before-unavailable",
+      requestId: "req-submit-before-unavailable",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    const lateUnavailableRead = deferred<{ status: "result_unavailable" }>();
+    mockGetToolExecutionResultApi.mockReturnValueOnce(
+      lateUnavailableRead.promise,
+    );
+    mockRespondToElicitationApi.mockResolvedValueOnce({
+      status: "completed",
+      result: {
+        content: [{ type: "text", text: "Direct Submit finished first" }],
+      },
+    });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() =>
+      expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+    );
+    const resultSignal = mockGetToolExecutionResultApi.mock.calls[0][
+      1
+    ] as AbortSignal;
+    fireEvent.click(screen.getByTestId("elicitation-accept"));
+    await waitFor(() =>
+      expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1),
+    );
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+    expect(await screen.findByText(/Direct Submit finished first/)).toBeVisible();
+    expect(resultSignal.aborted).toBe(true);
+
+    await act(async () => {
+      lateUnavailableRead.resolve({ status: "result_unavailable" });
+      await lateUnavailableRead.promise;
+      await Promise.resolve();
+    });
+    expect(
+      screen.queryByText(/Couldn't retrieve the tool result/),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Direct Submit finished first/)).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["a rejected network promise", "a resolved transient HTTP error"] as const)(
+    "keeps recovered output when Submit later fails with %s",
+    async (failureMode) => {
+      const eventSources: MockEventSource[] = [];
+      class MockEventSource {
+        onopen: ((event: Event) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        close = vi.fn();
+
+        constructor(_url: string) {
+          eventSources.push(this);
+        }
+      }
+      vi.stubGlobal("EventSource", MockEventSource);
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "book_table",
+            description: "Book a table",
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+      });
+      mockExecuteToolApi.mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-recovered-before-submit-failure",
+        requestId: "req-recovered-before-submit-failure",
+        request: { message: "Choose a date" },
+        timestamp: "2026-12-04T00:00:00Z",
+      });
+      type SubmittedResponse =
+        | {
+            status: "completed";
+            result: { content: { type: "text"; text: string }[] };
+          }
+        | { error: string; status: number };
+      const recoveredResult = deferred<{
+        status: "completed";
+        result: { content: { type: "text"; text: string }[] };
+      }>();
+      const submittedResponse = deferred<SubmittedResponse>();
+      let rejectSubmit!: (error: unknown) => void;
+      const rejectedSubmit = new Promise<SubmittedResponse>((_, reject) => {
+        rejectSubmit = reject;
+      });
+      mockGetToolExecutionResultApi.mockReturnValueOnce(recoveredResult.promise);
+      mockRespondToElicitationApi.mockReturnValueOnce(
+        failureMode === "a rejected network promise"
+          ? rejectedSubmit
+          : submittedResponse.promise,
+      );
+
+      render(
+        <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+      );
+      await screen.findByText("book_table");
+      fireEvent.click(screen.getByText("book_table"));
+      fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+      await screen.findByTestId("elicitation-accept");
+      const answer = screen.getByTestId("elicitation-answer");
+      await userEvent.setup().type(answer, "July 2");
+      await waitFor(() => expect(eventSources).toHaveLength(1));
+
+      act(() => eventSources[0].onopen?.(new Event("open")));
+      await waitFor(() =>
+        expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+      );
+      fireEvent.click(screen.getByTestId("elicitation-accept"));
+      await waitFor(() =>
+        expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1),
+      );
+
+      await act(async () => {
+        recoveredResult.resolve({
+          status: "completed",
+          result: {
+            content: [
+              { type: "text", text: "Recovered while Submit was pending" },
+            ],
+          },
+        });
+        await recoveredResult.promise;
+      });
+      expect(answer).toHaveValue("July 2");
+      expect(answer).toBeDisabled();
+      await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+      expect(
+        await screen.findByText(/Recovered while Submit was pending/),
+      ).toBeVisible();
+
+      await act(async () => {
+        if (failureMode === "a rejected network promise") {
+          rejectSubmit(new TypeError("network down"));
+        } else {
+          submittedResponse.resolve({
+            error: "temporarily unavailable",
+            status: 503,
+          });
+        }
+        await Promise.resolve();
+      });
+
+      expect(
+        screen.getAllByText(/Recovered while Submit was pending/),
+      ).toHaveLength(1);
+      expect(screen.queryByText(/temporarily unavailable|network down/)).toBeNull();
+      expect(answer).toHaveValue("July 2");
+      expect(screen.getByTestId("elicitation-close")).toBeInTheDocument();
+      expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+      expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("keeps a recovered failed result when Submit later rejects", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-recovered-failure-before-submit-rejection",
+      requestId: "req-recovered-failure-before-submit-rejection",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    const recoveredFailure = deferred<{ status: "failed"; error: string }>();
+    let rejectSubmit!: (error: unknown) => void;
+    const rejectedSubmit = new Promise<never>((_, reject) => {
+      rejectSubmit = reject;
+    });
+    mockGetToolExecutionResultApi.mockReturnValueOnce(recoveredFailure.promise);
+    mockRespondToElicitationApi.mockReturnValueOnce(rejectedSubmit);
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    const answer = screen.getByTestId("elicitation-answer");
+    const user = userEvent.setup();
+    await user.type(answer, "July 2");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() =>
+      expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+    );
+    fireEvent.click(screen.getByTestId("elicitation-accept"));
+    await waitFor(() =>
+      expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1),
+    );
+    await act(async () => {
+      recoveredFailure.resolve({
+        status: "failed",
+        error: "Recovered terminal tool failure",
+      });
+      await recoveredFailure.promise;
+    });
+    await user.click(screen.getByRole("tab", { name: "Results" }));
+    expect(
+      await screen.findByText("Recovered terminal tool failure"),
+    ).toBeVisible();
+
+    await act(async () => {
+      rejectSubmit(new TypeError("network down"));
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.getAllByText("Recovered terminal tool failure"),
+    ).toHaveLength(1);
+    expect(screen.queryByText("network down")).toBeNull();
+    expect(answer).toHaveValue("July 2");
+    expect(screen.getByTestId("elicitation-close")).toBeInTheDocument();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["result_unavailable", "result_too_large"] as const)(
+    "shows a terminal Submit scope failure after %s recovery",
+    async (placeholderStatus) => {
+      const eventSources: MockEventSource[] = [];
+      class MockEventSource {
+        onopen: ((event: Event) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        close = vi.fn();
+
+        constructor(_url: string) {
+          eventSources.push(this);
+        }
+      }
+      vi.stubGlobal("EventSource", MockEventSource);
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "book_table",
+            description: "Book a table",
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+      });
+      mockExecuteToolApi.mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-" + placeholderStatus + "-before-submit-failure",
+        requestId: "req-" + placeholderStatus + "-before-submit-failure",
+        request: { message: "Choose a date" },
+        timestamp: "2026-12-04T00:00:00Z",
+      });
+      type RecoveredPlaceholder =
+        | { status: "result_unavailable" }
+        | { status: "result_too_large"; maxBytes: number; durationMs: number };
+      const recoveredPlaceholder = deferred<RecoveredPlaceholder>();
+      const submittedFailure = deferred<{
+        error: string;
+        status: number;
+        terminalExecutionFailure: true;
+        insufficientScope: { requiredScope: string };
+      }>();
+      mockGetToolExecutionResultApi.mockReturnValueOnce(
+        recoveredPlaceholder.promise,
+      );
+      mockRespondToElicitationApi.mockReturnValueOnce(
+        submittedFailure.promise,
+      );
+      const serverConfig = createServerConfig();
+      const server = {
+        name: "test-server",
+        config: serverConfig,
+        useOAuth: true,
+      } as unknown as import("@/state/app-types").ServerWithName;
+      mockApplyToolCallStepUp.mockResolvedValue({
+        action: "reauthorize",
+        reauthorization: { kind: "redirect" },
+      });
+
+      render(
+        <ToolsTab
+          serverConfig={serverConfig}
+          serverName="test-server"
+          server={server}
+        />,
+      );
+      await screen.findByText("book_table");
+      fireEvent.click(screen.getByText("book_table"));
+      fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+      await screen.findByTestId("elicitation-accept");
+      const answer = screen.getByTestId("elicitation-answer");
+      const user = userEvent.setup();
+      await user.type(answer, "July 2");
+      await waitFor(() => expect(eventSources).toHaveLength(1));
+
+      act(() => eventSources[0].onopen?.(new Event("open")));
+      await waitFor(() =>
+        expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+      );
+      fireEvent.click(screen.getByTestId("elicitation-accept"));
+      await waitFor(() =>
+        expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1),
+      );
+
+      const placeholderText =
+        placeholderStatus === "result_unavailable"
+          ? "Couldn't retrieve the tool result. The tool may have completed; check the original operation for its outcome."
+          : "Couldn't keep the tool result because it exceeded the 8 MiB limit. Check the original operation for its outcome.";
+      await act(async () => {
+        recoveredPlaceholder.resolve(
+          placeholderStatus === "result_unavailable"
+            ? { status: "result_unavailable" }
+            : {
+                status: "result_too_large",
+                maxBytes: 8 * 1024 * 1024,
+                durationMs: 12,
+              },
+        );
+        await recoveredPlaceholder.promise;
+      });
+      expect(await screen.findByText(placeholderText)).toBeVisible();
+      await user.click(screen.getByRole("tab", { name: "Results" }));
+
+      await act(async () => {
+        submittedFailure.resolve({
+          error: "Needs write permission",
+          status: 403,
+          terminalExecutionFailure: true,
+          insufficientScope: { requiredScope: "orders:write" },
+        });
+        await submittedFailure.promise;
+      });
+
+      expect(await screen.findByText("Needs write permission")).toBeVisible();
+      expect(screen.getAllByText("Needs write permission")).toHaveLength(1);
+      expect(screen.queryByText(placeholderText)).toBeNull();
+      expect(mockApplyToolCallStepUp).toHaveBeenCalledTimes(1);
+      expect(mockApplyToolCallStepUp).toHaveBeenCalledWith(
+        server,
+        expect.objectContaining({ requiredScope: "orders:write" }),
+        expect.objectContaining({
+          operation: {
+            method: "tools/call",
+            operation: "book_table",
+          },
+        }),
+      );
+      expect(answer).toHaveValue("July 2");
+      expect(screen.getByTestId("elicitation-close")).toBeInTheDocument();
+      expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+      expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("does not expire a newer request when an older response returns 410", async () => {
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-old",
+        requestId: "req-old",
+        request: { message: "Choose an old date" },
+        timestamp: "2026-12-04T00:00:00Z",
+      })
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-new",
+        requestId: "req-new",
+        request: { message: "Choose a new date" },
+        timestamp: "2026-12-04T00:01:00Z",
+      });
+
+    let resolveOldResponse!: (response: { error: string; status: number }) => void;
+    mockRespondToElicitationApi.mockReturnValueOnce(
+      new Promise<{ error: string; status: number }>((resolve) => {
+        resolveOldResponse = resolve;
+      }),
+    );
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("elicitation-accept")).toHaveAttribute(
+        "data-elicitation-request-id",
+        "req-old",
+      );
+    });
+
+    fireEvent.click(screen.getByTestId("elicitation-accept"));
+    await waitFor(() => expect(mockRespondToElicitationApi).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(mockExecuteToolApi).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      expect(screen.getByTestId("elicitation-accept")).toHaveAttribute(
+        "data-elicitation-request-id",
+        "req-new",
+      );
+    });
+
+    resolveOldResponse({ error: "The request ended", status: 410 });
+    await waitFor(() => expect(mockRespondToElicitationApi).toHaveBeenCalled());
+
+    expect(screen.queryByTestId("elicitation-close")).toBeNull();
+    expect(screen.getByTestId("elicitation-accept")).not.toBeDisabled();
+  });
+
+  it("checks status when a request expires before its response is displayed", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-visible",
+      requestId: "req-visible",
+      request: { message: "Choose a visible date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    let resolveNewExecution!: (response: {
+      status: "elicitation_required";
+      executionId: string;
+      requestId: string;
+      request: { message: string };
+      timestamp: string;
+    }) => void;
+    const newExecution = new Promise<{
+      status: "elicitation_required";
+      executionId: string;
+      requestId: string;
+      request: { message: string };
+      timestamp: string;
+    }>((resolve) => {
+      resolveNewExecution = resolve;
+    });
+    mockExecuteToolApi.mockReturnValueOnce(newExecution);
+    mockGetToolElicitationStatusApi.mockImplementation(
+      async (executionId: string) => ({ pending: executionId === "exec-visible" }),
+    );
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => {
+      expect(mockGetToolElicitationStatusApi).toHaveBeenCalledWith(
+        "exec-visible",
+        "req-visible",
+      );
+    });
+
+    fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(mockExecuteToolApi).toHaveBeenCalledTimes(2));
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-new",
+            requestId: "req-new",
+          }),
+        }),
+      ),
+    );
+    await act(async () => {
+      resolveNewExecution({
+        status: "elicitation_required",
+        executionId: "exec-new",
+        requestId: "req-new",
+        request: { message: "Choose a new date" },
+        timestamp: "2026-12-04T00:01:00Z",
+      });
+      await newExecution;
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("elicitation-accept")).toHaveAttribute(
+        "data-elicitation-request-id",
+        "req-new",
+      );
+    });
+
+    await waitFor(() => {
+      expect(mockGetToolElicitationStatusApi).toHaveBeenCalledWith(
+        "exec-new",
+        "req-new",
+      );
+    });
+    expect(screen.getByTestId("elicitation-accept")).toBeDisabled();
+  });
+
+  it("retrieves a late result in the original session after local dismissal", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-late-result",
+      requestId: "req-late-result",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockGetToolExecutionResultApi
+      .mockResolvedValueOnce({ status: "pending" })
+      .mockRejectedValueOnce(
+        new WebApiError(503, null, "Transient result read failure"),
+      )
+      .mockResolvedValueOnce({
+        status: "completed",
+        result: { content: [{ type: "text", text: "Table booked after expiry" }] },
+      });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1));
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-late-result",
+            requestId: "req-late-result",
+          }),
+        }),
+      ),
+    );
+    fireEvent.click(await screen.findByTestId("elicitation-close"));
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "tool_execution_finished",
+            executionId: "exec-late-result",
+          }),
+        }),
+      ),
+    );
+
+    await waitFor(() => {
+      expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(3);
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Results" })).toBeEnabled(),
+    );
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+    expect(await screen.findByText(/Table booked after expiry/)).toBeVisible();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+  });
+
+  it("keeps an expired form open until Close when its tool finishes", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-late-result-open",
+      requestId: "req-late-result-open",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockGetToolExecutionResultApi
+      .mockResolvedValueOnce({ status: "pending" })
+      .mockResolvedValueOnce({
+        status: "completed",
+        result: {
+          content: [{ type: "text", text: "Table booked after expiry" }],
+        },
+      });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    const answer = screen.getByTestId("elicitation-answer");
+    await userEvent.setup().type(answer, "July 2");
+    expect(answer).toHaveValue("July 2");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1));
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-late-result-open",
+            requestId: "req-late-result-open",
+          }),
+        }),
+      ),
+    );
+    expect(screen.getByTestId("elicitation-answer")).toBeDisabled();
+    expect(screen.getByTestId("elicitation-answer")).toHaveValue("July 2");
+
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "tool_execution_finished",
+            executionId: "exec-late-result-open",
+          }),
+        }),
+      ),
+    );
+
+    await waitFor(() =>
+      expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Results" })).toBeEnabled(),
+    );
+    expect(screen.getByTestId("elicitation-close")).toBeInTheDocument();
+    expect(screen.getByTestId("elicitation-answer")).toBeDisabled();
+    expect(screen.getByTestId("elicitation-answer")).toHaveValue("July 2");
+
+    fireEvent.click(screen.getByTestId("elicitation-close"));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+    expect(await screen.findByText(/Table booked after expiry/)).toBeVisible();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+  });
+
+  it("expires a matching form when recovered output beats the status check", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    const statusRead = deferred<{ pending: boolean }>();
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-status-race",
+      requestId: "req-status-race",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockImplementation(() => statusRead.promise);
+    mockGetToolExecutionResultApi
+      .mockResolvedValueOnce({ status: "pending" })
+      .mockResolvedValueOnce({
+        status: "completed",
+        result: {
+          content: [{ type: "text", text: "Booked before status returned" }],
+        },
+      });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    const answer = screen.getByTestId("elicitation-answer");
+    await userEvent.setup().type(answer, "July 2");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1));
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "tool_execution_finished",
+            executionId: "exec-status-race",
+          }),
+        }),
+      ),
+    );
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(2));
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+    expect(await screen.findByText(/Booked before status returned/)).toBeVisible();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(answer).toBeDisabled();
+    expect(answer).toHaveValue("July 2");
+
+    await act(async () => {
+      statusRead.resolve({ pending: false });
+      await statusRead.promise;
+    });
+    expect(screen.getByTestId("elicitation-close")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("elicitation-close"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getAllByText(/Booked before status returned/)).toHaveLength(1);
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+  });
+
+  it("keeps an expired form open while its tool failure is recovered", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-late-failure-open",
+      requestId: "req-late-failure-open",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockGetToolExecutionResultApi
+      .mockResolvedValueOnce({ status: "pending" })
+      .mockResolvedValueOnce({
+        status: "failed",
+        error: "Tool failed after expiry",
+      });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    const answer = screen.getByTestId("elicitation-answer");
+    await userEvent.setup().type(answer, "July 2");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1));
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-late-failure-open",
+            requestId: "req-late-failure-open",
+          }),
+        }),
+      ),
+    );
+    expect(answer).toBeDisabled();
+    expect(answer).toHaveValue("July 2");
+
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "tool_execution_finished",
+            executionId: "exec-late-failure-open",
+          }),
+        }),
+      ),
+    );
+
+    expect(await screen.findByText("Tool failed after expiry")).toBeVisible();
+    expect(screen.getByTestId("elicitation-answer")).toHaveValue("July 2");
+    fireEvent.click(screen.getByTestId("elicitation-close"));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("Tool failed after expiry")).toBeVisible();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+  });
+
+  it("does not retrieve a pending result after switching projects", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-project-a",
+      requestId: "req-project-a",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockGetToolExecutionResultApi.mockResolvedValue({ status: "pending" });
+
+    const serverConfig = createServerConfig();
+    const { rerender } = render(
+      <ProjectScopedToolsTab
+        projectId="project-a"
+        serverConfig={serverConfig}
+        serverName="test-server"
+      />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const previousStream = eventSources[0];
+    rerender(
+      <ProjectScopedToolsTab
+        projectId="project-b"
+        serverConfig={serverConfig}
+        serverName="test-server"
+      />,
+    );
+    await waitFor(() => expect(previousStream.close).toHaveBeenCalled());
+    act(() =>
+      previousStream.onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "tool_execution_finished",
+            executionId: "exec-project-a",
+          }),
+        }),
+      ),
+    );
+
+    expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1);
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Old project result")).not.toBeInTheDocument();
+  });
+
+  it("does not restore a server-A result after switching A to B and back", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-server-a",
+      requestId: "req-server-a",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    const lateResult = deferred<{
+      status: "completed";
+      result: { content: { type: "text"; text: string }[] };
+    }>();
+    mockGetToolExecutionResultApi
+      .mockResolvedValueOnce({ status: "pending" })
+      .mockReturnValueOnce(lateResult.promise);
+
+    const serverConfig = createServerConfig();
+    const { rerender } = render(
+      <ToolsTab serverConfig={serverConfig} serverName="server-a" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "tool_execution_finished",
+            executionId: "exec-server-a",
+          }),
+        }),
+      ),
+    );
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(2));
+    const lateResultSignal = mockGetToolExecutionResultApi.mock.calls[1][
+      1
+    ] as AbortSignal;
+
+    rerender(<ToolsTab serverConfig={serverConfig} serverName="server-b" />);
+    await waitFor(() => expect(eventSources[0].close).toHaveBeenCalled());
+    expect(lateResultSignal.aborted).toBe(true);
+    rerender(<ToolsTab serverConfig={serverConfig} serverName="server-a" />);
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+
+    await act(async () => {
+      lateResult.resolve({
+        status: "completed",
+        result: { content: [{ type: "text", text: "Result from server A" }] },
+      });
+      await lateResult.promise;
+      await Promise.resolve();
+    });
+    await userEvent
+      .setup()
+      .click(screen.getByRole("tab", { name: "Results" }));
+    expect(screen.queryByText("Result from server A")).not.toBeInTheDocument();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+  });
+
+  it("tracks a task from a remounted project without navigating to it", async () => {
+    const taskResponse = deferred<{
+      status: "task_created";
+      task: {
+        taskId: string;
+        status: "working";
+        createdAt: string;
+        ttl: number;
+        pollInterval: number;
+      };
+    }>();
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockReturnValueOnce(taskResponse.promise);
+    mockGetTrackedTaskScope.mockReturnValueOnce("project-a-scope");
+    const serverConfig = createServerConfig();
+    const { rerender } = render(
+      <ProjectScopedToolsTab
+        projectId="project-a"
+        serverConfig={serverConfig}
+        serverName="server-a"
+      />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await waitFor(() => expect(mockExecuteToolApi).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <ProjectScopedToolsTab
+        projectId="project-b"
+        serverConfig={serverConfig}
+        serverName="server-b"
+      />,
+    );
+    await screen.findByText("book_table");
+    mockGetTrackedTaskScope.mockReturnValueOnce("project-b-scope");
+    await act(async () => {
+      taskResponse.resolve({
+        status: "task_created",
+        task: {
+          taskId: "task-from-project-a",
+          status: "working",
+          createdAt: "2026-12-04T00:00:00Z",
+          ttl: 300,
+          pollInterval: 1000,
+        },
+      });
+      await taskResponse.promise;
+    });
+
+    expect(mockTrackTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: "task-from-project-a",
+        serverId: "server-a",
+        scope: "project-a-scope",
+      }),
+    );
+    expect(mockNavigateApp).not.toHaveBeenCalled();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+  });
+
+  it("binds installation recovery to the subscription and aborts on cleanup", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-cleanup",
+      requestId: "req-cleanup",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: false });
+    const terminalResult = {
+      status: "completed" as const,
+      result: { content: [{ type: "text" as const, text: "Too late" }] },
+    };
+    const resultRead = deferred<typeof terminalResult>();
+    mockGetToolExecutionResultApi.mockReturnValueOnce(resultRead.promise);
+
+    const { unmount } = render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+    await waitFor(() =>
+      expect(mockGetToolElicitationStatusApi).toHaveBeenCalledWith(
+        "exec-cleanup",
+        "req-cleanup",
+      ),
+    );
+    expect(mockGetToolExecutionResultApi).not.toHaveBeenCalled();
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1));
+    const resultSignal = mockGetToolExecutionResultApi.mock.calls[0][
+      1
+    ] as AbortSignal;
+    unmount();
+    expect(resultSignal.aborted).toBe(true);
+
+    await act(async () => {
+      resultRead.resolve(terminalResult);
+      await resultRead.promise;
+      await Promise.resolve();
+    });
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows oversized result metadata without rerunning the tool", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-oversize",
+      requestId: "req-oversize",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockGetToolExecutionResultApi
+      .mockResolvedValueOnce({ status: "pending" })
+      .mockResolvedValueOnce({
+        status: "result_too_large",
+        maxBytes: 8 * 1024 * 1024,
+        durationMs: 12,
+      });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "tool_execution_finished",
+            executionId: "exec-oversize",
+          }),
+        }),
+      ),
+    );
+
+    const oversizedResultMessage =
+      "Couldn't keep the tool result because it exceeded the 8 MiB limit. Check the original operation for its outcome.";
+    expect(await screen.findByText(oversizedResultMessage)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("elicitation-answer")).toBeDisabled();
+    expect(screen.getByTestId("elicitation-accept")).toBeDisabled();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+  });
+
+  it("reports when the terminal result is unavailable without rerunning", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-result-unavailable",
+      requestId: "req-result-unavailable",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockGetToolExecutionResultApi.mockResolvedValueOnce({
+      status: "result_unavailable",
+    });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+    act(() => eventSources[0].onopen?.(new Event("open")));
+
+    expect(
+      await screen.findByText(
+        "Couldn't retrieve the tool result. The tool may have completed; check the original operation for its outcome.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("elicitation-answer")).toBeDisabled();
+    expect(screen.getByTestId("elicitation-accept")).toBeDisabled();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
+  });
+
+  it("clears only the expired response loading state when locally closing", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    const responseA = deferred<{
+      status: "completed";
+      result: { content: { type: "text"; text: string }[] };
+    }>();
+    const responseB = deferred<{
+      status: "completed";
+      result: { content: { type: "text"; text: string }[] };
+    }>();
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-loading-a",
+        requestId: "req-loading-a",
+        request: { message: "Choose a date" },
+        timestamp: "2026-12-04T00:00:00Z",
+      })
+      .mockResolvedValueOnce({
+        status: "elicitation_required",
+        executionId: "exec-loading-b",
+        requestId: "req-loading-b",
+        request: { message: "Choose another date" },
+        timestamp: "2026-12-04T00:01:00Z",
+      });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockRespondToElicitationApi
+      .mockReturnValueOnce(responseA.promise)
+      .mockReturnValueOnce(responseB.promise);
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    fireEvent.click(await screen.findByTestId("elicitation-accept"));
+    await waitFor(() => expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-loading-a",
+            requestId: "req-loading-a",
+          }),
+        }),
+      ),
+    );
+    fireEvent.click(await screen.findByTestId("elicitation-close"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+
+    const acceptB = await screen.findByTestId("elicitation-accept");
+    expect(acceptB).toBeEnabled();
+    fireEvent.click(acceptB);
+    await waitFor(() => expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("elicitation-accept")).toBeDisabled();
+
+    await act(async () => {
+      responseA.resolve({
+        status: "completed",
+        result: { content: [{ type: "text", text: "A completed" }] },
+      });
+      await responseA.promise;
+    });
+    expect(screen.getByTestId("elicitation-accept")).toBeDisabled();
+
+    await act(async () => {
+      responseB.resolve({
+        status: "completed",
+        result: { content: [{ type: "text", text: "B completed" }] },
+      });
+      await responseB.promise;
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("shows a late tool failure in the original session after local dismissal", async () => {
+    const eventSources: MockEventSource[] = [];
+    class MockEventSource {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      close = vi.fn();
+
+      constructor(_url: string) {
+        eventSources.push(this);
+      }
+    }
+    vi.stubGlobal("EventSource", MockEventSource);
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "book_table",
+          description: "Book a table",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValueOnce({
+      status: "elicitation_required",
+      executionId: "exec-late-failure",
+      requestId: "req-late-failure",
+      request: { message: "Choose a date" },
+      timestamp: "2026-12-04T00:00:00Z",
+    });
+    mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+    mockGetToolExecutionResultApi
+      .mockResolvedValueOnce({ status: "pending" })
+      .mockResolvedValueOnce({
+        status: "failed",
+        error: "Tool failed after the form expired",
+      });
+
+    render(
+      <ToolsTab serverConfig={createServerConfig()} serverName="test-server" />,
+    );
+    await screen.findByText("book_table");
+    fireEvent.click(screen.getByText("book_table"));
+    fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+    await screen.findByTestId("elicitation-accept");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+
+    act(() => eventSources[0].onopen?.(new Event("open")));
+    await waitFor(() => expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1));
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "elicitation_expired",
+            executionId: "exec-late-failure",
+            requestId: "req-late-failure",
+          }),
+        }),
+      ),
+    );
+    fireEvent.click(await screen.findByTestId("elicitation-close"));
+
+    act(() =>
+      eventSources[0].onmessage?.(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "tool_execution_finished",
+            executionId: "exec-late-failure",
+          }),
+        }),
+      ),
+    );
+
+    expect(
+      await screen.findByText("Tool failed after the form expired"),
+    ).toBeInTheDocument();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    expect(mockRespondToElicitationApi).not.toHaveBeenCalled();
   });
 
   describe("empty state", () => {
@@ -566,7 +2501,7 @@ describe("ToolsTab", () => {
       });
 
       // Select the tool
-      fireEvent.click(screen.getByText("greet"));
+      fireEvent.click(await screen.findByText("greet"));
 
       // Wait for execute button to be available
       await waitFor(() => {
@@ -830,12 +2765,10 @@ describe("ToolsTab", () => {
     });
   });
 
-  // Re-review finding 6 (r3668331238): the scope a task_created is filed
-  // under belongs to its ORIGINATING execution. A second execution started
-  // while the first's elicitation is pending must not clobber it — the scope
-  // rides on the per-execution elicitation record, not a shared ref.
+  // A delayed task_created response must retain its originating server, wire
+  // and scope, and must not clear the newer server's active form.
   describe("per-execution scope across overlapping executions", () => {
-    it("files the resumed first execution's task under the FIRST call's scope", async () => {
+    it("files the resumed task under its originating server, wire and scope", async () => {
       mockListTools.mockResolvedValue({
         tools: [
           {
@@ -850,6 +2783,14 @@ describe("ToolsTab", () => {
       mockGetTrackedTaskScope
         .mockReturnValueOnce("scope-1")
         .mockReturnValueOnce("scope-2");
+      mockGetTaskCapabilities.mockImplementation(async (serverId: string) => ({
+        wire: serverId === "server-a" ? "legacy" : "extension",
+        toolCalls: true,
+        list: true,
+        cancel: true,
+        update: true,
+        inlineResult: false,
+      }));
       mockExecuteToolApi
         .mockResolvedValueOnce({
           status: "elicitation_required",
@@ -858,21 +2799,25 @@ describe("ToolsTab", () => {
           request: { message: "Need input" },
           timestamp: "2026-01-01T00:00:00Z",
         })
-        // Execution 2 stays in flight while execution 1 is resumed.
-        .mockReturnValueOnce(new Promise(() => {}));
-      mockRespondToElicitationApi.mockResolvedValue({
-        status: "task_created",
-        task: {
-          taskId: "task-1",
-          status: "working",
-          createdAt: "2026-01-01T00:00:01Z",
-        },
-      });
+        .mockResolvedValueOnce({
+          status: "elicitation_required",
+          executionId: "exec-2",
+          requestId: "req-2",
+          request: { message: "Another input" },
+          timestamp: "2026-01-01T00:00:02Z",
+        });
+      let resolveResume!: (response: unknown) => void;
+      mockRespondToElicitationApi.mockReturnValue(
+        new Promise((resolve) => {
+          resolveResume = resolve;
+        }),
+      );
 
-      render(
+      const serverConfig = createServerConfig();
+      const { rerender } = render(
         <ToolsTab
-          serverConfig={createServerConfig()}
-          serverName="test-server"
+          serverConfig={serverConfig}
+          serverName="server-a"
         />
       );
       await waitFor(() => {
@@ -885,20 +2830,54 @@ describe("ToolsTab", () => {
       fireEvent.click(runButton);
       await screen.findByTestId("elicitation-accept");
 
-      // Execution 2 starts while 1 is suspended; it captures scope-2.
-      fireEvent.click(runButton);
+      // Begin resuming execution 1, then switch servers. Execution 2 installs a
+      // newer form after capturing server B's extension wire and scope-2.
+      fireEvent.click(screen.getByTestId("elicitation-accept"));
+      await waitFor(() => {
+        expect(mockRespondToElicitationApi).toHaveBeenCalledTimes(1);
+      });
+      rerender(
+        <ToolsTab serverConfig={serverConfig} serverName="server-b" />,
+      );
+      await waitFor(() => {
+        expect(mockGetTaskCapabilities).toHaveBeenCalledWith("server-b");
+      });
+      fireEvent.click(screen.getByText("greet"));
+      fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
       await waitFor(() => {
         expect(mockExecuteToolApi).toHaveBeenCalledTimes(2);
       });
+      await waitFor(() => {
+        expect(screen.getByTestId("elicitation-accept")).toHaveAttribute(
+          "data-elicitation-request-id",
+          "req-2",
+        );
+      });
 
-      // Resume execution 1: its task_created must carry scope-1.
-      fireEvent.click(screen.getByTestId("elicitation-accept"));
+      resolveResume({
+        status: "task_created",
+        task: {
+          taskId: "task-1",
+          status: "working",
+          createdAt: "2026-01-01T00:00:01Z",
+        },
+      });
       await waitFor(() => {
         expect(mockTrackTask).toHaveBeenCalledTimes(1);
       });
       expect(mockTrackTask).toHaveBeenCalledWith(
-        expect.objectContaining({ taskId: "task-1", scope: "scope-1" })
+        expect.objectContaining({
+          taskId: "task-1",
+          serverId: "server-a",
+          wire: "legacy",
+          scope: "scope-1",
+        }),
       );
+      expect(screen.getByTestId("elicitation-accept")).toHaveAttribute(
+        "data-elicitation-request-id",
+        "req-2",
+      );
+      expect(mockNavigateApp).not.toHaveBeenCalled();
     });
   });
 

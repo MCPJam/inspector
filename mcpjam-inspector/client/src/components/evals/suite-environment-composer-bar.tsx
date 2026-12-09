@@ -474,9 +474,9 @@ function EnvironmentModeBar({
           className="text-[11px] text-muted-foreground"
           data-testid="suite-env-attachments-collapse-hint"
         >
-          This suite&apos;s clients don&apos;t fit one editable setup —
-          they differ by client, server group, skills, model or image, or pin
-          plugin versions — so this strip can&apos;t change them without changing
+          This suite&apos;s clients can&apos;t be edited together because they differ
+          by client, server group, skills, model or image, or pin
+          plugin versions. Editing them together could change
           what some of them run. Edit them individually on the Environments
           page.
         </p>
