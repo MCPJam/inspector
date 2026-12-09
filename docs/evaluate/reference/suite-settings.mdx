@@ -91,7 +91,7 @@ Empty timeout and retry fields use the defaults in the table below. If a timeout
 
 For hosted evals, per-tool-call timeouts resolve in this order:
 
-1. A per-server timeout set on the client under **Per-server overrides** → **Timeout override (ms)**. See [the clients reference](/inspector/clients/reference). A timeout saved on the server itself does not apply to hosted eval runs.
+1. A per-server `requestTimeoutOverride` in the client's `serverConnectionOverrides`. The app has no UI field for it today; it comes from the client config. A timeout saved on the server itself does not apply to hosted eval runs.
 2. The suite's **Per-tool-call timeout**, if set.
 3. The client's request timeout: 10 seconds for most client templates, 5 minutes for command-line agents such as Claude Code and Codex CLI, or 30 seconds if the client sets none. See [Request timeout](/inspector/connecting-servers#request-timeout).
 
