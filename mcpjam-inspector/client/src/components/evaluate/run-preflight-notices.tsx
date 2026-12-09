@@ -121,14 +121,13 @@ export function RunPreflightNotices({
                 : manageProviders;
             return (
               <PreflightNotice key={`org-config:${message}`} action={action}>
-                <p className="text-destructive">{message}</p>
-                {requirement && (
-                  <p className="text-muted-foreground">
-                    {requirement.skippedForCase
-                      ? `“${requirement.caseTitle}” still requires a judge model for ${JUDGE_INPUT_LABEL[requirement.input]} at launch, even if you skip grading.`
-                      : `“${requirement.caseTitle}” needs a judge for ${JUDGE_INPUT_LABEL[requirement.input]}.`}
-                  </p>
-                )}
+                <p className="text-destructive">
+                  {requirement
+                    ? requirement.skippedForCase
+                      ? `Even if you skip grading, choose a judge model from an organization provider to run “${requirement.caseTitle}” with ${JUDGE_INPUT_LABEL[requirement.input]}.`
+                      : `Choose a judge model from an organization provider to run “${requirement.caseTitle}” with ${JUDGE_INPUT_LABEL[requirement.input]}.`
+                    : message}
+                </p>
                 {/* A missing Cursor key's sentence already says who adds it, and where. */}
                 {!action && message !== ORG_KEY_MISSING_MESSAGE && (
                   <p className="text-muted-foreground">

@@ -222,14 +222,16 @@ it.each([
   }
   render(<Review />);
   const start = screen.getByRole("button", { name: "Start run" });
+  const judgeNotice = /choose a judge model from an organization provider/i;
   if (expectedOutput) {
     expect(start).toBeDisabled();
-    expect(screen.getByText(CHOOSE_ORG_JUDGE_MODEL)).toBeVisible();
-    expect(screen.getByText(/“Render”.*expected outcome/)).toBeVisible();
-    expect(screen.queryByText(/even if you skip grading/i) !== null).toBe(skip);
+    const notice = screen.getByText(judgeNotice);
+    expect(notice).toBeVisible();
+    expect(notice).toHaveTextContent(/“Render”.*expected outcome/);
+    expect(/even if you skip grading/i.test(notice.textContent ?? "")).toBe(skip);
   } else {
     expect(start).toBeEnabled();
-    expect(screen.queryByText(CHOOSE_ORG_JUDGE_MODEL)).toBeNull();
+    expect(screen.queryByText(judgeNotice)).toBeNull();
   }
   await userEvent.setup().click(start);
   expect(onStart).toHaveBeenCalledTimes(expectedOutput ? 0 : 1);
