@@ -76,10 +76,15 @@ async function run(options: {
     checkIds: [...(options.alsoRun ?? []), ID],
     readinessIds: [],
     checkTimeout: options.checkTimeout ?? 5_000,
-    ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
+    ...(options.toolCalls
+      ? { fixtures: { toolCalls: options.toolCalls } }
+      : {}),
     fetchFn: async (input, init) => {
       if (options.status) {
-        return Response.json({ error: "unauthorized" }, { status: options.status });
+        return Response.json(
+          { error: "unauthorized" },
+          { status: options.status }
+        );
       }
       const method = new Headers(init?.headers).get("Mcp-Method");
       const id = () => JSON.parse(String(init?.body)).id;
@@ -297,7 +302,9 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
 
   it("covers the other values a client encodes, like leading spaces", async () => {
     const { check, log } = await run({
-      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: " us-west1" } }],
+      toolCalls: [
+        { toolName: REGION_TOOL, arguments: { region: " us-west1" } },
+      ],
     });
     expect(check.status).toBe("passed");
     expect(calls(log)).toEqual([
@@ -324,7 +331,10 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
       `Mcp-Param Header Mismatch did not pass on tools/call ${REGION_TOOL}`
     );
     expect(check.error?.message).toContain("so the tool ran");
-    expect(check.details?.mismatch).toMatchObject({ status: "failed", httpStatus: 200 });
+    expect(check.details?.mismatch).toMatchObject({
+      status: "failed",
+      httpStatus: 200,
+    });
     // The encoded value is never sent.
     expect(calls(log)).toEqual(["tools/call (scripted control)"]);
   });
@@ -348,7 +358,9 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
         toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
       });
       expect(verdict(check)).toBe("not-applicable");
-      expect(check.error?.message).toContain(`refused it with HTTP ${status} and ${code}`);
+      expect(check.error?.message).toContain(
+        `refused it with HTTP ${status} and ${code}`
+      );
       expect(check.details?.mismatch).toMatchObject({
         status: "failed",
         httpStatus: status,
@@ -542,8 +554,10 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
       Object.keys(PROTOCOL_CHECK_INTRUSIVENESS) as MCPCheckId[]
     ).filter((id) => isBackgroundSafeCheck(checkRef("protocol", id)));
     expect(backgroundSafe).not.toContain(ID);
-    expect(PROTOCOL_CHECK_INTRUSIVENESS[ID as keyof typeof PROTOCOL_CHECK_INTRUSIVENESS]).toBe(
-      "side-effecting"
-    );
+    expect(
+      PROTOCOL_CHECK_INTRUSIVENESS[
+        ID as keyof typeof PROTOCOL_CHECK_INTRUSIVENESS
+      ]
+    ).toBe("side-effecting");
   });
 });

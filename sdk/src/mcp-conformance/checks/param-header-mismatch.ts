@@ -198,7 +198,8 @@ export async function runParamHeaderMismatchCheck(
     );
   }
   if (!probe) {
-    const text = leftOut.length > 0 ? leftOutMessage(leftOut) : NO_MIRRORED_VALUE;
+    const text =
+      leftOut.length > 0 ? leftOutMessage(leftOut) : NO_MIRRORED_VALUE;
     return notApplicableResult(meta, text, { toolCalls });
   }
 

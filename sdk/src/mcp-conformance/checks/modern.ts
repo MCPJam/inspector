@@ -3528,11 +3528,18 @@ async function runModernCheck(
       const meta = MODERN_CHECK_METADATA[id];
       const discover = await discoverOnce(ctx, state);
       if (advertisedCapabilities(discover).tools === undefined) {
-        return notApplicableResult(meta, "Server does not advertise the tools capability");
+        return notApplicableResult(
+          meta,
+          "Server does not advertise the tools capability"
+        );
       }
       // A tool call the check's timer ended shows no answer to judge.
       return await couldNotRunOnTimeout(meta, ctx.config, () =>
-        runParamHeaderMismatchCheck(meta, startedAt, paramHeaderDeps(ctx, state))
+        runParamHeaderMismatchCheck(
+          meta,
+          startedAt,
+          paramHeaderDeps(ctx, state)
+        )
       );
     }
     case "modern-param-header-base64-decoded": {
