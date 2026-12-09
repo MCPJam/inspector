@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MCPJam — Enterprise Pull · Evals in CI/CD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;1,9..144,400;1,9..144,500&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --ink:        #080B12;
+    --ink-2:      #0C111B;
+    --surface:    #0F1623;
+    --surface-2:  #131C2C;
+    --line:       #1E2A3E;
+    --line-soft:  #16202F;
+    --text:       #E8EEF6;
+    --text-mid:   #9DACC2;
+    --text-dim:   #61708A;
+    --pass:       #4ADE80;
+    --pass-deep:  #22C55E;
+    --pass-glow:  rgba(74, 222, 128, 0.55);
+    --steel:      #6E86A6;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: #04060A;
+    min-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    padding: 40px 24px;
+    font-family: 'JetBrains Mono', monospace;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* ============ SLIDE FRAME ============ */
+  .slide {
+    position: relative;
+    width: min(95vw, 1280px);
+    aspect-ratio: 16 / 9;
+    background:
+      radial-gradient(120% 90% at 60% 38%, rgba(74,222,128,0.07), transparent 55%),
+      radial-gradient(90% 120% at 12% 8%, rgba(110,134,166,0.08), transparent 60%),
+      linear-gradient(180deg, var(--ink-2) 0%, var(--ink) 100%);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,0.02) inset,
+      0 40px 120px -30px rgba(0,0,0,0.9);
+    display: flex;
+    flex-direction: column;
+    padding: clamp(20px, 3.1vw, 44px);
+    isolation: isolate;
+  }
+
+  /* engineering grid + grain */
+  .slide::before {
+    content: "";
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(110,134,166,0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(110,134,166,0.045) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(120% 100% at 50% 40%, #000 35%, transparent 88%);
+    z-index: -1;
+  }
+  .slide::after {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
+    opacity: 0.035;
+    mix-blend-mode: overlay;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  /* ============ HEADER ============ */
+  .head { display: flex; flex-direction: column; gap: clamp(8px, 1vw, 14px); }
+
+  .kicker {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-size: clamp(9px, 0.92vw, 12px);
+    letter-spacing: 0.34em;
+    text-transform: uppercase;
+    color: var(--pass);
+    font-weight: 500;
+  }
+  .kicker .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--pass);
+    box-shadow: 0 0 10px var(--pass-glow);
+    animation: blink 2.4s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+  .kicker .rule { flex: 0 0 38px; height: 1px; background: linear-gradient(90deg, var(--pass), transparent); }
+
+  h1 {
+    font-family: 'Bricolage Grotesque', sans-serif;
+    font-weight: 800;
+    font-size: clamp(24px, 3.55vw, 50px);
+    line-height: 1.02;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    max-width: 19ch;
+  }
+  h1 .hl {
+    color: var(--pass);
+    position: relative;
+    white-space: nowrap;
+  }
+  .sub {
+    font-family: 'Fraunces', serif;
+    font-size: clamp(12px, 1.32vw, 18px);
+    line-height: 1.4;
+    color: var(--text-mid);
+    max-width: 64ch;
+    font-weight: 400;
+  }
+  .sub b { color: var(--text); font-weight: 500; }
+
+  /* ============ PIPELINE ============ */
+  .pipe-wrap {
+    flex: 1 1 auto;
+    margin: clamp(6px, 1vw, 14px) 0 clamp(12px, 1.4vw, 20px);
+    min-height: 0;
+    position: relative;
+  }
+  svg.pipe { width: 100%; height: 100%; display: block; overflow: visible; }
+
+  .rail {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 2;
+  }
+  .rail.flow {
+    stroke: rgba(110,134,166,0.4);
+    stroke-width: 1.5;
+    stroke-dasharray: 3 9;
+    animation: dash 1.1s linear infinite;
+  }
+  @keyframes dash { to { stroke-dashoffset: -24; } }
+
+  .lane-label {
+    font-family: 'JetBrains Mono', monospace;
+    fill: var(--text-mid);
+    font-weight: 500;
+  }
+  .origin {
+    fill: var(--ink);
+    stroke: var(--line);
+    stroke-width: 1.5;
+  }
+  .origin-dot { fill: var(--steel); }
+
+  .cap {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    fill: var(--text-dim);
+  }
+  .cap-num { fill: var(--pass); }
+
+  /* gate */
+  .gate-box {
+    fill: rgba(74,222,128,0.06);
+    stroke: var(--pass);
+    stroke-width: 2;
+    filter: drop-shadow(0 0 18px rgba(74,222,128,0.32));
+  }
+  .gate-title { font-family:'Bricolage Grotesque',sans-serif; font-weight:800; fill: var(--text); }
+  .gate-sub { font-family:'JetBrains Mono',monospace; font-weight:500; fill: var(--pass); letter-spacing:0.12em; }
+  .stamp { transform-box: fill-box; transform-origin: center; animation: stamp 3.4s ease-in-out infinite; }
+  @keyframes stamp {
+    0%, 62%, 100% { transform: scale(1); }
+    68% { transform: scale(1.18); }
+    74% { transform: scale(0.97); }
+    80% { transform: scale(1.05); }
+  }
+
+  /* ship node */
+  .ship-box { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+  .ship-title { font-family:'Bricolage Grotesque',sans-serif; font-weight:700; fill: var(--text); }
+  .ship-sub { font-family:'JetBrains Mono',monospace; fill: var(--text-dim); letter-spacing:0.1em; }
+
+  /* packets */
+  .pkt { fill: var(--steel); }
+  .pkt-pass { fill: var(--pass); filter: drop-shadow(0 0 5px var(--pass-glow)); }
+
+  /* ============ QUOTES ============ */
+  .quotes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: clamp(10px, 1.1vw, 18px);
+    flex: 0 0 auto;
+  }
+  .card {
+    position: relative;
+    background: linear-gradient(180deg, var(--surface) 0%, rgba(15,22,35,0.6) 100%);
+    border: 1px solid var(--line-soft);
+    border-left: 2px solid var(--pass);
+    border-radius: 9px;
+    padding: clamp(12px, 1.25vw, 20px) clamp(13px, 1.3vw, 22px);
+    display: flex;
+    flex-direction: column;
+    gap: clamp(8px, 0.9vw, 14px);
+    overflow: hidden;
+  }
+  .card .check {
+    position: absolute; top: 11px; right: 13px;
+    font-size: 9px; letter-spacing: 0.16em;
+    color: var(--pass); opacity: 0.7; font-weight: 500;
+  }
+  .card q {
+    font-family: 'Fraunces', serif;
+    font-style: italic;
+    font-weight: 400;
+    font-size: clamp(11.5px, 1.16vw, 15.5px);
+    line-height: 1.42;
+    color: var(--text);
+    quotes: none;
+  }
+  .card q::before, .card q::after { content: ""; }
+  .attrib { display: flex; flex-direction: column; gap: 2px; margin-top: auto; }
+  .attrib .name { font-size: clamp(10px,1vw,13px); color: var(--text); font-weight: 700; }
+  .attrib .role { font-size: clamp(8.5px,0.86vw,11px); color: var(--text-dim); letter-spacing: 0.04em; }
+  .attrib .co  { font-size: clamp(9px,0.92vw,12px); color: var(--text-mid); font-weight: 500; letter-spacing: 0.06em; }
+
+  /* ============ ENTRANCE ============ */
+  .reveal { opacity: 0; transform: translateY(14px); animation: rise 0.7s cubic-bezier(.2,.7,.2,1) forwards; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  .d1{animation-delay:.05s}.d2{animation-delay:.16s}.d3{animation-delay:.28s}
+  .d4{animation-delay:.5s}.d5{animation-delay:.62s}.d6{animation-delay:.74s}
+
+  /* ============ DRAFT CAPTION (outside slide) ============ */
+  .draftnote {
+    width: min(95vw, 1280px);
+    margin-top: 16px;
+    font-size: 11px;
+    color: #5b6b82;
+    line-height: 1.6;
+    border-left: 2px solid #28344a;
+    padding-left: 14px;
+  }
+  .draftnote b { color: #8b99ad; font-weight: 700; }
+  .draftnote .lock { color: #c9a23f; }
+
+  @media (max-width: 760px) {
+    h1 { font-size: 26px; }
+    .quotes { grid-template-columns: 1fr; }
+    .card:nth-child(n+2){ display:none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="slide">
+
+  <!-- HEADER -->
+  <header class="head">
+    <span class="kicker reveal d1"><span class="dot"></span>Enterprise pull · Evals in CI/CD<span class="rule"></span></span>
+    <h1 class="reveal d2">Enterprises put MCPJam in the <span class="hl">critical path</span> of how they ship software</h1>
+    <p class="sub reveal d3">Evals run as a <b>required check</b> in their CI/CD pipelines — agent code doesn't reach users until it passes ours.</p>
+  </header>
+
+  <!-- PIPELINE -->
+  <div class="pipe-wrap reveal d4">
+    <svg class="pipe" viewBox="0 0 1240 380" preserveAspectRatio="xMidYMid meet" aria-label="Five enterprise CI/CD pipelines converging through the MCPJam evals gate before shipping to users">
+      <defs>
+        <radialGradient id="gateGlow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="rgba(74,222,128,0.22)"/>
+          <stop offset="100%" stop-color="rgba(74,222,128,0)"/>
+        </radialGradient>
+        <!-- convergence lanes -->
+        <path id="laneA" d="M168,46  C 360,46  400,190 524,190" />
+        <path id="laneB" d="M168,118 C 360,118 410,190 524,190" />
+        <path id="laneC" d="M168,190 L 524,190" />
+        <path id="laneD" d="M168,262 C 360,262 410,190 524,190" />
+        <path id="laneE" d="M168,334 C 360,334 400,190 524,190" />
+        <path id="out"   d="M716,190 L 1012,190" />
+      </defs>
+
+      <!-- gate glow -->
+      <ellipse cx="620" cy="190" rx="180" ry="150" fill="url(#gateGlow)"/>
+
+      <!-- section captions -->
+      <text class="cap" x="24"   y="14"><tspan class="cap-num">01 ·</tspan> THEIR CI PIPELINES</text>
+      <text class="cap" x="620"  y="58" text-anchor="middle"><tspan class="cap-num">02 ·</tspan> THE REQUIRED GATE</text>
+      <text class="cap" x="1114" y="120" text-anchor="middle"><tspan class="cap-num">03 ·</tspan> PRODUCTION</text>
+
+      <!-- rails (static + flowing) -->
+      <use href="#laneA" class="rail"/><use href="#laneB" class="rail"/>
+      <use href="#laneC" class="rail"/><use href="#laneD" class="rail"/>
+      <use href="#laneE" class="rail"/>
+      <use href="#laneA" class="rail flow"/><use href="#laneB" class="rail flow"/>
+      <use href="#laneC" class="rail flow"/><use href="#laneD" class="rail flow"/>
+      <use href="#laneE" class="rail flow"/>
+      <use href="#out" class="rail"/>
+      <use href="#out" class="rail flow"/>
+
+      <!-- lane origins + company wordmarks -->
+      <!-- Accenture -->
+      <circle class="origin" cx="168" cy="46" r="6"/><circle class="origin-dot" cx="168" cy="46" r="2.5"/>
+      <text class="lane-label" x="24" y="50" font-size="18" font-weight="700" fill="#9DACC2">Accenture<tspan fill="#6E86A6" dx="2">&gt;</tspan></text>
+      <!-- IBM -->
+      <circle class="origin" cx="168" cy="118" r="6"/><circle class="origin-dot" cx="168" cy="118" r="2.5"/>
+      <text class="lane-label" x="24" y="122" font-size="19" font-weight="700" letter-spacing="0.06em" fill="#9DACC2">IBM</text>
+      <!-- N-able -->
+      <circle class="origin" cx="168" cy="190" r="6"/><circle class="origin-dot" cx="168" cy="190" r="2.5"/>
+      <text class="lane-label" x="24" y="194" font-size="18" font-weight="500" fill="#9DACC2">N-able</text>
+      <!-- HeyGen -->
+      <circle class="origin" cx="168" cy="262" r="6"/><circle class="origin-dot" cx="168" cy="262" r="2.5"/>
+      <text class="lane-label" x="24" y="266" font-size="18" font-weight="700" fill="#9DACC2">HeyGen</text>
+      <!-- monday.com -->
+      <circle class="origin" cx="168" cy="334" r="6"/><circle class="origin-dot" cx="168" cy="334" r="2.5"/>
+      <text class="lane-label" x="24" y="338" font-size="18" font-weight="700" fill="#9DACC2">monday<tspan fill="#6E86A6">.com</tspan></text>
+
+      <!-- commit caption under cluster -->
+      <text class="cap" x="24" y="372" font-size="9.5" fill="#4a5870">every commit · every team</text>
+
+      <!-- PACKETS flowing into gate -->
+      <g>
+        <rect class="pkt" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="3s" repeatCount="indefinite" begin="0s"><mpath href="#laneA"/></animateMotion></rect>
+        <rect class="pkt" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="3s" repeatCount="indefinite" begin="1.6s"><mpath href="#laneA"/></animateMotion></rect>
+        <rect class="pkt" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="3.2s" repeatCount="indefinite" begin="0.5s"><mpath href="#laneB"/></animateMotion></rect>
+        <rect class="pkt" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="3.2s" repeatCount="indefinite" begin="2.0s"><mpath href="#laneB"/></animateMotion></rect>
+        <rect class="pkt" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="2.7s" repeatCount="indefinite" begin="0.9s"><mpath href="#laneC"/></animateMotion></rect>
+        <rect class="pkt" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="3.1s" repeatCount="indefinite" begin="0.2s"><mpath href="#laneD"/></animateMotion></rect>
+        <rect class="pkt" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="3.1s" repeatCount="indefinite" begin="1.8s"><mpath href="#laneD"/></animateMotion></rect>
+        <rect class="pkt" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="3.3s" repeatCount="indefinite" begin="1.2s"><mpath href="#laneE"/></animateMotion></rect>
+      </g>
+
+      <!-- THE GATE -->
+      <rect class="gate-box" x="524" y="128" width="192" height="124" rx="12"/>
+      <text class="gate-title" x="620" y="172" text-anchor="middle" font-size="26">MCPJam</text>
+      <text class="gate-sub" x="620" y="196" text-anchor="middle" font-size="13">EVALS</text>
+      <!-- pass stamp -->
+      <g class="stamp">
+        <circle cx="620" cy="226" r="13" fill="rgba(74,222,128,0.14)" stroke="#4ADE80" stroke-width="1.5"/>
+        <path d="M613,226 l4,4 l8,-9" fill="none" stroke="#4ADE80" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <text class="gate-sub" x="620" y="290" text-anchor="middle" font-size="10.5" fill="#9DACC2" letter-spacing="0.18em">REQUIRED CHECK</text>
+      <text class="cap" x="620" y="308" text-anchor="middle" font-size="9" fill="#4a5870">merge blocked until pass</text>
+
+      <!-- OUTPUT packets (passed = green) -->
+      <g>
+        <rect class="pkt-pass" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="2.2s" repeatCount="indefinite" begin="0s"><mpath href="#out"/></animateMotion></rect>
+        <rect class="pkt-pass" width="11" height="11" rx="2.5" x="-5.5" y="-5.5"><animateMotion dur="2.2s" repeatCount="indefinite" begin="1.1s"><mpath href="#out"/></animateMotion></rect>
+      </g>
+
+      <!-- SHIP NODE -->
+      <rect class="ship-box" x="1012" y="150" width="204" height="80" rx="11"/>
+      <text class="ship-title" x="1114" y="186" text-anchor="middle" font-size="20">Ship to users</text>
+      <text class="ship-sub" x="1114" y="208" text-anchor="middle" font-size="10">PRODUCTION RELEASE</text>
+    </svg>
+  </div>
+
+  <!-- QUOTES -->
+  <div class="quotes">
+    <figure class="card reveal d4">
+      <span class="check">✓ IN PIPELINE</span>
+      <q>We didn't have dev servers, test interfaces, or evals — and we definitely need them. It should be part of how we present MCP apps to clients.</q>
+      <figcaption class="attrib">
+        <span class="name">Brian G.</span>
+        <span class="role">AI / OpenAI Partnership Lead</span>
+        <span class="co">Accenture</span>
+      </figcaption>
+    </figure>
+
+    <figure class="card reveal d5">
+      <span class="check">✓ IN PILOT</span>
+      <q>With the LLM it's almost non-deterministic. MCPJam gives us a really good test suite to test our MCP — which we don't have right now.</q>
+      <figcaption class="attrib">
+        <span class="name">Dhanik Alkegama</span>
+        <span class="role">Engineering</span>
+        <span class="co">N-able</span>
+      </figcaption>
+    </figure>
+
+    <figure class="card reveal d6">
+      <span class="check">✓ HIGHEST PRIORITY</span>
+      <q>When we launched our remote MCP server, we broke our OpenAI MCP app. Evals would have caught that — we need the agent to always pick the right tool.</q>
+      <figcaption class="attrib">
+        <span class="name">James Russo</span>
+        <span class="role">Product Infrastructure TL</span>
+        <span class="co">HeyGen</span>
+      </figcaption>
+    </figure>
+  </div>
+
+</div>
+
+<!-- draft / permissions caption — NOT part of the slide; delete before export -->
+<p class="draftnote">
+  <b>DRAFT — internal notes (not for the deck):</b>
+  Quotes shown are cleared (Accenture) or verbal-only (N-able, HeyGen) — get one-line written deck-use confirmation before sending.
+  <span class="lock">🔒 Held back:</span> Casey Gerena / Zillow's GitLab-pipelines hero quote — drop into a sixth lane the moment SELA §10 written approval lands.
+  Logos render as styled wordmarks; swap in official SVG logo assets for the final deck.
+</p>
+
+</body>
+</html>

@@ -1,0 +1,954 @@
+[
+  {
+    "id": "nx76gcf9bhqsdd4nc2f2x1d9qx8egymr",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Paola - New Free",
+    "override": {
+      "catalogPlanId": "free",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544110009,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx70rm0azcahp6vst33d9cd6198eg9a0",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Paola - Pro",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544113402,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7e9g80tbqjav8rwt2p2enxxn8ehx8r",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Paola - Team",
+    "override": {
+      "catalogPlanId": "team",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544116820,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7egetpj01ytt0wm3c97t40xs8eg4r8",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Paola - Legacy Free",
+    "override": {
+      "catalogPlanId": "free_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544120290,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx798q45tk7t039dyvm3jhh3ds8eg5ff",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Paola - Legacy Team",
+    "override": {
+      "catalogPlanId": "team_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544123595,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7bx3evx1h60rz6pcbvsmxxs58egbd4",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Paola - Enterprise",
+    "override": {
+      "catalogPlanId": "enterprise",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544126923,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx79p9qch1cv20m3d9wddx2xk58eh6yk",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Paola - Plan Transition",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544131087,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx71gsjns6ds5ye54p85f44mr98ehbgj",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Gabriel - New Free",
+    "override": {
+      "catalogPlanId": "free",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544134293,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx78h6eacb8vfm2410zar1fy4h8egds5",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Gabriel - Pro",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544137557,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7ap2jpgc3rx2t208pqsfm6hd8eh7vn",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Gabriel - Team",
+    "override": {
+      "catalogPlanId": "team",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544140791,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7afy3kxrn2nxhrt582xj9hn58eha9e",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Gabriel - Legacy Free",
+    "override": {
+      "catalogPlanId": "free_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544145132,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7bmyqt92tt1e5pzrjfcdmrt18eg94y",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Gabriel - Legacy Team",
+    "override": {
+      "catalogPlanId": "team_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544148281,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7cd7j1s9whwch3djq90mepk58ehypn",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Gabriel - Enterprise",
+    "override": {
+      "catalogPlanId": "enterprise",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544151548,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7azdaxrj0t3rqz029ry9mjx58eh03v",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Gabriel - Plan Transition",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544154632,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx783xevsy0eq548k00s8sb1tn8eh96g",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Sophie - New Free",
+    "override": {
+      "catalogPlanId": "free",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544157864,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx74vb95khb39temje74ck95s18ehp26",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Sophie - Pro",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544160975,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7ara324yj7zktxysspgrtxm98eg541",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Sophie - Team",
+    "override": {
+      "catalogPlanId": "team",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544163985,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx73hwnpy7ypj72z2f7rnwn3bs8eghme",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Sophie - Legacy Free",
+    "override": {
+      "catalogPlanId": "free_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544166988,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx747gwecxr0yw7d49tkzxvzjd8ehtvz",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Sophie - Legacy Team",
+    "override": {
+      "catalogPlanId": "team_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544170137,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx77be0sq7msp8j8mbnb561msx8ehys7",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Sophie - Enterprise",
+    "override": {
+      "catalogPlanId": "enterprise",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544173151,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7an163ay43gebsc1rgf4jcas8ehyr5",
+    "members": [
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "admin",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Sophie - Plan Transition",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Prathmesh requested dedicated production QA organizations for Paola, Gabriel and Sophie. Scoped internal QA only; expires September 30.",
+      "setAt": 1789544176245,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7fcwd71jfwyq8e9ege947jx58egrmx",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - New Free",
+    "override": {
+      "catalogPlanId": "free",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543699570,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7dxxd33vpdpqbkjr0hb6fqps8egmg5",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Pro",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543702335,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7cx4zvfav9c6swv6jj6wam8n8egp82",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Team",
+    "override": {
+      "catalogPlanId": "team",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543704765,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx72axehpn543fgrcv5q2wrvkd8eh09m",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Legacy Free",
+    "override": {
+      "catalogPlanId": "free_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543707163,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx72mxc4s7kge1j12fvnxterbx8ehqh9",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Legacy Team",
+    "override": {
+      "catalogPlanId": "team_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543709742,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7atf0t875a60anadp5hn147h8eh1wn",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Enterprise",
+    "override": {
+      "catalogPlanId": "enterprise",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543712431,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  },
+  {
+    "id": "nx7828zcty75ymnxeqe20j4t558eg521",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced"
+      },
+      {
+        "email": "paola@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "gabriel@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      },
+      {
+        "email": "sophie@mcpjam.com",
+        "role": "member",
+        "sync": "synced"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Plan Transition",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543715102,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "sync": "synced"
+  }
+]

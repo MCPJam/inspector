@@ -1,0 +1,766 @@
+{
+  "schemaVersion": 1,
+  "requestedSuites": [
+    "protocol",
+    "apps",
+    "tasks"
+  ],
+  "reports": {
+    "tasks": {
+      "schemaVersion": 1,
+      "kind": "tasks-conformance",
+      "name": "MCP Tasks Conformance",
+      "passed": false,
+      "outcome": "failed",
+      "score": {
+        "score": 5,
+        "outcome": "failed",
+        "applicable": 1,
+        "passed": 0,
+        "failed": 1,
+        "couldNotRun": 0,
+        "notApplicable": 0,
+        "pending": 0,
+        "advisories": [],
+        "advicePointsLost": 0
+      },
+      "profile": {
+        "profileId": "mcp-tasks",
+        "profileVersion": "2026-08-22.1",
+        "manifestDigest": "ab935a7ee3c111eb3e30ec2475fd6f74d29a90addeae53e474cd1872d3051b57",
+        "checkerVersion": "6.5.0",
+        "pendingCheckIds": []
+      },
+      "durationMs": 79,
+      "groups": [
+        {
+          "id": "tasks-1",
+          "title": "MCP Tasks Conformance",
+          "target": "https://mcp.linear.app/mcp",
+          "passed": false,
+          "durationMs": 79,
+          "summary": "0/1 checks passed, 1 failed, 0 could not run, 0 not applicable",
+          "cases": [
+            {
+              "id": "tasks-wire-resolvable",
+              "title": "Tasks Wire Resolvable",
+              "category": "dispatch",
+              "status": "failed",
+              "durationMs": 79,
+              "description": "The negotiated protocol version and advertised capabilities resolve to exactly one tasks wire, and the server does not advertise capabilities for the other era.",
+              "error": "Failed to connect to https://mcp.linear.app/mcp: Authentication failed for MCP server \"__tasks_conformance__\": Streamable HTTP error: Version negotiation failed: the server requires authorization (HTTP 401). SSE error: SSE error: Non-200 status code (401)",
+              "details": {
+                "errorDetails": {
+                  "name": "MCPAuthError",
+                  "message": "Authentication failed for MCP server \"__tasks_conformance__\": Streamable HTTP error: Version negotiation failed: the server requires authorization (HTTP 401). SSE error: SSE error: Non-200 status code (401)",
+                  "code": "AUTH_ERROR",
+                  "statusCode": 401,
+                  "cause": {
+                    "name": "Error",
+                    "message": "SSE error: Non-200 status code (401)",
+                    "code": 401,
+                    "event": {
+                      "code": 401,
+                      "message": "Non-200 status code (401)"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "apps": {
+      "schemaVersion": 1,
+      "kind": "apps-conformance",
+      "name": "MCP Apps Conformance",
+      "passed": false,
+      "outcome": "failed",
+      "score": {
+        "score": 5,
+        "outcome": "failed",
+        "applicable": 7,
+        "passed": 0,
+        "failed": 1,
+        "couldNotRun": 6,
+        "notApplicable": 0,
+        "pending": 0,
+        "advisories": [],
+        "advicePointsLost": 0
+      },
+      "durationMs": 93,
+      "groups": [
+        {
+          "id": "apps-1",
+          "title": "MCP Apps Conformance",
+          "target": "https://mcp.linear.app/mcp",
+          "passed": false,
+          "durationMs": 93,
+          "summary": "0/7 checks passed, 1 failed, 6 could not run, 0 not applicable",
+          "cases": [
+            {
+              "id": "ui-tools-present",
+              "title": "UI Tools Present",
+              "category": "tools",
+              "status": "failed",
+              "durationMs": 93,
+              "description": "At least one tool advertises MCP Apps UI metadata through _meta.ui.resourceUri or the deprecated ui/resourceUri field.",
+              "error": "Authentication failed for MCP server \"__apps_conformance__\": Streamable HTTP error: Version negotiation failed: the server requires authorization (HTTP 401). SSE error: SSE error: Non-200 status code (401)",
+              "details": {
+                "errorDetails": {
+                  "name": "MCPAuthError",
+                  "message": "Authentication failed for MCP server \"__apps_conformance__\": Streamable HTTP error: Version negotiation failed: the server requires authorization (HTTP 401). SSE error: SSE error: Non-200 status code (401)",
+                  "code": "AUTH_ERROR",
+                  "statusCode": 401,
+                  "cause": {
+                    "name": "Error",
+                    "message": "SSE error: Non-200 status code (401)",
+                    "code": 401,
+                    "event": {
+                      "code": 401,
+                      "message": "Non-200 status code (401)"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "ui-tool-metadata-valid",
+              "title": "UI Tool Metadata Valid",
+              "category": "tools",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Tools with UI metadata use a ui:// resource URI and valid visibility values.",
+              "error": "Skipping check because the MCP server could not be connected"
+            },
+            {
+              "id": "ui-tool-input-schema-valid",
+              "title": "UI Tool Input Schema Valid",
+              "category": "tools",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "UI tools provide a non-null JSON Schema object as their inputSchema.",
+              "error": "Skipping check because the MCP server could not be connected"
+            },
+            {
+              "id": "ui-listed-resources-valid",
+              "title": "Listed UI Resources Valid",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "UI resources returned by resources/list use ui:// URIs and the MCP Apps HTML MIME type.",
+              "error": "Skipping check because the MCP server could not be connected"
+            },
+            {
+              "id": "ui-resources-readable",
+              "title": "UI Resources Readable",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Every UI resource referenced by a tool or listed by the server can be fetched with resources/read.",
+              "error": "Skipping check because the MCP server could not be connected"
+            },
+            {
+              "id": "ui-resource-contents-valid",
+              "title": "UI Resource Contents Valid",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "UI resource contents use the MCP Apps HTML MIME type and provide exactly one HTML payload via text or blob.",
+              "error": "Skipping check because the MCP server could not be connected"
+            },
+            {
+              "id": "ui-resource-meta-valid",
+              "title": "UI Resource Metadata Valid",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "UI resource metadata uses valid csp, permissions, domain, and prefersBorder shapes.",
+              "error": "Skipping check because the MCP server could not be connected"
+            }
+          ]
+        }
+      ]
+    },
+    "protocol": {
+      "schemaVersion": 1,
+      "kind": "protocol-conformance",
+      "name": "MCP Protocol Conformance",
+      "passed": false,
+      "outcome": "failed",
+      "score": {
+        "score": 3,
+        "outcome": "failed",
+        "applicable": 17,
+        "passed": 0,
+        "failed": 3,
+        "couldNotRun": 14,
+        "notApplicable": 19,
+        "pending": 8,
+        "advisories": [
+          {
+            "id": "readiness-oauth-iss-advertised",
+            "tier": "should"
+          }
+        ],
+        "advicePointsLost": 2
+      },
+      "profile": {
+        "profileId": "mcp-protocol",
+        "profileVersion": "2026-08-21.1",
+        "manifestDigest": "913c189e484015fb5e1c32e239393d85cde7b6f783ce72a90aa70b6f9b865bd6",
+        "checkerVersion": "6.5.0",
+        "pendingCheckIds": [
+          "modern-cache-hint-coverage",
+          "modern-cache-hint-values-valid",
+          "modern-cache-scope-stable-across-pages",
+          "modern-header-names-case-insensitive",
+          "modern-missing-method-header-rejected",
+          "modern-resource-read-no-empty-contents",
+          "modern-tool-output-schema-conformant",
+          "wire-schema-valid"
+        ]
+      },
+      "durationMs": 129,
+      "groups": [
+        {
+          "id": "mcp-1",
+          "title": "MCP Protocol Conformance",
+          "target": "https://mcp.linear.app/mcp",
+          "passed": false,
+          "durationMs": 129,
+          "summary": "0/36 checks passed, 3 failed, 14 could not run, 19 not applicable, 8 pending (unscored by profile mcp-protocol@2026-08-21.1)",
+          "cases": [
+            {
+              "id": "server-initialize",
+              "title": "Server Initialize",
+              "category": "core",
+              "status": "failed",
+              "durationMs": 0,
+              "description": "Server responds to initialize and reports capabilities.",
+              "error": "Authentication failed for MCP server \"__ephemeral__\": Streamable HTTP error: Version negotiation failed: the server requires authorization (HTTP 401). SSE error: SSE error: Non-200 status code (401)",
+              "details": {
+                "errorDetails": {
+                  "name": "MCPAuthError",
+                  "message": "Authentication failed for MCP server \"__ephemeral__\": Streamable HTTP error: Version negotiation failed: the server requires authorization (HTTP 401). SSE error: SSE error: Non-200 status code (401)",
+                  "code": "AUTH_ERROR",
+                  "statusCode": 401,
+                  "cause": {
+                    "name": "Error",
+                    "message": "SSE error: Non-200 status code (401)",
+                    "code": 401,
+                    "event": {
+                      "code": 401,
+                      "message": "Non-200 status code (401)"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "ping",
+              "title": "Ping",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Server responds to ping requests.",
+              "error": "Skipping check because the MCP client session could not be established"
+            },
+            {
+              "id": "logging-set-level",
+              "title": "Logging Set Level",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Server accepts logging/setLevel requests.",
+              "error": "Skipping check because the MCP client session could not be established"
+            },
+            {
+              "id": "completion-complete",
+              "title": "Completion Complete",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Server responds to completion/complete requests.",
+              "error": "Skipping check because the MCP client session could not be established"
+            },
+            {
+              "id": "modern-client-handshake",
+              "title": "Modern Client Handshake",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "The official client negotiates the modern revision and receives the server identity and capabilities.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "capabilities-consistent",
+              "title": "Capabilities Consistent",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Advertised server capabilities match the features actually exposed.",
+              "error": "Skipping check because the MCP client session could not be established"
+            },
+            {
+              "id": "tools-list",
+              "title": "Tools List",
+              "category": "tools",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Server lists tools with name, description, and input schema.",
+              "error": "Skipping check because the MCP client session could not be established"
+            },
+            {
+              "id": "tools-input-schemas-valid",
+              "title": "Tool Input Schemas Valid",
+              "category": "tools",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Every tool's inputSchema has type \"object\" and valid properties/required fields.",
+              "error": "Skipping check because the MCP client session could not be established"
+            },
+            {
+              "id": "prompts-list",
+              "title": "Prompts List",
+              "category": "prompts",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Server lists prompts with name and description.",
+              "error": "Skipping check because the MCP client session could not be established"
+            },
+            {
+              "id": "resources-list",
+              "title": "Resources List",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Server lists resources with uri and name.",
+              "error": "Skipping check because the MCP client session could not be established"
+            },
+            {
+              "id": "protocol-invalid-method-error",
+              "title": "Invalid Method Error",
+              "category": "protocol",
+              "status": "failed",
+              "durationMs": 39,
+              "description": "Server returns a valid JSON-RPC error for an unrecognized method name.",
+              "error": "JSON-RPC error is malformed: it needs a numeric code and a message string",
+              "details": {
+                "details": {
+                  "status": 401,
+                  "body": {
+                    "error": "invalid_token",
+                    "error_description": "Missing or invalid access token"
+                  }
+                }
+              }
+            },
+            {
+              "id": "localhost-host-rebinding-rejected",
+              "title": "Reject Evil Host Header",
+              "category": "security",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Local servers reject initialize requests with a non-localhost Host/Origin header.",
+              "error": "Security host-header checks only apply to localhost servers",
+              "details": {
+                "details": {
+                  "serverUrl": "https://mcp.linear.app/mcp"
+                }
+              }
+            },
+            {
+              "id": "localhost-host-valid-accepted",
+              "title": "Accept Valid Local Host Header",
+              "category": "security",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Local servers accept initialize requests with a valid localhost Host/Origin header.",
+              "error": "Security host-header checks only apply to localhost servers",
+              "details": {
+                "details": {
+                  "serverUrl": "https://mcp.linear.app/mcp"
+                }
+              }
+            },
+            {
+              "id": "server-sse-polling-session",
+              "title": "SSE Polling Session",
+              "category": "transport",
+              "status": "failed",
+              "durationMs": 41,
+              "description": "Server provides a streamable HTTP session id.",
+              "error": "Initialize request failed with HTTP 401",
+              "details": {
+                "details": {
+                  "status": 401,
+                  "body": {
+                    "error": "invalid_token",
+                    "error_description": "Missing or invalid access token"
+                  }
+                }
+              }
+            },
+            {
+              "id": "post-response-content-type",
+              "title": "POST Response Content-Type",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "The response to a JSON-RPC request carries Content-Type application/json or text/event-stream.",
+              "error": "Initialize returned HTTP 401 with no JSON-RPC error body, so no MCP-layer response was observed to judge",
+              "details": {
+                "details": {
+                  "status": 401
+                }
+              }
+            },
+            {
+              "id": "session-id-visible-ascii",
+              "title": "Session Id Visible ASCII",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "A minted session id contains only visible ASCII characters (0x21 to 0x7E).",
+              "error": "Initialize failed with HTTP 401, so no session id was observed",
+              "details": {
+                "details": {
+                  "status": 401
+                }
+              }
+            },
+            {
+              "id": "server-accepts-multiple-post-streams",
+              "title": "Multiple POST Streams",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "The server accepts multiple concurrent POST requests.",
+              "error": "Streamable HTTP session could not be initialized"
+            },
+            {
+              "id": "server-sse-streams-functional",
+              "title": "Functional SSE Streams",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Concurrent SSE streams remain readable.",
+              "error": "Streamable HTTP session could not be initialized"
+            },
+            {
+              "id": "notification-post-accepted",
+              "title": "Notification POST Accepted",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "A POST carrying only a JSON-RPC notification is answered with HTTP 202 Accepted and no body.",
+              "error": "Streamable HTTP session could not be initialized"
+            },
+            {
+              "id": "get-stream-or-405",
+              "title": "GET Opens SSE Or Returns 405",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "A GET to the MCP endpoint either opens a text/event-stream response or returns HTTP 405 Method Not Allowed.",
+              "error": "Streamable HTTP session could not be initialized"
+            },
+            {
+              "id": "modern-server-discover",
+              "title": "Modern Server Discovery",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "server/discover returns the supported protocol versions, capabilities, and server identity.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-result-type-present",
+              "title": "Modern Result Type",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Every modern result carries the wire member resultType.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-cacheable-result-hints",
+              "title": "Cacheable Result Hints",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Cacheable modern results carry ttlMs and cacheScope.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-protocol-version-header-mismatch",
+              "title": "Protocol Version Header Mismatch",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A MCP-Protocol-Version header disagreeing with the request envelope is rejected with HTTP 400 and JSON-RPC -32020.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-method-header-mismatch",
+              "title": "Mcp-Method Header Mismatch",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "An Mcp-Method header disagreeing with the body method is rejected with HTTP 400 and JSON-RPC -32020.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-name-header-mismatch",
+              "title": "Mcp-Name Header Mismatch",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-missing-method-header-rejected",
+              "title": "Missing Mcp-Method Header Rejected",
+              "category": "protocol",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A request that omits the required Mcp-Method header is rejected with HTTP 400 and JSON-RPC -32020.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-header-names-case-insensitive",
+              "title": "Header Names Are Case-Insensitive",
+              "category": "protocol",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "The SEP-2243 standard headers are accepted under any case, as RFC 9110 field names require.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-unsupported-version-error",
+              "title": "Unsupported Envelope Version",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "An unsupported envelope protocol version is rejected with JSON-RPC -32022 naming the supported versions.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-undeclared-capability-error",
+              "title": "Undeclared Client Capability",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-cache-hint-coverage",
+              "title": "Cache Hints On Every Cacheable Operation",
+              "category": "protocol",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "All six operations the caching utility names — server/discover, tools/list, prompts/list, resources/list, resources/templates/list, resources/read — carry ttlMs and cacheScope on a complete result.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-cache-hint-values-valid",
+              "title": "Cache Hint Values Valid",
+              "category": "protocol",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "ttlMs is an integer >= 0 and cacheScope is exactly \"public\" or \"private\".",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-cache-scope-stable-across-pages",
+              "title": "Cache Scope Stable Across Pages",
+              "category": "protocol",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Every page of a paginated list response carries the same cacheScope as the first.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-resource-read-no-empty-contents",
+              "title": "No Empty Contents For A Missing Resource",
+              "category": "resources",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Reading a non-existent resource never answers with an empty contents array, which cannot be told apart from an existing but empty resource.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-tool-output-schema-conformant",
+              "title": "Tool Output Schema Honored",
+              "category": "tools",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "For every operator-supplied fixture call whose tool declares an outputSchema, the result's structuredContent validates against that schema.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-removed-methods-not-found",
+              "title": "Removed Methods Rejected",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Methods removed by the 2026 revision answer JSON-RPC -32601 with HTTP 404.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-resource-not-found-invalid-params",
+              "title": "Resource Not Found",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Reading an unknown resource answers in-band JSON-RPC -32602 on HTTP 200.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-logs-require-log-level",
+              "title": "Logs Require A Log Level",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "No log notifications are emitted for a request that carried no modern log level.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-no-session-id",
+              "title": "No Session Id Minted",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A modern server never mints an Mcp-Session-Id.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-subscription-ack-precedes-notifications",
+              "title": "Subscription Acknowledgement Ordering",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A subscriptions/listen stream acknowledges before it emits any notification.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-subscription-filter-and-tagging",
+              "title": "Subscription Filtering And Tagging",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A subscription emits only the requested notification types and tags every message with the subscription id.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "modern-subscription-graceful-close",
+              "title": "Subscription Graceful Close",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Closing a subscription gracefully returns the subscriptions/listen completion result.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "tools-x-mcp-header-declarations-valid",
+              "title": "x-mcp-header Declarations Valid",
+              "category": "tools",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Every published tool's SEP-2243 x-mcp-header declarations satisfy the spec's constraints: statically reachable through a chain of `properties`, an RFC 9110 token name, a primitive type, and case-insensitively unique.",
+              "error": "Not applicable to the legacy era (run pinned to default)"
+            },
+            {
+              "id": "wire-schema-valid",
+              "title": "Wire Schema Valid",
+              "category": "protocol",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Every JSON-RPC message the run observed validates against the protocol revision's published JSON Schema, with responses graded against their method's result definition.",
+              "error": "The run established no protocol version (no client connection and no pin), so there is no revision whose schema to validate against"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "outcome": "failed",
+  "score": {
+    "score": 3,
+    "outcome": "failed",
+    "applicable": 25,
+    "passed": 0,
+    "failed": 5,
+    "couldNotRun": 20,
+    "notApplicable": 19,
+    "pending": 8,
+    "advisories": [
+      {
+        "id": "readiness-oauth-iss-advertised",
+        "tier": "should"
+      }
+    ],
+    "advicePointsLost": 2
+  },
+  "durationMs": 131,
+  "engineVersion": "4.0.0"
+}

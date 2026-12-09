@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Testing evolution: from test pyramid to agent quality</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --ink:#111111; --muted:#6b6b6b; --coral:#F05C34;
+    --grey-fill:#EDEDED; --grey-dash:#6f6f6f;
+    --amber-fill:#FDF1DF; --amber-dash:#E5A63F;
+    --line:#3a3a3a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:#e9ebee;min-height:100%;display:flex;align-items:center;justify-content:center;
+    padding:32px;font-family:'Archivo',sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+
+  .slide{width:1280px;height:860px;background:#fff;position:relative;
+    padding:56px 72px 0;box-shadow:0 20px 60px -20px rgba(20,30,50,.35)}
+
+  .eyebrow{font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8a8a8a}
+  .eyebrow .rule{display:block;width:22px;height:3px;background:var(--ink);margin-top:9px;border-radius:2px}
+  h1{margin-top:20px;font-size:40px;font-weight:800;line-height:1.14;letter-spacing:-.02em}
+  h1 .accent{color:var(--coral)}
+
+  .stage{margin-top:34px;display:grid;grid-template-columns:330px 300px 1fr;gap:0;height:568px}
+
+  /* ---------- zones ---------- */
+  .zone{border-radius:16px;padding:18px 22px 22px;display:flex;flex-direction:column}
+  .zone.grey{background:var(--grey-fill);border:2px dashed var(--grey-dash)}
+  .zone.grey .down{height:38px}
+  .zone.amber{background:var(--amber-fill);border:2px dashed var(--amber-dash)}
+  .ztitle{font-size:19px;font-weight:700;line-height:1.2;margin-bottom:16px;
+    display:flex;align-items:center;gap:9px}
+  .ztitle svg{flex:0 0 auto}
+
+  .stack{display:flex;flex-direction:column;flex:1;justify-content:center;align-items:center;gap:0}
+  .card{background:#fff;border:1px solid #cfcfcf;border-radius:10px;padding:12px 14px;width:100%}
+  .card.on-amber{border-color:var(--amber-dash)}
+  .card h3{font-size:16px;font-weight:700;line-height:1.22}
+  .card p{margin-top:4px;font-size:12.5px;color:var(--muted);line-height:1.35}
+
+  .down{width:1px;height:22px;background:var(--line);position:relative;flex:0 0 auto}
+  .down::after{content:"";position:absolute;bottom:-1px;left:-3.5px;
+    border-top:7px solid var(--line);border-left:4px solid transparent;border-right:4px solid transparent}
+
+  /* ---------- middle column ---------- */
+  .mid{display:flex;flex-direction:column;justify-content:center;align-items:center;
+    gap:0;padding:0 34px;position:relative}
+  .pill{background:var(--amber-fill);border:2px solid var(--amber-dash);border-radius:14px;
+    padding:16px 18px;text-align:center;width:100%}
+  .pill h3{font-size:17px;font-weight:700;line-height:1.25}
+  .pill p{margin-top:6px;font-size:12.5px;color:var(--muted);line-height:1.38}
+  .pill.layer{background:#fff;border-color:var(--coral)}
+  .pill.layer h3{color:var(--coral)}
+
+  .mono{font-family:'JetBrains Mono',monospace;font-size:12.5px;color:#4a4a4a}
+  .midnote{margin-top:14px;text-align:center}
+
+  /* ---------- loop back rail ---------- */
+  .loopwrap{position:relative;flex:1;display:flex;padding-left:34px}
+  .loopwrap .stack{width:100%}
+  .rail{position:absolute;left:2px;top:32px;bottom:44px;width:26px;
+    border:1.6px solid var(--coral);border-right:none;border-radius:10px 0 0 10px}
+  .rail .head{position:absolute;right:-8px;top:-5.8px;
+    border-left:9px solid var(--coral);border-top:5px solid transparent;border-bottom:5px solid transparent}
+  .raillabel{position:absolute;left:-19px;top:50%;transform:translateY(-50%) rotate(-90deg);
+    font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--coral);white-space:nowrap;
+    background:var(--amber-fill);padding:2px 0}
+
+  /* ---------- side connectors ---------- */
+  .pillrow{position:relative;width:100%}
+  .inarrow,.outarrow{position:absolute;top:50%;height:1px;background:var(--line);width:32px}
+  .inarrow{left:-34px}
+  .outarrow{right:-34px}
+  .inarrow::after,.outarrow::after{content:"";position:absolute;right:-1px;top:-3.5px;
+    border-left:7px solid var(--line);border-top:4px solid transparent;border-bottom:4px solid transparent}
+
+  .footer{position:absolute;left:72px;right:72px;bottom:36px;
+    display:flex;align-items:flex-end;justify-content:space-between}
+  .logo{font-size:24px;font-weight:800;letter-spacing:-.01em}
+  .logo .j{color:var(--coral)}
+  .page{font-size:13px;color:#9a9a9a}
+</style>
+</head>
+<body>
+<div class="slide">
+
+  <div class="eyebrow">Background<span class="rule"></span></div>
+  <h1>Testing evolution: from the test pyramid to <span class="accent">agent quality</span></h1>
+
+  <div class="stage">
+
+    <!-- LEFT: classic pyramid -->
+    <div class="zone grey">
+      <div class="ztitle">
+        <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
+          <path d="M10 2 L18 6.5 L10 11 L2 6.5 Z" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M3 10.5 L10 14.5 L17 10.5" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M3 14 L10 18 L17 14" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        Classic test pyramid
+      </div>
+      <div class="stack">
+        <div class="card"><h3>Unit tests</h3><p>Functions and modules</p></div>
+        <div class="down"></div>
+        <div class="card"><h3>Integration tests</h3><p>Components wired together</p></div>
+        <div class="down"></div>
+        <div class="card"><h3>API tests</h3><p>Contracts and endpoints</p></div>
+        <div class="down"></div>
+        <div class="card"><h3>E2E tests</h3><p>Full user journeys in UI</p></div>
+      </div>
+    </div>
+
+    <!-- MIDDLE: the shift -->
+    <div class="mid">
+      <div class="pillrow">
+        <span class="inarrow"></span>
+        <div class="pill">
+          <h3>Software is consumed through agents</h3>
+          <p>Callers are LLM agents, not humans clicking screens</p>
+        </div>
+      </div>
+      <div class="down" style="height:34px"></div>
+      <div class="pillrow">
+        <div class="pill layer">
+          <h3>Agent quality layer</h3>
+          <p>New validation surface above the pyramid</p>
+        </div>
+        <span class="outarrow"></span>
+      </div>
+    </div>
+
+    <!-- RIGHT: agent quality loop -->
+    <div class="zone amber">
+      <div class="ztitle">
+        <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
+          <path d="M3 10a7 7 0 0 1 11.9-5M17 10a7 7 0 0 1-11.9 5" stroke="#111" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M15 2v3.5h-3.5M5 18v-3.5h3.5" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        Agent quality loop
+      </div>
+      <div class="loopwrap">
+        <div class="rail"><i class="head"></i><span class="raillabel">loop back</span></div>
+      <div class="stack">
+        <div class="card on-amber"><h3>User jobs</h3><p>Real tasks users want done</p></div>
+        <div class="down"></div>
+        <div class="card on-amber"><h3>Agent / client behavior</h3><p>How the agent plans and calls</p></div>
+        <div class="down"></div>
+        <div class="card on-amber"><h3>Tool + auth behavior</h3><p>Permissions, scopes, side effects</p></div>
+        <div class="down"></div>
+        <div class="card on-amber"><h3>Outcome evaluation</h3><p>Was the job actually done</p></div>
+        <div class="down"></div>
+        <div class="card on-amber"><h3>Release decision</h3><p>Ship, gate, or roll back</p></div>
+        <div class="down"></div>
+        <div class="card on-amber"><h3>Continuous revalidation</h3><p>Re-run jobs as models, prompts, and tools drift</p></div>
+      </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="footer">
+    <div class="logo">MCP<span class="j">Jam</span></div>
+    <div class="page">3</div>
+  </div>
+
+</div>
+</body>
+</html>

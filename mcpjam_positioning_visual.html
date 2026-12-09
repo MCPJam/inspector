@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Quena — We are not / We are</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#ffffff;
+    --ink:oklch(0.19 0.002 106);
+    --ink-soft:oklch(0.34 0.012 96);
+    --muted:oklch(0.55 0.008 97);
+    --line:oklch(0.88 0.007 97);
+    --card:#ffffff;
+    --primary:oklch(0.6832 0.1382 38.744);
+    --primary-deep:oklch(0.56 0.1382 38.744);
+    --primary-soft:oklch(0.96 0.02 50);
+    --no:oklch(0.55 0.012 60);
+    --no-bg:oklch(0.975 0.002 80);
+    --font:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{font-family:var(--font);color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100%;padding:56px 40px;}
+  .wrap{width:100%;max-width:1080px;}
+
+  header{text-align:center;margin-bottom:34px;}
+  .eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--primary-deep);margin-bottom:14px;}
+  h1{font-weight:800;font-size:clamp(26px,3.2vw,38px);letter-spacing:-.025em;line-height:1.12;}
+
+  .table{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  .col-head{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:700;letter-spacing:.06em;
+    text-transform:uppercase;padding:0 6px 4px;}
+  .col-head.no{color:var(--muted);}
+  .col-head.yes{color:var(--primary-deep);}
+  .col-head .b{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;color:#fff;}
+  .col-head.no .b{background:var(--no);}
+  .col-head.yes .b{background:var(--primary);}
+
+  .cell{display:flex;align-items:flex-start;gap:12px;border-radius:14px;padding:18px 18px;
+    font-size:16px;line-height:1.4;min-height:74px;}
+  .cell .ic{width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;margin-top:1px;}
+  .cell.no{background:var(--no-bg);border:1px solid var(--line);color:var(--muted);font-weight:500;}
+  .cell.no .ic{background:var(--no);}
+  .cell.yes{background:var(--primary-soft);border:1px solid color-mix(in oklab,var(--primary) 32%,transparent);
+    color:var(--ink);font-weight:700;box-shadow:0 8px 22px -16px rgba(120,55,20,.35);}
+  .cell.yes .ic{background:var(--primary);}
+  .cell.yes .arr{color:var(--primary-deep);font-weight:800;}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="eyebrow">Positioning</div>
+      <h1>What Quena is and isn't.</h1>
+    </header>
+
+    <div class="table">
+      <div class="col-head no"><span class="b"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>We are not</div>
+      <div class="col-head yes"><span class="b"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l4 4L19 7"/></svg></span>We are</div>
+
+      <div class="cell no"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>Another AI evals dashboard</div>
+      <div class="cell yes"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l4 4L19 7"/></svg></span>The release gate before software ships into AI clients</div>
+
+      <div class="cell no"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>A generic LangSmith / Braintrust competitor</div>
+      <div class="cell yes"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l4 4L19 7"/></svg></span>Cross-client testing for external agents enterprises don't control</div>
+
+      <div class="cell no"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>An MCP-only tool</div>
+      <div class="cell yes"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l4 4L19 7"/></svg></span>MCP wedge → CLIs, skills, APIs, agent-facing software</div>
+
+      <div class="cell no"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>Post-production observability</div>
+      <div class="cell yes"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l4 4L19 7"/></svg></span>Pre-production CI/CD gating + reliability verification</div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,998 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Chatbox — Ship a client. Hear from humans.</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ============================================================
+     Grounded in @mcpjam/design-system tokens (oklch warm palette).
+     Dark mode by default — same values as design-system/src/tokens.css `.dark` block.
+     ============================================================ */
+  :root {
+    --background:           oklch(0.9818 0.0054 95.0986);   /* warm cream */
+    --foreground:           oklch(0.3438 0.0269 95.7226);   /* warm dark brown */
+    --card:                 oklch(0.9818 0.0054 95.0986);
+    --card-foreground:      oklch(0.1908 0.002 106.5859);   /* near-black warm */
+    --popover:              oklch(1 0 0);                   /* pure white */
+    --popover-foreground:   oklch(0.2671 0.0196 98.939);
+    --primary:              oklch(0.6832 0.1382 38.744);    /* warm terracotta — brand */
+    --primary-foreground:   oklch(1 0 0);
+    --secondary:            oklch(0.9245 0.0138 92.9892);
+    --muted:                oklch(0.9341 0.0153 90.239);
+    --muted-foreground:     oklch(0.5159 0.0075 97.4233);   /* slightly darker than token for AA on cream */
+    --accent:               oklch(0.9245 0.0138 92.9892);
+    --accent-foreground:    oklch(0.2671 0.0196 98.939);
+    --destructive:          oklch(0.627 0.208 25.331);
+    --border:               oklch(0.8847 0.0069 97.3627);
+    --input:                oklch(0.7621 0.0156 98.3528);
+    --ring:                 oklch(0.6171 0.1375 39.0427);
+    --success:              oklch(0.696 0.17 152.5);
+    --warning:              oklch(0.769 0.188 85.3);
+    --info:                 oklch(0.623 0.214 259);
+
+    --radius: 0.5rem;
+    --shadow-sm: 0 1px 3px 0 hsl(0 0% 0% / .1), 0 1px 2px -1px hsl(0 0% 0% / .1);
+    --shadow-md: 0 1px 3px 0 hsl(0 0% 0% / .1), 0 2px 4px -1px hsl(0 0% 0% / .1);
+    --shadow-lg: 0 1px 3px 0 hsl(0 0% 0% / .1), 0 4px 6px -1px hsl(0 0% 0% / .1);
+    --shadow-xl: 0 1px 3px 0 hsl(0 0% 0% / .1), 0 8px 10px -1px hsl(0 0% 0% / .1);
+    --shadow-2xl: 0 1px 3px 0 hsl(0 0% 0% / .25);
+
+    /* Match the design-system --font-sans stack verbatim — same system stack used in tokens.css */
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    --font-serif: 'Fraunces', ui-serif, Georgia, serif;
+    --font-code: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  *{box-sizing:border-box;margin:0;padding:0;border-color:var(--border);}
+  html,body{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-weight:400;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
+  body{overflow-x:hidden;}
+  ::selection{background:var(--primary);color:var(--primary-foreground);}
+  a{color:inherit;text-decoration:none;}
+
+  .wrap{max-width:1280px;margin:0 auto;padding:0 40px;position:relative;z-index:2;}
+  @media (max-width:780px){ .wrap{padding:0 22px} }
+
+  /* tiny utility */
+  .mono{font-family:var(--font-code);}
+  .serif{font-family:var(--font-serif);}
+  .muted{color:var(--muted-foreground);}
+
+  /* ---------- Nav ---------- */
+  nav.top{display:flex;align-items:center;justify-content:space-between;padding:20px 0;border-bottom:1px solid var(--border);}
+  .brand{display:flex;align-items:center;gap:10px;font-family:var(--font-code);font-size:12.5px;color:var(--card-foreground);font-weight:500;}
+  .brand-mark{
+    width:24px;height:24px;border-radius:6px;background:var(--primary);
+    display:grid;place-items:center;color:var(--primary-foreground);font-weight:600;
+    box-shadow:var(--shadow-sm);
+  }
+  .brand-mark svg{width:14px;height:14px;}
+  nav.top ul{display:flex;gap:26px;list-style:none;font-family:var(--font-code);font-size:12px;color:var(--muted-foreground);}
+  nav.top ul a:hover{color:var(--card-foreground);}
+  .btn{
+    display:inline-flex;align-items:center;gap:6px;
+    font-family:var(--font-sans);font-size:13px;font-weight:500;
+    background:var(--primary);color:var(--primary-foreground);
+    padding:8px 14px;border-radius:var(--radius);border:0;cursor:pointer;
+    box-shadow:var(--shadow-sm);transition:opacity .15s;
+  }
+  .btn:hover{opacity:.9;}
+  .btn-secondary{
+    background:transparent;color:var(--foreground);border:1px solid var(--border);
+    box-shadow:none;
+  }
+  .btn-secondary:hover{background:var(--accent);color:var(--accent-foreground);}
+  .btn-ghost{background:transparent;color:var(--muted-foreground);box-shadow:none;}
+  .btn-ghost:hover{color:var(--foreground);}
+
+  /* ---------- Hero ---------- */
+  .hero{padding:72px 0 50px;position:relative;}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;
+    font-family:var(--font-code);font-size:11px;color:var(--muted-foreground);
+    padding:5px 10px;border:1px solid var(--border);border-radius:999px;
+    background:var(--popover);
+    margin-bottom:24px;
+  }
+  .eyebrow .dot{width:6px;height:6px;border-radius:50%;background:var(--primary);box-shadow:0 0 0 3px color-mix(in oklab, var(--primary) 20%, transparent);}
+  h1.display{
+    font-family:var(--font-serif);font-weight:400;font-variation-settings:"opsz" 144,"SOFT" 50;
+    font-size:clamp(44px,7.6vw,108px);line-height:.98;letter-spacing:-.03em;color:var(--card-foreground);
+    max-width:14ch;
+  }
+  h1.display em{font-style:italic;color:var(--primary);font-weight:400;}
+  h1.display .strike{text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:var(--destructive);color:var(--muted-foreground);}
+  .hero-sub{margin-top:28px;max-width:56ch;font-size:17px;line-height:1.55;color:var(--muted-foreground);}
+  .hero-meta{margin-top:36px;display:flex;gap:32px;flex-wrap:wrap;align-items:center;font-family:var(--font-code);font-size:12px;color:var(--muted-foreground);}
+  .hero-meta b{color:var(--card-foreground);font-weight:500;}
+  .hero-stage{margin-top:64px;position:relative;}
+
+  /* ---------- Floating chat preview composition ---------- */
+  .stage-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:24px;align-items:start;}
+  @media (max-width:1020px){.stage-grid{grid-template-columns:1fr}}
+
+  .card{
+    background:var(--popover);
+    border:1px solid var(--border);
+    border-radius:calc(var(--radius) + 4px);
+    box-shadow:var(--shadow-lg);
+    overflow:hidden;
+  }
+
+  /* CHAT shell — minimal, screenshot-grounded */
+  .chat-head{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:14px 22px;border-bottom:1px solid var(--border);
+    background:var(--popover);
+  }
+  .chat-head .left{display:flex;gap:8px;align-items:center;}
+  .chat-title{font-family:var(--font-sans);font-size:13px;color:var(--foreground);font-weight:500;}
+  .chat-title .crumb{color:var(--muted-foreground);font-weight:400;margin-right:6px;}
+
+  .badge{
+    display:inline-flex;align-items:center;gap:6px;
+    font-family:var(--font-code);font-size:11px;
+    padding:3px 9px;border-radius:6px;line-height:1;
+    border:1px solid var(--border);background:var(--popover);color:var(--muted-foreground);
+  }
+  .badge .pulse{width:6px;height:6px;border-radius:50%;background:currentColor;}
+  .badge-primary{color:var(--primary);border-color:color-mix(in oklab, var(--primary) 35%, var(--border));background:color-mix(in oklab, var(--primary) 8%, transparent);}
+  .badge-success{color:var(--success);border-color:color-mix(in oklab, var(--success) 35%, var(--border));background:color-mix(in oklab, var(--success) 8%, transparent);}
+  .badge-warning{color:var(--warning);border-color:color-mix(in oklab, var(--warning) 35%, var(--border));background:color-mix(in oklab, var(--warning) 8%, transparent);}
+  .badge-destructive{color:var(--destructive);border-color:color-mix(in oklab, var(--destructive) 35%, var(--border));background:color-mix(in oklab, var(--destructive) 8%, transparent);}
+
+  .chat-body{
+    padding:26px 30px 24px;display:flex;flex-direction:column;gap:18px;
+    min-height:520px;background:var(--background);
+  }
+  /* avatars hidden — conversation flows as prose, matches screenshot */
+  .turn{display:block;}
+  .avatar{display:none;}
+  .bubble{
+    font-size:14.5px;line-height:1.65;color:var(--foreground);max-width:none;
+  }
+  /* tiny optional turn label — only used for the user prompt to anchor "who's testing" */
+  .bubble .who{
+    font-family:var(--font-sans);font-size:11.5px;color:var(--muted-foreground);
+    margin-bottom:4px;display:block;letter-spacing:0;
+  }
+  .bubble .who b{color:var(--foreground);font-weight:500;}
+  .bubble.user{color:var(--card-foreground);font-weight:500;}
+  .tool-call{
+    margin-top:10px;border:1px solid var(--border);border-radius:var(--radius);padding:8px 12px;
+    font-family:var(--font-code);font-size:11.5px;color:var(--muted-foreground);
+    background:var(--popover);
+  }
+  .tool-call .tname{color:var(--primary);}
+  .tool-call .arg{color:var(--foreground);}
+  .tool-call .ok{color:var(--success);}
+  .tool-call .err{color:var(--destructive);}
+
+  /* loading spark — Claude/MCPJam thinking indicator from screenshot */
+  .loading-spark{
+    width:24px;height:24px;color:var(--primary);
+    animation:spark-pulse 1.4s ease-in-out infinite;
+    transform-origin:center;
+  }
+  .loading-spark svg{width:100%;height:100%;stroke-width:1.5;}
+  @keyframes spark-pulse{
+    0%,100%{opacity:.55;transform:scale(.92) rotate(0deg);}
+    50%   {opacity:1;  transform:scale(1.06) rotate(22deg);}
+  }
+
+  /* feedback prompt embedded mid-chat — minimal, blends with chat surface */
+  .fb-divider{
+    display:flex;align-items:center;gap:10px;margin:18px 0 10px;
+    font-family:var(--font-code);font-size:10.5px;color:var(--muted-foreground);
+    letter-spacing:.02em;
+  }
+  .fb-divider::before,.fb-divider::after{content:"";flex:1;height:1px;background:var(--border);}
+  .fb-divider .star-ico{width:11px;height:11px;color:var(--muted-foreground);fill:currentColor;}
+
+  .feedback-card{
+    margin-top:0;
+    border:1px solid var(--border);
+    background:var(--popover);
+    border-radius:var(--radius);padding:14px 16px;
+  }
+  .fb-q{font-family:var(--font-sans);font-size:14px;line-height:1.45;color:var(--card-foreground);font-weight:500;letter-spacing:-.005em;}
+  .fb-q em{font-style:normal;color:var(--card-foreground);}
+  .stars{display:flex;gap:4px;margin-top:10px;}
+  .star{
+    width:22px;height:22px;border-radius:4px;
+    display:grid;place-items:center;cursor:pointer;transition:color .12s, transform .12s;
+    background:transparent;color:var(--border);border:0;
+  }
+  .star:hover{color:var(--primary);transform:translateY(-1px);}
+  .star.on{color:var(--primary);}
+  .star svg{width:16px;height:16px;fill:currentColor;}
+  .fb-input{
+    margin-top:10px;width:100%;background:transparent;border:0;border-bottom:1px solid var(--border);
+    color:var(--foreground);padding:6px 0;font-family:inherit;font-size:13px;outline:none;
+  }
+  .fb-input:focus{border-bottom-color:var(--ring);}
+  .fb-input::placeholder{color:var(--muted-foreground);}
+  .fb-foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-family:var(--font-code);font-size:10.5px;color:var(--muted-foreground);}
+  .fb-foot .btn-link{font-family:var(--font-sans);font-size:12px;color:var(--primary);background:transparent;border:0;cursor:pointer;font-weight:500;padding:0;}
+  .fb-foot .btn-link:hover{text-decoration:underline;}
+
+  /* composer — rounded card matching screenshot */
+  .composer-wrap{padding:0 22px 22px;background:var(--background);}
+  .composer{
+    background:var(--popover);border:1px solid var(--border);
+    border-radius:18px;padding:14px 18px 10px;
+    display:flex;flex-direction:column;gap:10px;
+    box-shadow:0 1px 2px 0 hsl(0 0% 0% / .04);
+  }
+  .composer-input{
+    width:100%;background:transparent;border:0;outline:none;
+    color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.4;
+    padding:2px 0;
+  }
+  .composer-input::placeholder{color:var(--muted-foreground);}
+  .composer-bar{
+    display:flex;align-items:center;justify-content:space-between;
+  }
+  .composer-left,.composer-right{display:flex;align-items:center;gap:10px;}
+  .icon-btn{
+    width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+    border:0;background:transparent;color:var(--muted-foreground);cursor:pointer;transition:background .15s, color .15s;
+  }
+  .icon-btn:hover{background:var(--accent);color:var(--foreground);}
+  .icon-btn svg{width:14px;height:14px;}
+  .model-chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--foreground);}
+  .model-chip .spark-ico{width:14px;height:14px;color:var(--primary);}
+  .context-pct{font-family:var(--font-code);font-size:11.5px;color:var(--muted-foreground);}
+  .context-ring{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--border);position:relative;}
+  .context-ring::after{
+    content:"";position:absolute;inset:-1.5px;border-radius:50%;
+    border:1.5px solid transparent;border-top-color:var(--muted-foreground);
+    transform:rotate(0deg);
+  }
+  .send-circle{
+    width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
+    background:var(--muted);color:var(--muted-foreground);border:0;cursor:pointer;transition:background .15s, color .15s;
+  }
+  .send-circle:hover{background:var(--primary);color:var(--primary-foreground);}
+  .send-circle svg{width:14px;height:14px;transform:rotate(-90deg);}
+
+  /* ---------- Config card (right of hero) ---------- */
+  .config-card{
+    background:var(--popover);
+    border:1px solid var(--border);
+    border-radius:calc(var(--radius) + 4px);padding:20px;
+    box-shadow:var(--shadow-md);
+  }
+  .card-head{
+    display:flex;align-items:center;gap:10px;margin-bottom:16px;
+    font-family:var(--font-code);font-size:11px;color:var(--muted-foreground);
+  }
+  .card-head .num{
+    width:20px;height:20px;border-radius:5px;display:grid;place-items:center;
+    background:var(--primary);color:var(--primary-foreground);font-size:11px;font-weight:600;
+  }
+  .card-head .rule{flex:1;height:1px;background:var(--border);}
+
+  .field{margin-bottom:14px;}
+  .field:last-child{margin-bottom:0;}
+  .field label{display:block;font-family:var(--font-code);font-size:10.5px;color:var(--muted-foreground);margin-bottom:6px;}
+  .select{
+    width:100%;background:var(--background);border:1px solid var(--input);border-radius:var(--radius);
+    padding:9px 12px;display:flex;align-items:center;justify-content:space-between;
+    font-size:13px;color:var(--foreground);cursor:pointer;transition:border-color .15s;
+  }
+  .select:hover{border-color:var(--ring);}
+  .select .v{display:flex;align-items:center;gap:8px;}
+  .select .v .chip{width:18px;height:18px;border-radius:4px;display:grid;place-items:center;font-size:10px;font-weight:700;background:var(--primary);color:var(--primary-foreground);font-family:var(--font-code);}
+  .select .caret{color:var(--muted-foreground);}
+
+  .toggle-row{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);}
+  .toggle-row:last-child{border-bottom:0;}
+  .toggle-row .lbl{font-size:13px;color:var(--foreground);font-weight:500;}
+  .toggle-row .desc{font-size:11.5px;color:var(--muted-foreground);margin-top:1px;}
+  .switch{width:32px;height:18px;background:var(--input);border-radius:999px;position:relative;cursor:pointer;transition:background .15s;}
+  .switch::after{content:"";width:14px;height:14px;background:var(--foreground);border-radius:50%;position:absolute;top:2px;left:2px;transition:all .2s;}
+  .switch.on{background:var(--primary);}
+  .switch.on::after{left:16px;background:var(--primary-foreground);}
+
+  .server-pill{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:5px 9px;border-radius:6px;background:var(--background);border:1px solid var(--border);
+    font-family:var(--font-code);font-size:11.5px;color:var(--foreground);margin:4px 4px 0 0;
+  }
+  .server-pill svg{width:11px;height:11px;}
+  .server-pill .dot{width:6px;height:6px;border-radius:50%;background:var(--success);}
+  .server-pill.warn .dot{background:var(--warning);}
+  .server-pill.add{color:var(--muted-foreground);border-style:dashed;cursor:pointer;}
+  .server-pill.add:hover{color:var(--primary);border-color:var(--primary);}
+
+  .url{
+    display:flex;align-items:center;gap:8px;
+    font-family:var(--font-code);font-size:12px;color:var(--foreground);
+    background:var(--background);border:1px solid var(--input);border-radius:var(--radius);padding:8px 12px;
+  }
+  .url .path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .url .path b{color:var(--primary);font-weight:500;}
+  .url button{font-family:inherit;font-size:11px;color:var(--muted-foreground);background:transparent;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:4px;}
+  .url button:hover{color:var(--foreground);}
+  .url button svg{width:12px;height:12px;}
+
+  .audience{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:10px;}
+  .aud-pill{
+    text-align:center;padding:8px 6px;border:1px solid var(--border);border-radius:var(--radius);
+    font-size:11.5px;color:var(--muted-foreground);cursor:pointer;background:var(--background);
+    display:flex;align-items:center;justify-content:center;gap:5px;
+  }
+  .aud-pill svg{width:12px;height:12px;}
+  .aud-pill:hover{color:var(--foreground);border-color:var(--ring);}
+  .aud-pill.on{background:color-mix(in oklab, var(--primary) 15%, var(--background));color:var(--primary);border-color:var(--primary);font-weight:500;}
+
+  /* avatar stack for share section (mimics ChatboxShareSection presence) */
+  .avatar-stack{display:flex;align-items:center;margin-top:10px;}
+  .avatar-stack .av{
+    width:24px;height:24px;border-radius:50%;background:var(--muted);
+    display:grid;place-items:center;font-family:var(--font-code);font-size:10px;font-weight:600;
+    color:var(--foreground);border:2px solid var(--popover);margin-left:-6px;
+  }
+  .avatar-stack .av:first-child{margin-left:0;}
+  .avatar-stack .more{margin-left:8px;font-family:var(--font-code);font-size:11px;color:var(--muted-foreground);}
+
+  /* ---------- Section heads ---------- */
+  section{padding:104px 0;border-top:1px solid var(--border);position:relative;}
+  .sec-num{font-family:var(--font-code);font-size:11px;color:var(--muted-foreground);display:flex;align-items:center;gap:12px;margin-bottom:18px;}
+  .sec-num::before{content:"";width:32px;height:1px;background:var(--primary);}
+  h2.sec{font-family:var(--font-serif);font-weight:400;font-size:clamp(32px,5vw,60px);line-height:1.05;letter-spacing:-.025em;color:var(--card-foreground);max-width:18ch;}
+  h2.sec em{font-style:italic;color:var(--primary);}
+  .sec-lede{margin-top:18px;max-width:58ch;font-size:16px;line-height:1.6;color:var(--muted-foreground);}
+
+  /* ---------- Sessions dashboard ---------- */
+  .dash{
+    margin-top:48px;background:var(--popover);border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);overflow:hidden;
+    box-shadow:var(--shadow-xl);
+  }
+  .dash-head{
+    display:grid;grid-template-columns:1fr auto;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border);
+  }
+  .dash-title{display:flex;align-items:center;gap:12px;}
+  .dash-title h3{font-family:var(--font-sans);font-weight:700;font-size:22px;letter-spacing:-.015em;color:var(--card-foreground);}
+  .dash-filters{display:flex;gap:6px;font-family:var(--font-code);font-size:11px;}
+  .filter-chip{padding:5px 10px;border:1px solid var(--border);border-radius:6px;color:var(--muted-foreground);cursor:pointer;background:var(--background);}
+  .filter-chip:hover{color:var(--foreground);}
+  .filter-chip.on{background:var(--foreground);color:var(--background);border-color:var(--foreground);}
+
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--border);}
+  .stat{padding:18px 20px 20px;border-right:1px solid var(--border);}
+  .stat:last-child{border-right:0;}
+  .stat .l{font-family:var(--font-code);font-size:10.5px;color:var(--muted-foreground);}
+  .stat .n{font-family:var(--font-sans);font-weight:700;font-size:32px;line-height:1;margin-top:6px;letter-spacing:-.03em;color:var(--card-foreground);}
+  .stat .n .unit{font-size:15px;color:var(--muted-foreground);margin-left:3px;font-weight:500;}
+  .stat .d{font-family:var(--font-code);font-size:11px;margin-top:8px;color:var(--success);}
+  .stat .d.bad{color:var(--destructive);}
+  .stat .spark{margin-top:8px;height:24px;}
+
+  .ratings-bar{display:flex;gap:3px;margin-top:8px;align-items:flex-end;height:24px;}
+  .ratings-bar i{flex:1;border-radius:2px;display:block;}
+  .ratings-bar i.r1{background:var(--destructive);height:18%;}
+  .ratings-bar i.r2{background:color-mix(in oklab, var(--destructive) 70%, var(--muted));height:28%;}
+  .ratings-bar i.r3{background:var(--warning);height:48%;}
+  .ratings-bar i.r4{background:color-mix(in oklab, var(--primary) 85%, var(--warning));height:74%;}
+  .ratings-bar i.r5{background:var(--primary);height:100%;}
+
+  table.sessions{width:100%;border-collapse:collapse;}
+  table.sessions th, table.sessions td{padding:12px 20px;text-align:left;border-bottom:1px solid var(--border);font-size:13.5px;}
+  table.sessions th{font-family:var(--font-code);font-size:10.5px;color:var(--muted-foreground);font-weight:500;background:var(--background);}
+  table.sessions th:first-child{padding-left:20px;}
+  table.sessions td .sid{font-family:var(--font-code);color:var(--foreground);}
+  table.sessions td .prompt{color:var(--muted-foreground);font-size:13.5px;max-width:340px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .stars-mini{display:inline-flex;gap:2px;}
+  .stars-mini svg{width:11px;height:11px;fill:var(--primary);color:var(--primary);}
+  .stars-mini svg.off{fill:var(--border);color:var(--border);}
+  .nps{font-family:var(--font-code);font-size:11px;color:var(--muted-foreground);margin-left:6px;}
+  table.sessions tr:hover td{background:var(--accent);}
+  table.sessions tr:hover td .prompt{color:var(--foreground);}
+
+  .row-actions{display:flex;gap:6px;justify-content:flex-end;}
+  .row-actions a{font-family:var(--font-code);font-size:10.5px;color:var(--muted-foreground);padding:4px 8px;border:1px solid var(--border);border-radius:5px;background:var(--background);}
+  .row-actions a:hover{color:var(--foreground);border-color:var(--ring);}
+  .row-actions a.primary{color:var(--primary);border-color:color-mix(in oklab, var(--primary) 40%, var(--border));}
+  .row-actions a.primary:hover{background:color-mix(in oklab, var(--primary) 15%, var(--background));}
+
+  /* ---------- Two-up feedback section ---------- */
+  .twoup{display:grid;grid-template-columns:1.1fr .9fr;gap:24px;margin-top:48px;align-items:start;}
+  @media (max-width:1020px){.twoup{grid-template-columns:1fr}}
+  .quote-card{background:var(--popover);border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);padding:24px;box-shadow:var(--shadow-md);}
+  .quote-card .meta{font-family:var(--font-code);font-size:10.5px;color:var(--muted-foreground);display:flex;gap:12px;align-items:center;}
+  .quote-card .stars-mini{margin-left:auto;}
+  .quote-card blockquote{margin-top:12px;font-family:var(--font-serif);font-style:italic;font-size:21px;line-height:1.35;color:var(--card-foreground);letter-spacing:-.005em;font-weight:300;}
+  .quote-card .who{margin-top:12px;font-family:var(--font-code);font-size:11.5px;color:var(--muted-foreground);}
+  .quote-card .who b{color:var(--foreground);font-weight:500;}
+
+  /* ---------- Footer ---------- */
+  footer{padding:64px 0 48px;border-top:1px solid var(--border);}
+  .footer-grid{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:32px;}
+  @media (max-width:780px){.footer-grid{grid-template-columns:1fr 1fr}}
+  footer h5{font-family:var(--font-code);font-size:11px;color:var(--muted-foreground);margin-bottom:12px;font-weight:500;}
+  footer ul{list-style:none;display:flex;flex-direction:column;gap:8px;font-size:13.5px;}
+  footer ul a{color:var(--muted-foreground);}
+  footer ul a:hover{color:var(--foreground);}
+  .foot-brand{font-family:var(--font-serif);font-size:32px;letter-spacing:-.02em;color:var(--card-foreground);}
+  .foot-brand em{font-style:italic;color:var(--primary);font-weight:400;}
+  .foot-sub{margin-top:8px;font-size:13px;color:var(--muted-foreground);max-width:32ch;line-height:1.5;}
+  .foot-bar{margin-top:40px;padding-top:20px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-family:var(--font-code);font-size:11px;color:var(--muted-foreground);}
+
+  /* page-load reveal */
+  .reveal{opacity:0;transform:translateY(16px);animation:rv .8s cubic-bezier(.2,.7,.2,1) forwards;}
+  @keyframes rv{to{opacity:1;transform:none;}}
+  .d1{animation-delay:.04s}.d2{animation-delay:.14s}.d3{animation-delay:.24s}.d4{animation-delay:.34s}.d5{animation-delay:.44s}.d6{animation-delay:.54s}
+</style>
+</head>
+<body>
+
+<!-- ICON SPRITE (lucide-style stroke icons used inline via <use>) -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none;">
+  <defs>
+    <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 8h.01M7 17h.01"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l2.9 6.55 7.1.62-5.4 4.78L18.2 21.5 12 17.77 5.8 21.5l1.6-7.05L2 9.67l7.1-.62z"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.5 5.5l2 2M16.5 16.5l2 2M5.5 18.5l2-2M16.5 7.5l2-2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+
+  <!-- ============ NAV ============ -->
+  <nav class="top reveal d1">
+    <div class="brand">
+      <div class="brand-mark"><svg><use href="#i-spark"/></svg></div>
+      <span>MCPJam · Chatbox</span>
+    </div>
+    <ul>
+      <li><a href="#preview">Preview</a></li>
+      <li><a href="#feedback">Feedback</a></li>
+      <li><a href="#sessions">Sessions</a></li>
+      <li><a href="#docs">Docs</a></li>
+    </ul>
+    <button class="btn">Spin up a Chatbox <svg style="width:14px;height:14px;"><use href="#i-arrow"/></svg></button>
+  </nav>
+
+  <!-- ============ HERO ============ -->
+  <header class="hero">
+    <div class="eyebrow reveal d2"><span class="dot"></span> v3.0 · Effectiveness Loop</div>
+    <h1 class="display reveal d2">
+      Stop <span class="strike">guessing</span>.<br/>
+      Start <em>hearing.</em>
+    </h1>
+    <p class="hero-sub reveal d3">
+      Configure a chatbox in 90 seconds — pick a model, wire up your MCP servers, choose what the client can do — then hand it to humans. They chat. They rate. You see exactly which turns broke trust.
+    </p>
+    <div class="hero-meta reveal d4">
+      <span><b>1 link</b> &nbsp;to share with QA, design, beta users</span>
+      <span><b>★ 1–5</b> &nbsp;feedback every N turns</span>
+      <span><b>0 SDKs</b> &nbsp;for the people you're testing on</span>
+    </div>
+
+    <!-- ============ STAGE ============ -->
+    <div class="hero-stage reveal d5">
+      <div class="stage-grid">
+
+        <!-- CHAT PREVIEW -->
+        <div class="card">
+          <div class="chat-head">
+            <div class="chat-title"><span class="crumb">chatbox /</span> incident-triage-v2</div>
+            <span class="badge badge-primary"><span class="pulse"></span> shared · 14 testers</span>
+          </div>
+
+          <div class="chat-body">
+
+            <div class="turn">
+              <div class="bubble user">
+                <span class="who"><b>Priya</b> · QA tester</span>
+                Find all P1 incidents assigned to me from the last 48h and draft a status post for the on-call channel.
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="bubble">
+                I'll pull your assignments first, then summarize.
+                <div class="tool-call">
+                  → <span class="tname">incidents.list</span>(<span class="arg">assignee="me"</span>, <span class="arg">severity="P1"</span>, <span class="arg">since="48h"</span>)<br/>
+                  ← <span class="ok">3 results · 142ms</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="bubble">
+                Three open P1s:
+                <ul style="margin:8px 0 8px 22px;padding:0;">
+                  <li><b>INC-2241</b> — Postgres replica lag</li>
+                  <li><b>INC-2247</b> — auth webhook 5xx</li>
+                  <li><b>INC-2255</b> — search latency</li>
+                </ul>
+                Draft status: <em style="color:var(--muted-foreground);font-style:normal;">"On-call update — 3 active P1s. Replica lag mitigated by failover. Auth webhook root cause identified, fix in review…"</em>
+              </div>
+            </div>
+
+            <!-- FEEDBACK PROMPT — system interjection after turn 4 -->
+            <div class="fb-divider"><svg class="star-ico"><use href="#i-star"/></svg> feedback prompt · after turn 4</div>
+            <div class="feedback-card">
+              <div class="fb-q">How did the last few turns go?</div>
+              <div class="stars">
+                <div class="star"><svg><use href="#i-star"/></svg></div>
+                <div class="star"><svg><use href="#i-star"/></svg></div>
+                <div class="star on"><svg><use href="#i-star"/></svg></div>
+                <div class="star on"><svg><use href="#i-star"/></svg></div>
+                <div class="star on"><svg><use href="#i-star"/></svg></div>
+              </div>
+              <input class="fb-input" placeholder="Optional — what would make this a 5?" value="Picked the right tool. Could've grouped by service." />
+              <div class="fb-foot">
+                <span>anonymous · pinned to turn_04</span>
+                <button class="btn-link">Send →</button>
+              </div>
+            </div>
+
+            <!-- thinking indicator -->
+            <div class="turn">
+              <div class="loading-spark"><svg><use href="#i-spark"/></svg></div>
+            </div>
+
+          </div>
+
+          <div class="composer-wrap">
+            <div class="composer">
+              <input class="composer-input" placeholder="Try a prompt that could call your tools…" />
+              <div class="composer-bar">
+                <div class="composer-left">
+                  <button class="icon-btn" aria-label="Attach"><svg><use href="#i-plus"/></svg></button>
+                  <span class="model-chip"><svg class="spark-ico"><use href="#i-spark"/></svg> Claude Sonnet 4.6</span>
+                </div>
+                <div class="composer-right">
+                  <span class="context-pct">12%</span>
+                  <span class="context-ring"></span>
+                  <button class="send-circle" aria-label="Send"><svg><use href="#i-arrow"/></svg></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONFIG + SHARE -->
+        <div style="display:flex;flex-direction:column;gap:18px;">
+
+          <div class="config-card">
+            <div class="card-head"><span class="num">1</span><span>CONFIGURE</span><span class="rule"></span></div>
+
+            <div class="field">
+              <label>MODEL</label>
+              <div class="select">
+                <div class="v"><div class="chip">A</div> Claude Sonnet 4.6 <span class="mono muted" style="font-size:11px;">· 1M ctx</span></div>
+                <span class="caret mono">▾</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>CLIENT CAPABILITIES</label>
+              <div style="border:1px solid var(--border);border-radius:var(--radius);padding:4px 12px;background:var(--background);">
+                <div class="toggle-row">
+                  <div><div class="lbl">Tools</div><div class="desc">Let the agent call MCP servers</div></div>
+                  <div class="switch on"></div>
+                </div>
+                <div class="toggle-row">
+                  <div><div class="lbl">Resources</div><div class="desc">Read attached files & data</div></div>
+                  <div class="switch on"></div>
+                </div>
+                <div class="toggle-row">
+                  <div><div class="lbl">Sampling</div><div class="desc">Server-initiated completions</div></div>
+                  <div class="switch"></div>
+                </div>
+                <div class="toggle-row">
+                  <div><div class="lbl">Elicitation</div><div class="desc">Ask user for missing context</div></div>
+                  <div class="switch on"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>MCP SERVERS</label>
+              <div>
+                <span class="server-pill"><span class="dot"></span> incidents-prod</span>
+                <span class="server-pill"><span class="dot"></span> slack-bridge</span>
+                <span class="server-pill warn"><span class="dot"></span> jira-staging</span>
+                <span class="server-pill add"><svg><use href="#i-server"/></svg> add server</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>FEEDBACK CADENCE</label>
+              <div class="select">
+                <div class="v"><svg style="width:14px;height:14px;color:var(--primary);"><use href="#i-star"/></svg> 1–5 stars · <span class="muted">every 4 turns</span></div>
+                <span class="caret mono">▾</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="config-card">
+            <div class="card-head"><span class="num">2</span><span>SHARE</span><span class="rule"></span></div>
+            <div class="url">
+              <span class="path">chat.mcpjam.dev/<b>incident-triage-v2</b></span>
+              <button><svg><use href="#i-copy"/></svg> COPY</button>
+            </div>
+            <div class="audience">
+              <div class="aud-pill on"><svg><use href="#i-lock"/></svg> Internal QA</div>
+              <div class="aud-pill"><svg><use href="#i-users"/></svg> Dogfood</div>
+              <div class="aud-pill"><svg><use href="#i-globe"/></svg> External</div>
+            </div>
+            <div class="avatar-stack">
+              <div class="av" style="background:color-mix(in oklab, var(--primary) 30%, var(--muted));">PT</div>
+              <div class="av" style="background:color-mix(in oklab, var(--info) 30%, var(--muted));">MR</div>
+              <div class="av" style="background:color-mix(in oklab, var(--success) 30%, var(--muted));">AK</div>
+              <div class="av" style="background:color-mix(in oklab, var(--warning) 30%, var(--muted));">JL</div>
+              <div class="more">+ 10 more · SSO required</div>
+            </div>
+            <div style="margin-top:12px;font-family:var(--font-code);font-size:11px;color:var(--muted-foreground);line-height:1.6;">
+              ↳ ratings tied to anonymous user_id_hash<br/>
+              ↳ raw prompts retained 30d · embeddings 1y
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ SECTION: PREVIEW ============ -->
+  <section id="preview">
+    <div class="sec-num">01 · PREVIEW</div>
+    <h2 class="sec">A real client. <em>In a link.</em></h2>
+    <p class="sec-lede">
+      Every chatbox is a real MCP client running your configuration — the same model, the same servers, the same capability matrix you'd ship. Testers click a URL. No install. No SDK. No "works on my machine."
+    </p>
+
+    <div class="twoup">
+      <!-- Mini preview -->
+      <div class="card">
+        <div class="chat-head">
+          <div class="chat-title"><span class="crumb">chatbox /</span> support-copilot-rc1</div>
+          <span class="badge badge-warning"><span class="pulse"></span> dogfood · 38 testers</span>
+        </div>
+        <div class="chat-body" style="min-height:auto;padding:24px 28px;">
+          <div class="turn">
+            <div class="bubble user">
+              <span class="who"><b>Marcus</b> · support eng</span>
+              Refund the last charge for customer 88421 and post a note.
+            </div>
+          </div>
+          <div class="turn">
+            <div class="bubble">
+              <div class="tool-call">→ <span class="tname">stripe.refund</span>(<span class="arg">customer="88421"</span>, <span class="arg">amount="last"</span>)<br/>✗ <span class="err">argument schema invalid: "amount" expects integer cents</span></div>
+              Looks like I picked the wrong argument shape. Let me retry with cents.
+            </div>
+          </div>
+          <div class="turn">
+            <div class="bubble">
+              <span class="badge badge-destructive"><span class="pulse"></span> tool-arg-error · auto-routed to triage</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quote -->
+      <div class="quote-card">
+        <div class="meta">
+          <span>★ FEEDBACK · turn 2</span>
+          <div class="stars-mini">
+            <svg><use href="#i-star"/></svg>
+            <svg class="off"><use href="#i-star"/></svg>
+            <svg class="off"><use href="#i-star"/></svg>
+            <svg class="off"><use href="#i-star"/></svg>
+            <svg class="off"><use href="#i-star"/></svg>
+          </div>
+        </div>
+        <blockquote>"It guessed the argument shape and burned a real refund attempt. If this had been prod I'd be on a call right now."</blockquote>
+        <div class="who"><b>Marcus R.</b> · Support Eng · attached to <span style="color:var(--primary);">sess_01J9XK…</span></div>
+        <div style="margin-top:16px;display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="badge badge-destructive">root cause: bad args</span>
+          <span class="badge badge-primary">→ candidate test created</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SECTION: FEEDBACK ============ -->
+  <section id="feedback">
+    <div class="sec-num">02 · FEEDBACK</div>
+    <h2 class="sec">Ratings, in the moment. <em>Not in a survey.</em></h2>
+    <p class="sec-lede">
+      Every N turns, the chatbox quietly asks 1–5 stars. The rating gets pinned to that exact turn — model, tool calls, args, latency, everything. No more "the bot was bad sometimes" tickets. You get receipts.
+    </p>
+
+    <div class="twoup">
+      <!-- 3-star feedback example -->
+      <div class="card">
+        <div class="chat-head">
+          <div class="chat-title"><span class="crumb">chatbox /</span> onboarding-bot <span class="crumb" style="margin-left:6px;">· turn 8</span></div>
+          <span class="badge"><svg style="width:11px;height:11px;"><use href="#i-globe"/></svg> external beta</span>
+        </div>
+        <div class="chat-body" style="min-height:auto;padding:24px 28px;">
+          <div class="turn">
+            <div class="bubble">
+              Done — invited 4 teammates and pre-filled their roles based on their email domains.
+            </div>
+          </div>
+
+          <!-- FEEDBACK PROMPT — system interjection after turn 8 -->
+          <div class="fb-divider"><svg class="star-ico"><use href="#i-star"/></svg> feedback prompt · after turn 8</div>
+          <div class="feedback-card">
+            <div class="fb-q">How did the last few turns go?</div>
+            <div class="stars">
+              <div class="star on"><svg><use href="#i-star"/></svg></div>
+              <div class="star on"><svg><use href="#i-star"/></svg></div>
+              <div class="star on"><svg><use href="#i-star"/></svg></div>
+              <div class="star"><svg><use href="#i-star"/></svg></div>
+              <div class="star"><svg><use href="#i-star"/></svg></div>
+            </div>
+            <input class="fb-input" placeholder="Optional comment…" value="Worked, but it asked me to confirm 3 times. Felt nervous." />
+            <div class="fb-foot">
+              <span>turn_05 → turn_08 · 2 tool calls · 1.4s avg</span>
+              <button class="btn-link">Send →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Why it matters card -->
+      <div style="display:flex;flex-direction:column;gap:18px;">
+        <div class="quote-card">
+          <div class="meta"><span>WHY THIS MATTERS</span></div>
+          <blockquote style="font-size:23px;">"3-star feedback is the goldmine. It's where the agent <em>almost</em> worked — and those are the tests you should have shipped yesterday."</blockquote>
+          <div class="who"><b>Pattern surfacing</b> auto-clusters 1–3 star turns into triage buckets ranked by <span style="color:var(--primary);">frequency × severity × user impact</span>.</div>
+        </div>
+
+        <div class="config-card">
+          <div class="card-head"><svg style="width:14px;height:14px;color:var(--primary);"><use href="#i-star"/></svg><span>RATING → TEST PIPELINE</span><span class="rule"></span></div>
+          <div style="font-family:var(--font-code);font-size:12.5px;line-height:1.9;color:var(--muted-foreground);display:flex;flex-direction:column;gap:4px;">
+            <div><span style="color:var(--destructive);">●</span> <b style="color:var(--foreground);font-weight:500;">1–2 ★</b> &nbsp;→ failure cluster · auto-routed</div>
+            <div><span style="color:var(--warning);">●</span> <b style="color:var(--foreground);font-weight:500;">&nbsp;3 ★&nbsp;</b> → candidate test draft</div>
+            <div><span style="color:var(--primary);">●</span> <b style="color:var(--foreground);font-weight:500;">4–5 ★</b> &nbsp;→ regression fixture · pin to CI</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SECTION: SESSIONS ============ -->
+  <section id="sessions">
+    <div class="sec-num">03 · SESSIONS</div>
+    <h2 class="sec">Every chat, scored. <em>Every regression, traceable.</em></h2>
+    <p class="sec-lede">
+      One dashboard. Sessions ranked by what your testers actually said — not vibes. Hover any row to copy the prompt, open the trace, or convert the turn into a candidate test the Playground can validate across models.
+    </p>
+
+    <div class="dash">
+      <div class="dash-head">
+        <div class="dash-title">
+          <h3>Sessions</h3>
+          <span class="badge badge-primary"><span class="pulse"></span> live · 1,427 today</span>
+        </div>
+        <div class="dash-filters">
+          <span class="filter-chip on">all</span>
+          <span class="filter-chip">★ ≤ 3</span>
+          <span class="filter-chip">tool error</span>
+          <span class="filter-chip">latency p95+</span>
+          <span class="filter-chip">last 24h</span>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="l">SESSIONS</div>
+          <div class="n">1,427</div>
+          <div class="d">↑ 18% wk/wk</div>
+          <div class="spark">
+            <svg viewBox="0 0 100 24" preserveAspectRatio="none" width="100%" height="100%">
+              <polyline fill="none" stroke="oklch(0.6724 0.1308 38.7559)" stroke-width="1.5" points="0,20 10,16 20,18 30,12 40,14 50,8 60,10 70,6 80,9 90,5 100,3"/>
+            </svg>
+          </div>
+        </div>
+        <div class="stat">
+          <div class="l">AVG ★ RATING</div>
+          <div class="n">4.2<span class="unit">/5</span></div>
+          <div class="d">↑ 0.3 vs. last release</div>
+          <div class="ratings-bar">
+            <i class="r1"></i><i class="r2"></i><i class="r3"></i><i class="r4"></i><i class="r5"></i>
+          </div>
+        </div>
+        <div class="stat">
+          <div class="l">TOOL-ERROR RATE</div>
+          <div class="n">3.8<span class="unit">%</span></div>
+          <div class="d bad">↑ 1.2pp · jira-staging</div>
+          <div class="spark">
+            <svg viewBox="0 0 100 24" preserveAspectRatio="none" width="100%" height="100%">
+              <polyline fill="none" stroke="oklch(0.6368 0.2078 25.3313)" stroke-width="1.5" points="0,18 10,16 20,14 30,16 40,12 50,10 60,14 70,8 80,6 90,4 100,2"/>
+            </svg>
+          </div>
+        </div>
+        <div class="stat">
+          <div class="l">CANDIDATE TESTS</div>
+          <div class="n">47</div>
+          <div class="d">12 promoted to CI</div>
+          <div class="spark">
+            <svg viewBox="0 0 100 24" preserveAspectRatio="none" width="100%" height="100%">
+              <polyline fill="none" stroke="oklch(0.648 0.15 152)" stroke-width="1.5" points="0,22 10,20 20,18 30,16 40,14 50,12 60,9 70,8 80,6 90,5 100,2"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <table class="sessions">
+        <thead>
+          <tr>
+            <th>SESSION</th>
+            <th>FIRST PROMPT</th>
+            <th>RATING</th>
+            <th>OUTCOME</th>
+            <th>TESTER</th>
+            <th style="text-align:right;">ACTIONS</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="sid">sess_01J9XK…</span></td>
+            <td><span class="prompt">Refund the last charge for customer 88421 and post a note in #ops</span></td>
+            <td>
+              <span class="stars-mini">
+                <svg><use href="#i-star"/></svg>
+                <svg class="off"><use href="#i-star"/></svg>
+                <svg class="off"><use href="#i-star"/></svg>
+                <svg class="off"><use href="#i-star"/></svg>
+                <svg class="off"><use href="#i-star"/></svg>
+              </span>
+              <span class="nps">"burned a refund"</span>
+            </td>
+            <td><span class="badge badge-destructive">tool-arg-error</span></td>
+            <td><span class="mono muted" style="font-size:12px;">marcus.r@</span></td>
+            <td><div class="row-actions"><a href="#">copy</a><a href="#">trace</a><a href="#" class="primary">+ test</a></div></td>
+          </tr>
+          <tr>
+            <td><span class="sid">sess_01J9XJ…</span></td>
+            <td><span class="prompt">Find all P1 incidents assigned to me from last 48h, draft on-call status</span></td>
+            <td>
+              <span class="stars-mini">
+                <svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg>
+              </span>
+              <span class="nps">"saved a step"</span>
+            </td>
+            <td><span class="badge badge-success">happy path</span></td>
+            <td><span class="mono muted" style="font-size:12px;">priya.t@</span></td>
+            <td><div class="row-actions"><a href="#">copy</a><a href="#">trace</a><a href="#">+ test</a></div></td>
+          </tr>
+          <tr>
+            <td><span class="sid">sess_01J9XH…</span></td>
+            <td><span class="prompt">Invite 4 teammates from my company and prefill roles by email domain</span></td>
+            <td>
+              <span class="stars-mini">
+                <svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg>
+                <svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg>
+              </span>
+              <span class="nps">"too many confirms"</span>
+            </td>
+            <td><span class="badge badge-warning">friction · UX</span></td>
+            <td><span class="mono muted" style="font-size:12px;">beta · anon_84</span></td>
+            <td><div class="row-actions"><a href="#">copy</a><a href="#">trace</a><a href="#" class="primary">+ test</a></div></td>
+          </tr>
+          <tr>
+            <td><span class="sid">sess_01J9XG…</span></td>
+            <td><span class="prompt">Summarize last deploy health and link the slowest endpoint</span></td>
+            <td>
+              <span class="stars-mini">
+                <svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg>
+                <svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg>
+              </span>
+              <span class="nps">"p95 +32%"</span>
+            </td>
+            <td><span class="badge badge-destructive">latency spike</span></td>
+            <td><span class="mono muted" style="font-size:12px;">sre · oncall</span></td>
+            <td><div class="row-actions"><a href="#">copy</a><a href="#">trace</a><a href="#">+ test</a></div></td>
+          </tr>
+          <tr>
+            <td><span class="sid">sess_01J9XF…</span></td>
+            <td><span class="prompt">Create a Jira ticket from this thread, assign to whoever owns billing</span></td>
+            <td>
+              <span class="stars-mini">
+                <svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg>
+                <svg class="off"><use href="#i-star"/></svg>
+              </span>
+              <span class="nps">"nailed it"</span>
+            </td>
+            <td><span class="badge badge-success">happy path</span></td>
+            <td><span class="mono muted" style="font-size:12px;">internal QA</span></td>
+            <td><div class="row-actions"><a href="#">copy</a><a href="#">trace</a><a href="#">+ test</a></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p style="margin-top:18px;font-family:var(--font-code);font-size:11.5px;color:var(--muted-foreground);">
+      ↳ Right-click any row · <b style="color:var(--foreground);font-weight:500;">copy prompt</b> · <b style="color:var(--foreground);font-weight:500;">open trace</b> · <b style="color:var(--primary);font-weight:500;">create candidate test → Playground inbox</b>
+    </p>
+  </section>
+
+  <!-- ============ CLOSING ============ -->
+  <section style="padding:120px 0 56px;">
+    <h2 class="sec" style="max-width:24ch;">The shortest path from <em>"my agent works"</em> to <em>"my users say it works."</em></h2>
+    <p class="sec-lede">One chatbox. One link. A 1–5 star rating every few turns. A sessions board ranked by what humans actually felt. And — when something breaks trust — a one-click button to turn that exact turn into a CI test you'll never regress on.</p>
+    <div style="margin-top:32px;display:flex;gap:10px;flex-wrap:wrap;">
+      <button class="btn" style="padding:12px 20px;font-size:13.5px;">Spin up your first chatbox <svg style="width:14px;height:14px;"><use href="#i-arrow"/></svg></button>
+      <button class="btn btn-secondary" style="padding:12px 20px;font-size:13.5px;">Book a 15-min walkthrough</button>
+    </div>
+  </section>
+
+  <!-- ============ FOOTER ============ -->
+  <footer>
+    <div class="footer-grid">
+      <div>
+        <div class="foot-brand">mcpjam<em>/chatbox</em></div>
+        <div class="foot-sub">The effectiveness loop for MCP-powered agents. Observe → cluster → triage → promote → gate.</div>
+      </div>
+      <div>
+        <h5>PRODUCT</h5>
+        <ul><li><a href="#">Chatbox</a></li><li><a href="#">Playground</a></li><li><a href="#">CI Gates</a></li><li><a href="#">Inspector</a></li></ul>
+      </div>
+      <div>
+        <h5>RESOURCES</h5>
+        <ul><li><a href="#">Docs</a></li><li><a href="#">Changelog</a></li><li><a href="#">Security</a></li><li><a href="#">Status</a></li></ul>
+      </div>
+      <div>
+        <h5>COMPANY</h5>
+        <ul><li><a href="#">About</a></li><li><a href="#">Customers</a></li><li><a href="#">Pricing</a></li><li><a href="#">Contact</a></li></ul>
+      </div>
+    </div>
+    <div class="foot-bar">
+      <span>© 2026 MCPJam · v3.0 effectiveness loop</span>
+      <span>★ rated by humans</span>
+    </div>
+  </footer>
+
+</div>
+
+<script>
+  document.querySelectorAll('.stars').forEach(group=>{
+    const stars = [...group.children];
+    stars.forEach((s,i)=>{
+      s.addEventListener('click',()=>{
+        stars.forEach((x,j)=> x.classList.toggle('on', j<=i));
+      });
+    });
+  });
+  document.querySelectorAll('.switch').forEach(sw=>{
+    sw.addEventListener('click',()=> sw.classList.toggle('on'));
+  });
+  document.querySelectorAll('.audience').forEach(group=>{
+    [...group.children].forEach(p=>{
+      p.addEventListener('click',()=>{
+        [...group.children].forEach(x=>x.classList.remove('on'));
+        p.classList.add('on');
+      });
+    });
+  });
+  document.querySelectorAll('.dash-filters').forEach(group=>{
+    [...group.children].forEach(p=>{
+      p.addEventListener('click',()=>{
+        [...group.children].forEach(x=>x.classList.remove('on'));
+        p.classList.add('on');
+      });
+    });
+  });
+</script>
+</body>
+</html>

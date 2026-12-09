@@ -1,0 +1,40 @@
+[
+  {
+    "_creationTime": 1786384841243.3625,
+    "_id": "nx7eej28ftnzrsgdmmb6fepsdh8c6g4w",
+    "createdAt": 1786384841243,
+    "createdBy": "jx70yt6gwctgv0k0fmd2q0dq7n8c6zan",
+    "name": "Paola Vilaseca's Org",
+    "plan": "free",
+    "updatedAt": 1786554713521,
+    "workosOrgSyncStatus": "synced",
+    "workosOrgSyncedAt": 1786554714064,
+    "workosOrganizationId": "org_01KZVFB1WA864TR7R84BCC2W5E"
+  },
+  {
+    "_creationTime": 1783466392357.7517,
+    "_id": "nx7c9fknz6ar2tnptfaz31ne5d8a2313",
+    "createdAt": 1783466392357,
+    "createdBy": "jx77d6g1d7tzy3gyt12tb1ja398a251p",
+    "name": "Gabriel Olarte's Org",
+    "plan": "free",
+    "updatedAt": 1784939378475,
+    "workosOrgSyncStatus": "synced",
+    "workosOrgSyncedAt": 1784939379131,
+    "workosOrganizationId": "org_01KYBATYBJ340TFHQKQABFT116"
+  },
+  {
+    "_creationTime": 1785447209807.9854,
+    "_id": "nx752h08q5ahjsqbr38jsz8jy98bhp6h",
+    "createdAt": 1785447209808,
+    "createdBy": "jx73ny2y1m7z7s81z3d7nwv3718bgk5y",
+    "name": "Sophie Vo's Org",
+    "plan": "free",
+    "stripeCustomerId": "cus_V64tdDC57VTJF3",
+    "stripeUpdatedAt": 1787081490621,
+    "updatedAt": 1786380360211,
+    "workosOrgSyncStatus": "synced",
+    "workosOrgSyncedAt": 1786380361183,
+    "workosOrganizationId": "org_01KZP927C2CD3NHPNHEQPY85VR"
+  }
+]

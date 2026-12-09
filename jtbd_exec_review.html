@@ -1,0 +1,603 @@
+<title>The Credibility Job</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Archivo:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<style>
+:root{
+  --ground:#F6F6F4;
+  --panel:#FFFFFF;
+  --sunk:#EDEEEC;
+  --ink:#1A1D24;
+  --ink-soft:#4A5060;
+  --ink-faint:#787F90;
+  --rule:#D9DBD8;
+  --rule-soft:#E7E8E5;
+  --accent:#2A3A6B;
+  --accent-soft:#E3E6F0;
+  --pass:#2F7A54;
+  --pass-soft:#E2EFE8;
+  --fail:#A93B34;
+  --fail-soft:#F6E5E3;
+  --warn:#96701A;
+  --warn-soft:#F3EBD8;
+  --gradeA:#2F7A54;
+  --gradeB:#3D5A9E;
+  --gradeC:#96701A;
+  --gradeD:#8A8070;
+  --measure:68ch;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ground:#14161B;
+    --panel:#1B1E25;
+    --sunk:#22262E;
+    --ink:#ECEDEF;
+    --ink-soft:#A8AEBD;
+    --ink-faint:#7B8293;
+    --rule:#333842;
+    --rule-soft:#282D36;
+    --accent:#9AAEE8;
+    --accent-soft:#242B3D;
+    --pass:#6FC79A;
+    --pass-soft:#1C2E26;
+    --fail:#E58B82;
+    --fail-soft:#33211F;
+    --warn:#D9B563;
+    --warn-soft:#2E2717;
+    --gradeA:#6FC79A;
+    --gradeB:#8FA8E6;
+    --gradeC:#D9B563;
+    --gradeD:#A29881;
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#14161B;
+  --panel:#1B1E25;
+  --sunk:#22262E;
+  --ink:#ECEDEF;
+  --ink-soft:#A8AEBD;
+  --ink-faint:#7B8293;
+  --rule:#333842;
+  --rule-soft:#282D36;
+  --accent:#9AAEE8;
+  --accent-soft:#242B3D;
+  --pass:#6FC79A;
+  --pass-soft:#1C2E26;
+  --fail:#E58B82;
+  --fail-soft:#33211F;
+  --warn:#D9B563;
+  --warn-soft:#2E2717;
+  --gradeA:#6FC79A;
+  --gradeB:#8FA8E6;
+  --gradeC:#D9B563;
+  --gradeD:#A29881;
+}
+
+*{box-sizing:border-box;}
+body{
+  margin:0;
+  background:var(--ground);
+  color:var(--ink);
+  font-family:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:17.5px;
+  line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px 96px;}
+.col{max-width:var(--measure);}
+
+h1,h2,h3,h4{font-family:"Newsreader",Georgia,serif;font-weight:500;text-wrap:balance;margin:0;line-height:1.15;}
+p{margin:0;}
+a{color:var(--accent);}
+
+.eyebrow{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;
+  font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--ink-faint);font-weight:500;
+}
+
+/* ---------- masthead ---------- */
+.mast{padding:72px 0 44px;border-bottom:1px solid var(--rule);}
+.mast h1{font-size:clamp(2.9rem,6.2vw,4.6rem);letter-spacing:-.02em;margin:20px 0 0;}
+.mast .sub{
+  font-family:"Newsreader",Georgia,serif;font-style:italic;
+  font-size:clamp(1.15rem,2.2vw,1.45rem);color:var(--ink-soft);
+  margin-top:14px;max-width:52ch;line-height:1.5;
+}
+.srcline{
+  display:flex;flex-wrap:wrap;gap:10px 26px;margin-top:34px;
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.78rem;
+  color:var(--ink-faint);
+}
+.srcline b{color:var(--ink-soft);font-weight:500;font-variant-numeric:tabular-nums;}
+
+/* ---------- thesis ---------- */
+.thesis{
+  margin:56px 0 0;padding:40px 44px;
+  background:var(--panel);border:1px solid var(--rule);
+}
+.thesis blockquote{
+  margin:16px 0 0;font-family:"Newsreader",Georgia,serif;
+  font-size:clamp(1.5rem,3.1vw,2.15rem);line-height:1.32;letter-spacing:-.01em;
+  color:var(--ink);text-wrap:balance;
+}
+.thesis .attrib{margin-top:20px;color:var(--ink-soft);font-size:.95rem;max-width:62ch;}
+
+section{margin-top:88px;}
+.sechead{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--rule);}
+.sechead h2{font-size:clamp(1.7rem,3.4vw,2.3rem);letter-spacing:-.015em;}
+.sechead .note{color:var(--ink-faint);font-size:.9rem;}
+.lede{margin-top:26px;color:var(--ink-soft);font-size:1.05rem;}
+
+/* ---------- claim id chips ---------- */
+.cid{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;
+  font-size:.74em;font-weight:500;letter-spacing:.02em;
+  color:var(--accent);background:var(--accent-soft);
+  padding:.14em .42em;border-radius:2px;white-space:nowrap;
+}
+.cids{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:baseline;}
+
+/* ---------- protect table ---------- */
+.tbl-scroll{overflow-x:auto;margin-top:28px;}
+table{border-collapse:collapse;width:100%;min-width:520px;}
+th,td{text-align:left;padding:14px 18px;border-bottom:1px solid var(--rule-soft);vertical-align:top;}
+th{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500;
+  font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--ink-faint);border-bottom:1px solid var(--rule);
+}
+td{font-size:.98rem;color:var(--ink-soft);}
+td:first-child{color:var(--ink);font-weight:500;}
+tr:last-child td{border-bottom:none;}
+
+/* ---------- one-liners ---------- */
+.liners{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:32px;}
+.liner{background:var(--panel);padding:34px 32px 32px;display:flex;flex-direction:column;gap:16px;}
+.liner .who{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:600;}
+.liner .say{font-family:"Newsreader",Georgia,serif;font-size:1.42rem;line-height:1.34;color:var(--ink);text-wrap:balance;}
+.liner .fires{font-size:.92rem;color:var(--ink-soft);padding-top:16px;border-top:1px solid var(--rule-soft);margin-top:auto;}
+.liner .fires span{color:var(--ink-faint);display:block;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.68rem;letter-spacing:.11em;text-transform:uppercase;margin-bottom:7px;}
+
+/* ---------- persona job blocks ---------- */
+.job{margin-top:44px;padding-top:36px;border-top:2px solid var(--ink);}
+.job:first-of-type{border-top-color:var(--ink);}
+.job h3{font-size:1.75rem;letter-spacing:-.01em;}
+.jobstate{
+  margin-top:20px;padding:26px 30px;background:var(--sunk);
+  font-family:"Newsreader",Georgia,serif;font-size:1.22rem;line-height:1.5;
+  font-style:italic;color:var(--ink);max-width:74ch;
+}
+.jobstate .cid{font-style:normal;}
+.dims{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:28px;margin-top:30px;}
+.dim h4{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.72rem;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-faint);font-weight:600;padding-bottom:10px;border-bottom:1px solid var(--rule);}
+.dim p{margin-top:14px;font-size:.98rem;color:var(--ink-soft);}
+.dim .refs{margin-top:12px;}
+.pullquote{margin-top:28px;font-size:1rem;color:var(--ink-soft);max-width:var(--measure);}
+.pullquote strong{color:var(--ink);font-weight:600;}
+
+/* ---------- forces ---------- */
+.forces{margin-top:36px;}
+.forces h3{font-size:1.5rem;margin-bottom:20px;}
+.balance{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--rule);border:1px solid var(--rule);}
+.side{background:var(--panel);padding:0;}
+.sidehead{
+  padding:14px 24px;font-family:"IBM Plex Mono",ui-monospace,monospace;
+  font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;font-weight:600;
+  border-bottom:1px solid var(--rule);
+}
+.sidehead.for{color:var(--pass);background:var(--pass-soft);}
+.sidehead.against{color:var(--fail);background:var(--fail-soft);}
+.force{padding:24px;border-bottom:1px solid var(--rule-soft);}
+.force:last-child{border-bottom:none;}
+.force .fname{font-family:"Newsreader",Georgia,serif;font-size:1.28rem;color:var(--ink);margin-bottom:10px;}
+.force p{font-size:.94rem;color:var(--ink-soft);}
+.force.thin{background:repeating-linear-gradient(135deg,transparent,transparent 9px,var(--rule-soft) 9px,var(--rule-soft) 10px);}
+.force.thin .fname:after{
+  content:"reconstructed";margin-left:10px;font-family:"IBM Plex Mono",ui-monospace,monospace;
+  font-size:.6rem;letter-spacing:.1em;text-transform:uppercase;color:var(--warn);
+  background:var(--warn-soft);padding:.3em .5em;border-radius:2px;vertical-align:middle;font-weight:600;
+}
+.balancefoot{margin-top:22px;font-size:1rem;color:var(--ink-soft);max-width:var(--measure);}
+.balancefoot strong{color:var(--ink);font-weight:600;}
+
+/* ---------- scorecard ---------- */
+.score{margin-top:32px;border:1px solid var(--rule);background:var(--panel);}
+.scoretop{display:flex;flex-wrap:wrap;gap:40px;align-items:center;padding:40px 44px;border-bottom:1px solid var(--rule);}
+.bignum{font-family:"Newsreader",Georgia,serif;font-size:5.2rem;line-height:.9;letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums;}
+.bignum small{font-size:2rem;color:var(--ink-faint);}
+.pips{display:flex;gap:7px;margin-bottom:14px;}
+.pip{width:26px;height:9px;background:var(--sunk);border:1px solid var(--rule);}
+.pip.on{background:var(--accent);border-color:var(--accent);}
+.scoretop .band{font-size:1.02rem;color:var(--ink-soft);max-width:44ch;}
+.scoretop .band b{color:var(--ink);font-weight:600;}
+
+.rows{display:flex;flex-direction:column;}
+.row{display:grid;grid-template-columns:44px 1fr 108px;gap:20px;padding:22px 44px;border-bottom:1px solid var(--rule-soft);align-items:start;}
+.row:last-child{border-bottom:none;}
+.row .n{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.9rem;color:var(--ink-faint);font-variant-numeric:tabular-nums;padding-top:2px;}
+.row .q{font-size:1rem;color:var(--ink);font-weight:500;}
+.row .why{font-size:.93rem;color:var(--ink-soft);margin-top:8px;}
+.verdict{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.1em;
+  text-transform:uppercase;font-weight:600;padding:.42em .6em;text-align:center;border-radius:2px;
+}
+.verdict.p{color:var(--pass);background:var(--pass-soft);}
+.verdict.f{color:var(--fail);background:var(--fail-soft);}
+.verdict.w{color:var(--warn);background:var(--warn-soft);}
+.depth{padding:26px 44px;background:var(--sunk);display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;}
+.depth .dlab{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);font-weight:600;}
+.depth .ditem{font-size:.94rem;color:var(--ink-soft);}
+.depth .ditem b{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:600;}
+.depth .ditem.yes b{color:var(--pass);}
+.depth .ditem.no b{color:var(--fail);}
+
+/* ---------- evidence math ---------- */
+.math{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:32px;}
+.stat{background:var(--panel);padding:28px 26px;}
+.stat .v{font-family:"Newsreader",Georgia,serif;font-size:2.6rem;line-height:1;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;}
+.stat .k{margin-top:12px;font-size:.9rem;color:var(--ink-soft);line-height:1.45;}
+.stat.alert .v{color:var(--fail);}
+
+.finding{margin-top:32px;padding:34px 40px;border:1px solid var(--rule);border-left:4px solid var(--fail);background:var(--panel);}
+.finding .flag{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:var(--fail);font-weight:600;}
+.finding p{margin-top:14px;font-size:1.05rem;color:var(--ink-soft);max-width:var(--measure);}
+.finding p strong{color:var(--ink);font-weight:600;}
+.finding p + p{margin-top:16px;}
+
+/* ---------- divergence ---------- */
+.diverge{display:flex;flex-direction:column;gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:32px;}
+.dv{background:var(--panel);padding:30px 34px;}
+.dv h4{font-family:"Newsreader",Georgia,serif;font-size:1.32rem;color:var(--ink);font-weight:500;}
+.dv p{margin-top:12px;font-size:.98rem;color:var(--ink-soft);max-width:var(--measure);}
+
+/* ---------- close ---------- */
+.close{margin-top:88px;padding:56px 48px;background:var(--ink);color:var(--ground);}
+.close .eyebrow{color:var(--ink-faint);}
+.close blockquote{margin:22px 0 0;font-family:"Newsreader",Georgia,serif;font-size:clamp(1.5rem,3vw,2.05rem);line-height:1.34;color:var(--ground);text-wrap:balance;max-width:24ch;}
+.close p{margin-top:24px;color:var(--rule);font-size:1rem;max-width:60ch;}
+.close .cid{color:var(--ground);background:rgba(255,255,255,.14);}
+.close .kicker{margin-top:28px;padding-top:24px;border-top:1px solid rgba(255,255,255,.18);font-size:.98rem;color:var(--rule);}
+
+footer{margin-top:56px;padding-top:24px;border-top:1px solid var(--rule);font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.75rem;color:var(--ink-faint);}
+
+@media (max-width:720px){
+  body{font-size:16.5px;}
+  .wrap{padding:0 20px 72px;}
+  .balance{grid-template-columns:1fr;}
+  .thesis{padding:30px 26px;}
+  .row{grid-template-columns:32px 1fr;padding:20px 24px;}
+  .row .verdict{grid-column:2;justify-self:start;}
+  .scoretop{padding:32px 26px;gap:26px;}
+  .depth{padding:22px 26px;}
+  .close{padding:40px 26px;}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+</style>
+
+<div class="wrap">
+
+<header class="mast">
+  <div class="eyebrow">JTBD Review / Engineering, Product, Marketing / 2026</div>
+  <h1>The Credibility Job</h1>
+  <p class="sub">Three executive personas, one meta-job, and an evidence base that proves the functional half and infers the rest.</p>
+  <div class="srcline">
+    <span>Source <b>normalized_JTBD_evidence_ledger.md</b></span>
+    <span>Claims <b>427</b></span>
+    <span>Atomic <b>215</b></span>
+    <span>Narrative <b>212</b></span>
+    <span>Reports <b>Claude 119 · Gemini 122 · GPT 186</b></span>
+  </div>
+</header>
+
+<div class="thesis">
+  <div class="eyebrow">The meta-job</div>
+  <blockquote>"Help me prove that my function can move faster because of AI without becoming less trustworthy."</blockquote>
+  <p class="attrib"><span class="cid">C0325</span> &nbsp;The object of trust differs by persona, and that difference is the entire map. What each leader is accelerating is public. What each is protecting is the actual job.</p>
+</div>
+
+<section>
+  <div class="sechead">
+    <h2>What they protect while accelerating</h2>
+    <span class="note"><span class="cid">C0426</span></span>
+  </div>
+  <div class="tbl-scroll">
+    <table>
+      <thead><tr><th>Persona</th><th>Accelerating</th><th>Protecting</th><th>Emotional spine</th></tr></thead>
+      <tbody>
+        <tr><td>Engineering</td><td>Code generation across the SDLC</td><td>Reliability and technical integrity</td><td>Control without stagnation <span class="cid">C0332</span></td></tr>
+        <tr><td>Product</td><td>Build cycles and prototyping</td><td>Judgment and customer value</td><td>Decisive without reckless <span class="cid">C0358</span></td></tr>
+        <tr><td>Marketing</td><td>Content production</td><td>Differentiation and trust</td><td>Differentiated, not commoditized <span class="cid">C0386</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="lede col">Two cross-persona claims carry the shared spine. Emotional: <em>"I want to feel in control and ahead of the risk, not blamed after the fact"</em> <span class="cid">C0223</span>. Social: <em>"I need to be seen as a business/revenue driver, not a cost center or order-taker"</em> <span class="cid">C0224</span>. The shared trigger is a boardroom or exec-meeting moment <span class="cid">C0218</span>.</p>
+</section>
+
+<section>
+  <div class="sechead">
+    <h2>One line each</h2>
+    <span class="note">What they hire, and what they fire</span>
+  </div>
+  <div class="liners">
+    <div class="liner">
+      <div class="who">Engineering leader</div>
+      <div class="say">"Show me the speed is real and that it did not quietly become debt."</div>
+      <div class="fires"><span>Fires</span>Throughput dashboards that count activity but cannot see architectural decay <span class="cids"><span class="cid">C0348</span><span class="cid">C0014</span></span></div>
+    </div>
+    <div class="liner">
+      <div class="who">Product leader</div>
+      <div class="say">"Get me from noisy signal to a decision I can defend, as fast as engineering can now build."</div>
+      <div class="fires"><span>Fires</span>The PRD and the static artifact as primary output <span class="cids"><span class="cid">C0179</span><span class="cid">C0363</span></span></div>
+    </div>
+    <div class="liner">
+      <div class="who">Marketing leader</div>
+      <div class="say">"Show me our point of view is still distinct, and still findable, now that content is free."</div>
+      <div class="fires"><span>Fires</span>The MQL target and the last-click report <span class="cids"><span class="cid">C0054</span><span class="cid">C0059</span></span></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="sechead">
+    <h2>The three jobs</h2>
+    <span class="note">Statement, then functional, emotional, social</span>
+  </div>
+
+  <div class="job">
+    <h3>Engineering leader</h3>
+    <div class="jobstate">"When AI is changing how my team builds software and leadership expects more output without proportionally more headcount, help me see and improve the entire path from idea to reliable production, so I can move faster without gambling our quality or my technical credibility." <span class="cid">C0421</span></div>
+    <div class="dims">
+      <div class="dim"><h4>Functional</h4><p>Turn AI-assisted engineering into sustained, measurable delivery leverage across the SDLC while preserving reliability, architecture quality, and organizational capability.</p><div class="refs cids"><span class="cid">C0327</span><span class="cid">C0006</span><span class="cid">C0156</span></div></div>
+      <div class="dim"><h4>Emotional</h4><p>Control without stagnation. Do not become the executive who holds back a fast-moving org, and do not let acceleration create a quality or trust disaster.</p><div class="refs cids"><span class="cid">C0332</span><span class="cid">C0333</span><span class="cid">C0012</span></div></div>
+      <div class="dim"><h4>Social</h4><p>"I need my engineers to believe I understand the technology I am asking them to adopt, while my CEO needs evidence that I am converting it into leverage."</p><div class="refs cids"><span class="cid">C0337</span><span class="cid">C0153</span><span class="cid">C0008</span></div></div>
+    </div>
+    <p class="pullquote"><strong>The disappointment gap.</strong> AI usage rose roughly 65% while median PR throughput rose 7.76%, most organizations landing between 5 and 15% <span class="cid">C0226</span>. 92.6% of developers use an AI coding assistant monthly and roughly 27% of production code is AI-written, "yet productivity gains haven't budged past 10%" <span class="cid">C0227</span>. That is the number this leader has to manage upward to a board reading very different headlines.</p>
+  </div>
+
+  <div class="job">
+    <h3>Product leader</h3>
+    <div class="jobstate">"When engineering can build almost as fast as we can think, help me get from noisy customer signals to a high-confidence decision and testable experience faster, so I can be the person who creates clarity and trust rather than the bottleneck generating documents and meetings." <span class="cid">C0422</span></div>
+    <div class="dims">
+      <div class="dim"><h4>Functional</h4><p>Increase the speed and quality of product decisions, customer learning, and alignment at least as fast as engineering has increased the speed of implementation.</p><div class="refs cids"><span class="cid">C0356</span><span class="cid">C0366</span><span class="cid">C0026</span></div></div>
+      <div class="dim"><h4>Emotional</h4><p>Feel decisive without becoming reckless. Feel prepared, direct, and able to build trust quickly under high stakes.</p><div class="refs cids"><span class="cid">C0358</span><span class="cid">C0172</span><span class="cid">C0027</span></div></div>
+      <div class="dim"><h4>Social</h4><p>Be seen as the source of judgment, clarity, customer empathy, and decision speed, not as the person who manufactures PRDs.</p><div class="refs cids"><span class="cid">C0363</span><span class="cid">C0028</span><span class="cid">C0178</span></div></div>
+    </div>
+    <p class="pullquote"><strong>The inversion.</strong> Build cost used to be the limit on product ambition. AI compressed build cycles enough that product judgment itself is now visibly the bottleneck <span class="cid">C0353</span> <span class="cid">C0321</span>. Underneath sits the fear that the process leg of the PM confidence stool has collapsed, because LLMs and agents can execute it <span class="cid">C0037</span>.</p>
+  </div>
+
+  <div class="job">
+    <h3>Marketing leader</h3>
+    <div class="jobstate">"When AI makes content abundant and buyer discovery is fragmenting across LLMs, communities, creators, and traditional channels, help me turn our customer knowledge and brand point of view into differentiated, measurable demand, so my CEO sees marketing as a growth system rather than a content factory." <span class="cid">C0423</span></div>
+    <div class="dims">
+      <div class="dim"><h4>Functional</h4><p>Build differentiated trust and demand while redesigning the marketing system so people, data, brand context, channels, and measurement work together, and so the company stays discoverable when buyers ask LLMs instead of search.</p><div class="refs cids"><span class="cid">C0379</span><span class="cid">C0196</span><span class="cid">C0051</span></div></div>
+      <div class="dim"><h4>Emotional</h4><p>Feel creatively differentiated rather than commoditized by automation. Feel confident the numbers reflect reality.</p><div class="refs cids"><span class="cid">C0386</span><span class="cid">C0207</span><span class="cid">C0057</span></div></div>
+      <div class="dim"><h4>Social</h4><p>Be seen as running a growth system that converts customer understanding, data, brand, and distribution into business outcomes, not a campaigns-and-media function.</p><div class="refs cids"><span class="cid">C0402</span><span class="cid">C0053</span><span class="cid">C0068</span></div></div>
+    </div>
+    <p class="pullquote"><strong>The job security math sharpens all three.</strong> CMO tenure at 4.1 years is the shortest seat in the C-suite against roughly 5 years overall. 31% of Fortune 500 companies now run without a traditional CMO. Budgets sit at 7.8% of revenue and 56% say that is not enough to deliver their 2026 strategy. Multi-touch attribution signal has degraded to an estimated 30 to 60% of its 2020 level. <span class="cids"><span class="cid">C0230</span><span class="cid">C0231</span><span class="cid">C0232</span><span class="cid">C0233</span></span></p>
+  </div>
+</section>
+
+<section>
+  <div class="sechead">
+    <h2>Four Forces</h2>
+    <span class="note">Change happens when Push + Pull beats Habit + Anxiety</span>
+  </div>
+  <p class="lede col">The ledger has no Forces column. Push maps to its <b>trigger</b> rows, Pull to <b>functional_job</b>, Habit to <b>competitive_alternative</b>. Anxiety had to be reconstructed from emotional-job rows, because no source report treated fear-of-the-new as a dimension. That is a finding, not a formatting note.</p>
+
+  <div class="forces">
+    <h3>Engineering leader</h3>
+    <div class="balance">
+      <div class="side">
+        <div class="sidehead for">Forces for change</div>
+        <div class="force">
+          <div class="fname">Push</div>
+          <p>CEO or board asking how much faster we are with AI <span class="cids"><span class="cid">C0005</span><span class="cid">C0350</span></span>. Usage up 65%, throughput up 7.76% <span class="cid">C0226</span>. A founder ships a 60,000-line AI pull request "gleaming with joy" <span class="cid">C0025</span>. An outage caused by technical debt <span class="cid">C0080</span>. Review and testing becoming the new bottleneck <span class="cid">C0160</span>.</p>
+        </div>
+        <div class="force">
+          <div class="fname">Pull</div>
+          <p>See and improve the whole path from idea to reliable production, in language the exec team accepts <span class="cids"><span class="cid">C0421</span><span class="cid">C0006</span></span>. A step-change across coding, review, test, QA, and debugging, not autocomplete <span class="cids"><span class="cid">C0339</span><span class="cid">C0408</span></span>.</p>
+        </div>
+      </div>
+      <div class="side">
+        <div class="sidehead against">Forces against change</div>
+        <div class="force thin">
+          <div class="fname">Anxiety</div>
+          <p>Rigid surveillance platforms that incentivize metric gaming and trigger unwanted developer behaviors <span class="cids"><span class="cid">C0273</span><span class="cid">C0091</span></span>. The dashboard that reports rising activity but cannot say whether architecture is degrading <span class="cid">C0348</span>. Runaway token cost <span class="cids"><span class="cid">C0016</span><span class="cid">C0020</span></span>. Being seen as the "Debbie Downer" blocking founder-shipped AI code <span class="cid">C0023</span>.</p>
+        </div>
+        <div class="force">
+          <div class="fname">Habit</div>
+          <p>Gut feel and vanity metrics such as PR count and lines of code <span class="cid">C0004</span>. Manual Jira exports, custom ELK/Grafana dashboards, spreadsheets, hiring TPMs <span class="cids"><span class="cid">C0079</span><span class="cid">C0099</span></span>. Qualitative 1:1s and team vibes <span class="cids"><span class="cid">C0084</span><span class="cid">C0094</span></span>. No measurement at all <span class="cid">C0009</span>.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="forces">
+    <h3>Product leader</h3>
+    <div class="balance">
+      <div class="side">
+        <div class="sidehead for">Forces for change</div>
+        <div class="force">
+          <div class="fname">Push</div>
+          <p>An exec arrives with a solution, not a problem <span class="cid">C0035</span>. In the AI moment the stakeholder hunch has an entire industry backing it up <span class="cid">C0031</span>. A CEO or VP Sales overrules the roadmap to chase one deal <span class="cids"><span class="cid">C0105</span><span class="cid">C0278</span></span>. Build cycles compress until decision latency is the constraint <span class="cids"><span class="cid">C0321</span><span class="cid">C0377</span></span>. Taking the fall for slipped sprints driven by engineering under-estimation <span class="cids"><span class="cid">C0120</span><span class="cid">C0279</span></span>.</p>
+        </div>
+        <div class="force">
+          <div class="fname">Pull</div>
+          <p>Cut the latency between idea, evidence, decision, prototype, customer reaction, revised decision <span class="cid">C0366</span>. Present working interactions instead of a mockup or requirements document <span class="cids"><span class="cid">C0364</span><span class="cid">C0176</span></span>. Get structured pushback before a high-stakes conversation rather than agreement <span class="cids"><span class="cid">C0171</span><span class="cid">C0174</span></span>.</p>
+        </div>
+      </div>
+      <div class="side">
+        <div class="sidehead against">Forces against change</div>
+        <div class="force thin">
+          <div class="fname">Anxiety</div>
+          <p>Being the executive who blocks innovation while controlling AI spend, where a blanket cap can stop the very usage producing the return <span class="cids"><span class="cid">C0182</span><span class="cid">C0374</span></span>. Becoming a single point of failure whose presence is required for every decision <span class="cids"><span class="cid">C0188</span><span class="cid">C0376</span></span>. Being commoditized as the documentation and process layer <span class="cids"><span class="cid">C0037</span><span class="cid">C0038</span></span>.</p>
+        </div>
+        <div class="force">
+          <div class="fname">Habit</div>
+          <p>Figma and PRDs as the incumbent artifacts <span class="cid">C0179</span>. Spreadsheets, slide decks, Notion documents, manual feedback dossiers <span class="cid">C0104</span>. Jira boards, sticky-note walls, static quarterly planning decks <span class="cid">C0114</span>. Meetings, gut instinct, executive heroics, slow research <span class="cids"><span class="cid">C0412</span><span class="cid">C0375</span></span>.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="forces">
+    <h3>Marketing leader</h3>
+    <div class="balance">
+      <div class="side">
+        <div class="sidehead for">Forces for change</div>
+        <div class="force">
+          <div class="fname">Push</div>
+          <p>"Pipeline is down 30% quarter over quarter." Then every head in the room turns toward the CMO <span class="cids"><span class="cid">C0061</span><span class="cid">C0065</span></span>. The CFO asking how many leads <span class="cid">C0055</span>. Organic traffic decline, with 37% of marketers reporting competitors are mentioned more often than their brand in AI search <span class="cids"><span class="cid">C0075</span><span class="cid">C0249</span></span>. A new CMO mandate after a funding event <span class="cid">C0403</span>.</p>
+        </div>
+        <div class="force">
+          <div class="fname">Pull</div>
+          <p>Turn customer knowledge and brand point of view into differentiated, measurable demand <span class="cid">C0423</span>. A centralized context library of brand messaging, personas, and sales-call material so both teams and AI systems work from shared context <span class="cids"><span class="cid">C0385</span><span class="cid">C0394</span></span>. High-authority owned content and channels that surface in LLM answers <span class="cids"><span class="cid">C0382</span><span class="cid">C0398</span></span>.</p>
+        </div>
+      </div>
+      <div class="side">
+        <div class="sidehead against">Forces against change</div>
+        <div class="force thin">
+          <div class="fname">Anxiety</div>
+          <p>If "more content more cheaply" becomes the story told to the CEO, marketing positions its own function as a cost center ripe for further automation <span class="cid">C0401</span>. Flooding the market with interchangeable machine-generated material <span class="cid">C0207</span>. Presenting fiction in board packs <span class="cid">C0058</span>. Becoming bland, fear-based, or overly corporate while chasing credibility <span class="cid">C0197</span>.</p>
+        </div>
+        <div class="force">
+          <div class="fname">Habit</div>
+          <p>Last-click attribution, or two attribution tools that disagree <span class="cid">C0059</span>. Buying lead lists and chasing MQL targets <span class="cid">C0054</span>. Vanity KPIs such as traffic and CPL in board decks <span class="cid">C0069</span>. Agency retainers and manual multi-touch attribution spreadsheets <span class="cid">C0129</span>. Brand guidelines in one place, personas in another, transcripts inside the sales stack <span class="cid">C0394</span>.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="balancefoot"><strong>Force balance.</strong> Push is overwhelming and well evidenced in all three personas. Habit is unusually well mapped, non-obvious alternatives included. Pull is credible. Anxiety is the thin force, and it is thin in a specific way: for all three, the fear is not "what if the tool does not work" but <strong>"what if adopting it makes me look like the wrong kind of leader."</strong> That is status anxiety, not performance anxiety, and no source report went looking for it.</p>
+</section>
+
+<section>
+  <div class="sechead">
+    <h2>The review</h2>
+    <span class="note">Seven diagnostic rows, three depth points</span>
+  </div>
+
+  <div class="score">
+    <div class="scoretop">
+      <div>
+        <div class="pips">
+          <span class="pip on"></span><span class="pip on"></span><span class="pip on"></span><span class="pip on"></span><span class="pip on"></span>
+          <span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span>
+        </div>
+        <div class="bignum">5<small> / 10</small></div>
+      </div>
+      <p class="band"><b>Band 5 to 6.</b> The job is named and the competitive landscape is genuinely good. Four diagnostic rows fail, and all four fail for the same underlying reason: nobody talked to a buyer.</p>
+    </div>
+
+    <div class="rows">
+      <div class="row">
+        <div class="n">01</div>
+        <div><div class="q">Job stated in one sentence without naming your product?</div><div class="why">C0421 to C0423 are clean job statements. No product or category named.</div></div>
+        <div class="verdict p">Pass</div>
+      </div>
+      <div class="row">
+        <div class="n">02</div>
+        <div><div class="q">All four forces mapped?</div><div class="why">Push, Pull, and Habit are structurally present as trigger, functional_job, and competitive_alternative. Anxiety has no column and had to be reconstructed.</div></div>
+        <div class="verdict f">Fail</div>
+      </div>
+      <div class="row">
+        <div class="n">03</div>
+        <div><div class="q">Emotional and social dimensions known?</div><div class="why">Named for every bundle, which clears the row. The evidence behind them does not survive scrutiny. See below.</div></div>
+        <div class="verdict w">Flagged</div>
+      </div>
+      <div class="row">
+        <div class="n">04</div>
+        <div><div class="q">Non-obvious competitors identified?</div><div class="why">The strongest part of the ledger. Meetings, gut instinct, executive heroics, quitting or a career break, hiring TPMs, the executive dashboard itself, customers self-educating in communities. Non-consumption is explicit.</div></div>
+        <div class="verdict p">Pass</div>
+      </div>
+      <div class="row">
+        <div class="n">05</div>
+        <div><div class="q">Little Hire tracked separately from Big Hire?</div><div class="why">Zero Little Hire evidence in 427 claims. The one explicit switching story, Nvidia moving off internal and other external AI tools, is a Big Hire. Nearest signal is Shopify's "We don't have a quota, but it's a cool proxy for value."</div></div>
+        <div class="verdict f">Fail</div>
+      </div>
+      <div class="row">
+        <div class="n">06</div>
+        <div><div class="q">Each capability explained against the job?</div><div class="why">Out of scope for the source reports. C0242 to C0250 give go-to-market recommendations by persona, but nothing maps a capability to a job dimension.</div></div>
+        <div class="verdict f">Fail</div>
+      </div>
+      <div class="row">
+        <div class="n">07</div>
+        <div><div class="q">Purchase-timeline interviews run?</div><div class="why">No first-party interviews at all. The corpus is podcasts, conference talks, newsletters, LinkedIn and X posts, and analyst reports. Nobody reconstructed a first-thought-to-usage timeline with a real buyer.</div></div>
+        <div class="verdict f">Fail</div>
+      </div>
+    </div>
+
+    <div class="depth">
+      <span class="dlab">Depth points</span>
+      <span class="ditem yes"><b>+1</b> Job statements avoid any product name</span>
+      <span class="ditem yes"><b>+1</b> Competition includes non-consumption</span>
+      <span class="ditem no"><b>+0</b> All three dimensions evidenced</span>
+    </div>
+  </div>
+
+  <div class="math">
+    <div class="stat"><div class="v">427</div><div class="k">Normalized claims across three reports</div></div>
+    <div class="stat alert"><div class="v">36</div><div class="k">Grade A claims. 8% of the ledger.</div></div>
+    <div class="stat alert"><div class="v">0</div><div class="k">Emotional or social claims at grade A. Anywhere.</div></div>
+    <div class="stat"><div class="v">86</div><div class="k">Claims flagged dimension_is_inferred</div></div>
+    <div class="stat"><div class="v">10%</div><div class="k">Claims rated direct_or_near_direct</div></div>
+  </div>
+
+  <div class="finding">
+    <div class="flag">The finding behind row 03</div>
+    <p><strong>All 36 grade-A claims are functional_job.</strong> Not one emotional or social claim anywhere in the ledger reaches grade A. Of 129 emotional and social claims, 88 are grade B, 15 are C, and 22 are D. 86 of them carry <b>dimension_is_inferred</b>, meaning the emotional or social job was read off a quote that was actually about the functional job.</p>
+    <p>The ledger is honest about this. Its own rule says a quote attached to a bundled row does not automatically count as direct support for every dimension. But the consequence stands: <strong>the emotional and social jobs in this research are hypotheses, not findings.</strong> They are plausible, and three independent reports converged on them, which is worth something. They are not evidenced.</p>
+    <p>Also worth pricing in: 23 claims rest on anonymous or community sources, 15 come from commercial vendors with a stake in the framing, and 11 are paraphrases of secondary write-ups rather than verbatim quotes.</p>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <thead><tr><th>What moves the score</th><th>Rows it clears</th><th>Cost</th></tr></thead>
+      <tbody>
+        <tr><td>Run 10 or more switching interviews reconstructing first thought to usage, asking directly about feelings and social context</td><td>07, 03, and the withheld depth point</td><td>Highest cost, highest payoff. Clears three of five failures.</td></tr>
+        <tr><td>Add an Anxiety column and probe it as status anxiety: "what would adopting this make you look like?"</td><td>02</td><td>Cheap. Folds into the same interviews.</td></tr>
+        <tr><td>Split acquisition from repeated use. Ask what made them keep using it in month three</td><td>05</td><td>Cheap once interviews are running.</td></tr>
+        <tr><td>Map each capability to a named job dimension before it ships</td><td>06</td><td>Internal. No research needed.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="lede col">Doing the first three in a single interview round takes this from 5 to 9.</p>
+</section>
+
+<section>
+  <div class="sechead">
+    <h2>Where the three reports disagree</h2>
+    <span class="note">The ledger preserves rather than reconciles</span>
+  </div>
+  <div class="diverge">
+    <div class="dv">
+      <h4>Engineering is two different personas depending on the report</h4>
+      <p>Claude and GPT describe a leader whose entire world is AI leverage, token cost, and the throughput-versus-value gap. Gemini describes a leader doing legacy monolith modernization, platform engineering, DevEx frameworks, and TPM-driven cross-team tracking <span class="cids"><span class="cid">C0076</span><span class="cid">C0081</span><span class="cid">C0086</span><span class="cid">C0096</span></span>, with AI barely present. Both are recognizable. They are not the same buyer, and positioning built on one will miss the other.</p>
+    </div>
+    <div class="dv">
+      <h4>Marketing splits the same way</h4>
+      <p>Gemini's marketing leader runs classic demand gen: CAC payback, ABM, SQL acceptance criteria, field events, segment-tiered GTM <span class="cids"><span class="cid">C0126</span><span class="cid">C0145</span></span>. GPT's marketing leader is fighting content abundance and LLM discoverability <span class="cids"><span class="cid">C0196</span><span class="cid">C0210</span></span>. Claude's sits between them on attribution and blame.</p>
+    </div>
+    <div class="dv">
+      <h4>Evidence character differs sharply by report</h4>
+      <p>GPT carries 68 grade-D claims out of 186, mostly narrative synthesis, and its citations use non-portable <b>turn...</b> references that do not survive outside the original session. Gemini carries 47 grade-D out of 122 with numbered citations and no verbatim emotional or social quotes. Claude has the highest density of named verbatim quotes and also the most flags at 55, driven by vendor sources and anonymous venting.</p>
+    </div>
+    <div class="dv">
+      <h4>One date anomaly, preserved rather than corrected</h4>
+      <p>The GPT report states a research cutoff of August 23, 2026, while normalization ran on August 22, 2026.</p>
+    </div>
+  </div>
+</section>
+
+<div class="close">
+  <div class="eyebrow">The highest-leverage line</div>
+  <blockquote>"Helps you keep control in the room where you're judged."</blockquote>
+  <p><span class="cid">C0250</span> &nbsp;Across every persona the recurring trigger is a public, status-threatening moment in a room where the leader is judged <span class="cid">C0225</span> <span class="cid">C0237</span>. C0416 puts the same thing in customer language: the emotional value of an executive solution is <strong>fewer unpleasant surprises</strong>. Engineering fears learning too late that nominal productivity created quality debt. Product fears learning too late that rapid shipping solved the wrong problem. Marketing fears learning too late that enormous activity produced neither distinctiveness nor discoverability.</p>
+  <p class="kicker">Note the grade. C0416 is B. C0417 and C0418 are D. It is the best line in the ledger and it is inferred.</p>
+</div>
+
+<footer>Reviewed against the Jobs to Be Done quick diagnostic. All claim IDs trace to normalized_JTBD_evidence_ledger.md. No source outside that ledger was used.</footer>
+
+</div>

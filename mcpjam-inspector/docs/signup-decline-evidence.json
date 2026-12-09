@@ -1,0 +1,622 @@
+{
+  "investigation": "signup-decline",
+  "checkpoint": 3,
+  "capturedAt": "2026-08-22T15:29:00-07:00",
+  "posthog": {
+    "projectId": "212744",
+    "timezone": "UTC",
+    "notes": [
+      "Values using math=dau are unique users per time bucket.",
+      "Values from trend breakdowns without math are raw event-count breakdowns.",
+      "August is partial through the query date."
+    ],
+    "monthlyPeriods": [
+      "2026-01",
+      "2026-02",
+      "2026-03",
+      "2026-04",
+      "2026-05",
+      "2026-06",
+      "2026-07",
+      "2026-08"
+    ],
+    "monthlyDau": {
+      "sign_up_button_clicked": [
+        550,
+        796,
+        2508,
+        1141,
+        1713,
+        1876,
+        701,
+        390
+      ],
+      "continue_as_guest_button_clicked": [
+        76,
+        36,
+        26,
+        10,
+        14,
+        8,
+        4,
+        5
+      ],
+      "onboarding_first_run_eligible": [
+        0,
+        0,
+        150,
+        3640,
+        3853,
+        4034,
+        4330,
+        3386
+      ],
+      "onboarding_completed": [
+        0,
+        0,
+        43,
+        501,
+        259,
+        250,
+        311,
+        250
+      ],
+      "playground_tab_viewed": [
+        0,
+        0,
+        0,
+        0,
+        1963,
+        5296,
+        5552,
+        4165
+      ],
+      "app_builder_tab_viewed": [
+        1130,
+        2003,
+        4972,
+        7342,
+        7143,
+        7554,
+        6226,
+        4526
+      ],
+      "chat_tab_viewed": [
+        1187,
+        1914,
+        5086,
+        4376,
+        3673,
+        2275,
+        718,
+        370
+      ]
+    },
+    "signupCtaByLocationDau": {
+      "periods": [
+        "2026-01",
+        "2026-02",
+        "2026-03",
+        "2026-04",
+        "2026-05",
+        "2026-06",
+        "2026-07",
+        "2026-08"
+      ],
+      "auth_upper_area": [
+        130,
+        14,
+        1528,
+        627,
+        1135,
+        1249,
+        300,
+        122
+      ],
+      "chat_tab": [
+        310,
+        431,
+        1043,
+        337,
+        523,
+        684,
+        197,
+        86
+      ],
+      "header": [
+        38,
+        232,
+        268,
+        324,
+        358,
+        354,
+        300,
+        218
+      ],
+      "app_builder_tab": [
+        150,
+        218,
+        271,
+        69,
+        101,
+        130,
+        35,
+        17
+      ],
+      "warning": "Location series overlap because a user can click multiple surfaces. They must not be summed."
+    },
+    "signupCompleted": {
+      "dateRange": {
+        "date_from": "2026-07-01",
+        "date_to": "2026-08-22"
+      },
+      "sourceBreakdown": {
+        "server": 693
+      },
+      "locationBreakdown": {
+        "null": 693
+      },
+      "isServerBreakdown": {
+        "true": 287,
+        "null": 406
+      },
+      "notes": [
+        "The source and provenance breakdowns were trend queries without math, so they are raw event counts.",
+        "All July records are in the $is_server null bucket even though source is server.",
+        "The account-creation funnel query reported 692 at step one, a one-count discrepancy from the 693 source breakdown."
+      ]
+    },
+    "funnels": {
+      "ctaToSignupAfterServerCapture": {
+        "dateRange": {
+          "date_from": "2026-07-10",
+          "date_to": "2026-08-22"
+        },
+        "window": "14 days ordered",
+        "labels": [
+          "2026-07-10 to 2026-07-11",
+          "2026-07-12 to 2026-07-18",
+          "2026-07-19 to 2026-07-25",
+          "2026-07-26 to 2026-08-01",
+          "2026-08-02 to 2026-08-08",
+          "2026-08-09 to 2026-08-15",
+          "2026-08-16 to 2026-08-22"
+        ],
+        "conversionPercent": [
+          10.26,
+          10.0,
+          20.0,
+          13.01,
+          5.22,
+          27.21,
+          35.34
+        ],
+        "notes": [
+          "Weeks before July 10 returned zero because the authoritative signup event was not present.",
+          "The rates are too volatile to establish a stable trend."
+        ]
+      },
+      "signupToOccupation": {
+        "dateRange": {
+          "date_from": "2026-04-29",
+          "date_to": "2026-08-22"
+        },
+        "window": "14 days ordered",
+        "accountCreationStep": 692,
+        "occupationStep": 557,
+        "conversionPercent": 80.49,
+        "weeklyLabels": [
+          "2026-07-05 to 2026-07-11",
+          "2026-07-12 to 2026-07-18",
+          "2026-07-19 to 2026-07-25",
+          "2026-07-26 to 2026-08-01",
+          "2026-08-02 to 2026-08-08",
+          "2026-08-09 to 2026-08-15",
+          "2026-08-16 to 2026-08-22"
+        ],
+        "weeklyConversionPercent": [
+          54.55,
+          77.08,
+          73.13,
+          67.86,
+          74.0,
+          91.78,
+          95.45
+        ]
+      }
+    },
+    "onboardingAutoConnect": {
+      "periods": [
+        "2026-04",
+        "2026-05",
+        "2026-06",
+        "2026-07",
+        "2026-08"
+      ],
+      "attemptsDau": [
+        3205,
+        3850,
+        4032,
+        4329,
+        3387
+      ],
+      "successesDau": [
+        3141,
+        3454,
+        3662,
+        4007,
+        2789
+      ],
+      "errorsDau": [
+        0,
+        5,
+        0,
+        0,
+        2
+      ],
+      "notes": [
+        "Explicit auto-connect errors did not rise with the July signup decline.",
+        "August success rate is not directly comparable because the month is partial and success can follow the attempt."
+      ]
+    },
+    "currentCodeEmitterChecks": {
+      "continue_as_guest_button_clicked": {
+        "emitterFound": false,
+        "scope": "mcpjam-inspector",
+        "meaning": "The declining series is likely legacy or no longer instrumented. Do not interpret it as current guest-choice behavior."
+      },
+      "app_builder_tab_viewed": {
+        "emitterFound": true,
+        "file": "mcpjam-inspector/client/src/components/ui-playground/hooks/use-playground-state.ts",
+        "lineRange": "278-285",
+        "meaning": "The event name is intentionally retained for analytics continuity even though the hook now mounts only in Playground."
+      },
+      "playground_tab_viewed": {
+        "emitterFound": true,
+        "file": "mcpjam-inspector/client/src/components/playground/PlaygroundTab.tsx",
+        "lineRange": "107-126"
+      }
+    }
+  },
+  "investorReport": {
+    "source": "/Users/prathmesh/.cursor/projects/Users-prathmesh-inspector/attachments/empty-state-draft/investor-metrics-2026-08-21-with-pipeline.md",
+    "asOf": "2026-08-21",
+    "monthlyActiveUsers": {
+      "periods": [
+        "2026-06",
+        "2026-07",
+        "2026-08_to_date"
+      ],
+      "engaged": [
+        8883,
+        10681,
+        9894
+      ],
+      "signedIn": [
+        1124,
+        1006,
+        797
+      ],
+      "guest": [
+        7759,
+        9675,
+        9097
+      ],
+      "visited": [
+        21302,
+        34007,
+        27839
+      ]
+    },
+    "monthlySignedInCohortSizes": {
+      "periods": [
+        "2026-05",
+        "2026-06",
+        "2026-07",
+        "2026-08_to_date"
+      ],
+      "size": [
+        839,
+        623,
+        539,
+        366
+      ]
+    },
+    "sameDaysPace": {
+      "elapsedDays": 21,
+      "augustSignedInCohortLinearizedTo31Days": 540.29,
+      "julySignedInCohortFullMonth": 539,
+      "augustEngagedFirst21Days": 9894,
+      "julyEngagedFirst21Days": 6777,
+      "julyToAugustEngagedDeltaPercent": 46.0
+    },
+    "interpretation": [
+      "Raw August-to-date counts must not be compared with full July counts.",
+      "The report's signed-in cohort series shows a June-to-July decline, but August pace is approximately flat with July.",
+      "Guest activity increased while signed-in activity decreased from June to July."
+    ]
+  },
+  "codeEvidence": [
+    {
+      "file": "mcpjam-inspector/client/src/lib/unified-convex-auth.ts",
+      "lineRange": "11-24",
+      "finding": "Guests receive a placeholder auth user so Convex treats the guest session as authenticated."
+    },
+    {
+      "file": "mcpjam-inspector/client/src/lib/unified-convex-auth.ts",
+      "lineRange": "55-65",
+      "finding": "A guest session is resolved whenever there is no WorkOS user."
+    },
+    {
+      "file": "mcpjam-inspector/client/src/lib/unified-convex-auth.ts",
+      "lineRange": "127-149",
+      "finding": "The guest bearer is returned to Convex and marked activated when actually used."
+    },
+    {
+      "file": "mcpjam-inspector/client/src/hooks/useEnsureDbUser.ts",
+      "lineRange": "116-127",
+      "finding": "One ensureUser path handles both guests and WorkOS users and can promote a guest in place."
+    },
+    {
+      "file": "mcpjam-inspector/client/src/hooks/useEnsureDbUser.ts",
+      "lineRange": "251-325",
+      "finding": "WorkOS login can forward a guest promotion proof and anonymous PostHog device ID."
+    },
+    {
+      "file": "mcpjam-backend/convex/users.ts",
+      "lineRange": "294-317",
+      "finding": "A verified guest proof selects the in-place promotion path."
+    },
+    {
+      "file": "mcpjam-backend/convex/users.ts",
+      "lineRange": "407-435",
+      "finding": "First WorkOS login emits the authoritative signup event and attempts anonymous-ID stitching."
+    },
+    {
+      "file": "mcpjam-backend/convex/users.ts",
+      "lineRange": "818-881",
+      "finding": "Promotion preserves the guest users row ID and does not update createdAt."
+    },
+    {
+      "file": "mcpjam-backend/convex/users.ts",
+      "lineRange": "884-944",
+      "finding": "Guest actors receive a users row, personal organization, and owner membership."
+    },
+    {
+      "file": "mcpjam-backend/convex/schema.ts",
+      "lineRange": "280-319",
+      "finding": "The users schema uses isAnonymous to distinguish guest and WorkOS actors and indexes externalId."
+    },
+    {
+      "file": "mcpjam-backend/convex/schema.ts",
+      "lineRange": "8405-8492",
+      "finding": "Organizations support personal guest-owned organizations that are reused during promotion."
+    },
+    {
+      "file": "mcpjam-backend/convex/schema.ts",
+      "lineRange": "9604-9621",
+      "finding": "guestSessions stores session binding, guest identity, timestamps, revocation, and IP metadata."
+    },
+    {
+      "file": "mcpjam-backend/convex/investorMetricsReport.ts",
+      "lineRange": "409-449",
+      "finding": "The report uses each current users row createdAt as the signed-in actor's first-seen date."
+    },
+    {
+      "file": "mcpjam-backend/convex/investorMetricsReport.ts",
+      "lineRange": "770-817",
+      "finding": "New signed-in cohorts are derived from that first-seen date."
+    },
+    {
+      "file": "mcpjam-inspector/client/src/App.tsx",
+      "lineRange": "325-330",
+      "finding": "Occupation gate rollout is April 29; first-run Playground rollout is June 16."
+    },
+    {
+      "file": "mcpjam-inspector/client/src/App.tsx",
+      "lineRange": "4408-4423",
+      "finding": "The occupation gate blocks the app after WorkOS authentication for new users without an occupation."
+    },
+    {
+      "file": "mcpjam-inspector/client/src/components/signup/OccupationGate.tsx",
+      "lineRange": "23-64",
+      "finding": "Occupation is saved before signup_occupation_submitted is captured."
+    }
+  ],
+  "commitTimeline": [
+    {
+      "repo": "mcpjam-inspector",
+      "date": "2026-01-27",
+      "commit": "9702a1a58",
+      "message": "nit: relocate sign up buttons",
+      "relevance": "Header CTA and location taxonomy changed."
+    },
+    {
+      "repo": "mcpjam-inspector",
+      "date": "2026-04-29",
+      "commit": "a0e5d2493",
+      "message": "filter occupation (#1979)",
+      "relevance": "Frontend occupation-gate behavior was introduced."
+    },
+    {
+      "repo": "mcpjam-backend",
+      "date": "2026-04-29",
+      "commit": "5a03f2a6",
+      "message": "filter occupation",
+      "relevance": "Backend occupation handling changed."
+    },
+    {
+      "repo": "mcpjam-inspector",
+      "date": "2026-05-27",
+      "commit": "7d6874010",
+      "message": "Remove App Builder surface; Playground is the only post-connect destination (#2301)",
+      "relevance": "Signup surface exposure and naming changed."
+    },
+    {
+      "repo": "mcpjam-inspector",
+      "date": "2026-05-28",
+      "commit": "49abfdcc4",
+      "message": "refactor(playground): rename AppBuilder internals to Playground (#2310)",
+      "relevance": "Legacy App Builder analytics names remained during a product rename."
+    },
+    {
+      "repo": "mcpjam-inspector",
+      "date": "2026-06-16",
+      "commit": "abdc1fad3",
+      "message": "feat(nux): route brand-new signups to Playground, keep returning users on Home (#2755)",
+      "relevance": "New-account landing behavior changed."
+    },
+    {
+      "repo": "mcpjam-backend",
+      "date": "2026-07-10",
+      "commit": "0b0f14c4",
+      "message": "feat(analytics): server-side signup + credit-purchase capture (#686)",
+      "relevance": "Authoritative signup event began server-side."
+    },
+    {
+      "repo": "mcpjam-inspector",
+      "date": "2026-07-10",
+      "commit": "78caac06d",
+      "message": "refactor(analytics): complete track() migration",
+      "relevance": "Client analytics capture path changed."
+    },
+    {
+      "repo": "mcpjam-inspector",
+      "date": "2026-07-22",
+      "commit": "86b32f071",
+      "message": "fix(playground): stop guest first-run onboarding from hanging forever (#3352) (#3357)",
+      "relevance": "Guest first-run reliability changed."
+    },
+    {
+      "repo": "mcpjam-backend",
+      "date": "2026-08-04",
+      "commit": "638eaba8",
+      "message": "feat(posthog): move the three product events onto the component",
+      "relevance": "Server event implementation changed."
+    },
+    {
+      "repo": "mcpjam-inspector",
+      "date": "2026-08-07",
+      "commit": "613a5e206",
+      "message": "fix(analytics): tag deployment/source, fix environment clobber, forward anon PostHog id on signup (#3779)",
+      "relevance": "Anonymous funnel stitching and metadata handling improved."
+    },
+    {
+      "repo": "mcpjam-backend",
+      "date": "2026-08-07",
+      "commit": "8b953f68",
+      "message": "feat: stitch anonymous PostHog click funnel to signed-in user on first login",
+      "relevance": "Signup attribution across auth identity changed."
+    },
+    {
+      "repo": "mcpjam-backend",
+      "date": "2026-08-09",
+      "commit": "3ab86f12",
+      "message": "fix(guests): materialize the users row when minting a guest session",
+      "relevance": "Guest actor materialization reliability improved after the July decline."
+    }
+  ],
+  "convexFollowUp": {
+    "capturedAt": "2026-08-22T15:34:00-07:00",
+    "primaryDurableSignupSignal": {
+      "table": "auditEvents",
+      "action": "domain_event_pending_sink",
+      "targetType": "signup.completed",
+      "dedupeKey": "targetId",
+      "meaning": "First WorkOS identity materialization by MCPJam, including a new WorkOS row or a guest promotion.",
+      "doesNotProve": "A new WorkOS registration or a click on the Sign up CTA."
+    },
+    "corroboratingSignals": [
+      "user.created",
+      "user.promoted_from_guest"
+    ],
+    "limitations": [
+      "The client calls signUp() and signIn() separately, but no auth intent is sent to Convex. The backend cannot distinguish a new registration from the first login of an existing WorkOS account.",
+      "Guest promotion preserves users._id and createdAt but does not store promotedAt or previousGuestExternalId.",
+      "guestSessions has no users._id foreign key, so the guest-to-WorkOS mapping is not durable after promotion.",
+      "Existing WorkOS identities bypass guest promotion. Proof-mint and local-storage failures can also produce a fresh WorkOS row.",
+      "PostHog capture is best effort and has no durable event queue table."
+    ],
+    "metricsDriftToVerify": [
+      "The checked-in schema does not contain metricsDaily or actorDay tables referenced by metrics code.",
+      "No current crons.ts reference to runMetricsRollup was found.",
+      "signupAutomation.ts references by_action_target_timestamp, while the inspected schema exposes separate by_action and by_target indexes."
+    ],
+    "recommendedQuery": {
+      "table": "auditEvents",
+      "index": "by_action",
+      "action": "domain_event_pending_sink",
+      "postFilter": {
+        "targetType": "signup.completed"
+      },
+      "groupBy": [
+        "targetId",
+        "metadata.promotedFromGuest"
+      ],
+      "warning": "Use this as the durable signup-day series; do not use users.createdAt as the WorkOS signup timestamp."
+    }
+  },
+  "instrumentationFollowUp": {
+    "capturedAt": "2026-08-22T16:34:00-07:00",
+    "flow": [
+      "Signup CTA",
+      "WorkOS signUp()",
+      "AuthKit and unified Convex auth",
+      "useEnsureDbUser",
+      "users.ensureUser",
+      "Guest promotion or WorkOS user creation",
+      "Durable auditEvents signup.completed plus best-effort PostHog capture"
+    ],
+    "events": [
+      {
+        "name": "sign_up_button_clicked",
+        "source": "client",
+        "reliability": "best-effort",
+        "coverage": "Header, Chat, and Playground CTAs; emitted before signUp()"
+      },
+      {
+        "name": "signup_completed",
+        "source": "server PostHog",
+        "reliability": "best-effort",
+        "coverage": "First WorkOS materialization; no signup intent or CTA surface"
+      },
+      {
+        "name": "signup.completed",
+        "source": "durable Convex auditEvents",
+        "reliability": "durable",
+        "coverage": "First WorkOS materialization; primary numerator, deduplicated by targetId"
+      },
+      {
+        "name": "signup_occupation_submitted",
+        "source": "client",
+        "reliability": "best-effort",
+        "coverage": "Only users exposed to the occupation gate after account creation"
+      }
+    ],
+    "confirmedGaps": [
+      "CTA handlers do not record auth completion, cancellation, or failure; clicks can have no downstream account event.",
+      "users.ensureUser can return null when no Convex identity exists, while the client hook treats a resolved promise as success.",
+      "Guest proof mint, lookup, and revocation failures are caught without analytics and can turn promotion into an unattributed fresh account.",
+      "No durable guest-created or guest-activated event exists; guest conversion requires joining guestSessions to first-WorkOS events.",
+      "Client and server PostHog capture failures are logged but do not create a durable retryable failure record."
+    ],
+    "reportImpact": "Reinforces the existing conclusion and adds silent-failure and attribution caveats; it does not establish a new causal reason for the decline."
+  },
+  "calculatedSignals": {
+    "signedInMauJuneToJulyPercent": -10.5,
+    "guestMauJuneToJulyPercent": 24.7,
+    "engagedMauJuneToJulyPercent": 20.2,
+    "signupCtaJuneToJulyPercent": -62.6,
+    "chatViewsJuneToJulyPercent": -68.4,
+    "chatCtaJuneToJulyPercent": -71.2,
+    "occupationFunnelCompletionPercent": 80.49,
+    "augustCohortLinearizedTo31Days": 540.29,
+    "durableSignupDefinition": "First WorkOS identity materialization, not necessarily a new registration"
+  },
+  "nextQueries": [
+    "Build a canonical first-WorkOS-login or promotion timestamp series from Convex signup.completed or audit events, deduplicated by users._id.",
+    "Compare guest-session creation cohorts with later WorkOS promotion within 7, 14, and 30 days.",
+    "Run current-surface view-to-CTA-to-callback-to-account funnels using post-August-7 instrumentation only.",
+    "Add or inspect auth initiation, callback success/failure, ensureUser success/failure, and durable CTA-surface correlation."
+  ]
+}

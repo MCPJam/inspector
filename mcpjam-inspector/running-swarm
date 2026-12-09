@@ -1,0 +1,8 @@
+/**
+ * from Paper
+ * https://app.paper.design/file/01M090PYD9M8FFQNSFX3F0M9CB/4-0/WMF-0
+ * on Sep 1, 2026
+ */
+export default function () {
+  return <div className="w-118 h-140 bg-cover bg-position-[50%]" style={{ backgroundImage: 'url(https://app.paper.design/file-assets/01M090PYD9M8FFQNSFX3F0M9CB/01M10P65G2D3VCA6DB849Y4MAP.png)' }} />;
+}

@@ -1,0 +1,310 @@
+[
+  {
+    "id": "nx7fcwd71jfwyq8e9ege947jx58egrmx",
+    "name": "QA Pricing 2026-09-16 - New Free",
+    "projects": [
+      {
+        "id": "v971pkm72f2ejxxhgxab0xdass8ehc5p",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7dxxd33vpdpqbkjr0hb6fqps8egmg5",
+    "name": "QA Pricing 2026-09-16 - Pro",
+    "projects": [
+      {
+        "id": "v97aztf1rjsf17ttxs267h9gsh8eh3m6",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7cx4zvfav9c6swv6jj6wam8n8egp82",
+    "name": "QA Pricing 2026-09-16 - Team",
+    "projects": [
+      {
+        "id": "v974z5jxbxd83pxff1avdpnrbs8ehpdr",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx72axehpn543fgrcv5q2wrvkd8eh09m",
+    "name": "QA Pricing 2026-09-16 - Legacy Free",
+    "projects": [
+      {
+        "id": "v978hjg1zbzmapr514h8hcvxk18ehk37",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx72mxc4s7kge1j12fvnxterbx8ehqh9",
+    "name": "QA Pricing 2026-09-16 - Legacy Team",
+    "projects": [
+      {
+        "id": "v97cyfr4xx88sp2typxfrm0gt58egjtd",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7atf0t875a60anadp5hn147h8eh1wn",
+    "name": "QA Pricing 2026-09-16 - Enterprise",
+    "projects": [
+      {
+        "id": "v97376nbq951z9z5cnwj22cpa58egxh1",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7828zcty75ymnxeqe20j4t558eg521",
+    "name": "QA Pricing 2026-09-16 - Plan Transition",
+    "projects": [
+      {
+        "id": "v9727jfkwhdp71dy3p86h5n0e98ehrag",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx76gcf9bhqsdd4nc2f2x1d9qx8egymr",
+    "name": "QA Pricing 2026-09-16 - Paola - New Free",
+    "projects": [
+      {
+        "id": "v97d0hxs95ehtb6cz2znvdrxzx8ehmng",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx70rm0azcahp6vst33d9cd6198eg9a0",
+    "name": "QA Pricing 2026-09-16 - Paola - Pro",
+    "projects": [
+      {
+        "id": "v978pk42fpsxnpr8csgavvaqen8ehmkn",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7e9g80tbqjav8rwt2p2enxxn8ehx8r",
+    "name": "QA Pricing 2026-09-16 - Paola - Team",
+    "projects": [
+      {
+        "id": "v97dm8wjht96psrnrahjmncm8x8ehdbc",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7egetpj01ytt0wm3c97t40xs8eg4r8",
+    "name": "QA Pricing 2026-09-16 - Paola - Legacy Free",
+    "projects": [
+      {
+        "id": "v972yp75een5fv9ey1w9f1qqw98ehec6",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx798q45tk7t039dyvm3jhh3ds8eg5ff",
+    "name": "QA Pricing 2026-09-16 - Paola - Legacy Team",
+    "projects": [
+      {
+        "id": "v97fbs5yqv4061m4q4gh4ceybh8egrdx",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7bx3evx1h60rz6pcbvsmxxs58egbd4",
+    "name": "QA Pricing 2026-09-16 - Paola - Enterprise",
+    "projects": [
+      {
+        "id": "v97er7hzbqwaqw7skaxs5dkb858ehps7",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx79p9qch1cv20m3d9wddx2xk58eh6yk",
+    "name": "QA Pricing 2026-09-16 - Paola - Plan Transition",
+    "projects": [
+      {
+        "id": "v970017xebyj96vndznmyxwkdd8eg8gr",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx71gsjns6ds5ye54p85f44mr98ehbgj",
+    "name": "QA Pricing 2026-09-16 - Gabriel - New Free",
+    "projects": [
+      {
+        "id": "v973am4tdsb1nybzqw0628kdc58ehs92",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx78h6eacb8vfm2410zar1fy4h8egds5",
+    "name": "QA Pricing 2026-09-16 - Gabriel - Pro",
+    "projects": [
+      {
+        "id": "v97abbmvwq77myn91dv57ee90s8ehyms",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7ap2jpgc3rx2t208pqsfm6hd8eh7vn",
+    "name": "QA Pricing 2026-09-16 - Gabriel - Team",
+    "projects": [
+      {
+        "id": "v972atrgbcqzkamda2ke7hcdhn8egwne",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7afy3kxrn2nxhrt582xj9hn58eha9e",
+    "name": "QA Pricing 2026-09-16 - Gabriel - Legacy Free",
+    "projects": [
+      {
+        "id": "v974zhn7eb4zvhn4d5z2zz42hn8ehqxt",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7bmyqt92tt1e5pzrjfcdmrt18eg94y",
+    "name": "QA Pricing 2026-09-16 - Gabriel - Legacy Team",
+    "projects": [
+      {
+        "id": "v971vyyey6n275qws70x02jwgs8ehq74",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7cd7j1s9whwch3djq90mepk58ehypn",
+    "name": "QA Pricing 2026-09-16 - Gabriel - Enterprise",
+    "projects": [
+      {
+        "id": "v97cm7ppw9vkbyb403j2pg2j9s8ehy33",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7azdaxrj0t3rqz029ry9mjx58eh03v",
+    "name": "QA Pricing 2026-09-16 - Gabriel - Plan Transition",
+    "projects": [
+      {
+        "id": "v977yvgr60059tvqsefjs8m9yx8eg0rh",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx783xevsy0eq548k00s8sb1tn8eh96g",
+    "name": "QA Pricing 2026-09-16 - Sophie - New Free",
+    "projects": [
+      {
+        "id": "v971qn0hmm5mqpdkyd7t2t5t818egb1e",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx74vb95khb39temje74ck95s18ehp26",
+    "name": "QA Pricing 2026-09-16 - Sophie - Pro",
+    "projects": [
+      {
+        "id": "v97c4ghn6end60nwy39nj1p67s8egbc9",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7ara324yj7zktxysspgrtxm98eg541",
+    "name": "QA Pricing 2026-09-16 - Sophie - Team",
+    "projects": [
+      {
+        "id": "v970yv1pyjq7214gvq5svph2z58ehwns",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx73hwnpy7ypj72z2f7rnwn3bs8eghme",
+    "name": "QA Pricing 2026-09-16 - Sophie - Legacy Free",
+    "projects": [
+      {
+        "id": "v975dgsfjrev8weaj582yp8ngh8egk0j",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx747gwecxr0yw7d49tkzxvzjd8ehtvz",
+    "name": "QA Pricing 2026-09-16 - Sophie - Legacy Team",
+    "projects": [
+      {
+        "id": "v97908kr7402vyjg7jx4aqzxzx8ehm30",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx77be0sq7msp8j8mbnb561msx8ehys7",
+    "name": "QA Pricing 2026-09-16 - Sophie - Enterprise",
+    "projects": [
+      {
+        "id": "v97cdda7yjrdtxchhcxv82eng98eh0z9",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  },
+  {
+    "id": "nx7an163ay43gebsc1rgf4jcas8ehyr5",
+    "name": "QA Pricing 2026-09-16 - Sophie - Plan Transition",
+    "projects": [
+      {
+        "id": "v97aknnh48rxsz6t1c6cpgp17h8ehdhy",
+        "name": "Pricing QA"
+      }
+    ],
+    "subscription": false
+  }
+]

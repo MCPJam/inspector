@@ -1,0 +1,1320 @@
+/**
+ * from Paper
+ * https://app.paper.design/file/01M0GSGVRX870VHM1XP1NT46X9/2-0/4AM-0
+ * on Sep 12, 2026
+ */
+export default function () {
+  return (
+    <div className="[font-synthesis:none] wrap-anywhere text-xs leading-4 flex overflow-clip flex-col bg-[#FAF9F5] antialiased">
+      <div className="flex flex-col w-[1440px] bg-background border-b border-b-solid border-b-border">
+        <div className="flex items-center w-[1440px] pt-3 pb-1 gap-2 px-8">
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-muted-foreground">
+            Evaluate
+          </div>
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-muted-foreground">
+            /
+          </div>
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-muted-foreground">
+            #14 Results
+          </div>
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-muted-foreground">
+            /
+          </div>
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] font-medium text-foreground">
+            Compare runs
+          </div>
+        </div>
+        <div className="flex items-center justify-between w-[1440px] pt-2 pb-4 px-8">
+          <div className="flex flex-col gap-1">
+            <div className="text-2xl leading-8 inline-block font-['Inter',system-ui,sans-serif] font-bold text-card-foreground">
+              Customer support workflows
+            </div>
+            <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+              Each client vs the run before · from #14
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="flex items-baseline justify-between w-[1440px] py-[14px] px-8 border-b border-b-solid border-b-border">
+        <div className="flex items-baseline gap-2">
+          <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+            Pass rate target
+          </div>
+          <div className="text-base leading-[22px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+            80%
+          </div>
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            2 of 3 clients meet 80% on #14
+          </div>
+        </div>
+        <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] font-medium [color:var(--color-primary-strong)]">
+          Edit target
+        </div>
+      </div>
+      <div className="flex flex-col w-[1440px] pt-4 pb-6 px-8">
+        <div className="flex items-center justify-between w-[1376px] pt-2 pb-[10px]">
+          <div className="flex items-center gap-[10px]">
+            <svg width="14" height="14" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: '0' }}>
+              <path d="M4 6l4 4 4-4" fill="none" stroke="var(--color-muted-foreground)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <div className="w-[22px] h-[22px] shrink-0 bg-size-[100%_100%] bg-position-[50%] bg-no-repeat" style={{ backgroundImage: 'url(https://app.paper.design/file-assets/01M0GSGVRX870VHM1XP1NT46X9/0A86RDZ5PX5HNQ5TFRRXZ4BN3K.png)' }} />
+            <div className="text-[15px] leading-[22px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              claude-4-sonnet
+            </div>
+          </div>
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-muted-foreground">
+            8 runs
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[10px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0">
+            <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+              Date
+            </div>
+          </div>
+          <div className="w-[56px] shrink-0">
+            <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+              Run
+            </div>
+          </div>
+          <div className="w-[160px] shrink-0">
+            <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+              Platform
+            </div>
+          </div>
+          <div className="w-[80px] shrink-0">
+            <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+              Status
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0">
+            <div className="flex w-[100px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                Pass
+              </div>
+            </div>
+            <div className="w-[60px] shrink-0" />
+          </div>
+          <div className="flex w-[128px] shrink-0">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                p50
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+          <div className="flex w-[128px] shrink-0">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                p95
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+          <div className="flex w-[120px] shrink-0">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                Tokens
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+          <div className="flex w-[88px] shrink-0">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block w-max font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                Tools
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[11px] bg-muted border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 12, 4:09 PM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px] bg-[#ECE9DE]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #14
+            </div>
+          </div>
+          <div className="w-[0px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] hidden h-[0px] font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+            a3f2c1d
+          </div>
+          <div className="flex items-center w-[160px] shrink-0 gap-2">
+            <div className="text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+              CLI
+            </div>
+            <div className="text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+              a3f2c1d
+            </div>
+          </div>
+          <div className="flex items-center w-[80px] shrink-0">
+            <div className="flex items-center py-[2px] px-2 rounded-full [background-color:var(--color-card)] border border-solid border-success">
+              <div className="text-[11px] leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-success">
+                Ship
+              </div>
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                88%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                7/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                +1
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                4.8s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.7s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                7.1s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +1.2s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                81.2k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +5k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[11px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 11, 6:22 PM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #13
+            </div>
+          </div>
+          <div className="w-[0px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] hidden h-[0px] font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+            91bc0e2
+          </div>
+          <div className="flex items-center w-[160px] shrink-0 gap-2">
+            <div className="text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+              SDK
+            </div>
+            <div className="text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+              91bc0e2
+            </div>
+          </div>
+          <div className="flex items-center w-[80px] shrink-0">
+            <div className="flex items-center py-[2px] px-2 rounded-full [background-color:var(--color-card)] border border-solid border-warning">
+              <div className="text-[11px] leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-warning">
+                Hold
+              </div>
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                75%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                6/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                −2
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                4.1s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.7s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5.9s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.8s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                76.0k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −6k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[11px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 9, 11:04 AM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #12
+            </div>
+          </div>
+          <div className="w-[0px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] hidden h-[0px] font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground" />
+          <div className="flex items-center w-[160px] shrink-0">
+            <div className="text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+              UI
+            </div>
+          </div>
+          <div className="flex items-center w-[80px] shrink-0">
+            <div className="flex items-center py-[2px] px-2 rounded-full [background-color:var(--color-card)] border border-solid border-success">
+              <div className="text-[11px] leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-success">
+                Ship
+              </div>
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                88%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                7/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                +2
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                4.8s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.7s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                6.4s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.3s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                79.1k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +3k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[11px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 7, 3:18 PM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #11
+            </div>
+          </div>
+          <div className="w-[0px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] hidden h-[0px] font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+            c0d44e8
+          </div>
+          <div className="flex items-center w-[160px] shrink-0 gap-2">
+            <div className="text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+              CLI
+            </div>
+            <div className="text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+              c0d44e8
+            </div>
+          </div>
+          <div className="flex items-center w-[80px] shrink-0">
+            <div className="flex items-center py-[2px] px-2 rounded-full [background-color:var(--color-card)] border border-solid border-warning">
+              <div className="text-[11px] leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-warning">
+                Hold
+              </div>
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                63%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                5/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                −1
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                4.1s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.4s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                6.1s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.5s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                76.0k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −4k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                6
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[11px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 4, 9:41 AM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #10
+            </div>
+          </div>
+          <div className="w-[0px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] hidden h-[0px] font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+            5b8a1c3
+          </div>
+          <div className="flex items-center w-[160px] shrink-0 gap-2">
+            <div className="text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+              SDK
+            </div>
+            <div className="text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+              5b8a1c3
+            </div>
+          </div>
+          <div className="flex items-center w-[80px] shrink-0">
+            <div className="flex items-center py-[2px] px-2 rounded-full [background-color:var(--color-card)] border border-solid border-warning">
+              <div className="text-[11px] leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-warning">
+                Hold
+              </div>
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                75%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                6/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                +1
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                4.5s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.2s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                6.6s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.2s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                80.0k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +2k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center justify-center w-[1376px] py-[10px] gap-[6px] border-b border-b-solid border-b-border">
+          <svg width="14" height="14" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: '0' }}>
+            <path d="M4 6l4 4 4-4" fill="none" stroke="var(--color-muted-foreground)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+            See 3 more
+          </div>
+        </div>
+        <div className="flex items-center justify-between w-[1376px] pt-[20px] pb-[10px]">
+          <div className="flex items-center gap-[10px]">
+            <svg width="14" height="14" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: '0' }}>
+              <path d="M4 6l4 4 4-4" fill="none" stroke="var(--color-muted-foreground)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <div className="w-[22px] h-[22px] shrink-0 bg-size-[100%_100%] bg-position-[50%] bg-no-repeat" style={{ backgroundImage: 'url(https://app.paper.design/file-assets/01M0GSGVRX870VHM1XP1NT46X9/4AS5TE73ND93VV5CEWXDV9AM4Z.png)' }} />
+            <div className="text-[15px] leading-[22px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              gpt-5
+            </div>
+          </div>
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-muted-foreground">
+            4 runs
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[10px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0">
+            <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+              Date
+            </div>
+          </div>
+          <div className="w-[56px] shrink-0">
+            <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+              Run
+            </div>
+          </div>
+          <div className="w-[160px] shrink-0">
+            <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+              Platform
+            </div>
+          </div>
+          <div className="w-[80px] shrink-0">
+            <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+              Status
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0">
+            <div className="flex w-[100px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                Pass
+              </div>
+            </div>
+            <div className="w-[60px] shrink-0" />
+          </div>
+          <div className="flex w-[128px] shrink-0">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                p50
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+          <div className="flex w-[128px] shrink-0">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                p95
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+          <div className="flex w-[120px] shrink-0">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                Tokens
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+          <div className="flex w-[88px] shrink-0">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block w-max font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                Tools
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[11px] bg-muted border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 12, 4:09 PM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px] bg-[#ECE9DE]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #14
+            </div>
+          </div>
+          <div className="w-[0px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] hidden h-[0px] font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+            a3f2c1d
+          </div>
+          <div className="flex items-center w-[160px] shrink-0 gap-2">
+            <div className="text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+              CLI
+            </div>
+            <div className="text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+              a3f2c1d
+            </div>
+          </div>
+          <div className="flex items-center w-[80px] shrink-0">
+            <div className="flex items-center py-[2px] px-2 rounded-full [background-color:var(--color-card)] border border-solid border-warning">
+              <div className="text-[11px] leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-warning">
+                Hold
+              </div>
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                75%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                6/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −2
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                3.1s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.4s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                4.8s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.6s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                54.0k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −8k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                4
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[11px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 11, 6:22 PM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #13
+            </div>
+          </div>
+          <div className="w-[0px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] hidden h-[0px] font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+            91bc0e2
+          </div>
+          <div className="flex items-center w-[160px] shrink-0 gap-2">
+            <div className="text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+              SDK
+            </div>
+            <div className="text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+              91bc0e2
+            </div>
+          </div>
+          <div className="flex items-center w-[80px] shrink-0">
+            <div className="flex items-center py-[2px] px-2 rounded-full [background-color:var(--color-card)] border border-solid border-success">
+              <div className="text-[11px] leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-success">
+                Ship
+              </div>
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                100%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                8/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +1
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                3.5s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.2s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5.4s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.4s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                62.0k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                +4k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[11px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 9, 11:04 AM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #12
+            </div>
+          </div>
+          <div className="w-[0px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] hidden h-[0px] font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground" />
+          <div className="flex items-center w-[160px] shrink-0">
+            <div className="text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+              UI
+            </div>
+          </div>
+          <div className="flex items-center w-[80px] shrink-0">
+            <div className="flex items-center py-[2px] px-2 rounded-full [background-color:var(--color-card)] border border-solid border-success">
+              <div className="text-[11px] leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-success">
+                Ship
+              </div>
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                88%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                7/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                −1
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                3.3s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.3s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5.0s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.2s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                58.2k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −2k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center w-[1376px] py-[11px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 7, 3:18 PM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #11
+            </div>
+          </div>
+          <div className="w-[0px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] hidden h-[0px] font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+            c0d44e8
+          </div>
+          <div className="flex items-center w-[160px] shrink-0 gap-2">
+            <div className="text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+              CLI
+            </div>
+            <div className="text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+              c0d44e8
+            </div>
+          </div>
+          <div className="flex items-center w-[80px] shrink-0">
+            <div className="flex items-center py-[2px] px-2 rounded-full [background-color:var(--color-card)] border border-solid border-success">
+              <div className="text-[11px] leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-success">
+                Ship
+              </div>
+            </div>
+          </div>
+          <div className="w-[304px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                100%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                8/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                +2
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                3.6s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.1s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5.2s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.3s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                60.1k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +3k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-[48px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                4
+              </div>
+            </div>
+            <div className="w-[40px] shrink-0" />
+          </div>
+        </div>
+        <div className="flex items-center justify-between w-[1376px] pt-[20px] pb-[10px]">
+          <div className="flex items-center gap-[10px]">
+            <svg width="14" height="14" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: '0' }}>
+              <path d="M6 4l4 4-4 4" fill="none" stroke="var(--color-muted-foreground)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <div className="w-[22px] h-[22px] shrink-0 bg-size-[100%_100%] bg-position-[50%] bg-no-repeat" style={{ backgroundImage: 'url(https://app.paper.design/file-assets/01M0GSGVRX870VHM1XP1NT46X9/4T04C4E1GDAH9T5JE0DWQFAF4V.png)' }} />
+            <div className="text-[15px] leading-[22px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              claude-4-sonnet
+            </div>
+          </div>
+          <div className="text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-muted-foreground">
+            3 runs
+          </div>
+        </div>
+        <div className="hidden w-[1376px] py-[10px] border-b border-b-solid border-b-border">
+          <div className="w-max shrink-0 text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+            Date
+          </div>
+          <div className="w-max shrink-0 text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+            Run
+          </div>
+          <div className="w-max shrink-0 text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+            Commit
+          </div>
+          <div className="w-max shrink-0 text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+            Platform
+          </div>
+          <div className="w-max shrink-0 text-[11px] leading-4 tracking-[0.06em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+            Status
+          </div>
+          <div className="w-[352px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0">
+            <div className="flex w-[100px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block w-max font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                Pass
+              </div>
+            </div>
+            <div className="w-[60px] shrink-0" />
+          </div>
+          <div className="flex w-[128px] shrink-0">
+            <div className="flex w-[128px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block w-max font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                p50
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+          <div className="flex w-[128px] shrink-0">
+            <div className="flex w-[128px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block w-max font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                p95
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+          <div className="flex w-[120px] shrink-0">
+            <div className="flex w-[120px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block w-max font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                Tokens
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+          <div className="flex w-[88px] shrink-0">
+            <div className="flex w-[88px] shrink-0 justify-end">
+              <div className="text-[11px] leading-4 tracking-[0.06em] uppercase inline-block w-max font-['Inter',system-ui,sans-serif] font-semibold text-muted-foreground">
+                Tools
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+        </div>
+        <div className="hidden w-[1376px] py-[11px] bg-muted border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 12, 4:09 PM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px] bg-primary" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #14
+            </div>
+          </div>
+          <div className="w-[80px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+            a3f2c1d
+          </div>
+          <div className="w-[80px] shrink-0 text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+            CLI
+          </div>
+          <div className="w-[56px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] font-medium text-success">
+            Ship
+          </div>
+          <div className="w-[352px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                100%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                8/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success" />
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5.2s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.3s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                8.4s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.5s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                90.4k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +3k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-8 shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                6
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+        </div>
+        <div className="hidden w-[1376px] py-[11px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 11, 6:22 PM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #13
+            </div>
+          </div>
+          <div className="w-[80px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium [text-decoration:underline_1px] [color:var(--color-primary-strong)]">
+            91bc0e2
+          </div>
+          <div className="w-[80px] shrink-0 text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+            SDK
+          </div>
+          <div className="w-[56px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] font-medium text-success">
+            Ship
+          </div>
+          <div className="w-[352px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                100%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                8/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                +1
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                4.9s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.2s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                7.9s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −0.3s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                87.4k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-success">
+                −2k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-8 shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+        </div>
+        <div className="hidden w-[1376px] py-[11px] border-b border-b-solid border-b-border">
+          <div className="w-[152px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] text-foreground">
+            Sep 9, 11:04 AM
+          </div>
+          <div className="flex items-center w-[56px] shrink-0 gap-[6px]">
+            <div className="w-[3px] h-4 shrink-0 rounded-[1px]" />
+            <div className="text-[15px] leading-[20px] inline-block font-['Inter',system-ui,sans-serif] font-semibold text-card-foreground">
+              #12
+            </div>
+          </div>
+          <div className="w-[80px] shrink-0 text-[13px] leading-[18px] [text-underline-position:from-font] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground" />
+          <div className="w-[80px] shrink-0 text-xs leading-4 tracking-[0.04em] uppercase inline-block font-['Inter',system-ui,sans-serif] font-medium text-muted-foreground">
+            UI
+          </div>
+          <div className="w-[56px] shrink-0 text-[13px] leading-[18px] inline-block font-['Inter',system-ui,sans-serif] font-medium text-success">
+            Ship
+          </div>
+          <div className="w-[352px] h-2 shrink-0" />
+          <div className="flex w-[160px] shrink-0 items-baseline">
+            <div className="flex w-[100px] shrink-0 justify-end items-baseline gap-[6px]">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                88%
+              </div>
+              <div className="text-xs leading-4 inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-muted-foreground">
+                7/8
+              </div>
+            </div>
+            <div className="flex w-[60px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                −1
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                5.1s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.4s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[128px] shrink-0 items-baseline">
+            <div className="flex w-[72px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                8.2s
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +0.6s
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[120px] shrink-0 items-baseline">
+            <div className="flex w-[64px] shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                89.0k
+              </div>
+            </div>
+            <div className="flex w-[56px] shrink-0 justify-end">
+              <div className="text-[13px] leading-[18px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-destructive">
+                +4k
+              </div>
+            </div>
+          </div>
+          <div className="flex w-[88px] shrink-0 items-baseline">
+            <div className="flex w-8 shrink-0 justify-end">
+              <div className="text-sm leading-[20px] inline-block font-['JetBrains_Mono',system-ui,sans-serif] font-medium text-card-foreground">
+                6
+              </div>
+            </div>
+            <div className="w-[56px] shrink-0" />
+          </div>
+        </div>
+      </div>
+      <div className="flex w-[1440px] pt-2 pb-[20px] h-[44px] px-8" />
+    </div>
+  );
+}

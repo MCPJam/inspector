@@ -1,0 +1,167 @@
+/**
+ * from Paper
+ * https://app.paper.design/file/01M0ZQDTSG71ERTCEQ3SAAZED6/1-0/106-0
+ * on Aug 30, 2026
+ */
+export default function () {
+  return (
+    <div className="[font-synthesis:none] wrap-anywhere flex overflow-clip w-[1440px] h-[900px] relative flex-col bg-background antialiased">
+      <div className="absolute left-[0px] top-[780px] w-[1440px] h-[120px] bg-[#030303]">
+        <div className="absolute left-[601px] top-[15px] w-[420px] h-[420px] rounded-[210px] bg-[#E0785659]" />
+      </div>
+      <div className="flex items-center pt-8 gap-[10px] self-stretch h-[54px] relative shrink-0 px-12">
+        <div className="w-[95px] h-[15px] relative shrink-0">
+          <div className="w-[95px] left-[0px] top-[0px] h-[15px] absolute bg-cover bg-position-[50%]" style={{ backgroundImage: 'url(https://app.paper.design/file-assets/01M0ZQDTSG71ERTCEQ3SAAZED6/1K2TGNS3TJSN43QQP94JBVNNBG.png)' }} />
+        </div>
+      </div>
+      <div className="absolute left-[874px] top-[calc(50%-8.5px)] w-[480px] flex flex-col p-6 rounded-md gap-4 bg-[#090504D1] border border-solid border-border" style={{ translate: '0 -50%' }}>
+        <div className="font-sans text-[11px] leading-[14px] tracking-label uppercase font-medium text-primary">
+          Overall · run 2026-08-26
+        </div>
+        <div className="flex items-baseline justify-between w-[432px]">
+          <div className="font-mono text-[13px] leading-[18px] text-muted">
+            mcp.monday.com
+          </div>
+          <div className="font-display text-[64px] leading-16 tracking-display font-extrabold text-primary">
+            84
+          </div>
+        </div>
+        <div className="flex flex-col w-[432px] pt-2 border-t border-t-solid border-t-border">
+          <div className="flex items-center w-[432px] h-[36px] shrink-0">
+            <div className="font-sans text-[14px] leading-[20px] grow basis-[0%] text-foreground">
+              Reliability
+            </div>
+            <div className="font-mono text-[13px] leading-[18px] w-12 shrink-0 font-medium text-foreground">
+              75
+            </div>
+            <div className="font-sans text-[11px] leading-4 w-[88px] shrink-0 tracking-[0.08em] text-primary">
+              MIXED
+            </div>
+          </div>
+          <div className="flex items-center w-[432px] h-[36px] shrink-0">
+            <div className="font-sans text-[14px] leading-[20px] grow basis-[0%] text-foreground">
+              Protocol
+            </div>
+            <div className="font-mono text-[13px] leading-[18px] w-12 shrink-0 font-medium text-foreground">
+              77
+            </div>
+            <div className="font-sans text-[11px] leading-4 w-[88px] shrink-0 tracking-[0.08em] text-primary">
+              INCOMPLETE
+            </div>
+          </div>
+          <div className="flex items-center w-[432px] h-[36px] shrink-0">
+            <div className="font-sans text-[14px] leading-[20px] grow basis-[0%] text-foreground">
+              Apps
+            </div>
+            <div className="font-mono text-[13px] leading-[18px] w-12 shrink-0 font-medium text-foreground">
+              100
+            </div>
+            <div className="font-sans text-[11px] leading-4 w-[88px] shrink-0 tracking-[0.08em] text-muted">
+              PASSED
+            </div>
+          </div>
+          <div className="flex items-center w-[432px] h-[36px] shrink-0">
+            <div className="font-sans text-[14px] leading-[20px] grow basis-[0%] text-foreground">
+              OAuth
+            </div>
+            <div className="font-mono text-[13px] leading-[18px] w-12 shrink-0 font-medium text-foreground">
+              100
+            </div>
+            <div className="font-sans text-[11px] leading-4 w-[88px] shrink-0 tracking-[0.08em] text-muted">
+              PASSED
+            </div>
+          </div>
+          <div className="flex items-center w-[432px] h-[36px] shrink-0">
+            <div className="font-sans text-[14px] leading-[20px] grow basis-[0%] text-foreground">
+              Security
+            </div>
+            <div className="font-mono text-[13px] leading-[18px] w-12 shrink-0 font-medium text-foreground">
+              88
+            </div>
+            <div className="font-sans text-[11px] leading-4 w-[88px] shrink-0 tracking-[0.08em] text-primary">
+              REVIEW
+            </div>
+          </div>
+        </div>
+        <div className="flex w-[432px] h-2 shrink-0 rounded-[4px] overflow-clip">
+          <div className="w-[241px] h-2 shrink-0 bg-[#3D8A5A]" />
+          <div className="w-[31px] h-2 shrink-0 bg-[#C45A3A]" />
+          <div className="w-[27px] h-2 shrink-0 bg-[#C49A4A]" />
+          <div className="w-[103px] h-2 shrink-0 bg-border" />
+          <div className="w-[30px] h-2 shrink-0 bg-[#1A1918]" />
+        </div>
+        <div className="font-sans text-caption leading-4 text-muted">
+          113 checks. 63 passed, 8 failed.
+        </div>
+      </div>
+      <div className="flex absolute left-[54px] top-[calc(50%-9px)] flex-col items-start gap-6" style={{ translate: '0 -50%' }}>
+        <div className="flex flex-col pt-[80px] gap-[20px] w-[720px] px-12">
+          <div className="font-display tracking-display font-extrabold text-foreground text-display/tight">
+            Where should we send the scorecard?
+          </div>
+          <div className="font-sans text-lead leading-[28px] w-[624px] text-foreground">
+            We'll email a hosted page with the overall score, five dimensions, and the check ledger.
+          </div>
+          <div className="flex pt-3 gap-2 self-stretch">
+            <div className="flex items-center grow basis-[0%] h-12 px-4 rounded-sm bg-surface border border-solid border-border">
+              <div className="font-mono text-[14px] leading-[20px] text-muted">
+                you@acme.com
+              </div>
+            </div>
+            <div className="flex items-center justify-center shrink-0 h-12 px-[20px] rounded-sm bg-primary">
+              <div className="font-sans text-[15px] leading-[20px] font-semibold text-primary-foreground">
+                Email the scorecard
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-col items-center w-[720px] pt-[56px] px-12">
+          <div className="font-sans text-[13px] leading-[18px] -tracking-display w-[640px] font-semibold text-foreground">
+            Featured scores
+          </div>
+          <div className="flex flex-col w-[640px] pt-2">
+            <div className="flex items-center w-[640px] h-[56px] shrink-0 border-t border-t-solid border-t-border">
+              <div className="font-mono text-body leading-[22px] grow basis-[0%] text-foreground">
+                mcp.linear.app
+              </div>
+              <div className="font-mono text-lead leading-6 shrink-0 font-semibold text-primary">
+                71
+              </div>
+              <div className="font-mono text-body leading-[22px] w-[56px] shrink-0 text-muted">
+                / 100
+              </div>
+            </div>
+            <div className="flex items-center w-[640px] h-[56px] shrink-0 border-t border-t-solid border-t-border">
+              <div className="font-mono text-body leading-[22px] grow basis-[0%] text-foreground">
+                mcp.github.com
+              </div>
+              <div className="font-mono text-lead leading-6 shrink-0 font-semibold text-primary">
+                84
+              </div>
+              <div className="font-mono text-body leading-[22px] w-[56px] shrink-0 text-muted">
+                / 100
+              </div>
+            </div>
+            <div className="flex items-center w-[640px] h-[56px] shrink-0 border-t border-t-solid border-b border-b-solid border-y-border">
+              <div className="font-mono text-body leading-[22px] grow basis-[0%] text-foreground">
+                mcp.notion.com
+              </div>
+              <div className="font-mono text-lead leading-6 shrink-0 font-semibold text-primary">
+                77
+              </div>
+              <div className="font-mono text-body leading-[22px] w-[56px] shrink-0 text-muted">
+                / 100
+              </div>
+            </div>
+          </div>
+          <div className="font-sans w-[640px] pt-3">
+            <div className="font-sans text-[13px] leading-[18px] text-muted">
+              These are real runs. Yours comes by email.
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="absolute left-[859px] top-[646px] w-[720px] h-[720px] rounded-[360px] bg-[#EE362F38]" />
+    </div>
+  );
+}

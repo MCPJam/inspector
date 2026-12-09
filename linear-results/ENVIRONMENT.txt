@@ -1,0 +1,11 @@
+# Environment provenance
+date_utc: 2026-08-25T00:58:22Z
+repo: /Users/prathmesh/inspector
+branch: loading-nux
+head: 89d4327ad03df75ef7cce6aa26348dfcf242d32b
+pr4333_fix_present: yes
+node: v22.23.1
+npm: 10.9.8
+cli_version: 4.0.0
+commander: 14.0.3
+target: https://mcp.linear.app/mcp

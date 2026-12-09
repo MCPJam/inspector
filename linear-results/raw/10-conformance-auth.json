@@ -1,0 +1,1202 @@
+Client.listResources() called but server does not advertise resources capability - returning empty list
+Client.listResourceTemplates() called but server does not advertise resources capability - returning empty list
+Client.listResources() called but server does not advertise resources capability - returning empty list
+Client.listResources() called but server does not advertise resources capability - returning empty list
+{
+  "schemaVersion": 1,
+  "requestedSuites": [
+    "protocol",
+    "apps",
+    "tasks"
+  ],
+  "reports": {
+    "apps": {
+      "schemaVersion": 1,
+      "kind": "apps-conformance",
+      "name": "MCP Apps Conformance",
+      "passed": false,
+      "outcome": "failed",
+      "score": {
+        "score": 5,
+        "outcome": "failed",
+        "applicable": 1,
+        "passed": 0,
+        "failed": 1,
+        "couldNotRun": 0,
+        "notApplicable": 6,
+        "pending": 0,
+        "advisories": [],
+        "advicePointsLost": 0,
+        "protocolVersion": "2026-07-28"
+      },
+      "durationMs": 254,
+      "groups": [
+        {
+          "id": "apps-1",
+          "title": "MCP Apps Conformance",
+          "target": "https://mcp.linear.app/mcp",
+          "passed": false,
+          "durationMs": 254,
+          "summary": "0/7 checks passed, 1 failed, 0 could not run, 6 not applicable",
+          "cases": [
+            {
+              "id": "ui-tools-present",
+              "title": "UI Tools Present",
+              "category": "tools",
+              "status": "failed",
+              "durationMs": 0,
+              "description": "At least one tool advertises MCP Apps UI metadata through _meta.ui.resourceUri or the deprecated ui/resourceUri field.",
+              "error": "No tools advertise MCP Apps UI resources",
+              "details": {
+                "details": {
+                  "toolCount": 53,
+                  "listedUiResourceCount": 0
+                }
+              }
+            },
+            {
+              "id": "ui-tool-metadata-valid",
+              "title": "UI Tool Metadata Valid",
+              "category": "tools",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Tools with UI metadata use a ui:// resource URI and valid visibility values.",
+              "error": "Skipping check because no MCP Apps tools were discovered"
+            },
+            {
+              "id": "ui-tool-input-schema-valid",
+              "title": "UI Tool Input Schema Valid",
+              "category": "tools",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "UI tools provide a non-null JSON Schema object as their inputSchema.",
+              "error": "Skipping check because no MCP Apps tools were discovered"
+            },
+            {
+              "id": "ui-listed-resources-valid",
+              "title": "Listed UI Resources Valid",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "UI resources returned by resources/list use ui:// URIs and the MCP Apps HTML MIME type.",
+              "error": "Skipping check because resources/list did not expose any UI resources"
+            },
+            {
+              "id": "ui-resources-readable",
+              "title": "UI Resources Readable",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Every UI resource referenced by a tool or listed by the server can be fetched with resources/read.",
+              "error": "Skipping check because no UI resources were discovered"
+            },
+            {
+              "id": "ui-resource-contents-valid",
+              "title": "UI Resource Contents Valid",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "UI resource contents use the MCP Apps HTML MIME type and provide exactly one HTML payload via text or blob.",
+              "error": "Skipping check because no UI resources were read successfully"
+            },
+            {
+              "id": "ui-resource-meta-valid",
+              "title": "UI Resource Metadata Valid",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "UI resource metadata uses valid csp, permissions, domain, and prefersBorder shapes.",
+              "error": "Skipping check because no UI resources were read successfully"
+            }
+          ]
+        }
+      ]
+    },
+    "tasks": {
+      "schemaVersion": 1,
+      "kind": "tasks-conformance",
+      "name": "MCP Tasks Conformance",
+      "passed": true,
+      "outcome": "passed",
+      "score": {
+        "score": 100,
+        "outcome": "passed",
+        "applicable": 2,
+        "passed": 2,
+        "failed": 0,
+        "couldNotRun": 0,
+        "notApplicable": 6,
+        "pending": 6,
+        "advisories": [],
+        "advicePointsLost": 0,
+        "protocolVersion": "2026-07-28"
+      },
+      "profile": {
+        "profileId": "mcp-tasks",
+        "profileVersion": "2026-08-22.1",
+        "manifestDigest": "ab935a7ee3c111eb3e30ec2475fd6f74d29a90addeae53e474cd1872d3051b57",
+        "checkerVersion": "6.5.0",
+        "protocolVersion": "2026-07-28",
+        "pendingCheckIds": [
+          "tasks-cancel-ack-shape",
+          "tasks-input-required-update-completes",
+          "tasks-invalid-task-id-rejected",
+          "tasks-status-payload-shape",
+          "tasks-ttl-integer-shape",
+          "tasks-undeclared-capability-names-requirements"
+        ]
+      },
+      "durationMs": 367,
+      "groups": [
+        {
+          "id": "tasks-1",
+          "title": "MCP Tasks Conformance",
+          "target": "https://mcp.linear.app/mcp",
+          "passed": true,
+          "durationMs": 367,
+          "summary": "2/8 checks passed, 0 failed, 0 could not run, 6 not applicable, 6 pending (unscored by profile mcp-tasks@2026-08-22.1)",
+          "cases": [
+            {
+              "id": "tasks-wire-resolvable",
+              "title": "Tasks Wire Resolvable",
+              "category": "dispatch",
+              "status": "passed",
+              "durationMs": 0,
+              "description": "The negotiated protocol version and advertised capabilities resolve to exactly one tasks wire, and the server does not advertise capabilities for the other era.",
+              "details": {
+                "details": {
+                  "protocolVersion": "2026-07-28",
+                  "wire": "none",
+                  "support": {
+                    "wire": "none",
+                    "toolCalls": false,
+                    "list": false,
+                    "cancel": false,
+                    "update": false,
+                    "inlineResult": false
+                  }
+                }
+              }
+            },
+            {
+              "id": "tasks-result-type-discipline",
+              "title": "Result Type Discipline",
+              "category": "creation",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A task-eligible tools/call returns either a normal tool result or a flat CreateTaskResult with resultType \"task\" and a server-generated taskId.",
+              "error": "connection resolves to no tasks wire, so there is no task behavior to probe"
+            },
+            {
+              "id": "tasks-undeclared-creation-refused",
+              "title": "Undeclared Task Creation Refused",
+              "category": "creation",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "On the extension wire, a tools/call that did not carry the extension declaration must not come back as a CreateTaskResult: the server either answers normally or rejects with -32021.",
+              "error": "check applies to the extension wire only"
+            },
+            {
+              "id": "tasks-ttl-shape",
+              "title": "TTL And Poll Interval Shapes",
+              "category": "lifecycle",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Task TTL and poll interval use the era-native shapes: `ttlMs: number|null` / `pollIntervalMs` on the extension, `ttl` / `pollInterval` on the legacy wire.",
+              "error": "connection resolves to no tasks wire, so there is no task behavior to probe"
+            },
+            {
+              "id": "tasks-inline-result",
+              "title": "Completed Task Carries Its Result",
+              "category": "lifecycle",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A completed task exposes its result the era-native way: inline on the extension's tasks/get, via tasks/result on the legacy wire.",
+              "error": "connection resolves to no tasks wire, so there is no task behavior to probe"
+            },
+            {
+              "id": "tasks-input-required-update-completes",
+              "title": "Input Required Round Trip Completes",
+              "category": "lifecycle",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A task that reports input_required advances past it once tasks/update supplies the requested inputResponses, and reaches a terminal status.",
+              "error": "the input_required round trip is an extension-wire flow"
+            },
+            {
+              "id": "tasks-status-payload-shape",
+              "title": "Status Payload Shape",
+              "category": "lifecycle",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Each observed task status carries the payload its status requires: `result` on completed, `error` on failed, `inputRequests` on input_required.",
+              "error": "check applies to the extension wire only"
+            },
+            {
+              "id": "tasks-ttl-integer-shape",
+              "title": "TTL And Poll Interval Are Integers",
+              "category": "lifecycle",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "ttlMs and pollIntervalMs are integer milliseconds, as the extension's Task interface states.",
+              "error": "the integer-milliseconds statement belongs to the tasks extension; the legacy wire states no such bound"
+            },
+            {
+              "id": "tasks-invalid-task-id-rejected",
+              "title": "Invalid Task Id Rejected",
+              "category": "lifecycle",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "tasks/get for a task id the server never issued is rejected with -32602 (Invalid params); the same rejection on tasks/update and tasks/cancel is a SHOULD and only warns.",
+              "error": "check applies to the extension wire only"
+            },
+            {
+              "id": "tasks-mcp-name-routing",
+              "title": "Mcp-Name Task Routing",
+              "category": "lifecycle",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Over HTTP, tasks/get is sent with Mcp-Name set to the task id (captured off the fetch seam) and accepted by the server.",
+              "error": "Mcp-Name task routing applies to the extension wire only"
+            },
+            {
+              "id": "tasks-undeclared-capability-rejected",
+              "title": "Undeclared Capability Rejected",
+              "category": "lifecycle",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "tasks/get, tasks/update, tasks/cancel and a task-filtered subscriptions/listen sent WITHOUT the extension declaration must each be rejected with -32021 (Missing Required Client Capability).",
+              "error": "check applies to the extension wire only"
+            },
+            {
+              "id": "tasks-undeclared-capability-names-requirements",
+              "title": "Undeclared Capability Error Names What Is Missing",
+              "category": "lifecycle",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A -32021 rejection carries error.data.requiredCapabilities naming the capability the client failed to declare.",
+              "error": "check applies to the extension wire only"
+            },
+            {
+              "id": "tasks-cancel-ack-shape",
+              "title": "Cancel Acknowledged With An Empty Result",
+              "category": "lifecycle",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "tasks/cancel is acknowledged with an empty result rather than a task state, and the task's observable status is allowed to remain non-terminal afterwards.",
+              "error": "check applies to the extension wire only"
+            },
+            {
+              "id": "tasks-declaration-hygiene",
+              "title": "Per-Version Declaration Hygiene",
+              "category": "dispatch",
+              "status": "passed",
+              "durationMs": 0,
+              "description": "Outgoing requests carry `params.task` only on the legacy wire and the tasks extension declaration only on the extension wire; a connection with no tasks wire sends neither.",
+              "details": {
+                "details": {
+                  "inspectedRequests": 2,
+                  "wire": "none"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "protocol": {
+      "schemaVersion": 1,
+      "kind": "protocol-conformance",
+      "name": "MCP Protocol Conformance",
+      "passed": false,
+      "outcome": "incomplete",
+      "incompleteReason": "5 of 36 selected check(s) could not run, so this run does not establish conformance (modern-name-header-mismatch, modern-undeclared-capability-error, modern-subscription-ack-precedes-notifications, modern-subscription-filter-and-tagging, modern-subscription-graceful-close): Server exposes no read-only named target (resource or prompt) to probe the Mcp-Name header with No inputRequiredProbe configured: set inputRequiredProbe.toolName to a tool that requests input so the check can prove the -32021 rejection The subscriptions/listen stream carried neither an acknowledgement nor a notification within 5166ms, so the ordering MUST was never exercised The subscriptions/listen stream carried no message within 5166ms, so neither filtering nor tagging could be observed The subscription was still open after 5166ms. A graceful close is server-initiated, so a client-side probe cannot induce one; reported as a skip rather than a failure",
+      "score": {
+        "score": 75,
+        "outcome": "incomplete",
+        "applicable": 23,
+        "passed": 18,
+        "failed": 0,
+        "couldNotRun": 5,
+        "notApplicable": 13,
+        "pending": 8,
+        "advisories": [
+          {
+            "id": "readiness-cache-ttl-useful",
+            "tier": "should"
+          },
+          {
+            "id": "readiness-oauth-iss-advertised",
+            "tier": "should"
+          }
+        ],
+        "advicePointsLost": 4,
+        "protocolVersion": "2026-07-28"
+      },
+      "profile": {
+        "profileId": "mcp-protocol",
+        "profileVersion": "2026-08-21.1",
+        "manifestDigest": "913c189e484015fb5e1c32e239393d85cde7b6f783ce72a90aa70b6f9b865bd6",
+        "checkerVersion": "6.5.0",
+        "protocolVersion": "2026-07-28",
+        "schemaDigest": "7da86b887dc34c8ffa841f2d5c2ce1d3b1b7fcd567d25b429f2e2a8df0e3065a",
+        "pendingCheckIds": [
+          "modern-cache-hint-coverage",
+          "modern-cache-hint-values-valid",
+          "modern-cache-scope-stable-across-pages",
+          "modern-header-names-case-insensitive",
+          "modern-missing-method-header-rejected",
+          "modern-resource-read-no-empty-contents",
+          "modern-tool-output-schema-conformant",
+          "wire-schema-valid"
+        ]
+      },
+      "durationMs": 7816,
+      "groups": [
+        {
+          "id": "mcp-1",
+          "title": "MCP Protocol Conformance",
+          "target": "https://mcp.linear.app/mcp",
+          "passed": false,
+          "durationMs": 7816,
+          "summary": "18/36 checks passed, 0 failed, 5 could not run, 13 not applicable, 8 pending (unscored by profile mcp-protocol@2026-08-21.1)",
+          "cases": [
+            {
+              "id": "server-initialize",
+              "title": "Server Initialize",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Server responds to initialize and reports capabilities.",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "ping",
+              "title": "Ping",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Server responds to ping requests.",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "logging-set-level",
+              "title": "Logging Set Level",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Server accepts logging/setLevel requests.",
+              "error": "Server does not advertise the optional logging capability"
+            },
+            {
+              "id": "completion-complete",
+              "title": "Completion Complete",
+              "category": "core",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Server responds to completion/complete requests.",
+              "error": "Server does not advertise the optional completions capability"
+            },
+            {
+              "id": "modern-client-handshake",
+              "title": "Modern Client Handshake",
+              "category": "core",
+              "status": "passed",
+              "durationMs": 0,
+              "description": "The official client negotiates the modern revision and receives the server identity and capabilities.",
+              "details": {
+                "details": {
+                  "protocolVersion": "2026-07-28",
+                  "transport": "streamable-http",
+                  "serverCapabilities": {
+                    "tools": {
+                      "listChanged": true
+                    }
+                  },
+                  "serverVersion": {
+                    "name": "Linear MCP",
+                    "title": "Linear",
+                    "icons": [
+                      {
+                        "src": "https://static.linear.app/integrations/mcp/icon.svg",
+                        "mimeType": "image/svg+xml"
+                      }
+                    ],
+                    "version": "1.0.0",
+                    "websiteUrl": "https://linear.app"
+                  }
+                }
+              }
+            },
+            {
+              "id": "capabilities-consistent",
+              "title": "Capabilities Consistent",
+              "category": "core",
+              "status": "passed",
+              "durationMs": 0,
+              "description": "Advertised server capabilities match the features actually exposed.",
+              "details": {
+                "details": {
+                  "advertisedCapabilities": [
+                    "tools"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "tools-list",
+              "title": "Tools List",
+              "category": "tools",
+              "status": "passed",
+              "durationMs": 83,
+              "description": "Server lists tools with name, description, and input schema.",
+              "details": {
+                "details": {
+                  "toolCount": 53,
+                  "toolNames": [
+                    "get_attachment",
+                    "prepare_attachment_upload",
+                    "create_attachment_from_upload",
+                    "create_attachment",
+                    "delete_attachment",
+                    "list_agent_skills",
+                    "get_agent_skill",
+                    "list_comments",
+                    "save_comment",
+                    "delete_comment",
+                    "list_cycles",
+                    "get_document",
+                    "list_documents",
+                    "save_document",
+                    "extract_images",
+                    "get_issue",
+                    "list_issues",
+                    "save_issue",
+                    "list_issue_statuses",
+                    "get_issue_status",
+                    "list_issue_labels",
+                    "create_issue_label",
+                    "list_projects",
+                    "get_project",
+                    "save_project",
+                    "list_project_labels",
+                    "list_release_pipelines",
+                    "list_releases",
+                    "get_release",
+                    "save_release",
+                    "list_release_notes",
+                    "get_release_note",
+                    "save_release_note",
+                    "get_diff",
+                    "list_diffs",
+                    "get_diff_threads",
+                    "save_diff_comment",
+                    "resolve_diff_thread",
+                    "delete_diff_comment",
+                    "submit_diff_review",
+                    "merge_diff",
+                    "list_milestones",
+                    "get_milestone",
+                    "save_milestone",
+                    "list_teams",
+                    "get_team",
+                    "list_users",
+                    "get_user",
+                    "get_workspace",
+                    "search_documentation",
+                    "get_status_updates",
+                    "save_status_update",
+                    "delete_status_update"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "tools-input-schemas-valid",
+              "title": "Tool Input Schemas Valid",
+              "category": "tools",
+              "status": "passed",
+              "durationMs": 89,
+              "description": "Every tool's inputSchema has type \"object\" and valid properties/required fields.",
+              "details": {
+                "details": {
+                  "toolCount": 53
+                }
+              }
+            },
+            {
+              "id": "prompts-list",
+              "title": "Prompts List",
+              "category": "prompts",
+              "status": "passed",
+              "durationMs": 0,
+              "description": "Server lists prompts with name and description.",
+              "details": {
+                "details": {
+                  "promptCount": 0,
+                  "promptNames": []
+                }
+              }
+            },
+            {
+              "id": "resources-list",
+              "title": "Resources List",
+              "category": "resources",
+              "status": "passed",
+              "durationMs": 0,
+              "description": "Server lists resources with uri and name.",
+              "details": {
+                "details": {
+                  "resourceCount": 0,
+                  "resourceUris": []
+                }
+              }
+            },
+            {
+              "id": "protocol-invalid-method-error",
+              "title": "Invalid Method Error",
+              "category": "protocol",
+              "status": "passed",
+              "durationMs": 105,
+              "description": "Server returns a valid JSON-RPC error for an unrecognized method name.",
+              "details": {
+                "details": {
+                  "status": 404,
+                  "errorCode": -32601,
+                  "errorMessage": "Method not found"
+                }
+              }
+            },
+            {
+              "id": "localhost-host-rebinding-rejected",
+              "title": "Reject Evil Host Header",
+              "category": "security",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Local servers reject initialize requests with a non-localhost Host/Origin header.",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "localhost-host-valid-accepted",
+              "title": "Accept Valid Local Host Header",
+              "category": "security",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Local servers accept initialize requests with a valid localhost Host/Origin header.",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "server-sse-polling-session",
+              "title": "SSE Polling Session",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Server provides a streamable HTTP session id.",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "server-accepts-multiple-post-streams",
+              "title": "Multiple POST Streams",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "The server accepts multiple concurrent POST requests.",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "server-sse-streams-functional",
+              "title": "Functional SSE Streams",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Concurrent SSE streams remain readable.",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "notification-post-accepted",
+              "title": "Notification POST Accepted",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A POST carrying only a JSON-RPC notification is answered with HTTP 202 Accepted and no body.",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "get-stream-or-405",
+              "title": "GET Opens SSE Or Returns 405",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A GET to the MCP endpoint either opens a text/event-stream response or returns HTTP 405 Method Not Allowed.",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "session-id-visible-ascii",
+              "title": "Session Id Visible ASCII",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "A minted session id contains only visible ASCII characters (0x21 to 0x7E).",
+              "error": "Not applicable to the modern era (run pinned to 2026-07-28)"
+            },
+            {
+              "id": "post-response-content-type",
+              "title": "POST Response Content-Type",
+              "category": "transport",
+              "status": "passed",
+              "durationMs": 214,
+              "description": "The response to a JSON-RPC request carries Content-Type application/json or text/event-stream.",
+              "details": {
+                "details": {
+                  "contentType": "application/json",
+                  "method": "tools/list",
+                  "status": 200
+                }
+              }
+            },
+            {
+              "id": "modern-server-discover",
+              "title": "Modern Server Discovery",
+              "category": "protocol",
+              "status": "passed",
+              "durationMs": 382,
+              "description": "server/discover returns the supported protocol versions, capabilities, and server identity.",
+              "details": {
+                "details": {
+                  "httpStatus": 200,
+                  "supportedVersions": [
+                    "2026-07-28"
+                  ],
+                  "capabilities": [
+                    "tools"
+                  ],
+                  "serverInfo": {
+                    "name": "Linear MCP",
+                    "title": "Linear",
+                    "version": "1.0.0",
+                    "websiteUrl": "https://linear.app",
+                    "icons": [
+                      {
+                        "src": "https://static.linear.app/integrations/mcp/icon.svg",
+                        "mimeType": "image/svg+xml"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "id": "modern-result-type-present",
+              "title": "Modern Result Type",
+              "category": "protocol",
+              "status": "passed",
+              "durationMs": 75,
+              "description": "Every modern result carries the wire member resultType.",
+              "details": {
+                "details": {
+                  "resultTypes": {
+                    "server/discover": "complete",
+                    "tools/list": "complete"
+                  }
+                }
+              }
+            },
+            {
+              "id": "modern-cacheable-result-hints",
+              "title": "Cacheable Result Hints",
+              "category": "protocol",
+              "status": "passed",
+              "durationMs": 0,
+              "description": "Cacheable modern results carry ttlMs and cacheScope.",
+              "details": {
+                "details": {
+                  "cacheHints": {
+                    "server/discover": {
+                      "ttlMs": 0,
+                      "cacheScope": "private"
+                    },
+                    "tools/list": {
+                      "ttlMs": 0,
+                      "cacheScope": "private"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "modern-protocol-version-header-mismatch",
+              "title": "Protocol Version Header Mismatch",
+              "category": "protocol",
+              "status": "passed",
+              "durationMs": 65,
+              "description": "A MCP-Protocol-Version header disagreeing with the request envelope is rejected with HTTP 400 and JSON-RPC -32020.",
+              "details": {
+                "details": {
+                  "httpStatus": 400,
+                  "jsonRpcCode": -32020,
+                  "jsonRpcMessage": "Bad Request: the request headers and body disagree: the body envelope names protocol version 2026-07-28 but the MCP-Protocol-Version header names 2025-11-25"
+                }
+              }
+            },
+            {
+              "id": "modern-method-header-mismatch",
+              "title": "Mcp-Method Header Mismatch",
+              "category": "protocol",
+              "status": "passed",
+              "durationMs": 96,
+              "description": "An Mcp-Method header disagreeing with the body method is rejected with HTTP 400 and JSON-RPC -32020.",
+              "details": {
+                "details": {
+                  "httpStatus": 400,
+                  "jsonRpcCode": -32020,
+                  "jsonRpcMessage": "Bad Request: the request headers and body disagree: the body names method server/discover but the Mcp-Method header names tools/list"
+                }
+              }
+            },
+            {
+              "id": "modern-name-header-mismatch",
+              "title": "Mcp-Name Header Mismatch",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+              "error": "Server exposes no read-only named target (resource or prompt) to probe the Mcp-Name header with"
+            },
+            {
+              "id": "modern-missing-method-header-rejected",
+              "title": "Missing Mcp-Method Header Rejected",
+              "category": "protocol",
+              "status": "passed",
+              "pending": true,
+              "durationMs": 60,
+              "description": "A request that omits the required Mcp-Method header is rejected with HTTP 400 and JSON-RPC -32020.",
+              "details": {
+                "details": {
+                  "httpStatus": 400,
+                  "jsonRpcCode": -32020,
+                  "jsonRpcMessage": "Bad Request: the request headers and body disagree: the body names method server/discover but the required Mcp-Method header is absent"
+                }
+              }
+            },
+            {
+              "id": "modern-header-names-case-insensitive",
+              "title": "Header Names Are Case-Insensitive",
+              "category": "protocol",
+              "status": "passed",
+              "pending": true,
+              "durationMs": 118,
+              "description": "The SEP-2243 standard headers are accepted under any case, as RFC 9110 field names require.",
+              "details": {
+                "details": {
+                  "httpStatus": 200,
+                  "sentHeaderNames": [
+                    "cOnTeNt-TyPe",
+                    "aCcEpT",
+                    "mCp-PrOtOcOl-VeRsIoN",
+                    "mCp-MeThOd"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "modern-unsupported-version-error",
+              "title": "Unsupported Envelope Version",
+              "category": "protocol",
+              "status": "passed",
+              "durationMs": 81,
+              "description": "An unsupported envelope protocol version is rejected with JSON-RPC -32022 naming the supported versions.",
+              "details": {
+                "details": {
+                  "httpStatus": 400,
+                  "jsonRpcCode": -32022,
+                  "jsonRpcMessage": "Unsupported protocol version: 1999-01-01",
+                  "supportedVersions": [
+                    "2026-07-28"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "modern-undeclared-capability-error",
+              "title": "Undeclared Client Capability",
+              "category": "protocol",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
+              "error": "No inputRequiredProbe configured: set inputRequiredProbe.toolName to a tool that requests input so the check can prove the -32021 rejection"
+            },
+            {
+              "id": "modern-cache-hint-coverage",
+              "title": "Cache Hints On Every Cacheable Operation",
+              "category": "protocol",
+              "status": "passed",
+              "pending": true,
+              "durationMs": 150,
+              "description": "All six operations the caching utility names — server/discover, tools/list, prompts/list, resources/list, resources/templates/list, resources/read — carry ttlMs and cacheScope on a complete result.",
+              "details": {
+                "details": {
+                  "cacheHints": {
+                    "server/discover": {
+                      "ttlMs": 0,
+                      "cacheScope": "private"
+                    },
+                    "tools/list": {
+                      "ttlMs": 0,
+                      "cacheScope": "private"
+                    }
+                  },
+                  "unprobed": [],
+                  "notApplicable": [
+                    {
+                      "method": "prompts/list",
+                      "reason": "server does not advertise the prompts capability"
+                    },
+                    {
+                      "method": "resources/list",
+                      "reason": "server does not advertise the resources capability"
+                    },
+                    {
+                      "method": "resources/templates/list",
+                      "reason": "server does not advertise the resources capability"
+                    },
+                    {
+                      "method": "resources/read",
+                      "reason": "server does not advertise the resources capability"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "modern-cache-hint-values-valid",
+              "title": "Cache Hint Values Valid",
+              "category": "protocol",
+              "status": "passed",
+              "pending": true,
+              "durationMs": 0,
+              "description": "ttlMs is an integer >= 0 and cacheScope is exactly \"public\" or \"private\".",
+              "details": {
+                "details": {
+                  "cacheHints": {
+                    "server/discover": {
+                      "ttlMs": 0,
+                      "cacheScope": "private"
+                    },
+                    "tools/list": {
+                      "ttlMs": 0,
+                      "cacheScope": "private"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "modern-cache-scope-stable-across-pages",
+              "title": "Cache Scope Stable Across Pages",
+              "category": "protocol",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Every page of a paginated list response carries the same cacheScope as the first.",
+              "error": "No listing returned a second page, so page-to-page cacheScope consistency has nothing to compare"
+            },
+            {
+              "id": "modern-resource-read-no-empty-contents",
+              "title": "No Empty Contents For A Missing Resource",
+              "category": "resources",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Reading a non-existent resource never answers with an empty contents array, which cannot be told apart from an existing but empty resource.",
+              "error": "Server does not advertise the resources capability"
+            },
+            {
+              "id": "modern-tool-output-schema-conformant",
+              "title": "Tool Output Schema Honored",
+              "category": "tools",
+              "status": "skipped",
+              "pending": true,
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "For every operator-supplied fixture call whose tool declares an outputSchema, the result's structuredContent validates against that schema.",
+              "error": "No tools/call fixtures configured: set fixtures.toolCalls to tools that are safe to execute so the declared outputSchema can be checked against a real result"
+            },
+            {
+              "id": "modern-removed-methods-not-found",
+              "title": "Removed Methods Rejected",
+              "category": "protocol",
+              "status": "passed",
+              "durationMs": 340,
+              "description": "Methods removed by the 2026 revision answer JSON-RPC -32601 with HTTP 404.",
+              "details": {
+                "details": {
+                  "removedMethods": {
+                    "initialize": {
+                      "httpStatus": 404,
+                      "jsonRpcCode": -32601
+                    },
+                    "ping": {
+                      "httpStatus": 404,
+                      "jsonRpcCode": -32601
+                    },
+                    "logging/setLevel": {
+                      "httpStatus": 404,
+                      "jsonRpcCode": -32601
+                    },
+                    "resources/subscribe": {
+                      "httpStatus": 404,
+                      "jsonRpcCode": -32601
+                    },
+                    "resources/unsubscribe": {
+                      "httpStatus": 404,
+                      "jsonRpcCode": -32601
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "modern-resource-not-found-invalid-params",
+              "title": "Resource Not Found",
+              "category": "resources",
+              "status": "skipped",
+              "skipReason": "not-applicable",
+              "durationMs": 0,
+              "description": "Reading an unknown resource answers in-band JSON-RPC -32602 on HTTP 200.",
+              "error": "Server does not advertise the resources capability"
+            },
+            {
+              "id": "modern-logs-require-log-level",
+              "title": "Logs Require A Log Level",
+              "category": "core",
+              "status": "passed",
+              "durationMs": 78,
+              "description": "No log notifications are emitted for a request that carried no modern log level.",
+              "details": {
+                "details": {
+                  "logNotificationCount": 0,
+                  "evidence": "No logProbe configured: asserted against an ordinary request, which cannot show the server logs at all"
+                }
+              }
+            },
+            {
+              "id": "modern-subscription-ack-precedes-notifications",
+              "title": "Subscription Acknowledgement Ordering",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "A subscriptions/listen stream acknowledges before it emits any notification.",
+              "error": "The subscriptions/listen stream carried neither an acknowledgement nor a notification within 5166ms, so the ordering MUST was never exercised",
+              "details": {
+                "details": {
+                  "subscriptionId": 8000,
+                  "requestedFilter": {
+                    "toolsListChanged": true
+                  },
+                  "messageCount": 0,
+                  "streamOutcome": "still-open",
+                  "observedMs": 5166,
+                  "ackIndex": -1,
+                  "firstNotificationIndex": -1
+                }
+              }
+            },
+            {
+              "id": "modern-subscription-filter-and-tagging",
+              "title": "Subscription Filtering And Tagging",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "A subscription emits only the requested notification types and tags every message with the subscription id.",
+              "error": "The subscriptions/listen stream carried no message within 5166ms, so neither filtering nor tagging could be observed",
+              "details": {
+                "details": {
+                  "subscriptionId": 8000,
+                  "requestedFilter": {
+                    "toolsListChanged": true
+                  },
+                  "messageCount": 0,
+                  "streamOutcome": "still-open",
+                  "observedMs": 5166
+                }
+              }
+            },
+            {
+              "id": "modern-subscription-graceful-close",
+              "title": "Subscription Graceful Close",
+              "category": "transport",
+              "status": "skipped",
+              "skipReason": "could-not-run",
+              "durationMs": 0,
+              "description": "Closing a subscription gracefully returns the subscriptions/listen completion result.",
+              "error": "The subscription was still open after 5166ms. A graceful close is server-initiated, so a client-side probe cannot induce one; reported as a skip rather than a failure",
+              "details": {
+                "details": {
+                  "subscriptionId": 8000,
+                  "requestedFilter": {
+                    "toolsListChanged": true
+                  },
+                  "messageCount": 0,
+                  "streamOutcome": "still-open",
+                  "observedMs": 5166
+                }
+              }
+            },
+            {
+              "id": "tools-x-mcp-header-declarations-valid",
+              "title": "x-mcp-header Declarations Valid",
+              "category": "tools",
+              "status": "passed",
+              "durationMs": 110,
+              "description": "Every published tool's SEP-2243 x-mcp-header declarations satisfy the spec's constraints: statically reachable through a chain of `properties`, an RFC 9110 token name, a primitive type, and case-insensitively unique.",
+              "details": {
+                "details": {
+                  "toolCount": 53,
+                  "declaringTools": 0
+                }
+              }
+            },
+            {
+              "id": "modern-no-session-id",
+              "title": "No Session Id Minted",
+              "category": "transport",
+              "status": "passed",
+              "durationMs": 0,
+              "description": "A modern server never mints an Mcp-Session-Id.",
+              "details": {
+                "details": {
+                  "inspectedResponses": 16
+                }
+              }
+            },
+            {
+              "id": "wire-schema-valid",
+              "title": "Wire Schema Valid",
+              "category": "protocol",
+              "status": "failed",
+              "pending": true,
+              "durationMs": 20,
+              "description": "Every JSON-RPC message the run observed validates against the protocol revision's published JSON Schema, with responses graded against their method's result definition.",
+              "error": "2 observed message(s) do not match the 2026-07-28 schema: GET https://mcp.linear.app/.well-known/oauth-protected-resource [JSONRPCMessage] (root) must have required property 'id' {\"missingProperty\":\"id\"}; (root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}; (root) must have required property 'method' {\"missingProperty\":\"method\"}; (root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}; (root) must have required property 'method' {\"missingProperty\":\"method\"}; (root) must have required property 'id' {\"missingProperty\":\"id\"}; (root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}; (root) must have required property 'result' {\"missingProperty\":\"result\"}; (root) must have required property 'error' {\"missingProperty\":\"error\"}; (root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}; (root) must match a schema in anyOf | GET https://mcp.linear.app/.well-known/oauth-authorization-server [JSONRPCMessage] (root) must have required property 'id' {\"missingProperty\":\"id\"}; (root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}; (root) must have required property 'method' {\"missingProperty\":\"method\"}; (root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}; (root) must have required property 'method' {\"missingProperty\":\"method\"}; (root) must have required property 'id' {\"missingProperty\":\"id\"}; (root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}; (root) must have required property 'result' {\"missingProperty\":\"result\"}; (root) must have required property 'error' {\"missingProperty\":\"error\"}; (root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}; (root) must match a schema in anyOf",
+              "details": {
+                "details": {
+                  "protocolVersion": "2026-07-28",
+                  "extensionIds": [],
+                  "schemaDigest": "7da86b887dc34c8ffa841f2d5c2ce1d3b1b7fcd567d25b429f2e2a8df0e3065a",
+                  "messagesValidated": 31,
+                  "methodCorrelated": 16,
+                  "violationCount": 2,
+                  "promptFixturesDriven": 0,
+                  "violations": [
+                    {
+                      "origin": "GET https://mcp.linear.app/.well-known/oauth-protected-resource",
+                      "definition": "JSONRPCMessage",
+                      "errors": [
+                        "(root) must have required property 'id' {\"missingProperty\":\"id\"}",
+                        "(root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}",
+                        "(root) must have required property 'method' {\"missingProperty\":\"method\"}",
+                        "(root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}",
+                        "(root) must have required property 'method' {\"missingProperty\":\"method\"}",
+                        "(root) must have required property 'id' {\"missingProperty\":\"id\"}",
+                        "(root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}",
+                        "(root) must have required property 'result' {\"missingProperty\":\"result\"}",
+                        "(root) must have required property 'error' {\"missingProperty\":\"error\"}",
+                        "(root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}",
+                        "(root) must match a schema in anyOf"
+                      ]
+                    },
+                    {
+                      "origin": "GET https://mcp.linear.app/.well-known/oauth-authorization-server",
+                      "definition": "JSONRPCMessage",
+                      "errors": [
+                        "(root) must have required property 'id' {\"missingProperty\":\"id\"}",
+                        "(root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}",
+                        "(root) must have required property 'method' {\"missingProperty\":\"method\"}",
+                        "(root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}",
+                        "(root) must have required property 'method' {\"missingProperty\":\"method\"}",
+                        "(root) must have required property 'id' {\"missingProperty\":\"id\"}",
+                        "(root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}",
+                        "(root) must have required property 'result' {\"missingProperty\":\"result\"}",
+                        "(root) must have required property 'error' {\"missingProperty\":\"error\"}",
+                        "(root) must have required property 'jsonrpc' {\"missingProperty\":\"jsonrpc\"}",
+                        "(root) must match a schema in anyOf"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "outcome": "failed",
+  "score": {
+    "score": 74,
+    "outcome": "failed",
+    "applicable": 26,
+    "passed": 20,
+    "failed": 1,
+    "couldNotRun": 5,
+    "notApplicable": 25,
+    "pending": 14,
+    "advisories": [
+      {
+        "id": "readiness-cache-ttl-useful",
+        "tier": "should"
+      },
+      {
+        "id": "readiness-oauth-iss-advertised",
+        "tier": "should"
+      }
+    ],
+    "advicePointsLost": 4,
+    "protocolVersion": "2026-07-28"
+  },
+  "durationMs": 7817,
+  "protocolVersion": "2026-07-28",
+  "engineVersion": "4.0.0"
+}

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Authentication required</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --score-bg: #080605;
+        --score-fg: #f4ede8;
+        --score-muted: #8a7e78;
+        --score-primary: #ee362f;
+        --score-primary-fg: #1a0a08;
+        --score-surface: #14100e;
+        --score-border: #2a2420;
+        --score-card: #090504d1;
+      }
+      body {
+        font-family: "IBM Plex Sans", Helvetica, sans-serif;
+        font-synthesis: none;
+      }
+    </style>
+  </head>
+  <body class="min-h-dvh bg-[var(--score-bg)] text-[var(--score-fg)] antialiased">
+    <div class="relative isolate flex min-h-dvh flex-col overflow-x-clip">
+      <div class="pointer-events-none absolute inset-x-0 bottom-0 h-[120px] bg-[#030303]" aria-hidden="true">
+        <div class="absolute -top-[60px] right-[-80px] h-[720px] w-[720px] rounded-full bg-[#EE362F38]"></div>
+        <div class="absolute top-[15px] right-[180px] h-[420px] w-[420px] rounded-full bg-[#E0785659]"></div>
+      </div>
+      <header class="relative z-10 flex h-[54px] items-center px-6 pt-8 md:px-12">
+        <img src="./mcpjam-wordmark.svg" width="95" height="15" alt="MCPJam" />
+      </header>
+      <main class="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-10 px-6 py-10 md:px-12 lg:flex-row lg:items-center lg:justify-between">
+        <section class="flex w-full max-w-[624px] flex-col gap-5">
+          <h1 class="font-[Barlow_Condensed,sans-serif] text-[clamp(2.5rem,6vw,4.5rem)] font-extrabold leading-[0.95] tracking-tight">
+            This server requires authentication.
+          </h1>
+          <p class="text-lg leading-7">
+            We can't check what a server does for an authorized client without being one. Authorizing sends you to the server's own login and brings you straight back here to finish the scan.
+          </p>
+          <a href="#" class="inline-flex h-12 w-fit items-center rounded-sm bg-[var(--score-primary)] px-5 text-[15px] font-semibold text-[var(--score-primary-fg)]">
+            Authorize and continue
+          </a>
+        </section>
+        <aside class="flex w-full flex-col gap-4 rounded-md border border-[var(--score-border)] bg-[var(--score-card)] p-6 lg:w-[480px]" aria-hidden="true">
+          <div class="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--score-primary)]">Overall</div>
+          <div class="flex items-baseline justify-between">
+            <div class="font-[IBM_Plex_Mono,monospace] text-[13px] text-[var(--score-muted)]">your server</div>
+            <div class="font-[Barlow_Condensed,sans-serif] text-[64px] font-extrabold leading-none text-[var(--score-primary)]">—</div>
+          </div>
+          <p class="text-xs text-[var(--score-muted)]">Scores appear on your private link.</p>
+        </aside>
+      </main>
+    </div>
+  </body>
+</html>

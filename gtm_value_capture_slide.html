@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MCPJam — GTM · How we capture value</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --paper:   #F6F3EC;
+    --paper-2: #FBFAF5;
+    --ink:     #1A1714;
+    --ink-soft:#403A32;
+    --muted:   #756C5F;
+    --dim:     #A39A8A;
+    --line:    #E0D9CB;
+    --line-2:  #D2C9B7;
+    --slate:   #8A93A0;   /* free  */
+    --teal:    #2C6E68;   /* team  */
+    --teal-bg: #E6EFED;
+    --gold:    #B98A33;   /* enterprise / value */
+    --gold-soft:#C9A24a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{
+    background:#E4DFD3;
+    min-height:100%;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:34px 22px;
+    font-family:'Hanken Grotesk',sans-serif;
+    color:var(--ink);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  }
+  .mono{font-family:'JetBrains Mono',monospace}
+
+  /* ===== SLIDE ===== */
+  .slide{
+    position:relative;
+    width:min(95vw,1280px);
+    aspect-ratio:16/9;
+    background:
+      radial-gradient(120% 80% at 85% 110%, rgba(185,138,51,0.10), transparent 55%),
+      linear-gradient(180deg,var(--paper-2),var(--paper));
+    border:1px solid var(--line-2);
+    border-radius:14px;
+    box-shadow:0 30px 90px -34px rgba(40,30,15,0.5);
+    overflow:hidden;
+    padding:clamp(20px,2.7vw,40px) clamp(24px,3vw,46px);
+    display:flex;flex-direction:column;
+    isolation:isolate;
+  }
+  .slide::before{ /* faint paper grain */
+    content:"";position:absolute;inset:0;z-index:-1;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+    opacity:0.04;mix-blend-mode:multiply;
+  }
+
+  /* ===== HEADER ===== */
+  .kicker{
+    display:flex;align-items:center;gap:11px;
+    font-family:'JetBrains Mono',monospace;font-size:clamp(9px,0.9vw,11.5px);
+    letter-spacing:0.28em;text-transform:uppercase;color:var(--gold);font-weight:500;
+  }
+  .kicker .rule{flex:0 0 34px;height:1px;background:linear-gradient(90deg,var(--gold),transparent)}
+  h1{
+    font-family:'Fraunces',serif;font-weight:600;
+    font-size:clamp(22px,3.15vw,44px);line-height:1.04;letter-spacing:-0.015em;
+    margin:clamp(8px,0.9vw,13px) 0 clamp(6px,0.6vw,9px);max-width:21ch;
+  }
+  h1 em{font-style:normal;color:var(--gold);}
+  .sub{font-size:clamp(11px,1.18vw,15.5px);line-height:1.44;color:var(--muted);max-width:74ch}
+  .sub b{color:var(--ink-soft);font-weight:600}
+
+  /* ===== FUNNEL ===== */
+  .funnel-wrap{
+    flex:1 1 auto;min-height:0;
+    margin-top:clamp(12px,1.4vw,20px);
+    display:flex;gap:clamp(10px,1.1vw,16px);align-items:stretch;
+  }
+  /* vertical axis labels */
+  .axis{display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 0;flex:0 0 auto;}
+  .axis span{
+    writing-mode:vertical-rl;transform:rotate(180deg);
+    font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:0.18em;text-transform:uppercase;
+    color:var(--dim);white-space:nowrap;
+  }
+  .axis.r span{transform:none;color:var(--gold);}
+  .funnel{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;gap:clamp(3px,0.5vw,7px);min-width:0;}
+
+  /* tier band */
+  .band{
+    position:relative;align-self:center;
+    border-radius:11px;border:1px solid var(--line-2);
+    background:var(--paper-2);
+    display:grid;grid-template-columns:200px 1fr auto;align-items:center;gap:clamp(12px,1.4vw,24px);
+    padding:clamp(11px,1.2vw,18px) clamp(14px,1.5vw,24px);
+    box-shadow:0 6px 18px -12px rgba(40,30,15,0.3);
+  }
+  .band .tier{display:flex;flex-direction:column;gap:4px}
+  .band .tag{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:0.16em;text-transform:uppercase;color:var(--muted)}
+  .band .name{font-family:'Fraunces',serif;font-weight:600;font-size:clamp(15px,1.65vw,23px);line-height:1;}
+  .band .name small{font-family:'Hanken Grotesk',sans-serif;font-weight:600;font-size:0.62em;color:var(--muted);display:block;margin-top:3px;letter-spacing:0}
+  .band .desc{font-size:clamp(10.5px,1.08vw,14px);line-height:1.4;color:var(--ink-soft)}
+  .band .right{display:flex;flex-direction:column;align-items:flex-end;gap:6px;text-align:right;white-space:nowrap}
+  .band .price{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(12px,1.25vw,16px)}
+  .band .proof{
+    font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:0.04em;
+    color:var(--muted);border:1px solid var(--line-2);border-radius:20px;padding:3px 10px;
+    display:inline-flex;align-items:center;gap:6px;
+  }
+  .band .proof .pip{width:6px;height:6px;border-radius:50%;background:currentColor}
+
+  /* tier-specific */
+  .band.free{width:100%;border-left:4px solid var(--slate)}
+  .band.free .tag,.band.free .proof{color:var(--slate)}
+  .band.team{width:82%;border-left:4px solid var(--teal);background:linear-gradient(180deg,var(--teal-bg),var(--paper-2))}
+  .band.team .tag,.band.team .price,.band.team .proof{color:var(--teal)}
+  .band.team .name{color:#1f4f4a}
+  .band.ent{width:64%;background:linear-gradient(180deg,#211D18,#17130F);border:1px solid #3a3128;border-left:4px solid var(--gold)}
+  .band.ent .name{color:#F6F1E6}.band.ent .desc{color:#C6BBA6}
+  .band.ent .tag{color:var(--gold-soft)}.band.ent .price{color:var(--gold-soft)}
+  .band.ent .name small{color:#9a8f7c}
+  .band.ent .proof{color:var(--gold-soft);border-color:#473c2c}
+
+  /* gate between bands */
+  .gate{align-self:center;display:flex;flex-direction:column;align-items:center;gap:2px;}
+  .gate .pill{
+    display:inline-flex;align-items:center;gap:9px;
+    font-family:'JetBrains Mono',monospace;font-size:clamp(9.5px,1.02vw,13px);font-weight:700;
+    color:var(--ink);background:var(--paper-2);
+    border:1.5px solid var(--gold);border-radius:30px;padding:5px 15px;
+    letter-spacing:0.02em;box-shadow:0 3px 10px -4px rgba(185,138,51,0.4);
+  }
+  .gate .pill .arw{color:var(--gold);font-size:1.1em}
+  .gate .pill .lab{color:var(--gold);text-transform:uppercase;letter-spacing:0.12em;font-size:0.78em}
+  .gate .why{font-family:'JetBrains Mono',monospace;font-size:9.5px;color:var(--muted);letter-spacing:0.01em;text-align:center;max-width:62ch}
+
+  /* entrance */
+  .rv{opacity:0;transform:translateY(12px);animation:rise .6s cubic-bezier(.2,.7,.2,1) forwards}
+  @keyframes rise{to{opacity:1;transform:none}}
+  .a1{animation-delay:.04s}.a2{animation-delay:.13s}.a3{animation-delay:.22s}
+  .a4{animation-delay:.34s}.a5{animation-delay:.44s}.a6{animation-delay:.54s}.a7{animation-delay:.64s}.a8{animation-delay:.74s}
+
+  .draftnote{width:min(95vw,1280px);margin-top:14px;font-size:11px;color:#7d7464;line-height:1.6;border-left:2px solid #c3b9a6;padding-left:13px}
+  .draftnote b{color:#574e40;font-weight:700}
+  .draftnote .lk{color:#b07b2a}
+
+  @media(max-width:820px){
+    .band{grid-template-columns:1fr;gap:8px}
+    .band .right{align-items:flex-start;text-align:left}
+    .axis{display:none}
+  }
+</style>
+</head>
+<body>
+
+<div class="slide">
+
+  <!-- HEADER -->
+  <span class="kicker rv a1">Go-to-market · How we capture value<span class="rule"></span></span>
+  <h1 class="rv a2">We monetize the moment MCP goes to <em>production</em></h1>
+  <p class="sub rv a3">Open source puts MCPJam in <b>35,000 developers'</b> workflows for free — that's distribution, not the product. They convert to paid the instant MCP ships to real users and needs <b>evals, governance, and security</b> a desktop tool can't provide.</p>
+
+  <!-- FUNNEL -->
+  <div class="funnel-wrap">
+    <div class="axis l rv a3"><span>↑ more accounts</span><span>fewer accounts ↓</span></div>
+
+    <div class="funnel">
+
+      <!-- FREE -->
+      <div class="band free rv a4">
+        <div class="tier">
+          <span class="tag">Distribution · the wedge</span>
+          <span class="name">Free<small>OSS Inspector</small></span>
+        </div>
+        <div class="desc">The open-source Inspector — connect to any MCP server, debug and test tools locally. Single-player, runs on your laptop.</div>
+        <div class="right">
+          <span class="price">$0</span>
+          <span class="proof"><span class="pip"></span>35,000 developers</span>
+        </div>
+      </div>
+
+      <!-- GATE 1 -->
+      <div class="gate rv a5">
+        <span class="pill"><span class="arw">▼</span><span class="lab">Upgrade to Team when</span> MCP ships to production</span>
+        <span class="why">can't risk regressions · evals must run in CI/CD on every PR · more than one engineer</span>
+      </div>
+
+      <!-- TEAM -->
+      <div class="band team rv a6">
+        <div class="tier">
+          <span class="tag">First revenue</span>
+          <span class="name">Team<small>Evals in CI/CD</small></span>
+        </div>
+        <div class="desc">Hosted evals wired into CI/CD, regression tracking, multi-model testing, and a shared workspace for the whole team.</div>
+        <div class="right">
+          <span class="price">$ / seat + $ / eval-run</span>
+          <span class="proof"><span class="pip"></span>design partners in pilot</span>
+        </div>
+      </div>
+
+      <!-- GATE 2 -->
+      <div class="gate rv a7">
+        <span class="pill"><span class="arw">▼</span><span class="lab">Upgrade to Enterprise when</span> security &amp; scale gate the buy</span>
+        <span class="why">procurement requires SSO · RBAC · audit logs · must run on-prem / in-VPC · SOC 2 · rolling out across many teams</span>
+      </div>
+
+      <!-- ENTERPRISE -->
+      <div class="band ent rv a8">
+        <div class="tier">
+          <span class="tag">Expansion · ARR</span>
+          <span class="name">Enterprise<small>Governed platform</small></span>
+        </div>
+        <div class="desc">Everything in Team, plus SSO/SAML, RBAC, audit logs, on-prem / VPC deploy, SOC 2, SCIM, and a support SLA.</div>
+        <div class="right">
+          <span class="price">Seat-based ARR · 20 → 100 → 500+</span>
+          <span class="proof"><span class="pip"></span>pilots in security review</span>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="axis r rv a3"><span>$ value /</span><span>account ↓</span></div>
+  </div>
+
+</div>
+
+<!-- draft note — not part of the slide; delete before export -->
+<p class="draftnote">
+  <b>DRAFT — internal notes (not for the deck):</b>
+  Tier triggers &amp; enterprise requirements are sourced from real customer signals (Asana security review, Zillow self-hosted + Okta day-1, the 20→100→500 seat plan, the internal enterprise-readiness checklist).
+  <span class="lk">Names anonymized</span> — "design partners / pilots in security review" stands in for Zillow, IBM, Asana, Accenture, HeyGen, N-able until name-usage permission is approved; swap in real logos once cleared.
+  Confirm the <b>35,000 developers</b> figure and decide whether to show a hard ACV band on Enterprise.
+</p>
+
+</body>
+</html>

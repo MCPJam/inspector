@@ -1,0 +1,23 @@
+sequenceDiagram
+  participant U as SDK or UI
+  participant C as Convex
+  participant I as Inspector server
+  participant E as E2B sandbox
+  participant P as Model proxy
+  participant M as MCP server
+  U->>C: run test against saved host
+  C->>C: ensureHostConfigV2: harness requires computer
+  C->>C: feature gate per harness id
+  C->>E: create ephemeral evalSandbox
+  C->>C: mint 30 min model lease
+  C->>E: install lease in egress header transform
+  U->>I: chat-v2 turn, engine = harness:claude-code
+  I->>C: acquire harness session lease, heartbeat
+  I->>E: spawn CLI, base URL = model proxy
+  E->>P: model request, lease header added outside VM
+  P->>P: meter spend, debit credits
+  P-->>E: completion via Vercel AI Gateway
+  E->>M: tool calls through signed MCP proxy
+  I->>C: write testIteration, evalHarnessToolCalls, traces
+  C->>E: pause or reap sandbox
+  C-->>U: result, engine = harness:claude-code

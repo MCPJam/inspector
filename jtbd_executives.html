@@ -1,0 +1,474 @@
+<title>The Executive Hire</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Archivo:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<style>
+:root{
+  --ground:#F6F6F4;--panel:#FFFFFF;--sunk:#EDEEEC;
+  --ink:#1A1D24;--ink-soft:#4A5060;--ink-faint:#787F90;
+  --rule:#D9DBD8;--rule-soft:#E7E8E5;
+  --accent:#2A3A6B;--accent-soft:#E3E6F0;
+  --for:#2F7A54;--for-soft:#E2EFE8;
+  --against:#A93B34;--against-soft:#F6E5E3;
+  --measure:70ch;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ground:#14161B;--panel:#1B1E25;--sunk:#22262E;
+    --ink:#ECEDEF;--ink-soft:#A8AEBD;--ink-faint:#7B8293;
+    --rule:#333842;--rule-soft:#282D36;
+    --accent:#9AAEE8;--accent-soft:#242B3D;
+    --for:#6FC79A;--for-soft:#1C2E26;
+    --against:#E58B82;--against-soft:#33211F;
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#14161B;--panel:#1B1E25;--sunk:#22262E;
+  --ink:#ECEDEF;--ink-soft:#A8AEBD;--ink-faint:#7B8293;
+  --rule:#333842;--rule-soft:#282D36;
+  --accent:#9AAEE8;--accent-soft:#242B3D;
+  --for:#6FC79A;--for-soft:#1C2E26;
+  --against:#E58B82;--against-soft:#33211F;
+}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:17.5px;line-height:1.68;-webkit-font-smoothing:antialiased;}
+.wrap{max-width:1080px;margin:0 auto;padding:0 28px 100px;}
+h1,h2,h3,h4{font-family:"Newsreader",Georgia,serif;font-weight:500;text-wrap:balance;margin:0;line-height:1.16;}
+p{margin:0;}
+.eyebrow{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint);font-weight:500;}
+
+.mast{padding:76px 0 46px;}
+.mast h1{font-size:clamp(2.7rem,5.8vw,4.2rem);letter-spacing:-.02em;margin:20px 0 0;max-width:18ch;}
+.mast .sub{font-family:"Newsreader",Georgia,serif;font-style:italic;font-size:clamp(1.15rem,2.2vw,1.4rem);color:var(--ink-soft);margin-top:18px;max-width:52ch;line-height:1.5;}
+
+.metajob{margin-top:44px;padding:40px 44px;background:var(--panel);border:1px solid var(--rule);}
+.metajob blockquote{margin:14px 0 0;font-family:"Newsreader",Georgia,serif;font-size:clamp(1.45rem,3vw,2.05rem);line-height:1.34;letter-spacing:-.01em;text-wrap:balance;}
+.metajob .after{margin-top:20px;color:var(--ink-soft);font-size:1.02rem;max-width:60ch;}
+
+.tbl-scroll{overflow-x:auto;margin-top:30px;}
+table{border-collapse:collapse;width:100%;min-width:520px;}
+th,td{text-align:left;padding:14px 18px;border-bottom:1px solid var(--rule-soft);vertical-align:top;}
+th{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500;font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);border-bottom:1px solid var(--rule);}
+td{font-size:1rem;color:var(--ink-soft);}
+td:first-child{color:var(--ink);font-weight:500;}
+tr:last-child td{border-bottom:none;}
+.macro{margin-top:26px;max-width:var(--measure);font-size:1.04rem;color:var(--ink-soft);}
+
+.nav{display:flex;flex-wrap:wrap;gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:40px;}
+.nav a{flex:1 1 200px;background:var(--panel);padding:20px 24px;text-decoration:none;color:var(--ink);display:flex;flex-direction:column;gap:6px;}
+.nav a:hover,.nav a:focus-visible{background:var(--accent-soft);outline:none;}
+.nav a .r{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:600;}
+.nav a .t{font-family:"Newsreader",Georgia,serif;font-size:1.1rem;color:var(--ink-soft);line-height:1.35;}
+
+.persona{margin-top:96px;padding-top:40px;border-top:3px solid var(--ink);}
+.persona > h2{font-size:clamp(2rem,4vw,2.8rem);letter-spacing:-.02em;}
+.oneliner{margin-top:22px;font-family:"Newsreader",Georgia,serif;font-size:clamp(1.5rem,3.2vw,2.1rem);line-height:1.36;color:var(--accent);max-width:22ch;text-wrap:balance;}
+
+.block{margin-top:52px;}
+.block > h3{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.74rem;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint);font-weight:600;padding-bottom:14px;border-bottom:1px solid var(--rule);}
+
+.jobstate{margin-top:24px;padding:30px 34px;background:var(--sunk);font-family:"Newsreader",Georgia,serif;font-size:clamp(1.2rem,2.4vw,1.42rem);line-height:1.52;color:var(--ink);max-width:76ch;}
+
+.split{display:grid;grid-template-columns:1fr 1.5fr;gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:24px;}
+.half{background:var(--panel);padding:28px 30px;}
+.half .lab{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.68rem;letter-spacing:.13em;text-transform:uppercase;font-weight:600;color:var(--ink-faint);}
+.half .val{margin-top:12px;font-family:"Newsreader",Georgia,serif;font-size:1.42rem;line-height:1.3;color:var(--ink);}
+.half.real .lab{color:var(--accent);}
+.half p{margin-top:14px;font-size:.98rem;color:var(--ink-soft);}
+
+.dims{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:24px;}
+.dim{background:var(--panel);padding:28px 26px;}
+.dim h4{font-family:"Newsreader",Georgia,serif;font-size:1.3rem;color:var(--ink);}
+.dim p{margin-top:12px;font-size:1rem;color:var(--ink-soft);}
+.dim p + p{margin-top:14px;}
+
+.prose{margin-top:24px;max-width:var(--measure);font-size:1.04rem;color:var(--ink-soft);}
+.prose + .prose{margin-top:18px;}
+
+.quotes{margin-top:8px;}
+.q{padding:30px 0;border-bottom:1px solid var(--rule-soft);}
+.q:last-child{border-bottom:none;}
+.q .who{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:600;line-height:1.6;}
+.q .said{margin-top:14px;font-family:"Newsreader",Georgia,serif;font-size:1.3rem;line-height:1.45;color:var(--ink);max-width:60ch;}
+.q .said.plain{font-family:"Archivo",sans-serif;font-size:1.04rem;line-height:1.62;color:var(--ink-soft);}
+
+.cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:24px;}
+.case{background:var(--panel);padding:28px 28px;}
+.case h4{font-family:"Newsreader",Georgia,serif;font-size:1.22rem;color:var(--ink);line-height:1.32;}
+.case p{margin-top:12px;font-size:.98rem;color:var(--ink-soft);}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:24px;}
+.stat{background:var(--panel);padding:24px 22px;}
+.stat .v{font-family:"Newsreader",Georgia,serif;font-size:2.3rem;line-height:1;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;}
+.stat .k{margin-top:10px;font-size:.9rem;color:var(--ink-soft);line-height:1.45;}
+
+.balance{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:24px;}
+.side{background:var(--panel);}
+.sidehead{padding:14px 24px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;font-weight:600;border-bottom:1px solid var(--rule);}
+.sidehead.f{color:var(--for);background:var(--for-soft);}
+.sidehead.a{color:var(--against);background:var(--against-soft);}
+.force{padding:26px 24px;border-bottom:1px solid var(--rule-soft);}
+.force:last-child{border-bottom:none;}
+.force .fname{font-family:"Newsreader",Georgia,serif;font-size:1.28rem;color:var(--ink);margin-bottom:10px;}
+.force p{font-size:.97rem;color:var(--ink-soft);}
+
+.tailrow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:52px;}
+.tail{background:var(--panel);padding:30px 28px;}
+.tail h4{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.72rem;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-faint);font-weight:600;}
+.tail p{margin-top:14px;font-size:.98rem;color:var(--ink-soft);}
+.tail.fire{background:var(--sunk);}
+.tail.fire p{font-family:"Newsreader",Georgia,serif;font-size:1.18rem;line-height:1.4;color:var(--ink);}
+
+.collide{margin-top:96px;padding-top:40px;border-top:3px solid var(--ink);}
+.collide > h2{font-size:clamp(1.9rem,3.8vw,2.5rem);letter-spacing:-.02em;}
+.collide .prose{margin-top:20px;}
+.faces{display:flex;flex-direction:column;gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:28px;}
+.face{background:var(--panel);padding:28px 30px;}
+.face h4{font-family:"Newsreader",Georgia,serif;font-size:1.28rem;color:var(--ink);}
+.face p{margin-top:12px;font-size:1rem;color:var(--ink-soft);max-width:var(--measure);}
+
+.shared{margin-top:100px;padding:60px 52px;background:var(--ink);color:var(--ground);}
+.shared h2{color:var(--ground);font-size:clamp(1.9rem,3.8vw,2.6rem);letter-spacing:-.02em;margin-top:16px;}
+.shared .eyebrow{color:var(--ink-faint);}
+.items{display:flex;flex-direction:column;gap:30px;margin-top:40px;}
+.item{padding-top:26px;border-top:1px solid rgba(255,255,255,.16);}
+.item:first-child{border-top:none;padding-top:0;}
+.item h3{font-family:"Newsreader",Georgia,serif;font-size:1.42rem;color:var(--ground);font-weight:500;}
+.item p{margin-top:12px;color:var(--rule);font-size:1.02rem;max-width:66ch;}
+.item q{font-style:italic;}
+.finalline{margin-top:44px;padding-top:30px;border-top:1px solid rgba(255,255,255,.22);font-family:"Newsreader",Georgia,serif;font-size:clamp(1.3rem,2.6vw,1.7rem);line-height:1.4;color:var(--ground);max-width:34ch;}
+
+@media (max-width:860px){ .tailrow{grid-template-columns:1fr;} .split{grid-template-columns:1fr;} }
+@media (max-width:760px){
+  body{font-size:16.5px;}
+  .wrap{padding:0 20px 76px;}
+  .balance{grid-template-columns:1fr;}
+  .metajob{padding:30px 26px;}
+  .jobstate{padding:24px 24px;}
+  .shared{padding:44px 26px;}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+</style>
+
+<div class="wrap">
+
+<header class="mast">
+  <div class="eyebrow">Jobs to Be Done / Engineering, Product, Marketing</div>
+  <h1>The Executive Hire</h1>
+  <p class="sub">What three functional leaders are hiring for, what they are firing, and what has to be true before they switch.</p>
+</header>
+
+<div class="metajob">
+  <div class="eyebrow">The job underneath all three</div>
+  <blockquote>"Help me prove that my function can move faster because of AI without becoming less trustworthy."</blockquote>
+  <p class="after">What each leader is accelerating is public. What each is protecting is the actual job.</p>
+</div>
+
+<div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Persona</th><th>Accelerating</th><th>Protecting</th></tr></thead>
+    <tbody>
+      <tr><td>Engineering</td><td>Code generation across the SDLC</td><td>Reliability and technical integrity</td></tr>
+      <tr><td>Product</td><td>Build cycles and prototyping</td><td>Judgment and customer value</td></tr>
+      <tr><td>Marketing</td><td>Content production</td><td>Differentiation and trust</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<p class="macro">All three are being restructured by one macro force: AI adoption mandates layered onto flat budgets. Gartner names the marketing version of this a trilemma, "delivering more with limited resources, meeting higher expectations and addressing an urgent mandate for AI transformation." The description maps onto engineering and product almost unchanged.</p>
+
+<nav class="nav">
+  <a href="#eng"><span class="r">Engineering leader</span><span class="t">"Show me the speed is real."</span></a>
+  <a href="#prod"><span class="r">Product leader</span><span class="t">"Get me to a decision I can defend."</span></a>
+  <a href="#mktg"><span class="r">Marketing leader</span><span class="t">"Show me we are still distinct."</span></a>
+</nav>
+
+<section class="persona" id="eng">
+  <h2>Engineering leader</h2>
+  <p class="oneliner">"Show me the speed is real and that it did not quietly become debt."</p>
+
+  <div class="block">
+    <h3>The job</h3>
+    <div class="jobstate">When AI is changing how my team builds software and leadership expects more output without proportionally more headcount, help me see and improve the entire path from idea to reliable production, so I can move faster without gambling our quality or my technical credibility.</div>
+  </div>
+
+  <div class="block">
+    <h3>The surface job and the real job</h3>
+    <div class="split">
+      <div class="half"><div class="lab">Surface job</div><div class="val">AI coding</div></div>
+      <div class="half real"><div class="lab">The real job</div><div class="val">Safe leverage</div><p>More finished engineering outcomes per unit of organizational complexity, with enough visibility to know that speed has not silently relocated the bottleneck into review, testing, reliability, architecture, or team capability. A vendor demonstrating only code generated is answering a weaker job than one helping a VP explain cycle time, review burden, quality, adoption, and business delivery in the same breath.</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>Three dimensions</h3>
+    <div class="dims">
+      <div class="dim"><h4>Functional</h4><p>Turn AI-assisted engineering into sustained, measurable delivery gains across the whole lifecycle: writing, review, test generation, QA, debugging, workflow automation, onboarding. Preserve reliability, architecture quality, and the team's capability while doing it. The target is acceptable speed at acceptable reliability.</p><p>Alongside that sit the jobs AI did not create and has not removed: aligning delivery with business outcomes, modernizing legacy monoliths into decoupled systems that open new revenue lines, running platform engineering and developer experience well enough to unblock cross-team dependencies, setting multi-year architecture strategy while directors run daily operations, and standardizing metric reporting across non-adjacent teams without triggering the behaviors that metrics usually trigger.</p></div>
+      <div class="dim"><h4>Emotional</h4><p>Control without stagnation. Do not become the executive who holds back a fast-moving technical organization, and do not let acceleration produce a quality, security, or trust failure.</p><p>Underneath that: predictable operational control, composure before board meetings, confidence that teams have psychological safety and sustainable workloads, and enough reclaimed attention to do multi-year architecture planning instead of permanent firefighting.</p></div>
+      <div class="dim"><h4>Social</h4><p>My engineers need to believe I understand the technology I am asking them to adopt. My CEO needs evidence that adoption is changing delivery.</p><p>Beyond that: be read as a strategic business partner rather than a cost center or delivery bottleneck, be credible to non-technical peers by translating technical investment into business terms, and be seen by the team as the person removing administrative friction rather than adding overhead.</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>In their words</h3>
+    <div class="quotes">
+      <div class="q"><div class="who">Laura Tacho, CTO, DX</div><p class="said">"This question is dominating every conversation I have with VPs, CTOs, and other engineering leaders. Your board wants the numbers, your CEO is asking you for timelines, and your engineers just want tools that work and don't feel gimmicky."</p></div>
+      <div class="q"><div class="who">Laura Tacho, on what the job requires</div><p class="said">"You should be able to show up to every meeting with your exec team… with the ability to tell them three things: 1. How you perform as an organization in general 2. How AI is helping you or not helping you 3. What are you going to do next."</p></div>
+      <div class="q"><div class="who">Rob Zuber, CTO, CircleCI</div><p class="said">"I'm building more. I have more throughput, but am I delivering more customer value? I like to believe that we will get there, but only time can confirm it."</p></div>
+      <div class="q"><div class="who">Farhan Thawar, VP and Head of Engineering, Shopify</div><p class="said">"We don't have a quota… but it's a cool proxy for value… I'm seeing a concerning trend in talking to CTOs and CEOs about the cost of tokens."</p></div>
+      <div class="q"><div class="who">An anonymous CTO, via Gergely Orosz</div><p class="said">"Managing 'AI psychosis' with founders and executive peers has become very difficult… what do you do when a founder ships a 60,000-line pull request into the product, gleaming with joy at how much more productive they've become with AI?"</p></div>
+      <div class="q"><div class="who">Neha Batra, former VP Engineering, GitHub, on how productivity is really assessed</div><p class="said">"It's sort of a vibe. If you asked which team is the most successful in terms of productivity, you'd get the same sort of teams in the list over and over… It doesn't hurt to look at metrics. The question is whether that leads you to fact-finding or conclusions right away."</p></div>
+      <div class="q"><div class="who">Helen Greul, VP Engineering, Multiverse</div><p class="said">"In 2025 and beyond, measuring the productivity of knowledge workers means asking questions that go beyond simple output metrics while remaining practical and tied to meaningful outcomes."</p></div>
+      <div class="q"><div class="who">Emily Nakashima, VP Engineering, Honeycomb, quoting CTO Charity Majors</div><p class="said">"Directors run the company."</p><p class="said plain">Directors run day-to-day operations, which frees the VP tier for strategy and longer-term planning.</p></div>
+      <div class="q"><div class="who">Emily Nakashima, on the shape of the role</div><p class="said">"Unlike a software engineering role, which often has strong daily and weekly rhythms, the VP of engineering role operates on a longer cadence."</p></div>
+      <div class="q"><div class="who">James McGill, VP Engineering, Code Climate</div><p class="said">"If you're not speaking a shared language, you're holding yourself back."</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>What this looks like in practice</h3>
+    <div class="cases">
+      <div class="case"><h4>Nvidia switched AI coding tools</h4><p>The reported value spans coding, review, testing, QA, debugging, workflow automation, and onboarding, and the switch happened after the company had already used internally built and other external AI products. The comparison that mattered was between one generation of AI tooling and the next.</p></div>
+      <div class="case"><h4>Apple delayed rather than shipped</h4><p>Craig Federighi publicly explained a postponed personalized Siri rollout in terms of the quality bar. The engineering leader stayed socially accountable for what actually shipped, and chose delay over ship-then-remediate.</p></div>
+      <div class="case"><h4>Keith Ballinger tests the tools in person</h4><p>A Google VP and GM, formerly SVP of Engineering at GitHub, who spends substantial personal time testing the developer tools their own organization builds, and shares what they are working on with the team every Friday. Leadership uses the product rather than mandating it.</p></div>
+      <div class="case"><h4>Salesforce and Block set the headcount expectation</h4><p>Marc Benioff says engineering hiring is mostly flat because existing engineers produce more. Block combined a sharp workforce reduction with continued targeted hiring for senior AI engineering capability, arguing for smaller, flatter teams.</p></div>
+      <div class="case"><h4>Zixi hired for scale explicitly</h4><p>The VP Engineering hire was framed around hyperscaling teams, structuring processes, and accelerating innovation, with the CEO tying it to rapid scale, reliability, and innovation together.</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>The pressure</h3>
+    <div class="stats">
+      <div class="stat"><div class="v">92.6%</div><div class="k">of developers use an AI coding assistant monthly</div></div>
+      <div class="stat"><div class="v">27%</div><div class="k">of production code is AI-written</div></div>
+      <div class="stat"><div class="v">7.76%</div><div class="k">median PR throughput rise, against ~65% more AI usage</div></div>
+      <div class="stat"><div class="v">&lt;10%</div><div class="k">where productivity gains have stalled</div></div>
+    </div>
+    <p class="prose">Across 400 companies tracked from November 2024 to February 2026, AI usage rose about 65% while median pull request throughput rose 7.76%, with most organizations landing between 5 and 15%. The board is reading headlines about 90% of code being written by AI.</p>
+    <p class="prose">Two-thirds of roughly 20 engineering leaders interviewed in 2026 said they were on their way out. The leading cause given was unrealistic expectations, including about AI.</p>
+    <p class="prose">Contemporary research reports the shape of engineering work shifting toward verification and supervisory activity as AI assistance increases. As generation gets cheaper, human effort moves to supervision, review, testing, and architecture.</p>
+  </div>
+
+  <div class="block">
+    <h3>Four forces</h3>
+    <div class="balance">
+      <div class="side">
+        <div class="sidehead f">Forces for change</div>
+        <div class="force"><div class="fname">Push</div><p>The CEO or board asking how much faster we are with AI. Usage up 65% against throughput up 7.76%. A founder shipping a 60,000-line AI pull request, delighted at how much more productive they have become. An outage traced to technical debt. Release delays that threaten quarterly OKRs. Review and testing becoming the new bottleneck as generation gets cheaper. Rising token bills, and peer CTOs comparing notes on them. Persistent friction with non-technical peers about timelines.</p></div>
+        <div class="force"><div class="fname">Pull</div><p>Seeing and improving the whole path from idea to reliable production, in language the exec team accepts. A step change across coding, review, test, QA, and debugging rather than better autocomplete. The ability to answer three things in any exec meeting: how the organization performs in general, whether AI is helping, and what happens next. Frameworks that improve developer workflow and automate compliance without becoming surveillance.</p></div>
+      </div>
+      <div class="side">
+        <div class="sidehead a">Forces against change</div>
+        <div class="force"><div class="fname">Anxiety</div><p>Measurement that behaves like surveillance, incentivizes metric gaming, and triggers unwanted developer behavior. A dashboard that reports rising activity but cannot say whether the architecture is degrading, reviews are overloaded, or AI-generated changes are creating latent risk. Token spend running away. Being cast as the person blocking founder-shipped AI code. Burnout severe enough that the work stops mattering.</p></div>
+        <div class="force"><div class="fname">Habit</div><p>Gut feel and vanity metrics such as PR count and lines of code. Manual Jira exports, custom ELK and Grafana dashboards, spreadsheet tracking, hiring TPMs to chase cross-team refactoring by hand. Qualitative 1:1s, team vibes, ad-hoc retrospectives, manual developer surveys. Internal engineering blogs and hand-curated status reports. Passive data observation, or no measurement at all. Quitting, or taking a career break.</p></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tailrow">
+    <div class="tail"><h4>Triggers to watch</h4><p>A quarterly review or exec meeting where AI ROI comes up. A visible quality incident or delayed launch. A major outage caused by technical debt. A rapid growth phase the current operating model cannot absorb. The transition from mid-sized startup to an enterprise org with multiple management layers. Tool sprawl with weak adoption. Architectural bottlenecks slowing delivery across several product lines. A restructuring where engineering is expected to produce more with a flatter organization.</p></div>
+    <div class="tail"><h4>Where they already are</h4><p>If a leader has no executive reporting framework, the need is measurement. If one is already in place, the conversation has moved on to workflow optimization and token-cost control.</p></div>
+    <div class="tail fire"><h4>What they fire</h4><p>Throughput dashboards that count activity but cannot see architectural decay.</p></div>
+  </div>
+</section>
+
+<section class="persona" id="prod">
+  <h2>Product leader</h2>
+  <p class="oneliner">"Get me from noisy signal to a decision I can defend, as fast as engineering can now build."</p>
+
+  <div class="block">
+    <h3>The job</h3>
+    <div class="jobstate">When engineering can build almost as fast as we can think, help me get from noisy customer signals to a high-confidence decision and testable experience faster, so I can be the person who creates clarity and trust rather than the bottleneck generating documents and meetings.</div>
+  </div>
+
+  <div class="block">
+    <h3>The surface job and the real job</h3>
+    <div class="split">
+      <div class="half"><div class="lab">Surface job</div><div class="val">Roadmap management</div></div>
+      <div class="half real"><div class="lab">The real job</div><div class="val">Decision leverage</div><p>Lowering the cost and latency of turning ambiguous evidence into a confident product decision. That covers high-fidelity prototyping, fast customer learning, synthesis across conflicting signals, structured pushback, cost and ROI tradeoffs, and making rapid innovation understandable to the people who have to absorb it. The competitive alternative reaches well past Jira, Figma, and spreadsheets, into meetings, gut instinct, executive heroics, research that arrives late, and customers left to work out the release stream on their own.</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>Three dimensions</h3>
+    <div class="dims">
+      <div class="dim"><h4>Functional</h4><p>Increase the speed and quality of product decisions, customer learning, and alignment at least as fast as engineering has increased the speed of implementation. Cut the latency across the full loop: idea, evidence, decision, prototype, customer reaction, revised decision.</p><p>The standing jobs continue underneath: defining multi-year strategy, aligning product-led growth funnels, building product operations that scale, instrumenting analytics for activation and retention, establishing prioritization frameworks that filter continuous requests from other business units, and aligning engineering, sales, marketing, and design on one set of priorities. Increasingly this includes owning business impact directly.</p></div>
+      <div class="dim"><h4>Emotional</h4><p>Decisive without being reckless. Prepared, direct, and able to build trust quickly in high-stakes conversations.</p><p>Confident that roadmaps are validated by customer research rather than executive opinion, that investments advance actual business goals, and that there is time left for market trends after the firefighting.</p></div>
+      <div class="dim"><h4>Social</h4><p>Be the source of judgment, clarity, customer empathy, and decision speed rather than the person who manufactures PRDs.</p><p>Be recognized as a strategic market leader instead of a backlog manager or CEO translator. Hold equal rank with the CTO and VP Sales. Protect product managers from micromanagement while still holding them to the quality of their work.</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>In their words</h3>
+    <div class="quotes">
+      <div class="q"><div class="who">Teresa Torres</div><p class="said">"The challenge is we are forgetting our discovery fundamentals. We are reverting back to a feature factory… all we are doing is shipping the wrong stuff faster."</p></div>
+      <div class="q"><div class="who">Teresa Torres, on why the usual playbook fails right now</div><p class="said">"In a normal opinion battle, a stakeholder has a hunch. In the AI moment, they have an entire industry backing up that hunch… If your response to 'we need an AI feature' is 'we don't think we should build an AI feature,' you've already lost."</p></div>
+      <div class="q"><div class="who">Shaun Clowes, CPO, Confluent</div><p class="said">"One of the other legs of the product management confidence stool is process value… And you're seeing that collapse too. Why? Because those processes can either be executed by LLMs or agents."</p></div>
+      <div class="q"><div class="who">Carlos González De Villaumbrosia, CEO, Product School</div><p class="said">"The role of the CPO is evolving into that of a general manager… it's about owning both top-line growth and cost efficiency to protect margins."</p></div>
+      <div class="q"><div class="who">Marty Cagan, SVPG</div><p class="said">"Product vision is the responsibility of the product leader… And product strategy is how they're delivering on that vision… If a company is set up where the stakeholders are really driving what gets done, there is no product vision, there is no product strategy."</p></div>
+      <div class="q"><div class="who">Jeremy Levy, VP Product, mParticle</div><p class="said">"Never have I defined a single roadmap, and then that ended up being the final product. But what I think is so valuable about the exercise is that going through that process of being thoughtful about what you're going to build… helps you evolve it over time."</p></div>
+      <div class="q"><div class="who">Partho Ghosh, VP Product, Uberall, on the incumbent tooling</div><p class="said">"We do use a roadmap tool, but I question the advocacy of a product roadmap tool. I'll leave it there."</p></div>
+      <div class="q"><div class="who">An anonymous product leader, on the structural problem</div><p class="said">"In startups, VP product is responsible for both strategy and execution while wrestling roadmap away from founders and early ('rockstar') engineers. Oh and the complete lack of scalable product processes is fun too."</p></div>
+      <div class="q"><div class="who">The same source, on where the blame lands</div><p class="said">"Product's job is to make a solution that is compelling to the market yet can be done with the available resources. If Engineering fail to properly scope work, mis-estimate, cut corners, etc, how is that Products fault? … if Product is reporting out on Sprint performance… then the CEO is gonna hold you to it."</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>What this looks like in practice</h3>
+    <div class="cases">
+      <div class="case"><h4>Dianne Penn wants to be argued with</h4><p>Anthropic's head of product management for research and labs uses Claude to prepare for difficult management conversations, anticipate reactions, become more direct, and pressure-test ideas that are not yet fully formed. The stated preference is pushback rather than an agreeable model that confirms an existing view.</p></div>
+      <div class="case"><h4>Workday moved off static artifacts</h4><p>Gerrit Kazmaier, president of product and technology, describes the shift from static artifacts to working prototypes with far greater fidelity. A PM can present working interactions rather than a mockup or a requirements document. He also criticizes bolt-on AI layered over legacy products and the integration-vendor complexity around it.</p></div>
+      <div class="case"><h4>Andrew Ng on the new mismatch</h4><p>Software that formerly took a team and months now gets prototyped in dramatically less time, leaving engineering able to create a prototype rapidly while customer feedback, prioritization, and organizational decision-making still move at human speed. Ng's teams now decide faster and lean harder on judgment, paired with deep customer empathy.</p></div>
+      <div class="case"><h4>Nikita Bier ran X product 24/7, then stepped back</h4><p>A flat organization with rapid idea-to-release cycles and extreme personal attention to the product. It works during an intense phase and does not survive as an operating model.</p></div>
+      <div class="case"><h4>Cat Wu on the release treadmill</h4><p>Anthropic's product lead describes a category whose release cadence outruns customers' capacity to learn it. Users feel compelled to monitor new AI developments constantly while product teams test many overlapping ideas.</p></div>
+      <div class="case"><h4>On AI spend, routing beats a ceiling</h4><p>Anthropic's Jiang argues that when costs erupt through decentralized usage and shadow IT, a blanket cap can stop the very usage producing the return. The job is usage governance, routing, and ROI visibility.</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>The pressure</h3>
+    <p class="prose">Build cost used to be the limit on product ambition. AI compressed build cycles enough that product judgment is now the bottleneck.</p>
+    <p class="prose">The process leg of the PM confidence stool has collapsed, because LLMs and agents can execute it. What is left is judgment, taste, and leadership. Community analysis of roughly 300 podcast transcripts released in January 2026 concluded that PMs are shifting from feature delivery to systems thinking, operating in roles with increasingly blurred boundaries. The consistent message is that AI raises the bar rather than removing the role.</p>
+    <p class="prose">The VP of Product seat is structurally precarious. Product leaders sit between founder vision, customer demand, sales commitments, and engineering capacity, and unlike engineering or sales executives they have no direct authority over headcount. When engineering timelines slip because of platform debt, product is frequently held accountable for the delivery failure anyway.</p>
+  </div>
+
+  <div class="block">
+    <h3>Four forces</h3>
+    <div class="balance">
+      <div class="side">
+        <div class="sidehead f">Forces for change</div>
+        <div class="force"><div class="fname">Push</div><p>An exec arriving with a solution instead of a problem. A CEO or VP Sales overruling the roadmap to chase one deal. Build cycles compressing until decision latency becomes the visible constraint. Taking the fall for slipped sprints driven by engineering under-estimation. Engineering delivery stalling on refactoring and freezing the release schedule. Misalignment between the CEO's five-year vision and the team's one-year execution reality. Every stakeholder demanding AI features at once.</p></div>
+        <div class="force"><div class="fname">Pull</div><p>Presenting working interactions instead of a mockup or a requirements document, so everyone in the room is discussing the same product. Getting structured pushback before a difficult conversation rather than agreement. Consolidating qualitative feedback, product analytics, market intelligence, and roadmap dependencies in one place. Reducing the cost of turning ambiguous evidence into a confident decision.</p></div>
+      </div>
+      <div class="side">
+        <div class="sidehead a">Forces against change</div>
+        <div class="force"><div class="fname">Anxiety</div><p>Becoming the executive who blocks innovation while trying to control AI spend, where a blanket cap can stop the very usage producing the return. Becoming a single point of failure whose personal presence is required for every decision. Being commoditized down to the documentation and process layer. Constant context-switching and contradictory executive direction.</p></div>
+        <div class="force"><div class="fname">Habit</div><p>Figma and PRDs as the incumbent artifacts. Spreadsheets, slide decks, Notion documents, manual customer feedback dossiers. Jira boards, sticky-note walls, static quarterly planning decks. Manual backlog scrubbing, informal 1:1 negotiation, and product ops chasing people. Qualitative customer calls and support tickets with no quantitative check. Letting users self-educate on X, in release notes, and in communities. Meetings, gut instinct, executive heroics, and research that arrives after the decision was needed.</p></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tailrow">
+    <div class="tail"><h4>Triggers to watch</h4><p>A sudden compression in engineering cycle time that exposes slow product research. A major launch where teams disagree on what "done" means. Customer complaints about feature overload or degraded quality. A CEO or VP Sales overruling the roadmap for one account. Taking a head of product role at a scaling organization with no standardized process. Runaway AI spend arriving through decentralized usage. A CEO asking why a fast engineering team still is not making better product bets.</p></div>
+    <div class="tail"><h4>Where they already are</h4><p>If a team has abandoned continuous discovery, the need is the discovery system itself. If discovery is already running, the need has moved to speed with confidence, and to telling the impact story in the boardroom.</p></div>
+    <div class="tail fire"><h4>What they fire</h4><p>The PRD and the static artifact as primary output.</p></div>
+  </div>
+</section>
+
+<section class="persona" id="mktg">
+  <h2>Marketing leader</h2>
+  <p class="oneliner">"Show me our point of view is still distinct, and still findable, now that content is free."</p>
+
+  <div class="block">
+    <h3>The job</h3>
+    <div class="jobstate">When AI makes content abundant and buyer discovery is fragmenting across LLMs, communities, creators, and traditional channels, help me turn our customer knowledge and brand point of view into differentiated, measurable demand, so my CEO sees marketing as a growth system rather than a content factory.</div>
+  </div>
+
+  <div class="block">
+    <h3>The surface job and the real job</h3>
+    <div class="split">
+      <div class="half"><div class="lab">Surface job</div><div class="val">AI content generation</div></div>
+      <div class="half real"><div class="lab">The real job</div><div class="val">Differentiated growth under abundance</div><p>Establishing what the company should stand for, encoding shared customer and brand context, making that point of view discoverable across both human and machine-mediated channels, and connecting the resulting activity to measurable business outcomes. Under those conditions generic generation becomes the competitive alternative. And if "more content more cheaply" is the story told to the CEO, marketing has positioned its own function as a cost center ripe for further automation.</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>Three dimensions</h3>
+    <div class="dims">
+      <div class="dim"><h4>Functional</h4><p>Build differentiated trust and demand while redesigning the marketing system so people, data, brand context, channels, and measurement work together. Stay discoverable when buyers ask an LLM instead of a search engine.</p><p>Generate qualified pipeline and revenue rather than lead volume, and own CAC payback and net expansion alongside it. Align go-to-market across self-serve SMB, mid-market, and enterprise, where digital acquisition can drive most self-serve revenue while enterprise needs account-based marketing, field events, and multi-touch nurture. Elevate positioning beyond feature announcements to a category story, particularly ahead of a funding round or IPO.</p></div>
+      <div class="dim"><h4>Emotional</h4><p>Creatively differentiated rather than commoditized by automation. Confident that the numbers presented actually reflect reality. Able to stop absorbing blame for a number the whole company owns.</p><p>Secure that paid budget converts to closed-won revenue, and free enough of tactical execution to work on multi-quarter positioning.</p></div>
+      <div class="dim"><h4>Social</h4><p>Be seen running a growth system that converts customer understanding, data, brand, and distribution into business outcomes, rather than a campaigns-and-media function or the default scapegoat when pipeline dips.</p><p>Hold equal standing with the VP of Sales with mutual accountability for revenue. Build enough trust with finance to be read as disciplined rather than as spend. Be perceived by customers as a trusted expert people can safely ask for help, not an authority talking down to them.</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>In their words</h3>
+    <div class="quotes">
+      <div class="q"><div class="who">Kyle Coleman, CMO, Copy.ai, on the lead-volume question</div><p class="said">"How many leads are you going to bring in? And my response was, I'm not going to tell you and I'm never going to report on it because it doesn't matter… I could go buy a lead list of 10,000 leads and then go to the Caribbean. Is that what you want me to do?"</p></div>
+      <div class="q"><div class="who">A CMO writing in the MarketingHQ newsletter</div><p class="said">"'Pipeline is down 30% quarter over quarter.' Then every head in the room turned toward me. The CMO… So marketing got blamed. The part that still bothers me isn't that it happened. It's that I accepted it."</p></div>
+      <div class="q"><div class="who">An anonymous head of marketing</div><p class="said">"I don't believe in the way we're measuring marketing or how we're presenting it. And I'm not sure anyone else does either."</p></div>
+      <div class="q"><div class="who">Mark Huber, VP of Marketing, UserEvidence</div><p class="said">"Marketers get stuck in their heads and talk only about marketing-specific things, using language that doesn't really connect to the big business-level problems… that the board truly cares about."</p></div>
+      <div class="q"><div class="who">Lauren Vaccarello, VP Marketing, Box, on what marketing should own</div><p class="said">"From 100 to 1000, marketing should be responsible for about 20 to 30 percent [of pipeline]… If you were going after your direct sales, your enterprise accounts, marketing typically is responsible for about 10 percent of source pipeline, of pipeline coming in the door."</p></div>
+      <div class="q"><div class="who">Jason Lemkin, SaaStr, on the funnel job</div><p class="said">"A great VP of Marketing will manage your leads, however few you have, better through the funnel… Just doing that can increase the number of deals that are pushed through the pipeline at least 20%."</p></div>
+      <div class="q"><div class="who">SaaStr, on accountability</div><p class="said plain">There are three numbers a VP of Marketing or CMO should be willing to be bonused against: revenue, margin, and brand health. An opportunity commit alone reads as frightening, because it seems out of their hands.</p></div>
+      <div class="q"><div class="who">Exit Five, on what separates the leaders</div><p class="said">"Excellence doesn't come from perfecting every marketing discipline. It comes from understanding your business deeply, communicating in all directions, making strategic decisions with confidence."</p></div>
+      <div class="q"><div class="who">Exit Five, more bluntly</div><p class="said">"If your calendar is full but your pipeline isn't, this is for you."</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>What this looks like in practice</h3>
+    <div class="cases">
+      <div class="case"><h4>Vanta promoted a CMO to redefine trust</h4><p>Sarah Scharf moved from VP Marketing to CMO in August 2026 with two tasks: strengthen the company's association with trust, and reinvent how marketing gets done. In practice that means automating repetitive production work such as resizing and editing, using Midjourney for campaign prototyping, evaluating AI proficiency in hiring, investing in influencer marketing and a CISO-oriented podcast, and treating high-authority owned content as valuable for LLM discovery. The harder constraint is tonal, keeping humor and personality in a category where credibility is the product.</p></div>
+      <div class="case"><h4>Fora built a context library</h4><p>Alanna Gregory, formerly Block VP Marketing, is Fora's first CMO, with a remit spanning consumer awareness, advisor network growth, and building the sales and marketing organization. Fora is constructing a centralized context library holding brand messaging, personas, and sales-call material so both teams and AI systems operate from shared context, and is investing in Reddit specifically because of its visibility in LLM answers. Gregory cites the Cash App experience as the model for taking contested creative risks rather than optimizing every idea into sameness.</p></div>
+      <div class="case"><h4>Taste becomes the differentiator</h4><p>Krithika Shankarraman, former VP Marketing at OpenAI, argues that when AI can generate enormous amounts of mediocre material, taste, craft, customer understanding, and the ability to connect a product meaningfully to a customer become what separates one company from another.</p></div>
+      <div class="case"><h4>HubSpot treats AI visibility as search</h4><p>Kipp Bodnar, CMO, approaches AI visibility as an evolution of search rather than a separate strategy.</p></div>
+      <div class="case"><h4>The role itself is being redefined</h4><p>Amy Lanzi, CEO of Digitas, described a broader shift in which senior marketing leaders own systems, capabilities, data, transformation, and measurable business growth rather than campaigns and media.</p></div>
+      <div class="case"><h4>Afterpay rebuilt after cuts</h4><p>The VP of International Marketing, Moran, wrote publicly about a prior reduction of roughly 60% of the marketing team and a later Block-wide reduction that reached his own role. The emotional arc from devastation and uncertainty toward effectiveness and pride in a smaller organization is unusually explicit.</p></div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h3>The pressure</h3>
+    <div class="stats">
+      <div class="stat"><div class="v">4.1 yr</div><div class="k">S&amp;P 500 CMO tenure, the shortest seat in the C-suite</div></div>
+      <div class="stat"><div class="v">31%</div><div class="k">of Fortune 500 companies run without a traditional CMO</div></div>
+      <div class="stat"><div class="v">7.8%</div><div class="k">of revenue in budget, and 56% say it is not enough for 2026</div></div>
+      <div class="stat"><div class="v">30-60%</div><div class="k">of its 2020 strength is all that multi-touch attribution signal retains</div></div>
+      <div class="stat"><div class="v">37%</div><div class="k">of marketers see competitors cited more often in AI search</div></div>
+    </div>
+    <p class="prose">CMO tenure fell from 4.3 years to 4.1 against roughly 5 years for the C-suite overall, and 7.6 for CEOs. Only 58% of companies have a marketing executive reporting directly to the CEO, down from 63%. Budgets sit about 18% below the mean allocation four years earlier. 70% of marketing leaders call AI leadership a critical goal for the year while 30% report mature AI readiness.</p>
+    <p class="prose">The measurement ground is moving at the same time, weakened by privacy regulation, dark social, and longer buyer journeys.</p>
+  </div>
+
+  <div class="block">
+    <h3>Four forces</h3>
+    <div class="balance">
+      <div class="side">
+        <div class="sidehead f">Forces for change</div>
+        <div class="force"><div class="fname">Push</div><p>"Pipeline is down 30% quarter over quarter," and every head in the room turns toward the CMO. A CFO asking how many leads marketing will bring in. A board mandate to cut CAC payback. Organic traffic declining while competitors surface more often in AI answers. Friction with sales over lead quality and acceptance criteria. A move from mid-market to enterprise requiring ABM. Joining a newly funded startup as the first marketing hire expected to build a pipeline engine from nothing. A CEO asking marketing to do more after a headcount reduction.</p></div>
+        <div class="force"><div class="fname">Pull</div><p>Turning customer knowledge and brand point of view into differentiated, measurable demand. A centralized context library holding brand messaging, personas, and sales-call material, so both people and AI systems work from the same context. High-authority owned content, podcasts, communities, and creator channels that surface inside LLM answers. Attribution tied to financial statements that survives an exec meeting.</p></div>
+      </div>
+      <div class="side">
+        <div class="sidehead a">Forces against change</div>
+        <div class="force"><div class="fname">Anxiety</div><p>Telling the CEO a "more content, more cheaply" story, which positions marketing as a cost center ripe for further automation. Flooding the market with interchangeable machine-generated material. Presenting numbers in a board pack that nobody in the room believes. Becoming bland, fear-based, or corporate while chasing credibility. Being invisible or misrepresented inside AI answers.</p></div>
+        <div class="force"><div class="fname">Habit</div><p>Last-click attribution, or two attribution tools that disagree. Buying lead lists and chasing MQL targets. Vanity KPIs such as traffic and cost per lead in board decks. Agency retainers, legacy CRM reports, and manual multi-touch attribution spreadsheets. Email blasts, static landing pages, unsegmented campaigns. PR agencies, isolated blog posts, ad-hoc social. Brand guidelines in one place, personas in another, transcripts inside the sales stack, research in decks, and institutional knowledge in people's heads. Accepting the blame and launching another campaign.</p></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tailrow">
+    <div class="tail"><h4>Triggers to watch</h4><p>Board report preparation. A quarter where pipeline misses and blame lands. A promotion or new CMO mandate. A funding event or a move upmarket. Loss of organic search traffic, or buyer behavior shifting toward AI answers. A campaign organization drowning in disconnected AI tools. Preparing for an IPO that requires category leadership. A category where credibility has become the constraint rather than awareness.</p></div>
+    <div class="tail"><h4>Where they already are</h4><p>If they still present last-click and MQLs, the need is the measurement model. If unified attribution is already in place, the need has moved to AI-search visibility.</p></div>
+    <div class="tail fire"><h4>What they fire</h4><p>The MQL target and the last-click report.</p></div>
+  </div>
+</section>
+
+<section class="collide">
+  <h2>Where the three jobs collide</h2>
+  <p class="prose">High-performing software companies work as one system. The friction shows up at three interfaces, and each one is a trigger in its own right.</p>
+  <div class="faces">
+    <div class="face"><h4>Engineering and product</h4><p>Friction arrives when product commits roadmaps to external stakeholders without technical scoping, or when engineering undertakes major refactoring without explaining the commercial rationale. Product leaders are frustrated when release timelines slip. Engineering leaders feel undermined when platform maintenance is ignored until infrastructure fails.</p></div>
+    <div class="face"><h4>Product and marketing</h4><p>Disconnects arrive when product launches capabilities with no clear value proposition, or when marketing builds campaigns around features still in discovery. Product needs targeted research to refine the product. Marketing needs concrete, differentiated features to drive qualified demand.</p></div>
+    <div class="face"><h4>Engineering and marketing or sales</h4><p>Friction arrives when customer-specific features get prioritized over backend security, reliability, and architecture maintenance. Engineering leaders struggle to defend maintenance budgets against sales requests, and the resulting architectural debt degrades the customer experience that marketing is selling.</p></div>
+  </div>
+  <p class="prose">Three structural practices reduce all of this: replacing isolated functional metrics with a shared language that links engineering velocity, product adoption, and marketing pipeline to revenue; protecting multi-quarter planning cadences so leaders are not permanently firefighting; and aligning executive bonuses and operational reviews around shared growth objectives.</p>
+</section>
+
+<div class="shared">
+  <div class="eyebrow">Common ground</div>
+  <h2>What holds across all three</h2>
+  <div class="items">
+    <div class="item"><h3>The trigger is almost always public</h3><p>Board meetings, failed launches, missed quarters, reorgs. A status-threatening moment in a room where the leader is judged.</p></div>
+    <div class="item"><h3>The emotional job is identical across the three</h3><p><q>I want to feel in control and ahead of the risk, not blamed after the fact.</q></p></div>
+    <div class="item"><h3>The social job is even more consistent</h3><p><q>I need to be seen as a business/revenue driver, not a cost center or order-taker.</q> Engineering wants to be accountable like any other department. Product wants GM-level ownership. Marketing wants peer status with the CRO.</p></div>
+    <div class="item"><h3>Every persona defaults to the same alternative</h3><p>Doing nothing, gut feel, or legacy measurement that collapses on contact with a skeptical CFO.</p></div>
+    <div class="item"><h3>Each faces its own version of being commoditized by AI</h3><p>Product most acutely, since the process leg of its value has already gone.</p></div>
+    <div class="item"><h3>All three are inside the same acceleration</h3><p>What separates them is what each has to protect while accelerating: engineering protects reliability and technical integrity, product protects judgment and customer value, marketing protects differentiation and trust.</p></div>
+    <div class="item"><h3>One message reaches all three</h3><p>Help them keep control in the room where they are judged.</p></div>
+    <div class="item"><h3>What each is buying is fewer unpleasant surprises</h3><p>Engineering fears learning too late that nominal productivity created quality debt. Product fears learning too late that rapid shipping solved the wrong problem. Marketing fears learning too late that enormous activity produced neither distinctiveness nor discoverability.</p></div>
+  </div>
+</div>
+
+</div>

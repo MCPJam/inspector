@@ -1,0 +1,44 @@
+[
+  {
+    "catalogPlanId": "free_v1",
+    "id": "nx7fcwd71jfwyq8e9ege947jx58egrmx",
+    "name": "QA Pricing 2026-09-16 - New Free",
+    "plan": "free"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "id": "nx7dxxd33vpdpqbkjr0hb6fqps8egmg5",
+    "name": "QA Pricing 2026-09-16 - Pro",
+    "plan": "free"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "id": "nx7cx4zvfav9c6swv6jj6wam8n8egp82",
+    "name": "QA Pricing 2026-09-16 - Team",
+    "plan": "free"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "id": "nx72axehpn543fgrcv5q2wrvkd8eh09m",
+    "name": "QA Pricing 2026-09-16 - Legacy Free",
+    "plan": "free"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "id": "nx72mxc4s7kge1j12fvnxterbx8ehqh9",
+    "name": "QA Pricing 2026-09-16 - Legacy Team",
+    "plan": "free"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "id": "nx7atf0t875a60anadp5hn147h8eh1wn",
+    "name": "QA Pricing 2026-09-16 - Enterprise",
+    "plan": "free"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "id": "nx7828zcty75ymnxeqe20j4t558eg521",
+    "name": "QA Pricing 2026-09-16 - Plan Transition",
+    "plan": "free"
+  }
+]

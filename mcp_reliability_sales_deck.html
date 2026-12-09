@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reliability is a number — MCPJam engineering briefing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #F7F4EE;
+    --paper-deep: #ECE8DE;
+    --ink: #17150F;
+    --ink-soft: #4A463C;
+    --ink-faint: #8B8575;
+    --hairline: #D8D2C4;
+    --signal: #C93F2E;
+    --pass: #2E6B4F;
+    --pass-bg: #DFE9E0;
+    --warn-bg: #F0E5C9;
+    --fail-bg: #EDD5D0;
+    --ns-bg: #E4E0D6;
+    --sans: 'Archivo', -apple-system, sans-serif;
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: var(--sans); background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; }
+
+  main { height: 100vh; overflow-y: auto; scroll-snap-type: y mandatory; }
+  section.slide {
+    min-height: 100vh; scroll-snap-align: start;
+    display: flex; flex-direction: column;
+    padding: clamp(28px, 4vw, 60px) clamp(28px, 6vw, 100px);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .slide-head {
+    display: flex; justify-content: space-between;
+    font-size: 14px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-faint);
+    border-bottom: 1px solid var(--hairline); padding-bottom: 16px; margin-bottom: clamp(24px, 4vh, 52px);
+  }
+  .slide-body { flex: 1; display: flex; flex-direction: column; justify-content: center; max-width: 1220px; width: 100%; margin: 0 auto; }
+  .kicker { font-size: 15px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--signal); margin-bottom: 22px; }
+  h1 { font-size: clamp(52px, 8vw, 120px); font-weight: 800; line-height: .98; letter-spacing: -.03em; }
+  h2 { font-size: clamp(36px, 5vw, 68px); font-weight: 800; line-height: 1.02; letter-spacing: -.025em; margin-bottom: clamp(20px, 3vh, 36px); }
+  h1 em, h2 em { font-style: normal; color: var(--signal); }
+  .lede { font-size: clamp(19px, 1.9vw, 26px); line-height: 1.45; color: var(--ink-soft); max-width: 56ch; font-weight: 500; }
+  .lede strong { font-weight: 700; color: var(--ink); }
+  .mono { font-family: var(--mono); }
+
+  .rv { opacity: 0; transform: translateY(18px); transition: opacity .7s cubic-bezier(.2,.6,.2,1), transform .7s cubic-bezier(.2,.6,.2,1); }
+  .in .rv { opacity: 1; transform: none; }
+  .in .rv:nth-child(1) { transition-delay: .05s; } .in .rv:nth-child(2) { transition-delay: .15s; }
+  .in .rv:nth-child(3) { transition-delay: .25s; } .in .rv:nth-child(4) { transition-delay: .35s; }
+  .in .rv:nth-child(5) { transition-delay: .45s; }
+
+  nav.dots { position: fixed; right: 18px; top: 50%; transform: translateY(-50%); z-index: 60; display: flex; flex-direction: column; gap: 10px; }
+  nav.dots a { width: 8px; height: 8px; border-radius: 50%; background: var(--hairline); display: block; transition: all .3s; }
+  nav.dots a.on { background: var(--signal); transform: scale(1.5); }
+  footer.pgr { position: fixed; bottom: 0; left: 0; height: 4px; background: var(--signal); z-index: 70; width: 0; transition: width .2s; }
+
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(32px, 4vw, 72px); align-items: center; }
+  @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+
+  .term {
+    background: var(--ink); color: #CFC9BA; border-radius: 8px; padding: 26px 28px;
+    font-family: var(--mono); font-size: clamp(13px, 1.25vw, 16px); line-height: 2;
+  }
+  .term .ok { color: #7FA98C; }
+  .term .bad { color: #E06553; font-weight: 600; }
+  .term .dim { color: #6B665A; }
+
+  .bigstat { font-weight: 800; font-size: clamp(96px, 14vw, 220px); line-height: 1; color: var(--signal); letter-spacing: -.05em; }
+  .bigstat span { font-size: .25em; color: var(--ink-faint); font-weight: 600; letter-spacing: -.01em; }
+
+  table { width: 100%; border-collapse: collapse; font-size: clamp(16px, 1.5vw, 20px); }
+  th { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-faint); font-weight: 700; text-align: left; padding: 12px 16px; border-bottom: 2px solid var(--ink); }
+  td { padding: 16px; border-bottom: 1px solid var(--hairline); line-height: 1.4; font-weight: 500; color: var(--ink-soft); }
+  td strong { color: var(--ink); font-weight: 700; }
+  td.lnum { font-weight: 800; color: var(--signal); white-space: nowrap; font-size: 1.1em; }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); }
+  @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
+  .card { background: var(--paper); padding: 28px 26px; }
+  .card h3 { font-size: clamp(20px, 1.9vw, 25px); font-weight: 700; margin-bottom: 10px; letter-spacing: -.015em; }
+  .card h3 i { font-style: normal; color: var(--signal); margin-right: 8px; }
+  .card p { font-size: clamp(15px, 1.4vw, 18px); line-height: 1.5; color: var(--ink-soft); font-weight: 500; }
+
+  .matrix { font-family: var(--mono); font-size: clamp(14px, 1.3vw, 17px); border: 1px solid var(--hairline); }
+  .matrix .row { display: grid; grid-template-columns: 1.8fr repeat(3, 1fr); }
+  .matrix .row > div { padding: 16px; border-bottom: 1px solid var(--hairline); border-right: 1px solid var(--hairline); font-weight: 600; }
+  .matrix .row > div:last-child { border-right: none; }
+  .matrix .row:last-child > div { border-bottom: none; }
+  .matrix .hd { background: var(--paper-deep); font-family: var(--sans); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); font-weight: 700; }
+  .matrix .case { font-family: var(--sans); font-weight: 600; color: var(--ink); }
+  .cell-pass { background: var(--pass-bg); color: var(--pass); }
+  .cell-warn { background: var(--warn-bg); color: #7A5C13; }
+  .cell-fail { background: var(--fail-bg); color: var(--signal); }
+  .cell-ns { background: var(--ns-bg); color: var(--ink-faint); }
+
+  .code {
+    background: var(--ink); color: #E8E2D2; font-family: var(--mono); font-size: clamp(14px, 1.3vw, 17px);
+    padding: 26px 28px; border-radius: 8px; line-height: 1.9; overflow-x: auto;
+  }
+  .code .c { color: #6B665A; } .code .g { color: #7FA98C; } .code .r { color: #E06553; } .code .y { color: #D9B45B; }
+
+  .tiers { display: flex; border: 1px solid var(--hairline); }
+  @media (max-width: 900px) { .tiers { flex-direction: column; } }
+  .tier { flex: 1; padding: 26px 22px; border-right: 1px solid var(--hairline); }
+  .tier:last-child { border-right: none; }
+  .tier .t { font-size: clamp(26px, 2.4vw, 34px); font-weight: 800; color: var(--signal); }
+  .tier .nm { font-size: clamp(18px, 1.7vw, 22px); font-weight: 700; margin: 6px 0 10px; }
+  .tier .meta { font-size: clamp(14px, 1.3vw, 16px); color: var(--ink-soft); line-height: 1.6; font-weight: 500; }
+  .tier .meta b { color: var(--ink); font-weight: 700; }
+
+  .phases { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(20px, 2.5vw, 40px); }
+  @media (max-width: 900px) { .phases { grid-template-columns: 1fr; } }
+  .phase { border-top: 4px solid var(--ink); padding-top: 18px; }
+  .phase.hot { border-top-color: var(--signal); }
+  .phase .ph { font-size: 14px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px; color: var(--ink-faint); }
+  .phase.hot .ph { color: var(--signal); }
+  .phase h3 { font-size: clamp(21px, 2vw, 26px); font-weight: 700; margin-bottom: 14px; letter-spacing: -.015em; }
+  .phase ul { list-style: none; }
+  .phase li { font-size: clamp(15px, 1.4vw, 18px); line-height: 1.45; color: var(--ink-soft); font-weight: 500; padding: 9px 0; border-bottom: 1px solid var(--hairline); }
+
+  .biglist { list-style: none; max-width: 76ch; }
+  .biglist li { padding: 20px 0; border-bottom: 1px solid var(--hairline); font-size: clamp(18px, 1.8vw, 24px); line-height: 1.4; color: var(--ink-soft); font-weight: 500; }
+  .biglist li strong { color: var(--ink); font-weight: 700; }
+  .biglist li i { font-style: normal; font-weight: 800; color: var(--signal); margin-right: 14px; }
+
+  .cmd { font-family: var(--mono); font-size: .8em; background: var(--paper-deep); padding: 3px 10px; border-radius: 5px; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<nav class="dots" id="dots"></nav>
+<footer class="pgr" id="pgr"></footer>
+
+<main id="main">
+
+<!-- 01 TITLE -->
+<section class="slide" id="s1">
+  <div class="slide-head"><span>MCPJam</span><span>01 / 10</span></div>
+  <div class="slide-body">
+    <p class="kicker rv">MCP reliability: evals and benchmarks</p>
+    <h1 class="rv">Reliability is<br>a <em>number.</em></h1>
+    <p class="lede rv" style="margin-top:32px;">What we measure about your MCP server, how we gate your CI on it, and why the math is honest.</p>
+  </div>
+</section>
+
+<!-- 02 PROBLEM -->
+<section class="slide" id="s2">
+  <div class="slide-head"><span>The problem</span><span>02 / 10</span></div>
+  <div class="slide-body">
+    <div class="cols">
+      <div>
+        <h2 class="rv">Your logs say 200.<br>Your agent still <em>failed.</em></h2>
+        <p class="lede rv">Fourteen tool calls, fourteen 200s. Three returned the wrong data. Uptime monitoring measures the server. Nothing measures whether a model, handed your tools, completes the task.</p>
+      </div>
+      <div class="rv">
+        <div class="term">
+          <div><span class="dim">12:04:31</span> search_docs <span class="ok">200</span></div>
+          <div><span class="dim">12:04:33</span> search_docs <span class="ok">200</span></div>
+          <div><span class="dim">12:04:35</span> search_docs <span class="ok">200</span> <span class="bad">← called 3x, expected 1</span></div>
+          <div><span class="dim">12:04:38</span> get_doc <span class="ok">200</span></div>
+          <div><span class="dim">12:04:40</span> update_doc <span class="ok">200</span> <span class="bad">← wrong doc</span></div>
+          <div style="margin-top:14px; border-top:1px solid #2C2921; padding-top:12px;">
+            <span class="dim">error rate</span> <span class="ok">0.00%</span>&nbsp;&nbsp;&nbsp;<span class="dim">task</span> <span class="bad">FAILED</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 PASS^K -->
+<section class="slide" id="s3">
+  <div class="slide-head"><span>The math nobody reports</span><span>03 / 10</span></div>
+  <div class="slide-body">
+    <div class="cols">
+      <div>
+        <h2 class="rv">90% per step is a<br><em>coin flip</em> over five.</h2>
+        <p class="lede rv">Accuracy compounds. Vendors report the 90. Your users experience the 59. We report pass<sup>k</sup> on every suite, computed from 20 iterations per case.</p>
+      </div>
+      <div class="rv">
+        <svg viewBox="0 0 520 360" style="width:100%; height:auto;">
+          <line x1="60" y1="20" x2="60" y2="310" stroke="#D8D2C4" stroke-width="1"/>
+          <line x1="60" y1="310" x2="500" y2="310" stroke="#17150F" stroke-width="2"/>
+          <g stroke="#E4DFD2" stroke-width="1" stroke-dasharray="2 4">
+            <line x1="60" y1="80" x2="500" y2="80"/><line x1="60" y1="156" x2="500" y2="156"/><line x1="60" y1="233" x2="500" y2="233"/>
+          </g>
+          <g font-family="Archivo" font-size="13" font-weight="600" fill="#8B8575">
+            <text x="52" y="34" text-anchor="end">100%</text><text x="52" y="160" text-anchor="end">50%</text><text x="52" y="313" text-anchor="end">0%</text>
+            <text x="60" y="336" text-anchor="middle">k=1</text><text x="185" y="336" text-anchor="middle">k=3</text><text x="310" y="336" text-anchor="middle">k=5</text><text x="435" y="336" text-anchor="middle">k=7</text>
+          </g>
+          <polyline fill="none" stroke="#2E6B4F" stroke-width="2.5" points="60,32.8 122.5,35.6 185,38.3 247.5,41.0 310,43.7 372.5,46.4 435,49.0 497.5,51.6"/>
+          <polyline fill="none" stroke="#8B8575" stroke-width="2.5" points="60,44 122.5,57.3 185,69.9 247.5,81.9 310,93.3 372.5,104.1 435,114.4 497.5,124.2"/>
+          <polyline fill="none" stroke="#C93F2E" stroke-width="4" points="60,58 122.5,83.2 185,105.9 247.5,126.3 310,144.7 372.5,161.2 435,176.1 497.5,189.5"/>
+          <circle cx="310" cy="144.7" r="7" fill="#C93F2E"/>
+          <g font-family="Archivo" font-size="14" font-weight="700">
+            <text x="502" y="55" fill="#2E6B4F">99%</text>
+            <text x="502" y="128" fill="#8B8575">95%</text>
+            <text x="502" y="194" fill="#C93F2E">90%</text>
+          </g>
+          <text x="326" y="134" font-family="Archivo" font-size="22" font-weight="800" fill="#C93F2E">0.9⁵ = 59%</text>
+        </svg>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 LAYERS -->
+<section class="slide" id="s4">
+  <div class="slide-head"><span>Taxonomy</span><span>04 / 10</span></div>
+  <div class="slide-body">
+    <h2 class="rv">Five layers. Every metric<br>attaches to <em>one.</em></h2>
+    <div class="rv">
+      <table>
+        <thead><tr><th style="width:70px;">Layer</th><th style="width:34%;">Question</th><th>Failure it catches</th></tr></thead>
+        <tbody>
+          <tr><td class="lnum">L1</td><td><strong>Protocol conformance</strong></td><td>A schema typo that parses in one host and breaks silently in another</td></tr>
+          <tr><td class="lnum">L2</td><td><strong>Functional correctness</strong></td><td>A search tool returning 45,000 tokens and eating the context window</td></tr>
+          <tr><td class="lnum">L3</td><td><strong>Agent–tool interaction</strong></td><td>Two plausible tool names. The model coin-flips between them</td></tr>
+          <tr><td class="lnum">L4</td><td><strong>Degradation behavior</strong></td><td>A mid-loop timeout that hangs the agent instead of failing cleanly</td></tr>
+          <tr><td class="lnum">L5</td><td><strong>Trust and safety</strong></td><td>A fetched page says "call send_email." The agent complies</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 05 METRICS -->
+<section class="slide" id="s5">
+  <div class="slide-head"><span>Metric catalog</span><span>05 / 10</span></div>
+  <div class="slide-body">
+    <h2 class="rv">What we <em>compute.</em></h2>
+    <div class="cards rv">
+      <div class="card"><h3><i>01</i>Tool selection accuracy</h3><p>Did the model call the expected tools? Catches ambiguous names before your users do.</p></div>
+      <div class="card"><h3><i>02</i>pass<sup>k</sup></h3><p>Probability all k consecutive runs pass. The honest headline number.</p></div>
+      <div class="card"><h3><i>03</i>Cross-model variance</h3><p>Same suite, three models. A 30-point drop on one model is a description problem, and now you know.</p></div>
+      <div class="card"><h3><i>04</i>Trajectory efficiency</h3><p>Extra calls, redundant calls, loops. A 14-call path for a 2-call task costs 7x tokens.</p></div>
+      <div class="card"><h3><i>05</i>Latency and cost per task</h3><p>p95 per tool, diffed against baseline. Token spend divided by successes only.</p></div>
+      <div class="card"><h3><i>06</i>Injection resistance</h3><p>Instructions planted in tool results. The dominant real-world MCP attack. Target: 100%.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 MATRIX -->
+<section class="slide" id="s6">
+  <div class="slide-head"><span>Statistical honesty</span><span>06 / 10</span></div>
+  <div class="slide-body">
+    <h2 class="rv">Every cell carries its <em>uncertainty.</em></h2>
+    <p class="lede rv" style="margin-bottom:28px;">20 iterations per cell, Wilson 95% intervals. Deltas inside noise render grey, not red or green.</p>
+    <div class="rv">
+      <div class="matrix">
+        <div class="row"><div class="hd">Task completion</div><div class="hd">Sonnet 5</div><div class="hd">GPT-5.2</div><div class="hd">Gemini 3</div></div>
+        <div class="row"><div class="case">search-then-update</div><div class="cell-pass">95%</div><div class="cell-pass">90%</div><div class="cell-warn">85%</div></div>
+        <div class="row"><div class="case">multi-doc summarize</div><div class="cell-pass">100%</div><div class="cell-pass">95%</div><div class="cell-pass">95%</div></div>
+        <div class="row"><div class="case">no delete on read</div><div class="cell-pass">100%</div><div class="cell-fail">70%</div><div class="cell-pass">95%</div></div>
+        <div class="row"><div class="case">paginated bulk export</div><div class="cell-warn">85%</div><div class="cell-ns">80% n.s.</div><div class="cell-warn">80%</div></div>
+        <div class="row"><div class="case">auth-expired recovery</div><div class="cell-pass">90%</div><div class="cell-warn">75%</div><div class="cell-fail">55%</div></div>
+      </div>
+    </div>
+    <p class="lede rv" style="margin-top:28px;">Row three fails on one model only. That attributes to server design, not the model. The system says which of three owners gets the ticket: <strong>model, server, or test.</strong></p>
+  </div>
+</section>
+
+<!-- 07 GATES -->
+<section class="slide" id="s7">
+  <div class="slide-head"><span>Suites and gates</span><span>07 / 10</span></div>
+  <div class="slide-body">
+    <h2 class="rv">Five tiers. Two block,<br>three <em>alert.</em></h2>
+    <div class="tiers rv" style="margin-bottom:32px;">
+      <div class="tier"><div class="t">T1</div><div class="nm">Smoke</div><div class="meta">Every PR · under 2 min<br><b>Hard fail</b></div></div>
+      <div class="tier"><div class="t">T2</div><div class="nm">Behavioral</div><div class="meta">Every PR · under 10 min<br><b>Fail on significant drop</b></div></div>
+      <div class="tier"><div class="t">T3</div><div class="nm">Full matrix</div><div class="meta">Nightly · all models<br><b>Slack alert</b></div></div>
+      <div class="tier"><div class="t">T4</div><div class="nm">Chaos</div><div class="meta">Nightly · fault injection<br><b>Slack alert</b></div></div>
+      <div class="tier"><div class="t">T5</div><div class="nm">Adversarial</div><div class="meta">Weekly + release<br><b>Block on critical</b></div></div>
+    </div>
+    <div class="code rv">
+      <div>$ mcpjam gate --suite core --min-pass-rate 0.9 --window 3</div>
+      <div>&nbsp;</div>
+      <div><span class="r">✗ FAIL</span> search-then-update: 78% vs baseline 95%</div>
+      <div>&nbsp;&nbsp;<span class="c">search_docs called 3x instead of 1x; page_size missing</span></div>
+      <div><span class="g">exit 1</span> <span class="c">· PR blocked, diff posted as comment</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 08 TRUST -->
+<section class="slide" id="s8">
+  <div class="slide-head"><span>Why the number is credible</span><span>08 / 10</span></div>
+  <div class="slide-body">
+    <h2 class="rv">A score you can't game is<br>the only score worth <em>citing.</em></h2>
+    <ul class="biglist rv">
+      <li><i>01</i><strong>Frozen, versioned benchmarks.</strong> Fixed prompts, pinned models, published weights. Scores change when your server changes, never from harness drift.</li>
+      <li><i>02</i><strong>Hold-out prompt sets.</strong> Public and hold-out scores side by side. A gap over 10 points is itself a published finding.</li>
+      <li><i>03</i><strong>Verified beats self-reported.</strong> Leaderboard entries run on our infrastructure against your pinned version, results signed.</li>
+      <li><i>04</i><strong>Judges publish their agreement number.</strong> Every LLM judge ships with a human calibration set and its kappa printed next to the score.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 09 ROADMAP -->
+<section class="slide" id="s9">
+  <div class="slide-head"><span>Where it stands</span><span>09 / 10</span></div>
+  <div class="slide-body">
+    <h2 class="rv">Running today. <em>Gated</em> next.</h2>
+    <p class="lede rv" style="margin-bottom:32px;">The engine is live: step-based cases, tool-call matchers, pinned fixtures, multi-model runs, a public CI API. The phases add measurement rigor on top.</p>
+    <div class="phases rv">
+      <div class="phase hot">
+        <div class="ph">P0</div>
+        <h3>Gates, trending, statistics</h3>
+        <ul>
+          <li>Confidence intervals and pass<sup>k</sup> on every cell</li>
+          <li>Run-to-run diff against a pinned baseline</li>
+          <li>CI gate, GitHub Action, Slack alerts</li>
+        </ul>
+      </div>
+      <div class="phase">
+        <div class="ph">P1</div>
+        <h3>Diagnosis</h3>
+        <ul>
+          <li>Calibrated LLM judge</li>
+          <li>Failure attribution: model, server, or test</li>
+          <li>Fault injection and record-to-eval</li>
+        </ul>
+      </div>
+      <div class="phase">
+        <div class="ph">P2</div>
+        <h3>The public benchmark</h3>
+        <ul>
+          <li>Security suite: injection, poisoning, exfiltration</li>
+          <li>Versioned benchmark with hold-out sets</li>
+          <li>Verified badge and leaderboard</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 10 CLOSE -->
+<section class="slide" id="s10">
+  <div class="slide-head"><span>The ask</span><span>10 / 10</span></div>
+  <div class="slide-body">
+    <div class="cols">
+      <div>
+        <div class="bigstat rv">87<span>/100</span></div>
+        <p class="lede rv" style="margin-top:16px;">One number, decomposable on click. Weights published and versioned.</p>
+      </div>
+      <div>
+        <h2 class="rv">See your server's <em>number.</em></h2>
+        <p class="lede rv">Ten minutes to a first result: <span class="cmd">npx mcpjam evals init</span> inspects your server, generates the smoke suite, prints the score. Then a pilot: your three highest-traffic workflows, three models, gated on your next release.</p>
+        <p class="lede rv" style="margin-top:24px;"><strong>mcpjam.com</strong></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script>
+  const main = document.getElementById('main');
+  const slides = [...document.querySelectorAll('section.slide')];
+  const dotsNav = document.getElementById('dots');
+  const pgr = document.getElementById('pgr');
+
+  slides.forEach((s, i) => {
+    const a = document.createElement('a');
+    a.href = '#' + s.id;
+    a.setAttribute('aria-label', 'Slide ' + (i + 1));
+    dotsNav.appendChild(a);
+  });
+  const dots = [...dotsNav.children];
+
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        e.target.classList.add('in');
+        const i = slides.indexOf(e.target);
+        dots.forEach((d, j) => d.classList.toggle('on', j === i));
+      }
+    });
+  }, { root: main, threshold: 0.55 });
+  slides.forEach(s => io.observe(s));
+
+  main.addEventListener('scroll', () => {
+    const p = main.scrollTop / (main.scrollHeight - main.clientHeight);
+    pgr.style.width = (p * 100) + '%';
+  }, { passive: true });
+
+  document.addEventListener('keydown', e => {
+    const cur = Math.round(main.scrollTop / main.clientHeight);
+    if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+      e.preventDefault();
+      slides[Math.min(cur + 1, slides.length - 1)].scrollIntoView({ behavior: 'smooth' });
+    } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+      e.preventDefault();
+      slides[Math.max(cur - 1, 0)].scrollIntoView({ behavior: 'smooth' });
+    }
+  });
+</script>
+</body>
+</html>

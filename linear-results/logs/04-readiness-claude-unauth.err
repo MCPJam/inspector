@@ -1,0 +1,7 @@
+INCOMPLETE — Readiness is undetermined: some requirements were not evaluated. Supply appsResult, authorizationRequests, toolListing to close the gap. The remaining gap (intrusive) needs explicit opt-in on a server you control.
+Gaps (5):
+  runtime-compatibility: supply appsResult, authorizationRequests, intrusive
+  directory-policy: supply toolListing
+  optional-features: 2 check(s) could not run
+  submission-artifacts: supply submissionProfile
+  experience-insights: supply appsResult, toolListing

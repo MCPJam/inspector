@@ -1,0 +1,6 @@
+INCOMPLETE — Undetermined — whether the submission is complete. Supply serverUrl, toolListing, submissionProfile to close the gap.
+Gaps (4):
+  runtime-compatibility: supply serverUrl
+  directory-policy: supply serverUrl, toolListing
+  submission-artifacts: supply serverUrl, submissionProfile
+  experience-insights: supply submissionProfile, toolListing

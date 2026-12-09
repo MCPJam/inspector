@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The MCP Server Scorecard · Deck</title>
+<style>
+  :root{
+    --ground:#F7F7F4;
+    --card:#FFFFFF;
+    --ink:#1A1F26;
+    --muted:#6B7280;
+    --faint:#9CA3AF;
+    --line:#E4E4DE;
+    --good:#177E52;
+    --good-tint:#E3F1EA;
+    --warn:#B26B0F;
+    --warn-tint:#FBF3E4;
+    --bad:#C23A3A;
+    --bad-tint:#F9E7E7;
+    --accent:#2B50D8;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  }
+  html{scroll-snap-type:y mandatory;scroll-behavior:smooth;}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto;}}
+  body{
+    background:var(--ground);color:var(--ink);
+    font-family:var(--sans);font-size:17px;line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums;}
+  code{font-family:var(--mono);font-size:.85em;background:#ECECE6;padding:2px 7px;border-radius:6px;}
+
+  .slide{
+    min-height:100vh;scroll-snap-align:start;
+    display:flex;flex-direction:column;justify-content:center;
+    max-width:880px;margin:0 auto;padding:72px 32px;
+    box-sizing:border-box;position:relative;
+  }
+  .kicker{
+    font-size:13px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--muted);font-weight:600;margin-bottom:20px;
+  }
+  .kicker b{color:var(--accent);}
+  h1{
+    font-family:var(--serif);font-weight:600;letter-spacing:-.015em;
+    font-size:clamp(34px,5.4vw,52px);line-height:1.08;margin:0 0 18px;
+    text-wrap:balance;
+  }
+  h1 em{font-style:italic;color:var(--warn);}
+  .lede{font-size:20px;color:var(--muted);max-width:52ch;margin:0;text-wrap:balance;}
+  .lede b{color:var(--ink);}
+  .pageno{
+    position:absolute;bottom:28px;right:32px;
+    font-family:var(--mono);font-size:12px;color:var(--faint);
+  }
+
+  /* big stat pairs */
+  .statrow{display:flex;gap:56px;margin-top:44px;flex-wrap:wrap;}
+  .stat{min-width:180px;}
+  .stat-n{
+    font-family:var(--serif);font-size:clamp(64px,10vw,104px);
+    font-weight:600;line-height:.95;font-variant-numeric:tabular-nums;
+  }
+  .stat-n small{font-size:.4em;font-weight:400;color:var(--muted);}
+  .stat-l{font-size:17px;color:var(--muted);margin-top:10px;max-width:24ch;}
+  .stat-l b{color:var(--ink);}
+  .c-good{color:var(--good);} .c-warn{color:var(--warn);} .c-bad{color:var(--bad);} .c-accent{color:var(--accent);}
+
+  /* generic panel */
+  .panel{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:28px 32px;margin-top:40px;
+  }
+
+  /* category list (slide 4) */
+  .catline{
+    display:flex;align-items:baseline;gap:20px;
+    padding:13px 0;border-top:1px solid var(--line);font-size:18px;
+  }
+  .catline:first-child{border-top:none;}
+  .catline .sc{
+    flex:none;width:58px;font-family:var(--serif);font-size:30px;font-weight:600;
+    font-variant-numeric:tabular-nums;
+  }
+  .catline .nm{flex:1;font-weight:600;}
+  .catline .wt{flex:none;font-family:var(--mono);font-size:14px;color:var(--faint);font-variant-numeric:tabular-nums;}
+  .hotline{background:var(--warn-tint);margin:0 -18px;padding-left:18px;padding-right:18px;border-radius:10px;border-top-color:transparent;}
+  .hotline + .catline{border-top-color:transparent;}
+
+  /* vitals (slide 5) */
+  .vrow{display:flex;margin-top:44px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:30px 0 26px;}
+  .v{flex:1;padding:0 28px;border-left:1px solid var(--line);}
+  .v:first-child{padding-left:0;border-left:none;}
+  .v-n{font-family:var(--serif);font-size:clamp(40px,7vw,64px);font-weight:600;line-height:1;font-variant-numeric:tabular-nums;}
+  .v-n small{font-size:.42em;font-weight:400;color:var(--muted);}
+  .v-l{font-size:16px;color:var(--muted);margin-top:8px;}
+  .anchorline{margin-top:20px;font-size:18px;}
+  .anchorline b{color:var(--warn);}
+
+  /* fixes (slide 8) */
+  .fixline{display:flex;gap:22px;align-items:baseline;padding:16px 0;border-top:1px solid var(--line);}
+  .fixline:first-child{border-top:none;}
+  .fixline .n{flex:none;width:40px;font-family:var(--serif);font-size:26px;font-weight:600;color:var(--muted);}
+  .fixline .w{flex:1;font-size:18px;font-weight:600;}
+  .fixline .w small{display:block;font-size:15px;font-weight:400;color:var(--muted);margin-top:2px;}
+  .fixline .g{flex:none;font-family:var(--mono);font-size:17px;font-weight:600;color:var(--good);font-variant-numeric:tabular-nums;}
+
+  /* matrix (slide 9) */
+  .matrix{border-collapse:separate;border-spacing:6px;margin-top:36px;font-variant-numeric:tabular-nums;}
+  .matrix th{
+    font-size:13px;font-weight:600;color:var(--muted);text-align:center;
+    padding:4px 8px;font-family:var(--sans);
+  }
+  .matrix th.rowh{text-align:right;padding-right:14px;font-size:15px;color:var(--ink);}
+  .matrix td{
+    width:104px;height:58px;text-align:center;border-radius:9px;
+    font-family:var(--mono);font-size:19px;font-weight:600;
+  }
+  .m-good{background:var(--good-tint);color:var(--good);}
+  .m-warn{background:var(--warn-tint);color:var(--warn);}
+  .m-bad{background:var(--bad-tint);color:var(--bad);}
+  .m-floor{outline:2.5px solid var(--bad);outline-offset:1px;}
+  .deltas{display:flex;gap:28px;margin-top:30px;flex-wrap:wrap;}
+  .delta{font-size:17px;}
+  .delta b{font-family:var(--mono);font-size:19px;}
+
+  /* gate (slide 10) */
+  .gate{
+    font-family:var(--mono);font-size:clamp(17px,2.6vw,22px);
+    background:var(--ink);color:#F2F1EC;border-radius:12px;
+    padding:26px 30px;margin-top:40px;line-height:1.7;
+  }
+  .gate .cm{color:#8B94A3;}
+  .gate .ok{color:#5FBF8F;}
+
+  svg text{font-family:var(--mono);}
+
+  @media (max-width:620px){
+    .vrow{flex-direction:column;gap:22px;border:none;padding:0;margin-top:32px;}
+    .v{border-left:none;padding:0;border-top:1px solid var(--line);padding-top:18px;}
+    .v:first-child{border-top:none;padding-top:0;}
+    .statrow{gap:32px;}
+    .matrix td{width:64px;height:46px;font-size:15px;}
+    .pageno{bottom:14px;right:16px;}
+  }
+</style>
+
+<!-- ============ 1 · TITLE ============ -->
+<section class="slide">
+  <div class="kicker"><b>MCPJam</b> · Product Deep-Dive · July 2026</div>
+  <h1>The Server Scorecard</h1>
+  <p class="lede">One grade for how well an MCP server <b>actually works for agents</b>:
+  not whether it runs, but whether tasks get done, what they cost, and where they break.
+  Worked example throughout: <b>Trackline</b>, a fictional issue-tracker server.</p>
+  <div class="pageno">1 / 10</div>
+</section>
+
+<!-- ============ 2 · THE GAP ============ -->
+<section class="slide">
+  <div class="kicker">The problem</div>
+  <h1>Every monitor watches calls. <em>Agents live in tasks.</em></h1>
+  <p class="lede">The gap is arithmetic, not mystery: errors compound across a chain.
+  A 90%-reliable call, chained five times, succeeds <b>≈59%</b> of the time.</p>
+  <div class="statrow">
+    <div class="stat">
+      <div class="stat-n c-good">98<small>%</small></div>
+      <div class="stat-l">of tool <b>calls</b> succeed. Every dashboard says this server is healthy.</div>
+    </div>
+    <div class="stat">
+      <div class="stat-n c-bad">71<small>%</small></div>
+      <div class="stat-l">of agent <b>tasks</b> finish. Nearly a third of real work fails.</div>
+    </div>
+  </div>
+  <div class="pageno">2 / 10</div>
+</section>
+
+<!-- ============ 3 · TASK AS UNIT ============ -->
+<section class="slide">
+  <div class="kicker">The unit of evaluation</div>
+  <h1>A task is a goal, not an API call</h1>
+  <p class="lede">"Find all issues assigned to Dana and close the stale ones." Success means
+  <b>the goal was achieved</b>, not that the calls returned 200s. Depth, the minimum calls
+  a task requires, is the difficulty axis.</p>
+  <div class="panel">
+    <div class="catline"><div class="sc num">1</div><div class="nm">Get issue TL-482</div><div class="wt">depth 1 · lookup</div></div>
+    <div class="catline"><div class="sc num">3</div><div class="nm">Find the issue about X, comment on it</div><div class="wt">depth 3 · chain</div></div>
+    <div class="catline"><div class="sc num">6</div><div class="nm">Triage all stale issues, archive the project</div><div class="wt">depth 6 · workflow</div></div>
+  </div>
+  <div class="pageno">3 / 10</div>
+</section>
+
+<!-- ============ 4 · ANATOMY ============ -->
+<section class="slide">
+  <div class="kicker">The scorecard</div>
+  <h1>How the grade is built</h1>
+  <p class="lede">A weighted composite rolls up into one shareable grade. Trackline lands at
+  <b>76 / 100, a B</b>. Weights favor <b>observed behavior</b> over static structure.</p>
+  <div class="panel">
+    <div class="catline"><div class="sc c-good">95</div><div class="nm">Protocol Health</div><div class="wt">10%</div></div>
+    <div class="catline"><div class="sc c-good">84</div><div class="nm">Runtime Reliability</div><div class="wt">20%</div></div>
+    <div class="catline"><div class="sc c-good">81</div><div class="nm">Tool Design</div><div class="wt">15%</div></div>
+    <div class="catline"><div class="sc c-warn">72</div><div class="nm">Security &amp; Trust</div><div class="wt">10%</div></div>
+    <div class="catline"><div class="sc c-warn">68</div><div class="nm">Efficiency</div><div class="wt">15%</div></div>
+    <div class="catline hotline"><div class="sc c-bad">66</div><div class="nm">Agent Effectiveness: the problem</div><div class="wt">30%</div></div>
+  </div>
+  <div class="pageno">4 / 10</div>
+</section>
+
+<!-- ============ 5 · COST OF ONE TASK ============ -->
+<section class="slide">
+  <div class="kicker">Headline vitals</div>
+  <h1>What one task costs an agent</h1>
+  <div class="vrow">
+    <div class="v"><div class="v-n">4.2</div><div class="v-l">tool calls</div></div>
+    <div class="v"><div class="v-n">11.8<small>s</small></div><div class="v-l">waiting on the server</div></div>
+    <div class="v"><div class="v-n c-warn">9,300</div><div class="v-l">tokens · ≈ $0.04</div></div>
+  </div>
+  <p class="anchorline"><b>2.1× the token cost</b> of the median issue-tracker server.
+  Latency is in line with the median.</p>
+  <div class="pageno">5 / 10</div>
+</section>
+
+<!-- ============ 6 · DECAY / HALF-LIFE ============ -->
+<section class="slide">
+  <div class="kicker">Signature metric</div>
+  <h1>Reliability half-life</h1>
+  <p class="lede">Task success plotted against depth always slopes down; compounding guarantees it.
+  The <b>half-life</b> is the depth where success becomes a coin flip. Trackline's: <b>3 calls</b>.</p>
+  <div class="panel" style="padding:32px 32px 22px;">
+    <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="Task success falls from 74 percent at one call to 64 percent at two calls, crossing below 50 percent at the third call, down to 33 percent at five or more calls">
+      <line x1="50" y1="10" x2="50" y2="200" stroke="#E4E4DE" stroke-width="1"/>
+      <line x1="50" y1="200" x2="620" y2="200" stroke="#E4E4DE" stroke-width="1"/>
+      <line x1="50" y1="132" x2="620" y2="132" stroke="#C23A3A" stroke-width="1" stroke-dasharray="5 6" opacity=".5"/>
+      <text x="56" y="125" font-size="12" fill="#C23A3A">50%: coin flip</text>
+      <path d="M 90 78 C 150 84, 210 91, 260 101 C 320 113, 380 127, 430 137 C 490 149, 550 163, 600 171" fill="none" stroke="#1A1F26" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="90" cy="78" r="6" fill="#B26B0F"/>
+      <circle cx="260" cy="101" r="6" fill="#B26B0F"/>
+      <circle cx="430" cy="137" r="6" fill="#C23A3A"/>
+      <circle cx="600" cy="171" r="6" fill="#C23A3A"/>
+      <circle cx="408" cy="132" r="7" fill="none" stroke="#C23A3A" stroke-width="2.5"/>
+      <text x="82" y="62" font-size="15" font-weight="600" fill="#B26B0F">74%</text>
+      <text x="246" y="85" font-size="15" font-weight="600" fill="#B26B0F">64%</text>
+      <text x="440" y="124" font-size="15" font-weight="600" fill="#C23A3A">48%</text>
+      <text x="566" y="195" font-size="15" font-weight="600" fill="#C23A3A">33%</text>
+      <text x="330" y="158" font-size="13" fill="#C23A3A">half-life: 3 calls</text>
+      <text x="76" y="224" font-size="13" fill="#9CA3AF">1 call</text>
+      <text x="240" y="224" font-size="13" fill="#9CA3AF">2 calls</text>
+      <text x="412" y="224" font-size="13" fill="#9CA3AF">3 calls</text>
+      <text x="576" y="224" font-size="13" fill="#9CA3AF">5+ calls</text>
+    </svg>
+  </div>
+  <div class="pageno">6 / 10</div>
+</section>
+
+<!-- ============ 7 · TRUST & ECONOMICS ============ -->
+<section class="slide">
+  <div class="kicker">Consistency and economics</div>
+  <h1>Can you trust the average?</h1>
+  <div class="statrow">
+    <div class="stat">
+      <div class="stat-n c-warn">55<small>%</small></div>
+      <div class="stat-l"><b>pass⁵</b>: tasks that succeed all 5 runs. 16 points under TSR = <b>flaky</b>.</div>
+    </div>
+    <div class="stat">
+      <div class="stat-n">$0.056</div>
+      <div class="stat-l"><b>per completed task</b>: failed attempts add a 40% tax over the $0.04 sticker price.</div>
+    </div>
+    <div class="stat">
+      <div class="stat-n c-warn">2.3<small>×</small></div>
+      <div class="stat-l"><b>path efficiency</b>: steps agents take vs. the expert-minimum path.</div>
+    </div>
+  </div>
+  <div class="pageno">7 / 10</div>
+</section>
+
+<!-- ============ 8 · PARETO → SPRINT PLAN ============ -->
+<section class="slide">
+  <div class="kicker">Diagnostics</div>
+  <h1>From failures to a fix list</h1>
+  <p class="lede">Failed runs are clustered into a <b>Pareto</b>; each fix carries a projected
+  score gain from re-running the suite with that failure mode removed.</p>
+  <div class="panel">
+    <div class="fixline">
+      <div class="n">1</div>
+      <div class="w">Fix the date filter on <code>search_issues</code>
+        <small>41% of all agent failures trace to one ambiguous parameter.</small></div>
+      <div class="g">+9 pts</div>
+    </div>
+    <div class="fixline">
+      <div class="n">2</div>
+      <div class="w">Paginate <code>list_projects</code>
+        <small>48 KB responses are most of the 2.1× token bill.</small></div>
+      <div class="g">+4 pts</div>
+    </div>
+    <div class="fixline">
+      <div class="n">3</div>
+      <div class="w">Gate and annotate <code>archive_project</code>
+        <small>Irreversible, and an agent can fire it from vague instructions.</small></div>
+      <div class="g">+3 pts</div>
+    </div>
+  </div>
+  <div class="pageno">8 / 10</div>
+</section>
+
+<!-- ============ 9 · ENVIRONMENT MATRIX ============ -->
+<section class="slide">
+  <div class="kicker">The moat</div>
+  <h1>One server, <em>twelve environments</em></h1>
+  <p class="lede">An environment = model × client × settings. MCPJam <b>emulates the client
+  side</b> (protocol, MCP Apps UI, progressive tool disclosure, auth behavior) so failures
+  get <b>attributed</b>, not just observed.</p>
+  <table class="matrix" aria-label="Task success rate by model and client profile">
+    <tr><th></th><th>Desktop-class</th><th>ChatGPT-class</th><th>Minimal CLI</th><th>Progressive host</th></tr>
+    <tr><th class="rowh">Claude</th><td class="m-good">81</td><td class="m-good">76</td><td class="m-warn">70</td><td class="m-warn">68</td></tr>
+    <tr><th class="rowh">GPT</th><td class="m-warn">68</td><td class="m-warn">66</td><td class="m-warn">61</td><td class="m-bad">58</td></tr>
+    <tr><th class="rowh">Gemini</th><td class="m-warn">63</td><td class="m-warn">60</td><td class="m-bad m-floor">54</td><td class="m-bad">55</td></tr>
+  </table>
+  <div class="deltas">
+    <div class="delta">elicitation off <b class="c-bad">−14</b></div>
+    <div class="delta">progressive disclosure <b class="c-bad">−13</b></div>
+    <div class="delta">Apps UI off <b>−2</b></div>
+    <div class="delta">structured content off <b>−1</b></div>
+  </div>
+  <div class="pageno">9 / 10</div>
+</section>
+
+<!-- ============ 10 · RELEASE GATE ============ -->
+<section class="slide">
+  <div class="kicker">Where it lives</div>
+  <h1>From report card to release gate</h1>
+  <p class="lede">The registry page grades and ranks. The drill-down diagnoses. And in CI,
+  the same suite becomes a <b>gate</b>: reliability stops being a launch-day audit and
+  becomes a regression test.</p>
+  <div class="gate">
+    <span class="cm"># .mcpjam/ci.yml</span><br>
+    gate:<br>
+    &nbsp;&nbsp;task_success: <span class="ok">no drop &gt; 2 pts</span><br>
+    &nbsp;&nbsp;environment_floor: <span class="ok">≥ 60%</span><br>
+    &nbsp;&nbsp;side_effects_per_100: <span class="ok">0</span><br>
+    &nbsp;&nbsp;cost_per_success: <span class="ok">≤ 1.1× last release</span>
+  </div>
+  <div class="pageno">10 / 10</div>
+</section>
+
+<script>
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'PageDown' && e.key !== 'PageUp') return;
+    e.preventDefault();
+    var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+    var y = window.scrollY, h = window.innerHeight;
+    var idx = Math.round(y / h);
+    var next = (e.key === 'ArrowDown' || e.key === 'PageDown') ? idx + 1 : idx - 1;
+    next = Math.max(0, Math.min(slides.length - 1, next));
+    slides[next].scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  });
+</script>

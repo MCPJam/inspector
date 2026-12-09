@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCPJam · Funnel report · 2026-07-05</title>
+<style>
+  :root {
+    --paper: #edf0ea;
+    --panel: #f7f8f4;
+    --ink: #17211b;
+    --muted: #5e6b62;
+    --line: #c7d1c4;
+    --data: #0e6b54;
+    --data-soft: #0e6b5422;
+    --warm: #9a5b00;
+    --drop: #a8362b;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.55 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    padding: 40px 20px 80px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+
+  .masthead { border-bottom: 2px solid var(--ink); padding-bottom: 18px; margin-bottom: 28px; }
+  .masthead .kicker { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .masthead h1 { font-size: clamp(26px, 5vw, 40px); font-weight: 600; letter-spacing: -0.015em; margin: 6px 0 8px; }
+  .masthead .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; color: var(--muted); }
+
+  .headline { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-bottom: 36px; }
+  .headline > div { background: var(--panel); padding: 14px 16px; }
+  .headline strong { display: block; font-size: 27px; font-weight: 600; letter-spacing: -0.01em; }
+  .headline .label { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .headline .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  h2.section { font-size: 14px; font-family: "SF Mono", ui-monospace, Menlo, monospace; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); margin: 44px 0 14px; }
+
+  .funnel { background: var(--panel); border: 1px solid var(--line); padding: 24px 26px 20px; margin-bottom: 26px; }
+  .funnel header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 22px; }
+  .funnel h2 { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+  .funnel-meta { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .tag { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); border: 1px solid var(--line); padding: 2px 8px; border-radius: 2px; }
+  .overall { font-size: 14px; color: var(--muted); }
+  .overall strong { color: var(--ink); font-size: 16px; }
+
+  .step { margin: 4px 0 2px; }
+  .step-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  .step-name { font-weight: 600; font-size: 16px; }
+  .step-stat { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 17px; font-weight: 600; white-space: nowrap; }
+  .step-stat em { font-style: normal; font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 4px; }
+  .step-events { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; color: var(--muted); margin: 3px 0 8px; }
+  .bar-track { background: var(--data-soft); height: 26px; }
+  .bar { height: 100%; background: var(--data); min-width: 3px; }
+  .drop { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 13px; color: var(--drop); text-align: right; margin: 8px 0; }
+  .drop span { color: var(--muted); }
+  .notes { font-size: 14px; color: var(--muted); border-top: 1px dashed var(--line); margin-top: 18px; padding-top: 12px; }
+
+  .trend-row { background: var(--panel); border: 1px solid var(--line); padding: 14px 18px 10px; margin-bottom: 14px; }
+  .trend-row svg { width: 100%; height: 56px; display: block; }
+  .trend-label { display: flex; justify-content: space-between; align-items: baseline; color: var(--ink); margin-bottom: 6px; }
+  .trend-label span { font-size: 14px; font-weight: 600; }
+  .trend-label strong { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 16px; }
+  .trend-range { display: flex; justify-content: space-between; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  .watchlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+  .watch { background: var(--panel); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+  .watch strong { font-size: 23px; font-weight: 600; }
+  .watch-label { font-size: 13.5px; }
+  .watch-event { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); }
+
+  .caveats { font-size: 14px; color: var(--muted); padding-left: 20px; }
+  .caveats li { margin-bottom: 8px; }
+  .caveats strong { color: var(--ink); }
+
+  footer { margin-top: 48px; border-top: 1px solid var(--line); padding-top: 14px; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  @media (max-width: 640px) {
+    .step-row { flex-direction: column; gap: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="masthead">
+    <div class="kicker">MCPJam · PostHog · project 212744</div>
+    <h1>User funnel report</h1>
+    <div class="meta">
+      <span>window: last 30 days</span>
+      <span>generated: 2026-07-05 00:00 UTC</span>
+      <span>source: saved snapshot</span>
+      <span>filter: environment = production</span>
+    </div>
+  </header>
+
+  <div class="headline">
+    <div><span class="label">Launchers, 30d</span><strong>8,531</strong><span class="sub">unique persons firing app_launched</span></div><div><span class="label">Activation rate</span><strong>17.4%</strong><span class="sub">launch, own server, used it</span></div><div><span class="label">Signups, last full week</span><strong>98</strong><span class="sub">signup_occupation_submitted</span></div><div><span class="label">Evals completers</span><strong>72</strong><span class="sub">got results back, 30d</span></div><div><span class="label">Guided path to signup</span><strong>2.7%</strong><span class="sub">device level, all steps</span></div>
+  </div>
+
+  <h2 class="section">Funnels</h2>
+  
+  <section class="funnel">
+    <header>
+      <h2>Guest activation (guided first run)</h2>
+      <div class="funnel-meta">
+        <span class="tag">by device</span>
+        <span class="tag">ordered</span>
+        <span class="tag">7-day window</span>
+        <span class="overall">end to end <strong>2.7%</strong></span>
+      </div>
+    </header>
+    
+      
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">1. First-run onboarding started</span>
+          <span class="step-stat">3,566 <em>start</em></span>
+        </div>
+        <div class="step-events">onboarding_first_run_eligible</div>
+        <div class="bar-track"><div class="bar" style="width:100%"></div></div>
+      </div>
+      <div class="drop">-316 <span>(8.9% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">2. Excalidraw demo connected</span>
+          <span class="step-stat">3,250 <em>91.1% of start</em></span>
+        </div>
+        <div class="step-events">onboarding_connect_excalidraw_success</div>
+        <div class="bar-track"><div class="bar" style="width:91.13853056646101%"></div></div>
+      </div>
+      <div class="drop">-1,359 <span>(41.8% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">3. First real interaction</span>
+          <span class="step-stat">1,891 <em>53.0% of start</em></span>
+        </div>
+        <div class="step-events">execute_tool  +  playground_tool_run_clicked  +  send_message  +  app_builder_send_message  +  connecting_server</div>
+        <div class="bar-track"><div class="bar" style="width:53.02860347728547%"></div></div>
+      </div>
+      <div class="drop">-1,624 <span>(85.9% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">4. Sign up or login clicked</span>
+          <span class="step-stat">267 <em>7.5% of start</em></span>
+        </div>
+        <div class="step-events">sign_up_button_clicked  +  login_button_clicked</div>
+        <div class="bar-track"><div class="bar" style="width:7.487380818844644%"></div></div>
+      </div>
+      <div class="drop">-169 <span>(63.3% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">5. Signup completed (occupation submitted)</span>
+          <span class="step-stat">98 <em>2.7% of start</em></span>
+        </div>
+        <div class="step-events">signup_occupation_submitted</div>
+        <div class="bar-track"><div class="bar" style="width:2.748177229388671%"></div></div>
+      </div>
+    <p class="notes">Aggregated by $device_id because signup re-identifies the user as a new person: only 8 of 462 signups share a person_id with their sign-up click. The auth step counts login clicks too, since most converters use the login button rather than sign up.</p>
+  </section>
+  <section class="funnel">
+    <header>
+      <h2>Core activation (own server)</h2>
+      <div class="funnel-meta">
+        <span class="tag">by person</span>
+        <span class="tag">ordered</span>
+        <span class="tag">7-day window</span>
+        <span class="overall">end to end <strong>2.1%</strong></span>
+      </div>
+    </header>
+    
+      
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">1. App launched</span>
+          <span class="step-stat">8,531 <em>start</em></span>
+        </div>
+        <div class="step-events">app_launched</div>
+        <div class="bar-track"><div class="bar" style="width:100%"></div></div>
+      </div>
+      <div class="drop">-5,617 <span>(65.8% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">2. Attempted own server connect</span>
+          <span class="step-stat">2,914 <em>34.2% of start</em></span>
+        </div>
+        <div class="step-events">connecting_server</div>
+        <div class="bar-track"><div class="bar" style="width:34.15777751728989%"></div></div>
+      </div>
+      <div class="drop">-1,431 <span>(49.1% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">3. Used it (tool run or chat)</span>
+          <span class="step-stat">1,483 <em>17.4% of start</em></span>
+        </div>
+        <div class="step-events">execute_tool  +  playground_tool_run_clicked  +  send_message  +  app_builder_send_message</div>
+        <div class="bar-track"><div class="bar" style="width:17.38365959442035%"></div></div>
+      </div>
+      <div class="drop">-1,302 <span>(87.8% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">4. Adopted a depth feature</span>
+          <span class="step-stat">181 <em>2.1% of start</em></span>
+        </div>
+        <div class="step-events">eval_suite_run_started  +  client_created  +  tunnel_created  +  compare_run_started</div>
+        <div class="bar-track"><div class="bar" style="width:2.12167389520572%"></div></div>
+      </div>
+    <p class="notes">connecting_server is a click (intent), not a confirmed connection. A server_connected success event would make step 2 honest. The depth step counts adoption of any post-basics feature.</p>
+  </section>
+  <section class="funnel">
+    <header>
+      <h2>Evals adoption</h2>
+      <div class="funnel-meta">
+        <span class="tag">by person</span>
+        <span class="tag">unordered</span>
+        <span class="tag">30-day window</span>
+        <span class="overall">end to end <strong>4.7%</strong></span>
+      </div>
+    </header>
+    
+      
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">1. Discovered evals tab</span>
+          <span class="step-stat">1,516 <em>start</em></span>
+        </div>
+        <div class="step-events">evaluate_tab_viewed  +  evals_tab_viewed</div>
+        <div class="bar-track"><div class="bar" style="width:100%"></div></div>
+      </div>
+      <div class="drop">-1,340 <span>(88.4% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">2. Viewed a suite</span>
+          <span class="step-stat">176 <em>11.6% of start</em></span>
+        </div>
+        <div class="step-events">suite_viewed</div>
+        <div class="bar-track"><div class="bar" style="width:11.609498680738787%"></div></div>
+      </div>
+      <div class="drop">-83 <span>(47.2% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">3. Ran evals</span>
+          <span class="step-stat">93 <em>6.1% of start</em></span>
+        </div>
+        <div class="step-events">eval_suite_run_started (location = evals_tab)  +  eval_test_case_run_started</div>
+        <div class="bar-track"><div class="bar" style="width:6.134564643799472%"></div></div>
+      </div>
+      <div class="drop">-21 <span>(22.6% drop off)</span></div>
+      <div class="step">
+        <div class="step-row">
+          <span class="step-name">4. Got results</span>
+          <span class="step-stat">72 <em>4.7% of start</em></span>
+        </div>
+        <div class="step-events">eval_suite_run_completed  +  eval_test_case_run_completed</div>
+        <div class="bar-track"><div class="bar" style="width:4.749340369393139%"></div></div>
+      </div>
+    <p class="notes">Unordered on purpose: suites get viewed, run, and re-run across sessions in mixed order, and strict ordering undercounts completions about 8x. Suite runs count only when started from the evals tab.</p>
+  </section>
+
+  <h2 class="section">Weekly trend (last 12 full weeks)</h2>
+  
+      <div class="trend-row" style="color:var(--data)">
+        <div class="trend-label"><span>Weekly launchers</span><strong>2,138</strong></div>
+        <svg viewBox="0 0 568 56" preserveAspectRatio="none" role="img">
+    <polyline points="0.0,32.1 50.9,32.0 101.8,32.3 152.7,28.7 203.6,33.9 254.5,34.3 305.5,29.5 356.4,3.0 407.3,31.5 458.2,33.7 509.1,34.2 560.0,36.7" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <circle cx="560.0" cy="36.7" r="3.5" fill="currentColor"/>
+  </svg>
+        <div class="trend-range"><span>2026-04-12</span><span>2026-06-28</span></div>
+      </div>
+      <div class="trend-row" style="color:var(--data)">
+        <div class="trend-label"><span>Weekly server connectors</span><strong>657</strong></div>
+        <svg viewBox="0 0 568 56" preserveAspectRatio="none" role="img">
+    <polyline points="0.0,33.5 50.9,33.9 101.8,35.1 152.7,31.7 203.6,31.6 254.5,34.0 305.5,30.8 356.4,3.0 407.3,33.0 458.2,34.5 509.1,34.1 560.0,38.4" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <circle cx="560.0" cy="38.4" r="3.5" fill="currentColor"/>
+  </svg>
+        <div class="trend-range"><span>2026-04-12</span><span>2026-06-28</span></div>
+      </div>
+      <div class="trend-row" style="color:var(--warm)">
+        <div class="trend-label"><span>Weekly signups</span><strong>98</strong></div>
+        <svg viewBox="0 0 568 56" preserveAspectRatio="none" role="img">
+    <polyline points="0.0,53.0 50.9,53.0 101.8,52.3 152.7,24.1 203.6,3.0 254.5,16.8 305.5,17.5 356.4,4.6 407.3,12.9 458.2,9.9 509.1,18.8 560.0,20.8" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <circle cx="560.0" cy="20.8" r="3.5" fill="currentColor"/>
+  </svg>
+        <div class="trend-range"><span>2026-04-12</span><span>2026-06-28</span></div>
+      </div>
+
+  <h2 class="section">Watchlist: real activity, not yet funnel sized (30d)</h2>
+  <div class="watchlist"><div class="watch"><strong>1,815</strong><span class="watch-label">CLI commands (mostly CI, ids are ephemeral)</span><span class="watch-event">cli_command · 33,176 events</span></div><div class="watch"><strong>413</strong><span class="watch-label">Hosts / clients created</span><span class="watch-event">client_created · 928 events</span></div><div class="watch"><strong>38</strong><span class="watch-label">Compare runs started</span><span class="watch-event">compare_run_started · 202 events</span></div><div class="watch"><strong>34</strong><span class="watch-label">Tunnels created</span><span class="watch-event">tunnel_created · 112 events</span></div><div class="watch"><strong>38</strong><span class="watch-label">Share dialog opened</span><span class="watch-event">share_dialog_opened · 57 events</span></div><div class="watch"><strong>7</strong><span class="watch-label">Project invites sent</span><span class="watch-event">project_invite_sent · 7 events</span></div><div class="watch"><strong>9</strong><span class="watch-label">Top-up checkouts started</span><span class="watch-event">credit_topup_checkout_started · 9 events</span></div><div class="watch"><strong>3</strong><span class="watch-label">Top-ups paid</span><span class="watch-event">credit_topup_return_success · 3 events</span></div></div>
+
+  <h2 class="section">Caveats and instrumentation gaps</h2>
+  <ul class="caveats">
+    <li><strong>Guest to signup identity does not stitch.</strong> Signing in issues a fresh person, so funnels that cross the auth boundary must aggregate by <span class="mono">$device_id</span>. The durable fix is calling <span class="mono">posthog.alias()</span> at auth time, or capturing a server-side sign_up_completed keyed to the guest id.</li>
+    <li><strong>connecting_server measures clicks, not connections.</strong> Add a <span class="mono">server_connected</span> event with success and transport props. Connect failures are invisible today.</li>
+    <li><strong>execute_tool has no outcome flag.</strong> app_builder_tool_executed and cli_command already carry <span class="mono">success</span>. Mirror that pattern.</li>
+    <li><strong>CLI and CI runs are their own surface</strong> (about 1.8k ids in 30 days, mostly CI). CI distinct ids are ephemeral, so measure runs and success rates rather than user funnels.</li>
+    <li><strong>Web numbers are deflated by ad blockers.</strong> Local installs (npm, mac, win) are not.</li>
+  </ul>
+
+  <footer>
+    regenerate: POSTHOG_API_KEY=phx_... node scripts/posthog_funnels.mjs --days 30 --out docs/funnel-report.html
+  </footer>
+</div>
+</body>
+</html>

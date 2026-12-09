@@ -1,0 +1,27 @@
+{
+  "servers": {
+    "excalidraw": {
+      "url": "https://mcp.excalidraw.com/mcp",
+      "type": "http"
+    }
+  },
+  "agent": {
+    "model": "openai/gpt-5.4",
+    "apiKey": "${OPENAI_API_KEY}",
+    "systemPrompt": "You are a helpful assistant.",
+    "maxSteps": 10,
+    "temperature": 0.1
+  },
+  "tests": [
+    {
+      "name": "draw a dog",
+      "prompt": "draw me a dog",
+      "expectedToolCalls": ["read_me", "create_view"],
+      "matchMode": "subset"
+    }
+  ],
+  "options": {
+    "iterations": 3,
+    "concurrency": 2
+  }
+}

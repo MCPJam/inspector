@@ -1,0 +1,270 @@
+<title>Harness, Routing, Hosted Answers</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+:root{
+  --bg:#f7f6f2; --ink:#1f2328; --muted:#5b6470; --rule:#d9d6cd;
+  --accent:#0f6e6a; --accent-ink:#0b4f4c; --panel:#eeece5; --code:#e9e6de;
+  --yes:#1d7a4a; --no:#b23a2f; --warn:#a4640f;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15181c; --ink:#e6e3da; --muted:#a6adb7; --rule:#2c3138;
+    --accent:#4fbdb6; --accent-ink:#7fd4ce; --panel:#1d2126; --code:#22272d;
+    --yes:#5ec98a; --no:#f07a6c; --warn:#e2a24a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15181c; --ink:#e6e3da; --muted:#a6adb7; --rule:#2c3138;
+  --accent:#4fbdb6; --accent-ink:#7fd4ce; --panel:#1d2126; --code:#22272d;
+  --yes:#5ec98a; --no:#f07a6c; --warn:#e2a24a;
+}
+body{background:var(--bg);color:var(--ink);font:17px/1.6 "Source Sans 3",system-ui,sans-serif;margin:0}
+main{max-width:72ch;margin:0 auto;padding:56px 24px 96px}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:2.1rem;font-weight:600}
+h2{font-size:1.5rem;font-weight:600;margin-top:64px;padding-top:24px;border-top:1px solid var(--rule)}
+h3{font-size:1.1rem;font-weight:600;margin-top:32px}
+.eyebrow{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:12px}
+.lede{color:var(--muted);margin-top:12px;font-size:1.05rem}
+.verdict{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start;margin:20px 0 8px;padding:16px 18px;background:var(--panel);border-left:4px solid var(--accent)}
+.verdict b{font-family:"Source Serif 4",Georgia,serif;font-size:1.15rem;white-space:nowrap}
+.verdict b.no{color:var(--no)} .verdict b.yes{color:var(--yes)} .verdict b.warn{color:var(--warn)}
+p{margin:14px 0}
+ul{padding-left:1.2em;margin:12px 0} li{margin:6px 0}
+code{font:0.88em "JetBrains Mono",ui-monospace,monospace;background:var(--code);padding:1px 5px;border-radius:3px}
+pre.code{font:0.85rem/1.5 "JetBrains Mono",ui-monospace,monospace;background:var(--code);padding:14px 16px;overflow-x:auto;margin:14px 0}
+pre.mermaid{background:transparent;overflow-x:auto;margin:20px 0}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:.95rem}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cite{color:var(--muted);font-size:.9rem}
+.tell{margin-top:20px;padding:14px 18px;border:1px solid var(--rule)}
+.tell .k{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-ink);font-weight:600}
+a{color:var(--accent-ink)}
+.diag-title{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-top:28px}
+</style>
+<main>
+<div class="eyebrow">Customer follow-up · traced against @mcpjam/sdk 8.6.0 and mcpjam-backend on 2026-09-09</div>
+<h1>Harnesses, model routing, and the hosted side</h1>
+<p class="lede">Three questions, each answered from the code path that decides it, with the file that owns the rule. Diagrams at the end show the architecture, the cloud harness request flow, and what gets stored.</p>
+
+<h2>1. Can harnesses run locally in the SDK?</h2>
+<div class="verdict"><b class="no">Not today.</b><span>The SDK's local engine is emulated only. Local harness execution exists, but it lives in the Inspector server, is off by default, and only Claude Code qualifies.</span></div>
+
+<p>The customer's reading of the gate is correct. It is a write-path rule in Convex, kept deliberately out of the SDK canonicalizer.</p>
+<pre class="code">// convex/lib/hostConfigV2.ts:2035
+if (args.input.harness != null &amp;&amp; (args.input.computer === undefined || args.input.computer === null)) {
+  throw new Error(`ensureHostConfigV2: harness "${args.input.harness}" requires a computer attachment`);
+}</pre>
+
+<p>But that gate is not the only thing in the way. Removing it would still leave four blockers:</p>
+<ul>
+  <li><b>The SDK has no harness runtime.</b> <code>HostRunner</code>, <code>HostExecutor</code>, <code>EvalTest</code> and <code>EvalSuite</code> contain zero references to harness. The <code>harness</code> field on a <code>Host</code> is accepted by the enum check in <code>canonicalize.ts:2490</code> and then ignored. A local run of a harness host silently executes emulated. That is a bug worth fixing on our side, not just a limitation.</li>
+  <li><b>The runtime lives in the Inspector server.</b> The turn loop is <code>server/utils/harness/run-harness-turn.ts</code>, using the <code>@ai-sdk/harness-claude-code</code>, <code>-codex</code>, and <code>-cursor</code> adapters. Convex never runs an agent.</li>
+  <li><b>Credentials are brokered, not held.</b> A harness gets a 30-minute model lease injected at the E2B egress layer. An SDK process has nowhere to hold that.</li>
+  <li><b>Headless actors are refused for local execution by design.</b> Local-native requires a verified AuthKit session. API keys and service tokens are rejected in <code>local/acting-user.ts:19</code>.</li>
+</ul>
+
+<h3>What does exist: local-native Claude Code</h3>
+<p>The Inspector ships a supervised local harness runtime under <code>server/utils/harness/local/</code>. It is gated by an env var and cannot be turned on in hosted mode.</p>
+<pre class="code">// mcpjam-inspector/server/config.ts:60
+export const LOCAL_HARNESS_ENABLED = !HOSTED_MODE &amp;&amp; process.env.MCPJAM_LOCAL_HARNESS_ENABLED === "true";</pre>
+<table>
+<tr><th>Harness</th><th>Local eligibility</th><th>Reason</th></tr>
+<tr><td>claude-code</td><td>Eligible</td><td>Adapter supports built-in tool approvals, so reads and edits can be gated.</td></tr>
+<tr><td>codex</td><td>Never</td><td>Adapter only runs in allow-all mode. Safe only when the sandbox is the boundary.</td></tr>
+<tr><td>cursor</td><td>Not supported</td><td>No AI SDK adapter to pin or audit. ACP is not wired.</td></tr>
+</table>
+<p class="cite">Source: mcpjam-inspector/server/utils/harness/local/README.md, per-harness table.</p>
+
+<h3>Design position</h3>
+<p>The multi-harness architecture plan reversed an earlier local-first recommendation. Local execution survives as an escape hatch for servers that cannot leave the customer's network, and those runs are excluded from published comparisons. The stated line is not hosted versus local. It is whether the run can execute arbitrary code. A harness ships a shell, so it lands on the sandboxed side.</p>
+<p class="cite">Source: mcpjam-backend/docs/plans/multi-harness-architecture.md §7.3 and §7.3b.</p>
+
+<div class="tell"><div class="k">What to tell them</div>
+<p>Harness runs in the SDK process are not the direction. The SDK stays the emulated engine and the remote control for cloud harness runs. If they need a harness inside their own network, the supported shape is the self-hosted Inspector with local-native Claude Code enabled, attended by a signed-in user. Codex and cursor-agent will not run locally through us. Building their own adapter and keeping the SDK for the emulated path is a reasonable plan, and we should say so.</p></div>
+
+<h2>2. Can a Cloud harness run use their gateway?</h2>
+<div class="verdict"><b class="no">No for harnesses.</b><span>Cloud harness turns are pinned to our brokered proxy and our Vercel AI Gateway key. Their OpenAI-compatible gateway works everywhere else: local SDK runs and org-level custom providers.</span></div>
+
+<p>The harness never holds a provider key. A short-lived lease is installed into E2B's egress header transform, outside the VM, and the in-box CLI is pointed at our proxy. The proxy holds the real key and forwards upstream.</p>
+<pre class="code">// convex/http.ts:12630
+const proxyBaseUrl = protocol === 'anthropic'
+  ? `${proxyOrigin}/web/harness/model-proxy/anthropic`
+  : `${proxyOrigin}/web/harness/model-proxy/openai/v1`;
+
+// convex/harnessModelProxy/protocols.ts:52
+function gatewayBase() {
+  return process.env.AI_GATEWAY_BASE_URL?.replace(/\/+$/, '') || 'https://ai-gateway.vercel.sh';
+}</pre>
+<p>There is no field for a custom base URL anywhere in the harness path. <code>HarnessRunSpec</code> carries prompt, cwd, model, MCP servers, and timeout. The sandbox network policy allows only the proxy host. Setting env vars inside the box would not help because the egress transform overrides them. Adding a customer endpoint here would bypass the metering and spend caps the proxy exists to enforce.</p>
+<p>The one exception is <code>cursor</code>, which authenticates with the customer's own Cursor API key and routes through Cursor's servers. That is an external account, not an arbitrary endpoint.</p>
+
+<h3>Where their gateway does work</h3>
+<table>
+<tr><th>Path</th><th>Custom base URL</th><th>Where the key lives</th></tr>
+<tr><td>Local SDK run</td><td>Yes, via <code>CustomProvider</code> with <code>openai-compatible</code> protocol. A LiteLLM preset ships in <code>model-factory.ts:440</code>.</td><td>Their process, env var or config.</td></tr>
+<tr><td>Org custom provider in Cloud</td><td>Yes. <code>custom:</code> keys require a base URL and protocol. <code>buildOrgModel.ts:184</code> dispatches to it.</td><td>WorkOS Vault. Only a vault object id is in Convex.</td></tr>
+<tr><td>Cloud harness run</td><td>No.</td><td>Our <code>AI_GATEWAY_API_KEY</code>, billed to their credits.</td></tr>
+</table>
+<p>Two details matter for the second row. Custom providers default to <code>runtimeLocation: 'local'</code>, meaning the customer's own Inspector executes the model call and Convex hands back the decrypted secret. Convex refuses to run a local-flagged provider itself with a 409. An admin can pin the provider to <code>'cloud'</code>, and then the emulated engine runs it server-side against their endpoint. This covers chat and eval streaming, not harness turns.</p>
+<p>One SDK caveat: <code>HostRunner</code> passes <code>apiKey</code> and <code>customProviders</code> but not <code>baseUrls</code>. For local evals they must register the gateway as a custom provider, not as the built-in <code>openai</code> provider plus a base URL override.</p>
+
+<div class="tell"><div class="k">What to tell them</div>
+<p>Register the gateway as an org custom provider with the OpenAI-compatible protocol, and use <code>PROVIDER_PRESETS.litellm</code> or a <code>CustomProvider</code> in the SDK. That routes every emulated run through their endpoint with keys they control. Cloud harness runs use our keys and are metered on credits, and that is not configurable. If the agent under test must hit their gateway, the fit is the emulated path.</p></div>
+
+<h2>3. What exists in writing about the hosted side?</h2>
+<div class="verdict"><b class="warn">Partly.</b><span>Execution and pricing are documented. Retention is defined in code but not enforced, and there is no published trust page, subprocessor list, or region statement. A security review will find these gaps in the first hour.</span></div>
+
+<h3>Where runs execute</h3>
+<ul>
+  <li><b>Control plane:</b> Convex, which holds the schema, functions, and HTTP routes. It makes REST calls to E2B and never touches a sandbox filesystem itself.</li>
+  <li><b>Data plane:</b> the Inspector server on Railway. It owns the turn loop, spawns the harness CLI, and proxies MCP traffic.</li>
+  <li><b>Agent runs:</b> E2B sandboxes. Eval iterations get a fresh ephemeral box (<code>evalSandboxes</code>), reaped every 15 minutes. Project computers are persistent per user and project, and are excluded from evals for reproducibility.</li>
+  <li><b>Global cap:</b> 150 live sandboxes across the deployment, returning 503 when hit.</li>
+  <li><b>Region:</b> no published statement. The procurement draft says US-based cloud infrastructure. The only region string in code is a GCP KMS key in us-east1.</li>
+</ul>
+<p class="cite">Sources: mcpjam-backend/docs/security/sandbox-data-at-rest.md, docs/project-computers.md, docs/harness-strategy.md §2.1.</p>
+
+<h3>What is stored and how</h3>
+<table>
+<tr><th>Data</th><th>Where</th><th>Protection</th></tr>
+<tr><td>OAuth tokens for MCP servers</td><td>WorkOS Vault, or local fallback table</td><td>Fallback is AES-256-GCM with a KMS-wrapped key and per-row binding in the AAD.</td></tr>
+<tr><td>Model provider keys (BYOK)</td><td>WorkOS Vault</td><td>Only the vault object id is in Convex. Base URL and protocol are plaintext metadata.</td></tr>
+<tr><td>MCPJam API keys</td><td><code>apiKeys</code></td><td>Prefix and hash only. Plaintext shown once at creation.</td></tr>
+<tr><td>Server headers and stdio env</td><td><code>servers.headers</code>, <code>servers.env</code></td><td>Plaintext columns. An encrypted path exists via secret ids but is not the default.</td></tr>
+<tr><td>Eval runs, iterations, tool call arguments and responses, traces</td><td>Convex tables and <code>_storage</code> blobs</td><td>Not encrypted at the application layer. Holds whatever the customer's MCP server returned.</td></tr>
+<tr><td>Audit events</td><td><code>auditEvents</code></td><td>365 day retention, enforced by cron.</td></tr>
+</table>
+<p>Nothing that reaches a sandbox includes MCP OAuth tokens, headers, or model keys. Those stay in the proxy or the egress transform. A paused E2B sandbox is a full memory and disk snapshot, so anything the agent writes to disk persists until reset.</p>
+
+<h3>Retention</h3>
+<p>Operational data has real, cron-enforced windows. Eval evidence does not.</p>
+<pre class="code">// convex/crons.ts:42
+// Eval evidence retention is intentionally not scheduled yet. Its apply guard
+// requires legal-hold enforcement, deletion evidence, and an explicit
+// operator enablement decision.</pre>
+<table>
+<tr><th>Data</th><th>Window</th><th>Enforced</th></tr>
+<tr><td>Harness RPC logs</td><td class="num">1 hour</td><td>Yes</td></tr>
+<tr><td>Notifications</td><td class="num">30 days</td><td>Yes</td></tr>
+<tr><td>Audit events</td><td class="num">365 days</td><td>Yes</td></tr>
+<tr><td>Eval evidence, Free plan</td><td class="num">30 days</td><td>No</td></tr>
+<tr><td>Eval evidence, Team plan</td><td class="num">180 days</td><td>No</td></tr>
+<tr><td>Eval evidence, Enterprise</td><td class="num">uncapped</td><td>n/a</td></tr>
+</table>
+<p>The legal-hold and deletion-request tables the sweep depends on are still a schema request, not built. There is no customer-facing deletion workflow. Do not represent 30 or 180 day deletion as an operating control.</p>
+
+<h3>Pricing</h3>
+<p>The shipped catalog in <code>convex/lib/pricing/catalogPlans.ts</code> is the source of truth and is public by construction: it feeds the unauthenticated <code>/public/billing/catalog</code> endpoint the pricing page reads.</p>
+<table>
+<tr><th>Plan</th><th>Price</th><th>Included credits</th></tr>
+<tr><td>Free</td><td class="num">$0</td><td class="num">200 per day</td></tr>
+<tr><td>Pro</td><td class="num">$29 / mo</td><td class="num">5,000 per month</td></tr>
+<tr><td>Team</td><td class="num">$299 / mo</td><td class="num">50,000 per month</td></tr>
+<tr><td>Enterprise</td><td>contact</td><td>per contract</td></tr>
+</table>
+<p>One credit is one cent. Top-ups are one cent per credit with no monthly cap. BYOK runs are never counted against credits. Enterprise shape per the procurement draft: fixed platform fee plus usage over a committed floor, two meters (executions and AI credits), unlimited seats, no markup on BYOK inference.</p>
+<p>The pricing spreadsheet in the repo says $19 and $499 for Pro and Team. That is a modelling file and disagrees with the shipped catalog. Do not send it.</p>
+
+<h3>Documents ready to send, and gaps</h3>
+<ul>
+  <li><b>Ready:</b> <a href="https://mcpjam.com/docs/hosted/overview">docs/hosted/overview</a> (credits, spend budget, OAuth handling, hosted limitations), <a href="https://mcpjam.com/docs/hosted/sso">docs/hosted/sso</a>, the public API reference and OpenAPI spec.</li>
+  <li><b>Ready after cleanup:</b> the filled procurement questionnaire. It has a subprocessor list (Convex on AWS, Railway, Cloudflare, WorkOS, E2B, Stripe, PostHog, Sentry, Axiom, Resend), the SAML position, and the no-training commitment. Strip the internal notes section from line 141 first.</li>
+  <li><b>Internal only:</b> sandbox-data-at-rest.md, project-computers.md, the pentest scope summary. The pentest has no report yet.</li>
+  <li><b>Missing:</b> a trust page, a published subprocessor list, a DPA link, a retention policy, a hosting region statement. SECURITY.md is three lines.</li>
+</ul>
+
+<div class="tell"><div class="k">What to tell them</div>
+<p>Send the hosted overview and SSO docs now, plus the cleaned procurement response for the subprocessor list and data handling. Be direct that eval evidence is retained until deleted, that retention windows exist per plan but automated deletion is not yet live, and that a region statement and trust page are in progress. Pricing is on the public page and the catalog endpoint.</p></div>
+
+<h2>Diagrams</h2>
+
+<div class="diag-title">Architecture</div>
+<pre class="mermaid">
+flowchart LR
+  subgraph customer["Customer side"]
+    SDK["@mcpjam/sdk<br/>emulated engine, local"]
+    GW["Customer gateway<br/>OpenAI-compatible"]
+    MCP["Customer MCP server"]
+  end
+  subgraph control["Control plane"]
+    CVX["Convex<br/>schema, functions, HTTP routes"]
+    VAULT["WorkOS Vault<br/>OAuth tokens, BYOK keys"]
+  end
+  subgraph data["Data plane"]
+    INS["Inspector server on Railway<br/>turn loop, harness adapters, MCP proxy"]
+    E2B["E2B sandbox<br/>Claude Code / Codex / Cursor CLI"]
+  end
+  PROXY["Harness model proxy<br/>holds AI_GATEWAY_API_KEY"]
+  VAI["Vercel AI Gateway"]
+  SDK -->|"platform API, api key"| CVX
+  SDK -->|"emulated runs, custom provider"| GW
+  SDK --> MCP
+  CVX <--> VAULT
+  CVX -->|"REST: create, pause, reap"| E2B
+  INS <-->|"leases, sessions, heartbeats"| CVX
+  INS -->|"spawn CLI"| E2B
+  E2B -->|"egress transform injects lease"| PROXY
+  PROXY --> VAI
+  E2B -->|"signed MCP proxy"| MCP
+</pre>
+
+<div class="diag-title">Cloud harness run, request flow</div>
+<pre class="mermaid">
+sequenceDiagram
+  participant U as SDK or UI
+  participant C as Convex
+  participant I as Inspector server
+  participant E as E2B sandbox
+  participant P as Model proxy
+  participant M as MCP server
+  U->>C: run test against saved host
+  C->>C: ensureHostConfigV2: harness requires computer
+  C->>C: feature gate per harness id
+  C->>E: create ephemeral evalSandbox
+  C->>C: mint 30 min model lease
+  C->>E: install lease in egress header transform
+  U->>I: chat-v2 turn, engine = harness:claude-code
+  I->>C: acquire harness session lease, heartbeat
+  I->>E: spawn CLI, base URL = model proxy
+  E->>P: model request, lease header added outside VM
+  P->>P: meter spend, debit credits
+  P-->>E: completion via Vercel AI Gateway
+  E->>M: tool calls through signed MCP proxy
+  I->>C: write testIteration, evalHarnessToolCalls, traces
+  C->>E: pause or reap sandbox
+  C-->>U: result, engine = harness:claude-code
+</pre>
+
+<div class="diag-title">Model routing, three paths</div>
+<pre class="mermaid">
+flowchart TB
+  A["Local SDK run"] -->|"CustomProvider, openai-compatible"| G["Customer gateway"]
+  B["Org custom provider<br/>runtimeLocation local (default)"] -->|"Convex returns decrypted secret"| I["Customer Inspector"] --> G
+  B2["Org custom provider<br/>runtimeLocation cloud"] -->|"buildOrgModel"| G
+  H["Cloud harness run"] -->|"fixed proxy URL"| P["MCPJam model proxy"] --> V["Vercel AI Gateway<br/>MCPJam key"]
+  X["cursor harness"] --> CU["Cursor servers<br/>customer's CURSOR_API_KEY"]
+</pre>
+
+<div class="diag-title">Data stored, simplified</div>
+<pre class="mermaid">
+erDiagram
+  ORGANIZATION ||--o{ PROJECT : owns
+  ORGANIZATION ||--o{ API_KEY : "prefix + hash"
+  ORGANIZATION ||--o{ MODEL_PROVIDER : "baseUrl, protocol, vaultObjectId"
+  ORGANIZATION ||--o{ CREDIT_LEDGER : "grants, debits, balance"
+  PROJECT ||--o{ SERVER : "url, headers, env"
+  PROJECT ||--o{ HOST_CONFIG : "harness, computer, tools"
+  PROJECT ||--o{ TEST_SUITE : ""
+  PROJECT ||--o{ PROJECT_COMPUTER : "per user, E2B"
+  SERVER ||--o{ OAUTH_CREDENTIAL : "vaultObjectId"
+  TEST_SUITE ||--o{ SUITE_RUN : ""
+  SUITE_RUN ||--o{ ITERATION : "verdict, blob"
+  ITERATION ||--o{ TOOL_CALL : "argumentsJson, responseJson"
+  ITERATION ||--o{ TRACE : "spans blob"
+  SUITE_RUN ||--o| EVAL_SANDBOX : "ephemeral, reaped 15 min"
+  ORGANIZATION ||--o{ AUDIT_EVENT : "365 days"
+</pre>
+</main>

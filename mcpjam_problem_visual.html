@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MCPJam — The problem</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#ffffff;
+    --bg-2:oklch(0.974 0 0);
+    --ink:oklch(0.1908 0.002 106.5859);
+    --ink-soft:oklch(0.3438 0.0269 95.7226);
+    --muted:oklch(0.5159 0.0075 97.4233);
+    --line:oklch(0.8847 0.0069 97.3627);
+    --card:oklch(1 0 0);
+    --primary:oklch(0.6832 0.1382 38.744);
+    --primary-deep:oklch(0.5600 0.1382 38.744);
+    --danger:oklch(0.515 0.155 28);
+    --danger-deep:oklch(0.44 0.14 28);
+    --warn:oklch(0.66 0.13 64);
+    --warn-deep:oklch(0.55 0.13 64);
+    --font-disp:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;
+    --font-sans:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;
+    --font-mono:'JetBrains Mono',ui-monospace,monospace;
+    --r:18px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    font-family:var(--font-sans);color:var(--ink);background:#fff;
+    -webkit-font-smoothing:antialiased;
+    display:flex;flex-direction:column;align-items:center;min-height:100%;
+    padding:46px 32px 40px;position:relative;overflow-x:hidden;
+  }
+  .wrap{width:100%;max-width:1280px;position:relative;z-index:1;}
+
+  header{text-align:center;margin-bottom:30px;animation:fade .7s ease both;}
+  h1{font-family:var(--font-disp);font-weight:800;font-size:clamp(30px,4.1vw,48px);
+     line-height:1.08;letter-spacing:-.025em;}
+  h1 em{font-style:normal;color:var(--ink);}
+
+  .stage{position:relative;margin-top:42px;}
+  .lanes{position:relative;z-index:2;display:grid;grid-template-columns:1.35fr 1.1fr 1.7fr;gap:0;align-items:center;min-height:366px;align-content:center;}
+  .gate-row{display:flex;align-items:stretch;justify-content:center;gap:16px;width:100%;}
+  .col{padding:0 26px;display:flex;flex-direction:column;align-items:center;}
+  .col-l{align-items:flex-start;}
+  .col-r{align-items:stretch;}
+
+  /* ---------- LEFT: your app ---------- */
+  .app-card{width:100%;max-width:360px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);
+    padding:22px 22px 20px;box-shadow:0 6px 18px -10px rgba(40,30,20,.16);animation:rise .7s .05s ease both;}
+  .app-head{display:flex;align-items:center;gap:11px;margin-bottom:16px;}
+  .globe{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--ink);color:#fff;flex:none;}
+  .app-head h3{font-family:var(--font-disp);font-weight:700;font-size:19px;line-height:1;letter-spacing:-.01em;}
+  .app-shot{margin:0 0 14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card);}
+  .shot-bar{display:flex;align-items:center;gap:5px;padding:8px 11px;background:var(--bg-2);border-bottom:1px solid var(--line);}
+  .shot-bar i{width:8px;height:8px;border-radius:50%;background:#d6d1c8;}
+  .shot-url{margin-left:8px;font-family:var(--font-mono);font-size:9.5px;color:var(--muted);letter-spacing:.04em;}
+  .shot-body{padding:13px;display:flex;flex-direction:column;gap:10px;}
+  .shot-row{display:flex;align-items:center;gap:9px;}
+  .shot-row .dot{width:16px;height:16px;border-radius:5px;flex:none;}
+  .shot-row .ln{height:8px;border-radius:4px;background:var(--bg-2);}
+  .shot-row .ln.g{flex:1;} .shot-row .ln.m{width:62%;} .shot-row .ln.s{width:40%;}
+  .shot-row .pill{margin-left:auto;height:14px;width:34px;border-radius:7px;flex:none;}
+  .built{font-size:11px;color:var(--muted);margin:6px 0 10px;font-family:var(--font-sans);font-weight:700;letter-spacing:.07em;text-transform:uppercase;}
+  .agents{display:flex;flex-wrap:wrap;gap:8px;}
+  .agent{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;
+    background:var(--bg-2);border:1px solid var(--line);border-radius:10px;padding:7px 11px;color:var(--ink);}
+  .agent .ad{width:17px;height:17px;border-radius:5px;flex:none;}
+  .stamp{margin-top:16px;display:inline-flex;align-items:center;gap:7px;font-family:var(--font-sans);
+    font-size:12px;font-weight:600;color:var(--primary-deep);
+    background:color-mix(in oklab,var(--primary) 9%, #fff);
+    border:1px solid color-mix(in oklab,var(--primary) 32%, transparent);border-radius:8px;padding:5px 10px;}
+  .stamp b{color:var(--primary-deep);font-weight:700;}
+
+  /* ---------- MIDDLE: missing gate ---------- */
+  .ghost{position:relative;width:100%;max-width:340px;background:repeating-linear-gradient(45deg,transparent,transparent 9px,color-mix(in oklab,var(--danger) 4%,transparent) 9px,color-mix(in oklab,var(--danger) 4%,transparent) 18px),var(--card);
+    border:2px dashed color-mix(in oklab,var(--danger) 42%, var(--line));border-radius:22px;padding:24px 22px 22px;
+    animation:rise .7s .15s ease both;}
+  .ghost-top{display:flex;align-items:center;gap:12px;margin-bottom:4px;}
+  .gwarn{width:44px;height:44px;border-radius:13px;flex:none;display:grid;place-items:center;
+    background:color-mix(in oklab,var(--danger) 12%,#fff);color:var(--danger);
+    border:1px solid color-mix(in oklab,var(--danger) 34%,transparent);}
+  .ghost-name{font-family:var(--font-disp);font-weight:800;font-size:17px;letter-spacing:-.01em;line-height:1.12;}
+  .ghost-tag{font-family:var(--font-mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--danger);margin-top:4px;font-weight:600;}
+  .xchecks{margin-top:18px;display:flex;flex-direction:column;gap:9px;}
+  .xcheck{display:flex;align-items:center;gap:12px;background:var(--bg-2);border:1px solid var(--line);border-radius:13px;padding:11px 13px;}
+  .xtick{width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;
+    background:color-mix(in oklab,var(--danger) 13%,#fff);color:var(--danger);border:1px solid color-mix(in oklab,var(--danger) 34%,transparent);}
+  .xcheck .ctitle{flex:1;font-size:12.5px;font-weight:600;color:var(--ink-soft);white-space:nowrap;}
+  .xskip{font-family:var(--font-mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--danger);background:color-mix(in oklab,var(--danger) 12%,transparent);
+    border:1px solid color-mix(in oklab,var(--danger) 35%,transparent);padding:3px 7px;border-radius:6px;flex:none;}
+
+  /* ---------- RIGHT ---------- */
+  .link-grid{display:grid;grid-template-columns:46px auto 70px 1fr;column-gap:0;row-gap:15px;align-items:center;width:100%;animation:fade .7s .26s ease both;}
+  .trunk{position:relative;align-self:stretch;}
+  .trunk .fan{position:absolute;left:-54px;top:0;width:calc(100% + 54px);height:100%;overflow:visible;}
+  .trunk .fan path{fill:none;stroke:color-mix(in oklab,var(--danger) 60%,var(--line));stroke-width:2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-dasharray:5 5;}
+  .trunk .node{position:absolute;left:-54px;top:50%;width:7px;height:7px;border-radius:50%;background:var(--danger);transform:translate(-50%,-50%);}
+
+  .lg-head{font-family:var(--font-mono);font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);padding-bottom:2px;}
+  .lg-head.bad{display:inline-flex;align-items:center;gap:7px;font-family:var(--font-sans);font-size:14px;font-weight:700;letter-spacing:-.01em;text-transform:none;color:var(--danger);padding-bottom:4px;}
+
+  .score-chip{display:flex;align-items:center;gap:11px;
+    background:color-mix(in oklab,var(--danger) 8%, #fff);
+    border:1px solid color-mix(in oklab,var(--danger) 38%, transparent);
+    border-radius:13px;padding:11px 14px;box-shadow:0 5px 14px -8px rgba(120,30,20,.18);}
+  .score-chip .up{width:28px;height:28px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;background:var(--danger);font-weight:800;}
+  .score-chip .sc-text{display:flex;flex-direction:column;line-height:1.05;}
+  .score-chip .sc-num{font-family:var(--font-disp);font-size:16px;font-weight:700;letter-spacing:-.01em;color:var(--danger);}
+
+  .arrow{display:flex;align-items:center;color:color-mix(in oklab,var(--danger) 60%,var(--muted));padding:0 6px;}
+  .arrow .shaft{flex:1;height:2px;background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 10px);}
+  .arrow .head{flex:none;margin-left:-2px;}
+
+  .host{display:flex;align-items:center;gap:13px;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:13px 15px;box-shadow:0 6px 16px -10px rgba(40,30,20,.16);animation:rise .6s ease both;}
+  .hlogo{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;color:#fff;font-weight:700;}
+  .hbody{flex:1;min-width:0;}
+  .hname{font-size:14px;font-weight:600;letter-spacing:-.005em;}
+  .bwarn{margin-left:auto;display:flex;align-items:center;gap:5px;color:var(--warn-deep);flex:none;}
+  .bwarn .q{font-family:var(--font-disp);font-weight:800;font-size:15px;color:var(--warn-deep);}
+
+  .unknown-note{display:flex;flex-direction:column;align-items:flex-start;gap:10px;
+    padding-top:4px;animation:fade .8s .4s ease both;}
+  .un{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink-soft);}
+  .un .ic{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;flex:none;
+    background:color-mix(in oklab,var(--warn) 16%,#fff);color:var(--warn-deep);
+    border:1px solid color-mix(in oklab,var(--warn) 38%,transparent);}
+
+  /* ---------- phase axis ---------- */
+  .axis{margin-top:48px;position:relative;z-index:2;animation:fade .8s .5s ease both;}
+  .axis-line{height:2px;background:var(--line);border-radius:2px;position:relative;}
+  .phases{display:grid;grid-template-columns:1.35fr 1.1fr 1.7fr;}
+  .phase{position:relative;padding-top:22px;text-align:center;}
+  .phase::before{content:"";position:absolute;top:-7px;left:50%;transform:translateX(-50%);
+    width:14px;height:14px;border-radius:50%;background:var(--card);border:2px solid var(--line);}
+  .phase.skip::before{border-style:dashed;border-color:var(--danger);background:#fff;}
+  .phase.bad::before{border-color:var(--danger);background:var(--danger);}
+  .phase .pv{font-family:var(--font-disp);font-size:16px;font-weight:700;margin-top:4px;letter-spacing:-.01em;}
+  .phase.skip .pv{color:var(--danger);text-decoration:line-through;text-decoration-color:color-mix(in oklab,var(--danger) 55%,transparent);}
+  .phase.bad .pv{color:var(--danger);}
+  .phase .pd{font-size:11.5px;color:var(--muted);margin-top:3px;}
+  .phase.skip .pd,.phase.bad .pd{color:var(--danger-deep);}
+
+  .take{margin-top:40px;text-align:center;font-family:var(--font-disp);font-weight:600;
+    font-size:clamp(20px,2.6vw,28px);color:var(--ink);max-width:840px;margin-inline:auto;line-height:1.3;
+    letter-spacing:-.02em;animation:fade .9s .65s ease both;}
+  .take b{color:var(--danger);font-weight:700;}
+
+  @keyframes fade{from{opacity:0;}to{opacity:1;}}
+  @keyframes rise{from{opacity:0;transform:translateY(14px);}to{opacity:1;transform:translateY(0);}}
+
+  @media (max-width:880px){
+    .lanes,.phases{grid-template-columns:1fr;gap:30px;}
+    .col{padding:0;}
+    .axis{display:none;}
+    .gate-row{flex-direction:column;align-items:center;}
+    .link-grid{grid-template-columns:1fr 1fr;max-width:460px;margin-inline:auto;column-gap:12px;}
+    .link-grid>*{grid-column:auto!important;grid-row:auto!important;}
+    .link-grid .arrow,.link-grid .lg-head,.link-grid .trunk{display:none;}
+    .app-card,.ghost{max-width:420px;margin-inline:auto;}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>AI apps are shipping into<br/><em>production untested.</em></h1>
+    </header>
+
+    <div class="stage">
+      <div class="lanes">
+        <!-- LEFT: your app -->
+        <div class="col col-l">
+          <div class="app-card">
+            <div class="app-head">
+              <div class="globe">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18"/></svg>
+              </div>
+              <h3>Your App</h3>
+            </div>
+            <div class="app-shot">
+              <div class="shot-bar"><i></i><i></i><i></i><span class="shot-url">asana · mcp app</span></div>
+              <div class="shot-body">
+                <div class="shot-row"><span class="dot" style="background:#f06a6a"></span><span class="ln g"></span><span class="pill" style="background:color-mix(in oklab,#f06a6a 22%,#fff)"></span></div>
+                <div class="shot-row"><span class="dot" style="background:#4573d2"></span><span class="ln m"></span><span class="pill" style="background:color-mix(in oklab,#4573d2 22%,#fff)"></span></div>
+                <div class="shot-row"><span class="dot" style="background:#67b96a"></span><span class="ln g"></span><span class="pill" style="background:color-mix(in oklab,#67b96a 22%,#fff)"></span></div>
+                <div class="shot-row"><span class="dot" style="background:#e8a33d"></span><span class="ln s"></span></div>
+              </div>
+            </div>
+            <div class="built">Built by coding agents</div>
+            <div class="agents">
+              <span class="agent"><span class="ad" style="background:#c2410c"></span>Claude Code</span>
+              <span class="agent"><span class="ad" style="background:#1a1a1a"></span>Cursor</span>
+            </div>
+            <div class="stamp">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg>
+              <span>Not yet <b>verified</b></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- MIDDLE: missing checks -->
+        <div class="col">
+          <div class="gate-row">
+            <div class="ghost">
+              <div class="ghost-top">
+                <div class="gwarn">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l9 16H3z"/><path d="M12 9v5M12 17h.01"/></svg>
+                </div>
+                <div>
+                  <div class="ghost-name">No testing layer</div>
+                </div>
+              </div>
+              <div class="xchecks">
+                <div class="xcheck">
+                  <span class="xtick"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+                  <span class="ctitle">Pre-production testing</span>
+                  <span class="xskip">Missing</span>
+                </div>
+                <div class="xcheck">
+                  <span class="xtick"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+                  <span class="ctitle">Cross-client validation</span>
+                  <span class="xskip">Missing</span>
+                </div>
+                <div class="xcheck">
+                  <span class="xtick"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+                  <span class="ctitle">Release gate</span>
+                  <span class="xskip">Missing</span>
+                </div>
+                <div class="xcheck">
+                  <span class="xtick"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+                  <span class="ctitle">Reliability checks</span>
+                  <span class="xskip">Missing</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: untested in production -->
+        <div class="col col-r">
+          <div class="link-grid">
+
+            <div class="lg-head bad" style="grid-column:2;grid-row:1">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 3l9 16H3z"/><path d="M12 9v5M12 17h.01"/></svg>
+              Failures found in production
+            </div>
+
+            <!-- ChatGPT -->
+            <div class="score-chip" style="grid-column:2;grid-row:2">
+              <span class="up"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+              <span class="sc-text"><span class="sc-num">Different behavior</span></span>
+            </div>
+            <div class="host" style="grid-column:4;grid-row:2">
+              <div class="hlogo" style="background:#10a37f">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M12 2a4.2 4.2 0 0 0-3.9 2.6A4.2 4.2 0 0 0 5.6 12a4.2 4.2 0 0 0 2.5 7.4A4.2 4.2 0 0 0 12 22a4.2 4.2 0 0 0 3.9-2.6A4.2 4.2 0 0 0 18.4 12 4.2 4.2 0 0 0 15.9 4.6 4.2 4.2 0 0 0 12 2zm0 3.4 3.4 2v3.9L12 13.2 8.6 11.3V7.4L12 5.4z" opacity=".95"/></svg>
+              </div>
+              <div class="hbody"><div class="hname">ChatGPT</div></div>
+              <span class="bwarn"><span class="q">?</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="8" r="3"/><path d="M2.5 19c0-3.4 2.9-5.6 6.5-5.6s6.5 2.2 6.5 5.6"/><circle cx="17.5" cy="8.6" r="2.2" opacity=".5"/><path d="M17 13.5c2.5.3 4.5 2.2 4.5 5.5" opacity=".5"/></svg></span>
+            </div>
+
+            <!-- Claude -->
+            <div class="score-chip" style="grid-column:2;grid-row:3">
+              <span class="up"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+              <span class="sc-text"><span class="sc-num">Client changes break app</span></span>
+            </div>
+            <div class="host" style="grid-column:4;grid-row:3">
+              <div class="hlogo" style="background:#d97757">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M12 3l2.2 5.6L20 11l-5.8 2.4L12 19l-2.2-5.6L4 11l5.8-2.4z"/></svg>
+              </div>
+              <div class="hbody"><div class="hname">Claude / Cowork</div></div>
+              <span class="bwarn"><span class="q">?</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="8" r="3"/><path d="M2.5 19c0-3.4 2.9-5.6 6.5-5.6s6.5 2.2 6.5 5.6"/><circle cx="17.5" cy="8.6" r="2.2" opacity=".5"/><path d="M17 13.5c2.5.3 4.5 2.2 4.5 5.5" opacity=".5"/></svg></span>
+            </div>
+
+            <!-- Copilot -->
+            <div class="score-chip" style="grid-column:2;grid-row:4">
+              <span class="up"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+              <span class="sc-text"><span class="sc-num">Users discover issues</span></span>
+            </div>
+            <div class="host" style="grid-column:4;grid-row:4">
+              <div class="hlogo" style="background:#6366f1">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M3 4h8v8H3zM13 4h8v8h-8zM3 14h8v6H3zM13 14h8v6h-8z" opacity=".92"/></svg>
+              </div>
+              <div class="hbody"><div class="hname">Microsoft Copilot</div></div>
+              <span class="bwarn"><span class="q">?</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="8" r="3"/><path d="M2.5 19c0-3.4 2.9-5.6 6.5-5.6s6.5 2.2 6.5 5.6"/><circle cx="17.5" cy="8.6" r="2.2" opacity=".5"/><path d="M17 13.5c2.5.3 4.5 2.2 4.5 5.5" opacity=".5"/></svg></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="axis">
+      <div class="axis-line"></div>
+      <div class="phases">
+        <div class="phase"><div class="pv">Build</div></div>
+        <div class="phase skip"><div class="pv">Pre-production</div></div>
+        <div class="phase bad"><div class="pv">Production</div></div>
+      </div>
+    </div>
+
+    <p class="take">The coding agent ships it. <b>Your users test it.</b></p>
+  </div>
+</body>
+</html>

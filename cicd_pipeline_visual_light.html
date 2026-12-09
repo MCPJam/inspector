@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MCPJam — required check in CI/CD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg:        #ffffff;
+    --subtle:    #f6f8fa;
+    --subtle-2:  #eef1f4;
+    --border:    #d0d7de;
+    --border-2:  #d8dee4;
+    --text:      #1f2328;
+    --muted:     #59636e;
+    --dim:       #818b98;
+    --blue:      #0969da;
+    --green:     #1a7f37;
+    --green-btn: #1f883d;
+    --green-bg:  #dafbe1;
+    --brand:     #4F46E5;      /* MCPJam accent — NOT green, NOT a status colour */
+    --brand-bg:  #eef0fe;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: #eaedf1;
+    min-height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    padding: 36px;
+    font-family: 'Archivo', sans-serif;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: 'JetBrains Mono', monospace; }
+
+  /* ============ WINDOW ============ */
+  .frame {
+    width: min(95vw, 1200px);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 24px 70px -24px rgba(20,30,50,0.45);
+    overflow: hidden;
+  }
+  .titlebar {
+    display: flex; align-items: center; gap: 14px;
+    padding: 11px 16px;
+    background: var(--subtle);
+    border-bottom: 1px solid var(--border);
+  }
+  .dots { display: flex; gap: 7px; }
+  .dots i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .dots i:nth-child(1){ background:#ec6a5e; } .dots i:nth-child(2){ background:#f4bf4f; } .dots i:nth-child(3){ background:#61c454; }
+  .tab {
+    font-family:'JetBrains Mono',monospace; font-size: 12.5px; color: var(--muted);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .tab b { color: var(--text); font-weight: 700; }
+  .tab .pr { color: var(--blue); }
+  .branchpill {
+    margin-left: auto;
+    font-family:'JetBrains Mono',monospace; font-size: 11.5px; color: var(--muted);
+    background: var(--bg); border: 1px solid var(--border); border-radius: 20px;
+    padding: 4px 11px; display: flex; align-items: center; gap: 7px;
+  }
+  .branchpill .arrow { color: var(--dim); }
+  .branchpill b { color: var(--text); }
+
+  .body { padding: 26px 30px 30px; }
+
+  /* ============ STAGE RAIL ============ */
+  .railhead { display:flex; align-items:baseline; gap:12px; margin-bottom: 16px; }
+  .railhead h2 { font-size: 13px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+  .railhead .meta { font-family:'JetBrains Mono',monospace; font-size: 11.5px; color: var(--dim); }
+  .railhead .sha { color: var(--blue); }
+
+  .rail { display: flex; align-items: flex-start; margin: 0 4px 28px; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 9px; flex: 0 0 auto; width: 92px; }
+  .node {
+    width: 38px; height: 38px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--bg); border: 2px solid var(--green); color: var(--green);
+  }
+  .node svg { width: 19px; height: 19px; }
+  .stage.gate .node {
+    border-color: var(--brand); background: var(--brand-bg); color: var(--brand);
+    box-shadow: 0 0 0 5px rgba(79,70,229,0.10);
+    animation: gatepulse 2.8s ease-in-out infinite;
+  }
+  @keyframes gatepulse {
+    0%,100%{ box-shadow:0 0 0 5px rgba(79,70,229,0.10); }
+    50%{ box-shadow:0 0 0 8px rgba(79,70,229,0.05); }
+  }
+  .stage .label { font-family:'JetBrains Mono',monospace; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .stage.gate .label { color: var(--brand); font-weight: 700; }
+  .stage .tag {
+    font-family:'JetBrains Mono',monospace; font-size: 8.5px; letter-spacing: 0.12em;
+    color: var(--brand); border: 1px solid var(--brand); border-radius: 4px; padding: 1px 5px; text-transform: uppercase;
+  }
+  .conn { flex: 1 1 auto; height: 2px; background: var(--border); margin-top: 18px; border-radius: 2px; min-width: 18px; }
+  .conn.gate { background: linear-gradient(90deg, var(--brand), var(--border)); }
+
+  /* ============ MAIN GRID ============ */
+  .grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 24px; align-items: start; }
+
+  /* checks panel */
+  .checks { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .checks-head {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 16px; background: var(--green-bg); border-bottom: 1px solid #b7e4c2;
+  }
+  .checks-head .ico { width: 26px; height: 26px; border-radius: 50%; background: var(--green-btn); display:grid; place-items:center; flex:0 0 auto; }
+  .checks-head .ico svg { width: 15px; height: 15px; }
+  .checks-head .t { font-weight: 700; font-size: 15px; }
+  .checks-head .s { font-size: 12.5px; color: var(--muted); }
+
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border-2); }
+  .row:last-child { border-bottom: 0; }
+  .row .ck { width: 18px; height: 18px; flex: 0 0 auto; color: var(--green); }
+  .row .name { font-family:'JetBrains Mono',monospace; font-size: 13px; font-weight: 500; }
+  .row .desc { font-size: 12.5px; color: var(--muted); margin-left: 2px; }
+  .row .dur  { margin-left: auto; font-family:'JetBrains Mono',monospace; font-size: 11.5px; color: var(--dim); }
+  .row .details { font-size: 12px; color: var(--blue); }
+
+  .row.gate { background: var(--brand-bg); }
+  .row.gate .name { color: var(--brand); font-weight: 700; }
+  .row.gate .reqpill {
+    font-family:'JetBrains Mono',monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--brand); border: 1px solid var(--brand); border-radius: 5px; padding: 2px 7px; display:inline-flex; align-items:center; gap:5px;
+  }
+  .row.gate .mark {
+    width: 19px; height: 19px; border-radius: 5px; background: var(--brand); color:#fff;
+    display:grid; place-items:center; font-family:'JetBrains Mono',monospace; font-weight:700; font-size: 11px; flex:0 0 auto;
+  }
+
+  /* merge box */
+  .merge { padding: 16px; border-top: 1px solid var(--border); background: var(--subtle); display: flex; align-items: center; gap: 14px; }
+  .mergebtn {
+    background: var(--green-btn); color: #fff; border: 1px solid rgba(27,31,36,0.15);
+    font-family:'Archivo',sans-serif; font-weight: 600; font-size: 14px;
+    padding: 9px 16px; border-radius: 7px; cursor: pointer; white-space: nowrap;
+    box-shadow: 0 1px 0 rgba(27,31,36,0.1);
+  }
+  .merge .note { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+  .merge .note b { color: var(--brand); font-weight: 700; }
+
+  /* ============ YAML EDITOR ============ */
+  .editor { background: #0d1117; border: 1px solid #2a313c; border-radius: 10px; overflow: hidden; box-shadow: 0 10px 30px -12px rgba(13,17,23,0.5); }
+  .editor-bar {
+    display: flex; align-items: center; gap: 9px; padding: 9px 14px;
+    background: #161b22; border-bottom: 1px solid #2a313c;
+  }
+  .editor-bar .fileico { color: #768390; display:flex; }
+  .editor-bar .fname { font-family:'JetBrains Mono',monospace; font-size: 12px; color: #adbac7; }
+  .editor-bar .badge { margin-left:auto; font-family:'JetBrains Mono',monospace; font-size: 10px; color:#768390; letter-spacing:0.1em; }
+  pre.code {
+    margin: 0; padding: 16px 14px 18px;
+    font-family:'JetBrains Mono',monospace; font-size: 12.5px; line-height: 1.7; color: #adbac7;
+    overflow-x: auto;
+  }
+  .code .ln { display: block; padding: 0 10px; border-left: 2px solid transparent; }
+  .code .ln.hl { background: rgba(79,70,229,0.18); border-left-color: #8a83ff; }
+  .c-com { color: #768390; }
+  .c-key { color: #6cb6ff; }
+  .c-str { color: #96d0ff; }
+  .c-run { color: #f69d50; }
+  .c-mark { color: #dcbdfb; }
+  .caret { display:inline-block; width:7px; height:14px; background:#8a83ff; vertical-align:-2px; margin-left:1px; animation: blink 1.05s steps(1) infinite; }
+  @keyframes blink { 50%{ opacity:0; } }
+  .editor-cap { font-family:'JetBrains Mono',monospace; font-size: 11px; color: var(--dim); margin-top: 11px; text-align:center; }
+  .editor-cap b { color: var(--brand); }
+
+  @media (max-width: 880px){ .grid{ grid-template-columns:1fr; } .stage{ width:64px; } }
+</style>
+</head>
+<body>
+  <div class="frame">
+
+    <!-- window title bar -->
+    <div class="titlebar">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span class="tab"><b>acme/agent-server</b> · <span class="pr">Pull request #847</span> · add video-generation tools</span>
+      <span class="branchpill"><b>feature/video-tools</b> <span class="arrow">→</span> <b>main</b></span>
+    </div>
+
+    <div class="body">
+
+      <!-- pipeline stage rail -->
+      <div class="railhead">
+        <h2>CI / CD pipeline</h2>
+        <span class="meta">commit <span class="sha">a3f9c2e</span> · pipeline #2,184 · passed in 9m 12s</span>
+      </div>
+      <div class="rail">
+        <div class="stage"><div class="node">${CHECK}</div><span class="label">build</span></div>
+        <div class="conn"></div>
+        <div class="stage"><div class="node">${CHECK}</div><span class="label">test</span></div>
+        <div class="conn"></div>
+        <div class="stage"><div class="node">${CHECK}</div><span class="label">lint</span></div>
+        <div class="conn gate"></div>
+        <div class="stage gate"><div class="node">${MARK}</div><span class="label">evals</span><span class="tag">MCPJam · required</span></div>
+        <div class="conn gate"></div>
+        <div class="stage"><div class="node">${CHECK}</div><span class="label">deploy</span></div>
+      </div>
+
+      <!-- main two-column -->
+      <div class="grid">
+
+        <!-- LEFT: GitHub-style merge checks -->
+        <div class="checks">
+          <div class="checks-head">
+            <span class="ico">${CHECK_W}</span>
+            <div>
+              <div class="t">All checks have passed</div>
+              <div class="s">4 successful checks</div>
+            </div>
+          </div>
+
+          <div class="row">
+            <span class="ck">${CHECK}</span>
+            <span class="name">build</span><span class="desc">— compiled successfully</span>
+            <span class="dur">2m 14s</span>
+          </div>
+          <div class="row">
+            <span class="ck">${CHECK}</span>
+            <span class="name">test</span><span class="desc">— 312 passed</span>
+            <span class="dur">4m 02s</span>
+          </div>
+          <div class="row gate">
+            <span class="mark">M</span>
+            <span class="name">mcpjam / evals</span><span class="desc">— 24/24 evals passed</span>
+            <span class="reqpill">${LOCK} Required</span>
+            <span class="dur">1m 38s</span>
+          </div>
+          <div class="row">
+            <span class="ck">${CHECK}</span>
+            <span class="name">deploy</span><span class="desc">— released to production</span>
+            <span class="dur">1m 18s</span>
+          </div>
+
+          <div class="merge">
+            <button class="mergebtn">Merge pull request</button>
+            <span class="note">Branch protection requires the <b>mcpjam / evals</b> check to pass before merging to <span class="mono">main</span>.</span>
+          </div>
+        </div>
+
+        <!-- RIGHT: the workflow YAML -->
+        <div>
+          <div class="editor">
+            <div class="editor-bar">
+              <span class="fileico">${FILEICO}</span>
+              <span class="fname">.github/workflows/release.yml</span>
+              <span class="badge">YAML</span>
+            </div>
+<pre class="code"><span class="ln"><span class="c-com"># block release until MCP evals pass</span></span><span class="ln"><span class="c-key">name</span>: CI</span><span class="ln"><span class="c-key">on</span>: [<span class="c-str">pull_request</span>]</span><span class="ln"><span class="c-key">jobs</span>:</span><span class="ln">  <span class="c-key">evals</span>:</span><span class="ln">    <span class="c-key">runs-on</span>: <span class="c-str">ubuntu-latest</span></span><span class="ln">    <span class="c-key">steps</span>:</span><span class="ln">      - <span class="c-key">uses</span>: <span class="c-str">actions/checkout@v4</span></span><span class="ln hl">      - <span class="c-key">name</span>: <span class="c-mark">Run MCP evals</span></span><span class="ln hl">        <span class="c-key">run</span>: <span class="c-run">npx @mcpjam/cli evals ./evals.json</span><span class="caret"></span></span></pre>
+          </div>
+          <div class="editor-cap">A required step in their repo — <b>MCPJam runs on every pull request</b></div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- icon defs injected below -->
+  <script>
+    const CHECK   = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+    const CHECK_W = '<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+    const MARK    = '<span style="font-family:JetBrains Mono,monospace;font-weight:700;font-size:16px;">M</span>';
+    const LOCK    = '<svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" style="margin-right:0"><path d="M8 1a3 3 0 0 0-3 3v2H4.5A1.5 1.5 0 0 0 3 7.5v6A1.5 1.5 0 0 0 4.5 15h7a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 11.5 6H11V4a3 3 0 0 0-3-3Zm1.5 5h-3V4a1.5 1.5 0 0 1 3 0v2Z"/></svg>';
+    const FILEICO = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M3 1.5A1.5 1.5 0 0 1 4.5 0h4.6L13 3.9v10.6A1.5 1.5 0 0 1 11.5 16h-7A1.5 1.5 0 0 1 3 14.5v-13ZM9 1.2V4h2.8L9 1.2Z"/></svg>';
+    document.body.innerHTML = document.body.innerHTML
+      .split('${CHECK_W}').join(CHECK_W)
+      .split('${CHECK}').join(CHECK)
+      .split('${MARK}').join(MARK)
+      .split('${LOCK}').join(LOCK)
+      .split('${FILEICO}').join(FILEICO);
+  </script>
+</body>
+</html>

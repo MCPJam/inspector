@@ -1,0 +1,5 @@
+INCOMPLETE — Readiness is undetermined: some requirements were not evaluated. Supply authorizationRequests to close the gap. The remaining gap (intrusive) needs explicit opt-in on a server you control.
+Gaps (3):
+  runtime-compatibility: supply authorizationRequests, intrusive
+  optional-features: 2 check(s) could not run
+  submission-artifacts: supply submissionProfile

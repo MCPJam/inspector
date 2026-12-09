@@ -1,0 +1,205 @@
+[
+  {
+    "catalogPlanId": "free_v1",
+    "hasStripeSubscription": false,
+    "id": "nx7fcwd71jfwyq8e9ege947jx58egrmx",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced",
+        "userId": "jx71ae97kyh5jdahz4h79d3hr186587p"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - New Free",
+    "override": {
+      "catalogPlanId": "free",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543699570,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "plan": "free",
+    "projects": [
+      {
+        "id": "v971pkm72f2ejxxhgxab0xdass8ehc5p",
+        "name": "Pricing QA"
+      }
+    ],
+    "workosOrgSyncStatus": "synced"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "hasStripeSubscription": false,
+    "id": "nx7dxxd33vpdpqbkjr0hb6fqps8egmg5",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced",
+        "userId": "jx71ae97kyh5jdahz4h79d3hr186587p"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Pro",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543702335,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "plan": "free",
+    "projects": [
+      {
+        "id": "v97aztf1rjsf17ttxs267h9gsh8eh3m6",
+        "name": "Pricing QA"
+      }
+    ],
+    "workosOrgSyncStatus": "synced"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "hasStripeSubscription": false,
+    "id": "nx7cx4zvfav9c6swv6jj6wam8n8egp82",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced",
+        "userId": "jx71ae97kyh5jdahz4h79d3hr186587p"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Team",
+    "override": {
+      "catalogPlanId": "team",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543704765,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "plan": "free",
+    "projects": [
+      {
+        "id": "v974z5jxbxd83pxff1avdpnrbs8ehpdr",
+        "name": "Pricing QA"
+      }
+    ],
+    "workosOrgSyncStatus": "synced"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "hasStripeSubscription": false,
+    "id": "nx72axehpn543fgrcv5q2wrvkd8eh09m",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced",
+        "userId": "jx71ae97kyh5jdahz4h79d3hr186587p"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Legacy Free",
+    "override": {
+      "catalogPlanId": "free_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543707163,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "plan": "free",
+    "projects": [
+      {
+        "id": "v978hjg1zbzmapr514h8hcvxk18ehk37",
+        "name": "Pricing QA"
+      }
+    ],
+    "workosOrgSyncStatus": "synced"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "hasStripeSubscription": false,
+    "id": "nx72mxc4s7kge1j12fvnxterbx8ehqh9",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced",
+        "userId": "jx71ae97kyh5jdahz4h79d3hr186587p"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Legacy Team",
+    "override": {
+      "catalogPlanId": "team_v1",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543709742,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "plan": "free",
+    "projects": [
+      {
+        "id": "v97cyfr4xx88sp2typxfrm0gt58egjtd",
+        "name": "Pricing QA"
+      }
+    ],
+    "workosOrgSyncStatus": "synced"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "hasStripeSubscription": false,
+    "id": "nx7atf0t875a60anadp5hn147h8eh1wn",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced",
+        "userId": "jx71ae97kyh5jdahz4h79d3hr186587p"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Enterprise",
+    "override": {
+      "catalogPlanId": "enterprise",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543712431,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "plan": "free",
+    "projects": [
+      {
+        "id": "v97376nbq951z9z5cnwj22cpa58egxh1",
+        "name": "Pricing QA"
+      }
+    ],
+    "workosOrgSyncStatus": "synced"
+  },
+  {
+    "catalogPlanId": "free_v1",
+    "hasStripeSubscription": false,
+    "id": "nx7828zcty75ymnxeqe20j4t558eg521",
+    "members": [
+      {
+        "email": "prathmesh@mcpjam.com",
+        "role": "owner",
+        "sync": "synced",
+        "userId": "jx71ae97kyh5jdahz4h79d3hr186587p"
+      }
+    ],
+    "name": "QA Pricing 2026-09-16 - Plan Transition",
+    "override": {
+      "catalogPlanId": "pro",
+      "expiresAt": 1790753248509,
+      "reason": "Internal production QA requested by Prathmesh. Dedicated QA organization only; verify pricing and collaborative editing. Expires automatically after 14 days.",
+      "setAt": 1789543715102,
+      "setBy": "jx71ae97kyh5jdahz4h79d3hr186587p"
+    },
+    "plan": "free",
+    "projects": [
+      {
+        "id": "v9727jfkwhdp71dy3p86h5n0e98ehrag",
+        "name": "Pricing QA"
+      }
+    ],
+    "workosOrgSyncStatus": "synced"
+  }
+]

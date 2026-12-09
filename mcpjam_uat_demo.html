@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MCPJam User Testing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f5f4f1;
+    --card: #ffffff;
+    --ink: #1a1a19;
+    --ink-2: #55534e;
+    --ink-3: #8b8880;
+    --line: #e6e3dd;
+    --line-2: #efece7;
+    --accent: #e8735a;
+    --accent-soft: #f5a894;
+    --star: #f5a623;
+    --field: #fbfaf8;
+    --green: #2f8f5b;
+    --green-bg: #eaf6ee;
+    --amber: #b9760f;
+    --amber-bg: #fdf3e3;
+    --radius: 10px;
+    --shadow: 0 1px 2px rgba(26,26,25,.04), 0 8px 24px rgba(26,26,25,.05);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button { font: inherit; color: inherit; cursor: pointer; }
+  input { font: inherit; color: inherit; }
+
+  /* ---------- app shell ---------- */
+
+  .app {
+    display: grid;
+    grid-template-columns: 52px 1fr;
+    height: 100vh;
+    min-height: 720px;
+  }
+
+  /* ---------- icon rail ---------- */
+
+  .rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 12px 0;
+    border-right: 1px solid var(--line);
+  }
+
+  .rail-logo {
+    width: 28px; height: 28px;
+    border-radius: 8px;
+    background: linear-gradient(150deg, #f08a6d, #e05a3c);
+    color: #fff;
+    display: grid; place-items: center;
+    font-weight: 700; font-size: 13px;
+    margin-bottom: 14px;
+  }
+
+  .rail-btn {
+    width: 32px; height: 32px;
+    display: grid; place-items: center;
+    border: 0; background: none;
+    border-radius: 8px;
+    color: var(--ink-3);
+  }
+  .rail-btn:hover { background: #efece7; color: var(--ink-2); }
+  .rail-btn.active { background: #eeeae3; color: var(--ink); }
+  .rail-btn svg { width: 17px; height: 17px; }
+  .rail-sep { width: 20px; height: 1px; background: var(--line); margin: 8px 0; }
+  .rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .rail-avatar {
+    width: 26px; height: 26px; border-radius: 7px;
+    background: #cdc7bd url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='15' r='7' fill='%238b8880'/%3E%3Cpath d='M6 40c0-8 6-13 14-13s14 5 14 13z' fill='%238b8880'/%3E%3C/svg%3E") center/cover;
+  }
+
+  /* ---------- main column ---------- */
+
+  .main { display: flex; flex-direction: column; min-width: 0; }
+
+  .topbar {
+    height: 52px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 0 18px;
+  }
+
+  .ghost-btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 32px; padding: 0 12px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    font-size: 13px; font-weight: 500;
+  }
+  .ghost-btn:hover { background: #faf9f7; }
+  .ghost-btn svg { width: 15px; height: 15px; }
+
+  .star-btn { padding: 0; overflow: hidden; }
+  .star-btn .sb-left {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 0 10px; height: 30px;
+  }
+  .star-btn .sb-count {
+    padding: 0 10px; height: 30px;
+    display: inline-flex; align-items: center;
+    border-left: 1px solid var(--line);
+    background: #faf9f7;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- workspace card ---------- */
+
+  .card {
+    flex: 1 1 auto;
+    margin: 0 18px 18px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  .card-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 22px;
+  }
+
+  .back {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 0; background: none; padding: 0;
+    color: var(--ink-3);
+    font-size: 13.5px;
+  }
+  .back:hover { color: var(--ink-2); }
+
+  .head-divider { width: 1px; height: 20px; background: var(--line); }
+
+  .card-title { font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .card-sub { color: var(--ink-3); font-size: 13.5px; }
+  .card-head .spacer { margin-left: auto; }
+
+  .split {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: minmax(360px, 46%) 8px 1fr;
+    min-height: 0;
+    border-top: 1px solid var(--line-2);
+  }
+
+  .handle {
+    position: relative;
+    background: var(--line-2);
+    cursor: col-resize;
+  }
+  .handle::after {
+    content: "";
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 4px; height: 22px;
+    border-radius: 3px;
+    background: #cfcac2;
+  }
+
+  /* ---------- settings pane ---------- */
+
+  .pane-left {
+    overflow-y: auto;
+    padding: 24px 26px 40px;
+    min-width: 0;
+  }
+
+  .field-label { font-weight: 600; font-size: 13.5px; margin-bottom: 8px; }
+
+  .help { color: var(--ink-3); font-size: 12.5px; margin-top: 8px; }
+
+  .row { display: flex; gap: 8px; align-items: center; }
+
+  .input {
+    flex: 1 1 auto;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--field);
+    color: var(--ink-2);
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+  .input:focus { outline: none; border-color: #c9c4bb; background: #fff; }
+  .input::placeholder { color: var(--ink-3); }
+
+  .btn-outline {
+    height: 38px; padding: 0 13px;
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    font-size: 13.5px; font-weight: 500;
+    white-space: nowrap;
+  }
+  .btn-outline:hover { background: #faf9f7; }
+  .btn-outline svg { width: 15px; height: 15px; }
+
+  .btn-icon {
+    width: 38px; height: 38px;
+    display: grid; place-items: center;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    color: var(--ink-2);
+  }
+  .btn-icon:hover { background: #faf9f7; }
+
+  .btn-accent {
+    height: 38px; padding: 0 20px;
+    border: 0; border-radius: 8px;
+    background: var(--accent-soft);
+    color: #fff;
+    font-size: 13.5px; font-weight: 600;
+  }
+  .btn-accent.is-ready { background: var(--accent); }
+  .btn-accent:hover { filter: brightness(.97); }
+
+  .select {
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    display: flex; align-items: center; gap: 9px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    text-align: left;
+  }
+  .select:hover { background: #faf9f7; }
+  .select .chev { margin-left: auto; color: var(--ink-3); }
+  .select svg { width: 16px; height: 16px; }
+
+  .block { margin-top: 26px; }
+
+  .people { margin-top: 12px; display: flex; flex-direction: column; }
+
+  .person {
+    display: flex; align-items: center; gap: 11px;
+    padding: 9px 0;
+  }
+  .person + .person { border-top: 1px solid var(--line-2); }
+  .avatar {
+    width: 32px; height: 32px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-size: 11.5px; font-weight: 600; color: #fff;
+    flex: 0 0 auto;
+  }
+  .person-name { font-weight: 500; }
+  .person-name span { color: var(--ink-3); font-weight: 400; }
+  .person-mail { color: var(--ink-3); font-size: 12.5px; }
+  .person-role { margin-left: auto; color: var(--ink-3); font-size: 12.5px; }
+
+  hr.sep { border: 0; border-top: 1px solid var(--line-2); margin: 26px 0; }
+
+  .block-head { display: flex; align-items: flex-start; gap: 16px; }
+  .block-head h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 600; }
+  .block-head p { margin: 0; color: var(--ink-3); font-size: 12.5px; max-width: 46ch; }
+
+  .toggle {
+    flex: 0 0 auto;
+    width: 38px; height: 22px;
+    border-radius: 999px;
+    border: 0;
+    background: #ddd8d0;
+    position: relative;
+    transition: background .16s ease;
+  }
+  .toggle::after {
+    content: "";
+    position: absolute; top: 3px; left: 3px;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0,0,0,.2);
+    transition: transform .16s ease;
+  }
+  .toggle[aria-pressed="true"] { background: var(--accent); }
+  .toggle[aria-pressed="true"]::after { transform: translateX(16px); }
+
+  .segment {
+    display: inline-flex;
+    padding: 3px;
+    gap: 3px;
+    background: #f3f0eb;
+    border-radius: 8px;
+    margin-top: 14px;
+  }
+  .segment button {
+    border: 0; background: none;
+    padding: 5px 13px;
+    border-radius: 6px;
+    font-size: 13px; font-weight: 500;
+    color: var(--ink-2);
+  }
+  .segment button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+  .sample-row { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+  .sample-row .input { flex: 0 0 74px; text-align: left; }
+  .sample-row .unit { color: var(--ink-3); font-size: 13px; }
+
+  .checks { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+
+  .check {
+    display: flex; align-items: center; gap: 11px;
+    padding: 11px 13px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #fff;
+  }
+  .check-name { font-weight: 500; font-size: 13.5px; }
+  .check-desc { color: var(--ink-3); font-size: 12px; }
+  .pill {
+    margin-left: auto;
+    flex: 0 0 auto;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .pill.pass { background: var(--green-bg); color: var(--green); }
+  .pill.warn { background: var(--amber-bg); color: var(--amber); }
+  .check-drag { color: #cfcac2; cursor: grab; }
+
+  .actions-right { display: flex; justify-content: flex-end; margin-top: 18px; }
+
+  .footer-actions { display: flex; gap: 10px; margin-top: 28px; }
+  .btn-danger {
+    height: 38px; padding: 0 13px;
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid #f0d6d0;
+    background: #fff;
+    color: #c4462c;
+    border-radius: 8px;
+    font-size: 13.5px; font-weight: 500;
+  }
+  .btn-danger:hover { background: #fdf5f3; }
+  .btn-danger svg { width: 15px; height: 15px; }
+
+  /* ---------- preview pane ---------- */
+
+  .pane-right {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: #fff;
+  }
+
+  .preview-label {
+    padding: 14px 20px 10px;
+    font-size: 13px; font-weight: 600; color: var(--ink-2);
+  }
+
+  .preview-frame {
+    flex: 1 1 auto;
+    margin: 0 18px 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+    background: #fff;
+  }
+
+  .preview-head {
+    flex: 0 0 auto;
+    display: flex; align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line-2);
+    gap: 10px;
+  }
+  .client { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
+  .client svg { width: 19px; height: 19px; }
+  .wordmark {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    font-weight: 800; letter-spacing: -.02em; font-size: 16px;
+  }
+  .wordmark .jam { color: var(--accent); }
+  .preview-head { position: relative; }
+  .preview-head .copy { margin-left: auto; color: var(--ink-2); font-size: 13px; background: none; border: 0; padding: 0; }
+  .preview-head .copy:hover { color: var(--ink); }
+
+  .transcript {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 20px 22px 8px;
+    min-height: 0;
+  }
+
+  .msg-user {
+    max-width: 78%;
+    margin: 0 0 20px auto;
+    background: #f3f0eb;
+    padding: 10px 14px;
+    border-radius: 14px 14px 4px 14px;
+    font-size: 14px;
+  }
+
+  .assistant { font-size: 14px; color: var(--ink); }
+  .assistant p { margin: 0 0 12px; }
+  .assistant h4 { margin: 18px 0 8px; font-size: 14px; font-weight: 600; }
+  .assistant ul { margin: 0 0 14px; padding-left: 20px; }
+  .assistant li { margin-bottom: 6px; }
+
+  .tool-call {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 11px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #faf9f7;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    margin-bottom: 14px;
+  }
+  .tool-call code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--ink); }
+  .tool-call .ok { color: var(--green); font-weight: 600; }
+  .tool-call .ms { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+  .rating-bar {
+    flex: 0 0 auto;
+    padding: 14px 22px 16px;
+    border-top: 1px solid var(--line-2);
+  }
+  .rating-line { display: flex; align-items: center; gap: 12px; }
+  .rating-line .lbl { font-size: 13.5px; }
+  .stars { display: inline-flex; gap: 3px; }
+  .star {
+    border: 0; background: none; padding: 0; line-height: 0;
+  }
+  .star svg { width: 18px; height: 18px; }
+  .star .fill { fill: none; stroke: #bdb8b0; stroke-width: 1.6; }
+  .star.on .fill { fill: var(--star); stroke: var(--star); }
+
+  .comment-row { display: flex; gap: 8px; margin-top: 10px; }
+  .comment-row .input { height: 34px; background: #fff; }
+  .comment-row .send {
+    height: 34px; padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px; background: #fff;
+    font-size: 13px; font-weight: 500;
+  }
+  .comment-row .send:hover { background: #faf9f7; }
+
+  .composer {
+    flex: 0 0 auto;
+    padding: 12px 18px 8px;
+  }
+  .composer-box {
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 12px 14px 8px;
+    background: #fff;
+  }
+  .composer-box .ph { color: var(--ink-3); font-size: 14px; }
+  .composer-tools { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+  .composer-tools .grow { margin-left: auto; }
+  .circle-btn {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 1px solid var(--line);
+    background: #fff;
+    display: grid; place-items: center;
+    color: var(--ink-2);
+  }
+  .send-btn {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 0; background: #ddd8d0; color: #fff;
+    display: grid; place-items: center;
+  }
+  .fineprint {
+    text-align: center;
+    color: var(--ink-3);
+    font-size: 12px;
+    padding: 2px 0 12px;
+  }
+  .preview-foot {
+    flex: 0 0 auto;
+    border-top: 1px solid var(--line-2);
+    padding: 9px 16px;
+    color: var(--ink-3);
+    font-size: 12px;
+  }
+
+  @media (max-width: 1080px) {
+    .split { grid-template-columns: 1fr; }
+    .handle { display: none; }
+    .pane-right { border-top: 1px solid var(--line-2); }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- icon rail -->
+  <nav class="rail">
+    <div class="rail-logo">D</div>
+    <button class="rail-btn" title="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></button>
+    <button class="rail-btn" title="Servers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="1"/><circle cx="8" cy="12" r="1"/><circle cx="8" cy="17" r="1"/></svg></button>
+    <button class="rail-btn" title="Tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+    <button class="rail-btn" title="Chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 1 1-3.2-6.4"/><path d="M3 20l1.6-4"/></svg></button>
+    <button class="rail-btn active" title="User testing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M17 11a2.6 2.6 0 1 0 0-5.2"/><path d="M18 20c0-2.4-.9-4-2.4-5"/></svg></button>
+    <button class="rail-btn" title="Sessions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16M4 12h16M4 19h10"/></svg></button>
+    <button class="rail-btn" title="Evals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3v6L4.5 18A2 2 0 0 0 6.3 21h11.4a2 2 0 0 0 1.8-3L15 9V3"/><path d="M8 3h8"/></svg></button>
+    <button class="rail-btn" title="Insights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></button>
+    <div class="rail-sep"></div>
+    <button class="rail-btn" title="Connections"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 12h6"/><rect x="2" y="8" width="7" height="8" rx="2"/><rect x="15" y="8" width="7" height="8" rx="2"/></svg></button>
+    <button class="rail-btn" title="Security"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></button>
+    <button class="rail-btn" title="Traces"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <button class="rail-btn" title="Auth"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8.5" cy="12" r="4"/><path d="M12.5 12H21l-2 2 2 2"/></svg></button>
+    <button class="rail-btn" title="Docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2z"/><path d="M20 5a2 2 0 0 0-2-2h-6v18h6a2 2 0 0 0 2-2z"/></svg></button>
+    <button class="rail-btn" title="Feedback"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.5 8.5 0 1 1-4.2-7.3"/><path d="M3 21l1.8-4.4"/></svg></button>
+    <div class="rail-foot">
+      <button class="rail-btn" title="Invite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M18 8v6M21 11h-6"/></svg></button>
+      <div class="rail-avatar"></div>
+    </div>
+  </nav>
+
+  <!-- main -->
+  <div class="main">
+
+    <div class="topbar">
+      <button class="ghost-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.5 8.5 0 1 1-4.2-7.3"/><path d="M3 21l1.8-4.4"/></svg>
+        Ask MCPJam
+      </button>
+      <button class="ghost-btn star-btn">
+        <span class="sb-left">
+          <svg viewBox="0 0 24 24" fill="currentColor" style="width:15px;height:15px"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:15px;height:15px"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg>
+          Star
+        </span>
+        <span class="sb-count">2.2k</span>
+      </button>
+    </div>
+
+    <div class="card">
+
+      <div class="card-head">
+        <button class="back">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:15px;height:15px"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+          ChatGPT Excalidraw
+        </button>
+        <div class="head-divider"></div>
+        <div class="card-title">ChatGPT Excalidraw</div>
+        <div class="card-sub">Client: ChatGPT</div>
+        <div class="spacer"></div>
+        <button class="ghost-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+          Open preview
+        </button>
+      </div>
+
+      <div class="split">
+
+        <!-- settings -->
+        <section class="pane-left">
+
+          <div class="field-label">Tester link</div>
+          <div class="row">
+            <input class="input" value="app.mcpjam.com/user-testing/chatgpt-excalidraw/f3a91c" readonly />
+            <button class="btn-outline">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>
+              Copy link
+            </button>
+            <button class="btn-icon" aria-label="More">
+              <svg viewBox="0 0 24 24" fill="currentColor" style="width:16px;height:16px"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+            </button>
+          </div>
+
+          <div class="block">
+            <div class="field-label">Invite with email</div>
+            <div class="row">
+              <input class="input" id="inviteInput" placeholder="Add people, emails..." />
+              <button class="btn-accent" id="inviteBtn">Invite</button>
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="field-label">Access settings</div>
+            <button class="select">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.6-3.8-9S9.5 5.5 12 3"/></svg>
+              Anyone with the link (guests included)
+              <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <p class="help">Guest usage runs on your organization's credits. Guests are people who open the link without being invited.</p>
+          </div>
+
+          <div class="block">
+            <div class="field-label">Has access</div>
+            <div class="people">
+              <div class="person">
+                <div class="avatar" style="background:#d4694c">PP</div>
+                <div>
+                  <div class="person-name">Prathmesh Patel <span>(you)</span></div>
+                  <div class="person-mail">prathmesh@mcpjam.com</div>
+                </div>
+                <div class="person-role">Owner</div>
+              </div>
+              <div class="person">
+                <div class="avatar" style="background:#4b7bb5">MR</div>
+                <div>
+                  <div class="person-name">Maya Rodriguez</div>
+                  <div class="person-mail">maya@northwind.io</div>
+                </div>
+                <div class="person-role">Tester</div>
+              </div>
+              <div class="person">
+                <div class="avatar" style="background:#5c8f6a">DK</div>
+                <div>
+                  <div class="person-name">Dev Krishnan</div>
+                  <div class="person-mail">dev.k@northwind.io</div>
+                </div>
+                <div class="person-role">Tester</div>
+              </div>
+              <div class="person">
+                <div class="avatar" style="background:#8b7bb5">SC</div>
+                <div>
+                  <div class="person-name">Sam Cole</div>
+                  <div class="person-mail">sam@northwind.io</div>
+                </div>
+                <div class="person-role">Invited</div>
+              </div>
+            </div>
+          </div>
+
+          <hr class="sep" />
+
+          <div class="block-head">
+            <div>
+              <h3>Per-turn ratings</h3>
+              <p>Let testers rate each response 1&ndash;5 stars and leave a comment. Ratings show up on the Sessions tab, where the list can be filtered by them.</p>
+            </div>
+            <button class="toggle" aria-pressed="true" data-toggle="ratings" aria-label="Toggle per-turn ratings"></button>
+          </div>
+
+          <div class="segment" id="ratingStyle">
+            <button class="on">Stars</button>
+            <button>Thumbs</button>
+          </div>
+          <p class="help">Changing the style only affects new ratings. Ratings already left in the other style still count on the Sessions tab.</p>
+
+          <hr class="sep" />
+
+          <div class="block-head">
+            <div>
+              <h3>Grading</h3>
+              <p>Grade a sample of real tester sessions against checks after they go quiet. Verdicts appear on each session and in Insights.</p>
+            </div>
+            <button class="toggle" aria-pressed="true" data-toggle="grading" aria-label="Toggle grading"></button>
+          </div>
+
+          <div class="sample-row">
+            <span style="font-size:13.5px">Sample</span>
+            <input class="input" value="100" />
+            <span class="unit">% of real sessions</span>
+          </div>
+
+          <div class="block">
+            <div class="field-label">Checks</div>
+            <p class="help" style="margin-top:0;margin-bottom:12px">Each check becomes a pass-rate column on the scorecard and a filter in Insights.</p>
+
+            <div class="checks">
+              <div class="check">
+                <svg class="check-drag" viewBox="0 0 24 24" fill="currentColor" style="width:14px;height:14px"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>
+                <div>
+                  <div class="check-name">Reads the element format reference first</div>
+                  <div class="check-desc">Calls read_me before create_view</div>
+                </div>
+                <span class="pill pass">94%</span>
+              </div>
+              <div class="check">
+                <svg class="check-drag" viewBox="0 0 24 24" fill="currentColor" style="width:14px;height:14px"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>
+                <div>
+                  <div class="check-name">Diagram renders without a retry</div>
+                  <div class="check-desc">create_view returns success on first call</div>
+                </div>
+                <span class="pill warn">71%</span>
+              </div>
+              <div class="check">
+                <svg class="check-drag" viewBox="0 0 24 24" fill="currentColor" style="width:14px;height:14px"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>
+                <div>
+                  <div class="check-name">No invented element types</div>
+                  <div class="check-desc">Every type appears in the schema</div>
+                </div>
+                <span class="pill pass">98%</span>
+              </div>
+              <div class="check">
+                <svg class="check-drag" viewBox="0 0 24 24" fill="currentColor" style="width:14px;height:14px"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>
+                <div>
+                  <div class="check-name">Answers without a clarifying question</div>
+                  <div class="check-desc">Acts on the first user turn</div>
+                </div>
+                <span class="pill pass">86%</span>
+              </div>
+            </div>
+
+            <div style="margin-top:12px">
+              <button class="btn-outline">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+                Add check...
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:13px;height:13px;color:var(--ink-3)"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+            </div>
+
+            <div class="actions-right">
+              <button class="btn-accent is-ready">Save grading</button>
+            </div>
+          </div>
+
+          <div class="footer-actions">
+            <button class="btn-outline">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="m14 6 4 4"/></svg>
+              Edit setup
+            </button>
+            <button class="btn-danger">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
+              Delete scenario
+            </button>
+          </div>
+
+        </section>
+
+        <div class="handle" title="Drag to resize"></div>
+
+        <!-- preview -->
+        <section class="pane-right">
+          <div class="preview-label">Preview</div>
+
+          <div class="preview-frame">
+            <div class="preview-head">
+              <span class="client">
+                <svg viewBox="0 0 24 24" fill="#10a37f"><path d="M12 2a5 5 0 0 1 4.5 2.8A5 5 0 0 1 21 9.5a5 5 0 0 1-.9 2.9 5 5 0 0 1-4.6 7.4A5 5 0 0 1 12 22a5 5 0 0 1-4.5-2.8A5 5 0 0 1 3 14.5a5 5 0 0 1 .9-2.9A5 5 0 0 1 8.5 4.2 5 5 0 0 1 12 2m0 4.4-3.6 2.1v4.9l3.6 2 3.6-2V8.5z"/></svg>
+                ChatGPT
+              </span>
+              <span class="wordmark">MCP<span class="jam">Jam</span></span>
+              <button class="copy">Copy link</button>
+            </div>
+
+            <div class="transcript" id="transcript">
+              <div class="msg-user">What can you help me with in this workspace?</div>
+
+              <div class="assistant">
+                <p>I can help with writing and editing, research and explanation, and coding and technical work. I also have an Excalidraw connection available here, so I can draw diagrams directly into your canvas.</p>
+
+                <h4>Coding and technical help</h4>
+                <ul>
+                  <li>Generate, review, and debug code in multiple languages.</li>
+                  <li>Explain algorithms, design patterns, and system architectures.</li>
+                  <li>Help with regex, data parsing, and simple data analysis tasks.</li>
+                </ul>
+
+                <h4>Diagramming (Excalidraw integration)</h4>
+                <ul>
+                  <li>I first fetch the Excalidraw element format reference (<code>read_me</code>).</li>
+                  <li>Then I render diagrams by sending a JSON array of Excalidraw elements (<code>create_view</code>).</li>
+                  <li>This works for flowcharts, architecture diagrams, ER diagrams, and wireframes.</li>
+                </ul>
+
+                <div class="tool-call">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:14px;height:14px"><path d="M14.7 6.3a4 4 0 0 1 5 5l-8.6 8.6-5-5z"/><path d="m3 21 3-1"/></svg>
+                  <code>excalidraw.read_me</code>
+                  <span class="ok">200</span>
+                  <span class="ms">412 ms</span>
+                </div>
+
+                <h4>Other capabilities</h4>
+                <ul>
+                  <li>Brainstorming, planning, and checklists.</li>
+                  <li>Data or system design brainstorming (components, modules, interfaces).</li>
+                  <li>Basic data visualization planning (what charts to use, what data to collect).</li>
+                </ul>
+
+                <p>What would you like to do first? For example:</p>
+                <ul>
+                  <li>I can draft a quick diagram (flowchart, system diagram) and render it via Excalidraw.</li>
+                  <li>I can answer a question or help with a specific coding task.</li>
+                  <li>I can outline a plan or checklist for a project.</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="rating-bar">
+              <div class="rating-line">
+                <span class="lbl">Rate this response</span>
+                <div class="stars" id="stars">
+                  <button class="star" data-v="1" aria-label="1 star"><svg viewBox="0 0 24 24"><path class="fill" d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg></button>
+                  <button class="star" data-v="2" aria-label="2 stars"><svg viewBox="0 0 24 24"><path class="fill" d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg></button>
+                  <button class="star" data-v="3" aria-label="3 stars"><svg viewBox="0 0 24 24"><path class="fill" d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg></button>
+                  <button class="star" data-v="4" aria-label="4 stars"><svg viewBox="0 0 24 24"><path class="fill" d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg></button>
+                  <button class="star" data-v="5" aria-label="5 stars"><svg viewBox="0 0 24 24"><path class="fill" d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg></button>
+                </div>
+              </div>
+              <div class="comment-row">
+                <input class="input" placeholder="Add a comment (optional)" />
+                <button class="send">Send</button>
+              </div>
+            </div>
+
+            <div class="composer">
+              <div class="composer-box">
+                <div class="ph">Message...</div>
+                <div class="composer-tools">
+                  <span class="grow"></span>
+                  <button class="circle-btn" aria-label="Voice">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:14px;height:14px"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+                  </button>
+                  <button class="circle-btn" aria-label="Live"></button>
+                  <button class="send-btn" aria-label="Send">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:15px;height:15px"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="fineprint">AI can make mistakes. Please double-check responses.</div>
+            </div>
+          </div>
+
+          <div class="preview-foot">Previewing as you, signed in. A tester opening this link gets the guest experience, which can differ.</div>
+        </section>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // star rating: hover preview + click to lock
+  (function () {
+    const wrap = document.getElementById('stars');
+    const stars = [...wrap.querySelectorAll('.star')];
+    let locked = 0;
+
+    const paint = (n) => stars.forEach((s, i) => s.classList.toggle('on', i < n));
+
+    stars.forEach((s) => {
+      s.addEventListener('mouseenter', () => paint(+s.dataset.v));
+      s.addEventListener('click', () => { locked = +s.dataset.v; paint(locked); });
+    });
+    wrap.addEventListener('mouseleave', () => paint(locked));
+    paint(locked);
+  })();
+
+  // toggles
+  document.querySelectorAll('[data-toggle]').forEach((t) => {
+    t.addEventListener('click', () => {
+      t.setAttribute('aria-pressed', t.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+    });
+  });
+
+  // segmented control
+  (function () {
+    const seg = document.getElementById('ratingStyle');
+    seg.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    });
+  })();
+
+  // invite button turns solid once there is text
+  (function () {
+    const input = document.getElementById('inviteInput');
+    const btn = document.getElementById('inviteBtn');
+    input.addEventListener('input', () => btn.classList.toggle('is-ready', input.value.trim().length > 0));
+  })();
+
+  // draggable split
+  (function () {
+    const split = document.querySelector('.split');
+    const handle = document.querySelector('.handle');
+    let dragging = false;
+
+    handle.addEventListener('mousedown', (e) => { dragging = true; e.preventDefault(); document.body.style.cursor = 'col-resize'; });
+    window.addEventListener('mouseup', () => { dragging = false; document.body.style.cursor = ''; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const rect = split.getBoundingClientRect();
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      const clamped = Math.min(65, Math.max(28, pct));
+      split.style.gridTemplateColumns = clamped + '% 8px 1fr';
+    });
+  })();
+</script>
+
+</body>
+</html>

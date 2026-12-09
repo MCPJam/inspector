@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Design Swarm — Interview Kit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,600;9..144,700;9..144,900&family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f6f1e7;
+  --paper-deep:#efe8d8;
+  --ink:#1c1a15;
+  --ink-soft:#4a463c;
+  --ink-faint:#7a7466;
+  --honey:#e8a013;
+  --honey-deep:#c07f00;
+  --honey-wash:#f8e8c4;
+  --rust:#c14a1e;
+  --moss:#4f6f3a;
+  --line:#d8cfba;
+  --card:#fbf8f0;
+  --code-bg:#211e17;
+  --code-ink:#e9e2d0;
+  --code-honey:#f0b83e;
+  --shadow:0 2px 0 var(--line), 0 14px 34px -18px rgba(60,48,20,.35);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:'Instrument Sans',sans-serif;
+  font-size:16.5px;
+  line-height:1.62;
+  background-image:
+    radial-gradient(circle at 12% -4%, rgba(232,160,19,.10), transparent 42%),
+    radial-gradient(circle at 96% 8%, rgba(193,74,30,.06), transparent 38%),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(28,26,21,.028) 31px 32px);
+}
+::selection{background:var(--honey);color:var(--ink)}
+h1,h2,h3{font-family:'Fraunces',serif;line-height:1.12}
+.mono{font-family:'IBM Plex Mono',monospace}
+
+/* ===== NAV ===== */
+nav{
+  position:sticky;top:0;z-index:50;
+  background:rgba(28,26,21,.96);backdrop-filter:blur(6px);
+  color:var(--paper);
+  display:flex;align-items:center;gap:4px;
+  padding:0 clamp(16px,4vw,44px);height:56px;
+  border-bottom:3px solid var(--honey);
+  overflow-x:auto;white-space:nowrap;
+}
+nav .brand{font-family:'Fraunces',serif;font-weight:900;font-size:17px;margin-right:18px;letter-spacing:.02em}
+nav .brand span{color:var(--honey)}
+nav a{
+  color:#cfc8b4;text-decoration:none;font-family:'IBM Plex Mono',monospace;
+  font-size:12px;letter-spacing:.06em;text-transform:uppercase;
+  padding:6px 11px;border-radius:3px;transition:all .18s;
+}
+nav a:hover{color:var(--honey);background:rgba(232,160,19,.12)}
+nav .t{color:var(--honey);margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:12px}
+
+/* ===== SHELL ===== */
+.shell{max-width:1080px;margin:0 auto;padding:0 clamp(18px,4vw,48px) 100px}
+
+/* ===== HERO ===== */
+header.hero{padding:clamp(48px,8vw,88px) 0 40px;position:relative}
+.hero .kicker{
+  font-family:'IBM Plex Mono',monospace;font-size:12.5px;letter-spacing:.22em;
+  text-transform:uppercase;color:var(--honey-deep);font-weight:600;
+  display:flex;align-items:center;gap:12px;margin-bottom:20px;
+}
+.hero .kicker::before{content:"";width:44px;height:2px;background:var(--honey)}
+.hero h1{
+  font-size:clamp(46px,8.5vw,96px);font-weight:900;letter-spacing:-.02em;
+  text-wrap:balance;
+}
+.hero h1 em{font-style:italic;font-weight:500;color:var(--rust)}
+.hero .sub{
+  margin-top:22px;max-width:640px;font-size:18.5px;color:var(--ink-soft);text-wrap:pretty;
+}
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+.chip{
+  font-family:'IBM Plex Mono',monospace;font-size:12.5px;font-weight:500;
+  padding:7px 14px;border:1.5px solid var(--ink);border-radius:999px;background:var(--card);
+}
+.chip.hot{background:var(--ink);color:var(--honey);border-color:var(--ink)}
+.hex-swarm{position:absolute;right:-10px;top:34px;opacity:.9;pointer-events:none}
+@media(max-width:860px){.hex-swarm{display:none}}
+
+/* ===== SECTION HEADERS ===== */
+section{margin-top:74px}
+.phase-head{display:flex;align-items:baseline;gap:18px;border-bottom:3px solid var(--ink);padding-bottom:12px;margin-bottom:26px;flex-wrap:wrap}
+.phase-head .num{
+  font-family:'Fraunces',serif;font-weight:900;font-size:15px;color:var(--paper);
+  background:var(--ink);padding:4px 12px;border-radius:3px;letter-spacing:.04em;
+}
+.phase-head h2{font-size:clamp(26px,4vw,38px);font-weight:700;letter-spacing:-.015em}
+.phase-head .clock{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--honey-deep);font-weight:600}
+.lede{font-size:17.5px;color:var(--ink-soft);max-width:760px;margin-bottom:24px;text-wrap:pretty}
+.lede strong{color:var(--ink)}
+
+/* ===== CARDS / BLOCKS ===== */
+.card{background:var(--card);border:1.5px solid var(--ink);border-radius:8px;box-shadow:var(--shadow);padding:clamp(20px,3.4vw,32px);margin-bottom:22px}
+.card h3{font-size:21px;font-weight:600;margin-bottom:12px}
+.say{
+  border-left:5px solid var(--honey);background:var(--honey-wash);
+  border-radius:0 8px 8px 0;padding:18px 24px;margin:18px 0;
+  font-family:'Fraunces',serif;font-size:18px;font-weight:500;font-style:italic;color:#5a4410;
+}
+.say .lbl{font-family:'IBM Plex Mono',monospace;font-style:normal;font-weight:600;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--honey-deep);display:block;margin-bottom:6px}
+.flag{
+  display:flex;gap:12px;align-items:flex-start;background:#f7e3da;border:1.5px solid var(--rust);
+  border-radius:8px;padding:14px 18px;margin:16px 0;font-size:15.5px;color:#6e2a10;
+}
+.flag::before{content:"⚑";color:var(--rust);font-size:18px;line-height:1.3}
+.tip{
+  display:flex;gap:12px;align-items:flex-start;background:#e9efdf;border:1.5px solid var(--moss);
+  border-radius:8px;padding:14px 18px;margin:16px 0;font-size:15.5px;color:#33471f;
+}
+.tip::before{content:"✓";color:var(--moss);font-weight:700;font-size:16px}
+
+/* ===== TABLES ===== */
+table{width:100%;border-collapse:collapse;font-size:15px;margin:14px 0;background:var(--card)}
+th{
+  font-family:'IBM Plex Mono',monospace;font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;
+  text-align:left;background:var(--ink);color:var(--paper);padding:10px 14px;font-weight:600;
+}
+td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:none}
+td:first-child{font-weight:600;width:34%}
+table.rubric td:first-child{width:18%}
+.table-wrap{overflow-x:auto;border:1.5px solid var(--ink);border-radius:8px;box-shadow:var(--shadow)}
+.table-wrap table{margin:0}
+
+/* ===== CODE ===== */
+pre{
+  background:var(--code-bg);color:var(--code-ink);border-radius:8px;
+  padding:22px 26px;overflow-x:auto;font-family:'IBM Plex Mono',monospace;
+  font-size:13.5px;line-height:1.7;margin:16px 0;border:1.5px solid var(--ink);
+  box-shadow:var(--shadow);
+}
+pre .c{color:#8d8672}pre .h{color:var(--code-honey);font-weight:600}pre .g{color:#9fc776}
+code.inline{font-family:'IBM Plex Mono',monospace;font-size:.88em;background:var(--paper-deep);padding:2px 7px;border-radius:4px;border:1px solid var(--line)}
+
+/* ===== TIMELINE ===== */
+.timeline{display:flex;border:2px solid var(--ink);border-radius:10px;overflow:hidden;box-shadow:var(--shadow);margin-top:34px;min-height:96px}
+.tl-seg{padding:14px 14px 12px;position:relative;border-right:2px solid var(--ink);display:flex;flex-direction:column;gap:3px;text-decoration:none;color:var(--ink);transition:filter .15s}
+.tl-seg:hover{filter:brightness(.96)}
+.tl-seg:last-child{border-right:none}
+.tl-seg .min{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;opacity:.75}
+.tl-seg .nm{font-family:'Fraunces',serif;font-weight:700;font-size:15.5px;line-height:1.2}
+.tl-seg .ds{font-size:12px;opacity:.72;line-height:1.35}
+.tl-1{flex:5;background:var(--honey-wash)}
+.tl-2{flex:3;background:#f3d9a4}
+.tl-3{flex:9;background:var(--honey)}
+.tl-4{flex:10;background:var(--ink);color:var(--paper)}
+.tl-5{flex:3;background:var(--rust);color:#ffe9df}
+@media(max-width:760px){.timeline{flex-direction:column}.tl-seg{border-right:none;border-bottom:2px solid var(--ink)}.tl-seg:last-child{border-bottom:none}}
+
+/* ===== STAT GRID ===== */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:16px;margin:20px 0}
+.stat{background:var(--card);border:1.5px solid var(--ink);border-radius:8px;padding:18px 20px;box-shadow:var(--shadow)}
+.stat .v{font-family:'Fraunces',serif;font-weight:900;font-size:clamp(26px,3.4vw,34px);color:var(--honey-deep);letter-spacing:-.01em}
+.stat .k{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint);margin-top:4px;font-weight:600}
+.stat .m{font-size:13px;color:var(--ink-soft);margin-top:8px;line-height:1.45}
+
+/* ===== DIAGRAMS ===== */
+figure.diagram{background:var(--card);border:2px solid var(--ink);border-radius:10px;box-shadow:var(--shadow);padding:clamp(14px,2.6vw,26px);margin:24px 0}
+figure.diagram svg{width:100%;height:auto;display:block}
+figcaption{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);margin-top:12px;text-align:center}
+
+/* ===== DIVE OPTIONS ===== */
+.dives{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:6px}
+.dive{background:var(--card);border:1.5px solid var(--ink);border-radius:8px;padding:22px;box-shadow:var(--shadow);display:flex;flex-direction:column}
+.dive .tag{font-family:'Fraunces',serif;font-weight:900;font-size:30px;color:var(--honey);-webkit-text-stroke:1.2px var(--ink);margin-bottom:6px}
+.dive h4{font-family:'Fraunces',serif;font-size:18px;font-weight:700;margin-bottom:10px}
+.dive p{font-size:14.5px;color:var(--ink-soft)}
+.dive .q{font-style:italic;font-family:'Fraunces',serif;font-size:15px;color:#5a4410;background:var(--honey-wash);border-radius:6px;padding:10px 14px;margin:12px 0}
+.dive .when{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--honey-deep);font-weight:600;margin-bottom:8px}
+
+/* ===== QA LIST ===== */
+.qa{counter-reset:q;margin:8px 0}
+.qa-item{border:1.5px solid var(--ink);border-radius:8px;background:var(--card);box-shadow:var(--shadow);margin-bottom:16px;overflow:hidden}
+.qa-item .q-row{display:flex;gap:14px;align-items:flex-start;padding:16px 20px;background:var(--paper-deep);border-bottom:1.5px solid var(--ink)}
+.qa-item .q-row::before{counter-increment:q;content:"Q" counter(q);font-family:'Fraunces',serif;font-weight:900;font-size:19px;color:var(--honey-deep);flex-shrink:0}
+.qa-item .q-row .qt{font-family:'Fraunces',serif;font-style:italic;font-size:17px;font-weight:500;padding-top:1px}
+.qa-item .a{padding:16px 20px;font-size:15.5px;color:var(--ink-soft)}
+.qa-item .a strong{color:var(--ink)}
+.lvl{display:inline-block;font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;background:var(--rust);color:#fff;padding:3px 9px;border-radius:3px;font-weight:600;vertical-align:2px;margin-left:8px}
+
+/* ===== VERDICT FOOTER ===== */
+.verdicts{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:16px;margin-top:20px}
+.verdict{border-radius:8px;padding:20px 22px;border:2px solid var(--ink);box-shadow:var(--shadow)}
+.verdict h4{font-family:'Fraunces',serif;font-size:19px;font-weight:900;margin-bottom:8px}
+.verdict ul{padding-left:18px;font-size:14.5px}
+.verdict li{margin-bottom:6px}
+.v-hire{background:#e9efdf}.v-strong{background:var(--honey-wash)}.v-no{background:#f7e3da}
+
+footer{margin-top:90px;border-top:3px solid var(--ink);padding-top:24px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--ink-faint)}
+footer b{color:var(--ink)}
+
+ul.plain{padding-left:22px;margin:10px 0}
+ul.plain li{margin-bottom:8px}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+@media(max-width:820px){.two-col{grid-template-columns:1fr}}
+@media print{
+  nav{display:none}
+  body{background:#fff;font-size:13px}
+  .card,.stat,.dive,.qa-item,figure.diagram,.table-wrap{box-shadow:none;break-inside:avoid}
+  section{margin-top:40px}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <span class="brand">⬡ SWARM<span>/KIT</span></span>
+  <a href="#prompt">Prompt</a>
+  <a href="#p1">01 Scope</a>
+  <a href="#p2">02 Estimate</a>
+  <a href="#p3">03 Design</a>
+  <a href="#p4">04 Deep&nbsp;Dive</a>
+  <a href="#p5">05 Wrap</a>
+  <a href="#rubric">Rubric</a>
+  <span class="t">30:00 · SENIOR SWE</span>
+</nav>
+
+<div class="shell">
+
+<!-- ================= HERO ================= -->
+<header class="hero">
+  <svg class="hex-swarm" width="270" height="240" viewBox="0 0 270 240" fill="none" aria-hidden="true">
+    <g stroke="#1c1a15" stroke-width="2">
+      <path d="M170 20l26 15v30l-26 15-26-15V35z" fill="#e8a013"/>
+      <path d="M226 52l26 15v30l-26 15-26-15V67z" fill="#f8e8c4"/>
+      <path d="M170 84l26 15v30l-26 15-26-15V99z" fill="#f8e8c4"/>
+      <path d="M226 116l26 15v30l-26 15-26-15v-30z" fill="#e8a013"/>
+      <path d="M114 116l26 15v30l-26 15-26-15v-30z" fill="#1c1a15"/>
+      <path d="M170 148l26 15v30l-26 15-26-15v-30z" fill="#c14a1e"/>
+    </g>
+    <g fill="#1c1a15">
+      <circle cx="70" cy="60" r="3"/><circle cx="46" cy="96" r="2.4"/><circle cx="84" cy="170" r="2.7"/><circle cx="30" cy="150" r="2"/>
+    </g>
+  </svg>
+  <div class="kicker">System Design Interview Kit · MCPJam</div>
+  <h1>Design <em>Swarm</em></h1>
+  <p class="sub">Synthetic acceptance testing: AI agent personas running multi-turn journeys against an MCP server, emulated across every major AI client — captured, judged, and promoted into regression suites.</p>
+  <div class="chips">
+    <span class="chip hot">30 MINUTES</span>
+    <span class="chip">SENIOR SWE</span>
+    <span class="chip">SCRIPT + ANSWER KEY</span>
+    <span class="chip">INTERVIEWER'S EYES ONLY</span>
+  </div>
+
+  <div class="timeline">
+    <a class="tl-seg tl-1" href="#p1"><span class="min">0:00–5:00</span><span class="nm">Scope</span><span class="ds">Requirements, out-of-scope, scale agreement</span></a>
+    <a class="tl-seg tl-2" href="#p2"><span class="min">5:00–8:00</span><span class="nm">Estimate</span><span class="ds">The dimension that matters</span></a>
+    <a class="tl-seg tl-3" href="#p3"><span class="min">8:00–17:00</span><span class="nm">High-Level Design</span><span class="ds">Diagram, API, data model, buy-in</span></a>
+    <a class="tl-seg tl-4" href="#p4"><span class="min">17:00–27:00</span><span class="nm">Deep Dives ×2</span><span class="ds">Orchestration + one of: fidelity / verdicts / capture</span></a>
+    <a class="tl-seg tl-5" href="#p5"><span class="min">27:00–30:00</span><span class="nm">Wrap</span><span class="ds">Bottlenecks, week one</span></a>
+  </div>
+</header>
+
+<!-- ================= PROMPT ================= -->
+<section id="prompt">
+  <div class="phase-head">
+    <span class="num">§0</span><h2>The Prompt</h2><span class="clock">READ VERBATIM AT 0:00</span>
+  </div>
+  <div class="say"><span class="lbl">You say</span>
+    "MCP server developers ship tools that behave differently in every AI client — ChatGPT, Claude, Cursor, Copilot, Gemini — and each client changes almost weekly. We want to build <strong>Swarm</strong>: a developer defines an AI <strong>persona</strong> — say, 'an auditor pulling invalid transaction logs' — with goals and a turn limit. The system runs that persona through real multi-turn journeys against the developer's MCP server, emulating each target client. Every run is captured as a replayable session, gets a goal-based pass/fail verdict with the failing turn identified, and can be promoted into a regression test suite with one click. Design this system. Assume the client emulation profiles already exist — you consume them, you don't build them."
+  </div>
+  <div class="card">
+    <h3>Why this question works for senior candidates</h3>
+    <p>It looks like a standard job-orchestration problem. The hard parts are unusual: <strong>non-deterministic workers (LLMs)</strong>, <strong>emulation fidelity &amp; reproducibility</strong>, <strong>cost as a first-class constraint</strong>, and <strong>protecting the customer's own server</strong> from your load. Juniors design a queue. Seniors notice those four.</p>
+  </div>
+</section>
+
+<!-- ================= PHASE 1 ================= -->
+<section id="p1">
+  <div class="phase-head">
+    <span class="num">§1</span><h2>Requirements &amp; Scope</h2><span class="clock">0:00 → 5:00</span>
+  </div>
+  <p class="lede">Answer <strong>only what they ask</strong> — asking for scale numbers is itself the signal. A strong candidate writes requirements down before touching the whiteboard.</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>If they ask…</th><th>You answer…</th></tr></thead>
+    <tbody>
+      <tr><td>Who triggers runs, how?</td><td>Devs, from a dashboard or CI. A run = persona set × client set.</td></tr>
+      <tr><td>What is a client profile?</td><td>Versioned config data: system-prompt style, tool-calling format, capability quirks. 15k+ exist. They consume, not build.</td></tr>
+      <tr><td>Scale?</td><td>1k active users in 90 days. SLA: 100 journeys × 5 clients (<b>500 sessions</b>) in under <b>30 minutes</b>. Bursty, not steady.</td></tr>
+      <tr><td>Session shape?</td><td>Max 10 turns. A turn = one persona-LLM call + tool calls against the customer's MCP server.</td></tr>
+      <tr><td>Who pays for tokens?</td><td>We do (or metered billing) — cost control matters.</td></tr>
+      <tr><td>Partial failure?</td><td>Hard requirement: one bad client/run never kills the batch. Fail with reason, continue.</td></tr>
+      <tr><td>How are verdicts decided?</td><td>Goal-based pass/fail + failing turn. The <em>how</em> is theirs to design.</td></tr>
+      <tr><td>Out of scope?</td><td>Human tester sessions, auto-generated personas from prod traffic, the eval runner itself.</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="two-col">
+    <div class="card">
+      <h3>Functional — expect these</h3>
+      <ul class="plain">
+        <li>Persona CRUD: goals, context, behavior, <code class="inline">max_turns</code>, clients</li>
+        <li>Run orchestration: persona × client fan-out into sessions</li>
+        <li>Full capture: prompts, tool calls, latency, outcome — replayable</li>
+        <li>Verdict per session + failing turn</li>
+        <li>One-click promotion → eval case, linked to source run</li>
+        <li>EM/PM reporting dashboard</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Non-functional — expect these</h3>
+      <ul class="plain">
+        <li>500-session batch &lt; 30 min</li>
+        <li>Partial-failure isolation (the AC)</li>
+        <li>Durable, replayable sessions; promotion links never dangle</li>
+        <li>Per-run cost bounded — token budget is a feature</li>
+        <li><b>Must not DoS the customer's MCP server</b></li>
+        <li>Reproducible: pin profile version + model version per run</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="say"><span class="lbl">Steering line — if they draw at minute 1</span>
+    "Hold the architecture for a moment — what would you want to know about scale and failure semantics first?"
+  </div>
+  <div class="flag">Red flag: drawing boxes before pinning scale or partial-failure semantics.</div>
+</section>
+
+<!-- ================= PHASE 2 ================= -->
+<section id="p2">
+  <div class="phase-head">
+    <span class="num">§2</span><h2>Estimation</h2><span class="clock">5:00 → 8:00</span>
+  </div>
+  <div class="say"><span class="lbl">You ask</span>
+    "Before you pick components — what dimension of scale actually matters here?"
+  </div>
+  <p class="lede">One senior insight to test: <strong>this is a concurrency × duration × token-cost problem, not a QPS problem.</strong> API QPS is trivial; each session is a minutes-long stateful job holding LLM streams. Accept anything within an order of magnitude.</p>
+
+  <div class="stats">
+    <div class="stat"><div class="v">2–4 min</div><div class="k">Per session</div><div class="m">10 turns × (10–20s LLM latency + tool calls)</div></div>
+    <div class="stat"><div class="v">50–100</div><div class="k">Concurrent runners / batch</div><div class="m">500 sessions ÷ 30 min at ~3 min each; low thousands platform-wide in bursts</div></div>
+    <div class="stat"><div class="v">~50k</div><div class="k">Tokens / session</div><div class="m">Real dollars per session — a 500-session batch runs $10–50. Budgets are a feature.</div></div>
+    <div class="stat"><div class="v">~7 TB/yr</div><div class="k">Transcript storage</div><div class="m">100k sessions/day × ~200 KB ≈ 20 GB/day. Cheap → object storage.</div></div>
+  </div>
+
+  <div class="tip">Bottlenecks a senior names: LLM provider rate limits and the <b>customer's</b> MCP server capacity — not our database.</div>
+  <div class="say"><span class="lbl">Probe — if they do QPS boilerplate</span>
+    "Your QPS number is tiny. So is this system trivial? What's expensive about one session?"
+  </div>
+  <div class="flag">Red flag: computes QPS from DAU, concludes "one server is fine," never notices session duration or token cost.</div>
+</section>
+
+<!-- ================= PHASE 3 ================= -->
+<section id="p3">
+  <div class="phase-head">
+    <span class="num">§3</span><h2>High-Level Design</h2><span class="clock">8:00 → 17:00</span>
+  </div>
+  <div class="say"><span class="lbl">You ask</span>
+    "Sketch the end-to-end architecture: from a dev clicking 'run' to a promoted regression test."
+  </div>
+
+  <figure class="diagram">
+    <svg viewBox="0 0 960 640" xmlns="http://www.w3.org/2000/svg" font-family="'IBM Plex Mono',monospace" role="img" aria-label="Swarm reference architecture diagram">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5 0 10z" fill="#1c1a15"/>
+        </marker>
+        <marker id="arrH" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5 0 10z" fill="#c07f00"/>
+        </marker>
+      </defs>
+      <!-- lane hints -->
+      <text x="20" y="30" font-size="11" letter-spacing="2" fill="#7a7466">CONTROL PLANE</text>
+      <text x="20" y="250" font-size="11" letter-spacing="2" fill="#7a7466">EXECUTION</text>
+      <text x="20" y="480" font-size="11" letter-spacing="2" fill="#7a7466">CAPTURE → VERDICT → PROMOTION</text>
+      <line x1="20" y1="222" x2="940" y2="222" stroke="#d8cfba" stroke-dasharray="4 6"/>
+      <line x1="20" y1="452" x2="940" y2="452" stroke="#d8cfba" stroke-dasharray="4 6"/>
+
+      <!-- Dashboard/CI -->
+      <rect x="30" y="60" width="160" height="70" rx="8" fill="#f8e8c4" stroke="#1c1a15" stroke-width="2"/>
+      <text x="110" y="90" font-size="14" text-anchor="middle" font-weight="600" fill="#1c1a15">Dashboard / CI</text>
+      <text x="110" y="110" font-size="11" text-anchor="middle" fill="#4a463c">POST /runs → 202</text>
+
+      <!-- API -->
+      <rect x="260" y="60" width="180" height="70" rx="8" fill="#fbf8f0" stroke="#1c1a15" stroke-width="2"/>
+      <text x="350" y="90" font-size="14" text-anchor="middle" font-weight="600" fill="#1c1a15">API / Control Plane</text>
+      <text x="350" y="110" font-size="11" text-anchor="middle" fill="#4a463c">persona CRUD · runs</text>
+
+      <!-- Runs DB -->
+      <rect x="510" y="60" width="150" height="70" rx="8" fill="#fbf8f0" stroke="#1c1a15" stroke-width="2"/>
+      <text x="585" y="90" font-size="14" text-anchor="middle" font-weight="600" fill="#1c1a15">Runs DB</text>
+      <text x="585" y="110" font-size="11" text-anchor="middle" fill="#4a463c">Postgres · metadata</text>
+
+      <!-- Profile store -->
+      <rect x="730" y="60" width="200" height="70" rx="8" fill="#1c1a15" stroke="#1c1a15" stroke-width="2"/>
+      <text x="830" y="88" font-size="13" text-anchor="middle" font-weight="600" fill="#e8a013">Client Profile Store</text>
+      <text x="830" y="108" font-size="10.5" text-anchor="middle" fill="#cfc8b4">15k configs · versioned · immutable</text>
+
+      <!-- Queue -->
+      <rect x="260" y="255" width="180" height="64" rx="8" fill="#e8a013" stroke="#1c1a15" stroke-width="2"/>
+      <text x="350" y="282" font-size="14" text-anchor="middle" font-weight="700" fill="#1c1a15">Job Queue</text>
+      <text x="350" y="301" font-size="11" text-anchor="middle" fill="#3d3006">persona × client → jobs</text>
+
+      <!-- Limiter -->
+      <rect x="40" y="255" width="160" height="64" rx="8" fill="#f7e3da" stroke="#c14a1e" stroke-width="2"/>
+      <text x="120" y="280" font-size="12.5" text-anchor="middle" font-weight="600" fill="#6e2a10">Per-tenant limits</text>
+      <text x="120" y="299" font-size="11" text-anchor="middle" fill="#6e2a10">semaphore · circuit breaker</text>
+
+      <!-- Runners -->
+      <rect x="524" y="240" width="252" height="150" rx="10" fill="#fbf8f0" stroke="#1c1a15" stroke-width="2.5"/>
+      <rect x="536" y="252" width="252" height="150" rx="10" fill="#fbf8f0" stroke="#1c1a15" stroke-width="2" opacity=".55"/>
+      <rect x="548" y="264" width="252" height="150" rx="10" fill="#fbf8f0" stroke="#1c1a15" stroke-width="2.5"/>
+      <text x="674" y="292" font-size="14" text-anchor="middle" font-weight="700" fill="#1c1a15">Session Runners</text>
+      <text x="674" y="311" font-size="11" text-anchor="middle" fill="#4a463c">autoscaled on queue depth</text>
+      <text x="674" y="337" font-size="11.5" text-anchor="middle" fill="#c07f00" font-weight="600">agent loop · max_turns · timeout</text>
+      <text x="674" y="356" font-size="11" text-anchor="middle" fill="#4a463c">pinned profile ver + model ver</text>
+      <text x="674" y="375" font-size="11" text-anchor="middle" fill="#4a463c">streams events as they happen</text>
+
+      <!-- Customer MCP server -->
+      <rect x="840" y="252" width="105" height="150" rx="8" fill="#f7e3da" stroke="#c14a1e" stroke-width="2.5" stroke-dasharray="7 4"/>
+      <text x="892" y="308" font-size="12" text-anchor="middle" font-weight="700" fill="#6e2a10">Customer's</text>
+      <text x="892" y="326" font-size="12" text-anchor="middle" font-weight="700" fill="#6e2a10">MCP Server</text>
+      <text x="892" y="352" font-size="10.5" text-anchor="middle" fill="#a04520">don't DoS it</text>
+
+      <!-- Event store -->
+      <rect x="60" y="500" width="230" height="80" rx="8" fill="#fbf8f0" stroke="#1c1a15" stroke-width="2"/>
+      <text x="175" y="530" font-size="13.5" text-anchor="middle" font-weight="600" fill="#1c1a15">Session Event Store</text>
+      <text x="175" y="549" font-size="11" text-anchor="middle" fill="#4a463c">S3 transcripts · append-only</text>
+      <text x="175" y="566" font-size="11" text-anchor="middle" fill="#4a463c">+ Postgres metadata</text>
+
+      <!-- Verdict -->
+      <rect x="370" y="500" width="200" height="80" rx="8" fill="#e8a013" stroke="#1c1a15" stroke-width="2"/>
+      <text x="470" y="530" font-size="13.5" text-anchor="middle" font-weight="700" fill="#1c1a15">Verdict Service</text>
+      <text x="470" y="549" font-size="11" text-anchor="middle" fill="#3d3006">async LLM judge</text>
+      <text x="470" y="566" font-size="11" text-anchor="middle" fill="#3d3006">pass/fail + failing turn</text>
+
+      <!-- Evals -->
+      <rect x="650" y="500" width="180" height="80" rx="8" fill="#1c1a15" stroke="#1c1a15" stroke-width="2"/>
+      <text x="740" y="530" font-size="13.5" text-anchor="middle" font-weight="600" fill="#e8a013">Evals Suite</text>
+      <text x="740" y="549" font-size="11" text-anchor="middle" fill="#cfc8b4">test case · FK → session</text>
+      <text x="740" y="566" font-size="11" text-anchor="middle" fill="#cfc8b4">one-click promote</text>
+
+      <!-- arrows -->
+      <line x1="190" y1="95" x2="252" y2="95" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="440" y1="95" x2="502" y2="95" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr)"/>
+      <path d="M350 130 L350 247" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr)"/>
+      <text x="360" y="180" font-size="10.5" fill="#7a7466">fan-out, idempotency keys</text>
+      <line x1="200" y1="287" x2="252" y2="287" stroke="#c14a1e" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+      <line x1="440" y1="287" x2="540" y2="300" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr)"/>
+      <path d="M830 130 L790 256" stroke="#c07f00" stroke-width="2" stroke-dasharray="2 5" marker-end="url(#arrH)"/>
+      <line x1="800" y1="327" x2="832" y2="327" stroke="#c14a1e" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="832" y1="347" x2="800" y2="347" stroke="#c14a1e" stroke-width="2" marker-end="url(#arr)"/>
+      <text x="816" y="316" font-size="10" text-anchor="middle" fill="#a04520">RPS cap</text>
+      <path d="M560 414 L230 496" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr)"/>
+      <text x="380" y="448" font-size="10.5" fill="#7a7466">stream events (turns, tool calls, latency)</text>
+      <line x1="290" y1="540" x2="362" y2="540" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr)"/>
+      <line x1="570" y1="540" x2="642" y2="540" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr)"/>
+      <text x="606" y="528" font-size="10.5" text-anchor="middle" fill="#7a7466">promote</text>
+    </svg>
+    <figcaption>Fig. 1 — Reference architecture: control plane → queue → runners → capture → verdict → promotion</figcaption>
+  </figure>
+
+  <figure class="diagram">
+    <svg viewBox="0 0 960 300" xmlns="http://www.w3.org/2000/svg" font-family="'IBM Plex Mono',monospace" role="img" aria-label="Agent loop inside one session runner">
+      <defs>
+        <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5 0 10z" fill="#1c1a15"/>
+        </marker>
+      </defs>
+      <text x="480" y="34" font-size="13" text-anchor="middle" letter-spacing="2" fill="#7a7466">INSIDE ONE SESSION RUNNER — ONE TURN OF ≤ 10</text>
+      <!-- persona LLM -->
+      <rect x="60" y="90" width="200" height="96" rx="10" fill="#e8a013" stroke="#1c1a15" stroke-width="2.5"/>
+      <text x="160" y="128" font-size="14" text-anchor="middle" font-weight="700" fill="#1c1a15">Persona LLM</text>
+      <text x="160" y="148" font-size="11" text-anchor="middle" fill="#3d3006">"auditor" goals + context</text>
+      <text x="160" y="166" font-size="11" text-anchor="middle" fill="#3d3006">decides next message</text>
+      <!-- emulated client -->
+      <rect x="380" y="90" width="200" height="96" rx="10" fill="#1c1a15" stroke="#1c1a15" stroke-width="2.5"/>
+      <text x="480" y="124" font-size="14" text-anchor="middle" font-weight="700" fill="#e8a013">Emulated Client</text>
+      <text x="480" y="144" font-size="11" text-anchor="middle" fill="#cfc8b4">pinned profile vN</text>
+      <text x="480" y="162" font-size="10" text-anchor="middle" fill="#cfc8b4">prompt · tool format · quirks</text>
+      <!-- MCP server -->
+      <rect x="700" y="90" width="200" height="96" rx="10" fill="#f7e3da" stroke="#c14a1e" stroke-width="2.5" stroke-dasharray="7 4"/>
+      <text x="800" y="128" font-size="14" text-anchor="middle" font-weight="700" fill="#6e2a10">Customer's</text>
+      <text x="800" y="148" font-size="14" text-anchor="middle" font-weight="700" fill="#6e2a10">MCP Server</text>
+      <text x="800" y="168" font-size="11" text-anchor="middle" fill="#a04520">tools_list · tools_call</text>
+      <!-- arrows -->
+      <path d="M260 116 H372" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr2)"/>
+      <text x="316" y="106" font-size="10.5" text-anchor="middle" fill="#7a7466">user msg</text>
+      <path d="M372 162 H260" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr2)"/>
+      <text x="316" y="180" font-size="10.5" text-anchor="middle" fill="#7a7466">assistant reply</text>
+      <path d="M580 116 H692" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr2)"/>
+      <text x="636" y="106" font-size="10.5" text-anchor="middle" fill="#7a7466">tool calls</text>
+      <path d="M692 162 H580" stroke="#1c1a15" stroke-width="2" marker-end="url(#arr2)"/>
+      <text x="636" y="180" font-size="10.5" text-anchor="middle" fill="#7a7466">results</text>
+      <!-- event tap -->
+      <path d="M480 186 V232" stroke="#c07f00" stroke-width="2" stroke-dasharray="2 5" marker-end="url(#arr2)"/>
+      <rect x="300" y="238" width="360" height="42" rx="8" fill="#fbf8f0" stroke="#1c1a15" stroke-width="2"/>
+      <text x="480" y="264" font-size="11.5" text-anchor="middle" fill="#1c1a15" font-weight="600">event log · every turn durable immediately</text>
+    </svg>
+    <figcaption>Fig. 2 — The agent loop: persona LLM ⇄ emulated client ⇄ customer's MCP server</figcaption>
+  </figure>
+
+  <div class="two-col">
+    <div class="card">
+      <h3>API sketch to ask for</h3>
+<pre><span class="h">POST</span> /personas              <span class="c">{goals[], context, behavior,</span>
+<span class="c">                             max_turns, clients[]}</span>
+<span class="h">POST</span> /runs                  <span class="c">{persona_ids[], client_ids[]}</span>
+                            <span class="g">→ 202 Accepted + run_id</span>
+<span class="h">GET</span>  /runs/{id}             <span class="c">matrix of session verdicts</span>
+<span class="h">GET</span>  /sessions/{id}/events  <span class="c">replayable transcript</span>
+<span class="h">POST</span> /sessions/{id}/promote <span class="g">→ eval_case_id (idempotent)</span></pre>
+      <div class="flag"><code class="inline">POST /runs</code> must be async — a 25-minute batch cannot hold an HTTP connection. Synchronous here is a no-hire signal.</div>
+    </div>
+    <div class="card">
+      <h3>Data model to ask for</h3>
+<pre>runs
+ ├─ sessions
+ │   <span class="c">(persona_id, client_profile_id + ver,</span>
+ │    <span class="c">status, verdict, failing_turn,</span>
+ │    <span class="c">duration, cost)</span>
+ │    └─ session_events  <span class="h">append-only</span>
+ │       <span class="c">(seq, type, payload_ref, latency)</span>
+ └─ eval_cases
+     <span class="c">(session_id FK, snapshot of prompt</span>
+      <span class="c">+ goals + expectation)</span></pre>
+      <p style="font-size:14.5px;color:var(--ink-soft)">Transcripts → object storage; queryable metadata → Postgres. Immutable sessions mean promotion is a pointer + snapshot, never a copy of mutable state.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Steering lines</h3>
+    <ul class="plain">
+      <li><b>Runner is a black box:</b> <em>"Zoom into one session runner. What is it doing for those 3 minutes?"</em></li>
+      <li><b>Profiles hand-waved:</b> <em>"A run from last Tuesday failed. ChatGPT's profile updated Wednesday. Can you still debug Tuesday's failure?"</em></li>
+      <li><b>Synchronous API:</b> <em>"Your CI job calls POST /runs. The batch takes 25 minutes. What does that HTTP call return?"</em></li>
+    </ul>
+  </div>
+  <div class="say"><span class="lbl">Buy-in checkpoint · ~17:00</span>
+    "This works for me. Let's go deep on two pieces."
+  </div>
+</section>
+
+<!-- ================= PHASE 4 ================= -->
+<section id="p4">
+  <div class="phase-head">
+    <span class="num">§4</span><h2>Deep Dives — pick two</h2><span class="clock">17:00 → 27:00</span>
+  </div>
+  <p class="lede"><strong>Always run Dive 1.</strong> Then pick one of A / B / C based on where the candidate is strongest.</p>
+
+  <div class="card" style="border-width:2.5px">
+    <h3>Dive 1 · Orchestration, fault isolation, backpressure</h3>
+    <div class="qa">
+      <div class="qa-item">
+        <div class="q-row"><span class="qt">"A client profile starts erroring mid-batch. What happens?"</span></div>
+        <div class="a">Sessions are independent jobs; each failure writes <code class="inline">status=failed, reason=client_error</code>, batch continues. Transient → retry with backoff, capped. Permanent (bad auth to customer's server) → fail fast <strong>and short-circuit sibling sessions against the same target</strong> — burning tokens on doomed sessions is the real cost. Idempotency keys so a redelivered job never double-runs (double token spend).</div>
+      </div>
+      <div class="qa-item">
+        <div class="q-row"><span class="qt">"How do you avoid taking down the customer's own MCP server with 100 concurrent agents?"<span class="lvl">Leveling Q</span></span></div>
+        <div class="a">Per-tenant concurrency limit (Redis semaphore or per-tenant queue), configurable RPS ceiling against the target, and a <strong>circuit breaker</strong>: if the target 5xx-es, pause that tenant's queue instead of spending tokens on sessions that will fail anyway. <strong>A senior raises this unprompted.</strong></div>
+      </div>
+      <div class="qa-item">
+        <div class="q-row"><span class="qt">"A runner dies mid-session at turn 6. Now what?"</span></div>
+        <div class="a">Turns 1–6 are already durable (events streamed as they happen). Options: (a) resume by replaying the event log into a fresh runner; (b) mark failed, re-run fresh. <strong>The pragmatic senior answer is (b), with the reason stated:</strong> LLM sessions are non-deterministic anyway and 10 turns is cheap to redo. Choosing simpler <em>with reasoning</em> is a senior signal, not a cop-out.</div>
+      </div>
+      <div class="qa-item">
+        <div class="q-row"><span class="qt">"Your LLM provider rate-limits you during a burst. What breaks, and what do you do?"</span></div>
+        <div class="a">Global token-budget scheduler across tenants, queue-based backpressure, possibly multiple providers/keys with failover. Fairness: one customer's 500-session batch must not starve everyone — <strong>weighted fair queuing per tenant</strong>.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="dives">
+    <div class="dive">
+      <div class="tag">A</div>
+      <div class="when">Pick if · they engaged with profile versioning</div>
+      <h4>Emulation fidelity &amp; reproducibility</h4>
+      <div class="q">"A client ships an update Tuesday. A user re-runs Monday's failing test. What should the product tell them?"</div>
+      <p>Profiles are versioned immutable snapshots; sessions pin the exact version, so Tuesday's failure stays debuggable after the profile changes. Re-runs default to latest but record the diff. The dashboard must distinguish <b>"your server regressed"</b> from <b>"the client changed"</b> — that distinction is the entire product promise. Bonus: canary new profile versions against a golden set of known-good servers.</p>
+    </div>
+    <div class="dive">
+      <div class="tag">B</div>
+      <div class="when">Pick if · they raised LLM flakiness</div>
+      <h4>Verdicts on non-deterministic runs</h4>
+      <div class="q">"Your judge is also an LLM. Your runner is non-deterministic. How do you produce a verdict anyone trusts?"</div>
+      <p>Judge gets transcript + goals → structured pass/fail + first failing turn + reasoning. Senior insights: judge flakiness stacks on runner flakiness → self-consistency (2-of-3 vote) for high-stakes verdicts; a <b>flaky journey is itself signal</b> → N-of-M repetitions per persona × client cell, report a pass <b>rate</b>, not a boolean; failing-turn ID is what makes a verdict actionable and promotable.</p>
+    </div>
+    <div class="dive">
+      <div class="tag">C</div>
+      <div class="when">Pick if · they're data-model strong</div>
+      <h4>Capture &amp; promotion data model</h4>
+      <div class="q">"Design the event log so replay, the PM dashboard, and one-click promotion are all reads over the same data."</div>
+      <p>Event-sourced sessions make all three read paths over one append-only log. Promotion snapshots initial prompt + goals + expectation into an eval case with an FK to the immutable session — the link never dangles. Large payloads in object storage referenced by event rows; metadata stays queryable in Postgres.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PHASE 5 ================= -->
+<section id="p5">
+  <div class="phase-head">
+    <span class="num">§5</span><h2>Wrap-Up</h2><span class="clock">27:00 → 30:00</span>
+  </div>
+  <div class="say"><span class="lbl">Closing prompt</span>
+    "Two last things: what breaks first in production, and what do you build in week one?"
+  </div>
+  <div class="two-col">
+    <div class="card">
+      <h3>Good answers — what breaks first</h3>
+      <p>LLM rate limits and cost (mitigate: token budgets + weighted fair scheduling). Second: hot customers' target servers (circuit breaker). Monitoring: per-session cost, p95 session duration, verdict disagreement rate, target-server error rate per tenant, queue depth → autoscaling signal.</p>
+    </div>
+    <div class="card">
+      <h3>Good answers — week one</h3>
+      <p>The <b>single-session runner + capture</b> first, fan-out second. The agent loop is the risky unknown; the queue is commodity. Building the queue first is backwards.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= RUBRIC ================= -->
+<section id="rubric">
+  <div class="phase-head">
+    <span class="num">§6</span><h2>Scoring Rubric</h2><span class="clock">AFTER THE INTERVIEW</span>
+  </div>
+
+  <div class="table-wrap"><table class="rubric">
+    <thead><tr><th>Signal</th><th>Junior / Mid answer</th><th>Senior answer (hire bar)</th></tr></thead>
+    <tbody>
+      <tr><td>Requirements</td><td>Jumps to architecture</td><td>Pins scale, partial-failure semantics, out-of-scope before drawing</td></tr>
+      <tr><td>Estimation</td><td>DAU/QPS boilerplate</td><td>Identifies concurrency × duration × token cost as the real dimensions</td></tr>
+      <tr><td>Orchestration</td><td>"Put it on a queue"</td><td>Idempotency keys, per-tenant limits, circuit breaker on the <em>customer's</em> server, cost short-circuiting</td></tr>
+      <tr><td>Non-determinism</td><td>Ignores it, or over-engineers determinism</td><td>Names it; pass rates / N-of-M, judge voting; accepts re-run-over-resume with reasoning</td></tr>
+      <tr><td>Reproducibility</td><td>Unversioned config blob</td><td>Pinned immutable profile versions; "server regressed" vs "client changed"</td></tr>
+      <tr><td>Tradeoffs</td><td>One design presented as correct</td><td>Names what each choice gives up</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="verdicts">
+    <div class="verdict v-hire">
+      <h4>Hire</h4>
+      <ul><li>Phases 1–3 solid</li><li>One deep-dive problem surfaced <b>unprompted</b> (customer-server backpressure and verdict flakiness are the most common)</li></ul>
+    </div>
+    <div class="verdict v-strong">
+      <h4>Strong Hire</h4>
+      <ul><li>Connects design to product</li><li>"Immutable sessions are what make one-click promotion trivial"</li><li>"Profile versioning is the moat"</li></ul>
+    </div>
+    <div class="verdict v-no">
+      <h4>No Hire</h4>
+      <ul><li>LLM calls as fast stateless RPCs</li><li>Non-idempotent retries → double token spend</li><li>Synchronous batch API</li><li>Sharding Postgres for 20 GB/day</li></ul>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span><b>⬡ SWARM / INTERVIEW KIT</b> · MCPJam · Confidential — do not share with candidates</span>
+  <span>candidate handout: <b>candidate-brief.md</b> · script: <b>interviewer-script.md</b> · key: <b>answer-key.md</b></span>
+</footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "oneleet": {
+      "type": "http",
+      "url": "https://api.oneleet.com/mcp",
+      "headers": {
+        "Authorization": "Bearer service_91a51c28-4f7a-41fa-9af0-c507b2ff3a1b_5UITTKRU4EGVCDMB4ZSAY4KBZZ"
+      }
+    },
+    "Meticulous": {
+      "type": "http",
+      "url": "https://app.meticulous.ai/api/mcp"
+    }
+  }
+}

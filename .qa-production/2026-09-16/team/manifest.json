@@ -1,0 +1,236 @@
+{
+  "organizations": [
+    {
+      "name": "QA Pricing 2026-09-16 - Paola - New Free",
+      "owner": {
+        "email": "paola@mcpjam.com",
+        "id": "jx70yt6gwctgv0k0fmd2q0dq7n8c6zan",
+        "externalId": "user_01KZV5SZVK6DBD054C5C7DSJVK"
+      },
+      "catalogPlanId": "free",
+      "id": "nx76gcf9bhqsdd4nc2f2x1d9qx8egymr",
+      "projectId": "v97d0hxs95ehtb6cz2znvdrxzx8ehmng"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Paola - Pro",
+      "owner": {
+        "email": "paola@mcpjam.com",
+        "id": "jx70yt6gwctgv0k0fmd2q0dq7n8c6zan",
+        "externalId": "user_01KZV5SZVK6DBD054C5C7DSJVK"
+      },
+      "catalogPlanId": "pro",
+      "id": "nx70rm0azcahp6vst33d9cd6198eg9a0",
+      "projectId": "v978pk42fpsxnpr8csgavvaqen8ehmkn"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Paola - Team",
+      "owner": {
+        "email": "paola@mcpjam.com",
+        "id": "jx70yt6gwctgv0k0fmd2q0dq7n8c6zan",
+        "externalId": "user_01KZV5SZVK6DBD054C5C7DSJVK"
+      },
+      "catalogPlanId": "team",
+      "id": "nx7e9g80tbqjav8rwt2p2enxxn8ehx8r",
+      "projectId": "v97dm8wjht96psrnrahjmncm8x8ehdbc"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Paola - Legacy Free",
+      "owner": {
+        "email": "paola@mcpjam.com",
+        "id": "jx70yt6gwctgv0k0fmd2q0dq7n8c6zan",
+        "externalId": "user_01KZV5SZVK6DBD054C5C7DSJVK"
+      },
+      "catalogPlanId": "free_v1",
+      "id": "nx7egetpj01ytt0wm3c97t40xs8eg4r8",
+      "projectId": "v972yp75een5fv9ey1w9f1qqw98ehec6"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Paola - Legacy Team",
+      "owner": {
+        "email": "paola@mcpjam.com",
+        "id": "jx70yt6gwctgv0k0fmd2q0dq7n8c6zan",
+        "externalId": "user_01KZV5SZVK6DBD054C5C7DSJVK"
+      },
+      "catalogPlanId": "team_v1",
+      "id": "nx798q45tk7t039dyvm3jhh3ds8eg5ff",
+      "projectId": "v97fbs5yqv4061m4q4gh4ceybh8egrdx"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Paola - Enterprise",
+      "owner": {
+        "email": "paola@mcpjam.com",
+        "id": "jx70yt6gwctgv0k0fmd2q0dq7n8c6zan",
+        "externalId": "user_01KZV5SZVK6DBD054C5C7DSJVK"
+      },
+      "catalogPlanId": "enterprise",
+      "id": "nx7bx3evx1h60rz6pcbvsmxxs58egbd4",
+      "projectId": "v97er7hzbqwaqw7skaxs5dkb858ehps7"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Paola - Plan Transition",
+      "owner": {
+        "email": "paola@mcpjam.com",
+        "id": "jx70yt6gwctgv0k0fmd2q0dq7n8c6zan",
+        "externalId": "user_01KZV5SZVK6DBD054C5C7DSJVK"
+      },
+      "catalogPlanId": "pro",
+      "id": "nx79p9qch1cv20m3d9wddx2xk58eh6yk",
+      "projectId": "v970017xebyj96vndznmyxwkdd8eg8gr"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Gabriel - New Free",
+      "owner": {
+        "email": "gabriel@mcpjam.com",
+        "id": "jx77d6g1d7tzy3gyt12tb1ja398a251p",
+        "externalId": "user_01KYBATSP18FHA0HADA0A1JAXA"
+      },
+      "catalogPlanId": "free",
+      "id": "nx71gsjns6ds5ye54p85f44mr98ehbgj",
+      "projectId": "v973am4tdsb1nybzqw0628kdc58ehs92"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Gabriel - Pro",
+      "owner": {
+        "email": "gabriel@mcpjam.com",
+        "id": "jx77d6g1d7tzy3gyt12tb1ja398a251p",
+        "externalId": "user_01KYBATSP18FHA0HADA0A1JAXA"
+      },
+      "catalogPlanId": "pro",
+      "id": "nx78h6eacb8vfm2410zar1fy4h8egds5",
+      "projectId": "v97abbmvwq77myn91dv57ee90s8ehyms"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Gabriel - Team",
+      "owner": {
+        "email": "gabriel@mcpjam.com",
+        "id": "jx77d6g1d7tzy3gyt12tb1ja398a251p",
+        "externalId": "user_01KYBATSP18FHA0HADA0A1JAXA"
+      },
+      "catalogPlanId": "team",
+      "id": "nx7ap2jpgc3rx2t208pqsfm6hd8eh7vn",
+      "projectId": "v972atrgbcqzkamda2ke7hcdhn8egwne"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Gabriel - Legacy Free",
+      "owner": {
+        "email": "gabriel@mcpjam.com",
+        "id": "jx77d6g1d7tzy3gyt12tb1ja398a251p",
+        "externalId": "user_01KYBATSP18FHA0HADA0A1JAXA"
+      },
+      "catalogPlanId": "free_v1",
+      "id": "nx7afy3kxrn2nxhrt582xj9hn58eha9e",
+      "projectId": "v974zhn7eb4zvhn4d5z2zz42hn8ehqxt"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Gabriel - Legacy Team",
+      "owner": {
+        "email": "gabriel@mcpjam.com",
+        "id": "jx77d6g1d7tzy3gyt12tb1ja398a251p",
+        "externalId": "user_01KYBATSP18FHA0HADA0A1JAXA"
+      },
+      "catalogPlanId": "team_v1",
+      "id": "nx7bmyqt92tt1e5pzrjfcdmrt18eg94y",
+      "projectId": "v971vyyey6n275qws70x02jwgs8ehq74"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Gabriel - Enterprise",
+      "owner": {
+        "email": "gabriel@mcpjam.com",
+        "id": "jx77d6g1d7tzy3gyt12tb1ja398a251p",
+        "externalId": "user_01KYBATSP18FHA0HADA0A1JAXA"
+      },
+      "catalogPlanId": "enterprise",
+      "id": "nx7cd7j1s9whwch3djq90mepk58ehypn",
+      "projectId": "v97cm7ppw9vkbyb403j2pg2j9s8ehy33"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Gabriel - Plan Transition",
+      "owner": {
+        "email": "gabriel@mcpjam.com",
+        "id": "jx77d6g1d7tzy3gyt12tb1ja398a251p",
+        "externalId": "user_01KYBATSP18FHA0HADA0A1JAXA"
+      },
+      "catalogPlanId": "pro",
+      "id": "nx7azdaxrj0t3rqz029ry9mjx58eh03v",
+      "projectId": "v977yvgr60059tvqsefjs8m9yx8eg0rh"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Sophie - New Free",
+      "owner": {
+        "email": "sophie@mcpjam.com",
+        "id": "jx73ny2y1m7z7s81z3d7nwv3718bgk5y",
+        "externalId": "user_01KZP924HF5X7FJG97Y114MQ7G"
+      },
+      "catalogPlanId": "free",
+      "id": "nx783xevsy0eq548k00s8sb1tn8eh96g",
+      "projectId": "v971qn0hmm5mqpdkyd7t2t5t818egb1e"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Sophie - Pro",
+      "owner": {
+        "email": "sophie@mcpjam.com",
+        "id": "jx73ny2y1m7z7s81z3d7nwv3718bgk5y",
+        "externalId": "user_01KZP924HF5X7FJG97Y114MQ7G"
+      },
+      "catalogPlanId": "pro",
+      "id": "nx74vb95khb39temje74ck95s18ehp26",
+      "projectId": "v97c4ghn6end60nwy39nj1p67s8egbc9"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Sophie - Team",
+      "owner": {
+        "email": "sophie@mcpjam.com",
+        "id": "jx73ny2y1m7z7s81z3d7nwv3718bgk5y",
+        "externalId": "user_01KZP924HF5X7FJG97Y114MQ7G"
+      },
+      "catalogPlanId": "team",
+      "id": "nx7ara324yj7zktxysspgrtxm98eg541",
+      "projectId": "v970yv1pyjq7214gvq5svph2z58ehwns"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Sophie - Legacy Free",
+      "owner": {
+        "email": "sophie@mcpjam.com",
+        "id": "jx73ny2y1m7z7s81z3d7nwv3718bgk5y",
+        "externalId": "user_01KZP924HF5X7FJG97Y114MQ7G"
+      },
+      "catalogPlanId": "free_v1",
+      "id": "nx73hwnpy7ypj72z2f7rnwn3bs8eghme",
+      "projectId": "v975dgsfjrev8weaj582yp8ngh8egk0j"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Sophie - Legacy Team",
+      "owner": {
+        "email": "sophie@mcpjam.com",
+        "id": "jx73ny2y1m7z7s81z3d7nwv3718bgk5y",
+        "externalId": "user_01KZP924HF5X7FJG97Y114MQ7G"
+      },
+      "catalogPlanId": "team_v1",
+      "id": "nx747gwecxr0yw7d49tkzxvzjd8ehtvz",
+      "projectId": "v97908kr7402vyjg7jx4aqzxzx8ehm30"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Sophie - Enterprise",
+      "owner": {
+        "email": "sophie@mcpjam.com",
+        "id": "jx73ny2y1m7z7s81z3d7nwv3718bgk5y",
+        "externalId": "user_01KZP924HF5X7FJG97Y114MQ7G"
+      },
+      "catalogPlanId": "enterprise",
+      "id": "nx77be0sq7msp8j8mbnb561msx8ehys7",
+      "projectId": "v97cdda7yjrdtxchhcxv82eng98eh0z9"
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Sophie - Plan Transition",
+      "owner": {
+        "email": "sophie@mcpjam.com",
+        "id": "jx73ny2y1m7z7s81z3d7nwv3718bgk5y",
+        "externalId": "user_01KZP924HF5X7FJG97Y114MQ7G"
+      },
+      "catalogPlanId": "pro",
+      "id": "nx7an163ay43gebsc1rgf4jcas8ehyr5",
+      "projectId": "v97aknnh48rxsz6t1c6cpgp17h8ehdhy"
+    }
+  ],
+  "overrideExpiresAt": 1790753248509
+}

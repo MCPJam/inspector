@@ -1,0 +1,73 @@
+{
+  "productionDeployment": "outstanding-fennec-304",
+  "ownerUserId": "jx71ae97kyh5jdahz4h79d3hr186587p",
+  "ownerEmail": "prathmesh@mcpjam.com",
+  "createdAt": 1789543648509,
+  "overrideExpiresAt": 1790753248509,
+  "organizations": [
+    {
+      "name": "QA Pricing 2026-09-16 - New Free",
+      "catalogPlanId": "free",
+      "id": "nx7fcwd71jfwyq8e9ege947jx58egrmx",
+      "overrideApplied": true,
+      "projectId": "v971pkm72f2ejxxhgxab0xdass8ehc5p",
+      "syncRequested": true
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Pro",
+      "catalogPlanId": "pro",
+      "id": "nx7dxxd33vpdpqbkjr0hb6fqps8egmg5",
+      "overrideApplied": true,
+      "projectId": "v97aztf1rjsf17ttxs267h9gsh8eh3m6",
+      "syncRequested": true
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Team",
+      "catalogPlanId": "team",
+      "id": "nx7cx4zvfav9c6swv6jj6wam8n8egp82",
+      "overrideApplied": true,
+      "projectId": "v974z5jxbxd83pxff1avdpnrbs8ehpdr",
+      "syncRequested": true
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Legacy Free",
+      "catalogPlanId": "free_v1",
+      "id": "nx72axehpn543fgrcv5q2wrvkd8eh09m",
+      "overrideApplied": true,
+      "projectId": "v978hjg1zbzmapr514h8hcvxk18ehk37",
+      "syncRequested": true
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Legacy Team",
+      "catalogPlanId": "team_v1",
+      "id": "nx72mxc4s7kge1j12fvnxterbx8ehqh9",
+      "overrideApplied": true,
+      "projectId": "v97cyfr4xx88sp2typxfrm0gt58egjtd",
+      "syncRequested": true
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Enterprise",
+      "catalogPlanId": "enterprise",
+      "id": "nx7atf0t875a60anadp5hn147h8eh1wn",
+      "overrideApplied": true,
+      "projectId": "v97376nbq951z9z5cnwj22cpa58egxh1",
+      "syncRequested": true
+    },
+    {
+      "name": "QA Pricing 2026-09-16 - Plan Transition",
+      "catalogPlanId": "pro",
+      "id": "nx7828zcty75ymnxeqe20j4t558eg521",
+      "overrideApplied": true,
+      "projectId": "v9727jfkwhdp71dy3p86h5n0e98ehrag",
+      "syncRequested": true
+    }
+  ],
+  "untouchedExistingOrganizationIds": [
+    "nx7253gsjn9a8dj2ygx902bpsh86511g",
+    "nx7e0f06nhjkvmezttqjsh8q5d88bap8"
+  ],
+  "globalSettings": {
+    "PRICING_V2_MODE": "targeted",
+    "RATE_CARD_MODE": "shadow"
+  }
+}

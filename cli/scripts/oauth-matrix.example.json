@@ -1,0 +1,32 @@
+{
+  "format": "human",
+  "defaults": {
+    "authMode": "interactive",
+    "protocolVersions": [
+      "2025-03-26",
+      "2025-06-18",
+      "2025-11-25"
+    ],
+    "stepTimeout": 30000
+  },
+  "servers": [
+    {
+      "label": "Linear",
+      "url": "https://mcp.linear.app/mcp",
+      "registrationStrategies": [
+        "dcr",
+        "cimd"
+      ]
+    },
+    {
+      "label": "Example preregistered server",
+      "url": "https://example.com/mcp",
+      "registrationStrategies": [
+        "dcr",
+        "preregistered"
+      ],
+      "clientId": "your-client-id",
+      "clientSecret": "your-client-secret"
+    }
+  ]
+}

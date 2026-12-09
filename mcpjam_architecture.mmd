@@ -1,0 +1,26 @@
+flowchart LR
+  subgraph customer["Customer side"]
+    SDK["@mcpjam/sdk<br/>emulated engine, local"]
+    GW["Customer gateway<br/>OpenAI-compatible"]
+    MCP["Customer MCP server"]
+  end
+  subgraph control["Control plane"]
+    CVX["Convex<br/>schema, functions, HTTP routes"]
+    VAULT["WorkOS Vault<br/>OAuth tokens, BYOK keys"]
+  end
+  subgraph data["Data plane"]
+    INS["Inspector server on Railway<br/>turn loop, harness adapters, MCP proxy"]
+    E2B["E2B sandbox<br/>Claude Code / Codex / Cursor CLI"]
+  end
+  PROXY["Harness model proxy<br/>holds AI_GATEWAY_API_KEY"]
+  VAI["Vercel AI Gateway"]
+  SDK -->|"platform API, api key"| CVX
+  SDK -->|"emulated runs, custom provider"| GW
+  SDK --> MCP
+  CVX <--> VAULT
+  CVX -->|"REST: create, pause, reap"| E2B
+  INS <-->|"leases, sessions, heartbeats"| CVX
+  INS -->|"spawn CLI"| E2B
+  E2B -->|"egress transform injects lease"| PROXY
+  PROXY --> VAI
+  E2B -->|"signed MCP proxy"| MCP

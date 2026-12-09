@@ -1,0 +1,196 @@
+{
+  "organizations": [
+    {
+      "exists": false,
+      "id": "nx7fcwd71jfwyq8e9ege947jx58egrmx",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7dxxd33vpdpqbkjr0hb6fqps8egmg5",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7cx4zvfav9c6swv6jj6wam8n8egp82",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx72axehpn543fgrcv5q2wrvkd8eh09m",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx72mxc4s7kge1j12fvnxterbx8ehqh9",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7atf0t875a60anadp5hn147h8eh1wn",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7828zcty75ymnxeqe20j4t558eg521",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx76gcf9bhqsdd4nc2f2x1d9qx8egymr",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx70rm0azcahp6vst33d9cd6198eg9a0",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7e9g80tbqjav8rwt2p2enxxn8ehx8r",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7egetpj01ytt0wm3c97t40xs8eg4r8",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx798q45tk7t039dyvm3jhh3ds8eg5ff",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7bx3evx1h60rz6pcbvsmxxs58egbd4",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx79p9qch1cv20m3d9wddx2xk58eh6yk",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx71gsjns6ds5ye54p85f44mr98ehbgj",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx78h6eacb8vfm2410zar1fy4h8egds5",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7ap2jpgc3rx2t208pqsfm6hd8eh7vn",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7afy3kxrn2nxhrt582xj9hn58eha9e",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7bmyqt92tt1e5pzrjfcdmrt18eg94y",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7cd7j1s9whwch3djq90mepk58ehypn",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7azdaxrj0t3rqz029ry9mjx58eh03v",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx783xevsy0eq548k00s8sb1tn8eh96g",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx74vb95khb39temje74ck95s18ehp26",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7ara324yj7zktxysspgrtxm98eg541",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx73hwnpy7ypj72z2f7rnwn3bs8eghme",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx747gwecxr0yw7d49tkzxvzjd8ehtvz",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx77be0sq7msp8j8mbnb561msx8ehys7",
+      "members": 0
+    },
+    {
+      "exists": false,
+      "id": "nx7an163ay43gebsc1rgf4jcas8ehyr5",
+      "members": 0
+    }
+  ],
+  "preexistingOrganizations": [
+    {
+      "exists": true,
+      "id": "nx7253gsjn9a8dj2ygx902bpsh86511g"
+    },
+    {
+      "exists": true,
+      "id": "nx7e0f06nhjkvmezttqjsh8q5d88bap8"
+    }
+  ],
+  "remainingOrphanProjects": [
+    {
+      "id": "nx7fcwd71jfwyq8e9ege947jx58egrmx",
+      "projects": [
+        {
+          "id": "v97agz8rdqefxe0h75z58vnjc18ege7s",
+          "name": "Default"
+        }
+      ],
+      "subscription": false
+    },
+    {
+      "id": "nx72mxc4s7kge1j12fvnxterbx8ehqh9",
+      "projects": [
+        {
+          "id": "v971dpnagrmvsd3ak9b5s2w2e58egkbg",
+          "name": "Default"
+        }
+      ],
+      "subscription": false
+    },
+    {
+      "id": "nx7828zcty75ymnxeqe20j4t558eg521",
+      "projects": [
+        {
+          "id": "v97dww8v6qgs67cv0dnasqh1958eh371",
+          "name": "Default"
+        }
+      ],
+      "subscription": false
+    },
+    {
+      "id": "nx76gcf9bhqsdd4nc2f2x1d9qx8egymr",
+      "projects": [
+        {
+          "id": "v970bkd3966nd7at2j4mrkt2758ehazv",
+          "name": "Default"
+        }
+      ],
+      "subscription": false
+    }
+  ]
+}

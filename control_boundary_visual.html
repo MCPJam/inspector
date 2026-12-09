@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>You control the server, not the outcome</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --ink:#111111; --muted:#6b6b6b; --dim:#9a9a9a;
+    --coral:#F05C34;
+    --grey-fill:#EDEDED; --grey-node:#E0E0E0; --grey-dash:#6f6f6f;
+    --amber-fill:#FDF1DF; --amber-dash:#E5A63F;
+    --card-coral:#F0837D; --tool-fill:#FADEDB; --tool-ink:#B4544C;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:#e9ebee;min-height:100%;display:flex;align-items:center;justify-content:center;
+    padding:32px;font-family:'Archivo',sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+  .mono{font-family:'JetBrains Mono',monospace}
+
+  .slide{width:1280px;height:720px;background:#fff;position:relative;
+    padding:62px 80px 0;box-shadow:0 20px 60px -20px rgba(20,30,50,.35)}
+
+  /* ---- header ---- */
+  .eyebrow{font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#8a8a8a}
+  .eyebrow .rule{display:block;width:22px;height:3px;background:var(--ink);margin-top:9px;border-radius:2px}
+  h1{margin-top:24px;font-size:45px;font-weight:800;line-height:1.14;letter-spacing:-.02em;max-width:900px}
+  h1 .accent{color:var(--coral)}
+
+  /* ---- stage ---- */
+  .stage{margin-top:38px;position:relative}
+  .barrier{position:absolute;top:-24px;left:0;right:0;text-align:center;
+    font-family:'JetBrains Mono',monospace;font-size:13px;color:#4a4a4a}
+  .barrier span{position:relative;left:137px}
+
+  .zones{display:grid;grid-template-columns:1fr 150px 348px;align-items:stretch}
+
+  .zone{border-radius:16px;padding:22px 26px 26px}
+  .zone.grey{background:var(--grey-fill);border:2px dashed var(--grey-dash)}
+  .zone.amber{background:var(--amber-fill);border:2px dashed var(--amber-dash)}
+  .ztitle{font-size:20px;font-weight:700;text-align:center;line-height:1.2;margin-bottom:22px}
+
+  .flow{display:flex;flex-direction:column;justify-content:center;gap:56px}
+  .lane{display:flex;align-items:center;gap:9px;height:46px}
+  .lane.rtl{justify-content:flex-end}
+
+  .node{background:var(--grey-node);border-radius:9px;height:46px;display:flex;
+    align-items:center;justify-content:center;text-align:center;
+    padding:0 13px;font-size:13.5px;font-weight:500;line-height:1.2;color:#2b2b2b;white-space:nowrap}
+
+  /* thin arrows */
+  .a{position:relative;flex:0 0 auto;height:1px;background:#3a3a3a;width:22px}
+  .a::after{content:"";position:absolute;right:-1px;top:-3.5px;
+    border-left:7px solid #3a3a3a;border-top:4px solid transparent;border-bottom:4px solid transparent}
+  .a.rev::after{right:auto;left:-1px;border-left:none;border-right:7px solid #3a3a3a}
+
+  /* ---- crossing column ---- */
+  .cross{padding-top:70px;padding-bottom:26px;display:flex;flex-direction:column;justify-content:center;gap:56px}
+  .xlane{height:46px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:7px}
+  .xlabel{font-family:'JetBrains Mono',monospace;font-size:13px;color:#3a3a3a}
+  .xline{position:relative;width:100%;height:1px;background:#3a3a3a}
+  .xline::after{content:"";position:absolute;right:-1px;top:-3.5px;
+    border-left:7px solid #3a3a3a;border-top:4px solid transparent;border-bottom:4px solid transparent}
+  .xline.rev::after{right:auto;left:-1px;border-left:none;border-right:7px solid #3a3a3a}
+
+  /* ---- server card ---- */
+  .srvwrap{display:flex;align-items:center;justify-content:center;flex:1;padding-top:4px}
+  .server{position:relative;width:238px;background:#fff;border:4px solid var(--card-coral);
+    border-radius:16px;padding:26px 16px 16px;box-shadow:0 14px 34px -12px rgba(200,90,70,.45)}
+  .tab{position:absolute;top:-13px;left:50%;transform:translateX(-50%);
+    background:#fff;border:2px solid var(--ink);border-radius:6px;padding:3px 10px;
+    font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;letter-spacing:.04em}
+  .srvhead{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+  .mark{width:34px;height:34px;border-radius:8px;background:var(--coral);color:#fff;
+    display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px;flex:0 0 auto}
+  .srvname{font-size:17px;font-weight:800;line-height:1.15}
+  .tools{display:flex;flex-direction:column;gap:7px}
+  .tool{background:var(--tool-fill);border-radius:6px;padding:7px 10px;
+    font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--tool-ink)}
+  .tool.fade{opacity:.45}
+
+  /* ---- footer ---- */
+  .footer{position:absolute;left:80px;right:80px;bottom:40px;
+    display:flex;align-items:flex-end;justify-content:space-between}
+  .logo{font-size:24px;font-weight:800;letter-spacing:-.01em}
+  .logo .j{color:var(--coral)}
+  .page{font-size:13px;color:#9a9a9a}
+</style>
+</head>
+<body>
+<div class="slide">
+
+  <div class="eyebrow">Background<span class="rule"></span></div>
+  <h1>&hellip; you ship the server, but you <span class="accent">don't</span> own the outcome&hellip;</h1>
+
+  <div class="stage">
+    <div class="barrier"><span>control boundary</span></div>
+
+    <div class="zones">
+
+      <div class="zone grey">
+        <div class="ztitle">What you don't control</div>
+        <div class="flow">
+          <div class="lane">
+            <span class="node">User's prompt</span>
+            <span class="a"></span>
+            <span class="node">Tool discovery</span>
+            <span class="a"></span>
+            <span class="node">Model reasoning</span>
+            <span class="a"></span>
+            <span class="node">Tool selection</span>
+          </div>
+          <div class="lane rtl">
+            <span class="node">Response to user</span>
+            <span class="a rev"></span>
+            <span class="node" style="white-space:normal">Agent<br>interpretation</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cross">
+        <div class="xlane">
+          <div class="xlabel">tool call</div>
+          <div class="xline"></div>
+        </div>
+        <div class="xlane">
+          <div class="xlabel">tool output</div>
+          <div class="xline rev"></div>
+        </div>
+      </div>
+
+      <div class="zone amber" style="display:flex;flex-direction:column">
+        <div class="ztitle">What you control</div>
+        <div class="srvwrap">
+          <div class="server">
+            <div class="tab">MCP SERVER</div>
+            <div class="srvhead">
+              <div class="mark">M</div>
+              <div class="srvname">Your MCP<br>server</div>
+            </div>
+            <div class="tools">
+              <div class="tool">oauth_authorize</div>
+              <div class="tool">list_campaigns</div>
+              <div class="tool">get_audience</div>
+              <div class="tool fade">create_campaign</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="logo">MCP<span class="j">Jam</span></div>
+    <div class="page">1</div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,608 @@
+<title>Three Executives, One Job</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap">
+
+<style>
+:root {
+  --ground:   #EDEEE9;
+  --surface:  #FAFAF8;
+  --sunk:     #E3E5DE;
+  --ink:      #1A1D1B;
+  --ink-2:    #5B615C;
+  --ink-3:    #8A908A;
+  --rule:     #D3D5CD;
+  --rule-2:   #C1C4BA;
+  --go:       #0E5F53;
+  --go-soft:  #DCE9E5;
+  --drag:     #6E5A46;
+  --drag-soft:#EBE3D9;
+  --shadow:   0 1px 2px rgba(26,29,27,.05), 0 8px 24px -16px rgba(26,29,27,.22);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground:   #131715;
+    --surface:  #1A1F1C;
+    --sunk:     #10140F;
+    --ink:      #E7E9E2;
+    --ink-2:    #9AA199;
+    --ink-3:    #6E756D;
+    --rule:     #2A2F2B;
+    --rule-2:   #3A403B;
+    --go:       #5CC3AC;
+    --go-soft:  #16302B;
+    --drag:     #C6A480;
+    --drag-soft:#2C241C;
+    --shadow:   0 1px 2px rgba(0,0,0,.3), 0 8px 24px -16px rgba(0,0,0,.6);
+  }
+}
+:root[data-theme="dark"] {
+  --ground:   #131715;
+  --surface:  #1A1F1C;
+  --sunk:     #10140F;
+  --ink:      #E7E9E2;
+  --ink-2:    #9AA199;
+  --ink-3:    #6E756D;
+  --rule:     #2A2F2B;
+  --rule-2:   #3A403B;
+  --go:       #5CC3AC;
+  --go-soft:  #16302B;
+  --drag:     #C6A480;
+  --drag-soft:#2C241C;
+  --shadow:   0 1px 2px rgba(0,0,0,.3), 0 8px 24px -16px rgba(0,0,0,.6);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  font-size: 17.5px;
+  line-height: 1.62;
+  margin: 0;
+  padding: clamp(2rem, 5vw, 5rem) clamp(1.1rem, 4vw, 2rem) 6rem;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 5rem; }
+.col  { max-width: 68ch; }
+
+/* ---------- utility type ---------- */
+.eyebrow {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .74rem;
+  font-weight: 500;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+h1, h2, h3 { font-family: Newsreader, Georgia, serif; font-weight: 500; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.7rem, 6.4vw, 4.1rem); line-height: 1.03; letter-spacing: -.015em; }
+h2 { font-size: clamp(2rem, 4.4vw, 2.85rem); line-height: 1.1; letter-spacing: -.012em; }
+h3 { font-size: 1.32rem; line-height: 1.28; }
+p  { margin: 0; }
+
+a { color: var(--go); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--go); outline-offset: 3px; border-radius: 2px; }
+
+/* ---------- masthead ---------- */
+.masthead { display: flex; flex-direction: column; gap: 1.6rem; }
+.masthead .lede {
+  font-family: Newsreader, Georgia, serif;
+  font-size: clamp(1.22rem, 2.3vw, 1.44rem);
+  line-height: 1.5;
+  color: var(--ink-2);
+  max-width: 60ch;
+}
+.masthead .lede em { color: var(--ink); font-style: italic; }
+.meta {
+  display: flex; flex-wrap: wrap; gap: .5rem 1.6rem;
+  padding-top: 1.2rem; border-top: 1px solid var(--rule);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .78rem; color: var(--ink-3);
+}
+
+/* ---------- index ---------- */
+.index { display: flex; flex-direction: column; border-top: 1px solid var(--rule-2); }
+.index a {
+  display: grid; grid-template-columns: minmax(9rem, 15rem) 1fr; gap: .35rem 2rem;
+  padding: 1.15rem .2rem; border-bottom: 1px solid var(--rule);
+  text-decoration: none; color: inherit; transition: background .18s ease, padding-left .18s ease;
+}
+.index a:hover { background: var(--surface); padding-left: .7rem; }
+.index .who { font-family: Newsreader, Georgia, serif; font-size: 1.3rem; }
+.index .what { color: var(--ink-2); font-size: .98rem; line-height: 1.5; }
+
+/* ---------- shared job ---------- */
+.shared {
+  background: var(--surface); border: 1px solid var(--rule);
+  border-left: 3px solid var(--go);
+  padding: clamp(1.6rem, 3.4vw, 2.4rem);
+  display: flex; flex-direction: column; gap: 1.1rem;
+}
+.shared blockquote {
+  margin: 0; font-family: Newsreader, Georgia, serif;
+  font-size: clamp(1.35rem, 3vw, 1.85rem); line-height: 1.34; letter-spacing: -.008em;
+}
+.shared p { color: var(--ink-2); max-width: 66ch; }
+
+/* ---------- persona ---------- */
+.persona { display: flex; flex-direction: column; gap: 2.3rem; }
+.persona-head { display: flex; flex-direction: column; gap: .9rem; padding-top: 1.4rem; border-top: 3px solid var(--ink); }
+.oneliner {
+  font-family: Newsreader, Georgia, serif; font-style: italic;
+  font-size: clamp(1.3rem, 2.9vw, 1.72rem); line-height: 1.38; color: var(--ink);
+  max-width: 40ch;
+}
+
+/* job statement */
+.job { display: grid; gap: .1rem; background: var(--surface); border: 1px solid var(--rule); padding: clamp(1.3rem, 3vw, 1.9rem); }
+.clause { display: grid; grid-template-columns: 7.3rem 1fr; gap: .3rem 1.3rem; padding: .62rem 0; }
+.clause + .clause { border-top: 1px dashed var(--rule); }
+.clause .k {
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .74rem;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--go);
+  padding-top: .38rem; font-weight: 500;
+}
+.clause .v { font-size: 1.06rem; line-height: 1.55; }
+
+/* dimensions */
+.dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); }
+.dim { background: var(--surface); padding: 1.35rem; display: flex; flex-direction: column; gap: .55rem; }
+.dim .eyebrow { color: var(--ink); }
+.dim p { font-size: .99rem; line-height: 1.58; color: var(--ink-2); }
+
+/* forces */
+.forces-wrap { display: flex; flex-direction: column; gap: 1rem; }
+.balance {
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .82rem;
+  letter-spacing: .05em; color: var(--ink-3);
+  display: flex; align-items: center; gap: .55rem; flex-wrap: wrap;
+}
+.balance b { font-weight: 500; }
+.balance .g { color: var(--go); }
+.balance .d { color: var(--drag); }
+.balance .op { font-size: 1.05rem; color: var(--ink-2); }
+
+.forces { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--rule); border: 1px solid var(--rule); }
+.force { background: var(--surface); padding: 1.4rem; display: flex; flex-direction: column; gap: .6rem; }
+.force.go   { border-top: 3px solid var(--go); }
+.force.drag { border-top: 3px solid var(--drag); }
+.force .tag {
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .74rem; font-weight: 600;
+  letter-spacing: .12em; text-transform: uppercase;
+}
+.force.go   .tag { color: var(--go); }
+.force.drag .tag { color: var(--drag); }
+.force p { font-size: .99rem; line-height: 1.6; color: var(--ink-2); }
+.force strong { color: var(--ink); font-weight: 500; }
+
+/* small labelled rows */
+.rows { display: flex; flex-direction: column; }
+.row { display: grid; grid-template-columns: minmax(8.5rem, 11rem) 1fr; gap: .3rem 1.6rem; padding: 1rem 0; border-top: 1px solid var(--rule); }
+.row:last-child { border-bottom: 1px solid var(--rule); }
+.row .v { color: var(--ink-2); font-size: 1rem; }
+
+/* evidence */
+details.ev { border: 1px solid var(--rule); background: var(--surface); }
+details.ev summary {
+  cursor: pointer; list-style: none; padding: .95rem 1.3rem;
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .78rem;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2);
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+}
+details.ev summary::-webkit-details-marker { display: none; }
+details.ev summary::after { content: "+"; font-size: 1.15rem; color: var(--go); }
+details.ev[open] summary::after { content: "\2013"; }
+details.ev[open] summary { border-bottom: 1px solid var(--rule); }
+.quotes { display: flex; flex-direction: column; gap: 1.15rem; padding: 1.3rem; margin: 0; }
+.quotes li { list-style: none; display: flex; flex-direction: column; gap: .28rem; }
+.quotes q { font-family: Newsreader, Georgia, serif; font-size: 1.08rem; line-height: 1.5; }
+.quotes cite {
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-style: normal;
+  font-size: .75rem; letter-spacing: .04em; color: var(--ink-3);
+}
+
+/* lines that work */
+.lines { display: flex; flex-direction: column; gap: 1px; background: var(--rule); border: 1px solid var(--rule); }
+.line { background: var(--sunk); padding: 1.1rem 1.3rem; display: grid; grid-template-columns: minmax(7rem, 9rem) 1fr; gap: .35rem 1.5rem; }
+.line .k { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); padding-top: .3rem; }
+.line .v { font-family: Newsreader, Georgia, serif; font-size: 1.1rem; line-height: 1.45; }
+
+/* table */
+.tablewrap { overflow-x: auto; border: 1px solid var(--rule); }
+table { border-collapse: collapse; width: 100%; min-width: 46rem; background: var(--surface); }
+th, td { text-align: left; padding: 1rem 1.15rem; border-bottom: 1px solid var(--rule); vertical-align: top; font-size: .97rem; line-height: 1.55; }
+thead th {
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .73rem; font-weight: 600;
+  letter-spacing: .11em; text-transform: uppercase; color: var(--ink-3);
+  background: var(--sunk); border-bottom: 1px solid var(--rule-2);
+}
+tbody th { font-family: Newsreader, Georgia, serif; font-weight: 500; font-size: 1.06rem; white-space: nowrap; }
+tbody td { color: var(--ink-2); }
+tbody tr:last-child th, tbody tr:last-child td { border-bottom: none; }
+
+/* diagnostic */
+.diag { display: flex; flex-direction: column; }
+.check { display: grid; grid-template-columns: 1fr auto; gap: .4rem 1.5rem; padding: .95rem .2rem; border-bottom: 1px solid var(--rule); align-items: baseline; }
+.check:first-child { border-top: 1px solid var(--rule-2); }
+.verdict {
+  font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .72rem; font-weight: 600;
+  letter-spacing: .1em; text-transform: uppercase; padding: .2rem .6rem; border-radius: 2px; white-space: nowrap;
+}
+.verdict.pass { color: var(--go); background: var(--go-soft); }
+.verdict.fail { color: var(--drag); background: var(--drag-soft); }
+.check .note { grid-column: 1 / -1; font-size: .93rem; color: var(--ink-3); max-width: 60ch; }
+.score { display: flex; align-items: baseline; gap: .75rem; font-family: "IBM Plex Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.score .n { font-family: Newsreader, Georgia, serif; font-size: 3rem; line-height: 1; color: var(--go); }
+.score .of { font-size: .82rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+
+/* caveats */
+.caveats { display: flex; flex-direction: column; gap: .9rem; padding-left: 1.2rem; margin: 0; }
+.caveats li { color: var(--ink-2); font-size: .98rem; line-height: 1.6; }
+.caveats li::marker { color: var(--drag); }
+
+.block { display: flex; flex-direction: column; gap: 1.1rem; }
+
+@media (max-width: 720px) {
+  body { font-size: 16.5px; }
+  .forces { grid-template-columns: 1fr; }
+  /* stacked, the two forces toward change read first so the order matches the inequality */
+  .force.go   { order: 0; }
+  .force.drag { order: 1; }
+  .index a { grid-template-columns: 1fr; }
+  .clause, .row, .line, .check { grid-template-columns: 1fr; }
+  .clause .k, .line .k { padding-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+
+<div class="page">
+
+  <header class="masthead">
+    <span class="eyebrow">Jobs to Be Done &nbsp;/&nbsp; Executive buyers, 2026</span>
+    <h1>Three executives,<br>one job.</h1>
+    <p class="lede">Engineering, product, and marketing leaders are buying different things for the same reason: <em>prove my function moves faster because of AI without becoming less trustworthy.</em> What each protects while accelerating is where the positioning actually lives.</p>
+    <div class="meta">
+      <span>427 normalized claims</span>
+      <span>3 source reports</span>
+      <span>Cutoff Aug 2026</span>
+      <span>normalized_JTBD_evidence_ledger.md</span>
+    </div>
+  </header>
+
+  <nav class="index" aria-label="Personas">
+    <a href="#engineering">
+      <span class="who">Engineering leader</span>
+      <span class="what">Turn AI speed into leverage you can defend, without gambling reliability or your technical credibility.</span>
+    </a>
+    <a href="#product">
+      <span class="who">Product leader</span>
+      <span class="what">Get from noisy signals to a confident decision as fast as engineering now ships, so you are the source of clarity instead of the documentation layer.</span>
+    </a>
+    <a href="#marketing">
+      <span class="who">Marketing leader</span>
+      <span class="what">Turn what you know about customers into demand you can defend in a board deck, in a market where content is free and discovery runs through LLMs.</span>
+    </a>
+  </nav>
+
+  <section class="shared">
+    <span class="eyebrow">The shared job</span>
+    <blockquote>"Help me prove my function can move faster because of AI without becoming less trustworthy."</blockquote>
+    <p>The object of trust differs: code and systems for engineering, decisions and customer outcomes for product, brand and growth for marketing. The trigger is the same across all three, and it is a status-threatening board or exec moment. So is the alternative they default to: gut feel and legacy measurement that collapses under CFO scrutiny.</p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th scope="col"></th><th scope="col">Engineering</th><th scope="col">Product</th><th scope="col">Marketing</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Surface job</th><td>AI coding</td><td>Roadmap management</td><td>AI content generation</td></tr>
+          <tr><th scope="row">Actual job</th><td>Safe leverage</td><td>Decision leverage</td><td>Differentiated growth under abundance</td></tr>
+          <tr><th scope="row">Protects</th><td>Reliability and technical integrity</td><td>Judgment and customer value</td><td>Differentiation and trust</td></tr>
+          <tr><th scope="row">Existential threat</th><td>Blamed for AI spend with no ROI</td><td>Feature factory, or superfluous</td><td>Shortest tenure in the C-suite</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= ENGINEERING ================= -->
+  <article class="persona" id="engineering">
+    <header class="persona-head">
+      <span class="eyebrow">Persona</span>
+      <h2>Engineering leader</h2>
+      <p class="oneliner">Turn AI speed into leverage you can defend, without gambling reliability or your technical credibility.</p>
+    </header>
+
+    <div class="job">
+      <div class="clause"><span class="k">When</span><span class="v">AI has changed how my team builds software and leadership expects more output without proportional headcount,</span></div>
+      <div class="clause"><span class="k">I want to</span><span class="v">see and improve the whole path from idea to reliable production,</span></div>
+      <div class="clause"><span class="k">So I can</span><span class="v">answer "how much faster are we?" with evidence instead of vibes.</span></div>
+    </div>
+
+    <div class="dims">
+      <div class="dim">
+        <span class="eyebrow">Functional</span>
+        <p>Prove AI's real impact with defensible numbers. Raise throughput across the whole lifecycle, review, test, QA, debugging, not code volume. Hold the production quality bar. Keep token spend explainable.</p>
+      </div>
+      <div class="dim">
+        <span class="eyebrow">Emotional</span>
+        <p>Control without stagnation. Prepared rather than exposed in the room. The specific fear is learning too late that nominal productivity created quality debt.</p>
+      </div>
+      <div class="dim">
+        <span class="eyebrow">Social</span>
+        <p>Accountable "like any other department." Keep hands-on credibility with engineers while showing the CEO leverage. In their words: my engineers need to believe I understand what I am asking them to adopt, while my CEO needs evidence I am converting it into leverage.</p>
+      </div>
+    </div>
+
+    <div class="forces-wrap">
+      <div class="balance">
+        <span class="g"><b>Push</b> + <b>Pull</b></span><span class="op">&gt;</span><span class="d"><b>Anxiety</b> + <b>Habit</b></span><span>&nbsp;or nothing changes</span>
+      </div>
+      <div class="forces">
+        <div class="force go">
+          <span class="tag">Push</span>
+          <p>The CEO and board ask for AI timelines and ROI. DX's longitudinal study of 400 companies found AI usage up roughly 65% while median PR throughput rose 7.76%. Token bills climbing. Roughly two-thirds of the ~20 engineering leaders Orosz interviewed were on their way out, the leading cause <strong>"unrealistic expectations, including about AI."</strong></p>
+        </div>
+        <div class="force drag">
+          <span class="tag">Anxiety</span>
+          <p>Metrics get gamed and drive the wrong behavior. Engineers read it as surveillance. Another dashboard that shows activity rose but not whether architecture is decaying or reviews are overloaded. Measurement becomes its own overhead.</p>
+        </div>
+        <div class="force go">
+          <span class="tag">Pull</span>
+          <p>A defensible executive narrative: <strong>how we perform, whether AI is helping, what we do next.</strong> One view tying cycle time, review burden, quality, adoption, and business delivery together.</p>
+        </div>
+        <div class="force drag">
+          <span class="tag">Habit</span>
+          <p>Manual Jira exports, custom Grafana and ELK dashboards, spreadsheets, hiring a TPM to track it by hand, vanity metrics such as PR count and lines of code, 1:1 vibes and ad-hoc retros.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="rows">
+      <div class="row"><span class="eyebrow">Real competition</span><span class="v">The executive dashboard itself, a TPM hire, and passive observation with no measurement at all.</span></div>
+      <div class="row"><span class="eyebrow">Triggers</span><span class="v">Quarterly review or board meeting on headcount cost. A visible quality incident or delayed launch. Rising token bills and peer CTO conversations. Review and testing becoming the new bottleneck. A founder shipping a 60,000-line AI PR. Post-layoff reorg.</span></div>
+    </div>
+
+    <div class="lines">
+      <div class="line"><span class="k">Name the push</span><span class="v">"Your board read that 90% of code is AI-written. Your throughput moved 8%."</span></div>
+      <div class="line"><span class="k">State the pull</span><span class="v">"Walk into the quarterly with three answers: how we perform, what AI changed, what happens next."</span></div>
+      <div class="line"><span class="k">Kill the anxiety</span><span class="v">"No per-developer leaderboards. Team-level signal only, and your engineers can see exactly what it measures."</span></div>
+    </div>
+
+    <details class="ev">
+      <summary>Evidence anchors</summary>
+      <ul class="quotes">
+        <li><q>Your board wants the numbers, your CEO is asking you for timelines, and your engineers just want tools that work and don't feel gimmicky.</q><cite>Laura Tacho, CTO, DX &nbsp;·&nbsp; vendor source</cite></li>
+        <li><q>I'm building more. I have more throughput, but am I delivering more customer value?</q><cite>Rob Zuber, CTO, CircleCI &nbsp;·&nbsp; vendor source</cite></li>
+        <li><q>I'm seeing a concerning trend in talking to CTOs and CEOs about the cost of tokens.</q><cite>Farhan Thawar, VP Engineering, Shopify</cite></li>
+        <li><q>Leaders need to use the software that their teams create.</q><cite>Keith Ballinger, Google VP/GM, former GitHub SVP Engineering</cite></li>
+        <li><q>This work [on Siri] needed more time to reach our high-quality bar.</q><cite>Craig Federighi, Apple</cite></li>
+      </ul>
+    </details>
+  </article>
+
+  <!-- ================= PRODUCT ================= -->
+  <article class="persona" id="product">
+    <header class="persona-head">
+      <span class="eyebrow">Persona</span>
+      <h2>Product leader</h2>
+      <p class="oneliner">Get from noisy signals to a confident decision as fast as engineering now ships, so you are the source of clarity instead of the documentation layer.</p>
+    </header>
+
+    <div class="job">
+      <div class="clause"><span class="k">When</span><span class="v">engineering can build almost as fast as we can think and every stakeholder arrives with an AI feature already decided,</span></div>
+      <div class="clause"><span class="k">I want to</span><span class="v">shorten the loop from evidence to decision to testable experience,</span></div>
+      <div class="clause"><span class="k">So I can</span><span class="v">be trusted for judgment rather than for producing documents.</span></div>
+    </div>
+
+    <div class="dims">
+      <div class="dim">
+        <span class="eyebrow">Functional</span>
+        <p>Find the right problems, not ship the wrong ones faster. Win alignment when an entire industry backs the stakeholder's hunch. Move up from process work to strategy and taste. Own business impact like a GM. Control AI economics without blocking useful adoption.</p>
+      </div>
+      <div class="dim">
+        <span class="eyebrow">Emotional</span>
+        <p>Decisive without reckless. Prepared for high-stakes conversations. The specific fear is being commoditized: AI has collapsed the process and knowledge legs of the PM confidence stool.</p>
+      </div>
+      <div class="dim">
+        <span class="eyebrow">Social</span>
+        <p>Be the person who brings information, not opinions. A builder and clarifier, not a documentation layer. High-agency without becoming the single point of failure the product cannot run without.</p>
+      </div>
+    </div>
+
+    <div class="forces-wrap">
+      <div class="balance">
+        <span class="g"><b>Push</b> + <b>Pull</b></span><span class="op">&gt;</span><span class="d"><b>Anxiety</b> + <b>Habit</b></span><span>&nbsp;or nothing changes</span>
+      </div>
+      <div class="forces">
+        <div class="force go">
+          <span class="tag">Push</span>
+          <p>Build cost collapsed, so <strong>judgment is now the visible bottleneck.</strong> Process value is being automated away. Every exec arrives with a solution instead of a problem. AI spend erupting through decentralized usage. Users and teams complaining about the release treadmill.</p>
+        </div>
+        <div class="force drag">
+          <span class="tag">Anxiety</span>
+          <p>Becoming a feature factory that ships the wrong stuff faster. An agreeable tool that confirms the view you already had. Prototypes getting read as commitments. Being cast as the executive who blocks innovation.</p>
+        </div>
+        <div class="force go">
+          <span class="tag">Pull</span>
+          <p>Working prototypes at high fidelity replacing static artifacts. A thinking partner that <strong>pressure-tests an idea and invites pushback</strong> before the difficult meeting. Usage governance with ROI visibility instead of a blunt spending cap.</p>
+        </div>
+        <div class="force drag">
+          <span class="tag">Habit</span>
+          <p>PRDs and Figma mockups, Jira boards, static quarterly planning decks, Notion feedback dossiers, manual backlog scrubbing, and the meeting where it all gets renegotiated anyway.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="rows">
+      <div class="row"><span class="eyebrow">Real competition</span><span class="v">Meetings, gut instinct, executive heroics, research too slow to matter, and customers left to self-educate on X and release notes.</span></div>
+      <div class="row"><span class="eyebrow">Triggers</span><span class="v">An exec arrives with a solution, not a problem. Engineering cycle time compresses and exposes slow research. A launch where teams disagree on what "done" means. Runaway AI spend and a finance ROI request. Complaints about feature overload. Taking a Head of Product role at a company with no product process.</span></div>
+    </div>
+
+    <div class="lines">
+      <div class="line"><span class="k">Name the push</span><span class="v">"Engineering got five times faster. Your discovery loop did not."</span></div>
+      <div class="line"><span class="k">State the pull</span><span class="v">"Walk in with a working prototype instead of a document nobody read the same way."</span></div>
+      <div class="line"><span class="k">Kill the anxiety</span><span class="v">"It argues with you. If it only agrees, it is not doing the job."</span></div>
+    </div>
+
+    <details class="ev">
+      <summary>Evidence anchors</summary>
+      <ul class="quotes">
+        <li><q>We are reverting back to a feature factory... all we are doing is shipping the wrong stuff faster.</q><cite>Teresa Torres</cite></li>
+        <li><q>In a normal opinion battle, a stakeholder has a hunch. In the AI moment, they have an entire industry backing up that hunch.</q><cite>Teresa Torres</cite></li>
+        <li><q>One of the other legs of the product management confidence stool is process value... And you're seeing that collapse too.</q><cite>Shaun Clowes, CPO, Confluent</cite></li>
+        <li><q>How do I actually go a bit deeper faster, build trust faster, be more direct?</q><cite>Dianne Penn, Anthropic</cite></li>
+        <li><q>It's not just Figma anymore or a [Product Requirements Document].</q><cite>Gerrit Kazmaier, Workday</cite></li>
+        <li><q>What you don't want to do is stop AI usage. That's kind of the wrong move.</q><cite>Angela Jiang, Anthropic</cite></li>
+        <li><q>There's more we can do to help people feel less like they're on this ever increasingly fast treadmill.</q><cite>Cat Wu, Anthropic</cite></li>
+      </ul>
+    </details>
+  </article>
+
+  <!-- ================= MARKETING ================= -->
+  <article class="persona" id="marketing">
+    <header class="persona-head">
+      <span class="eyebrow">Persona</span>
+      <h2>Marketing leader</h2>
+      <p class="oneliner">Turn what you know about customers into demand you can defend in a board deck, in a market where content is free and discovery runs through LLMs.</p>
+    </header>
+
+    <div class="job">
+      <div class="clause"><span class="k">When</span><span class="v">AI makes content abundant and buyers get answers from LLMs, communities, and creators instead of search,</span></div>
+      <div class="clause"><span class="k">I want to</span><span class="v">convert our customer knowledge and point of view into differentiated, measurable demand,</span></div>
+      <div class="clause"><span class="k">So I can</span><span class="v">be read as a growth system rather than a cost center, and mine is not the only head that turns when pipeline misses.</span></div>
+    </div>
+
+    <div class="dims">
+      <div class="dim">
+        <span class="eyebrow">Functional</span>
+        <p>Generate pipeline and revenue, not vanity leads. Build attribution the board will actually trust. Speak ROI and CAC to defend budget. Win visibility in AI answer engines as organic search erodes. Rebuild a working function after headcount cuts.</p>
+      </div>
+      <div class="dim">
+        <span class="eyebrow">Emotional</span>
+        <p>Be a revenue driver, not a lead-volume vending machine. Stop being the default scapegoat. Feel proud the work is distinctive rather than uneasy about flooding the market with interchangeable material.</p>
+      </div>
+      <div class="dim">
+        <span class="eyebrow">Social</span>
+        <p>CRO-peer status, not a service desk or creative shop. A trusted expert people can bring a question to. A bold business builder, not the person who manages the advertising calendar.</p>
+      </div>
+    </div>
+
+    <div class="forces-wrap">
+      <div class="balance">
+        <span class="g"><b>Push</b> + <b>Pull</b></span><span class="op">&gt;</span><span class="d"><b>Anxiety</b> + <b>Habit</b></span><span>&nbsp;or nothing changes</span>
+      </div>
+      <div class="forces">
+        <div class="force go">
+          <span class="tag">Push</span>
+          <p>S&amp;P 500 CMO tenure is <strong>4.1 years, the shortest seat at the table</strong>, and 31% of the Fortune 500 run without a traditional CMO. Budgets sit at 7.8% of revenue, 18% below four years ago, with 56% saying they lack the budget for their 2026 strategy. Multi-touch attribution signal has degraded to an estimated 30 to 60% of its 2020 level. 37% report competitors are cited more often than their brand in AI search. And there is the moment pipeline drops and every head in the room turns.</p>
+        </div>
+        <div class="force drag">
+          <span class="tag">Anxiety</span>
+          <p>Telling the CEO "more content, cheaper" positions the function as the next thing to automate. Blandness and sameness at scale. A new measurement model that still will not survive CFO scrutiny. Being invisible or misrepresented in AI answers with no way to fix it.</p>
+        </div>
+        <div class="force go">
+          <span class="tag">Pull</span>
+          <p>Unified attribution and board-ready reporting that <strong>redistributes accountability across the full funnel</strong> instead of parking it on marketing. A shared context library so humans and AI systems work from the same brand, persona, and customer knowledge. Owned authority content, podcasts, communities, and Reddit as machine-mediated discovery, not just brand spend.</p>
+        </div>
+        <div class="force drag">
+          <span class="tag">Habit</span>
+          <p>MQL targets and purchased lead lists, last-click, two attribution tools that disagree, agency retainers, campaign-by-campaign execution, brand guidelines in one place and personas in another and call transcripts inside the sales stack, and traditional SEO.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="rows">
+      <div class="row"><span class="eyebrow">Real competition</span><span class="v">Buying a lead list and reporting the number, doing nothing about AI-search visibility, the sales team's own version of the attribution story, and the AI assistant that answers the buyer's underlying question before your brand ever appears.</span></div>
+      <div class="row"><span class="eyebrow">Triggers</span><span class="v">Board-report prep. A pipeline miss with the blame landing by default. A first-CMO hire after a funding round or a move upmarket. Organic traffic decline. A CEO asking for more after a headcount reduction.</span></div>
+    </div>
+
+    <div class="lines">
+      <div class="line"><span class="k">Name the push</span><span class="v">"Pipeline missed. Every head turned to you. Nothing in your deck could redirect it."</span></div>
+      <div class="line"><span class="k">State the pull</span><span class="v">"One number the CFO accepts, and a funnel view that shows where it actually broke."</span></div>
+      <div class="line"><span class="k">Kill the anxiety</span><span class="v">"This is not more content. It is the reason a model cites you instead of your competitor."</span></div>
+    </div>
+
+    <details class="ev">
+      <summary>Evidence anchors</summary>
+      <ul class="quotes">
+        <li><q>I could go buy a lead list of 10,000 leads and then go to the Caribbean. Is that what you want me to do?</q><cite>Kyle Coleman, CMO, Copy.ai</cite></li>
+        <li><q>I don't believe in the way we're measuring marketing or how we're presenting it. And I'm not sure anyone else does either.</q><cite>Head of Marketing &nbsp;·&nbsp; anonymous source</cite></li>
+        <li><q>Pipeline is down 30% quarter over quarter. Then every head in the room turned toward me... The part that still bothers me isn't that it happened. It's that I accepted it.</q><cite>MarketingHQ &nbsp;·&nbsp; first-person account</cite></li>
+        <li><q>We want to be seen as trusted experts, someone you can come to with a question.</q><cite>Sarah Scharf, CMO, Vanta</cite></li>
+        <li><q>Taste is going to become a distinguishing factor in the age of AI.</q><cite>Krithika Shankarraman, former OpenAI VP Marketing</cite></li>
+      </ul>
+    </details>
+  </article>
+
+  <!-- ================= SELLING ================= -->
+  <section class="block">
+    <header class="persona-head">
+      <span class="eyebrow">Application</span>
+      <h2>If you are selling into this</h2>
+    </header>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th scope="col">Persona</th><th scope="col">Lead with</th><th scope="col">Trigger to catch</th><th scope="col">Threshold that changes the pitch</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Engineering</th>
+            <td>Defensible AI-ROI measurement in CEO and board language, not developer-only metrics</td>
+            <td>The quarterly where they must answer "how much faster are we with AI?"</td>
+            <td>If they already run an exec reporting framework such as DX Core 4, shift from measurement to workflow optimization and token-cost control</td>
+          </tr>
+          <tr>
+            <th scope="row">Product</th>
+            <td>Protecting judgment and discovery rigor, and showing your work to stakeholders</td>
+            <td>A stakeholder-driven AI feature push</td>
+            <td>If they abandoned continuous discovery, sell the discovery system. If they already have it, sell speed with confidence and boardroom storytelling</td>
+          </tr>
+          <tr>
+            <th scope="row">Marketing</th>
+            <td>Revenue attribution and board-ready reporting that redirects accountability to the full funnel</td>
+            <td>Board-report prep and the post-miss blame moment</td>
+            <td>If they still present last-click and MQLs, sell the measurement model. If attribution is already unified, sell AI-search visibility</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="col" style="color: var(--ink-2)">Cross-cutting: frame every offering as <strong style="color: var(--ink); font-weight: 500">"helps you keep control in the room where you are judged."</strong> Reducing the risk of being blindsided in a board or exec meeting is the highest-leverage message across all three, because that moment recurs as the top trigger for every persona.</p>
+  </section>
+
+  <!-- ================= DIAGNOSTIC ================= -->
+  <section class="block">
+    <header class="persona-head">
+      <span class="eyebrow">Where this analysis stands</span>
+      <h2>JTBD diagnostic</h2>
+    </header>
+    <div class="score"><span class="n">7</span><span class="of">of 10</span></div>
+    <div class="diag">
+      <div class="check"><span>Job stated in one sentence without naming a product</span><span class="verdict pass">Pass</span></div>
+      <div class="check"><span>All four forces mapped</span><span class="verdict pass">Pass</span></div>
+      <div class="check"><span>Emotional and social dimensions evidenced</span><span class="verdict pass">Pass</span></div>
+      <div class="check"><span>Non-obvious competition identified, including non-consumption</span><span class="verdict pass">Pass</span></div>
+      <div class="check"><span>Little Hire tracked separately from Big Hire</span><span class="verdict fail">Fail</span><span class="note">The ledger holds purchase-intent signals only. No usage or retention data.</span></div>
+      <div class="check"><span>Each feature maps to a named job dimension</span><span class="verdict fail">Fail</span><span class="note">Not yet mapped to a product surface.</span></div>
+      <div class="check"><span>Customers interviewed on their purchase timeline</span><span class="verdict fail">Fail</span><span class="note">All evidence is secondary: podcasts, conference talks, published interviews.</span></div>
+    </div>
+    <p class="col" style="color: var(--ink-2)">To reach 10 of 10: run timeline interviews with ten or more leaders who recently bought or abandoned a tool in this space, then split first-use from repeat-use metrics so acquisition problems become distinguishable from retention problems.</p>
+  </section>
+
+  <!-- ================= CAVEATS ================= -->
+  <section class="block">
+    <span class="eyebrow">Carried from the ledger</span>
+    <ul class="caveats col">
+      <li>Two engineering quotes (Tacho at DX, Zuber at CircleCI) come from vendors that sell productivity-measurement tooling, so there is a commercial interest in the "measure AI ROI" framing. The Shopify example provides a non-vendor balance.</li>
+      <li>The most candid quotes, the "AI psychosis" CTO and the "I don't believe in the way we're measuring marketing" head of marketing, are anonymous or pseudonymous in their sources.</li>
+      <li>Conference-summary items such as ProductCon's "prove impact in the boardroom" and HubSpot's Bodnar on AI visibility are paraphrases of secondary write-ups. Verify before quoting verbatim.</li>
+      <li>Statistics on CMO tenure, AI productivity gains, budgets, and attribution decay come from vendor and analyst reports (Gartner, Forrester, DX, Spencer Stuart) and reflect their methodologies.</li>
+      <li>Evidence prioritized English-language US B2B SaaS sources. Jobs may differ by geography, in B2C, and by company stage.</li>
+    </ul>
+  </section>
+
+</div>

@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MCPJam — The Self-Improvement Flywheel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:            oklch(0.9818 0.0054 95.0986);
+    --bg-2:          oklch(0.9650 0.0080 95.0);
+    --ink:           oklch(0.1908 0.002 106.5859);
+    --ink-soft:      oklch(0.3438 0.0269 95.7226);
+    --muted:         oklch(0.5159 0.0075 97.4233);
+    --line:          oklch(0.8847 0.0069 97.3627);
+    --card:          oklch(1 0 0);
+    --primary:       oklch(0.6832 0.1382 38.744);   /* terracotta */
+    --primary-deep:  oklch(0.5300 0.1382 38.744);
+    --success:       oklch(0.62 0.15 152.5);
+    --info:          oklch(0.55 0.18 259);
+    --violet:        oklch(0.55 0.17 295);
+    --amber:         oklch(0.74 0.14 78);
+    --font-disp:'Fraunces',Georgia,serif;
+    --font-sans:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;
+    --font-mono:'JetBrains Mono',ui-monospace,monospace;
+    --r:18px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html{scroll-behavior:smooth;}
+  body{
+    font-family:var(--font-sans);
+    color:var(--ink);
+    background:
+      radial-gradient(1200px 620px at 12% -8%, color-mix(in oklab,var(--primary) 9%,transparent), transparent 60%),
+      radial-gradient(1100px 720px at 108% 8%, color-mix(in oklab,var(--info) 7%,transparent), transparent 55%),
+      var(--bg);
+    -webkit-font-smoothing:antialiased;
+    position:relative;overflow-x:hidden;
+  }
+  body::before{
+    content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+    background-image:
+      linear-gradient(to right, color-mix(in oklab,var(--ink) 4%,transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklab,var(--ink) 4%,transparent) 1px, transparent 1px);
+    background-size:40px 40px;
+    -webkit-mask-image:radial-gradient(ellipse 100% 75% at 50% 0%, #000 35%, transparent 100%);
+            mask-image:radial-gradient(ellipse 100% 75% at 50% 0%, #000 35%, transparent 100%);
+  }
+  .wrap{width:100%;max-width:1180px;margin:0 auto;padding:54px 32px 80px;position:relative;z-index:1;}
+
+  /* ----------------------------------------------------------- header */
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:9px;
+    font-family:var(--font-mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;
+    color:var(--primary-deep);background:color-mix(in oklab,var(--primary) 12%,transparent);
+    border:1px solid color-mix(in oklab,var(--primary) 26%,transparent);
+    padding:7px 14px;border-radius:100px;
+  }
+  .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--primary);
+    box-shadow:0 0 0 4px color-mix(in oklab,var(--primary) 20%,transparent);}
+  header{text-align:center;margin-bottom:18px;animation:rise .8s ease both;}
+  h1{font-family:var(--font-disp);font-weight:600;font-size:clamp(34px,5.4vw,62px);
+    line-height:1.02;letter-spacing:-.02em;margin:20px auto 14px;max-width:14ch;}
+  h1 em{font-style:italic;color:var(--primary-deep);}
+  .sub{font-size:clamp(15px,1.7vw,19px);color:var(--ink-soft);max-width:62ch;margin:0 auto;line-height:1.55;}
+  .sub b{color:var(--ink);font-weight:600;}
+
+  /* ----------------------------------------------------------- flywheel */
+  .stage{margin:64px 0 0;animation:rise .8s ease both;}
+  .stage-label{
+    display:flex;align-items:center;gap:14px;justify-content:center;margin-bottom:8px;
+    font-family:var(--font-mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);
+  }
+  .stage-label::before,.stage-label::after{content:"";height:1px;width:64px;background:var(--line);}
+  .stage h2{font-family:var(--font-disp);font-weight:500;font-size:clamp(24px,3vw,34px);
+    text-align:center;letter-spacing:-.01em;margin-bottom:6px;}
+  .stage .lede{text-align:center;color:var(--ink-soft);max-width:60ch;margin:0 auto 36px;line-height:1.55;font-size:15.5px;}
+
+  .wheel{position:relative;width:min(560px,86vw);aspect-ratio:1;margin:52px auto 18px;}
+  .wheel svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;}
+  .ring-rot{transform-origin:50% 50%;animation:spin 38s linear infinite;}
+  @media (prefers-reduced-motion: reduce){.ring-rot{animation:none;}}
+  .hub{
+    position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+    width:38%;aspect-ratio:1;border-radius:50%;
+    background:radial-gradient(circle at 50% 38%, #fff, var(--bg-2));
+    border:1px solid var(--line);
+    box-shadow:0 18px 50px -22px color-mix(in oklab,var(--primary) 60%,transparent), inset 0 1px 0 #fff;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:3px;
+  }
+  .hub .k{font-family:var(--font-mono);font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);}
+  .hub .big{font-family:var(--font-disp);font-weight:600;font-size:clamp(30px,5vw,46px);line-height:1;
+    color:var(--primary-deep);}
+  .hub .small{font-size:11px;color:var(--ink-soft);max-width:14ch;line-height:1.3;}
+
+  .node{
+    position:absolute;width:184px;transform:translate(-50%,-50%);
+    background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:15px 16px;box-shadow:0 14px 34px -20px rgba(40,30,20,.5);
+    animation:pop .6s cubic-bezier(.2,.9,.3,1.3) both;
+  }
+  .node .ix{font-family:var(--font-mono);font-size:10px;letter-spacing:.14em;color:var(--c);font-weight:600;}
+  .node h3{font-family:var(--font-disp);font-weight:600;font-size:17px;margin:5px 0 5px;letter-spacing:-.01em;line-height:1.1;}
+  .node p{font-size:12.5px;color:var(--ink-soft);line-height:1.42;}
+  .node::before{content:"";position:absolute;top:-1px;left:16px;right:16px;height:2px;border-radius:2px;background:var(--c);}
+  .n1{top:7%;left:50%;--c:var(--info);}
+  .n2{top:50%;left:96%;--c:var(--amber);animation-delay:.12s;}
+  .n3{top:93%;left:50%;--c:var(--violet);animation-delay:.24s;}
+  .n4{top:50%;left:4%;--c:var(--success);animation-delay:.36s;}
+
+  /* ----------------------------------------------------------- moat counters */
+  .grid{display:grid;gap:16px;}
+  .moat{grid-template-columns:repeat(4,1fr);margin-top:28px;}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 18px;position:relative;overflow:hidden;}
+  .stat::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c,var(--primary));}
+  .stat .num{font-family:var(--font-disp);font-weight:600;font-size:clamp(26px,3.4vw,38px);line-height:1;letter-spacing:-.02em;}
+  .stat .plus{color:var(--primary-deep);font-size:.7em;vertical-align:super;}
+  .stat .lab{font-size:12.5px;color:var(--ink-soft);margin-top:8px;line-height:1.35;}
+  .stat .tag{font-family:var(--font-mono);font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-top:7px;}
+  .s1{--c:var(--info);}.s2{--c:var(--primary);}.s3{--c:var(--violet);}.s4{--c:var(--success);}
+  .s5{--c:var(--amber);}.s6{--c:var(--info);}.s7{--c:var(--violet);}.s8{--c:var(--primary);}
+  .moat-note{text-align:center;font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-top:18px;letter-spacing:.02em;}
+
+  /* ----------------------------------------------------------- before prod */
+  .prod{grid-template-columns:1.05fr .95fr;align-items:stretch;margin-top:34px;gap:20px;}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px 26px;}
+  .panel.dark{
+    background:linear-gradient(155deg,oklch(0.22 0.012 70),oklch(0.16 0.01 60));color:#fff;border:none;
+    box-shadow:0 22px 50px -24px rgba(40,20,10,.7);
+  }
+  .panel h3{font-family:var(--font-disp);font-weight:500;font-size:22px;letter-spacing:-.01em;margin-bottom:6px;}
+  .panel .ph{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:14px;}
+  .panel.dark .ph{color:color-mix(in oklab,#fff 50%,transparent);}
+  .flow{list-style:none;display:flex;flex-direction:column;gap:0;}
+  .flow li{display:flex;gap:14px;padding:13px 0;border-bottom:1px dashed var(--line);}
+  .flow li:last-child{border-bottom:none;}
+  .flow .mk{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;
+    font-family:var(--font-mono);font-size:12px;font-weight:600;color:#fff;background:var(--mc,var(--primary));}
+  .flow .ft{font-weight:600;font-size:14px;}
+  .flow .fd{font-size:12.5px;color:var(--ink-soft);margin-top:2px;line-height:1.4;}
+  .gate{display:flex;align-items:center;gap:10px;margin-top:4px;padding:14px 16px;border-radius:12px;
+    background:color-mix(in oklab,var(--success) 90%,#000);color:#fff;}
+  .gate .gk{font-family:var(--font-mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;opacity:.7;}
+  .gate .gv{font-family:var(--font-disp);font-size:18px;font-weight:500;}
+  .lights{display:flex;flex-direction:column;gap:16px;margin-top:6px;}
+  .light{display:flex;gap:13px;align-items:flex-start;}
+  .light .led{flex:none;width:11px;height:11px;border-radius:50%;margin-top:4px;
+    background:var(--amber);box-shadow:0 0 0 4px color-mix(in oklab,var(--amber) 26%,transparent);
+    animation:pulse 2.4s ease-in-out infinite;}
+  .light .lt{font-weight:600;font-size:14px;}
+  .light .ld{font-size:12.5px;color:color-mix(in oklab,#fff 64%,transparent);margin-top:2px;line-height:1.42;}
+  .light code{font-family:var(--font-mono);font-size:11.5px;color:var(--amber);background:rgba(255,255,255,.06);padding:1px 6px;border-radius:5px;}
+
+  /* ----------------------------------------------------------- deck structure */
+  .deck{margin-top:30px;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--card);}
+  .slide{display:grid;grid-template-columns:54px 1fr 220px;gap:20px;align-items:center;
+    padding:16px 24px;border-bottom:1px solid var(--line);transition:background .2s;}
+  .slide:last-child{border-bottom:none;}
+  .slide:hover{background:var(--bg-2);}
+  .slide .no{font-family:var(--font-disp);font-weight:600;font-size:26px;color:var(--line-strong,var(--muted));
+    text-align:center;}
+  .slide:hover .no{color:var(--primary-deep);}
+  .slide .ti{font-family:var(--font-disp);font-weight:600;font-size:17.5px;letter-spacing:-.01em;}
+  .slide .de{font-size:13px;color:var(--ink-soft);margin-top:3px;line-height:1.4;}
+  .slide .pt{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);
+    text-align:right;}
+  .slide.hero-row{background:linear-gradient(90deg,color-mix(in oklab,var(--primary) 9%,transparent),transparent 70%);}
+
+  /* ----------------------------------------------------------- footer */
+  footer{margin-top:46px;text-align:center;font-family:var(--font-mono);font-size:11px;color:var(--muted);letter-spacing:.04em;line-height:1.7;}
+  .logos{display:flex;flex-wrap:wrap;gap:8px 10px;justify-content:center;margin:30px auto 0;max-width:760px;}
+  .logos span{font-family:var(--font-mono);font-size:11px;letter-spacing:.04em;color:var(--ink-soft);
+    border:1px solid var(--line);border-radius:7px;padding:5px 11px;background:var(--card);}
+
+  /* ----------------------------------------------------------- animation */
+  @keyframes spin{to{transform:rotate(360deg);}}
+  @keyframes rise{from{opacity:0;transform:translateY(16px);}to{opacity:1;transform:none;}}
+  @keyframes pop{from{opacity:0;transform:translate(-50%,-50%) scale(.9);}to{opacity:1;transform:translate(-50%,-50%) scale(1);}}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.45;}}
+
+  @media (max-width:880px){
+    .moat{grid-template-columns:repeat(2,1fr);}
+    .prod{grid-template-columns:1fr;}
+    .wheel{width:min(440px,92vw);}
+    .node{width:150px;padding:12px;}
+    .slide{grid-template-columns:40px 1fr;}
+    .slide .pt{display:none;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===================================================== HERO -->
+  <header>
+    <span class="eyebrow"><span class="dot"></span>MCPJam · Vision</span>
+    <h1>Every interaction makes your software <em>improve itself</em></h1>
+    <p class="sub">MCPJam tests every agent–tool interaction, captures the signal automatically, and turns it into AI recommendations that fix your software <b>before it ships to production</b>. The dataset compounds with every run — and so does the moat.</p>
+  </header>
+
+  <!-- ===================================================== FLYWHEEL -->
+  <section class="stage">
+    <div class="stage-label">The loop</div>
+    <h2>A flywheel that gets smarter every run</h2>
+    <p class="lede">No host vendor, model lab, or server author sits where MCPJam sits — at the join of <b>server × host × model × prompt × outcome</b>. That intersection is what powers the recommendations.</p>
+
+    <div class="wheel">
+      <svg viewBox="0 0 560 560" aria-hidden="true">
+        <defs>
+          <linearGradient id="ringg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="oklch(0.6832 0.1382 38.744)"/>
+            <stop offset="1" stop-color="oklch(0.55 0.18 259)"/>
+          </linearGradient>
+        </defs>
+        <circle cx="280" cy="280" r="208" fill="none" stroke="var(--line)" stroke-width="1.5"/>
+        <g class="ring-rot">
+          <circle cx="280" cy="280" r="208" fill="none" stroke="url(#ringg)" stroke-width="2.5"
+                  stroke-dasharray="3 16" stroke-linecap="round"/>
+          <circle cx="280" cy="72" r="5" fill="oklch(0.55 0.18 259)"/>
+          <circle cx="488" cy="280" r="5" fill="oklch(0.74 0.14 78)"/>
+          <circle cx="280" cy="488" r="5" fill="oklch(0.55 0.17 295)"/>
+          <circle cx="72" cy="280" r="5" fill="oklch(0.62 0.15 152.5)"/>
+        </g>
+        <!-- directional arcs -->
+        <path d="M388 96 A208 208 0 0 1 464 188" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#arr)"/>
+        <path d="M464 372 A208 208 0 0 1 388 464" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#arr)"/>
+        <path d="M172 464 A208 208 0 0 1 96 372" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#arr)"/>
+        <path d="M96 188 A208 208 0 0 1 172 96" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#arr)"/>
+        <defs><marker id="arr" markerWidth="9" markerHeight="9" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="var(--muted)"/></marker></defs>
+      </svg>
+
+      <div class="hub">
+        <span class="k">Compounds</span>
+        <span class="big">9.4×</span>
+        <span class="small">data per user, per week of use</span>
+      </div>
+
+      <div class="node n1">
+        <div class="ix">01 · TEST</div>
+        <h3>Every interaction runs</h3>
+        <p>Inspector, chat, and CI evals exercise the real agent against real MCP servers.</p>
+      </div>
+      <div class="node n2">
+        <div class="ix">02 · CAPTURE</div>
+        <h3>Signal captured</h3>
+        <p>Prompt → tool call → outcome → cost, traced automatically. No labeling.</p>
+      </div>
+      <div class="node n3">
+        <div class="ix">03 · RECOMMEND</div>
+        <h3>AI finds the fix</h3>
+        <p>The dataset surfaces what broke, why, and the config change that resolves it.</p>
+      </div>
+      <div class="node n4">
+        <div class="ix">04 · SHIP</div>
+        <h3>Agent-ready software</h3>
+        <p>Reliable behavior verified before production — then it all feeds back.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== MOAT -->
+  <section class="stage">
+    <div class="stage-label">The proprietary dataset</div>
+    <h2>Already the largest labeled corpus on the MCP protocol</h2>
+    <p class="lede">Production counts as of May 2026 — every row tagged with the full five-way join, captured automatically as customers use the product.</p>
+
+    <div class="grid moat">
+      <div class="stat s1"><div class="num" data-to="342000">0</div><div class="lab">LLM generations tested</div><div class="tag">prompt → tool → outcome → cost</div></div>
+      <div class="stat s2"><div class="num" data-to="40000">0</div><div class="lab">Chat sessions captured</div><div class="tag">host × model × server</div></div>
+      <div class="stat s3"><div class="num" data-to="27000">0</div><div class="lab">Replayable turn traces</div><div class="tag">OTEL-style span data</div></div>
+      <div class="stat s4"><div class="num" data-to="16000">0</div><div class="lab">User-authored eval cases</div><div class="tag">across 3,000 suites</div></div>
+      <div class="stat s5"><div class="num" data-to="14000">0</div><div class="lab">MCP server configs in the wild</div><div class="tag">99.8% long-tail, off-registry</div></div>
+      <div class="stat s6"><div class="num" data-to="9000">0</div><div class="lab">Host configs tracked</div><div class="tag">2,000 versioned drift records</div></div>
+      <div class="stat s7"><div class="num" data-to="7000">0</div><div class="lab">Users across 6,000 orgs</div><div class="tag">engineering ICP confirmed</div></div>
+      <div class="stat s8"><div class="num" data-to="47000">0</div><div class="lab">Audit events</div><div class="tag">every action, every actor</div></div>
+    </div>
+    <p class="moat-note">Figures rounded up to the nearest 1,000 · compounding at ~9 LLM events + 2 server configs per user · no manual labeling</p>
+  </section>
+
+  <!-- ===================================================== BEFORE PROD -->
+  <section class="stage">
+    <div class="stage-label">The differentiator</div>
+    <h2>Recommendations land <em>before</em> production, not after the incident</h2>
+    <p class="lede">Observability tools tell you what broke in prod. MCPJam runs the interaction first, then closes the loop with the fix — automatically.</p>
+
+    <div class="grid prod">
+      <div class="panel">
+        <div class="ph">Pre-production gate</div>
+        <h3>From interaction to verified fix</h3>
+        <ul class="flow">
+          <li><span class="mk" style="--mc:var(--info)">1</span><div><div class="ft">Run the suite</div><div class="fd">Real prompts hit real MCP servers across host and model combos.</div></div></li>
+          <li><span class="mk" style="--mc:var(--amber)">2</span><div><div class="ft">Capture the trace</div><div class="fd">Wrong tool, bad arguments, silent failure — all recorded, replayable.</div></div></li>
+          <li><span class="mk" style="--mc:var(--violet)">3</span><div><div class="ft">AI recommends the change</div><div class="fd">The dataset proposes the config, prompt, or schema fix that resolves it.</div></div></li>
+          <li><span class="mk" style="--mc:var(--success)">4</span><div><div class="ft">Verify, then ship</div><div class="fd">Re-run confirms green. The result becomes new training signal.</div></div></li>
+        </ul>
+        <div class="gate"><div><span class="gk">Result</span><br><span class="gv">Reliability proven before merge</span></div></div>
+      </div>
+
+      <div class="panel dark">
+        <div class="ph">The self-improving loops — lighting up next</div>
+        <h3 style="color:#fff">Where the moat compounds without user labor</h3>
+        <div class="lights">
+          <div class="light"><span class="led"></span><div><div class="lt">Eval refinement</div><div class="ld">AI proposes new test cases from real traces — <code>testCaseRefinementSession</code>. Every case retroactively re-labels every future trace it touches.</div></div></div>
+          <div class="light"><span class="led"></span><div><div class="lt">Automated trace repair</div><div class="ld">Failed interactions get replayed and fixed — <code>traceRepairJob</code> — converting raw traces into labeled training data with zero manual labeling.</div></div></div>
+          <div class="light"><span class="led" style="background:var(--success);box-shadow:0 0 0 4px color-mix(in oklab,var(--success) 26%,transparent)"></span><div><div class="lt">Already shipping</div><div class="ld">Inspector, CI evals, and host-config drift tracking feed the corpus today. The loops above turn it into a self-improving engine.</div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== DECK STRUCTURE -->
+  <section class="stage">
+    <div class="stage-label">Suggested pitch deck structure</div>
+    <h2>Twelve slides, one argument</h2>
+    <p class="lede">Each slide title is the takeaway. The flywheel and the moat numbers above are slides 06–08 — the heart of the story.</p>
+
+    <div class="deck">
+      <div class="slide hero-row"><div class="no">01</div><div><div class="ti">Set the reliability standard for software in the agent era</div><div class="de">Title = the thesis. One line, no preamble.</div></div><div class="pt">Vision</div></div>
+      <div class="slide"><div class="no">02</div><div><div class="ti">Agents call tools nondeterministically — and teams ship blind</div><div class="de">The problem, framed against today's observability-after-the-fact status quo.</div></div><div class="pt">Problem</div></div>
+      <div class="slide"><div class="no">03</div><div><div class="ti">MCP exploded; there is no reliability layer beneath it</div><div class="de">Why now. 14,000 server configs in the wild, 21 in any public registry.</div></div><div class="pt">Why now</div></div>
+      <div class="slide"><div class="no">04</div><div><div class="ti">Test every interaction before it reaches production</div><div class="de">The product: Inspector + CI Evals + Sandboxes, in one sentence each.</div></div><div class="pt">Product</div></div>
+      <div class="slide"><div class="no">05</div><div><div class="ti">Every interaction is a labeled datapoint we keep</div><div class="de">The wedge — usage generates proprietary data no one else can assemble.</div></div><div class="pt">Insight</div></div>
+      <div class="slide hero-row"><div class="no">06</div><div><div class="ti">A flywheel that gets smarter every run</div><div class="de">Test → capture → recommend → ship → repeat. The core visual.</div></div><div class="pt">Flywheel</div></div>
+      <div class="slide hero-row"><div class="no">07</div><div><div class="ti">The largest labeled corpus on the MCP protocol</div><div class="de">342K generations, 27K traces, the five-way join. The moat slide.</div></div><div class="pt">Moat</div></div>
+      <div class="slide"><div class="no">08</div><div><div class="ti">Recommendations land before production, not after</div><div class="de">The self-improving loops — the highest-leverage moat investment.</div></div><div class="pt">Defensibility</div></div>
+      <div class="slide"><div class="no">09</div><div><div class="ti">Real signups up +120%, with enterprise pull</div><div class="de">Traction: auth'd growth, engagement up, named logos.</div></div><div class="pt">Traction</div></div>
+      <div class="slide"><div class="no">10</div><div><div class="ti">We monetize the reliability layer teams already need</div><div class="de">Business model — seats, CI runs, hosted infra, data products.</div></div><div class="pt">Model</div></div>
+      <div class="slide"><div class="no">11</div><div><div class="ti">Vendors see snapshots; only we own the evolution</div><div class="de">Competition — why host vendors and labs structurally cannot follow.</div></div><div class="pt">Moat / Comp</div></div>
+      <div class="slide"><div class="no">12</div><div><div class="ti">The team building it, and the round to compound it</div><div class="de">Team + ask. Tie the raise directly to lighting up the self-improving loops.</div></div><div class="pt">Team / Ask</div></div>
+    </div>
+
+    <div class="logos">
+      <span>Salesforce</span><span>IBM</span><span>Adobe</span><span>LSEG</span><span>HubSpot</span>
+      <span>Sabre</span><span>Monday</span><span>Workato</span><span>Freepik</span><span>UST</span><span>n-able</span><span>Apaleo</span>
+    </div>
+  </section>
+
+  <footer>
+    MCPJam · Data moat snapshot May 2026 · figures rounded up to nearest 1,000<br>
+    Set the reliability standard for software in the agent era.
+  </footer>
+
+</div>
+
+<script>
+  // count-up on scroll
+  const fmt = n => n.toLocaleString('en-US');
+  const ease = t => 1 - Math.pow(1 - t, 3);
+  const animate = el => {
+    const to = +el.dataset.to, dur = 1400, start = performance.now();
+    const tick = now => {
+      const p = Math.min(1, (now - start) / dur);
+      el.firstChild ? null : null;
+      const val = Math.round(to * ease(p));
+      el.childNodes[0].nodeValue = fmt(val);
+      if (p < 1) requestAnimationFrame(tick);
+      else { el.childNodes[0].nodeValue = fmt(to); el.insertAdjacentHTML('beforeend','<span class="plus">+</span>'); }
+    };
+    requestAnimationFrame(tick);
+  };
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach(e => { if (e.isIntersecting){ animate(e.target); io.unobserve(e.target); } });
+  }, { threshold: .6 });
+  document.querySelectorAll('.stat .num').forEach(el => io.observe(el));
+</script>
+</body>
+</html>

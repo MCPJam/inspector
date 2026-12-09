@@ -1,0 +1,164 @@
+<meta charset="utf-8">
+<title>MCPJam Evals</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap');
+
+  :root{
+    --paper:#F5F1E9; --card:#FCFAF6; --ink:#211E1B; --muted:#7E766B;
+    --line:#E6DED1; --line-soft:#EFE9DE; --coral:#DC5E39; --coral-2:#F1CBB9;
+    --green:#4C8A67; --green-bg:#E6EFE7; --amber:#C4872C; --red:#C6503C;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{background:#e9e3d8}
+  body{font-family:'Hanken Grotesk',sans-serif;display:flex;align-items:center;justify-content:center;padding:24px}
+
+  .frame{
+    position:relative;width:1200px;height:600px;overflow:hidden;
+    background:
+      radial-gradient(1100px 500px at 88% -20%, rgba(220,94,57,.10), transparent 60%),
+      radial-gradient(700px 500px at -8% 120%, rgba(76,138,103,.08), transparent 55%),
+      var(--paper);
+    border:1px solid var(--line);border-radius:18px;
+    display:grid;grid-template-columns:432px 1fr;
+  }
+  .frame::after{content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:radial-gradient(rgba(33,30,27,.025) 1px,transparent 1px);background-size:22px 22px;}
+
+  /* left rail */
+  .rail{position:relative;z-index:2;padding:48px 40px;display:flex;flex-direction:column}
+  .brand{display:flex;align-items:center;gap:11px}
+  .glyph{width:30px;height:30px;border-radius:8px;background:var(--ink);position:relative;flex:none}
+  .glyph::before{content:"";position:absolute;inset:8px;border:2.5px solid var(--coral);border-radius:3px}
+  .brand b{font-family:'Bricolage Grotesque';font-weight:700;font-size:17px;letter-spacing:-.01em;color:var(--ink)}
+  .brand span{color:var(--coral)}
+
+  .kick{margin-top:auto;display:inline-flex;align-items:center;gap:7px;font-family:'JetBrains Mono';
+    font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--coral)}
+  .kick i{width:6px;height:6px;border-radius:50%;background:var(--coral);font-style:normal;
+    box-shadow:0 0 0 4px rgba(220,94,57,.16)}
+
+  h1{font-family:'Bricolage Grotesque';font-weight:700;font-size:47px;line-height:1.02;
+    letter-spacing:-.025em;color:var(--ink);margin:16px 0 14px}
+  h1 em{font-style:normal;color:var(--coral)}
+  .sub{font-size:16.5px;line-height:1.5;color:var(--muted);max-width:330px;font-weight:400}
+
+  .foot{margin-top:26px;display:flex;gap:9px;flex-wrap:wrap}
+  .tag{font-family:'JetBrains Mono';font-size:11.5px;font-weight:500;color:var(--ink);
+    padding:6px 11px;border:1px solid var(--line);border-radius:999px;background:var(--card)}
+  .tag b{color:var(--coral);font-weight:600}
+
+  /* right panel — dashboard mock */
+  .stage{position:relative;z-index:2;padding:40px 40px 40px 8px;display:flex;align-items:center}
+  .dash{width:100%;background:var(--card);border:1px solid var(--line);border-radius:14px;
+    box-shadow:0 24px 48px -30px rgba(33,30,27,.4), 0 2px 0 rgba(255,255,255,.7) inset;overflow:hidden}
+  .dbar{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line-soft)}
+  .dbar .t{font-family:'Bricolage Grotesque';font-weight:600;font-size:14.5px;color:var(--ink)}
+  .dbar .t small{color:var(--muted);font-weight:500;font-family:'Hanken Grotesk';margin-left:8px;font-size:12.5px}
+  .run{font-family:'JetBrains Mono';font-size:11px;font-weight:600;color:var(--green);
+    background:var(--green-bg);padding:5px 10px;border-radius:999px}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr)}
+  .kpi{padding:15px 16px;border-right:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}
+  .kpi:last-child{border-right:none}
+  .kpi .l{font-family:'JetBrains Mono';font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  .kpi .v{font-family:'Bricolage Grotesque';font-weight:700;font-size:25px;color:var(--ink);margin-top:5px;letter-spacing:-.02em}
+  .kpi .v small{font-size:12px;color:var(--muted);font-weight:500;font-family:'Hanken Grotesk'}
+  .spark{margin-top:8px;height:16px;width:100%;display:block}
+
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:11px 16px;font-size:12.5px}
+  thead th{font-family:'JetBrains Mono';font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--muted);font-weight:600;border-bottom:1px solid var(--line-soft)}
+  thead th.n{text-align:right}
+  tbody td{border-bottom:1px solid var(--line-soft);color:var(--ink)}
+  tbody tr:last-child td{border-bottom:none}
+  .case{font-weight:500}
+  .cli{display:flex;align-items:center;gap:8px}
+  .dot{width:16px;height:16px;border-radius:5px;flex:none;display:grid;place-items:center;
+    font-size:9px;font-weight:800;color:#fff;font-family:'JetBrains Mono'}
+  .num{text-align:right;font-family:'JetBrains Mono';font-weight:500;color:var(--muted)}
+  .pass{display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono';font-weight:600;font-size:11.5px}
+  .pass.ok{color:var(--green)} .pass.warn{color:var(--amber)} .pass.bad{color:var(--red)}
+  .pass i{width:7px;height:7px;border-radius:50%;background:currentColor;font-style:normal}
+  .bar{width:52px;height:5px;border-radius:3px;background:var(--line);overflow:hidden;display:inline-block;vertical-align:middle;margin-left:8px}
+  .bar span{display:block;height:100%;border-radius:3px}
+</style>
+
+<div class="frame">
+  <div class="rail">
+    <div class="brand"><span class="glyph"></span><b>MCP<span>Jam</span></b></div>
+
+    <div class="kick"><i></i>Evals</div>
+    <h1>Ship MCP servers that <em>actually pass.</em></h1>
+    <p class="sub">Run test suites across every client, track pass rate, latency, tokens and tool calls on every commit.</p>
+    <div class="foot">
+      <span class="tag"><b>50</b> cases</span>
+      <span class="tag"><b>3</b> hosts compared</span>
+      <span class="tag">CI on every PR</span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="dash">
+      <div class="dbar">
+        <div class="t">Amazon storefront suite<small>7 runs, trends per client</small></div>
+        <div class="run">Run group g1dd0 · 70% passed</div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi">
+          <div class="l">Pass rate</div>
+          <div class="v">70<small>%</small></div>
+          <svg class="spark" viewBox="0 0 100 16" preserveAspectRatio="none"><polyline points="0,11 18,9 36,12 54,6 72,8 100,4" fill="none" stroke="#4C8A67" stroke-width="2"/></svg>
+        </div>
+        <div class="kpi">
+          <div class="l">Latency p50</div>
+          <div class="v">8.3<small>s</small></div>
+          <svg class="spark" viewBox="0 0 100 16" preserveAspectRatio="none"><polyline points="0,7 18,6 36,8 54,7 72,9 100,8" fill="none" stroke="#C4872C" stroke-width="2"/></svg>
+        </div>
+        <div class="kpi">
+          <div class="l">Tokens / run</div>
+          <div class="v">2.4<small>k</small></div>
+          <svg class="spark" viewBox="0 0 100 16" preserveAspectRatio="none"><polyline points="0,9 18,7 36,10 54,8 72,6 100,7" fill="none" stroke="#7E766B" stroke-width="2"/></svg>
+        </div>
+        <div class="kpi">
+          <div class="l">Tool calls</div>
+          <div class="v">46</div>
+          <svg class="spark" viewBox="0 0 100 16" preserveAspectRatio="none"><polyline points="0,8 18,10 36,7 54,9 72,7 100,6" fill="none" stroke="#DC5E39" stroke-width="2"/></svg>
+        </div>
+      </div>
+
+      <table>
+        <thead><tr>
+          <th>Case</th><th>Client</th><th class="n">Latency</th><th class="n">Tools</th><th class="n">Result</th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td class="case">Search for a specific product</td>
+            <td><span class="cli"><span class="dot" style="background:#DC5E39">C</span>Claude</span></td>
+            <td class="num">7.67s</td><td class="num">1.6</td>
+            <td><span class="pass ok"><i></i>Pass</span><span class="bar"><span style="width:100%;background:#4C8A67"></span></span></td>
+          </tr>
+          <tr>
+            <td class="case">Browse the Electronics category</td>
+            <td><span class="cli"><span class="dot" style="background:#2E7CF6">M</span>Copilot</span></td>
+            <td class="num">9.44s</td><td class="num">1.2</td>
+            <td><span class="pass ok"><i></i>Pass</span><span class="bar"><span style="width:100%;background:#4C8A67"></span></span></td>
+          </tr>
+          <tr>
+            <td class="case">Add item to cart and check out</td>
+            <td><span class="cli"><span class="dot" style="background:#111">G</span>ChatGPT</span></td>
+            <td class="num">6.90s</td><td class="num">1.4</td>
+            <td><span class="pass warn"><i></i>Flaky</span><span class="bar"><span style="width:50%;background:#C4872C"></span></span></td>
+          </tr>
+          <tr>
+            <td class="case">View cart, clear it, verify empty</td>
+            <td><span class="cli"><span class="dot" style="background:#DC5E39">C</span>Claude</span></td>
+            <td class="num">6.62s</td><td class="num">1.0</td>
+            <td><span class="pass bad"><i></i>Fail</span><span class="bar"><span style="width:12%;background:#C6503C"></span></span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

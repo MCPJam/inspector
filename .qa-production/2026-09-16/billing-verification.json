@@ -1,0 +1,72 @@
+[
+  {
+    "organizationId": "nx7fcwd71jfwyq8e9ege947jx58egrmx",
+    "organizationName": "QA Pricing 2026-09-16 - New Free",
+    "effectivePlan": "free",
+    "catalogPlanId": "free",
+    "pricingVersion": "v2",
+    "pricingWorld": "v2",
+    "feeMode": "shadow",
+    "topUpEligible": false
+  },
+  {
+    "organizationId": "nx7dxxd33vpdpqbkjr0hb6fqps8egmg5",
+    "organizationName": "QA Pricing 2026-09-16 - Pro",
+    "effectivePlan": "pro",
+    "catalogPlanId": "pro",
+    "pricingVersion": "v2",
+    "pricingWorld": "v2",
+    "feeMode": "shadow",
+    "topUpEligible": true
+  },
+  {
+    "organizationId": "nx7cx4zvfav9c6swv6jj6wam8n8egp82",
+    "organizationName": "QA Pricing 2026-09-16 - Team",
+    "effectivePlan": "team",
+    "catalogPlanId": "team",
+    "pricingVersion": "v2",
+    "pricingWorld": "v2",
+    "feeMode": "shadow",
+    "topUpEligible": true
+  },
+  {
+    "organizationId": "nx72axehpn543fgrcv5q2wrvkd8eh09m",
+    "organizationName": "QA Pricing 2026-09-16 - Legacy Free",
+    "effectivePlan": "free",
+    "catalogPlanId": "free_v1",
+    "pricingVersion": "v1",
+    "pricingWorld": "v1",
+    "feeMode": "off",
+    "topUpEligible": true
+  },
+  {
+    "organizationId": "nx72mxc4s7kge1j12fvnxterbx8ehqh9",
+    "organizationName": "QA Pricing 2026-09-16 - Legacy Team",
+    "effectivePlan": "team",
+    "catalogPlanId": "team_v1",
+    "pricingVersion": "v1",
+    "pricingWorld": "v1",
+    "feeMode": "off",
+    "topUpEligible": true
+  },
+  {
+    "organizationId": "nx7atf0t875a60anadp5hn147h8eh1wn",
+    "organizationName": "QA Pricing 2026-09-16 - Enterprise",
+    "effectivePlan": "enterprise",
+    "catalogPlanId": "enterprise",
+    "pricingVersion": "v1",
+    "pricingWorld": "v1",
+    "feeMode": "off",
+    "topUpEligible": true
+  },
+  {
+    "organizationId": "nx7828zcty75ymnxeqe20j4t558eg521",
+    "organizationName": "QA Pricing 2026-09-16 - Plan Transition",
+    "effectivePlan": "pro",
+    "catalogPlanId": "pro",
+    "pricingVersion": "v2",
+    "pricingWorld": "v2",
+    "feeMode": "shadow",
+    "topUpEligible": true
+  }
+]

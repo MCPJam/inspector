@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <meta name="format-detection" content="telephone=no,address=no,email=no,date=no,url=no" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="supported-color-schemes" content="dark" />
+    <title>MCP client support, mapped for release week</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        supported-color-schemes: dark;
+      }
+
+      @media only screen and (max-width: 480px) {
+        .outer-padding {
+          padding: 20px 8px !important;
+        }
+
+        .content-padding {
+          padding: 24px 20px !important;
+        }
+
+        .stack-text,
+        .stack-img {
+          display: block !important;
+          width: 100% !important;
+        }
+
+        .stack-text {
+          padding: 0 !important;
+        }
+
+        .stack-img {
+          padding-top: 18px !important;
+        }
+
+        .mobile-button {
+          display: block !important;
+          text-align: center !important;
+        }
+      }
+
+      [data-ogsc] .email-bg,
+      [data-ogsb] .email-bg {
+        background: #0b0d10 !important;
+      }
+
+      [data-ogsc] .card-bg,
+      [data-ogsb] .card-bg {
+        background-color: #14171c !important;
+        border-color: #262b33 !important;
+      }
+
+      [data-ogsc] .section-bg,
+      [data-ogsb] .section-bg {
+        background-color: #101318 !important;
+        border-color: #262b33 !important;
+      }
+
+      [data-ogsc] .heading-text,
+      [data-ogsb] .heading-text {
+        color: #f4f5f7 !important;
+      }
+
+      [data-ogsc] .body-text,
+      [data-ogsb] .body-text {
+        color: #c8cdd5 !important;
+      }
+
+      [data-ogsc] .accent-text,
+      [data-ogsb] .accent-text {
+        color: #f2735b !important;
+      }
+
+      [data-ogsc] .accent-bg,
+      [data-ogsb] .accent-bg {
+        background-color: #f2735b !important;
+      }
+
+      [data-ogsc] .blue-text,
+      [data-ogsb] .blue-text {
+        color: #5eb4e6 !important;
+      }
+
+      [data-ogsc] .muted-text,
+      [data-ogsb] .muted-text {
+        color: #9aa1ad !important;
+      }
+
+      [data-ogsc] .divider,
+      [data-ogsb] .divider {
+        border-color: #262b33 !important;
+      }
+
+      [data-ogsc] img,
+      [data-ogsb] img {
+        filter: none !important;
+        -webkit-filter: none !important;
+      }
+    </style>
+  </head>
+  <body style="margin:0;padding:0;background:#0b0d10;font-family:Arial,Helvetica,sans-serif;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
+      Compare MCP client capabilities on caniuse.dev, then follow the July 28 release and MCPJam's practical guides.
+    </div>
+
+    <table
+      role="presentation"
+      width="100%"
+      cellspacing="0"
+      cellpadding="0"
+      border="0"
+      class="email-bg"
+      style="background:#0b0d10;"
+    >
+      <tr>
+        <td align="center" class="outer-padding" style="padding:40px 12px;">
+          <table
+            role="presentation"
+            width="100%"
+            cellspacing="0"
+            cellpadding="0"
+            border="0"
+            class="card-bg"
+            style="max-width:600px;background:#14171c;border:1px solid #262b33;border-top:4px solid #f2735b;border-radius:4px;"
+          >
+            <tr>
+              <td class="content-padding" style="padding:32px;">
+                <img
+                  src="https://outstanding-fennec-304.convex.cloud/api/storage/25132a04-c60d-4e4e-8c7f-1d7a035e5bed"
+                  width="212"
+                  height="48"
+                  alt="MCPJam"
+                  style="display:block;border:0;margin:0 0 28px;"
+                />
+
+                <p
+                  class="accent-text"
+                  style="margin:0;color:#f2735b;font:700 11px/24px 'Courier New',monospace;letter-spacing:2px;text-transform:uppercase;"
+                >
+                  July 27, 2026
+                </p>
+
+                <h1 class="heading-text" style="margin:8px 0 0;color:#f4f5f7;font-size:27px;line-height:34px;">
+                  A big week for MCP starts tomorrow.
+                </h1>
+
+                <p class="body-text" style="margin:20px 0 0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                  Hi Jammers,
+                </p>
+
+                <p class="body-text" style="margin:12px 0 0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                  The 2026-07-28 MCP protocol milestone arrives tomorrow. Alongside the release, the MCP community is
+                  gathering in San Francisco, and MCPJam is preparing new resources to help teams understand, test, and
+                  build around the latest changes.
+                </p>
+
+                <p class="body-text" style="margin:12px 0 0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                  Follow MCPJam this week for the Stateless Guide, a practical server-testing tutorial, updated client
+                  compatibility data, and a look inside the MCP Graduation Party.
+                </p>
+
+                <hr class="divider" style="border:0;border-top:1px solid #262b33;margin:28px 0 24px;" />
+
+                <p
+                  class="blue-text"
+                  style="margin:0;color:#5eb4e6;font:700 12px/20px 'Courier New',monospace;letter-spacing:1.5px;text-transform:uppercase;"
+                >
+                  Featured resource
+                </p>
+
+                <h2 class="heading-text" style="margin:5px 0 0;color:#f4f5f7;font-size:22px;line-height:29px;">
+                  MCP compatibility on caniuse.dev
+                </h2>
+
+                <table
+                  role="presentation"
+                  width="100%"
+                  cellspacing="0"
+                  cellpadding="0"
+                  border="0"
+                  class="section-bg"
+                  style="margin:16px 0 0;background:#101318;border:1px solid #262b33;border-radius:6px;"
+                >
+                  <tr>
+                    <td style="padding:22px;">
+                      <p class="body-text" style="margin:0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                        A server can follow the MCP specification correctly and still create a different experience
+                        depending on the client. A capability may be fully supported in one client, partially supported
+                        in another, or unavailable somewhere else.
+                      </p>
+
+                      <p class="body-text" style="margin:12px 0 0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                        Use the compatibility tables to choose your target clients, review the capabilities you plan to
+                        use, and spot differences that need a fallback or additional testing.
+                      </p>
+
+                      <p class="body-text" style="margin:12px 0 0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                        It is a practical check to make before building around tools, resources, prompts, elicitation
+                        flows, or MCP Apps behavior.
+                      </p>
+
+                      <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:18px 0 0;">
+                        <tr>
+                          <td
+                            bgcolor="#f2735b"
+                            class="accent-bg"
+                            style="background:#f2735b;background-color:#f2735b;border-radius:4px;"
+                          >
+                            <a
+                              href="https://caniuse.dev/"
+                              target="_blank"
+                              class="mobile-button"
+                              style="display:inline-block;background:#f2735b;background-color:#f2735b;color:#ffffff;text-decoration:none;padding:11px 18px;font-size:13px;font-weight:700;"
+                              >Explore MCP client compatibility →</a
+                            >
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                </table>
+
+                <hr class="divider" style="border:0;border-top:1px solid #262b33;margin:28px 0 24px;" />
+
+                <h2
+                  class="accent-text"
+                  style="margin:0;color:#f2735b;font:700 12px/24px 'Courier New',monospace;letter-spacing:2px;text-transform:uppercase;"
+                >
+                  Tomorrow in MCP
+                </h2>
+
+                <table
+                  role="presentation"
+                  width="100%"
+                  cellspacing="0"
+                  cellpadding="0"
+                  border="0"
+                  class="section-bg"
+                  style="margin:18px 0 0;background:#101318;border:1px solid #262b33;border-radius:6px;"
+                >
+                  <tr>
+                    <td style="padding:20px;">
+                      <p
+                        class="accent-text"
+                        style="margin:0 0 4px;color:#f2735b;font:700 12px/20px 'Courier New',monospace;letter-spacing:1.5px;text-transform:uppercase;"
+                      >
+                        Tuesday · July 28
+                      </p>
+
+                      <h3 class="heading-text" style="margin:0 0 10px;color:#f4f5f7;font-size:19px;line-height:26px;">
+                        The 2026-07-28 MCP specification
+                      </h3>
+
+                      <p class="body-text" style="margin:0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                        Once the final specification is published, we will compare it with the release candidate and
+                        turn the confirmed changes into focused implementation and testing resources.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+
+                <table
+                  role="presentation"
+                  width="100%"
+                  cellspacing="0"
+                  cellpadding="0"
+                  border="0"
+                  style="margin:26px 0 0;"
+                >
+                  <tr>
+                    <td valign="top" class="stack-text" style="width:356px;padding:0 18px 0 0;">
+                      <p
+                        class="accent-text"
+                        style="margin:0 0 4px;color:#f2735b;font:700 12px/20px 'Courier New',monospace;letter-spacing:1.5px;text-transform:uppercase;"
+                      >
+                        Tomorrow · 6:00 PM PT
+                      </p>
+
+                      <h3 class="heading-text" style="margin:0 0 10px;color:#f4f5f7;font-size:19px;line-height:26px;">
+                        MCP Graduation Party
+                        <span class="accent-text" style="color:#f2735b;font-size:14px;font-weight:700;">
+                          [San Francisco]
+                        </span>
+                      </h3>
+
+                      <p class="body-text" style="margin:0 0 14px;color:#c8cdd5;font-size:14px;line-height:24px;">
+                        Join Arcade.dev, AAIF, MCPJam, Supabase, and the local MCP community on Union Street to
+                        celebrate the milestone, meet the teams building with MCP, and talk about what comes next.
+                      </p>
+
+                      <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                        <tr>
+                          <td
+                            bgcolor="#f2735b"
+                            class="accent-bg"
+                            style="background:#f2735b;background-color:#f2735b;border-radius:4px;"
+                          >
+                            <a
+                              href="https://luma.com/ugfl1mn2"
+                              target="_blank"
+                              class="mobile-button"
+                              style="display:inline-block;background:#f2735b;background-color:#f2735b;color:#ffffff;text-decoration:none;padding:10px 18px;font-size:13px;font-weight:700;"
+                              >Register for the party →</a
+                            >
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+
+                    <td valign="top" class="stack-img" style="width:162px;">
+                      <a
+                        href="https://luma.com/ugfl1mn2"
+                        target="_blank"
+                        style="display:block;width:100%;overflow:hidden;border-radius:6px;text-decoration:none;"
+                      >
+                        <img
+                          src="https://images.lumacdn.com/cdn-cgi/image/format%3Dauto%2Cfit%3Dcover%2Cdpr%3D2%2Cbackground%3Dwhite%2Cquality%3D80%2Cwidth%3D700%2Cheight%3D700/uploads/l3/f0b4a789-9999-4b8a-a449-59a753740151.jpg"
+                          width="162"
+                          height="162"
+                          alt="MCP Graduation Party in San Francisco"
+                          style="display:block;width:100%;height:162px;border:0;object-fit:cover;"
+                        />
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+
+                <hr class="divider" style="border:0;border-top:1px solid #262b33;margin:28px 0 24px;" />
+
+                <h2 class="heading-text" style="margin:0;color:#f4f5f7;font-size:21px;line-height:28px;">
+                  Coming this week from MCPJam
+                </h2>
+
+                <p class="body-text" style="margin:10px 0 0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                  Each release-week resource answers a different question, moving from the specification to migration
+                  and testing.
+                </p>
+
+                <table
+                  role="presentation"
+                  width="100%"
+                  cellspacing="0"
+                  cellpadding="0"
+                  border="0"
+                  style="margin:16px 0 0;"
+                >
+                  <tr>
+                    <td
+                      valign="top"
+                      width="22"
+                      class="accent-text"
+                      style="color:#f2735b;font-size:17px;line-height:24px;"
+                    >
+                      •
+                    </td>
+                    <td class="body-text" style="color:#c8cdd5;font-size:14px;line-height:24px;">
+                      <strong class="heading-text" style="color:#f4f5f7;">The definitive specification guide:</strong>
+                      a walkthrough of the final overview, with the most important changes highlighted and visual flows
+                      for the parts that are easier to understand in a diagram.
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      valign="top"
+                      width="22"
+                      class="accent-text"
+                      style="padding-top:12px;color:#f2735b;font-size:17px;line-height:24px;"
+                    >
+                      •
+                    </td>
+                    <td class="body-text" style="padding-top:12px;color:#c8cdd5;font-size:14px;line-height:24px;">
+                      <strong class="heading-text" style="color:#f4f5f7;">The MCPJam Stateless Guide:</strong>
+                      a focused guide to removing protocol-session assumptions while preserving application state
+                      explicitly.
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      valign="top"
+                      width="22"
+                      class="accent-text"
+                      style="padding-top:12px;color:#f2735b;font-size:17px;line-height:24px;"
+                    >
+                      •
+                    </td>
+                    <td class="body-text" style="padding-top:12px;color:#c8cdd5;font-size:14px;line-height:24px;">
+                      <strong class="heading-text" style="color:#f4f5f7;">Friday's practical testing tutorial:</strong>
+                      a complete walkthrough showing how to reproduce an outdated protocol assumption, inspect the
+                      failure in MCPJam, apply the fix, and run the same workflow again.
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      valign="top"
+                      width="22"
+                      class="accent-text"
+                      style="padding-top:12px;color:#f2735b;font-size:17px;line-height:24px;"
+                    >
+                      •
+                    </td>
+                    <td class="body-text" style="padding-top:12px;color:#c8cdd5;font-size:14px;line-height:24px;">
+                      <strong class="heading-text" style="color:#f4f5f7;">Inside the MCP Graduation Party:</strong>
+                      a look at the venue, the community, and the teams celebrating the milestone in San Francisco.
+                    </td>
+                  </tr>
+                </table>
+
+                <hr class="divider" style="border:0;border-top:1px solid #262b33;margin:28px 0 24px;" />
+
+                <h2
+                  class="accent-text"
+                  style="margin:0;color:#f2735b;font:700 12px/24px 'Courier New',monospace;letter-spacing:2px;text-transform:uppercase;"
+                >
+                  Stay updated
+                </h2>
+
+                <h2 class="heading-text" style="margin:6px 0 0;color:#f4f5f7;font-size:21px;line-height:28px;">
+                  Follow MCPJam
+                </h2>
+
+                <p class="body-text" style="margin:12px 0 0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                  Follow MCPJam across LinkedIn, X, YouTube, TikTok, and Instagram for the final specification
+                  walkthrough, migration guides, compatibility updates, testing resources, and community highlights.
+                </p>
+
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 0;">
+                  <tr>
+                    <td
+                      bgcolor="#f2735b"
+                      class="accent-bg"
+                      style="background:#f2735b;background-color:#f2735b;border-radius:4px;"
+                    >
+                      <a
+                        href="https://linktr.ee/mcpjam"
+                        target="_blank"
+                        class="mobile-button"
+                        style="display:inline-block;background:#f2735b;background-color:#f2735b;color:#ffffff;text-decoration:none;padding:10px 18px;font-size:13px;font-weight:700;"
+                        >Follow MCPJam →</a
+                      >
+                    </td>
+                  </tr>
+                </table>
+
+                <p class="body-text" style="margin:28px 0 0;color:#c8cdd5;font-size:14px;line-height:24px;">
+                  See you this week!<br />
+                  The MCPJam team
+                </p>
+
+                <hr class="divider" style="border:0;border-top:1px solid #262b33;margin:20px 0;" />
+
+                <p class="muted-text" style="margin:0;color:#9aa1ad;font-size:12px;line-height:20px;">
+                  You’re receiving this because you subscribed to updates at mcpjam.com.
+                  <a
+                    href="{{{RESEND_UNSUBSCRIBE_URL}}}"
+                    target="_blank"
+                    class="muted-text"
+                    style="color:#9aa1ad;text-decoration:underline;"
+                    >Unsubscribe</a
+                  >
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

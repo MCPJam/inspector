@@ -1,0 +1,5 @@
+Score: 96/100 — 13/13 applicable checks passed, 2 advisories (−4), 8 pending (unscored by this profile) [2025-06-18]
+Profile: mcp-protocol@2026-08-21.1 (checker 6.5.0) — 8 check(s) ran unscored: modern-cache-hint-coverage, modern-cache-hint-values-valid, modern-cache-scope-stable-across-pages, modern-header-names-case-insensitive, modern-missing-method-header-rejected, modern-resource-read-no-empty-contents, modern-tool-output-schema-conformant, wire-schema-valid
+Advice (2):
+  [SHOULD] Deprecated Feature Use: Server advertises superseded functionality: the negotiated revision 2025-06-18 is superseded; newer clients negotiate a later revision
+  [RECOMMENDED] Authorization Response iss: Authorization server https://mcp.linear.app does not advertise authorization_response_iss_parameter_supported; emitting iss lets clients detect authorization-server mix-up attacks

@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>mcpjam · PR checks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Spline+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    /* GitHub-true neutrals, nudged warmer for life */
+    --canvas:        #f4f6fa;
+    --card:          #ffffff;
+    --border:        #d8dee4;
+    --border-soft:   #eaeef2;
+    --fg:            #1f2328;
+    --fg-muted:      #59636e;
+    --fg-faint:      #818b98;
+
+    --green:         #1a7f37;
+    --green-bg:      #dafbe1;
+    --green-bg-2:    #eaffef;
+    --green-border:  #afedb8;
+
+    /* mcpjam brand — electric indigo / violet */
+    --jam:           #5b3df5;
+    --jam-2:         #7b5cff;
+    --jam-ink:       #3a25b8;
+    --jam-bg:        #f2efff;
+    --jam-border:    #c8bdff;
+    --jam-glow:      rgba(91, 61, 245, .28);
+
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: "Spline Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --serif: "Newsreader", Georgia, serif;
+
+    --row-h: 60px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: var(--sans);
+    color: var(--fg);
+    background:
+      radial-gradient(1200px 700px at 82% -8%, #efe9ff 0%, transparent 55%),
+      radial-gradient(900px 600px at 8% 108%, #e3fbe9 0%, transparent 55%),
+      var(--canvas);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 56px 24px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* faint engineering grid behind everything */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(31,35,40,.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(31,35,40,.035) 1px, transparent 1px);
+    background-size: 38px 38px;
+    -webkit-mask-image: radial-gradient(circle at 50% 42%, #000 0%, transparent 78%);
+            mask-image: radial-gradient(circle at 50% 42%, #000 0%, transparent 78%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .stage {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 760px;
+    opacity: 0;
+    transform: translateY(14px);
+    animation: rise .7s cubic-bezier(.2,.7,.2,1) forwards;
+  }
+
+  /* ── eyebrow ────────────────────────────── */
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 4px 18px;
+    font-size: 12.5px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+    font-weight: 600;
+  }
+  .eyebrow .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 0 4px rgba(26,127,55,.14);
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+  .eyebrow .rule { flex: 1; height: 1px; background: linear-gradient(90deg, var(--border), transparent); }
+  .eyebrow .branch {
+    font-family: var(--mono);
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 12px;
+    color: var(--jam-ink);
+    background: var(--jam-bg);
+    border: 1px solid var(--jam-border);
+    padding: 2px 9px;
+    border-radius: 999px;
+  }
+
+  /* ── card ───────────────────────────────── */
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow:
+      0 1px 0 rgba(31,35,40,.04),
+      0 24px 48px -24px rgba(31,35,40,.22),
+      0 60px 90px -60px rgba(91,61,245,.20);
+  }
+
+  /* header band */
+  .summary {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 20px 24px;
+    background:
+      linear-gradient(180deg, var(--green-bg-2), var(--green-bg));
+    border-bottom: 1px solid var(--green-border);
+  }
+  .summary .check-ring {
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    background: var(--green);
+    display: grid; place-items: center;
+    flex-shrink: 0;
+    box-shadow: 0 6px 16px -6px rgba(26,127,55,.7), inset 0 0 0 1px rgba(255,255,255,.18);
+  }
+  .summary .check-ring svg { width: 21px; height: 21px; stroke: #fff; }
+  .summary h1 {
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    color: #11331c;
+  }
+  .summary p {
+    font-size: 13.5px;
+    color: #2f6e43;
+    margin-top: 2px;
+  }
+  .summary .gate {
+    margin-left: auto;
+    text-align: right;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #2f6e43;
+    line-height: 1.5;
+  }
+  .summary .gate b { color: #11331c; font-weight: 600; }
+
+  /* rows */
+  .rows { list-style: none; }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: var(--row-h);
+    padding: 0 24px;
+    border-bottom: 1px solid var(--border-soft);
+    position: relative;
+    opacity: 0;
+    transform: translateX(-10px);
+    animation: slip .5s cubic-bezier(.2,.7,.2,1) forwards;
+  }
+  .row:last-child { border-bottom: none; }
+  .row:hover { background: #fbfcfe; }
+
+  /* the highlighted required mcpjam rows get a tinted band + left rail */
+  .row.req {
+    background: linear-gradient(90deg, var(--jam-bg) 0%, #faf9ff 60%, #fff 100%);
+  }
+  .row.req::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: linear-gradient(180deg, var(--jam-2), var(--jam));
+  }
+  .row.req:hover { background: linear-gradient(90deg, #ece7ff 0%, #f7f5ff 60%, #fff 100%); }
+
+  /* status icon */
+  .ico {
+    width: 22px; height: 22px;
+    flex-shrink: 0;
+    display: grid; place-items: center;
+  }
+  .ico.ok svg { width: 18px; height: 18px; stroke: var(--green); }
+
+  /* mcpjam mark */
+  .mark {
+    width: 26px; height: 26px;
+    border-radius: 7px;
+    flex-shrink: 0;
+    display: grid; place-items: center;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 13px;
+    color: #fff;
+    background: linear-gradient(140deg, var(--jam-2), var(--jam) 70%);
+    box-shadow: 0 4px 10px -3px var(--jam-glow), inset 0 1px 0 rgba(255,255,255,.35);
+    letter-spacing: -.02em;
+  }
+
+  /* name + detail */
+  .name {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fg);
+    white-space: nowrap;
+  }
+  .name .ns { color: var(--jam-ink); }
+  .name .sl { color: var(--fg-faint); margin: 0 1px; }
+  .row.plain .name { color: var(--fg); }
+
+  .detail {
+    font-size: 13.5px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .detail .dash { color: var(--fg-faint); margin: 0 8px; }
+  .detail b { color: var(--fg); font-weight: 600; }
+
+  .spacer { flex: 1 1 auto; min-width: 8px; }
+
+  /* required pill */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    color: var(--jam-ink);
+    background: #fff;
+    border: 1px solid var(--jam-border);
+    padding: 4px 10px 4px 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    box-shadow: 0 1px 0 rgba(91,61,245,.06);
+  }
+  .pill svg { width: 11px; height: 11px; stroke: var(--jam); }
+
+  .dur {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--fg-faint);
+    width: 64px;
+    text-align: right;
+    flex-shrink: 0;
+    letter-spacing: .02em;
+  }
+
+  /* footer / merge */
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 20px 24px;
+    background: linear-gradient(180deg, #fbfcfe, #f6f8fb);
+    border-top: 1px solid var(--border);
+  }
+  .btn {
+    font-family: var(--sans);
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(180deg, #2a9e4b, #1a7f37);
+    border: 1px solid #136c2c;
+    border-radius: 8px;
+    padding: 11px 18px;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px -4px rgba(26,127,55,.5), inset 0 1px 0 rgba(255,255,255,.22);
+    transition: transform .12s ease, box-shadow .12s ease;
+  }
+  .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 18px -5px rgba(26,127,55,.55), inset 0 1px 0 rgba(255,255,255,.22); }
+  .btn:active { transform: translateY(0); }
+
+  .foot p {
+    font-family: var(--serif);
+    font-size: 15px;
+    line-height: 1.4;
+    color: var(--fg-muted);
+    font-style: italic;
+  }
+  .foot p code {
+    font-family: var(--mono);
+    font-style: normal;
+    font-size: 12.5px;
+    color: var(--jam-ink);
+    background: var(--jam-bg);
+    border: 1px solid var(--jam-border);
+    padding: 1px 6px;
+    border-radius: 5px;
+  }
+  .foot p .gp { color: var(--fg); font-weight: 600; font-style: normal; }
+
+  /* caption */
+  .caption {
+    margin: 18px 6px 0;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--fg-faint);
+    display: flex;
+    justify-content: space-between;
+    letter-spacing: .02em;
+  }
+  .caption .lock { display: inline-flex; align-items: center; gap: 6px; }
+  .caption .lock svg { width: 11px; height: 11px; stroke: var(--jam); }
+
+  /* animation timing */
+  .row:nth-child(1) { animation-delay: .34s; }
+  .row:nth-child(2) { animation-delay: .40s; }
+  .row:nth-child(3) { animation-delay: .46s; }
+  .row:nth-child(4) { animation-delay: .52s; }
+  .row:nth-child(5) { animation-delay: .58s; }
+  .row:nth-child(6) { animation-delay: .64s; }
+  .row:nth-child(7) { animation-delay: .70s; }
+  .row:nth-child(8) { animation-delay: .76s; }
+
+  @keyframes rise   { to { opacity: 1; transform: translateY(0); } }
+  @keyframes slip   { to { opacity: 1; transform: translateX(0); } }
+  @keyframes pulse  { 0%,100% { box-shadow: 0 0 0 4px rgba(26,127,55,.14);} 50% { box-shadow: 0 0 0 7px rgba(26,127,55,0);} }
+
+  @media (max-width: 680px) {
+    .detail { display: none; }
+    .summary .gate { display: none; }
+    .foot { flex-direction: column; align-items: flex-start; gap: 12px; }
+  }
+</style>
+</head>
+<body>
+  <main class="stage">
+
+    <div class="eyebrow">
+      <span class="dot"></span>
+      Continuous integration
+      <span class="rule"></span>
+      <span class="branch">feat/streamable-http → main</span>
+    </div>
+
+    <section class="panel">
+
+      <!-- summary -->
+      <header class="summary">
+        <span class="check-ring">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+        </span>
+        <div>
+          <h1>All checks have passed</h1>
+          <p>8 successful checks · 5 required by branch protection</p>
+        </div>
+        <div class="gate">
+          <b>main</b> protected<br>0 failing · 0 pending
+        </div>
+      </header>
+
+      <!-- rows -->
+      <ul class="rows">
+
+        <li class="row plain">
+          <span class="ico ok"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+          <span class="name">build</span>
+          <span class="detail"><span class="dash">—</span>compiled in <b>2 packages</b></span>
+          <span class="spacer"></span>
+          <span class="dur">2m 14s</span>
+        </li>
+
+        <li class="row plain">
+          <span class="ico ok"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+          <span class="name">test</span>
+          <span class="detail"><span class="dash">—</span><b>312 passed</b>, 0 skipped</span>
+          <span class="spacer"></span>
+          <span class="dur">4m 02s</span>
+        </li>
+
+        <!-- mcpjam / evals -->
+        <li class="row req">
+          <span class="mark">M</span>
+          <span class="name"><span class="ns">mcpjam</span><span class="sl">/</span>evals</span>
+          <span class="detail"><span class="dash">—</span><b>24/24 evals passed</b> · 0 regressions</span>
+          <span class="spacer"></span>
+          <span class="pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            REQUIRED
+          </span>
+          <span class="dur">1m 38s</span>
+        </li>
+
+        <!-- mcpjam / security -->
+        <li class="row req">
+          <span class="mark">M</span>
+          <span class="name"><span class="ns">mcpjam</span><span class="sl">/</span>security</span>
+          <span class="detail"><span class="dash">—</span><b>no tool-poisoning</b> · scopes verified</span>
+          <span class="spacer"></span>
+          <span class="pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            REQUIRED
+          </span>
+          <span class="dur">52s</span>
+        </li>
+
+        <!-- mcpjam / tool-schema -->
+        <li class="row req">
+          <span class="mark">M</span>
+          <span class="name"><span class="ns">mcpjam</span><span class="sl">/</span>tool-schema</span>
+          <span class="detail"><span class="dash">—</span><b>41 tools</b> valid against 2025-11-25</span>
+          <span class="spacer"></span>
+          <span class="pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            REQUIRED
+          </span>
+          <span class="dur">29s</span>
+        </li>
+
+        <!-- mcpjam / oauth -->
+        <li class="row req">
+          <span class="mark">M</span>
+          <span class="name"><span class="ns">mcpjam</span><span class="sl">/</span>oauth</span>
+          <span class="detail"><span class="dash">—</span>auth flow + token refresh <b>green</b></span>
+          <span class="spacer"></span>
+          <span class="pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            REQUIRED
+          </span>
+          <span class="dur">41s</span>
+        </li>
+
+        <!-- mcpjam / discovery -->
+        <li class="row req">
+          <span class="mark">M</span>
+          <span class="name"><span class="ns">mcpjam</span><span class="sl">/</span>discovery</span>
+          <span class="detail"><span class="dash">—</span><b>tools, resources &amp; prompts</b> enumerated</span>
+          <span class="spacer"></span>
+          <span class="pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            REQUIRED
+          </span>
+          <span class="dur">18s</span>
+        </li>
+
+        <!-- deploy -->
+        <li class="row plain">
+          <span class="ico ok"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+          <span class="name">deploy</span>
+          <span class="detail"><span class="dash">—</span><b>preview</b> released to staging</span>
+          <span class="spacer"></span>
+          <span class="dur">1m 18s</span>
+        </li>
+
+      </ul>
+
+      <!-- footer -->
+      <footer class="foot">
+        <button class="btn">Merge pull request</button>
+      </footer>
+
+    </section>
+
+    <div class="caption">
+      <span>github.com/mcpjam/inspector · pull/2491</span>
+      <span class="lock">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        5 required checks enforced
+      </span>
+    </div>
+
+  </main>
+</body>
+</html>

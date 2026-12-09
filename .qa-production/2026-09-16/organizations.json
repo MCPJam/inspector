@@ -1,0 +1,72 @@
+[
+  {
+    "name": "QA Pricing 2026-09-16 - New Free",
+    "description": "Dedicated internal production QA. Pricing and collaborative editing only. Created by Codex for Prathmesh; isolate all changes to this QA organization.",
+    "plan": "free",
+    "catalogPlanId": "free_v1",
+    "createdBy": "jx71ae97kyh5jdahz4h79d3hr186587p",
+    "createdAt": 1789543648509,
+    "updatedAt": 1789543648509,
+    "workosOrgSyncStatus": "pending"
+  },
+  {
+    "name": "QA Pricing 2026-09-16 - Pro",
+    "description": "Dedicated internal production QA. Pricing and collaborative editing only. Created by Codex for Prathmesh; isolate all changes to this QA organization.",
+    "plan": "free",
+    "catalogPlanId": "free_v1",
+    "createdBy": "jx71ae97kyh5jdahz4h79d3hr186587p",
+    "createdAt": 1789543648509,
+    "updatedAt": 1789543648509,
+    "workosOrgSyncStatus": "pending"
+  },
+  {
+    "name": "QA Pricing 2026-09-16 - Team",
+    "description": "Dedicated internal production QA. Pricing and collaborative editing only. Created by Codex for Prathmesh; isolate all changes to this QA organization.",
+    "plan": "free",
+    "catalogPlanId": "free_v1",
+    "createdBy": "jx71ae97kyh5jdahz4h79d3hr186587p",
+    "createdAt": 1789543648509,
+    "updatedAt": 1789543648509,
+    "workosOrgSyncStatus": "pending"
+  },
+  {
+    "name": "QA Pricing 2026-09-16 - Legacy Free",
+    "description": "Dedicated internal production QA. Pricing and collaborative editing only. Created by Codex for Prathmesh; isolate all changes to this QA organization.",
+    "plan": "free",
+    "catalogPlanId": "free_v1",
+    "createdBy": "jx71ae97kyh5jdahz4h79d3hr186587p",
+    "createdAt": 1789543648509,
+    "updatedAt": 1789543648509,
+    "workosOrgSyncStatus": "pending"
+  },
+  {
+    "name": "QA Pricing 2026-09-16 - Legacy Team",
+    "description": "Dedicated internal production QA. Pricing and collaborative editing only. Created by Codex for Prathmesh; isolate all changes to this QA organization.",
+    "plan": "free",
+    "catalogPlanId": "free_v1",
+    "createdBy": "jx71ae97kyh5jdahz4h79d3hr186587p",
+    "createdAt": 1789543648509,
+    "updatedAt": 1789543648509,
+    "workosOrgSyncStatus": "pending"
+  },
+  {
+    "name": "QA Pricing 2026-09-16 - Enterprise",
+    "description": "Dedicated internal production QA. Pricing and collaborative editing only. Created by Codex for Prathmesh; isolate all changes to this QA organization.",
+    "plan": "free",
+    "catalogPlanId": "free_v1",
+    "createdBy": "jx71ae97kyh5jdahz4h79d3hr186587p",
+    "createdAt": 1789543648509,
+    "updatedAt": 1789543648509,
+    "workosOrgSyncStatus": "pending"
+  },
+  {
+    "name": "QA Pricing 2026-09-16 - Plan Transition",
+    "description": "Dedicated internal production QA. Pricing and collaborative editing only. Created by Codex for Prathmesh; isolate all changes to this QA organization.",
+    "plan": "free",
+    "catalogPlanId": "free_v1",
+    "createdBy": "jx71ae97kyh5jdahz4h79d3hr186587p",
+    "createdAt": 1789543648509,
+    "updatedAt": 1789543648509,
+    "workosOrgSyncStatus": "pending"
+  }
+]

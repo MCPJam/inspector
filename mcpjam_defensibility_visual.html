@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MCPJam — Defensibility</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#faf9f7;
+    --ink:oklch(0.19 0.002 106);
+    --muted:oklch(0.48 0.008 97);
+    --line:oklch(0.88 0.007 97);
+    --primary:oklch(0.6832 0.1382 38.744);
+    --primary-deep:oklch(0.56 0.1382 38.744);
+    --teal:oklch(0.60 0.10 195);
+    --teal-deep:oklch(0.50 0.10 195);
+    --indigo:oklch(0.55 0.13 274);
+    --indigo-deep:oklch(0.47 0.13 274);
+    --font-display:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+    --font-serif:'Inter',ui-sans-serif,system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    font-family:var(--font-display);
+    color:var(--ink);
+    background:var(--bg);
+    -webkit-font-smoothing:antialiased;
+    display:flex;align-items:center;justify-content:center;
+    min-height:100%;
+    padding:56px 40px;
+  }
+  .wrap{width:100%;max-width:1180px;}
+
+  header{text-align:center;margin-bottom:56px;animation:fade .6s ease both;}
+  .eyebrow{
+    font-size:15px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--primary-deep);margin-bottom:22px;
+  }
+  h1{
+    font-weight:800;font-size:clamp(26px,3.4vw,40px);line-height:1.12;letter-spacing:-.025em;
+    max-width:840px;margin:0 auto;
+  }
+  h1 .w{color:var(--primary);}
+  h1 .m{color:var(--teal-deep);}
+  h1 .p{color:var(--indigo-deep);}
+
+  .pillars{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:28px;
+    animation:rise .65s .08s ease both;
+  }
+  .card{
+    position:relative;background:#fff;border:1px solid var(--line);border-radius:22px;
+    padding:36px 32px 34px;text-align:center;
+    box-shadow:0 12px 40px -24px rgba(40,30,20,.22);
+    overflow:hidden;
+  }
+  .card::before{content:"";position:absolute;top:0;left:0;right:0;height:5px;background:var(--ac);}
+  .card.w{--ac:var(--primary);--acd:var(--primary-deep);}
+  .card.m{--ac:var(--teal);--acd:var(--teal-deep);}
+  .card.p{--ac:var(--indigo);--acd:var(--indigo-deep);}
+
+  .c-role{
+    font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--acd);margin-bottom:20px;
+  }
+  .c-stat{
+    font-weight:800;font-size:clamp(40px,4.5vw,52px);line-height:1;
+    letter-spacing:-.03em;color:var(--ink);margin-bottom:7px;
+  }
+  .c-stat .unit{font-size:.42em;font-weight:700;color:var(--acd);vertical-align:super;margin-left:2px;}
+  .c-sub{
+    font-size:13.5px;font-weight:600;line-height:1.3;color:var(--muted);
+    max-width:20ch;margin:0 auto 16px;
+  }
+  .c-line{
+    font-family:var(--font-display);font-size:clamp(17px,1.8vw,20px);font-weight:600;
+    line-height:1.4;color:var(--ink);max-width:20ch;margin:0 auto;
+  }
+
+  .arrow-row{
+    display:flex;align-items:center;justify-content:center;gap:0;
+    margin-top:36px;animation:rise .7s .2s ease both;
+  }
+  .arrow-row svg{width:100%;max-width:900px;height:28px;color:var(--primary-deep);opacity:.45;}
+
+  .take{
+    margin-top:48px;text-align:center;
+    font-size:clamp(22px,2.8vw,32px);font-weight:700;
+    letter-spacing:-.025em;line-height:1.25;
+    animation:fade .8s .35s ease both;
+  }
+  .take b{color:var(--primary);}
+
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  @keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+
+  @media (max-width:820px){
+    body{padding:40px 24px;}
+    .pillars{grid-template-columns:1fr;gap:20px;}
+    .arrow-row{display:none;}
+    header{margin-bottom:40px;}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="eyebrow">Defensibility</div>
+      <h1>Testing is the <span class="w">wedge</span>. Reliability is the <span class="m">moat</span>.<br/>The release gate is the <span class="p">platform</span>.</h1>
+    </header>
+
+    <div class="pillars">
+      <div class="card w">
+        <div class="c-role">The wedge</div>
+        <div class="c-stat">15,000<span class="unit">+</span></div>
+        <div class="c-sub">Unique AI client configurations</div>
+        <p class="c-line">First-mover, kept current as every client evolves</p>
+      </div>
+
+      <div class="card m">
+        <div class="c-role">The moat</div>
+        <div class="c-stat">25,000<span class="unit">+</span></div>
+        <div class="c-sub">MCP servers tested</div>
+        <p class="c-line">Reliability data no rival can replicate</p>
+      </div>
+
+      <div class="card p">
+        <div class="c-role">The platform</div>
+        <div class="c-stat">Enterprise</div>
+        <div class="c-sub">In production CI/CD</div>
+        <p class="c-line">Live at Asana &amp; Bright Data</p>
+      </div>
+    </div>
+
+    <div class="arrow-row" aria-hidden="true">
+      <svg viewBox="0 0 900 28" fill="none">
+        <path d="M0 14h820M820 14l-14-10M820 14l-14 10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M300 14h300M600 14l-14-10M600 14l-14 10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <p class="take">The control point for <b>shipping software into agents</b></p>
+  </div>
+</body>
+</html>

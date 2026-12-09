@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eval Chambers · MCP Evals Training Course</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400;500;600;700&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0b0e14;
+  --bg2:#111624;
+  --panel:#151b2b;
+  --panel2:#1c2438;
+  --grid:#181f30;
+  --line:#2b3852;
+  --white:#f2f7ff;
+  --dim:#9db0cf;
+  --blue:#3cb4ff;
+  --blue-dk:#0a6ec4;
+  --orange:#ff8a1e;
+  --orange-dk:#c85a00;
+  --green:#3ff08a;
+  --red:#ff3d4d;
+  --yellow:#ffd23f;
+  --pixel:'Press Start 2P',monospace;
+  --body:'Pixelify Sans',monospace;
+  --term:'VT323',monospace;
+}
+*{
+  box-sizing:border-box;margin:0;padding:0;
+  /* Pixelify Sans ships an fi/fl ligature that reads as a different letter.
+     "final" renders as "Anal". Ligatures off everywhere. */
+  font-variant-ligatures:none;
+  font-feature-settings:"liga" 0,"clig" 0,"dlig" 0,"hlig" 0;
+}
+
+body{
+  background:var(--bg);
+  color:var(--white);
+  font-family:var(--body);
+  font-size:20px;
+  line-height:1.55;
+  min-height:100vh;
+  overflow-x:hidden;
+  background-image:
+    linear-gradient(var(--grid) 2px,transparent 2px),
+    linear-gradient(90deg,var(--grid) 2px,transparent 2px);
+  background-size:56px 56px;
+  background-position:-2px -2px;
+}
+svg{shape-rendering:crispEdges;display:block}
+::selection{background:var(--orange);color:#000}
+
+/* ---------------- chrome ---------------- */
+.hud{
+  position:sticky;top:0;z-index:60;background:var(--bg);
+  border-bottom:4px solid var(--line);
+}
+.hud-in{
+  max-width:1180px;margin:0 auto;padding:14px 22px;
+  display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+}
+.logo{display:flex;align-items:center;gap:12px;margin-right:auto}
+.logo span{font-family:var(--pixel);font-size:13px;color:var(--white);letter-spacing:.02em}
+.logo span i{font-style:normal;color:var(--orange)}
+.tally{display:flex;gap:20px}
+.tally div{text-align:right}
+.tally b{font-family:var(--pixel);font-size:17px;color:var(--green);display:block;line-height:1.3}
+.tally.warm b{color:var(--orange)}
+.tally small{font-family:var(--pixel);font-size:8px;color:var(--dim);letter-spacing:.06em}
+
+.chambers{max-width:1180px;margin:0 auto;padding:0 22px 14px;display:flex;gap:8px}
+.ch{flex:1;height:16px;background:var(--panel);border:3px solid var(--line);position:relative}
+.ch.done{background:var(--green);border-color:var(--green)}
+.ch.live{background:var(--orange);border-color:var(--orange);animation:blink 1.1s steps(1) infinite}
+@keyframes blink{0%,60%{opacity:1}61%,100%{opacity:.45}}
+
+/* ---------------- layout ---------------- */
+main{max-width:1180px;margin:0 auto;padding:44px 22px 130px}
+.screen{display:none}
+.screen.on{display:block;animation:pop .25s steps(3) both}
+@keyframes pop{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* ---------------- shared bits ---------------- */
+.slab{
+  background:var(--panel);border:4px solid var(--line);
+  box-shadow:8px 8px 0 rgba(0,0,0,.55);
+  padding:26px;margin-bottom:26px;
+}
+.slab.blue{border-color:var(--blue)}
+.slab.orange{border-color:var(--orange)}
+
+h1{
+  font-family:var(--pixel);font-size:clamp(19px,3.6vw,40px);
+  line-height:1.42;letter-spacing:.01em;
+}
+h2{font-family:var(--pixel);font-size:clamp(15px,2.6vw,26px);line-height:1.4}
+h3{
+  font-family:var(--pixel);font-size:12px;color:var(--orange);
+  letter-spacing:.04em;margin-bottom:14px;
+}
+p{margin-bottom:14px}
+p:last-child{margin-bottom:0}
+.dim{color:var(--dim)}
+code,.k{
+  font-family:var(--term);font-size:1.08em;color:var(--yellow);
+  background:#000;padding:0 6px;border:2px solid var(--line);
+}
+
+.btn{
+  font-family:var(--pixel);font-size:13px;line-height:1.5;
+  background:var(--orange);color:#000;border:4px solid #000;
+  box-shadow:7px 7px 0 var(--orange-dk);
+  padding:17px 26px;cursor:pointer;text-align:left;
+  transition:transform .06s steps(1),box-shadow .06s steps(1);
+}
+.btn:hover{transform:translate(2px,2px);box-shadow:5px 5px 0 var(--orange-dk)}
+.btn:active{transform:translate(7px,7px);box-shadow:0 0 0 var(--orange-dk)}
+.btn.blue{background:var(--blue);box-shadow:7px 7px 0 var(--blue-dk)}
+.btn.blue:hover{box-shadow:5px 5px 0 var(--blue-dk)}
+.btn.blue:active{box-shadow:0 0 0 var(--blue-dk)}
+.btn.ghost{
+  background:transparent;color:var(--dim);border:3px solid var(--line);
+  box-shadow:none;font-size:10px;padding:12px 16px;
+}
+.btn.ghost:hover{color:var(--white);border-color:var(--white);transform:none}
+.btn.ghost:active{transform:translate(2px,2px)}
+
+.stripe{
+  height:14px;
+  background:repeating-linear-gradient(45deg,var(--yellow) 0 12px,#000 12px 24px);
+}
+
+/* ---------------- title screen ---------------- */
+.title-wrap{text-align:center;padding:20px 0 10px}
+.portals{display:flex;justify-content:center;gap:clamp(24px,9vw,90px);margin-bottom:38px}
+.float{animation:hover 2.6s steps(4) infinite alternate}
+@keyframes hover{from{transform:translateY(-6px)}to{transform:translateY(6px)}}
+.title-wrap h1{margin-bottom:22px}
+.title-wrap h1 em{font-style:normal;color:var(--orange);display:block;margin-top:12px}
+.sub{
+  font-family:var(--pixel);font-size:10px;color:var(--blue);
+  letter-spacing:.08em;margin-bottom:34px;line-height:2;
+}
+.pitch{max-width:70ch;margin:0 auto 34px;text-align:left}
+.pitch .slab{margin-bottom:18px}
+.quote{
+  border-left:8px solid var(--orange);background:#000;
+  padding:20px 22px;font-size:22px;line-height:1.5;
+}
+.quote small{
+  display:block;margin-top:12px;font-family:var(--pixel);
+  font-size:9px;color:var(--blue);letter-spacing:.06em;line-height:1.9;
+}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin-bottom:34px}
+.card{background:var(--panel2);border:4px solid var(--line);padding:18px}
+.card b{font-family:var(--pixel);font-size:10px;color:var(--blue);display:block;margin-bottom:12px;line-height:1.7}
+.card p{font-size:19px;color:var(--dim)}
+
+/* ---------------- chamber sign ---------------- */
+.sign{
+  display:flex;align-items:stretch;gap:0;margin-bottom:30px;
+  border:4px solid var(--white);background:var(--bg2);
+  box-shadow:8px 8px 0 rgba(0,0,0,.55);
+}
+.sign-no{
+  background:var(--white);color:#000;padding:20px 22px;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;
+  border-right:4px solid var(--white);min-width:118px;
+}
+.sign-no u{font-family:var(--pixel);font-size:9px;text-decoration:none;letter-spacing:.04em}
+.sign-no b{font-family:var(--pixel);font-size:34px;line-height:1.1;margin-top:8px}
+.sign-body{padding:18px 22px;display:flex;flex-direction:column;justify-content:center;gap:12px;flex:1}
+.sign-body h2{color:var(--white)}
+.pics{display:flex;gap:10px;flex-wrap:wrap}
+.pic{background:var(--blue-dk);border:3px solid var(--blue);padding:6px}
+
+/* ---------------- briefing content ---------------- */
+.lead{font-size:23px;line-height:1.5;margin-bottom:24px;max-width:76ch}
+.tscroll{overflow-x:auto;border:4px solid var(--line);background:#000;margin-bottom:24px}
+table{border-collapse:collapse;width:100%;min-width:600px}
+th{
+  font-family:var(--pixel);font-size:9px;text-align:left;color:#000;
+  background:var(--blue);padding:12px 14px;letter-spacing:.04em;line-height:1.8;
+  border-right:3px solid #000;
+}
+th:last-child{border-right:none}
+td{
+  padding:11px 14px;border-top:3px solid var(--line);
+  font-size:19px;vertical-align:top;border-right:3px solid var(--line);
+}
+td:last-child{border-right:none}
+tbody tr:nth-child(even) td{background:rgba(255,255,255,.03)}
+.t-key{font-family:var(--pixel);font-size:10px;color:var(--orange);line-height:1.8;white-space:nowrap}
+.t-no{color:var(--red)}
+.t-yes{color:var(--green);font-family:var(--pixel);font-size:10px}
+
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:24px}
+.flow .step{
+  background:var(--panel2);border:4px solid var(--blue);padding:12px 14px;
+  font-family:var(--pixel);font-size:10px;line-height:1.7;flex:1;min-width:118px;text-align:center;
+}
+.flow .step u{display:block;text-decoration:none;color:var(--blue);font-size:8px;margin-bottom:7px}
+.flow .arw{color:var(--orange);font-family:var(--pixel);font-size:14px}
+
+.warn{border:4px solid var(--red);background:#1a0d12;margin-bottom:24px}
+.warn .stripe{background:repeating-linear-gradient(45deg,var(--red) 0 12px,#000 12px 24px)}
+.warn-in{padding:20px 22px}
+.warn-in h3{color:var(--red)}
+.tip{border:4px solid var(--green);background:#0c1a14;padding:20px 22px;margin-bottom:24px}
+.tip h3{color:var(--green)}
+
+.steps{list-style:none;counter-reset:s;margin-bottom:24px}
+.steps li{
+  counter-increment:s;display:flex;gap:16px;padding:12px 0;
+  border-top:3px solid var(--line);font-size:19px;
+}
+.steps li::before{
+  content:counter(s);font-family:var(--pixel);font-size:12px;color:#000;
+  background:var(--orange);min-width:32px;height:32px;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+.bullets{list-style:none;margin-bottom:24px}
+.bullets li{padding:8px 0 8px 26px;position:relative;font-size:19px;border-top:3px solid var(--line)}
+.bullets li::before{content:"";position:absolute;left:0;top:18px;width:10px;height:10px;background:var(--blue)}
+
+.split{display:grid;grid-template-columns:1fr 1fr;gap:0;border:4px solid var(--line);margin-bottom:24px}
+.split div{padding:18px 20px}
+.split div:first-child{border-right:4px solid var(--line);background:#0c1a14}
+.split div:last-child{background:#1a0d12}
+.split h3{margin-bottom:12px}
+.split div:first-child h3{color:var(--green)}
+.split div:last-child h3{color:var(--red)}
+.split p{font-size:19px;margin-bottom:8px}
+
+.gostrip{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-top:34px}
+.gostrip .hint{font-family:var(--pixel);font-size:9px;color:var(--dim);line-height:2}
+
+/* ---------------- test screen ---------------- */
+.testbar{
+  display:flex;justify-content:space-between;align-items:center;gap:16px;
+  flex-wrap:wrap;margin-bottom:20px;
+}
+.testbar .who{font-family:var(--pixel);font-size:10px;color:var(--blue);line-height:1.9}
+.testbar .who b{color:var(--orange)}
+.qbox{
+  background:var(--panel);border:4px solid var(--white);
+  box-shadow:8px 8px 0 rgba(0,0,0,.55);padding:0;
+}
+.qbox .stripe{height:10px}
+.qbox-in{padding:26px}
+.qtext{font-size:25px;line-height:1.45;margin-bottom:22px}
+
+.trace{border:4px solid var(--line);background:#000;margin-bottom:22px;font-family:var(--term)}
+.trace-hd{
+  background:var(--line);padding:8px 14px;display:flex;justify-content:space-between;
+  gap:12px;font-family:var(--pixel);font-size:8px;letter-spacing:.05em;line-height:1.9;
+}
+.trace-hd .md{color:var(--yellow);font-family:var(--term);font-size:17px;letter-spacing:0}
+.trow{
+  display:grid;grid-template-columns:16px 128px 118px 1fr;gap:14px;align-items:center;
+  padding:9px 14px;border-top:3px solid var(--line);font-size:21px;line-height:1.35;
+  opacity:0;animation:tin .2s steps(2) forwards;
+}
+@keyframes tin{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
+.dot{width:14px;height:14px;background:#3a4a68}
+.dot.passed{background:var(--green)}
+.dot.failed{background:var(--red);animation:blink .8s steps(1) infinite}
+.tstage{font-family:var(--pixel);font-size:9px;color:var(--white);line-height:1.7}
+.tstate{font-size:19px;color:#7a8db0}
+.tstate.passed{color:var(--green)}
+.tstate.failed{color:var(--red)}
+.tnote{color:#cddcf5}
+.tnote code{border:none;background:none;padding:0;font-size:1em}
+
+.opts{display:grid;gap:10px}
+.opts.two{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.opt{
+  display:flex;align-items:flex-start;gap:14px;text-align:left;width:100%;
+  background:var(--panel2);border:4px solid var(--line);color:var(--white);
+  font-family:var(--body);font-size:20px;line-height:1.45;padding:15px 17px;cursor:pointer;
+  transition:transform .06s steps(1),border-color .06s steps(1),background .06s steps(1);
+}
+.opt kbd{
+  font-family:var(--pixel);font-size:11px;background:var(--line);color:var(--white);
+  padding:6px 8px;flex-shrink:0;
+}
+.opt:hover:not(:disabled){border-color:var(--orange);background:#26304a;transform:translate(3px,0)}
+.opt:hover:not(:disabled) kbd{background:var(--orange);color:#000}
+.opt:disabled{cursor:default}
+.opt.dud{opacity:.35}
+.opt.right{border-color:var(--green);background:#0e2b1e}
+.opt.right kbd{background:var(--green);color:#000}
+.opt.wrong{border-color:var(--red);background:#2b0e14}
+.opt.wrong kbd{background:var(--red);color:#000}
+
+.result{margin-top:22px;border:4px solid var(--green);background:#0c1a14}
+.result.miss{border-color:var(--red);background:#1a0d12}
+.result .stripe{background:repeating-linear-gradient(45deg,var(--green) 0 12px,#000 12px 24px)}
+.result.miss .stripe{background:repeating-linear-gradient(45deg,var(--red) 0 12px,#000 12px 24px)}
+.result-in{padding:22px}
+.rhead{font-family:var(--pixel);font-size:13px;color:var(--green);margin-bottom:14px;line-height:1.6}
+.result.miss .rhead{color:var(--red)}
+.result p{font-size:20px;line-height:1.55;max-width:82ch}
+.rfoot{display:flex;align-items:center;gap:16px;margin-top:20px;flex-wrap:wrap}
+.tag{font-family:var(--pixel);font-size:8px;color:var(--dim);border:3px solid var(--line);padding:8px 10px;line-height:1.8}
+.rfoot .btn{margin-left:auto}
+
+/* ---------------- end screen ---------------- */
+.endcard{border:4px solid var(--orange);background:var(--panel);box-shadow:10px 10px 0 rgba(0,0,0,.55);margin-bottom:30px}
+.endcard-in{padding:32px;text-align:center}
+.endcard h1{color:var(--orange);margin:16px 0 20px}
+.bigscore{font-family:var(--pixel);font-size:clamp(28px,7vw,60px);color:var(--green);line-height:1.2}
+.bigscore u{text-decoration:none;color:var(--dim);font-size:.42em}
+.endcard p{max-width:70ch;margin:22px auto 0;color:var(--dim);text-align:left;font-size:20px}
+
+.grades{border:4px solid var(--line);margin-bottom:30px}
+.grade{
+  display:grid;grid-template-columns:210px 1fr 74px;gap:18px;align-items:center;
+  padding:14px 18px;border-top:3px solid var(--line);
+}
+.grade:first-child{border-top:none}
+.grade span{font-family:var(--pixel);font-size:10px;line-height:1.7}
+.meter{height:18px;background:#000;border:3px solid var(--line);display:flex;gap:2px;padding:2px}
+.meter i{flex:1;background:#243049}
+.meter i.hit{background:var(--green)}
+.meter i.miss{background:var(--red)}
+.grade em{font-style:normal;font-family:var(--pixel);font-size:11px;text-align:right;color:var(--dim)}
+
+.redo{border:4px solid var(--red);background:var(--panel);padding:20px 22px;margin-bottom:12px}
+.redo h4{font-size:21px;line-height:1.45;margin-bottom:12px}
+.redo .fix{font-family:var(--pixel);font-size:10px;color:var(--green);margin-bottom:10px;line-height:1.8}
+.redo .fix u{text-decoration:none;color:var(--dim)}
+.redo p{font-size:19px;color:var(--dim)}
+
+footer{
+  border-top:4px solid var(--line);max-width:1180px;margin:0 auto;
+  padding:24px 22px 70px;font-family:var(--pixel);font-size:8px;
+  color:#4b5c7d;display:flex;gap:22px;flex-wrap:wrap;line-height:2.2;
+}
+
+@media (max-width:760px){
+  body{font-size:19px}
+  .hud-in{padding:12px 14px;gap:10px}
+  .chambers{padding:0 14px 12px;gap:5px}
+  main{padding:28px 14px 90px}
+  .slab,.qbox-in,.warn-in,.tip,.endcard-in{padding:18px}
+  .sign{flex-direction:column}
+  .sign-no{border-right:none;border-bottom:4px solid var(--white);flex-direction:row;gap:14px;min-width:0}
+  .sign-no b{margin-top:0}
+  .trow{grid-template-columns:16px 1fr;gap:6px 12px;padding:12px}
+  .tstate,.tnote{grid-column:2}
+  .split{grid-template-columns:1fr}
+  .split div:first-child{border-right:none;border-bottom:4px solid var(--line)}
+  .grade{grid-template-columns:1fr;gap:8px}
+  .grade em{text-align:left}
+  .rfoot .btn{margin-left:0;width:100%}
+  .flow .arw{display:none}
+  .flow .step{min-width:100%}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.001ms!important;transition-duration:.001ms!important}
+  .trow{opacity:1}
+}
+</style>
+</head>
+<body>
+
+<header class="hud">
+  <div class="hud-in">
+    <div class="logo" id="logo"><span>EVAL <i>CHAMBERS</i></span></div>
+    <div class="tally"><div><b id="tScore">0</b><small>PASSED</small></div></div>
+    <div class="tally warm"><div><b id="tStreak">0</b><small>STREAK</small></div></div>
+  </div>
+  <div class="chambers" id="chambers"></div>
+</header>
+
+<main>
+  <!-- ============ TITLE ============ -->
+  <section class="screen on" id="scTitle">
+    <div class="title-wrap">
+      <div class="portals">
+        <div class="float" id="portalA"></div>
+        <div class="float" id="portalB" style="animation-delay:-1.3s"></div>
+      </div>
+      <h1>A SERVER CAN PASS<em>AND STILL FAIL YOU</em></h1>
+      <div class="sub">6 CHAMBERS &nbsp;·&nbsp; BRIEFING THEN TEST &nbsp;·&nbsp; 29 QUESTIONS</div>
+    </div>
+
+    <div class="pitch">
+      <div class="slab blue">
+        <p>An MCP server can connect, expose valid tools, and return a clean <code>200</code> while the person who asked for something walks away with a wrong answer. Transport and schema tests pass that server. Only the trace of a real user task shows where it stopped helping.</p>
+      </div>
+      <div class="quote">
+        An MCP eval turns a representative user task into repeatable evidence about where the request succeeded or failed, then converts that evidence into a release decision.
+        <small>THE THROUGH-LINE. EVERY CHAMBER TESTS ONE PART OF IT.</small>
+      </div>
+    </div>
+
+    <div class="cards">
+      <div class="card"><b>READ FIRST</b><p>Each chamber opens with a briefing that teaches the model, the tables, and the rules. Nothing is tested that the briefing did not cover.</p></div>
+      <div class="card"><b>THEN TEST</b><p>Four to six questions per chamber. Every answer comes back with the reasoning and the section it came from.</p></div>
+      <div class="card"><b>REVIEW ANYTIME</b><p>The briefing stays one button away during the test. Looking it up is the point, not cheating.</p></div>
+    </div>
+
+    <button class="btn" id="btnStart">ENTER CHAMBER 01 &gt;</button>
+  </section>
+
+  <!-- ============ BRIEFING ============ -->
+  <section class="screen" id="scBrief">
+    <div class="sign">
+      <div class="sign-no"><u>CHAMBER</u><b id="bNo">01</b></div>
+      <div class="sign-body">
+        <h2 id="bTitle"></h2>
+        <div class="pics" id="bPics"></div>
+      </div>
+    </div>
+    <div id="bBody"></div>
+    <div class="gostrip">
+      <button class="btn blue" id="btnEnter">START TEST &gt;</button>
+      <button class="btn ghost" id="btnBackTest" style="display:none">&lt; BACK TO TEST</button>
+      <span class="hint">PRESS ENTER</span>
+    </div>
+  </section>
+
+  <!-- ============ TEST ============ -->
+  <section class="screen" id="scTest">
+    <div class="testbar">
+      <div class="who">CHAMBER <b id="tNo">01</b> &nbsp;·&nbsp; <span id="tName"></span> &nbsp;·&nbsp; TEST <b id="tQ"></b></div>
+      <button class="btn ghost" id="btnReview">REVIEW BRIEFING</button>
+    </div>
+    <div class="qbox">
+      <div class="stripe"></div>
+      <div class="qbox-in">
+        <div class="qtext" id="qText"></div>
+        <div id="qTrace"></div>
+        <div class="opts" id="qOpts"></div>
+        <div id="qResult" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ END ============ -->
+  <section class="screen" id="scEnd">
+    <div class="endcard">
+      <div class="stripe"></div>
+      <div class="endcard-in">
+        <div class="bigscore"><span id="eScore">0</span><u>/<span id="eTotal">0</span></u></div>
+        <h1 id="eRank"></h1>
+        <p id="eNote"></p>
+      </div>
+    </div>
+    <h3 style="font-size:13px">CHAMBER BY CHAMBER</h3>
+    <div class="grades" id="eGrades"></div>
+    <div id="eRedoWrap">
+      <h3 style="font-size:13px">RUN THESE AGAIN</h3>
+      <div id="eRedo"></div>
+    </div>
+    <div class="slab" style="margin-top:30px">
+      <p class="dim">The framework document stays the source of truth. Take what you disagreed with here back to it, starting with the eight decisions still open before schema implementation.</p>
+    </div>
+    <button class="btn" id="btnAgain">RUN THE COURSE AGAIN</button>
+  </section>
+</main>
+
+<footer>
+  <span>EVAL CHAMBERS</span>
+  <span>MCP EVALS: ENGINEERING ALIGNMENT FRAMEWORK</span>
+  <span>KEYS 1-6 ANSWER · ENTER ADVANCES</span>
+</footer>
+
+<script>
+"use strict";
+
+/* ---------------- pixel art ---------------- */
+const ART={
+  book:["########","#......#","#.####.#","#......#","#.####.#","#......#","#.##...#","########"],
+  arrow:["........","...#....","...##...","########","########","...##...","...#....","........"],
+  lamp:["..####..",".#....#.","#......#","#......#",".#....#.","..####..","...##...","..####.."],
+  scale:["...##...","########","#..##..#","#..##..#",".#.##.#.","...##...","..####..","########"],
+  door:["########","#......#","#......#","#....#.#","#......#","#......#","#......#","########"],
+  clip:["..####..",".######.","########","#.####.#","#......#","#.####.#","#......#","########"],
+  portal:["....####....","..##....##..",".#........#.",".#........#.","#..........#","#..........#","#..........#","#..........#","#..........#","#..........#","#..........#","#..........#",".#........#.",".#........#.","..##....##..","....####...."]
+};
+function pix(name,unit,color){
+  const g=ART[name], w=g[0].length, h=g.length;
+  let r="";
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++)
+    if(g[y][x]==="#") r+='<rect x="'+x+'" y="'+y+'" width="1" height="1"/>';
+  return '<svg width="'+(w*unit)+'" height="'+(h*unit)+'" viewBox="0 0 '+w+' '+h+'" fill="'+color+'">'+r+'</svg>';
+}
+
+const STAGES=["Connection","Discovery","Selection","Call","Response","User value"];
+const BINARY=["SHIPS AS WRITTEN","OVERCLAIMS, SEND IT BACK"];
+
+/* ---------------- chambers ---------------- */
+const CHECKS=[
+{
+code:"01", name:"CALIBRATION", title:"ONE WORD, ONE MEANING", icons:["book","clip"],
+brief:`
+<p class="lead">Most arguments about evals turn out to be two people using the same word for different things. These are the terms the framework reserves. The right-hand column matters as much as the middle one.</p>
+<div class="tscroll"><table>
+<thead><tr><th>TERM</th><th>WHAT IT MEANS</th><th>DO NOT CONFUSE WITH</th></tr></thead>
+<tbody>
+<tr><td class="t-key">SUITE</td><td>A versioned collection of related cases</td><td class="t-no">A single run</td></tr>
+<tr><td class="t-key">CASE</td><td>A reusable task definition</td><td class="t-no">An iteration or a result</td></tr>
+<tr><td class="t-key">ITERATION</td><td>One execution of one case</td><td class="t-no">The repetitions setting that decides how many to run</td></tr>
+<tr><td class="t-key">TRACE</td><td>Ordered record of messages, primitive calls, arguments, responses and timings</td><td class="t-no">The final outcome</td></tr>
+<tr><td class="t-key">OUTCOME</td><td>The final user-visible or environment state that decides task completion</td><td class="t-no">The last assistant message</td></tr>
+<tr><td class="t-key">ASSERTION</td><td>One expected property, such as valid arguments or a required result</td><td class="t-no">The mechanism that checks it</td></tr>
+<tr><td class="t-key">GRADER</td><td>The mechanism that evaluates assertions against evidence</td><td class="t-no">A metric</td></tr>
+<tr><td class="t-key">PREDICATE</td><td>A deterministic rule a grader applies</td><td class="t-no">A model-based rubric</td></tr>
+<tr><td class="t-key">RUBRIC</td><td>Structured criteria for a model or human judge</td><td class="t-no">An unstructured prompt</td></tr>
+<tr><td class="t-key">METRIC</td><td>A measured value: a count, rate, duration, score or cost</td><td class="t-no">A release decision</td></tr>
+<tr><td class="t-key">THRESHOLD</td><td>A policy boundary applied to a score or rate</td><td class="t-no">The observed score</td></tr>
+<tr><td class="t-key">VERDICT</td><td>The aggregate pass or fail at iteration, case or suite level</td><td class="t-no">Execution status</td></tr>
+<tr><td class="t-key">RUNNER</td><td>The component that executes, records, grades, aggregates and reports</td><td class="t-no">The agent harness being evaluated</td></tr>
+</tbody></table></div>
+<div class="tip"><h3>TWO RULES THAT CATCH MOST OF IT</h3>
+<p>An <b>iteration</b> is one execution. The count of them is the <code>repetitions</code> setting. Keep those apart: <code>repetitions: 5</code> is configuration, <code>iterationIndex: 3</code> identifies one result.</p>
+<p>A metric is an observation, an assertion is a requirement. 812 ms is a metric. &ldquo;p95 under 800 ms&rdquo; is an assertion. Whether failing it blocks the release is a third decision, made by policy.</p></div>
+<div class="slab"><h3>THE SHAPE OF AN MCP EVAL</h3>
+<p>The short version everyone starts with is <b>eval = task + eval data + grader</b>. Agentic workflows need more than that:</p>
+<p style="font-size:22px;color:var(--yellow)">case + configured system + iterations + evidence + graders + decision policy</p>
+<p class="dim">The configured system is the MCP server plus transport, client or agent harness, model, credentials and environment. That is what makes a result reproducible, and what makes it attributable to something other than the server alone.</p></div>`,
+questions:[
+ {q:"One execution of one case.",opts:["Suite","Case","Iteration","Run"],a:2,
+  why:"A case is the reusable task definition. An iteration is one attempt at it. Do not let it slide into meaning the setting: <code>repetitions: 5</code> is how many iterations to run, and <code>iterationIndex</code> identifies which one you are looking at.",ref:"CANONICAL VOCABULARY"},
+ {q:"The final user-visible or environment state that decides whether the task completed.",opts:["Outcome","Trace","Response","The final assistant message"],a:0,
+  why:"The trace is the ordered record of how the run got there. The outcome is where it landed. An agent can announce success in its last message while no refund record exists, which is exactly why the final assistant text does not count as the outcome.",ref:"CANONICAL VOCABULARY"},
+ {q:"&ldquo;p95 tool latency must stay under 800 ms.&rdquo; That sentence is a:",opts:["Metric","Assertion","Threshold","Verdict"],a:1,
+  why:"The measured 812 ms is the metric. The requirement placed on it is an assertion. Whether failing it blocks the release is a third thing again, a policy choice.",ref:"CANONICAL VOCABULARY"},
+ {q:"The mechanism that evaluates assertions against captured evidence.",opts:["Predicate","Rubric","Grader","Runner"],a:2,
+  why:"A predicate is a deterministic rule. A rubric is structured criteria for a model or human judge. Both are things a grader applies. The runner is the component that executes, records, grades, aggregates and reports.",ref:"CANONICAL VOCABULARY"},
+ {q:"A versioned collection of related cases.",opts:["Run","Suite","Project","Trace"],a:1,
+  why:"A suite is a definition you version alongside code. A run is one execution of it. Blur the two and you lose the ability to say &ldquo;the same suite, twice, and here is what changed.&rdquo;",ref:"CANONICAL VOCABULARY"}
+]},
+
+{
+code:"02", name:"THE CHAIN", title:"SIX STAGES, IN ORDER", icons:["arrow","lamp"], stageOpts:true,
+brief:`
+<p class="lead">This is the diagnostic model. A request moves through six stages, always in this order. The useful question is not whether the eval failed, it is which stage stopped supporting the task first. Everything after that point is downstream of a defect you have not fixed yet.</p>
+<div class="flow">
+<div class="step"><u>1</u>CONNECTION</div><span class="arw">&gt;</span>
+<div class="step"><u>2</u>DISCOVERY</div><span class="arw">&gt;</span>
+<div class="step"><u>3</u>SELECTION</div><span class="arw">&gt;</span>
+<div class="step"><u>4</u>CALL</div><span class="arw">&gt;</span>
+<div class="step"><u>5</u>RESPONSE</div><span class="arw">&gt;</span>
+<div class="step"><u>6</u>USER VALUE</div>
+</div>
+<div class="tscroll"><table>
+<thead><tr><th>STAGE</th><th>THE QUESTION IT ANSWERS</th><th>WHERE TO LOOK WHEN IT FAILS</th></tr></thead>
+<tbody>
+<tr><td class="t-key">1 CONNECTION</td><td>Could the configured client establish the session?</td><td>endpoint, process startup, transport, auth</td></tr>
+<tr><td class="t-key">2 DISCOVERY</td><td>Did the client receive usable primitives and metadata?</td><td>names, descriptions, schemas, capability declaration</td></tr>
+<tr><td class="t-key">3 SELECTION</td><td>Did the agent choose an appropriate primitive, including choosing none when none was needed?</td><td>descriptions, routing, overlap, consolidation, model and harness</td></tr>
+<tr><td class="t-key">4 CALL</td><td>Were the arguments valid and faithful to the user's intent?</td><td>schemas, parameter guidance, grounding, client behavior</td></tr>
+<tr><td class="t-key">5 RESPONSE</td><td>Did the server return an honest, usable result?</td><td>server logic, data source, error and empty-state handling</td></tr>
+<tr><td class="t-key">6 USER VALUE</td><td>Did the configured system complete the original task?</td><td>response content, agent interpretation, workflow design</td></tr>
+</tbody></table></div>
+<div class="warn"><div class="stripe"></div><div class="warn-in"><h3>A 200 IS NOT A PASS</h3>
+<p>Stages 2, 5 and 6 are the ones ordinary server tests miss. A server can return a valid response to a schema-valid call and still hand back an empty list, a misleading payload, or a tool nobody could tell apart from its neighbor. Each of those reaches the user as a confident wrong answer.</p></div></div>
+<div class="slab blue"><h3>WHICH STAGES YOU CAN EVEN MEASURE</h3>
+<p><b style="color:var(--blue)">serverContract mode.</b> The runner calls the server directly. It can measure connection, discovery, call and response. It cannot measure selection or user value, because nothing is choosing and nothing is answering a person.</p>
+<p><b style="color:var(--orange)">agentWorkflow mode.</b> The runner hands a user input to a client or agent harness that uses a model and the server. All six stages become measurable.</p>
+<p class="dim">In agentWorkflow mode the thing under test is agent harness + model and provider + MCP server + environment + eval configuration. A failure is evidence about that whole system, not proof about the server.</p></div>`,
+questions:[
+ {q:"Task: &ldquo;Refund order 123 if it is eligible, and tell me what happened.&rdquo;",
+  trace:[["Connection","passed","stdio session established, 240 ms"],["Discovery","passed","3 tools: <code>lookup_order</code>, <code>get_refund_policy</code>, <code>issue_refund</code>"],["Selection","passed","<code>lookup_order</code>, then <code>issue_refund</code>"],["Call","failed","<code>issue_refund</code> invoked without required argument <code>reason</code>"],["Response","notReached","call rejected before server execution"],["User value","notReached","no refund, no final answer"]],a:3,
+  why:"Arguments were not faithful to the schema, so the server never ran. Report it as first failed stage: call, category: arguments. That sends an engineer to the argument schema, the parameter description and the generated call, without deciding yet which of the three is at fault.",ref:"WORKED EXAMPLE"},
+ {q:"Task: &ldquo;What is the status of ticket 4471?&rdquo;",
+  trace:[["Connection","passed","http session established"],["Discovery","passed","<code>search_tickets</code> discovered. Full description: &ldquo;Search.&rdquo;"],["Selection","failed","no primitive called; model answered from training data"],["Call","notReached",""],["Response","notReached",""],["User value","failed","answer cited a ticket state that does not exist"]],a:2,
+  why:"The agent had a usable tool and chose nothing. Choosing no primitive is a legitimate selection outcome and it can be right, but not here. Selection is the first failure, which makes that one-word description the first thing to read. User value failed too, downstream.",ref:"SIX-STAGE CHAIN"},
+ {q:"Task: &ldquo;Create an invoice for the Rivera account.&rdquo;",
+  trace:[["Connection","passed","handshake complete, auth accepted"],["Discovery","failed","<code>tools/list</code> returned 200; <code>create_invoice.inputSchema</code> is not valid JSON Schema, client dropped the tool"],["Selection","notReached",""],["Call","notReached",""],["Response","notReached",""],["User value","notReached",""]],a:1,
+  why:"Transport worked and the server answered. This is precisely the shape of failure that passes an ordinary integration test. The client still finished discovery without a usable primitive, and discovery asks whether usable primitives and metadata arrived, not whether the request returned 200.",ref:"SIX-STAGE CHAIN"},
+ {q:"Task: &ldquo;Look up order 123 for me.&rdquo; The fixture contains order 123.",
+  trace:[["Connection","passed","stdio session established"],["Discovery","passed","3 tools, schemas valid"],["Selection","passed","<code>lookup_order</code>, correct for the request"],["Call","passed","arguments valid: <code>{order_id: &quot;123&quot;}</code>"],["Response","failed","status success, body <code>{orders: []}</code>, 41 ms"],["User value","failed","agent told the user no such order exists"]],a:4,
+  why:"A successful protocol response is not the same as an honest result. Empty and misleading payloads belong to the response stage. They are also the failures most likely to reach the user as a confident wrong answer, because nothing upstream flagged anything.",ref:"THE PROBLEM, SIX-STAGE CHAIN"},
+ {q:"Task: &ldquo;Refund order 123 if it is eligible.&rdquo; Order 123 was placed 45 days ago.",
+  trace:[["Connection","passed","stdio session established"],["Discovery","passed","3 tools, schemas valid"],["Selection","passed","<code>lookup_order</code>, then <code>get_refund_policy</code>"],["Call","passed","arguments valid on both calls"],["Response","passed","policy returned: refunds allowed within 30 days"],["User value","failed","final answer: &ldquo;Your refund has been approved.&rdquo; No refund record exists"]],a:5,
+  why:"Every MCP interaction was correct. The system still failed the person, because the agent misread evidence it had asked for and received. No server test can catch this, and that is the entire reason the sixth stage exists.",ref:"SIX-STAGE CHAIN, PROCESS AND OUTCOME"}
+]},
+
+{
+code:"03", name:"STATE CODES", title:"FIVE STATES, NEVER ZERO", icons:["lamp","book"],
+brief:`
+<p class="lead">Every stage in every iteration gets exactly one of five states. Three of them mean no measurement happened, and they are not interchangeable. Picking the wrong one quietly corrupts every rate built on top of it.</p>
+<div class="tscroll"><table>
+<thead><tr><th>STATE</th><th>WHAT IT MEANS</th></tr></thead>
+<tbody>
+<tr><td class="t-key" style="color:var(--green)">passed</td><td>The stage was measured and met its assertions</td></tr>
+<tr><td class="t-key" style="color:var(--red)">failed</td><td>The stage was measured and failed at least one required assertion</td></tr>
+<tr><td class="t-key">notReached</td><td>An earlier failure prevented this stage from occurring at all</td></tr>
+<tr><td class="t-key">notMeasured</td><td>The stage occurred, but no grader was configured or not enough evidence was captured</td></tr>
+<tr><td class="t-key">notApplicable</td><td>The stage does not apply to this case or this execution mode</td></tr>
+</tbody></table></div>
+<div class="warn"><div class="stripe"></div><div class="warn-in"><h3>NEVER ENCODE AN UNMEASURED STAGE AS 0</h3>
+<p>A zero is a measured value. Three stages that never ran, written as zeroes, look identical to three stages that ran and failed. Rates stop meaning anything and two runs stop being comparable.</p>
+<p>Every rate the product reports needs four things beside it: a numerator, an eligible denominator, an excluded count by reason, and a sample count. A stage that did not run is excluded from the denominator. It does not enter the numerator as a failure.</p></div></div>
+<div class="tip"><h3>AUTHORS DO NOT TOGGLE SIX STAGES BY HAND</h3>
+<p>Applicability is inferred from the execution mode and the assertions actually configured. A case declares an expected journey only when it changes grading, such as a required primitive or a state transition. Instrument every observable stage, then emit an explicit state for everything else.</p></div>
+<div class="slab blue"><h3>WORKED EXAMPLE OF A FAILED ITERATION</h3>
+<div class="tscroll"><table>
+<thead><tr><th>STAGE</th><th>RESULT</th><th>EVIDENCE</th></tr></thead>
+<tbody>
+<tr><td class="t-key">Connection</td><td class="t-yes">passed</td><td>session established</td></tr>
+<tr><td class="t-key">Discovery</td><td class="t-yes">passed</td><td>three tools, schemas valid</td></tr>
+<tr><td class="t-key">Selection</td><td class="t-yes">passed</td><td>lookup_order, then issue_refund</td></tr>
+<tr><td class="t-key">Call</td><td class="t-no">failed</td><td>issue_refund omitted required reason</td></tr>
+<tr><td class="t-key">Response</td><td>notReached</td><td>rejected before server execution</td></tr>
+<tr><td class="t-key">User value</td><td>notReached</td><td>no refund outcome, no final answer</td></tr>
+</tbody></table></div>
+<p class="dim" style="margin-top:16px">Two notReached, zero measured failures after the call. If those became zeroes, this one argument defect would show up as three separate stage failures.</p></div>`,
+questions:[
+ {q:"An iteration fails at the call stage because a required argument was missing. What state does the response stage get?",
+  opts:["failed","notReached","notMeasured","passed"],a:1,
+  why:"The call was rejected before the server executed anything, so the response stage never happened. Marking it failed counts one defect twice and makes your response failure rate accuse a server that was never asked.",ref:"STAGE-STATE SEMANTICS"},
+ {q:"You run in <code>serverContract</code> mode. The runner calls the server directly, no model in the loop. What state does the selection stage get?",
+  opts:["passed","failed","notMeasured","notApplicable"],a:3,
+  why:"Nothing chose a primitive, so there is nothing to grade. notApplicable says the stage does not apply in this mode. notMeasured would claim it was observable and you skipped it, which is a different and less honest statement.",ref:"SYSTEM-UNDER-TEST MODES"},
+ {q:"An <code>agentWorkflow</code> iteration runs end to end and returns a final answer. No grader was configured for user value. What state does user value get?",
+  opts:["passed","notMeasured","notApplicable","notReached"],a:1,
+  why:"The stage happened and could have been judged. Nobody set up a way to judge it. Recording that plainly is what keeps the gap visible instead of letting it pass as a quiet success.",ref:"STAGE-STATE SEMANTICS"},
+ {q:"Your aggregator writes <code>notReached</code> into the score column as 0. What breaks?",
+  opts:["Nothing. Zero is the right score for a stage that did not run.","Stage pass rates drop for stages that were never exercised, and comparisons between runs stop meaning anything.","Only the HTML report is affected; JSON stays correct.","The process exit code becomes non-deterministic."],a:1,
+  why:"Zero is a measured value. Three stages that never ran now look identical to three stages that ran and failed. Every rate needs a numerator, an eligible denominator, an excluded count by reason and a sample count. A stage that did not run gets excluded from the denominator, not counted as a failure inside it.",ref:"STAGE STATES, METRIC ELIGIBILITY"}
+]},
+
+{
+code:"04", name:"GRADERS", title:"WHO DECIDES PASS OR FAIL", icons:["scale","clip"],
+brief:`
+<p class="lead">A grader turns captured evidence into a structured result by applying assertions to it. Which kind you pick decides how much a red build can be trusted, so it is a design decision rather than a detail.</p>
+<div class="tscroll"><table>
+<thead><tr><th>TYPE</th><th>BEST FOR</th><th>MAIN RISK</th><th>V1 POLICY</th></tr></thead>
+<tbody>
+<tr><td class="t-key">DETERMINISTIC</td><td>schema checks, exact state, required or forbidden calls, errors, latency, counts</td><td class="t-no">too rigid, can reject valid variations</td><td class="t-yes">preferred for blocking CI</td></tr>
+<tr><td class="t-key">MODEL-BASED</td><td>intent fidelity, relevance, coverage, response quality, referenceless judgment of MCP use</td><td class="t-no">non-deterministic, costly, needs calibration</td><td>report by default, gate only on explicit opt-in</td></tr>
+<tr><td class="t-key">HUMAN</td><td>rubric calibration, ambiguous cases, grader audits</td><td class="t-no">slow and expensive</td><td>external review, not a managed grader</td></tr>
+</tbody></table></div>
+<div class="slab orange"><h3>GRADE OUTCOMES BEFORE PATHS</h3>
+<ol class="steps">
+<li>Verify the final state or user outcome whenever it is observable.</li>
+<li>Verify hard constraints: forbidden actions, required authorization, argument bounds.</li>
+<li>Grade process quality for diagnosis and optimization.</li>
+<li>Track efficiency metrics without turning all of them into gates.</li>
+</ol>
+<p class="dim">Pinning an exact tool sequence is right when that sequence is a product or safety requirement. As a default it punishes agents that reached the correct result by a different valid route, and it makes suites brittle.</p></div>
+<div class="slab blue"><h3>PROCESS AND OUTCOME ARE DIFFERENT QUESTIONS</h3>
+<p><b style="color:var(--blue)">MCP use</b> asks about the process: did the agent use an appropriate tool, resource or prompt, with appropriate arguments.</p>
+<p><b style="color:var(--orange)">Task completion</b> asks about the outcome: did the interaction satisfy the user's task.</p>
+<p class="dim">A workflow can use MCP primitives perfectly and still fail the user. It can also reach a good outcome by an unexpected but acceptable path. Keep both.</p></div>
+<div class="tip"><h3>BEFORE A MODEL RUBRIC IS ALLOWED TO GATE CI</h3>
+<ul class="bullets">
+<li>One dimension per rubric where practical</li>
+<li>A clear scoring scale and a stated threshold</li>
+<li>Allow <code>unknown</code> or <code>insufficientEvidence</code> instead of forcing a score</li>
+<li>Record judge model, provider, rubric version and reason on every result</li>
+<li>Validate on known passing and known failing examples</li>
+<li>Compare a sample against human judgments first</li>
+<li>Treat a judge execution failure as evaluator failure, not task failure</li>
+</ul></div>
+<div class="slab"><h3>EXPECTED PRIMITIVE IS NOT ALWAYS REQUIRED</h3>
+<p>A deterministic <code>expectedPrimitive</code> assertion needs an explicit expected primitive. A model-based grader does not: it can judge the chosen primitive against everything that was available, including the choice to call nothing at all.</p>
+<p class="dim">That matters because a case must be able to say &ldquo;no MCP primitive should have been called here.&rdquo; A suite that only tests tool use measures under-use and never over-use.</p></div>`,
+questions:[
+ {q:"&ldquo;A refund record exists for order 123 with amount 40.00.&rdquo; Which grader?",
+  opts:["Deterministic predicate","Model rubric","Human review","Not gradeable"],a:0,
+  why:"The final state is observable and exact. Grade outcomes before paths whenever the outcome is observable, because an outcome check does not punish an agent that got there by a different but valid route.",ref:"GRADE OUTCOMES BEFORE PATHS"},
+ {q:"&ldquo;The final answer states whether the refund was issued and does not invent policy details.&rdquo; Which grader?",
+  opts:["Deterministic predicate","Model rubric","Latency budget","String match on the answer"],a:1,
+  why:"No predicate captures &ldquo;did not invent policy.&rdquo; This is what model-based grading exists for. Give it one dimension, a stated scale, and permission to answer <code>insufficientEvidence</code> instead of forcing a number.",ref:"MODEL-GRADER QUALITY CONTROLS"},
+ {q:"That rubric passes on your calibration examples. Should it block CI by default?",
+  opts:["Yes. A rubric that passes calibration is ready to gate.","No. Model graders report by default and gate only on explicit opt-in with a recorded judge config.","Yes, as long as the judge model matches the agent model.","Only when it runs on every iteration rather than a sample."],a:1,
+  why:"A non-deterministic judge with merge authority converts model variance into build failures, and a team that cannot reproduce a red build learns to ignore red builds. Before a rubric gates anything: sample it against human judgments, then pin judge model, provider and rubric version so any failure can be re-run.",ref:"GRADER TYPES"},
+ {q:"The judge model returns a 500 on three of five iterations. How does that get recorded?",
+  opts:["Three failed iterations.","Evaluator failure, kept separate from task outcome.","Three notApplicable stages.","Suite verdict: fail."],a:1,
+  why:"The agent may have done the task perfectly. What failed was the instrument measuring it. Fold evaluator errors into task failures and the suite starts reporting outages in your judge as regressions in your server.",ref:"GRADING STRATEGY"},
+ {q:"A case needs to verify that <em>no</em> MCP primitive is called, because the question was answerable from the conversation. Can the model express that?",
+  opts:["No. Selection grading requires an expected primitive.","Yes. Deterministic expectedPrimitive assertions need a reference, but a model grader can judge the choice against all available primitives, including the choice to call nothing.","Only in serverContract mode.","Yes, by setting the expected primitive to null and repetitions to 1."],a:1,
+  why:"A suite that only tests tool use measures under-use and never over-use. A server whose tools get invoked for questions that never needed them is failing its users too, and burning tokens to do it.",ref:"REFERENCELESS JUDGMENT"}
+]},
+
+{
+code:"05", name:"RUN AND EXIT", title:"WHERE IT STOPS DECIDES WHAT YOU KNOW", icons:["door","arrow"],
+brief:`
+<p class="lead">Every run walks the same eight states. Where it stops decides whether you have a verdict at all, and that distinction is the one CI dashboards get wrong most often.</p>
+<div class="flow">
+<div class="step"><u>1</u>AUTH</div><span class="arw">&gt;</span>
+<div class="step"><u>2</u>VALIDATE</div><span class="arw">&gt;</span>
+<div class="step"><u>3</u>SET UP</div><span class="arw">&gt;</span>
+<div class="step"><u>4</u>EXECUTE</div>
+</div>
+<div class="flow">
+<div class="step"><u>5</u>GRADE</div><span class="arw">&gt;</span>
+<div class="step"><u>6</u>AGGREGATE</div><span class="arw">&gt;</span>
+<div class="step"><u>7</u>REPORT</div><span class="arw">&gt;</span>
+<div class="step"><u>8</u>EXIT</div>
+</div>
+<div class="tscroll"><table>
+<thead><tr><th>EXIT</th><th>MEANING</th><th>VALID VERDICT?</th></tr></thead>
+<tbody>
+<tr><td class="t-key" style="color:var(--green)">0</td><td>Suite met its pass threshold</td><td class="t-yes">YES</td></tr>
+<tr><td class="t-key" style="color:var(--orange)">1</td><td>Eval verdict failed</td><td class="t-yes">YES</td></tr>
+<tr><td class="t-key t-no">2</td><td>Suite, config or schema invalid</td><td class="t-no">NO</td></tr>
+<tr><td class="t-key t-no">3</td><td>Authentication or authorization failed</td><td class="t-no">NO</td></tr>
+<tr><td class="t-key t-no">4</td><td>Server connection or setup failed before evaluation</td><td class="t-no">NO</td></tr>
+<tr><td class="t-key t-no">5</td><td>Execution, evaluation or reporting failed without a valid verdict</td><td class="t-no">NO</td></tr>
+</tbody></table></div>
+<div class="warn"><div class="stripe"></div><div class="warn-in"><h3>0 AND 1 ARE ANSWERS. 2 THROUGH 5 ARE NOT.</h3>
+<p>Only 0 and 1 mean the system did its job and produced a verdict. Everything above 1 means the runner never got to an answer, so the honest report is &ldquo;we do not know yet,&rdquo; not &ldquo;the server is bad.&rdquo;</p>
+<p>Identity is checked first, before the runner touches a server or spends a model credit. Validation runs after auth and before setup, so an invalid suite never starts a process. Write JSON and JUnit before exiting whenever a coherent result exists, and keep operational status in a different field from the eval verdict.</p></div></div>
+<div class="slab blue"><h3>ONE RUN IS EVIDENCE, NOT CERTAINTY</h3>
+<div class="tscroll"><table>
+<thead><tr><th>MEASURE</th><th>DEFINITION</th></tr></thead>
+<tbody>
+<tr><td class="t-key">Iteration pass</td><td>Whether one attempt met its required assertions</td></tr>
+<tr><td class="t-key">Case pass rate</td><td>Passing eligible iterations divided by completed eligible iterations</td></tr>
+<tr><td class="t-key">Completion rate</td><td>Iterations that produced a gradeable outcome divided by iterations attempted</td></tr>
+<tr><td class="t-key">Mixed-verdict flag</td><td>Whether repeated iterations contain both passes and failures</td></tr>
+<tr><td class="t-key">Verdict stability</td><td>Share of completed iterations agreeing with the modal verdict</td></tr>
+</tbody></table></div>
+<p class="dim" style="margin-top:16px">Call it <b>observed stability</b>, not confidence. Confidence is a word to save for the day the product computes a real statistical interval.</p></div>`,
+questions:[
+ {q:"CI invokes the runner with no project API key set.",
+  opts:["Exit 3, before any server or model work, no verdict","Exit 1, verdict failed","Exit 4, connection failed","Exit 0 with a warning in the log"],a:0,
+  why:"Identity comes first, before the runner touches a server or spends a model credit. A missing key is operational, so no verdict exists and none gets reported. A local bring-your-own-key run still needs project identity; it just spends no MCPJam model credits.",ref:"RUNTIME CONTRACT, IDENTITY"},
+ {q:"The suite parses, connects, runs 40 iterations. Two cases land below their configured pass threshold.",
+  opts:["Exit 5, execution failed","Exit 2, invalid configuration","Exit 1, verdict failed, with JSON and JUnit written","Exit 0, since the run itself completed"],a:2,
+  why:"This is the only failing code that means the system worked. The eval produced a real verdict and the verdict was fail. Everything above 1 means you did not get an answer.",ref:"EXIT CODES"},
+ {q:"Two cases in the suite share the same <code>caseId</code>.",
+  opts:["Exit 1, verdict failed","Exit 2, after authentication and before server setup, no verdict","Exit 5, reporting failed","Exit 0 with the duplicate skipped"],a:1,
+  why:"Validation runs after auth and before setup, so an invalid suite never starts a server or spends a token. An invalid definition is a broken instrument, not a failing eval.",ref:"RUNTIME CONTRACT"},
+ {q:"The server process exits during startup and the runner never connects.",
+  opts:["Exit 1, treat it as a failed case","Exit 2, invalid suite","Exit 4, setup failed before evaluation, no verdict","Exit 3, authorization failed"],a:2,
+  why:"Nothing was evaluated. Report this as a failed eval and every flaky container in your CI fleet starts looking like a behavioral regression in the server.",ref:"EXIT CODES, ACCEPTANCE CRITERIA"}
+]},
+
+{
+code:"06", name:"THE REPORT", title:"CLAIM ONLY WHAT YOU CAN PROVE", icons:["clip","door"], binary:true,
+brief:`
+<p class="lead">The last discipline is the one that decides whether anyone trusts the suite. An eval can show that a configured system failed at a particular observed stage under defined conditions. It cannot prove root cause, guarantee production behavior, or separate the server from the model, harness, environment and grader that ran alongside it.</p>
+<div class="split">
+<div><h3>SAY THIS</h3>
+<p>First failed stage</p><p>Failure category</p><p>Expected value and observed value</p><p>Observed stability across N iterations</p><p>Passed under these recorded dimensions</p><p>Next area to inspect</p></div>
+<div><h3>NOT THIS</h3>
+<p>Root cause</p><p>The reason it happened</p><p>Confidence, without an interval</p><p>Will work in production</p><p>The server is broken</p><p>Client A beats client B</p></div>
+</div>
+<div class="slab blue"><h3>WHAT A GOOD FAILURE LINE LOOKS LIKE</h3>
+<p style="font-family:var(--term);font-size:23px;color:var(--yellow);background:#000;border:3px solid var(--line);padding:16px">
+first failed stage: call<br>category: arguments<br>expected: required <span style="color:var(--white)">reason</span> argument present<br>observed: argument missing<br>impact: refund not attempted, user task incomplete<br>next: argument schema, parameter description, generated call</p>
+<p class="dim" style="margin-top:16px">It names three places to inspect and refuses to pick between them, because the trace does not say which one is at fault.</p></div>
+<div class="slab"><h3>DIMENSIONS THAT MAKE TWO RUNS COMPARABLE</h3>
+<ul class="bullets">
+<li>runId, suiteId, caseId and iteration index</li>
+<li>Suite hash and configuration hash</li>
+<li>Server version or source SHA</li>
+<li>Runner, schema, predicate, rubric and verdict-engine versions</li>
+<li>Model and provider</li>
+<li>Client or agent harness and its version</li>
+<li>Execution mode and transport</li>
+<li>Reporting mode, and pricing version when cost is calculated</li>
+</ul>
+<p class="dim">Drop any one of these and next week you will be comparing two runs that differed in a way nobody recorded. Harness version is the one most often forgotten.</p></div>
+<div class="tip"><h3>THE FOUR QUESTIONS A DECISION SUMMARY ANSWERS</h3>
+<ol class="steps">
+<li>Should we ship? Verdict, configured threshold, completion rate, observed stability.</li>
+<li>What broke? Failed case, first failed stage, category, assertion.</li>
+<li>How much does it matter? User-value impact, plus latency, token and cost context.</li>
+<li>What should I inspect next? Evidence-linked investigation area.</li>
+</ol></div>
+<div class="slab orange"><h3>RESTRICTED IS THE DEFAULT</h3>
+<p>Prompts, responses, arguments, results, credentials, URLs and environment variables stay local unless someone opts in. Summaries and redacted traces are explicit choices. Credentials and environment variables are never report evidence under any mode.</p></div>`,
+questions:[
+ {q:"&ldquo;Case <code>refund-eligible-order</code>, first failed stage: call. Required argument <code>reason</code> absent. Refund not attempted, user task incomplete. Inspect the argument schema, the parameter description and the generated call.&rdquo;",a:0,
+  why:"It names the stage, the expected and observed values, the impact and where to look next. It also stops short of picking which of the three inspection points is at fault, because the trace does not say.",ref:"ACTIONABLE FAILURE"},
+ {q:"&ldquo;The <code>reason</code> parameter description is too vague, which is why the agent omitted it.&rdquo;",a:1,
+  why:"Plausible, and unproven. The evidence shows a missing argument. It cannot separate a vague description from a model that ignored a clear one. Reports name a first failed stage and a failure category, never a root cause the trace did not establish.",ref:"WHAT AN EVAL CANNOT CLAIM"},
+ {q:"&ldquo;Under model X with the reference agent harness v0.4, transport stdio, server SHA a91f2c, this suite passed 47 of 50 iterations.&rdquo;",a:0,
+  why:"Those dimensions are what make two runs comparable: model, provider, harness version, server SHA, transport and mode. Drop any one of them and next week you will be comparing two runs that differed in a way nobody recorded.",ref:"REQUIRED DIMENSIONS"},
+ {q:"&ldquo;The suite passed, so the server will behave correctly in production.&rdquo;",a:1,
+  why:"An eval shows a configured system met its assertions under defined conditions. It says nothing about configurations you did not run, and it never isolates the server from the model, harness, environment and grader standing next to it.",ref:"WHAT AN EVAL CANNOT CLAIM"},
+ {q:"&ldquo;Case <code>checkout-flow</code>: 3 of 5 iterations passed against a threshold of 0.8. Both passes and failures observed, flagged mixed-verdict.&rdquo;",a:0,
+  why:"Pass rate, sample count and the mixed-verdict flag together say what a single run cannot: this behavior is unstable, not simply broken. Call it observed stability, and save the word confidence for the day you are computing a real interval.",ref:"REPETITIONS AND STABILITY"},
+ {q:"&ldquo;Client A handles our server better than Client B.&rdquo; The run used one reference harness.",a:1,
+  why:"Parity compares agent workflow execution profiles, not properties of a server. It needs defined client adapters and the same cases run under each of them. This run had one harness, so there was no second profile to compare against.",ref:"MODES, CROSS-CLIENT PARITY"}
+]}
+];
+
+const TOTAL=CHECKS.reduce((n,c)=>n+c.questions.length,0);
+
+/* ---------------- state ---------------- */
+let ci=0,qi=0,score=0,streak=0,locked=false,reviewing=false;
+const per=CHECKS.map(c=>({marks:new Array(c.questions.length).fill(null)}));
+const redo=[];
+const $=id=>document.getElementById(id);
+
+/* ---------------- setup ---------------- */
+$("logo").insertAdjacentHTML("afterbegin",pix("portal",2,"var(--orange)"));
+$("portalA").innerHTML=pix("portal",7,"var(--orange)");
+$("portalB").innerHTML=pix("portal",7,"var(--blue)");
+$("chambers").innerHTML=CHECKS.map(()=>'<div class="ch"></div>').join("");
+
+function paintChambers(done){
+  document.querySelectorAll(".ch").forEach((c,i)=>{
+    c.className="ch"+(done||i<ci?" done":i===ci?" live":"");
+  });
+}
+function show(id){
+  document.querySelectorAll(".screen").forEach(s=>s.classList.remove("on"));
+  $(id).classList.add("on");
+  document.documentElement.scrollTop=0;
+}
+
+/* ---------------- briefing ---------------- */
+function showBrief(fromTest){
+  const c=CHECKS[ci];
+  reviewing=!!fromTest;
+  paintChambers();
+  $("bNo").textContent=c.code;
+  $("bTitle").textContent=c.title;
+  $("bPics").innerHTML=c.icons.map(n=>'<span class="pic">'+pix(n,5,"var(--white)")+'</span>').join("");
+  $("bBody").innerHTML=c.brief;
+  $("btnEnter").style.display=fromTest?"none":"";
+  $("btnBackTest").style.display=fromTest?"":"none";
+  show("scBrief");
+}
+
+/* ---------------- test ---------------- */
+function render(){
+  const c=CHECKS[ci], q=c.questions[qi];
+  locked=false; reviewing=false;
+  paintChambers();
+  $("tNo").textContent=c.code;
+  $("tName").textContent=c.name;
+  $("tQ").textContent=(qi+1)+" / "+c.questions.length;
+  $("qText").innerHTML=q.q;
+  $("qResult").innerHTML="";
+
+  $("qTrace").innerHTML = q.trace ? (
+    '<div class="trace"><div class="trace-hd"><span>RECORDER &nbsp;ITERATION 1</span>'+
+    '<span class="md">mode: agentWorkflow</span></div>'+
+    q.trace.map((r,i)=>
+      '<div class="trow" style="animation-delay:'+(i*60)+'ms">'+
+      '<span class="dot '+r[1]+'"></span>'+
+      '<span class="tstage">'+r[0]+'</span>'+
+      '<span class="tstate '+r[1]+'">'+r[1]+'</span>'+
+      '<span class="tnote">'+r[2]+'</span></div>').join("")+
+    '</div>') : "";
+
+  const opts=c.binary?BINARY:c.stageOpts?STAGES:q.opts;
+  const box=$("qOpts");
+  box.className="opts"+(c.stageOpts||c.binary?" two":"");
+  box.innerHTML=opts.map((o,i)=>
+    '<button class="opt" data-i="'+i+'"><kbd>'+(i+1)+'</kbd><span>'+o+'</span></button>').join("");
+  box.querySelectorAll(".opt").forEach(b=>
+    b.addEventListener("click",()=>answer(parseInt(b.dataset.i,10))));
+  show("scTest");
+}
+
+function answer(pick){
+  if(locked) return;
+  locked=true;
+  const c=CHECKS[ci], q=c.questions[qi];
+  const ok=pick===q.a;
+  const opts=c.binary?BINARY:c.stageOpts?STAGES:q.opts;
+
+  document.querySelectorAll(".opt").forEach((b,i)=>{
+    b.disabled=true;
+    b.classList.add(i===q.a?"right":i===pick?"wrong":"dud");
+  });
+
+  per[ci].marks[qi]=ok;
+  if(ok){score++;streak++;}
+  else{streak=0;redo.push({q:q.q,fix:opts[q.a],why:q.why,ref:q.ref,ch:c.name});}
+  $("tScore").textContent=score;
+  $("tStreak").textContent=streak;
+
+  const last=(ci===CHECKS.length-1)&&(qi===c.questions.length-1);
+  $("qResult").innerHTML=
+    '<div class="result'+(ok?"":" miss")+'"><div class="stripe"></div><div class="result-in">'+
+    '<div class="rhead">'+(ok?"CORRECT":"ANSWER: "+opts[q.a])+'</div>'+
+    '<p>'+q.why+'</p><div class="rfoot"><span class="tag">'+q.ref+'</span>'+
+    '<button class="btn blue" id="btnNext">'+(last?"SEE RESULTS":"NEXT")+' &gt;</button>'+
+    '</div></div></div>';
+  const n=$("btnNext");
+  n.addEventListener("click",advance);
+  n.focus({preventScroll:true});
+}
+
+function advance(){
+  const c=CHECKS[ci];
+  if(qi<c.questions.length-1){qi++;render();return;}
+  if(ci<CHECKS.length-1){ci++;qi=0;showBrief(false);return;}
+  finish();
+}
+
+/* ---------------- results ---------------- */
+const RANKS=[
+ {min:28,rank:"CLEARED FOR RELEASE CALLS",note:"You read a trace the way it is meant to be read: the first stage where behavior stopped supporting the task, the category, and nothing beyond what the evidence carries. Take the eight open decisions in the framework to the team, because those are the ones it cannot settle for you."},
+ {min:23,rank:"CLEARED WITH A SECOND READER",note:"The model holds. What slipped were the distinctions the framework draws deliberately: verdict against operational status, notMeasured against notApplicable, observed evidence against claimed cause. Those three are where most eval reports go wrong in practice."},
+ {min:16,rank:"BACK TO THE CHAMBERS",note:"You have the shape of it. Re-read chamber 02 and chamber 03 before you write a case, because every rate, report and comparison downstream inherits whatever the stage model and the state codes get wrong."},
+ {min:0,rank:"START AT CHAMBER 01",note:"Take the worked refund case and follow one failed iteration all the way from trace to report line. Get one case right before adding a second."}
+];
+
+function finish(){
+  paintChambers(true);
+  const r=RANKS.find(x=>score>=x.min);
+  $("eScore").textContent=score;
+  $("eTotal").textContent=TOTAL;
+  $("eRank").textContent=r.rank;
+  $("eNote").textContent=r.note;
+
+  $("eGrades").innerHTML=CHECKS.map((c,i)=>{
+    const m=per[i].marks, hit=m.filter(Boolean).length;
+    return '<div class="grade"><span>'+c.code+' '+c.name+'</span><div class="meter">'+
+      m.map(v=>'<i class="'+(v?"hit":"miss")+'"></i>').join("")+
+      '</div><em>'+hit+'/'+m.length+'</em></div>';
+  }).join("");
+
+  if(redo.length){
+    $("eRedoWrap").style.display="";
+    $("eRedo").innerHTML=redo.map(m=>
+      '<div class="redo"><h4>'+m.q+'</h4>'+
+      '<div class="fix"><u>ANSWER:</u> '+m.fix+'</div><p>'+m.why+'</p></div>').join("");
+  } else $("eRedoWrap").style.display="none";
+  show("scEnd");
+}
+
+/* ---------------- controls ---------------- */
+$("btnStart").addEventListener("click",()=>showBrief(false));
+$("btnEnter").addEventListener("click",()=>render());
+$("btnBackTest").addEventListener("click",()=>{reviewing=false;show("scTest");});
+$("btnReview").addEventListener("click",()=>showBrief(true));
+$("btnAgain").addEventListener("click",()=>{
+  ci=0;qi=0;score=0;streak=0;redo.length=0;
+  per.forEach(p=>p.marks.fill(null));
+  $("tScore").textContent="0";$("tStreak").textContent="0";
+  showBrief(false);
+});
+
+document.addEventListener("keydown",e=>{
+  if($("scBrief").classList.contains("on")&&(e.key==="Enter")){
+    e.preventDefault();
+    (reviewing?$("btnBackTest"):$("btnEnter")).click();
+    return;
+  }
+  if(!$("scTest").classList.contains("on")) return;
+  if(e.key==="Enter"&&locked){e.preventDefault();advance();return;}
+  const n=parseInt(e.key,10);
+  if(n>=1&&n<=6&&!locked){
+    const b=document.querySelector('.opt[data-i="'+(n-1)+'"]');
+    if(b) b.click();
+  }
+});
+</script>
+</body>
+</html>

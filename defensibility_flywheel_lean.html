@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MCPJam — Defensibility Flywheel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --ink:           oklch(0.1908 0.002 106.5859);
+    --ink-soft:      oklch(0.3438 0.0269 95.7226);
+    --muted:         oklch(0.5159 0.0075 97.4233);
+    --line:          oklch(0.8847 0.0069 97.3627);
+    --primary:       oklch(0.6832 0.1382 38.744);   /* terracotta — wedge */
+    --primary-deep:  oklch(0.5300 0.1382 38.744);
+    --info:          oklch(0.55 0.18 259);          /* blue — moat */
+    --info-deep:     oklch(0.47 0.18 259);
+    --violet:        oklch(0.55 0.17 295);          /* violet — platform */
+    --violet-deep:   oklch(0.47 0.17 295);
+    --font-disp:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;
+    --font-sans:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif;
+    --font-mono:'JetBrains Mono',ui-monospace,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    font-family:var(--font-sans);color:var(--ink);background:#fff;
+    -webkit-font-smoothing:antialiased;
+    display:flex;align-items:center;justify-content:center;min-height:100%;padding:34px 36px;
+  }
+  .wrap{width:100%;max-width:1080px;}
+
+  header{text-align:center;animation:rise .7s ease both;}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:9px;
+    font-family:var(--font-mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase;
+    color:var(--primary-deep);background:color-mix(in oklab,var(--primary) 10%,transparent);
+    border:1px solid color-mix(in oklab,var(--primary) 24%,transparent);
+    padding:8px 15px;border-radius:100px;
+  }
+  .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--primary);
+    box-shadow:0 0 0 4px color-mix(in oklab,var(--primary) 18%,transparent);}
+  h1{font-family:var(--font-disp);font-weight:800;font-size:clamp(26px,3.4vw,40px);
+    line-height:1.16;letter-spacing:-.03em;margin:10px auto 26px;max-width:940px;}
+  h1 .w{color:var(--primary-deep);}
+  h1 .m{color:var(--info-deep);}
+  h1 .p{color:var(--violet-deep);}
+
+  /* pillars */
+  .pillars{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;animation:rise .7s .1s ease both;}
+  .pill{position:relative;background:#fff;border:1px solid var(--line);border-radius:22px;
+    padding:26px 26px 24px;text-align:center;box-shadow:0 16px 44px -26px rgba(40,30,20,.42);overflow:hidden;}
+  .pill::before{content:"";position:absolute;top:0;left:0;right:0;height:5px;background:var(--ac);}
+  .pill.w{--ac:var(--primary);--acd:var(--primary-deep);}
+  .pill.m{--ac:var(--info);--acd:var(--info-deep);}
+  .pill.p{--ac:var(--violet);--acd:var(--violet-deep);}
+  .pill .role{font-family:var(--font-sans);font-size:12.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--acd);margin-bottom:15px;}
+  .pill .line{font-family:var(--font-sans);font-weight:700;font-size:21.5px;line-height:1.3;color:var(--ink);
+    max-width:21ch;margin:0 auto 16px;}
+  .pill .stat{font-family:var(--font-disp);font-weight:800;font-size:clamp(30px,3.6vw,40px);line-height:1;
+    letter-spacing:-.03em;color:var(--ink);}
+  .pill .stat .u{font-size:.42em;font-weight:700;color:var(--acd);vertical-align:super;margin-left:1px;}
+  .pill .sub{font-size:13px;font-weight:600;color:var(--muted);margin:8px auto 0;max-width:20ch;line-height:1.3;}
+
+  /* loop-back arc — the flywheel motif */
+  .loop{position:relative;margin-top:6px;height:200px;animation:rise .7s .2s ease both;}
+  .loop svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;}
+  .loop .orbit{stroke-dasharray:6 9;animation:dash 1.5s linear infinite;}
+  @media (prefers-reduced-motion: reduce){.loop .orbit{animation:none;}}
+
+  .take{margin-top:10px;text-align:center;font-family:var(--font-disp);font-weight:800;
+    font-size:clamp(21px,2.8vw,30px);letter-spacing:-.03em;line-height:1.22;animation:rise .8s .3s ease both;}
+  .take b{color:var(--primary-deep);}
+
+  @keyframes spin{to{transform:rotate(360deg);}}
+  @keyframes rise{from{opacity:0;transform:translateY(14px);}to{opacity:1;transform:none;}}
+  @keyframes dash{to{stroke-dashoffset:-32;}}
+
+  @media (max-width:820px){
+    .pillars{grid-template-columns:1fr;gap:16px;}
+    .loop{display:none;}
+    h1{margin-bottom:32px;}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Testing is the <span class="w">wedge</span>. Reliability is the <span class="m">moat</span>.<br>The release gate is the <span class="p">platform</span>.</h1>
+    </header>
+
+    <div class="pillars">
+      <div class="pill w">
+        <div class="role">The wedge</div>
+        <div class="line">First-mover, kept current as every client evolves</div>
+        <div class="stat">15,000<span class="u">+</span></div>
+        <div class="sub">Unique AI client configurations</div>
+      </div>
+      <div class="pill m">
+        <div class="role">The moat</div>
+        <div class="line">Reliability data no rival can replicate</div>
+        <div class="stat">25,000<span class="u">+</span></div>
+        <div class="sub">MCP servers tested</div>
+      </div>
+      <div class="pill p">
+        <div class="role">The platform</div>
+        <div class="line">In the CI/CD<br>pipeline</div>
+        <div class="stat">Embedded</div>
+        <div class="sub">Every release ships through Quena</div>
+      </div>
+    </div>
+
+    <!-- the proprietary dataset is the hub; the flywheel orbits around it -->
+    <div class="loop">
+      <svg viewBox="0 0 1000 188" fill="none" aria-hidden="true">
+        <defs>
+          <marker id="orb" markerWidth="8" markerHeight="8" refX="4.4" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="oklch(0.5300 0.1382 38.744)"/></marker>
+          <linearGradient id="orbit" gradientUnits="userSpaceOnUse" x1="265" y1="0" x2="735" y2="0">
+            <stop offset="0" stop-color="oklch(0.6832 0.1382 38.744)"/>
+            <stop offset="0.5" stop-color="oklch(0.55 0.18 259)"/>
+            <stop offset="1" stop-color="oklch(0.55 0.17 295)"/>
+          </linearGradient>
+          <linearGradient id="cyl2" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset="1" stop-color="oklch(0.96 0.010 60)"/>
+          </linearGradient>
+        </defs>
+
+        <!-- flywheel orbit — back half, behind the dataset (rotates left→right over the top) -->
+        <path class="orbit" d="M265,72 A235,66 0 0 1 735,72"
+              stroke="url(#orbit)" stroke-width="2.5" stroke-linecap="round" marker-end="url(#orb)" opacity=".9"/>
+
+        <!-- the proprietary dataset at the hub -->
+        <g>
+          <ellipse cx="500" cy="72" rx="46" ry="12" fill="oklch(0.90 0.02 50)"/>
+          <rect x="454" y="32" width="92" height="40" fill="url(#cyl2)"/>
+          <path d="M454,32 v40 a46,12 0 0 0 92,0 v-40" fill="none" stroke="var(--primary)" stroke-width="2.5"/>
+          <ellipse cx="500" cy="32" rx="46" ry="12" fill="#fff" stroke="var(--primary)" stroke-width="2.5"/>
+          <path d="M454,53 a46,12 0 0 0 92,0" fill="none" stroke="color-mix(in oklab,var(--primary) 40%,transparent)" stroke-width="1.3"/>
+        </g>
+
+        <!-- flywheel orbit — front half, in front of the dataset (rotates right→left under the bottom) -->
+        <path class="orbit" d="M735,72 A235,66 0 0 1 265,72"
+              stroke="url(#orbit)" stroke-width="2.5" stroke-linecap="round" marker-end="url(#orb)" opacity=".9"/>
+
+        <text x="500" y="106" text-anchor="middle" font-family="var(--font-mono)" font-weight="700"
+              font-size="16" letter-spacing="2.5" fill="var(--muted)">PROPRIETARY DATASET</text>
+        <text x="500" y="172" text-anchor="middle" font-family="var(--font-mono)" font-weight="700"
+              font-size="22" letter-spacing="3" fill="var(--ink-soft)">THE FLYWHEEL COMPOUNDS</text>
+      </svg>
+    </div>
+
+    <p class="take">The reliability infrastructure for <b>shipping software into agents</b></p>
+  </div>
+</body>
+</html>

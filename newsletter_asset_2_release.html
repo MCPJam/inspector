@@ -1,0 +1,152 @@
+<meta charset="utf-8">
+<title>MCPJam Release 2026-07-28</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap');
+
+  :root{
+    --paper:#F5F1E9; --card:#FCFAF6; --ink:#211E1B; --muted:#7E766B;
+    --line:#E6DED1; --line-soft:#EFE9DE; --coral:#DC5E39;
+    --green:#4C8A67; --green-bg:#E6EFE7; --blue:#3E72C4; --blue-bg:#E7EEF7; --amber:#C4872C;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{background:#e9e3d8}
+  body{font-family:'Hanken Grotesk',sans-serif;display:flex;align-items:center;justify-content:center;padding:24px}
+
+  .frame{
+    position:relative;width:1200px;height:600px;overflow:hidden;
+    background:
+      radial-gradient(900px 420px at 100% 0%, rgba(62,114,196,.09), transparent 55%),
+      radial-gradient(900px 420px at 0% 100%, rgba(220,94,57,.10), transparent 55%),
+      var(--paper);
+    border:1px solid var(--line);border-radius:18px;padding:36px 40px;
+    display:flex;flex-direction:column;
+  }
+  .frame::after{content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:radial-gradient(rgba(33,30,27,.025) 1px,transparent 1px);background-size:22px 22px;}
+
+  header{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between}
+  .brand{display:flex;align-items:center;gap:11px}
+  .glyph{width:28px;height:28px;border-radius:8px;background:var(--ink);position:relative}
+  .glyph::before{content:"";position:absolute;inset:7px;border:2.5px solid var(--coral);border-radius:3px}
+  .brand b{font-family:'Bricolage Grotesque';font-weight:700;font-size:16px;letter-spacing:-.01em}
+  .brand span{color:var(--coral)}
+  .rel{font-family:'JetBrains Mono';font-size:12px;font-weight:600;color:var(--ink);
+    border:1px solid var(--line);background:var(--card);padding:7px 13px;border-radius:999px;display:flex;align-items:center;gap:8px}
+  .rel i{width:6px;height:6px;border-radius:50%;background:var(--coral);font-style:normal;box-shadow:0 0 0 4px rgba(220,94,57,.15)}
+  .rel small{color:var(--coral);font-weight:600}
+
+  .head{position:relative;z-index:2;margin:18px 0 16px}
+  h1{font-family:'Bricolage Grotesque';font-weight:700;font-size:34px;letter-spacing:-.025em;color:var(--ink);line-height:1}
+  h1 em{font-style:normal;color:var(--coral)}
+  .head p{font-size:15px;color:var(--muted);margin-top:7px}
+
+  .split{position:relative;z-index:2;flex:1;display:grid;grid-template-columns:70fr 30fr;gap:16px;min-height:0}
+
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;
+    box-shadow:0 20px 40px -30px rgba(33,30,27,.4);display:flex;flex-direction:column;position:relative;overflow:hidden}
+  .ptop{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .ptitle{display:flex;align-items:center;gap:10px}
+  .badge{font-family:'JetBrains Mono';font-size:9.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+    padding:4px 9px;border-radius:999px}
+  .badge.g{color:var(--green);background:var(--green-bg)}
+  .badge.b{color:var(--blue);background:var(--blue-bg)}
+  .ptitle h2{font-family:'Bricolage Grotesque';font-weight:600;font-size:18px;letter-spacing:-.01em}
+  .pct{font-family:'Bricolage Grotesque';font-weight:700;font-size:15px;color:var(--muted)}
+
+  .lead{font-size:13.5px;color:var(--muted);line-height:1.45;margin-bottom:14px;max-width:92%}
+
+  /* stateless: session timeline mock */
+  .flow{display:flex;flex-direction:column;gap:9px;margin-top:2px}
+  .step{display:flex;align-items:center;gap:12px}
+  .snum{width:22px;height:22px;border-radius:7px;background:var(--paper);border:1px solid var(--line);
+    display:grid;place-items:center;font-family:'JetBrains Mono';font-size:11px;font-weight:600;color:var(--muted);flex:none}
+  .sbar{flex:1;height:32px;border-radius:8px;background:var(--paper);border:1px solid var(--line-soft);
+    display:flex;align-items:center;gap:9px;padding:0 12px;position:relative}
+  .sbar .k{font-family:'JetBrains Mono';font-size:11px;color:var(--ink);font-weight:500}
+  .sbar .m{margin-left:auto;font-family:'JetBrains Mono';font-size:10.5px;color:var(--muted)}
+  .chk{width:15px;height:15px;border-radius:50%;background:var(--green);display:grid;place-items:center;flex:none}
+  .chk::after{content:"";width:5px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-.5px,-1px)}
+  .req{position:absolute;left:0;top:0;height:100%;border-radius:8px;background:linear-gradient(90deg,rgba(76,138,103,.14),transparent)}
+  .metrics{margin-top:auto;display:flex;gap:10px;padding-top:14px}
+  .met{flex:1;background:var(--paper);border:1px solid var(--line-soft);border-radius:10px;padding:9px 12px}
+  .met .l{font-family:'JetBrains Mono';font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .met .v{font-family:'Bricolage Grotesque';font-weight:700;font-size:20px;color:var(--ink);margin-top:2px;letter-spacing:-.02em}
+  .met .v.ok{color:var(--green)}
+
+  /* xaa: phase ladder */
+  .phases{display:flex;flex-direction:column;gap:8px;margin-top:2px}
+  .ph{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;
+    background:var(--paper);border:1px solid var(--line-soft)}
+  .ph.on{border-color:rgba(62,114,196,.35);background:var(--blue-bg)}
+  .pdot{width:16px;height:16px;border-radius:50%;flex:none;background:var(--blue);display:grid;place-items:center}
+  .pdot.idle{background:var(--line);}
+  .pdot::after{content:"";width:5px;height:5px;border-radius:50%;background:#fff}
+  .plabel{font-family:'JetBrains Mono';font-size:11.5px;font-weight:500;color:var(--ink)}
+  .pn{margin-left:auto;font-family:'JetBrains Mono';font-size:9.5px;color:var(--muted)}
+  .xnote{margin-top:auto;padding-top:12px;font-family:'JetBrains Mono';font-size:10.5px;color:var(--blue);
+    display:flex;align-items:center;gap:7px}
+  .xnote i{width:6px;height:6px;border-radius:50%;background:var(--blue);font-style:normal}
+</style>
+
+<div class="frame">
+  <header>
+    <div class="brand"><span class="glyph"></span><b>MCP<span>Jam</span></b></div>
+    <div class="rel"><i></i>Release&nbsp;<small>2026-07-28</small></div>
+  </header>
+
+  <div class="head">
+    <h1>Two new ways to <em>break your server</em> before your users do.</h1>
+    <p>Stateless replay hardening and a headless XAA identity debugger, both in this release.</p>
+  </div>
+
+  <div class="split">
+    <!-- STATELESS (70) -->
+    <div class="panel">
+      <div class="ptop">
+        <div class="ptitle"><span class="badge g">New</span><h2>Stateless testing</h2></div>
+        <div class="pct">70%</div>
+      </div>
+      <p class="lead">Replay every request on a fresh connection. Catch handlers that secretly lean on in-memory session state before production does.</p>
+
+      <div class="flow">
+        <div class="step">
+          <span class="snum">1</span>
+          <div class="sbar"><span class="req" style="width:100%"></span><span class="chk"></span><span class="k">initialize → tools/list</span><span class="m">no session id</span></div>
+        </div>
+        <div class="step">
+          <span class="snum">2</span>
+          <div class="sbar"><span class="req" style="width:100%"></span><span class="chk"></span><span class="k">tools/call · search_orders</span><span class="m">cold start</span></div>
+        </div>
+        <div class="step">
+          <span class="snum">3</span>
+          <div class="sbar"><span class="req" style="width:100%"></span><span class="chk"></span><span class="k">tools/call · get_order</span><span class="m">new worker</span></div>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="met"><div class="l">Requests replayed</div><div class="v">128</div></div>
+        <div class="met"><div class="l">Stateless clean</div><div class="v ok">100%</div></div>
+        <div class="met"><div class="l">Session leaks</div><div class="v ok">0</div></div>
+      </div>
+    </div>
+
+    <!-- XAA (30) -->
+    <div class="panel">
+      <div class="ptop">
+        <div class="ptitle"><span class="badge b">New</span><h2>XAA</h2></div>
+        <div class="pct">30%</div>
+      </div>
+      <p class="lead">Headless ID-JAG debugger. Step the enterprise auth grant, phase by phase.</p>
+
+      <div class="phases">
+        <div class="ph on"><span class="pdot"></span><span class="plabel">0 · Discovery</span><span class="pn">done</span></div>
+        <div class="ph on"><span class="pdot"></span><span class="plabel">1 · SSO</span><span class="pn">done</span></div>
+        <div class="ph on"><span class="pdot"></span><span class="plabel">2 · ID-JAG</span><span class="pn">now</span></div>
+        <div class="ph"><span class="pdot idle"></span><span class="plabel">3 · Access token</span><span class="pn">—</span></div>
+        <div class="ph"><span class="pdot idle"></span><span class="plabel">4 · MCP call</span><span class="pn">—</span></div>
+      </div>
+
+      <div class="xnote"><i></i>mcpjam xaa run</div>
+    </div>
+  </div>
+</div>

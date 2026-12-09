@@ -1,0 +1,99 @@
+# Linear MCP audit — commands log
+# target: https://mcp.linear.app/mcp
+# repo: /Users/prathmesh/inspector @ 89d4327ad (branch loading-nux)
+# CLI: npx tsx src/index.ts (built from source, PR #4333 fix present)
+
+=== [01-server-unauth] ===
+$ npx tsx src/index.ts server info --url https://mcp.linear.app/mcp --format json
+exit_code=1
+stdout_bytes=0  stderr_bytes=243
+
+=== [02-oauth-headless-probe] ===
+$ npx tsx src/index.ts oauth login --url https://mcp.linear.app/mcp --auth-mode headless --format json
+exit_code=1
+stdout_bytes=15010  stderr_bytes=0
+
+=== [03-conformance-unauth] ===
+$ npx tsx src/index.ts conformance run --url https://mcp.linear.app/mcp --format json
+exit_code=1
+stdout_bytes=33386  stderr_bytes=132
+
+=== [04-readiness-claude-unauth] ===
+$ npx tsx src/index.ts readiness check claude https://mcp.linear.app/mcp --format json
+exit_code=3
+stdout_bytes=32500  stderr_bytes=504
+
+=== [05-readiness-openai-unauth] ===
+$ npx tsx src/index.ts readiness check openai https://mcp.linear.app/mcp --submission-mode mcp-only --format json
+exit_code=3
+stdout_bytes=44323  stderr_bytes=358
+
+=== [06-compat-unauth] ===
+$ npx tsx src/index.ts compat --url https://mcp.linear.app/mcp --format json
+exit_code=1
+stdout_bytes=0  stderr_bytes=243
+
+=== [08-server-auth] ===
+$ npx tsx src/index.ts server info --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --format json
+exit_code=0
+stdout_bytes=639  stderr_bytes=0
+
+=== [09-tools-list-auth] ===
+$ npx tsx src/index.ts tools list --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --format json
+exit_code=0
+stdout_bytes=79574  stderr_bytes=0
+
+=== [10-conformance-auth] ===
+$ npx tsx src/index.ts conformance run --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --format json
+exit_code=1
+stdout_bytes=53747  stderr_bytes=1102
+
+=== [11-readiness-claude-auth] ===
+$ npx tsx src/index.ts readiness check claude https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --format json
+exit_code=3
+stdout_bytes=30346  stderr_bytes=374
+
+=== [12-readiness-openai-auth] ===
+$ npx tsx src/index.ts readiness check openai https://mcp.linear.app/mcp --submission-mode mcp-only --credentials-file /Users/prathmesh/bench-creds/linear.json --format json
+exit_code=3
+stdout_bytes=43489  stderr_bytes=263
+
+=== [13-compat-auth] ===
+$ npx tsx src/index.ts compat --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --format json
+exit_code=0
+stdout_bytes=1746  stderr_bytes=31
+
+=== [14-tasks-capabilities] ===
+$ npx tsx src/index.ts tasks capabilities --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --format json
+exit_code=0
+stdout_bytes=98  stderr_bytes=0
+
+=== [15-apps-conformance] ===
+$ npx tsx src/index.ts apps conformance --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --format json
+exit_code=1
+stdout_bytes=2999  stderr_bytes=69
+
+=== [16-protocol-pinned-2026-07-28] ===
+$ npx tsx src/index.ts protocol conformance --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --protocol-version 2026-07-28 --format json
+exit_code=3
+stdout_bytes=25962  stderr_bytes=2431
+
+=== [17-protocol-pinned-2025-06-18] ===
+$ npx tsx src/index.ts protocol conformance --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --protocol-version 2025-06-18 --format json
+exit_code=0
+stdout_bytes=22999  stderr_bytes=880
+
+=== [18-conformance-junit] ===
+$ npx tsx src/index.ts conformance run --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --reporter junit-xml
+exit_code=1
+stdout_bytes=53746  stderr_bytes=1102
+
+=== [19-conformance-json-summary] ===
+$ npx tsx src/index.ts conformance run --url https://mcp.linear.app/mcp --credentials-file /Users/prathmesh/bench-creds/linear.json --reporter json-summary
+exit_code=1
+stdout_bytes=53747  stderr_bytes=1102
+
+=== [21-oauth-dcr-headless] ===
+$ npx tsx src/index.ts oauth login --url https://mcp.linear.app/mcp --registration dcr --auth-mode headless --format json
+exit_code=1
+stdout_bytes=11046  stderr_bytes=0
