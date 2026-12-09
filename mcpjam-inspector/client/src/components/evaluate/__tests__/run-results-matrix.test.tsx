@@ -729,7 +729,8 @@ describe("run results matrix", () => {
       drawer.getByRole("heading", { name: "Iteration #1 of excalidraw" }),
     ).toBeVisible();
     expect(drawer.getByText("Cursor")).toBeVisible();
-    expect(drawer.getByText("gpt")).toHaveAttribute("data-slot", "badge");
+    expect(drawer.getByTitle("gpt")).toHaveAttribute("data-slot", "badge");
+    expect(drawer.getByTitle("gpt")).toHaveTextContent("gpt");
     expect(drawer.getByText("Failed")).toBeVisible();
     expect(drawer.getByRole("button", { name: "Scorecard" })).toBeVisible();
   });

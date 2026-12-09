@@ -103,8 +103,10 @@ export function EvalInspectHeader({
 export function EvalInspectBody({
   children,
   fill = false,
+  className,
 }: {
   children: ReactNode;
+  className?: string;
   /**
    * Fill the remaining sheet height as a flex column. Required for
    * `TraceViewer` / `fillContent` — a scrolling body gives those
@@ -114,11 +116,12 @@ export function EvalInspectBody({
 }) {
   return (
     <div
-      className={
+      className={cn(
         fill
           ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-          : "min-h-0 flex-1 overflow-y-auto p-6"
-      }
+          : "min-h-0 flex-1 overflow-y-auto p-6",
+        className,
+      )}
     >
       {children}
     </div>

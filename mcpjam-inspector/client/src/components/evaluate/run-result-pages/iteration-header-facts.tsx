@@ -31,10 +31,11 @@ export function IterationHeaderFacts({
       />
       <Badge
         variant="outline"
-        className="min-w-0 max-w-full whitespace-normal bg-muted/40 text-sm [overflow-wrap:anywhere] [&>svg]:shrink-0"
+        className="min-w-0 max-w-full bg-muted/40 text-sm [&>svg]:shrink-0"
+        title={target.model}
       >
         <Cpu aria-hidden />
-        {target.model}
+        <span className="truncate">{target.model}</span>
       </Badge>
       {timestamp ? (
         <span className="inline-flex items-center gap-1 text-sm text-foreground">
