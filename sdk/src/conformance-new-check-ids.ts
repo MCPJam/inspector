@@ -11,7 +11,9 @@
  */
 
 /** Protocol suite. */
-export const NEW_MCP_CHECK_IDS = [] as const satisfies readonly string[];
+export const NEW_MCP_CHECK_IDS = [
+  "notification-refusal-http-error",
+] as const satisfies readonly string[];
 
 /** Tasks suite. */
 export const NEW_MCP_TASKS_CHECK_IDS = [] as const satisfies readonly string[];
