@@ -17,6 +17,7 @@ import {
   type CommandOutcome,
 } from "./command-outcome.js";
 import type { McpJamToolCall } from "./mcp-tool-runner.js";
+import type { LoginPhase } from "./platform-auth.js";
 import {
   getUpdateCacheDir,
   type CachePathOptions,
@@ -123,6 +124,7 @@ interface ActiveTelemetryRun {
   initializedAtMs: number;
   forcedExitStarted: boolean;
   command?: string;
+  loginPhase?: LoginPhase;
   commandOptOut: boolean;
   startedAtMs?: number;
   transport?: TelemetryTransport;
@@ -276,6 +278,10 @@ async function flushClient(
   await client.flush(timeoutMs);
 }
 
+export function recordLoginPhase(phase: LoginPhase): void {
+  if (activeRun?.command === "cloud login") activeRun.loginPhase = phase;
+}
+
 export function captureCommandEvent(
   exitCode: number,
   outcome: CommandOutcome,
@@ -318,6 +324,7 @@ export function captureCommandEvent(
       arch: process.arch,
       node_version: process.version,
       is_ci: isCiRun,
+      ...(run.loginPhase ? { login_phase: run.loginPhase } : {}),
     };
 
     if (isCiRun) {

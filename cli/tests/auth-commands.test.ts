@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { main } from "../src/index.js";
+import type { TelemetryEvent, TelemetryOptions } from "../src/lib/telemetry.js";
 
 const telemetryDisabled = {
   env: {
@@ -79,6 +80,7 @@ async function startAccountFixture(options: {
   body?: unknown;
   delayMs?: number;
   organizationsStatus?: number;
+  tokenStatus?: number;
 }): Promise<{ baseUrl: string; close: () => Promise<void> }> {
   let origin = "";
   const server: Server = createServer((req, res) => {
@@ -97,6 +99,7 @@ async function startAccountFixture(options: {
       return;
     }
     if (pathname === "/oauth2/token") {
+      res.statusCode = options.tokenStatus ?? 200;
       res.setHeader("content-type", "application/json");
       res.end(
         JSON.stringify({
@@ -316,7 +319,11 @@ test("login hard-errors on an invalid --api-url before any network call", async 
  * `cloud login --no-browser` against the fixture, playing the browser: the
  * sign-in page would send it back to the CLI with a code.
  */
-async function runLogin(baseUrl: string, format: "json" | "human") {
+async function runLogin(
+  baseUrl: string,
+  format: "json" | "human",
+  telemetry: TelemetryOptions = telemetryDisabled
+) {
   const authFile = join(
     await mkdtemp(join(tmpdir(), "mcpjam-auth-")),
     "auth.json"
@@ -339,7 +346,7 @@ async function runLogin(baseUrl: string, format: "json" | "human") {
             "--format",
             format,
           ],
-          { telemetry: telemetryDisabled }
+          { telemetry }
         ),
       (stderr) => {
         const printed =
@@ -358,16 +365,56 @@ async function runLogin(baseUrl: string, format: "json" | "human") {
       }
     );
     await callback;
-    const saved = JSON.parse(await readFile(authFile, "utf8")) as Record<
-      string,
-      unknown
-    >;
+    const saved = (run.result.exitCode === 0
+      ? JSON.parse(await readFile(authFile, "utf8"))
+      : {}) as Record<string, unknown>;
     return { ...run, saved };
   } finally {
     if (originalAuthFile === undefined) delete process.env.MCPJAM_AUTH_FILE;
     else process.env.MCPJAM_AUTH_FILE = originalAuthFile;
   }
 }
+
+test("login telemetry reports the last phase without OAuth data", async () => {
+  for (const [tokenStatus, outcome, phase] of [
+    [200, "ok", "session_saved"],
+    [400, "error", "exchanging_token"],
+  ] as const) {
+    const fixture = await startAccountFixture({ tokenStatus });
+    const events: TelemetryEvent[] = [];
+    try {
+      await runLogin(fixture.baseUrl, "json", {
+        env: {},
+        statePath: join(
+          await mkdtemp(join(tmpdir(), "mcpjam-telemetry-")),
+          "state.json"
+        ),
+        createId: () => "test-install",
+        createClient: () => ({
+          capture: (event) => {
+            events.push(event);
+          },
+          flush: async () => undefined,
+        }),
+      });
+
+      assert.equal(events.length, 1);
+      const [event] = events;
+      assert.ok(event);
+      assert.equal(event.event, "cli_command");
+      assert.equal(event.distinctId, "test-install");
+      assert.equal(event.properties.command, "cloud login");
+      assert.equal(event.properties.outcome, outcome);
+      assert.equal(event.properties.login_phase, phase);
+      assert.doesNotMatch(
+        JSON.stringify(event),
+        /code-1|access-1|refresh-1|dev@example\.com|127\.0\.0\.1/
+      );
+    } finally {
+      await fixture.close();
+    }
+  }
+});
 
 test("login reports each organization's plan and no account plan", async () => {
   const fixture = await startAccountFixture({});

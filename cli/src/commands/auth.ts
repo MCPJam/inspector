@@ -4,6 +4,7 @@ import { getGlobalOptions } from "../lib/server-config.js";
 import { listAccountOrganizations } from "../lib/account-organizations.js";
 import { usageError, writeResult } from "../lib/output.js";
 import { runPlatformLogin, runPlatformLogout } from "../lib/platform-auth.js";
+import { recordLoginPhase } from "../lib/telemetry.js";
 import {
   platformOptionsOf,
   runPlatformOperation,
@@ -43,6 +44,7 @@ export function registerAuthCommands(program: Command): void {
         },
         {
           quiet: globalOptions.quiet,
+          onPhase: recordLoginPhase,
           ...(options.browser === false
             ? {
                 openUrl: async (url: string) => {

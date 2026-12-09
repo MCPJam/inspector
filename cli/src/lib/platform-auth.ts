@@ -168,6 +168,15 @@ export async function getOAuthAccessToken(deps: {
   catch (error) { throw operationalError(error instanceof Error ? error.message : String(error)); }
 }
 
+export type LoginPhase =
+  | "loading_config"
+  | "starting_callback_listener"
+  | "browser_handoff"
+  | "waiting_for_callback"
+  | "exchanging_token"
+  | "saving_session"
+  | "session_saved";
+
 export interface PlatformLoginDependencies {
   fetchFn?: typeof fetch;
   openUrl?: (url: string) => Promise<void>;
@@ -178,6 +187,7 @@ export interface PlatformLoginDependencies {
   /** Suppress best-effort account-enrichment warnings. */
   quiet?: boolean;
   warn?: (message: string) => void;
+  onPhase?: (phase: LoginPhase) => void;
 }
 
 export interface PlatformLoginResult {
@@ -221,6 +231,7 @@ export async function runPlatformLogin(
   // MCPJam's own endpoints refuse redirects; the sign-in provider's token
   // endpoint is not MCPJam and keeps plain `fetch`.
   const mcpjamFetch = backendFetch(deps.fetchFn);
+  deps.onPhase?.("loading_config");
   const config = await fetchCliAuthConfig(
     target.origin,
     mcpjamFetch,
@@ -231,6 +242,7 @@ export async function runPlatformLogin(
   const state = generateRandomString(32);
   const codeChallenge = await generateCodeChallenge(codeVerifier);
 
+  deps.onPhase?.("starting_callback_listener");
   const session = await (
     deps.createSession ?? createInteractiveAuthorizationSession
   )();
@@ -246,7 +258,11 @@ export async function runPlatformLogin(
       authorizationUrl: authorizationUrl.toString(),
       expectedState: state,
       timeoutMs: deps.timeoutMs ?? DEFAULT_LOGIN_TIMEOUT_MS,
-      openUrl: deps.openUrl ?? openUrlInBrowser,
+      openUrl: async (url) => {
+        deps.onPhase?.("browser_handoff");
+        await (deps.openUrl ?? openUrlInBrowser)(url);
+        deps.onPhase?.("waiting_for_callback");
+      },
     }));
   } finally {
     await session.stop().catch(() => undefined);
@@ -254,6 +270,7 @@ export async function runPlatformLogin(
 
   // The hosted bridge registered `config.redirectUri` with AuthKit, so the
   // exchange must present that — not the loopback the bridge forwarded to.
+  deps.onPhase?.("exchanging_token");
   const tokens = await exchangeToken(
     config.tokenEndpoint,
     {
@@ -274,6 +291,7 @@ export async function runPlatformLogin(
     );
   }
 
+  deps.onPhase?.("saving_session");
   const authFilePath = deps.authFilePath ?? getAuthFilePath();
   const stored: StoredPlatformAuth = {
     version: 1,
@@ -286,6 +304,7 @@ export async function runPlatformLogin(
     ...(tokens.expiresAt !== undefined ? { expiresAt: tokens.expiresAt } : {}),
   };
   await writeStoredAuth(stored, authFilePath);
+  deps.onPhase?.("session_saved");
 
   const warn =
     deps.quiet === true
