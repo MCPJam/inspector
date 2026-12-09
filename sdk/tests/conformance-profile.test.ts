@@ -29,6 +29,7 @@ it.each([true, undefined] as const)("scores OAuth from the recorded pending stam
   const result: ConformanceResult = {
     ...evidence,
     ...verdict,
+    passed: verdict.outcome === "passed",
     serverUrl: "https://mcp.example.com",
     protocolVersion: "2025-11-25",
     registrationStrategy: "preregistered",

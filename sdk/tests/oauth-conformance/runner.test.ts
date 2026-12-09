@@ -1,5 +1,6 @@
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { deriveOAuthRunOutcome } from "../../src/oauth-conformance/runner.js";
+import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../../src/oauth/client-identity.js";
 import { MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION } from "../../src/oauth/state-machines/shared/initialize.js";
@@ -484,14 +485,14 @@ describe("OAuthConformanceTest", () => {
     const config = {
       serverUrl,
       protocolVersion: "2025-06-18",
-      registrationStrategy: "dcr" as const,
+      registrationStrategy: "dcr",
       auth: {
-        mode: "client_credentials" as const,
+        mode: "client_credentials",
         clientId: "unused-client-id",
         clientSecret: "unused-client-secret",
       },
       fetchFn,
-    };
+    } satisfies OAuthConformanceConfig;
     const dependencies = negotiation === "legacy" ? {} : { resolveAuthenticatedVersion };
     const test = new OAuthConformanceTest(config, dependencies);
 
