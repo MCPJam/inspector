@@ -3,7 +3,19 @@ import {
   formatOAuthConformanceSuiteHuman,
   type ConformanceResult,
   type OAuthConformanceSuiteResult,
+  type StepResult,
 } from "../../src/oauth-conformance/index.js";
+
+const httpsFailure: StepResult = {
+  step: "oauth_as_endpoints_https",
+  title: "Authorization Server Endpoints Use HTTPS",
+  summary: "Verify HTTPS for authorization server URLs.",
+  status: "failed",
+  durationMs: 0,
+  logs: [],
+  httpAttempts: [],
+  error: { message: "These authorization server URLs must use HTTPS: jwks_uri." },
+};
 
 /**
  * `outcome` is derived from the merged result rather than hardcoded, so a
@@ -148,7 +160,6 @@ describe("OAuth conformance human formatter", () => {
       const result = createPassingResult({ passed });
       result.steps.push({
         step: "oauth_authorization_response_single_code",
-        pending: true,
         title: "OAuth Check: One Authorization Code",
         summary:
           "Check that the OAuth callback does not repeat the code parameter.",
@@ -177,7 +188,7 @@ describe("OAuth conformance human formatter", () => {
       const [verdict, unscored] = output.split("\nUnscored failures\n");
 
       expect(verdict).toContain(
-        `Steps: 1 passed step, ${passed ? "0 failed steps" : "1 failed step"}, 0 skipped steps`,
+        `Steps: 1 passed step, ${passed ? "0 failed steps" : "1 failed step"}, 0 skipped steps, 1 unscored failure`,
       );
 
       expect(verdict).toContain(
@@ -189,9 +200,8 @@ describe("OAuth conformance human formatter", () => {
       } else {
         expect(verdict).toContain("\nFailure\nStep: verify_list_tools");
       }
-      expect(unscored).toContain("Step: oauth_authorization_response_single_code");
       expect(unscored).toContain(
-        "Error: The authorization response included the code parameter more than once.",
+        "OAuth Check: One Authorization Code: The authorization response included the code parameter more than once.",
       );
     },
   );
@@ -350,6 +360,70 @@ describe("OAuth conformance human formatter", () => {
 });
 
 describe("OAuth conformance suite human formatter", () => {
+  it("shows an unscored HTTPS failure without failing the flow or suite", () => {
+    const flow = createPassingResult({ steps: [httpsFailure] });
+    const suite: OAuthConformanceSuiteResult = {
+      name: "OAuth suite",
+      serverUrl: flow.serverUrl,
+      passed: true,
+      results: [{ ...flow, label: "DCR" }],
+      summary: "1/1 flows passed",
+      durationMs: flow.durationMs,
+    };
+
+    const singleOutput = formatOAuthConformanceHuman(flow);
+    expect(singleOutput).toContain("OAuth conformance: PASSED");
+    expect(singleOutput).toContain(
+      "Steps: 0 passed steps, 0 failed steps, 0 skipped steps, 1 unscored failure",
+    );
+    expect(singleOutput).not.toContain("\nFailure\n");
+    expect(singleOutput).toContain("\nUnscored failures\n");
+    expect(singleOutput).toContain(httpsFailure.error!.message);
+
+    const suiteOutput = formatOAuthConformanceSuiteHuman(suite);
+    expect(suiteOutput).toContain("OAuth conformance suite: PASSED");
+    expect(suiteOutput).toContain("PASS DCR");
+    expect(suiteOutput).toContain(
+      `Unscored failures\n[DCR] ${httpsFailure.title}: ${httpsFailure.error!.message}`,
+    );
+  });
+
+  it("uses a later scored failure as the primary diagnostic", () => {
+    const flow = createPassingResult({
+      passed: false,
+      steps: [
+        httpsFailure,
+        {
+          step: "verify_list_tools",
+          title: "List Tools Verification",
+          summary: "Verify that the token allows listing tools.",
+          status: "failed",
+          durationMs: 12,
+          logs: [],
+          httpAttempts: [],
+          error: { message: "MCP server closed connection" },
+        },
+      ],
+    });
+    const suite: OAuthConformanceSuiteResult = {
+      name: "OAuth suite",
+      serverUrl: flow.serverUrl,
+      passed: false,
+      results: [{ ...flow, label: "DCR" }],
+      summary: "0/1 flows passed",
+      durationMs: flow.durationMs,
+    };
+
+    expect(formatOAuthConformanceHuman(flow)).toContain(
+      "\nFailure\nStep: verify_list_tools",
+    );
+    const output = formatOAuthConformanceSuiteHuman(suite);
+    expect(output).toContain("\nFailure details\n\n[DCR]\nStep: verify_list_tools");
+    expect(output).toContain("Error: MCP server closed connection");
+    expect(output).toContain("\nUnscored failures\n");
+    expect(output).not.toContain("Step: oauth_as_endpoints_https");
+  });
+
   it("renders one compact line per flow and only expands failing flows", () => {
     const failure = createHtmlFailureResult({
       summary: "OAuth conformance failed at received_authorization_code",
@@ -416,7 +490,6 @@ describe("OAuth conformance suite human formatter", () => {
     const flow = createPassingResult();
     flow.steps.push({
       step: "oauth_authorization_response_single_code",
-      pending: true,
       title: "OAuth Check: One Authorization Code",
       summary:
         "Check that the OAuth callback does not repeat the code parameter.",
@@ -443,10 +516,8 @@ describe("OAuth conformance suite human formatter", () => {
 
     expect(output).toContain("OAuth conformance suite: PASSED");
     expect(output).toContain("PASS flow-duplicate");
-    expect(output).toContain("Unscored failures\n\n[flow-duplicate]");
-    expect(output).toContain("Step: oauth_authorization_response_single_code");
     expect(output).toContain(
-      "Error: The authorization response included the code parameter more than once.",
+      "Unscored failures\n[flow-duplicate] OAuth Check: One Authorization Code: The authorization response included the code parameter more than once.",
     );
     expect(output).not.toContain("Failure details");
     expect(output).not.toContain("[flow-clean]");

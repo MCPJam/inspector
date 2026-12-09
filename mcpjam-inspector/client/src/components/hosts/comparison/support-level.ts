@@ -4,11 +4,18 @@
  * Single source of truth: chips, the per-row coverage stat, the support
  * filters, and the caveat footnotes ALL derive from these helpers so they can
  * never drift apart. A field is "support-shaped" when its kind is `boolean`,
- * `tri-state`, or `capability`; every other kind is a scalar/data value that
- * renders as plain text (no chip, no coverage).
+ * `tri-state`, `capability`, `mode-set`, a support-mapped `enum`, or an
+ * `extension-probe`; every other kind is a scalar/data value that renders as
+ * plain text (no chip, no coverage).
+ *
+ * `untested` is a level with no reading behind it, so it joins no coverage
+ * count and no support filter, the same way an unmeasured boolean (`null`)
+ * joins none.
  */
 
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
+import { extensionProbeNotes, extensionSupportLevel } from "./caniuse-extension-probes";
+import type { ExtensionProbeResult } from "@mcpjam/sdk/host-compat";
 import {
   fieldDiverges,
   HOST_CONFIG_FIELDS,
@@ -24,7 +31,9 @@ import {
  * - `supported`  — capability advertised / boolean `Yes` / tri-state `On`
  * - `partial`    — tri-state `Auto` (host decides), or advertised-with-caveat
  * - `neutral`    — known-off / not advertised (a fact, not a failure)
- * - `unsupported`— reserved for an explicit "not supported"; no field maps here yet
+ * - `unsupported`— an explicit "not supported" (a probe ran and found nothing)
+ * - `beta`       — works only with a vendor flag or preview turned on
+ * - `untested`   — no reading yet; never shown as "Not supported"
  */
 export type { SupportLevel } from "@/lib/host-config-field-schema";
 
@@ -36,6 +45,7 @@ export function isSupportField(field: HostConfigFieldDef): boolean {
     k.kind === "tri-state" ||
     k.kind === "capability" ||
     k.kind === "mode-set" ||
+    k.kind === "extension-probe" ||
     (k.kind === "enum" && !!k.support)
   );
 }
@@ -88,6 +98,8 @@ export function getSupportLevel(
       if (typeof value !== "string") return "neutral";
       return map[value] ?? "neutral";
     }
+    case "extension-probe":
+      return extensionSupportLevel(value as ExtensionProbeResult | undefined);
     case "mode-set": {
       // Aggregate a set of modes into one level: all candidates present →
       // supported, only the baseline every host has (`kind.baseline`, default
@@ -109,14 +121,22 @@ export function getSupportLevel(
   }
 }
 
-/** Support levels across every host for one row (support-shaped fields only). */
+/**
+ * Measured support levels across every host for one row (support-shaped
+ * fields only). Untested hosts are left out: they have no reading to count.
+ */
 export function rowSupportLevels(
   field: HostConfigFieldDef,
   configs: ReadonlyArray<HostConfigDtoV2>
 ): SupportLevel[] {
   return configs
     .map((c) => getSupportLevel(field, c))
-    .filter((l): l is SupportLevel => l !== null);
+    .filter((l): l is SupportLevel => l !== null && l !== "untested");
+}
+
+/** Levels that count as limited support: the "partial" filter's bucket. */
+function isLimitedLevel(level: SupportLevel): boolean {
+  return level === "partial" || level === "beta";
 }
 
 /**
@@ -152,7 +172,7 @@ export function rowPassesSupportFilter(
     case "missing":
       return levels.some((l) => l === "neutral" || l === "unsupported");
     case "partial":
-      return levels.some((l) => l === "partial");
+      return levels.some(isLimitedLevel);
     case "supported":
       return levels.every((l) => l === "supported");
   }
@@ -165,12 +185,12 @@ export function cellPassesSupportFilter(
 ): boolean {
   if (mode === "all") return true;
   const level = getSupportLevel(field, config);
-  if (level === null) return false;
+  if (level === null || level === "untested") return false;
   switch (mode) {
     case "missing":
       return level === "neutral" || level === "unsupported";
     case "partial":
-      return level === "partial";
+      return isLimitedLevel(level);
     case "supported":
       return level === "supported";
   }
@@ -236,13 +256,18 @@ export function computeVisibleFieldIds(args: {
 
 /**
  * Per-cell caveats — the "yes, with caveats" footnotes. Small, extensible
- * rule registry; returns `[]` when the value is clean. Only support-shaped
- * capability values currently carry caveats.
+ * rule registry; returns `[]` when the value is clean. Capability values and
+ * extension probe results (deviations, the beta flag) carry caveats.
  */
 export function getCapabilityCaveats(
   field: HostConfigFieldDef,
   cfg: HostConfigDtoV2
 ): string[] {
+  if (field.kind.kind === "extension-probe") {
+    return extensionProbeNotes(
+      field.read(cfg) as ExtensionProbeResult | undefined
+    );
+  }
   const caveats: string[] = [];
   if (field.kind.kind !== "capability") return caveats;
   const value = field.read(cfg);
