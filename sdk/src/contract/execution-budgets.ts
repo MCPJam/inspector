@@ -134,7 +134,7 @@ export type AuthoredExecutionBudgets =
 /** Which surface a defaults/ceilings column belongs to. */
 export type ExecutionBudgetSurface = "evals" | "swarms";
 
-/** Policy fields; toolCallTimeoutMs is reserved until runtime integration. */
+/** Names shared by the policy tables and resolved run budgets. */
 export type ResolvedExecutionBudgetField =
   | "turnTimeoutMs"
   | "toolCallTimeoutMs"
@@ -174,12 +174,17 @@ export type ResolvedExecutionBudgets = Omit<
   ResolvedValues,
   "toolCallTimeoutMs"
 > & {
+  /** Older run snapshots may omit this budget and its source. */
+  toolCallTimeoutMs?: number;
   /** Present only when authored; absent means no limit on concurrent cases. */
   maxConcurrentCases?: number;
   sources: Record<
     Exclude<ResolvedExecutionBudgetField, "toolCallTimeoutMs">,
     ExecutionBudgetSource
-  > & { maxConcurrentCases?: "authored" };
+  > & {
+    toolCallTimeoutMs?: ExecutionBudgetSource;
+    maxConcurrentCases?: "authored";
+  };
 };
 
 /**
@@ -191,7 +196,7 @@ export type ResolvedExecutionBudgets = Omit<
 export const resolvedExecutionBudgetsSchema = z
   .object({
     turnTimeoutMs: z.number().int().positive(),
-    // Accepted from old snapshots, but not emitted until the runtime consumes it.
+    // Older run snapshots may omit the per-tool-call budget.
     toolCallTimeoutMs: z.number().int().positive().optional(),
     unitTimeoutMs: z.number().int().positive(),
     runTimeoutMs: z.number().int().positive(),
@@ -400,19 +405,17 @@ export function resolveExecutionBudgets(args: {
   if (violations.length > 0) {
     return { ok: false, violations };
   }
-  const { toolCallTimeoutMs: _unusedToolBudget, ...runtimeValues } = values;
-  const { toolCallTimeoutMs: _unusedToolSource, ...runtimeSources } = sources;
   if (typeof maxConcurrentCases === "number") {
     return {
       ok: true,
       resolved: {
-        ...runtimeValues,
+        ...values,
         maxConcurrentCases,
-        sources: { ...runtimeSources, maxConcurrentCases: "authored" },
+        sources: { ...sources, maxConcurrentCases: "authored" },
       },
     };
   }
-  return { ok: true, resolved: { ...runtimeValues, sources: runtimeSources } };
+  return { ok: true, resolved: { ...values, sources } };
 }
 
 /**

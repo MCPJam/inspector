@@ -1,4 +1,5 @@
 import type { SwarmMcpTrafficScope } from "../mcp-backpressure.js";
+import { isRequestTimeoutMs } from "@/shared/eval-tool-call-timeout";
 /**
  * Harness MCP proxy POLICY SEAL — the credential that carries its own policy.
  *
@@ -88,6 +89,7 @@ interface SealedPolicyEnvelope {
   he?: HarnessEvidenceDecision;
   turn?: HarnessProxyTurn;
   profile?: HarnessConnectionProfile;
+  tc?: number;
   /** `profile.versionNegotiation`, kept out of `profile`: an instance that
    *  predates it validates `profile` strictly and ignores keys here, so a
    *  mixed fleet keeps opening envelopes. */
@@ -122,6 +124,7 @@ export interface SealedHarnessProxyPolicy {
   serverId: string;
   policy: ToolPolicySnapshot;
   profile?: HarnessConnectionProfile;
+  toolCallTimeoutMs?: number;
   /** Interactive Playground chat session id when hosted form elicitation is allowed. */
   chatSessionId?: string;
 }
@@ -201,6 +204,7 @@ export function sealHarnessProxyToken(args: {
   policy: ToolPolicySnapshot;
   expiresAtMs: number;
   profile?: HarnessConnectionProfile;
+  toolCallTimeoutMs?: number;
   swarmMcpTraffic?: SwarmMcpTrafficScope;
   chatSessionId?: string;
 }): string {
@@ -229,6 +233,7 @@ export function sealHarnessProxyToken(args: {
     ...(args.turn ? { turn: args.turn } : {}),
     ...(args.scopeTurn ? { scopeTurn: args.scopeTurn } : {}),
     ...sealedProfile(args.profile),
+    ...(args.toolCallTimeoutMs !== undefined ? { tc: args.toolCallTimeoutMs } : {}),
     ...(args.chatSessionId ? { cs: args.chatSessionId } : {}),
     t: args.token,
     s: args.serverId,
@@ -286,6 +291,7 @@ export function sealHarnessSessionEnvelope(args: {
   serverId: string;
   policy: ToolPolicySnapshot;
   profile?: HarnessConnectionProfile;
+  toolCallTimeoutMs?: number;
   /** Bridged with `profile`; a bridge without one is never sealed. */
   delivery?: "bridge";
   /** The runtime's correlation key, for a runtime that stamps one. */
@@ -320,6 +326,7 @@ export function sealHarnessSessionEnvelope(args: {
           }
         : { v: args.delivery === "bridge" ? (5 as const) : (4 as const) }),
     ...sealedProfile(args.profile),
+    ...(args.toolCallTimeoutMs !== undefined ? { tc: args.toolCallTimeoutMs } : {}),
     // Version 9 marks a bridge with `d`, as 6 and 7 do; 5 marked it by number.
     ...(args.swarmMcpTraffic
       ? {
@@ -480,8 +487,10 @@ export function unsealHarnessProxyToken(
   if (envelope.cs !== undefined && (typeof envelope.cs !== "string" || !envelope.cs || envelope.cs.length > 256)) {
     return null;
   }
+  if (envelope.tc !== undefined && !isRequestTimeoutMs(envelope.tc)) return null;
   return {
     token: envelope.t,
+    ...(envelope.tc !== undefined ? { toolCallTimeoutMs: envelope.tc } : {}),
     ...(caseScope?.success ? { caseToolScope: caseScope.data } : {}),
     ...(refuseUnattendedTools ? { refuseUnattendedTools: true as const } : {}),
     ...(!session && typeof envelope.scopeTurn === "string" ? { scopeTurn: envelope.scopeTurn } : {}),
