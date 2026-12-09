@@ -170,6 +170,8 @@ import {
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   getReviewQueueOperation,
@@ -1827,6 +1829,10 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: openMockRunOperation, tier: "direct" },
   { operation: resetMockRunOperation, tier: "direct" },
   { operation: closeMockRunOperation, tier: "direct" },
+  { operation: listMockSignInsOperation, tier: "direct" },
+  // Expire ends only an access token; the next call refreshes it. End is
+  // excluded (see EXCLUDED_FROM_AGENT).
+  { operation: expireMockSignInOperation, tier: "direct" },
   { operation: getMockForwardingPolicyOperation, tier: "direct" },
   {
     // Decides whether every mock in a workspace may call its real server: who
@@ -3112,6 +3118,8 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   delete_client:
     "Removes the client identity every environment, journey and eval suite points at, and nothing here can put it back. The edit operations are gated rather than excluded because a preconditioned overwrite names what it replaces and leaves the client standing; a removal does neither.",
   delete_sandbox_image: "Irreversible; image lifecycle is an operator task.",
+  end_mock_sign_in:
+    "Invalidates a sign-in's access and refresh tokens, and an editor can end anyone's. Only that person can undo it, by signing in again on MCPJam's consent page; until then their eval runs and climb rounds on the mock are refused. Available on REST/SDK/CLI/MCP.",
   delete_project_server:
     "Irreversible and cascades into hosts, evals and credentials.",
 

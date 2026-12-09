@@ -120,7 +120,7 @@ describe("hosted scope step-up continuation", () => {
     });
     expect(event.connectionId).toBe(onEvent);
     const saved = store.create.mock.calls[0][1];
-    const state = JSON.parse(saved.resumeState);
+    const { state } = JSON.parse(saved.resumeState);
     expect(state.connectionId).toBe("acct-b");
   });
 
@@ -221,7 +221,7 @@ describe("hosted scope step-up continuation", () => {
       toolInput: { value: 7 },
     });
     const { resumeState } = store.create.mock.calls[0][1];
-    const { suspendedAt } = JSON.parse(resumeState);
+    const { suspendedAt } = JSON.parse(resumeState).state;
     expect(suspendedAt).toBeGreaterThanOrEqual(before);
     store.claim.mockResolvedValue({
       ok: true,

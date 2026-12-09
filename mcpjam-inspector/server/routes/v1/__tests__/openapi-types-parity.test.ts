@@ -171,6 +171,8 @@ const PAIRS: Readonly<Record<string, string>> = {
   PersonaDeleted: "PlatformPersonaDeleted",
   PersonaDraft: "PlatformPersonaDraft",
   Goal: "PlatformGoal",
+  GoalSource: "PlatformGoalSource",
+  FrozenGoal: "PlatformFrozenGoal",
   GoalArchived: "PlatformGoalArchived",
   Swarm: "PlatformSwarm",
   SwarmArchived: "PlatformSwarmArchived",
@@ -379,7 +381,8 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
       resolve(dirname(TYPES_PATH), "session-export-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts"),
-      resolve(dirname(TYPES_PATH), "swarm-run-judge-types.ts")]
+      resolve(dirname(TYPES_PATH), "swarm-run-judge-types.ts"),
+      resolve(dirname(TYPES_PATH), "goal-lineage.ts")]
       .map(path => readFileSync(path, "utf8"))
       .join("\n"),
     ts.ScriptTarget.Latest,

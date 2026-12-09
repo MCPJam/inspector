@@ -608,3 +608,47 @@ test("log filter and input required: bad flags are usage errors", () => {
     );
   }
 });
+
+test("progress: the two flags thread into progressProbe", async () => {
+  let captured: ReturnType<typeof buildConfig> | undefined;
+  const program = buildConformanceCommand((options) => {
+    captured = buildConfig(options as Parameters<typeof buildConfig>[0]);
+  });
+
+  await program.parseAsync(
+    [
+      "protocol",
+      "conformance",
+      "--url",
+      "https://example.com/mcp",
+      "--progress-tool",
+      "count-up",
+      "--progress-args",
+      '{"steps":3}',
+    ],
+    { from: "user" },
+  );
+
+  assert.deepEqual(captured?.progressProbe, {
+    toolName: "count-up",
+    arguments: { steps: 3 },
+  });
+});
+
+test("progress: no flags means the SDK sees no key, and bad flags are usage errors", () => {
+  assert.equal(
+    "progressProbe" in buildConfig({ url: "https://example.com/mcp" }),
+    false,
+  );
+  for (const [options, pattern] of [
+    [{ progressArgs: "{}" }, /--progress-args needs --progress-tool/],
+    [{ progressTool: "  " }, /--progress-tool needs a tool name/],
+    [{ progressTool: "count-up", progressArgs: "[]" }, /JSON object/],
+  ] as const) {
+    assert.throws(
+      () => buildConfig({ url: "https://example.com/mcp", ...options }),
+      (error: unknown) =>
+        error instanceof CliError && pattern.test(error.message),
+    );
+  }
+});

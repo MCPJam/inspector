@@ -7,8 +7,10 @@
  * Prompts, resources (skills and MCP Apps among them) and templates are
  * validated and served, and so are a saved case's `steps` (what it sends and
  * asks while it runs) and `task`. Answers from a model are out of scope:
- * `answer.from` is `"real"` or `"saved"`.
+ * `answer.from` is `"real"` or `"saved"`. `auth` makes the mock ask for
+ * sign-in (see `auth/types.ts`).
  */
+import type { MockAuth } from "./auth/types.js";
 
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -46,7 +48,9 @@ export interface MockSavedError {
  * matches any input. Exactly one of `result` (a whole `CallToolResult`) or
  * `error` (a protocol error) says what the mock answers. `{{input.x}}` in a
  * string of the result, or of the error's message or data, is filled from the
- * call's input.
+ * call's input. On a mock with sign-in, `{{auth.subject}}`, `{{auth.email}}`
+ * and `{{auth.name}}` are filled from the signed-in caller, and left as
+ * written for an anonymous call.
  */
 export interface MockSavedCase {
   when?: JsonObject;
@@ -80,7 +84,7 @@ export type MockListKind = "tools" | "prompts" | "resources";
  * One thing a saved case does before it answers. `ask`, `askUrl` and `sample`
  * need an `id`: the reply is read in the result as `{{steps.<id>.action}}`,
  * `{{steps.<id>.content.<field>}}` (a form's values) or `{{steps.<id>.text}}`
- * (a model's text). `{{input.x}}` is filled in a step's text too.
+ * (a model's text). `{{input.x}}` and `{{auth.x}}` are filled in a step's text too.
  */
 export type MockStep = StepTiming &
   (
@@ -362,6 +366,8 @@ export interface MockDefinition {
   resourceTemplates?: Record<string, MockResourceTemplate>;
   /** The suggestions `completion/complete` gives for prompt and template arguments. */
   completions?: MockCompletions;
+  /** How the mock asks for sign-in. Left out, it asks for none. */
+  auth?: MockAuth;
 }
 
 /**
