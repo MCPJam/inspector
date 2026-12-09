@@ -78,18 +78,24 @@ A table of what grades each iteration, ordered by the stage of the user value ch
 
 ## Time and retry limits
 
-Empty timeout and retry fields inherit the platform default. If a timeout or retry count exceeds the platform ceiling or a lower ceiling set by your organization, the save fails and names the field and its limit. Send `null` for `settings.executionBudgets` to reset all limits. The API measures timeouts in milliseconds.
+Empty timeout and retry fields use the defaults in the table below. If a timeout or retry count exceeds the platform ceiling or a lower ceiling set by your organization, the save fails and names the field and its limit. Send `null` for `settings.executionBudgets` to reset all limits. The API measures timeouts in milliseconds.
 
 | On screen | API field | Default | Notes |
 | --- | --- | --- | --- |
 | Per-turn timeout | `settings.executionBudgets.turnTimeoutMs` | 6 minutes | One assistant turn, including the tool steps it drives. 10 seconds to 30 minutes. |
-| Per-tool-call timeout | `settings.executionBudgets.toolCallTimeoutMs` | Connection's request timeout | One MCP tool call in hosted evals. 1 second to 10 minutes. A per-server timeout override in the client environment takes priority, then this suite timeout (if set), then the connection's request timeout. The turn timeout can still end the call first. |
+| Per-tool-call timeout | `settings.executionBudgets.toolCallTimeoutMs` | Connection's request timeout | One MCP tool call in hosted evals. 1 second to 10 minutes. |
 | Per-iteration timeout | `settings.executionBudgets.iterationTimeoutMs` | 10 minutes | One iteration. An iteration that runs out of time fails alone; the rest keep going. 30 seconds to 2 hours. |
 | Whole-run timeout | `settings.executionBudgets.runTimeoutMs` | 30 minutes | A backstop for the whole run. 1 minute to 12 hours. |
 | Model call retries | `settings.executionBudgets.turnRetries` | 2 | Retries of one model call. Never applied to a live stream. 0 to 5. |
 | Max concurrent cases | `settings.executionBudgets.maxConcurrentCases` | No case limit | Enter a whole number from 1 to 100. All client and model pairs in one suite launch share the limit. Clear the field to remove it. |
 
-Web provider connectors do not apply the per-tool-call timeout yet.
+For hosted evals, per-tool-call timeouts resolve in this order:
+
+1. A per-server timeout override in the client environment.
+2. The suite's **Per-tool-call timeout**, if set.
+3. The connection's request timeout.
+
+The per-turn timeout can still end a call first. Web provider connectors do not apply the per-tool-call timeout yet.
 
 ## Read and change settings
 
