@@ -676,6 +676,42 @@ describe("run results matrix", () => {
     expect(screen.queryByText("Clean case")).toBeNull();
   });
 
+  it("filters review shortcuts by each model's status within the same case", async () => {
+    const user = userEvent.setup();
+    const passed = iteration("sonnet-pass", "one");
+    const failed = iteration("haiku-fail", "one", {
+      result: "failed",
+      testCaseSnapshot: {
+        ...passed.testCaseSnapshot!,
+        model: "haiku",
+      },
+    });
+    render(
+      <RunResultsMatrix
+        run={run("one", { effectiveModelId: undefined })}
+        iterations={[passed, failed]}
+        hostNamesById={names}
+      />,
+    );
+
+    const haikuShortcut = { name: "Review Refund order on Claude · haiku" };
+    const statusFilter = screen.getByRole("combobox", {
+      name: "Filter by status",
+    });
+    expect(screen.getByRole("button", haikuShortcut)).toBeVisible();
+
+    await user.click(statusFilter);
+    await user.click(screen.getByRole("option", { name: "Passed" }));
+    expect(screen.getByRole("rowheader", { name: "Refund order" })).toBeVisible();
+    expect(
+      screen.queryByRole("complementary", { name: "Needs review" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(statusFilter);
+    await user.click(screen.getByRole("option", { name: "Failures" }));
+    expect(screen.getByRole("button", haikuShortcut)).toBeVisible();
+  });
+
   it("filters cases and opens the correct evidence when switching client/model in the drawer", async () => {
     const user = userEvent.setup();
     render(

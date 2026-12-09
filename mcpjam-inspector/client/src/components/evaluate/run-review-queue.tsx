@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import type { HostThemeMode } from "@/lib/client-styles";
 import { resolveHostLogoByName } from "@/lib/host-logo";
 import { runClientLogo } from "../evals/helpers";
+import type { EvalIteration } from "../evals/types";
 import {
   resultCounts,
   type RunResultsMatrixData,
@@ -18,21 +19,24 @@ export type RunCaseLinkProps = (
 export function RunReviewQueue({
   rows,
   targets,
+  matchesCellStatus,
   caseLinkProps,
   onInspectCase,
   theme,
 }: {
   rows: RunResultsMatrixData["rows"];
   targets: readonly MatrixTarget[];
+  matchesCellStatus: (items: readonly EvalIteration[]) => boolean;
   caseLinkProps?: RunCaseLinkProps;
   onInspectCase: (caseKey: string, target: MatrixTarget) => void;
   theme: HostThemeMode;
 }) {
-  // Search, status, client and model have already scoped the visible matrix.
+  // A row can match the status filter through only one of its targets.
   const cases = rows.flatMap((row) => {
     const failures = targets.flatMap((target) => {
       const items = target.cells.get(row.key);
-      const failed = items ? resultCounts(items).failed : 0;
+      if (!items || !matchesCellStatus(items)) return [];
+      const failed = resultCounts(items).failed;
       return failed ? [{ target, failed }] : [];
     });
     return failures.length ? [{ row, failures }] : [];

@@ -258,13 +258,14 @@ export function RunResultsMatrix({
   useEffect(() => {
     rememberRunView(viewMemoryRunId, { search, status: activeStatus, view });
   }, [viewMemoryRunId, search, activeStatus, view]);
+  const matchesCellStatus = (items: readonly EvalIteration[]) =>
+    activeStatus === ALL_EVAL_FILTER_VALUES || cellStatus(items) === activeStatus;
   const rows = data.rows.filter(
     (row) =>
       row.title.toLowerCase().includes(query) &&
       (activeStatus === ALL_EVAL_FILTER_VALUES ||
         data.targets.some(
-          (target) =>
-            cellStatus(target.cells.get(row.key) ?? []) === activeStatus,
+          (target) => matchesCellStatus(target.cells.get(row.key) ?? []),
         )),
   );
   const hasActiveFilters =
@@ -327,6 +328,7 @@ export function RunResultsMatrix({
       <RunReviewQueue
         rows={rows}
         targets={data.targets}
+        matchesCellStatus={matchesCellStatus}
         caseLinkProps={caseLinkProps}
         onInspectCase={inspectCase}
         theme={theme}
