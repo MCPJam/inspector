@@ -6,10 +6,7 @@ import {
   buildStatelessVerifyRequestBody,
   resolveInitializeProtocolVersion,
 } from "../../oauth/state-machines/shared/initialize.js";
-import {
-  hasBearerChallenge,
-  resolveRequestedScopeValue,
-} from "../../oauth/state-machines/shared/challenges.js";
+import { resolveRequestedScopeValue } from "../../oauth/state-machines/shared/challenges.js";
 import type {
   NormalizedOAuthConformanceConfig,
   OAuthConformanceCheckId,
@@ -22,7 +19,6 @@ type OAuthNegativeCheckStep = Extract<
   | "oauth_dcr_http_redirect_uri"
   | "oauth_invalid_client"
   | "oauth_invalid_authorize_redirect"
-  | "oauth_invalid_token"
   | "oauth_invalid_redirect"
 >;
 
@@ -658,52 +654,6 @@ export async function runInvalidAuthorizeRedirectCheck(
     },
   };
 }
-
-export async function runInvalidTokenCheck(
-  input: OAuthNegativeCheckInput,
-): Promise<OAuthNegativeCheckOutcome> {
-  const startedAt = Date.now();
-  const request = buildInvalidTokenMcpRequest(input);
-  let response: Awaited<ReturnType<TrackedRequestFn>>;
-
-  try {
-    response = await input.trackedRequest(request);
-  } catch (error) {
-    return buildTransportFailure(
-      "oauth_invalid_token",
-      startedAt,
-      request,
-      error,
-      "Authenticated MCP request failed",
-    );
-  }
-
-  const challenge = new Headers(response.headers).get("www-authenticate");
-  if (response.status === 401 && hasBearerChallenge(challenge ?? undefined)) {
-    return {
-      step: "oauth_invalid_token",
-      status: "passed",
-      durationMs: Date.now() - startedAt,
-    };
-  }
-
-  return {
-    step: "oauth_invalid_token",
-    status: "failed",
-    durationMs: Date.now() - startedAt,
-    error: {
-      message: response.status === 401
-        ? "MCP server rejected the invalid token with HTTP 401 but omitted the WWW-Authenticate: Bearer challenge"
-        : `MCP server accepted or mishandled an invalid bearer token (expected HTTP 401, received ${response.status})`,
-      details: {
-        response: response.body,
-        status: response.status,
-        statusText: response.statusText,
-      },
-    },
-  };
-}
-
 export async function runInvalidRedirectCheck(
   input: OAuthNegativeCheckInput,
 ): Promise<OAuthNegativeCheckOutcome> {

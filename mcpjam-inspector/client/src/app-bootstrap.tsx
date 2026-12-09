@@ -63,6 +63,8 @@ import {
 import { TESTER_LINK_RUNTIME_PATH_PATTERN } from "./lib/tester-link-path";
 import OAuthDebugCallback from "./components/oauth/OAuthDebugCallback";
 import { ServerConnectionHandoff } from "./components/server-connections/ServerConnectionHandoff";
+import { MOCK_CONSENT_PATH } from "./components/mock-consent/consent-api";
+import { MockConsentPage } from "./components/mock-consent/MockConsentPage";
 import {
   PERMALINK_SIGN_IN_STATE_KEY,
   takePermalinkSignInReturn,
@@ -213,7 +215,10 @@ if (isInIframe) {
       <IframeRouterError />
     </StrictMode>,
   );
-} else if (isServerConnectionHandoff()) {
+} else if (
+  isServerConnectionHandoff() ||
+  window.location.pathname === MOCK_CONSENT_PATH
+) {
   // <AuthKitProvider> BUT NO CONVEX. The page still holds no credential of its
   // own — every connection call authenticates with an HttpOnly cookie it
   // cannot read — but the CLAIM has to say who the visitor is: the backend
@@ -253,7 +258,12 @@ if (isInIframe) {
         devMode={WORKOS_DEV_MODE}
         {...handoffWorkosOptions}
       >
-        <ServerConnectionHandoff />
+        {/* The consent page for mock sign-in needs the same: AuthKit only. */}
+        {window.location.pathname === MOCK_CONSENT_PATH ? (
+          <MockConsentPage />
+        ) : (
+          <ServerConnectionHandoff />
+        )}
         <WorkosAuthUnavailableDialog />
         <InAppBrowserSignInDialog />
       </AuthKitProvider>

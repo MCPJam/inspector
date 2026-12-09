@@ -21,7 +21,9 @@ export const OAUTH_CHECK_FEATURES = {
   // Open redirect protection at the authorization endpoint is OAuth 2.0
   // security guidance with no catalog row of its own.
   oauth_invalid_authorize_redirect: "excluded",
-  oauth_invalid_token: ["auth.token-validation"],
+  // A made-up token does not exercise audience validation.
+  oauth_invalid_token: "excluded",
+  oauth_token_validated_before_processing: "excluded",
   // Redirect URI matching at the token endpoint is OAuth 2.0 itself.
   oauth_invalid_redirect: "excluded",
   // Token response fields are OAuth 2.0 itself.

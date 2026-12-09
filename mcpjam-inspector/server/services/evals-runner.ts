@@ -5632,10 +5632,12 @@ const runLocalIteration = async ({
   // A pinned-only case (render check) with no authored predicates defaults to
   // "the widget rendered" — the model-free equivalent of the legacy probe
   // verdict. Mirrors the former runIterationWithAiSdk post-loop. Out here so
-  // the failure path declares the same checks.
+  // the failure path declares the same checks. A frozen run's prompts become
+  // pinned calls, and a prompt case has no such default, so only a frozen case
+  // that had prompt steps goes without it.
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : !test.frozenRun && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
+    : !test.frozenRun?.hasPromptSteps && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)

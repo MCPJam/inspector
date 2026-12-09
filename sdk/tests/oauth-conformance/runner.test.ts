@@ -20,9 +20,10 @@ function jsonResponse(
   });
 }
 
-function createMcpInitializeResponse(protocolVersion: string): Response {
+function createMcpInitializeResponse(protocolVersion: string, id?: string | number): Response {
   return jsonResponse({
     jsonrpc: "2.0",
+    id,
     result: {
       protocolVersion,
       serverInfo: { name: "mock-server", version: "1.0.0" },
@@ -1312,12 +1313,16 @@ describe("OAuthConformanceTest", () => {
       const requestedUrls: string[] = [];
 
       // A server that requires no authorization at all: it serves the
-      // unauthenticated initialize and never challenges.
-      const fetchFn: typeof fetch = jest.fn(async (input) => {
+      // unauthenticated initialize or tools/list and never challenges.
+      const fetchFn: typeof fetch = jest.fn(async (input, init) => {
         const url = String(input);
         requestedUrls.push(url);
         if (url === serverUrl) {
-          return createMcpInitializeResponse("2025-06-18");
+          const { id, method }: { id: string | number; method: string } =
+            JSON.parse(String(init?.body));
+          return method === "tools/list"
+            ? jsonResponse({ jsonrpc: "2.0", id, result: { tools: [], resultType: "complete" } })
+            : createMcpInitializeResponse("2025-06-18", id);
         }
         return new Response(null, { status: 404 });
       }) as unknown as typeof fetch;
@@ -1738,11 +1743,12 @@ describe("OAuthConformanceTest", () => {
       "https://lazy.example.com/.well-known/oauth-protected-resource/mcp";
     const authServerUrl = "https://auth.example.com";
 
-    const fetchFn: typeof fetch = jest.fn(async (input) => {
+    const fetchFn: typeof fetch = jest.fn(async (input, init) => {
       const url = String(input);
       if (url === serverUrl) {
         // Anonymous AND authenticated requests are both served.
-        return createMcpInitializeResponse("2025-11-25");
+        const { id }: { id: string | number } = JSON.parse(String(init?.body));
+        return createMcpInitializeResponse("2025-11-25", id);
       }
       if (url === resourceMetadataUrl) {
         return jsonResponse({

@@ -59,12 +59,13 @@ describe("S091: one code in the OAuth authorization response", () => {
         status,
         pending: true,
       });
-      // Every unscored OAuth row in this run (S091 and S572's fallback row)
-      // counts as pending.
+      // S091's stamped row, plus audit-106, which is always unscored.
       expect(report.score?.pending).toBe(
-        result.steps.filter((step) => step.pending).length,
+        result.steps.filter(
+          (step) =>
+            step.pending || step.step === "oauth_token_validated_before_processing",
+        ).length,
       );
-      expect(report.score?.pending).toBeGreaterThanOrEqual(1);
       expect(wire[0]).toMatchObject({ path: "/mcp", method: "POST", authorization: null });
       const authorization = wire.filter(({ path, redirectUri }) =>
         path === "/authorize" && redirectUri === callback
