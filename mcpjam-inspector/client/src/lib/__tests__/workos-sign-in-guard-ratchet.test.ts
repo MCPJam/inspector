@@ -62,28 +62,23 @@ function isScopeBoundary(node: ts.Node): boolean {
   );
 }
 
-function startsAuthUnguarded(source: string): boolean {
+function startsAuthUnguarded(source: string, path = "file.tsx"): boolean {
   if (!AUTHKIT_IMPORT.test(source)) return false;
 
   const sf = ts.createSourceFile(
-    "file.tsx",
+    path,
     source,
     ts.ScriptTarget.Latest,
     true,
-    ts.ScriptKind.TSX,
+    path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
 
-  // Stack of lexical scopes: true = bound from useInspectorAuth(), false = other binding.
-  const scopes: Map<string, boolean>[] = [new Map()];
+  // Stack of lexical scopes holding names bound from useInspectorAuth().
+  const scopes: Set<string>[] = [new Set()];
   let unguarded = false;
 
-  const isGuarded = (name: string): boolean => {
-    for (let i = scopes.length - 1; i >= 0; i--) {
-      const value = scopes[i].get(name);
-      if (value !== undefined) return value;
-    }
-    return false;
-  };
+  const isGuarded = (name: string): boolean =>
+    scopes.some((scope) => scope.has(name));
 
   const visit = (node: ts.Node): void => {
     if (unguarded) return;
@@ -107,7 +102,7 @@ function startsAuthUnguarded(source: string): boolean {
           : undefined;
 
         if (propName && GUARDED_HOOK_METHODS.has(propName) && localName) {
-          currentScope.set(localName, true);
+          currentScope.add(localName);
           if (element.initializer) visit(element.initializer);
         } else {
           visit(element);
@@ -130,10 +125,6 @@ function startsAuthUnguarded(source: string): boolean {
         (ts.isImportSpecifier(parent) &&
           (parent.name === node || parent.propertyName === node));
 
-      if (isDeclarationName) {
-        scopes[scopes.length - 1].set(node.text, false);
-      }
-
       if (isPropertyAccessName || isDeclarationName || !isGuarded(node.text)) {
         unguarded = true;
         return;
@@ -141,7 +132,7 @@ function startsAuthUnguarded(source: string): boolean {
     }
 
     if (isScopeBoundary(node)) {
-      scopes.push(new Map());
+      scopes.push(new Set());
       ts.forEachChild(node, visit);
       scopes.pop();
       return;
@@ -185,7 +176,7 @@ describe("WorkOS sign-in guard ratchet (PLB-506)", () => {
       files
         .filter(
           ({ path, source }) =>
-            !ALLOWED.has(path) && startsAuthUnguarded(source),
+            !ALLOWED.has(path) && startsAuthUnguarded(source, path),
         )
         .map(({ path }) => path),
     ).toEqual([]);
@@ -208,9 +199,16 @@ describe("WorkOS sign-in guard ratchet (PLB-506)", () => {
       'import { useAuth } from "@workos-inc/authkit-react";\nconst { signUp } = useInspectorAuth();\nconst { signIn } = useAuth();\nsignIn();',
       'import { useAuth } from "@workos-inc/authkit-react";\nconst { signIn } = useInspectorAuth();\nconst auth = useAuth();\nauth.signIn();',
       'import { useAuth } from "@workos-inc/authkit-react";\nfunction Guarded() {\n  const { signIn } = useInspectorAuth();\n  return useCallback(() => signIn(), [signIn]);\n}\nfunction Unguarded() {\n  const { signIn } = useAuth();\n  return signIn();\n}',
+      'import { useAuth } from "@workos-inc/authkit-react";\nfunction A() {\n  const { signIn } = useInspectorAuth();\n}\nfunction B() {\n  signIn();\n}',
     ]) {
       expect(startsAuthUnguarded(sample), sample).toBe(true);
     }
+    expect(
+      startsAuthUnguarded(
+        'import { useAuth } from "@workos-inc/authkit-react";\nconst id = <T>(x: T) => x;\nconst { signIn } = useAuth();\nsignIn();',
+        "file.ts",
+      ),
+    ).toBe(true);
     for (const sample of [
       'import { useAuth } from "@workos-inc/authkit-react";\nconst { user } = useAuth();',
       'import { useInspectorAuth } from "@/hooks/use-inspector-auth";\nconst { signIn } = useInspectorAuth();',
