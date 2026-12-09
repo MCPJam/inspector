@@ -37,9 +37,9 @@ import {
   runDcrHttpRedirectUriCheck,
   runInvalidAuthorizeRedirectCheck,
   runInvalidClientCheck,
-  runInvalidTokenCheck,
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
+import { runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
 import { gradeAuthorizationServerMetadataStatus } from "./checks/oauth-as-metadata-status.js";
 import {
@@ -61,6 +61,7 @@ import type { HttpServerConfig } from "../mcp-client-manager/index.js";
 import { withEphemeralClient, listTools } from "../operations.js";
 import {
   CONFORMANCE_CHECK_METADATA,
+  OAUTH_TOKEN_VALIDATION_CHECK_ID,
   type ConformanceStepId,
   type ClientCredentialsResult,
   type ConformanceResult,
@@ -72,6 +73,7 @@ import {
   type OAuthSkipReason,
   type StepResult,
   type TrackedRequestFn,
+  type TrackedRequestOptions,
   type VerificationResult,
 } from "./types.js";
 import { normalizeOAuthConformanceConfig } from "./validation.js";
@@ -117,8 +119,11 @@ function normalizeResponseHeaders(headers: Headers): Record<string, string> {
   return normalized;
 }
 
-async function parseResponseBody(response: Response): Promise<unknown> {
-  const text = await response.text();
+async function parseResponseBody(
+  response: Response,
+  readBody?: TrackedRequestOptions["readBody"],
+): Promise<unknown> {
+  const text = await (readBody ? readBody(response) : response.text());
   if (!text) {
     return undefined;
   }
@@ -416,14 +421,14 @@ export function deriveOAuthRunOutcome(input: {
     return { outcome: "failed" };
   }
   const verdict = decideConformanceOutcome(
-    input.steps.map((step) => ({
-      id: step.step,
-      status: step.status,
-      ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-      ...(step.error?.message
-        ? { error: { message: step.error.message } }
-        : {}),
-    })),
+    input.steps
+      .filter((step) => step.step !== OAUTH_TOKEN_VALIDATION_CHECK_ID)
+      .map((step) => ({
+        id: step.step,
+        status: step.status,
+        ...(step.skipReason ? { skipReason: step.skipReason } : {}),
+        ...(step.error?.message ? { error: { message: step.error.message } } : {}),
+      })),
   );
   return verdict.outcome === "incomplete"
     ? { outcome: "incomplete", incompleteReason: verdict.incompleteReason }
@@ -544,35 +549,34 @@ export class OAuthConformanceTest {
       state = { ...state, ...updates };
     };
     const getState = () => state;
+    type CheckVerdict = Pick<
+      StepResult,
+      "step" | "status" | "skipReason" | "durationMs" | "error" | "warnings"
+    >;
     const recordOAuthCheck = async (
       fallbackStep: StepResult["step"],
-      execute: () => Promise<{
-        step: StepResult["step"];
-        status: StepResult["status"];
-        skipReason?: StepResult["skipReason"];
-        durationMs: number;
-        error?: StepResult["error"];
-        warnings?: StepResult["warnings"];
-      }>,
+      execute: () => Promise<CheckVerdict | CheckVerdict[]>,
     ) => {
       this.config.signal?.throwIfAborted();
       const beforeHistory = state.httpHistory?.length ?? 0;
       activeCollector = { attempts: [] };
 
       try {
-        const outcome = await execute();
+        const verdicts = await execute();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
-        const step = buildStepResult(
-          outcome.step,
-          outcome.status,
-          outcome.durationMs,
-          [],
-          attempts,
-          outcome.error,
-          outcome.warnings,
-        );
-        if (outcome.skipReason) step.skipReason = outcome.skipReason;
-        steps.push(step);
+        for (const outcome of Array.isArray(verdicts) ? verdicts : [verdicts]) {
+          const step = buildStepResult(
+            outcome.step,
+            outcome.status,
+            outcome.durationMs,
+            [],
+            attempts,
+            outcome.error,
+            outcome.warnings,
+          );
+          if (outcome.skipReason) step.skipReason = outcome.skipReason;
+          steps.push(step);
+        }
       } catch (error) {
         this.config.signal?.throwIfAborted();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
@@ -637,7 +641,7 @@ export class OAuthConformanceTest {
             signal: this.config.signal ? AbortSignal.any([controller.signal, this.config.signal]) : controller.signal,
           });
 
-          const body = await parseResponseBody(response);
+          const body = await parseResponseBody(response, options.readBody);
           const normalizedHeaders = normalizeResponseHeaders(response.headers);
           historyEntry.response = {
             status: response.status,
@@ -1200,13 +1204,15 @@ export class OAuthConformanceTest {
             redirectUrl: oauthCheckRedirectUrl,
           }),
         );
-        await recordOAuthCheck("oauth_invalid_token", () =>
-          runInvalidTokenCheck({
-            config: gradingConfig,
-            state,
+        // Ask again with no token at the negotiated version. A public request
+        // skips audit-106 only; the 401 check is still graded.
+        await recordOAuthCheck(OAUTH_TOKEN_VALIDATION_CHECK_ID, () =>
+          runInvalidTokenChecks(
+            gradingConfig,
             trackedRequest,
-            redirectUrl: oauthCheckRedirectUrl,
-          }),
+            authRequirement.requirement === "optional" ||
+              authRequirement.requirement === "inconclusive",
+          ),
         );
         if (oauthCheckRedirectUrl) {
           await recordOAuthCheck("oauth_invalid_redirect", () =>
@@ -1316,6 +1322,19 @@ export class OAuthConformanceTest {
       }
     } finally {
       await interactiveSession?.stop().catch(() => undefined);
+    }
+
+    if (
+      this.config.oauthConformanceChecks &&
+      !steps.some((step) => step.step === OAUTH_TOKEN_VALIDATION_CHECK_ID)
+    ) {
+      steps.push(buildSkippedStepResult(
+        OAUTH_TOKEN_VALIDATION_CHECK_ID,
+        notApplicableReason ? "not-applicable" : "could-not-run",
+        notApplicableReason
+          ? "The server does not require an access token for this request."
+          : "Sign-in did not complete, so token validation could not be checked.",
+      ));
     }
 
     // The checks above run only when every step of the flow passed. The

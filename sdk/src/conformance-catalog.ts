@@ -266,6 +266,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-base64-decoded": {
+    title: "Base64 Mcp-Param Header Decoded",
+    description:
+      "A Base64 Mcp-Param header (=?base64?…?=) is decoded before the server compares it with the body, so a correctly encoded value is accepted.",
+  },
+  "modern-param-header-mismatch": {
+    title: "Mcp-Param Header Mismatch",
+    description:
+      "An Mcp-Param header disagreeing with the body argument is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
   "modern-param-header-missing-rejected": {
     title: "Missing Mcp-Param Header Rejected",
     description:
@@ -300,6 +310,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Missing Mcp-Method Header Rejected",
     description:
       "A request that omits the required Mcp-Method header is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-missing-version-header-rejected": {
+    title: "Missing MCP-Protocol-Version Header Rejected",
+    description:
+      "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
   },
   "modern-header-names-case-insensitive": {
     title: "Header Names Are Case-Insensitive",
@@ -365,6 +380,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Subscription Filtering And Tagging",
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
+  },
+  "modern-no-requests-on-listen-stream": {
+    title: "No Server Requests On Subscription Streams",
+    description:
+      "A subscriptions/listen stream carries notifications and its closing result, never a request from the server.",
   },
   "wire-schema-valid": {
     title: "Wire Schema Valid",
@@ -491,10 +511,6 @@ export const READINESS_CATALOG = {
     title: "Explicit Session Termination",
     description:
       "A DELETE ends the session or gets 405. A 2026-07-28 server answers stray GET and DELETE with 405.",
-  },
-  "readiness-protocol-version-header-required": {
-    title: "Protocol Version Header Required",
-    description: "A POST without the MCP-Protocol-Version header is rejected.",
   },
   "readiness-server-identity": {
     title: "Server Identity",

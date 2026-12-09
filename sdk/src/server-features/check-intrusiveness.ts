@@ -133,6 +133,10 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-protocol-version-header-mismatch": "side-effecting",
   "modern-method-header-mismatch": "side-effecting",
   "modern-name-header-mismatch": "side-effecting",
+  // Calls one of the operator's tool fixtures (S123).
+  "modern-param-header-mismatch": "side-effecting",
+  // Calls one of the operator's tool fixtures (S120).
+  "modern-param-header-base64-decoded": "side-effecting",
   // Calls one of the operator's tool fixtures (S126).
   "modern-param-header-missing-rejected": "side-effecting",
   "modern-param-header-not-expected-when-absent": "side-effecting",
@@ -143,6 +147,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "progress-only-while-in-progress": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
+  "modern-missing-version-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",
   // Calls the tool the user names for it.
   "modern-undeclared-capability-error": "side-effecting",
@@ -163,6 +168,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Open a subscriptions/listen stream.
   "modern-subscription-ack-precedes-notifications": "side-effecting",
   "modern-subscription-filter-and-tagging": "side-effecting",
+  "modern-no-requests-on-listen-stream": "side-effecting",
   "wire-schema-valid": "passive",
 } as const satisfies Record<MCPCheckId, DirectoryIntrusiveness>;
 
@@ -241,6 +247,7 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_invalid_client: "side-effecting",
   oauth_invalid_authorize_redirect: "side-effecting",
   oauth_invalid_token: "side-effecting",
+  oauth_token_validated_before_processing: "side-effecting",
   oauth_invalid_redirect: "side-effecting",
   oauth_token_format: "side-effecting",
   oauth_unauthenticated_challenge: "read-only",

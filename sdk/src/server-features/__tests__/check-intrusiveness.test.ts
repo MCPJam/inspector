@@ -82,6 +82,7 @@ describe("check intrusiveness", () => {
       "modern-method-header-mismatch",
       "modern-name-header-mismatch",
       "modern-missing-method-header-rejected",
+      "modern-missing-version-header-rejected",
       "modern-header-names-case-insensitive",
       "modern-unsupported-version-error",
       "modern-removed-methods-not-found",

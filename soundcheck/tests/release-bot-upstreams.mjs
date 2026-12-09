@@ -12,7 +12,7 @@ globalThis.fetch = async (input, init) => {
         message: {
           user: "fixture-operator",
           ts: url.searchParams.get("timestamp"),
-          text: "<@fixture-bot> promote mcp"
+          text: "The staged MCP build is the one we want in production now, <@fixture-bot>."
         }
       });
     }

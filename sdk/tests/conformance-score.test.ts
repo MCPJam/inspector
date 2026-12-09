@@ -426,16 +426,15 @@ describe("suite adapters", () => {
   /**
    * Advice about behavior the spec EXPLICITLY PERMITS — a MAY the server is
    * entitled to take, or a non-normative example — is reported but not listed
-   * as an advisory. `readiness.ts` says as much in prose about the
-   * protocol-version header ("reported and never scored").
+   * as an advisory.
    */
   it("leaves informational advice out of the advisory list", () => {
     const score = scoreFromProtocolResult(
       protocolResult({
         readiness: [
           {
-            id: "readiness-protocol-version-header-required",
-            title: "Protocol Version Header Required",
+            id: "readiness-session-termination",
+            title: "Explicit Session Termination",
             severity: "warning",
             specStrength: "SHOULD",
             message: "…",

@@ -171,6 +171,12 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-name-header-mismatch": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
   },
+  "modern-param-header-base64-decoded": {
+    modern: `${MODERN_STREAMABLE_HTTP}#value-encoding`,
+  },
+  "modern-param-header-mismatch": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
@@ -195,6 +201,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "modern-missing-method-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#standard-request-headers`,
+  },
+  "modern-missing-version-header-rejected": {
+    modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
   "modern-header-names-case-insensitive": {
     modern: `${MODERN_STREAMABLE_HTTP}#case-sensitivity`,
@@ -233,6 +242,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "modern-subscription-filter-and-tagging": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#notification-filter`,
+  },
+  "modern-no-requests-on-listen-stream": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
   },
   "wire-schema-valid": bothEras("/schema"),
 } as const satisfies Record<MCPCheckId, ConformanceCheckSource>;
@@ -323,6 +335,10 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_invalid_token: {
     legacy: `${LEGACY_AUTHORIZATION}#token-handling`,
     modern: `${MODERN_AUTHORIZATION}#token-handling`,
+  },
+  oauth_token_validated_before_processing: {
+    legacy: `${LEGACY_AUTHORIZATION}#access-token-privilege-restriction`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#access-token-privilege-restriction`,
   },
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),
