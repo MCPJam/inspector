@@ -128,7 +128,7 @@ export function McpjamAgentComposer({
   const textareaClasses = isScenarioMode
     ? cn(
         "min-h-[64px] w-full resize-none overflow-y-auto overscroll-contain border-none bg-transparent dark:bg-transparent px-4",
-        "pt-2 pb-3 text-base text-foreground placeholder:text-muted-foreground/70",
+        "pt-2 pb-3 text-base text-foreground placeholder:text-foreground/75",
         "outline-none focus-visible:outline-none focus-visible:ring-0 shadow-none focus-visible:shadow-none",
         isStreaming && "cursor-not-allowed text-muted-foreground",
       )
@@ -180,14 +180,14 @@ export function McpjamAgentComposer({
         {!isScenarioMode ? (
           <span
             className={cn(
-              "text-[11px] leading-none text-muted-foreground/70 transition-opacity",
+              "text-[11px] leading-none text-foreground/75 transition-opacity",
               showHint ? "opacity-100" : "opacity-0",
             )}
           >
             {hintText}
           </span>
         ) : showHint ? (
-          <span className="mr-auto text-[11px] leading-none text-muted-foreground/70">
+          <span className="mr-auto text-[11px] leading-none text-foreground/75">
             {hintText}
           </span>
         ) : null}

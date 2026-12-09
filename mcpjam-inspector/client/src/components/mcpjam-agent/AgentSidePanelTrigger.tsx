@@ -8,6 +8,7 @@ import { useDescribeSurface } from "@/lib/mcpjam-agent/describe-surface";
  */
 import { useCallback } from "react";
 import { flushSync } from "react-dom";
+import { focusAgentPanel } from "./ask-focus";
 import { MessageCircle } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
@@ -26,14 +27,6 @@ const SHORTCUT_LABEL =
   /Mac|iP(hone|od|ad)/.test(navigator.platform)
     ? "⌘\\"
     : "Ctrl+\\";
-
-function focusPanel() {
-  const panel = document.querySelector('[data-slot="agent-side-panel"]');
-  const target =
-    panel?.querySelector<HTMLElement>("textarea:not(:disabled)") ??
-    panel?.querySelector<HTMLElement>('[aria-label="Close MCPJam Agent"]');
-  target?.focus();
-}
 
 export function AgentSidePanelTrigger() {
   const isOpen = useAgentPanelStore((s) => s.isOpen);
@@ -69,7 +62,7 @@ export function AgentSidePanelTrigger() {
         toggle();
       }
     });
-    if (next) focusPanel();
+    if (next) focusAgentPanel();
   }, [activeTab, describeScope, isOpen, toggle]);
 
   if (!isPlatformAgentEnabled()) return null;

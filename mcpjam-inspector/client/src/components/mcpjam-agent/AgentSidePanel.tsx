@@ -31,6 +31,8 @@ import { ArrowLeft, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import { CHROME_PANEL_RADIUS } from "@/lib/app-chrome-frame";
+import { flushSync } from "react-dom";
+import { focusAskTrigger } from "./ask-focus";
 import {
   useEvalAgentScopes,
   newEvalChat,
@@ -162,7 +164,8 @@ export function AgentSidePanel({
   );
 
   const handleClose = useCallback(() => {
-    setOpen(false);
+    flushSync(() => setOpen(false));
+    focusAskTrigger();
   }, [setOpen]);
 
   const body = useMemo<ReactNode>(() => {

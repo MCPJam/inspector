@@ -2,7 +2,8 @@ import {
   openEvalChat,
   useEvalAgentScopes,
 } from "@/lib/mcpjam-agent/eval-scope";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { focusAskTrigger, isInAgentPanel } from "./ask-focus";
 import { useEvalChatHost } from "@/lib/mcpjam-agent/eval-chat-host";
 import { useDescribeSurface } from "@/lib/mcpjam-agent/describe-surface";
 /** Keep scoped eval chat in its dashboard and general chat available app-wide. */
@@ -64,7 +65,9 @@ export function AgentSidePanelMount({
       if (event.key !== "\\") return;
       if (!(event.metaKey || event.ctrlKey)) return;
       if (event.shiftKey || event.altKey) return;
-      if (isEditableTarget(event.target)) return;
+      // Typing elsewhere keeps the key; inside chat it still closes chat.
+      const fromPanel = isInAgentPanel(event.target);
+      if (isEditableTarget(event.target) && !fromPanel) return;
       const willOpen = !useAgentPanelStore.getState().isOpen;
       const context = willOpen && inEvaluate ? describeScope : undefined;
 
@@ -76,12 +79,15 @@ export function AgentSidePanelMount({
           tab: activeTab,
         });
       }
-      if (context) openEvalChat(context);
-      else {
-        if (willOpen && scoped)
-          useAgentPanelStore.getState().setActiveSession(null, null);
-        toggle();
-      }
+      flushSync(() => {
+        if (context) openEvalChat(context);
+        else {
+          if (willOpen && scoped)
+            useAgentPanelStore.getState().setActiveSession(null, null);
+          toggle();
+        }
+      });
+      if (!willOpen && fromPanel) focusAskTrigger();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
