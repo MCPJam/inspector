@@ -620,7 +620,10 @@ describe("mcp-oauth hosted callback sessions", () => {
     }
   });
 
-  it("stops waiting for hosted completion once session progress reports a terminal failure", async () => {
+  it.each([
+    ["project", "Reconnect from the server card to try again."],
+    ["scenario", "Select Authorize again to retry."],
+  ] as const)("stops waiting for %s completion after a terminal progress failure", async (surface, recovery) => {
     vi.useFakeTimers();
     try {
       const failureTrace = {
@@ -685,14 +688,14 @@ describe("mcp-oauth hosted callback sessions", () => {
       const { completeHostedOAuthCallback } = await import("../mcp-oauth");
       const resultPromise = completeHostedOAuthCallback(
         {
-          surface: "project",
+          surface,
           projectId: "ws_1",
           serverId: "srv_linear",
           serverName: "linear",
           serverUrl: "https://mcp.linear.app/mcp",
           sessionId: "hosted-session-1",
           accessScope: "project_member",
-          scenarioId: null,
+          scenarioId: surface === "scenario" ? "scenario-1" : null,
           returnPath: "#servers",
           startedAt: Date.now(),
         },
@@ -712,7 +715,7 @@ describe("mcp-oauth hosted callback sessions", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBe(
-        "Sign-in could not finish. Reconnect from the server card to try again."
+        `Sign-in could not finish. ${recovery}`
       );
       expect(
         onTraceUpdate.mock.calls.some(([trace]) =>
