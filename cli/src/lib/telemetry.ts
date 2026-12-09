@@ -124,7 +124,7 @@ interface ActiveTelemetryRun {
   initializedAtMs: number;
   forcedExitStarted: boolean;
   command?: string;
-  loginPhase?: LoginPhase;
+  login?: { login_phase: LoginPhase; login_browser?: "opened" | "printed" };
   commandOptOut: boolean;
   startedAtMs?: number;
   transport?: TelemetryTransport;
@@ -235,6 +235,7 @@ export function initTelemetry(
 
     const commandPath = getCommandPath(actionCommand);
     run.command = commandPath.join(" ");
+    run.login = undefined;
     run.commandOptOut = isCommandTelemetryOptedOut(actionCommand);
     run.startedAtMs = Date.now();
     run.transport = detectTransport(actionCommand);
@@ -278,8 +279,10 @@ async function flushClient(
   await client.flush(timeoutMs);
 }
 
-export function recordLoginPhase(phase: LoginPhase): void {
-  if (activeRun?.command === "cloud login") activeRun.loginPhase = phase;
+export function recordLoginPhase(phase: LoginPhase, browser?: "opened" | "printed"): void {
+  if (activeRun?.command !== "cloud login") return;
+  const lastBrowser = browser ?? activeRun.login?.login_browser;
+  activeRun.login = { login_phase: phase, ...(lastBrowser ? { login_browser: lastBrowser } : {}) };
 }
 
 export function captureCommandEvent(
@@ -324,7 +327,7 @@ export function captureCommandEvent(
       arch: process.arch,
       node_version: process.version,
       is_ci: isCiRun,
-      ...(run.loginPhase ? { login_phase: run.loginPhase } : {}),
+      ...run.login,
     };
 
     if (isCiRun) {
