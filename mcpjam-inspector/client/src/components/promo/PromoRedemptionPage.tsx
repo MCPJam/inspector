@@ -153,7 +153,7 @@ function SignedInClaim({ campaignId }: { campaignId: string }) {
 }
 
 export function PromoRedemptionPage() {
-  const { user, signIn } = useInspectorAuth();
+  const { user, signIn } = useInspectorAuth("promo_redemption");
   const [error, setError] = useState("");
   const [campaignId] = useState(() => readPromoCampaign());
   async function login() {
