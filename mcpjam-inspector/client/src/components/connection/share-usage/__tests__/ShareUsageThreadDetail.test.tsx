@@ -10,6 +10,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { AppRouteReactContext } from "@/lib/app-route-context";
+import { ToolPart } from "@/components/chat-v2/thread/parts/tool-part";
+import { TooltipProvider } from "@mcpjam/design-system/tooltip";
+import { refusedCallResult, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
 
 vi.mock("@/lib/config", async (importOriginal) => ({
@@ -191,6 +195,7 @@ vi.mock("@/hooks/use-hosted-model-catalog", () => ({
 
 vi.mock("posthog-js/react", () => ({
   usePostHog: () => ({ capture: vi.fn() }),
+  useFeatureFlagEnabled: () => false,
 }));
 
 // The `sessionAnchored` decision is made HERE, not in the utility, so the
@@ -590,6 +595,66 @@ describe("ShareUsageThreadDetail", () => {
         messages: [call, result],
       }),
     );
+  });
+
+  it.each([
+    { trusted: true, label: "Refused by client" },
+    { trusted: false, label: "Error" },
+  ])("renders $label in saved Swarm Chat", async ({ trusted, label }) => {
+    const { adaptTraceToUiMessages } = await vi.importActual<
+      typeof import("@/components/evals/trace-viewer-adapter")
+    >("@/components/evals/trace-viewer-adapter");
+    mockAdaptTraceToUiMessages.mockImplementation(adaptTraceToUiMessages);
+    mockThreadState.sourceType = "swarm";
+    mockTurnTracesState.traces = [
+      { promptIndex: 0, startedAt: 1000, endedAt: 1100, spanCount: 1 },
+    ];
+    mockHydrateTurnTraceSpans.mockResolvedValue([{
+      id: "echo-span", name: "echo", category: "tool", status: "error",
+      startMs: 0, endMs: 1, toolCallId: "echo-call",
+      ...(trusted ? { clientRefused: true } : {}),
+    }]);
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        { role: "assistant", content: [
+          { type: "tool-call", toolName: "echo", toolCallId: "echo-call", input: {} },
+        ] },
+        { role: "tool", content: [
+          {
+            type: "tool-result", toolName: "echo", toolCallId: "echo-call",
+            ...(trusted
+              ? { output: { type: "error-text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL } }
+              : { result: refusedCallResult() }),
+          },
+        ] },
+      ],
+    } as Response);
+
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+    await waitFor(() => {
+      expect(mockAdaptTraceToUiMessages.mock.lastCall?.[0].trace.spans).toHaveLength(1);
+      expect(mockTraceViewer.mock.lastCall?.[0].adaptedTrace).toBeTruthy();
+    });
+    const adapted = mockTraceViewer.mock.lastCall?.[0].adaptedTrace as ReturnType<
+      typeof adaptTraceToUiMessages
+    >;
+    const parts = adapted.messages.flatMap((message) => message.parts);
+    const echo = parts.find((part) => "toolCallId" in part && part.toolCallId === "echo-call");
+    if (!echo) throw new Error("Expected the saved echo call");
+    const siblingError = parts.find((part) => part.type === "text" && part.text.startsWith("Tool error:"));
+    render(
+      <PreferencesStoreProvider themeMode="light" themePreset="default">
+        <TooltipProvider>
+          <ToolPart part={echo} />
+        </TooltipProvider>
+      </PreferencesStoreProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /echo/i }));
+    expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)
+      .toHaveTextContent(label);
+    expect(screen.queryByText(trusted ? "Error" : "Refused by client")).not.toBeInTheDocument();
+    expect(Boolean(siblingError)).toBe(!trusted);
   });
 
   it("passes saved turn usage even when the recorded model span has no usage", async () => {

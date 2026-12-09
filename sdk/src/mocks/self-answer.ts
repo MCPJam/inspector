@@ -11,7 +11,8 @@ import type { MockSavedAnswer } from "./definition-types.js";
 import type { TaskCreated } from "./mock-server.js";
 import type { MockObserver } from "./mock-observer.js";
 import { checkStructuredOutput } from "./output-schema.js";
-import { chooseCase, finishCase } from "./saved-answers.js";
+import type { MockAuthCaller } from "./auth/gate.js";
+import { authRefs, chooseCase, finishCase } from "./saved-answers.js";
 
 /** A refusal a model reads, as a real server's own input check gives it. */
 export function toolErrorResult(text: string): CallToolResult {
@@ -24,6 +25,8 @@ export interface SelfAnswerCall {
   name: string;
   answer: MockSavedAnswer;
   input: Record<string, unknown>;
+  /** The signed-in caller, whose fields fill `{{auth.x}}`; absent for an anonymous call or a mock without sign-in. */
+  caller?: MockAuthCaller;
   /** Whether the real server also lists a tool of this name, to fall back to. */
   realHasTool: boolean;
   observer?: MockObserver;
@@ -80,8 +83,9 @@ export async function answerItself(
     );
   }
   let refusal: "invalid_output" | undefined;
+  const auth = authRefs(call.caller);
   const finish = (replies: Record<string, unknown>) => {
-    const result = finishCase(chosen, input, replies);
+    const result = finishCase(chosen, input, replies, auth);
     const output = checkStructuredOutput(call.tool?.outputSchema, result);
     if (output.ok) return result;
     refusal = "invalid_output";
@@ -92,7 +96,7 @@ export async function answerItself(
   // A protocol error is thrown by `finishCase`; it still counts as a saved answer.
   try {
     if (call.caseCall && (chosen.steps || chosen.task)) {
-      return await answerCase(chosen, input, call.caseCall, finish);
+      return await answerCase(chosen, { input, auth }, call.caseCall, finish);
     }
     return finish({});
   } finally {

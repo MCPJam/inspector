@@ -107,7 +107,11 @@ import { skippedServerDetails } from "../../utils/server-refusal.js";
 import {
   chatSendIdempotencyKey,
   markChatSendCompleted,
+  markChatSendRejected,
+  markChatSendSchemaRejected,
+  markThrownChatSendRejection,
   recordChatSendIntent,
+  recordUnreadableChatSend,
 } from "../../utils/chat-send-telemetry.js";
 import { emitPluginServersUnavailable } from "../../utils/plugin-server-isolation.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -830,7 +834,12 @@ function capToolCalls(tools: ToolSet, maxToolCalls: number): ToolSet {
 // ── The route ───────────────────────────────────────────────────────────────
 
 export function registerChatSessionTurnRoute(router: Hono): void {
-  router.post("/chat-sessions/messages", (c) => handleTurn(c));
+  router.post("/chat-sessions/messages", (c) =>
+    handleTurn(c).catch((error: unknown) => {
+      markThrownChatSendRejection(c, error);
+      throw error;
+    }),
+  );
   registerApiApprovals(router, handleTurn);
   registerApiTurnInputs(router, (c, resume) => handleTurn(c, undefined, resume));
 }
@@ -852,11 +861,24 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     );
   }
 
-  const input: unknown = savedTurn
-    ? JSON.parse(savedTurn.resumeRequestJson)
-    : await readJsonObjectBody(c);
+  let input: unknown;
+  if (savedTurn) input = JSON.parse(savedTurn.resumeRequestJson);
+  else {
+    try {
+      input = await readJsonObjectBody(c);
+    } catch (error) {
+      recordUnreadableChatSend(c);
+      throw error;
+    }
+  }
   recordChatSendIntent(c, input);
-  const body = parseWithSchema(turnSchema, input);
+  let body: TurnBody;
+  try {
+    body = parseWithSchema(turnSchema, input);
+  } catch (error) {
+    markChatSendSchemaRejected(c, turnSchema, input);
+    throw error;
+  }
   const interactive = body.interactionMode === "durable";
   if (interactive && (!body.hostId || body.browser || body.environmentId || c.get("authMethod") !== "workos_api_key"))
     return v1Error(c, "FEATURE_NOT_SUPPORTED", "Durable tool approvals require a saved hosted client and its project API key.");
@@ -865,6 +887,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     !body.sessionId && !body.environmentId &&
     body.serverIds === undefined && !body.hostId
   ) {
+    markChatSendRejected(c, "first_turn_target_required");
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
@@ -907,6 +930,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     const configuring = existing.apiConfigState === "unconfigured";
     const sent = CONFIG_FIELDS.filter((field) => body[field] !== undefined);
     if (sent.length > 0 && !configuring && !savedTurn) {
+      markChatSendRejected(c, "config_on_continuation");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1000,6 +1024,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     // rule — and a session that reaches this guard therefore either pins a
     // target the caller chose deliberately, or pins nothing and is refused here.
     if (!pins.environmentId && !pins.serverIds && !body.hostId) {
+      markChatSendRejected(c, "host_target_required");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1015,6 +1040,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     }
   } else {
     if (!body.projectId) {
+      markChatSendRejected(c, "project_required");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1293,6 +1319,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       allowed,
     );
     if (selected.length === 0 && pins.serverIds?.length !== 0) {
+      markChatSendRejected(c, "no_servers_selected");
       throw new WebRouteError(
         400,
         ErrorCode.VALIDATION_ERROR,
@@ -1312,6 +1339,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         target.resolvedEnvironment?.host.runtimeConfig.modelId ??
         target.host?.runtimeConfig.modelId;
       if (typeof fallback !== "string" || !fallback.trim()) {
+        markChatSendRejected(c, "model_required");
         throw new WebRouteError(
           400,
           ErrorCode.VALIDATION_ERROR,
@@ -1794,6 +1822,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     // A harness would merge two of a server's tool names, so its calls could
     // not be attributed. Web chat refuses the same turn the same way.
     if (prepared instanceof HarnessToolNameCollisionError) {
+      markChatSendRejected(c, "tool_name_collision");
       return v1Error(c, "VALIDATION_ERROR", prepared.message);
     }
     toolListing.end();

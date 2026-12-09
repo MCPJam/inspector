@@ -20,6 +20,7 @@ describe("MCPConformanceTest", () => {
   const PROGRESS_CHECKS: ReadonlyArray<keyof typeof CHECK_ERAS> = [
     "progress-values-increase",
     "progress-token-from-active-request",
+    "progress-only-while-in-progress",
   ];
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
   const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
@@ -146,15 +147,18 @@ describe("MCPConformanceTest", () => {
           "late-cancellation-tolerated",
           "messages-utf8-encoded",
           "meta-key-prefix-label-chars",
+          "modern-no-requests-on-listen-stream",
           "modern-no-server-requests-on-stream",
           "modern-param-header-not-expected-when-absent",
+          "modern-server-requests-use-mrtr",
+          "progress-only-while-in-progress",
           "progress-token-from-active-request",
         ],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(7);
+      expect(score.pending).toBe(10);
       // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(

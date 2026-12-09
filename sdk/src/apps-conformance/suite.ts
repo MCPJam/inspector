@@ -68,6 +68,8 @@ export class MCPAppsConformanceSuite {
         ...this.config.target,
         ...this.config.defaults,
         ...runConfig,
+        // The suite's flag answer covers every run it holds.
+        ...(this.config.__newChecks === true ? { __newChecks: true } : {}),
         // The suite already counted this run. Last, so no spread undoes it.
         __suppressTelemetry: true,
       };

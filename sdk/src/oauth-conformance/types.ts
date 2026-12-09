@@ -18,10 +18,16 @@ import type {
 import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata.js";
 
 // ── Conformance-only check identifiers ────────────────────────────────
-// These are post-flow validation checks that do NOT belong in OAuthFlowStep
+// These are validation checks that do NOT belong in OAuthFlowStep
 // (the interactive debugger state machine never enters these states).
 
+import { NEW_OAUTH_CHECK_IDS } from "../conformance-new-check-ids.js";
+
+export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
+
 export type OAuthConformanceCheckId =
+  // Checks behind the `conformance-new-checks` flag.
+  | (typeof NEW_OAUTH_CHECK_IDS)[number]
   | "verify_profile_shape"
   | "verify_profile_stable"
   | "verify_profile_id_opaque"
@@ -31,21 +37,26 @@ export type OAuthConformanceCheckId =
   | "oauth_invalid_client"
   | "oauth_invalid_authorize_redirect"
   | "oauth_invalid_token"
+  | typeof OAUTH_TOKEN_VALIDATION_CHECK_ID
   | "oauth_invalid_redirect"
   | "oauth_token_format"
+  | "oauth_authorization_response_single_code"
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
+  | "oauth_as_metadata_status"
+  | "oauth_as_endpoints_https"
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
-  | "oauth_refresh_token_rotation";
+  | "oauth_refresh_token_rotation"
+  | "oauth_token_audience_rejected";
 
 /** A step in a conformance result: either a real flow step or a post-flow check. */
 export type ConformanceStepId = OAuthFlowStep | OAuthConformanceCheckId;
 
 export const CONFORMANCE_CHECK_METADATA: Record<
   OAuthConformanceCheckId,
-  OAuthStepInfo
+  OAuthStepInfo & { alwaysUnscored?: true }
 > = {
   verify_profile_shape: {
     title: "Profile response",
@@ -99,9 +110,17 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_invalid_token: {
     title: "OAuth Check: Invalid Access Token",
     summary:
-      "Send an MCP request with an invalid bearer token and check for HTTP 401 with a WWW-Authenticate: Bearer challenge.",
+      "Check whether an invalid access token is refused with HTTP 401 and a WWW-Authenticate: Bearer challenge.",
     teachableMoments: [
       "A protected resource must include a Bearer challenge in its WWW-Authenticate header when it rejects an invalid access token (RFC 6750 §3).",
+    ],
+  },
+  [OAUTH_TOKEN_VALIDATION_CHECK_ID]: {
+    title: "OAuth Check: Validate Access Tokens Before Processing",
+    summary:
+      "Check whether the server refuses a protected request with an invalid access token instead of returning a result.",
+    teachableMoments: [
+      "Validate the access token before processing protected requests.",
     ],
   },
   oauth_invalid_redirect: {
@@ -120,6 +139,12 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "Token responses should include a usable bearer token, token type, and expiration metadata.",
     ],
   },
+  oauth_authorization_response_single_code: {
+    title: "OAuth Check: One Authorization Code",
+    alwaysUnscored: true,
+    summary: "Check that the OAuth callback does not repeat the code parameter.",
+    teachableMoments: [],
+  },
   oauth_unauthenticated_challenge: {
     title: "OAuth Check: Unauthenticated Request Challenge",
     summary:
@@ -134,6 +159,21 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "Confirm the WWW-Authenticate Bearer challenge advertises an absolute resource_metadata URL so clients can discover protected-resource metadata.",
     teachableMoments: [
       "RFC 9728 §5.1 requires the Bearer challenge to carry an absolute resource_metadata URL; a relative or missing value breaks discovery.",
+    ],
+  },
+  oauth_as_metadata_status: {
+    title: "Authorization Server Metadata Status",
+    alwaysUnscored: true,
+    summary: "Check that the authorization server returns HTTP 200 with its discovery metadata.",
+    teachableMoments: [],
+  },
+  oauth_as_endpoints_https: {
+    title: "OAuth Check: Authorization Server Endpoints Use HTTPS",
+    alwaysUnscored: true,
+    summary:
+      "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
+    teachableMoments: [
+      "Serve authorization server metadata and all advertised authorization server endpoints over HTTPS.",
     ],
   },
   oauth_stale_session_rejection: {
@@ -161,7 +201,24 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "MCPJam checks that a new refresh token comes back. It doesn't test that the old one stops working, because reusing it can make the server cancel the new one too.",
     ],
   },
+  oauth_token_audience_rejected: {
+    title: "OAuth Check: Token For Another Server",
+    alwaysUnscored: true,
+    summary:
+      "Your server rejects an access token that was issued for another server.",
+    teachableMoments: [
+      "MCP servers must check that a token was issued for them. A server that accepts any valid token lets one server replay its users' tokens against another.",
+      "MCPJam refreshes the token with the resource set to another server, reads the token's audience, and sends it to your server. The other server is never contacted.",
+    ],
+  },
 };
+
+export const OAUTH_PENDING_CHECK_IDS: ReadonlySet<OAuthConformanceCheckId> =
+  new Set(
+    (Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]).filter(
+      (id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
+    ),
+  );
 
 /**
  * The tool and scope for `oauth_insufficient_scope_403`. The check refreshes
@@ -239,6 +296,12 @@ export interface OAuthConformanceConfig {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
+  /**
+   * @internal set by a host that resolved the `conformance-new-checks` flag
+   * (the CLI, the Inspector). Absent means off: the checks in
+   * `conformance-new-check-ids.ts` are left out and refused by id.
+   */
+  __newChecks?: boolean;
   serverUrl: string;
   protocolVersion: OAuthProtocolVersion;
   registrationStrategy: OAuthRegistrationStrategy;
@@ -385,6 +448,7 @@ export interface NormalizedOAuthConformanceConfig {
 
 export interface TrackedRequestOptions {
   redirect?: RequestRedirect;
+  readBody?: (response: Response) => Promise<string>;
 }
 
 export type TrackedRequestFn = (
@@ -466,6 +530,12 @@ export interface OAuthConformanceSuiteConfig {
   name?: string;
   /** @internal set by a host that counts the run itself. See `captureConformanceRun`. */
   __suppressTelemetry?: boolean;
+  /**
+   * @internal set by a host that resolved the `conformance-new-checks` flag
+   * (the CLI, the Inspector). Absent means off: the checks in
+   * `conformance-new-check-ids.ts` are left out and refused by id.
+   */
+  __newChecks?: boolean;
   /** The MCP server URL. Shared across all flows. */
   serverUrl: string;
   /** Shared defaults applied to each flow unless overridden. */

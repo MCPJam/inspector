@@ -385,6 +385,7 @@ export interface DriveHostedEvalTurnParams {
    * iteration's own clock still bounds the sum of them.
    */
   turnTimeoutMs: number;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
   /** When the enclosing iteration's deadline fires (epoch ms). */
   iterationDeadlineAt?: number;
   maxSteps: number;
@@ -1037,6 +1038,7 @@ export async function driveHostedEvalTurn(
             ...(params.harnessMcpProxy
               ? { harnessMcpProxy: params.harnessMcpProxy }
               : {}),
+            toolCallTimeoutForServer: params.toolCallTimeoutForServer,
             // Policied harness run: the sealed snapshot rides the `.mcp.json`
             // proxy token, and refusals come back through this sink.
             ...(params.evalIterationId

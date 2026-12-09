@@ -292,7 +292,8 @@ export type ProgressGrader = (
 export async function runLegacyProgressCheck(
   ctx: RawHttpCheckContext,
   meta: CheckMetadata,
-  grade: ProgressGrader
+  grade: ProgressGrader,
+  observeCompletion = false
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
   const protocolVersion =
@@ -359,6 +360,8 @@ export async function runLegacyProgressCheck(
             sessionId,
             protocolVersion,
             acceptBatchedReplies: true,
+            inspectAllMessages: observeCompletion,
+            requireMatchingResponseId: observeCompletion,
           });
         },
         badArgs: async (toolName, args, httpStatus) => {

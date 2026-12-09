@@ -119,6 +119,7 @@ import {
   traceResumedCall,
 } from "./resumed-call-span.js";
 import { pendingApprovalSpan } from "./pending-approval-span.js";
+import { emulatedAutoDeniedToolSpan } from "./emulated-approval-trace.js";
 import {
   approvalStartedResumedCall,
   approvalWaitsForItsOwnResume,
@@ -522,6 +523,7 @@ export interface MCPJamToolResultEvent {
   rawResult?: unknown;
   /** `true` when the tool execution returned an error result (vs. an OK output). */
   isError: boolean;
+  refusalSpan?: EvalTraceSpan;
   /** Synthetic denial or rejected input for a call known not to have run. */
   notDispatched?: true;
   stepIndex: number;
@@ -1244,6 +1246,7 @@ export interface MCPJamHandlerOptions
    * Absent ⇒ today's unpoliced bare-token path, byte-identical.
    */
   harnessToolPolicy?: Record<string, ToolPolicySnapshot>;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
   /**
    * HOST-EXECUTED harness delivery only (Codex): the same per-call executor an
    * emulated Playground turn wraps its MCP tools with (OpenAI plugin forms on
@@ -3231,6 +3234,12 @@ async function emitToolResults(
             // the AI SDK's error-text output discriminator (same shape
             // PR 5a's adapter uses for its `tool_result` SSE event).
             if (onToolResult) {
+              const refusalSpan = traceTurn.turnSpans.find((span) =>
+                span.category === "tool" &&
+                span.toolCallId === part.toolCallId &&
+                span.stepIndex === stepIndex &&
+                (span.clientRefused === true || span.clientDenial === "refused"),
+              );
               try {
                 await onToolResult({
                   toolCallId: part.toolCallId,
@@ -3241,6 +3250,7 @@ async function emitToolResults(
                   // `result:` UI-hydration extra.
                   rawResult: (part as { result?: unknown }).result,
                   isError: part.output?.type === "error-text" || part.output?.type === "error-json",
+                  ...(refusalSpan && { refusalSpan }),
                   ...(notDispatched && { notDispatched }),
                   stepIndex,
                   promptIndex: traceTurn.promptIndex,
@@ -4780,6 +4790,14 @@ async function processOneStep(ctx: StepContext): Promise<{
           const bucket = deniedByAssistantIdx.get(i) ?? [];
           bucket.push(denial);
           deniedByAssistantIdx.set(i, bucket);
+          traceTurn.turnSpans.push(emulatedAutoDeniedToolSpan({
+            parentId: formatBackendStepSpanId(traceTurn.promptIndex, stepIndex),
+            promptIndex: traceTurn.promptIndex,
+            stepIndex,
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            offsetMs: turnMs(Date.now()),
+          }));
         }
       }
       if (deniedByAssistantIdx.size > 0) {

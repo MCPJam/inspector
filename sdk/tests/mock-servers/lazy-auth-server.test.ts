@@ -5,9 +5,11 @@
  * each mode answers with, so suites built on the fixture can rely on them.
  */
 
+import { spawnSync } from "node:child_process";
 import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { MCPClientManager } from "../../src/mcp-client-manager/index.js";
 import {
@@ -24,6 +26,21 @@ import {
   type LazyAuthServer,
   type LazyAuthServerOptions,
 } from "./lazy-auth-server.js";
+
+it("rejects an invalid --audience-bound-tokens option before starting", () => {
+  const script = fileURLToPath(
+    new URL("./start-lazy-auth-server.ts", import.meta.url)
+  );
+  const result = spawnSync(
+    process.execPath,
+    ["--import", "tsx", script, "--audience-bound-tokens", "typo"],
+    { encoding: "utf8", timeout: 10_000 }
+  );
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    "--audience-bound-tokens must be enforced or unchecked"
+  );
+}, 15_000);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -658,6 +675,38 @@ describe("conformance QA options", () => {
     expect(again.status).toBe(200);
     expect(again.body.scope).toBe("orders:read orders:write");
     expect(again.body.refresh_token).toBe(first);
+  });
+
+  it("revokeAccessTokensOnRefresh: a refresh revokes the client's earlier access token", async () => {
+    const server = await start({
+      mode: "http401",
+      autoApprove: true,
+      revokeAccessTokensOnRefresh: true,
+    });
+    const { clientId, body } = await signInAutoApproved(server, "orders:read");
+    const first = body.access_token as string;
+    expect((await callTool(server, "get_my_orders", {}, first)).status).toBe(
+      200
+    );
+    const refreshed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: body.refresh_token as string,
+      client_id: clientId,
+    });
+    expect(refreshed.status).toBe(200);
+    expect((await callTool(server, "get_my_orders", {}, first)).status).toBe(
+      401
+    );
+    expect(
+      (
+        await callTool(
+          server,
+          "get_my_orders",
+          {},
+          refreshed.body.access_token as string
+        )
+      ).status
+    ).toBe(200);
   });
 
   it("scopeOnEveryRequest: a valid token without the scope is refused at initialize", async () => {

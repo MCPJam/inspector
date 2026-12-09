@@ -139,10 +139,14 @@ export interface ConformanceProfile {
  * v2026-12-07.2 adds the Audit-4 metadata key prefix format check.
  * v2026-12-07.3 adds the Audit-5 metadata prefix label check.
  * v2026-12-08.1 adds the Audit-7 metadata key name check.
+ * v2026-12-08.2 adds the S500 input request keys are unique check.
+ * v2026-12-08.3 adds the S123 Mcp-Param header mismatch check.
+ * v2026-12-08.4 adds the S120 Base64 Mcp-Param header check.
+ * v2026-12-08.5 adds the S048 missing MCP-Protocol-Version header check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-08.1",
+  version: "2026-12-08.5",
   scored: [
     "server-initialize",
     "ping",
@@ -186,11 +190,14 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-protocol-version-header-mismatch",
     "modern-method-header-mismatch",
     "modern-name-header-mismatch",
+    "modern-param-header-mismatch",
+    "modern-param-header-base64-decoded",
     "modern-param-header-missing-rejected",
     "progress-values-increase",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
     "modern-input-requests-known-kinds",
+    "modern-input-request-keys-unique",
     "modern-removed-methods-not-found",
     "modern-resource-not-found-invalid-params",
     "modern-logs-require-log-level",
@@ -202,6 +209,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-cache-hint-values-valid",
     "modern-cache-scope-stable-across-pages",
     "modern-missing-method-header-rejected",
+    "modern-missing-version-header-rejected",
     "modern-header-names-case-insensitive",
     "modern-resource-read-no-empty-contents",
     "modern-tool-output-schema-conformant",

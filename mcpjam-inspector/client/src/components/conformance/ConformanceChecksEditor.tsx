@@ -9,12 +9,14 @@ import {
   type ProtocolVersionPin,
 } from "@/hooks/use-conformance-run";
 import {
+  INPUT_REQUEST_KEYS_CHECK,
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
   promptSelectionInputStatus,
   PROBE_KEYS,
+  SERVER_REQUESTS_CHECK,
   probeKeyFor,
   probesApply,
   protocolProbesFor,
@@ -90,7 +92,11 @@ export function ConformanceChecksEditor({
         ? usedProbes.logLevelOverride
         : checkId === STREAM_NOTIFICATIONS_CHECK
           ? usedProbes.streamNotificationsProbe
-          : undefined;
+          : checkId === SERVER_REQUESTS_CHECK
+            ? usedProbes.serverRequestsProbe
+            : checkId === INPUT_REQUEST_KEYS_CHECK
+              ? usedProbes.inputRequestKeysProbe
+              : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -343,12 +349,17 @@ export function ConformanceChecksEditor({
       }}
       allowMissingDeselect={(suite, checkId) => {
         if (suite !== "protocol") return false;
+        // A check's own tool left blank can still be turned off.
         const own =
           checkId === LOGGING_CAPABILITY_CHECK
             ? probes.loggingCapabilityProbe
             : checkId === STREAM_NOTIFICATIONS_CHECK
               ? probes.streamNotificationsProbe
-              : undefined;
+              : checkId === SERVER_REQUESTS_CHECK
+                ? probes.serverRequestsProbe
+                : checkId === INPUT_REQUEST_KEYS_CHECK
+                  ? probes.inputRequestKeysProbe
+                  : undefined;
         return Boolean(own && !own.toolName.trim());
       }}
       inputsSettling={inputsSettling}

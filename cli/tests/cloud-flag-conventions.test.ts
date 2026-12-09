@@ -28,6 +28,7 @@ const CLOUD_COMMAND_FILES = [
   "eval-insights.ts",
   "export-destinations.ts",
   "feedback.ts",
+  "goal-lineage-options.ts",
   "goals.ts",
   "images.ts",
   "mocks.ts",

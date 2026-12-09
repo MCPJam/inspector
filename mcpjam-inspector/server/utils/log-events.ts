@@ -510,6 +510,11 @@ export type RequestEventMap = {
   // record was written and no retry was scheduled. Expected for an expired
   // token; a burst of them means Convex stopped accepting AuthKit tokens.
   "auth.session.revoke_refused": Record<string, never>;
+  // A signed-in WorkOS user with no MCPJam account reached /api/v1, usually
+  // from the hosted MCP server or the CLI (middleware/provision-signed-in-account.ts).
+  "auth.account.created": Record<string, never>;
+  // Creating that account failed; the request ran without it.
+  "auth.account.create_failed": { reason: "refused" | "timeout" };
   "route.operation.failed": RouteOperationFailedFields;
   /**
    * API key lifecycle (routes/web/api-keys.ts). `workosKeyId` is the WorkOS

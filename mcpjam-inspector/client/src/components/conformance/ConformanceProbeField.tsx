@@ -35,11 +35,14 @@ import {
 } from "@/lib/host-compat/use-host-compat";
 import { ConformanceToolArgs } from "./ConformanceToolArgs";
 import { acceptsEmptyToolArguments } from "./conformance-tool-input";
+import { OWN_INPUT_PROBES } from "@/shared/conformance-own-input-probes";
 import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
+  INPUT_REQUEST_KEYS_CHECK,
   PROBE_CHECKS,
+  SERVER_REQUESTS_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   probeKeyFor,
   type ConformanceProbe,
@@ -634,7 +637,8 @@ export function CheckToolField({
 /**
  * What a check or advice row shows under it for its probe. The shared logging
  * field belongs to the first picked consumer without its own field; S005 and
- * S494 each have their own field.
+ * S494 each have their own field. Likewise the shared input field skips S501
+ * and S500, which have their own.
  * The log level filtering advice, when a logging check is picked too, shows
  * its own field filled with the shared tool, plus its log level.
  *
@@ -661,7 +665,9 @@ export function ProbeCheckExtra({
       | "answers"
       | typeof LOG_LEVEL_ADVICE
       | typeof LOGGING_CAPABILITY_CHECK
-      | typeof STREAM_NOTIFICATIONS_CHECK,
+      | typeof STREAM_NOTIFICATIONS_CHECK
+      | typeof SERVER_REQUESTS_CHECK
+      | typeof INPUT_REQUEST_KEYS_CHECK,
     valid: boolean,
   ) => void;
 }) {
@@ -677,6 +683,8 @@ export function ProbeCheckExtra({
       (key !== "logProbe" ||
         (id !== LOGGING_CAPABILITY_CHECK &&
           id !== STREAM_NOTIFICATIONS_CHECK)) &&
+      (key !== "inputRequiredProbe" ||
+        (id !== SERVER_REQUESTS_CHECK && id !== INPUT_REQUEST_KEYS_CHECK)) &&
       (!showLevel || id !== LOG_LEVEL_ADVICE) &&
       checkTitle(id) !== undefined &&
       isPicked(id),
@@ -742,6 +750,29 @@ export function ProbeCheckExtra({
         onValidChange={(valid) =>
           onValidChange?.(STREAM_NOTIFICATIONS_CHECK, valid)
         }
+      />
+    );
+  }
+  // S501 and S500 each have their own tool next to the shared input tool.
+  const ownInput = OWN_INPUT_PROBES.find((own) => own.checkId === checkId);
+  if (ownInput) {
+    const ownKey = ownInput.key;
+    return (
+      <CheckToolField
+        probeKey={key}
+        tools={tools}
+        inherited={probe}
+        override={probes[ownKey]}
+        inheritLabel="Use the shared tool that asks for input"
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={(next) => {
+          const all = { ...probes };
+          if (next) all[ownKey] = next;
+          else delete all[ownKey];
+          onProbesChange(all);
+        }}
+        onInheritedChange={setProbe}
+        onValidChange={(valid) => onValidChange?.(ownInput.checkId, valid)}
       />
     );
   }

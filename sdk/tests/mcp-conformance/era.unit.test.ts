@@ -10,7 +10,6 @@
 
 import {
   CHECK_ERAS,
-  MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSION_ERA_IDS,
   PROTOCOL_VERSION_ERAS,
   type MCPCheckId,
@@ -22,6 +21,13 @@ import { runModernChecks } from "../../src/mcp-conformance/checks/modern.js";
 import { runProtocolChecks } from "../../src/mcp-conformance/checks/protocol.js";
 import { runSecurityChecks } from "../../src/mcp-conformance/checks/security.js";
 import { runTransportChecks } from "../../src/mcp-conformance/checks/transport.js";
+
+import {
+  visibleMcpCheckIds,
+} from "../../src/conformance-new-checks.js";
+
+// The records cover the checks behind the `conformance-new-checks` flag too.
+const MCP_CHECK_IDS = visibleMcpCheckIds(true);
 
 const SERVER_URL = "http://127.0.0.1:9/mcp";
 
@@ -143,6 +149,7 @@ describe("CHECK_ERAS map", () => {
       "error-response-echoes-request-id",
       "progress-values-increase",
       "progress-token-from-active-request",
+      "progress-only-while-in-progress",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
       "wire-schema-valid",
@@ -256,10 +263,11 @@ describe("modern checks on a legacy run", () => {
       new Set<MCPCheckId>([
         "modern-subscription-ack-precedes-notifications",
         "modern-subscription-filter-and-tagging",
+        "modern-no-requests-on-listen-stream",
       ])
     );
 
-    expect(results).toHaveLength(2);
+    expect(results).toHaveLength(3);
     for (const result of results) {
       expect(result.status).toBe("skipped");
       expect(result.error?.message).toMatch(

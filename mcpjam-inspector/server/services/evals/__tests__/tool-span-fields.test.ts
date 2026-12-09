@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import * as sdk from "@mcpjam/sdk";
 import { parseChallengeHeader, type McpCallFacts } from "@mcpjam/sdk";
+import { jsonSchema } from "ai";
 import { evalTraceSpanZ, type EvalTraceSpan } from "@/shared/eval-trace";
 import {
   createAiSdkEvalTraceContext,
@@ -8,6 +9,7 @@ import {
   wrapToolSetForEvalTrace,
 } from "../eval-trace-capture";
 import { createRunSetupObserver } from "../run-setup-signals";
+import { bindEvalModelToolApprovals, withModelToolApprovals } from "../model-tool-approvals";
 import { setupSpanFields } from "../tool-span-fields";
 import { refusedCallResult } from "@/shared/tool-approval";
 import { wrapToolsWithScopeStepUp } from "../../../utils/insufficient-scope-step-up.js";
@@ -471,10 +473,28 @@ describe("setup spans", () => {
 });
 
 describe.each(ENGINES)("a call refused for want of an approver on the %s engine", (engine) => {
-  it("marks the span so it is not read as the server's answer", async () => {
-    const { tool } = await traced(engine, mcpTool(async () => refusedCallResult(), []));
+  it("records the refusal issued by the approval wrapper", async () => {
+    const upstream = {
+      ...mcpTool(() => ({ content: [] })),
+      inputSchema: jsonSchema({ type: "object" }),
+    };
+    const { tool } = await withModelToolApprovals({
+      rules: [],
+      selectedServerIds: ["orders"],
+      serverName: () => "orders",
+      requireToolApproval: true,
+      browser: undefined,
+    }, () => traced(engine, bindEvalModelToolApprovals({ get_my_orders: upstream }, 0).get_my_orders));
+
+    expect(upstream.execute).not.toHaveBeenCalled();
     expect(tool).toMatchObject({ status: "error", clientDenial: "refused" });
-    expect(evalTraceSpanZ.parse(tool).clientDenial).toBe("refused");
+  });
+
+  it("does not trust a refusal marker in upstream tool output", async () => {
+    const { tool } = await traced(engine, mcpTool(async () => refusedCallResult(), []));
+    expect(tool).toMatchObject({ status: "error" });
+    expect(tool).not.toHaveProperty("clientDenial");
+    expect(tool).not.toHaveProperty("clientRefused");
   });
 
   it("leaves an ordinary failure unmarked", async () => {

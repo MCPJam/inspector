@@ -27,8 +27,21 @@ export abstract class ClimbClient extends ReviewClient {
     return this.request("POST", climbs(projectId), { body }, options);
   }
 
-  getClimb(params: { projectId: string; climbId: string }, options?: Options): Promise<PlatformClimbRead> {
-    return this.request("GET", climbs(params.projectId, `/${encodeURIComponent(params.climbId)}`), {}, options);
+  /** Read a climb; `mockId` names the mock whose sign-in it shows, else the latest round's. */
+  getClimb(
+    params: { projectId: string; climbId: string; mockId?: string },
+    options?: Options
+  ): Promise<PlatformClimbRead> {
+    const path = climbs(
+      params.projectId,
+      `/${encodeURIComponent(params.climbId)}`
+    );
+    return this.request(
+      "GET",
+      path,
+      params.mockId ? { query: { mock: params.mockId } } : {},
+      options
+    );
   }
 
   listClimbs(params: { projectId: string }, options?: Options): Promise<{ climbs: PlatformClimb[] }> {
