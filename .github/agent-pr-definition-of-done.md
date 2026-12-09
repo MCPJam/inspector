@@ -1,6 +1,6 @@
 # Definition of done for agent PRs
 
-Draft for the Poteto pilot. An engineer is ready to request review when they can show that the PR meets its acceptance criteria and a reviewer can reproduce the result from the evidence in the PR.
+Draft for the Poteto pilot. Gabriel (`olartgabo`) owns the pilot and this document, and enforces it in review until the pilot ends or he hands it to someone else. An engineer is ready to request review when they can show that the PR meets its acceptance criteria and a reviewer can reproduce the result from the evidence in the PR.
 
 ## Evidence for every PR
 
