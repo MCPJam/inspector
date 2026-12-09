@@ -1,6 +1,6 @@
 /**
  * The Suite page's heading row on the new pages: the suite's name and pills,
- * then Export as SDK, Suite settings and Run. Editing lives in Suite
+ * then Export as SDK, Suite settings, Run in CI/CD and Run. Editing lives in Suite
  * settings, so this row only reads the suite and launches it.
  */
 import type { ReactNode } from "react";
@@ -68,9 +68,11 @@ export function SuitePageHeader({
   review,
   onExportSdk,
   onOpenSettings,
+  runInCi,
   ciLocked,
   onDuplicate,
   cancel,
+  share,
   runBlockedReason,
   runBusy,
   onRun,
@@ -81,12 +83,15 @@ export function SuitePageHeader({
   /** Today's "Review N draft cases", until imports move to Suite settings. */
   review?: ReactNode;
   onExportSdk?: () => void;
+  /** The Run in CI/CD button, beside Run. */
+  runInCi?: ReactNode;
   /** Absent for readers who cannot edit the suite. */
   onOpenSettings?: () => void;
   ciLocked: boolean;
   onDuplicate?: () => void;
   /** Today's Cancel run button, when a run can be cancelled. */
   cancel: ReactNode;
+  share?: ReactNode;
   runBlockedReason: string | null;
   runBusy: boolean;
   onRun: () => void;
@@ -155,6 +160,8 @@ export function SuitePageHeader({
           </Button>
         ) : null}
         {cancel}
+        {share}
+        {runInCi}
         <SuiteRunButton
           blockedReason={runBlockedReason}
           busy={runBusy}

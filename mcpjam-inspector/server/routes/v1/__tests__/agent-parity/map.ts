@@ -45,6 +45,7 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
   judge: "suite grading model keys",
   lc: "canvas builder option strings",
   match: "suite grading model keys",
+  md: "Tailwind responsive class names",
   mode: "tool choice picker values",
   node: "Node built-in module specifiers in test fixtures",
   preset: "host capability catalog preset ids",
@@ -70,6 +71,29 @@ export const COVERED: Readonly<Record<string, string>> = {};
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "climbRounds:setDecision": "Only a member overrules a round.",
+  "reviewFindings:decide": "Only a member decides which findings are real.",
+  "reviewFindings:undo": "Only a member decides which findings are real.",
+  "eventSubscriptions:access":
+    "Gates the signed-in Events UI and supplies the allowlist for its inbox token; Events operations enforce access independently",
+  "harnessApprovalCancellation:stoppedTurnBlocksSend":
+    "Shows the signed-in owner whether they can send from a stopped Playground chat; the execution endpoint enforces its own admission",
+  "harnessApprovalCancellation:stoppedTurnInOtherChat":
+    "Warns the signed-in owner in a new Playground chat that a write they stopped elsewhere has an unknown result; agent turns do not open chats beside a stopped one",
+  "harnessApprovalCancellation:confirmStoppedTurnsChecked":
+    "Records the person's own acknowledgement of that warning; the stopped chats stay fenced",
+  "chatSessions:recordBrowserArtifacts":
+    "Writes the person's own Playground decisions onto their saved turn as they happen; agents read them with get_chat_session_trace",
+  "chatSessionAppActivity:record":
+    "Saves what an App did in the person's own Playground chat, from their browser, for trace export; agents read it in exported traces",
+  "projectAccessRequests:requestProjectAccess":
+    "A person asks from the screen a project link shows when they lack access; agents work in projects they already belong to",
+  "projectAccessRequests:getProjectAccessRequest":
+    "Feeds the page an owner opens from the request email or bell to approve it; agents do not decide access requests",
+  "projectAccessRequests:decideProjectAccessRequest":
+    "Grants a person access to a project and can add them to the organization; owners decide in the app or from the email",
+  "directChatHistory/multiModelGroups:actOnCurrentMultiModelGroup":
+    "Group rename, pin, and archive are flag-gated Sessions rail actions. The public API works with individual sessions",
   "chatSessionPromote:findSimilarPlaygroundPrompt":
     "Drives the Playground's repeat-prompt tip; agents save a prompt as a test case directly instead of being nudged",
   "serverFeatureEvidence:getForServer":
@@ -78,6 +102,20 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Organization security setting; agents see its effect when a credential delivery is refused",
   "credentials:setCredentialExportPolicy":
     "Organization security setting that controls where credentials can go; only admins change it, in the app",
+  "webClients:*":
+    "Claude web and ChatGPT web accounts, behind the web-clients-enabled flag; their v1 routes follow with the web account API",
+  "webClientSuites:*":
+    "A suite's Claude web and ChatGPT web account choices, behind the web-clients-enabled flag; their v1 routes follow with the web account API",
+  "webClientReconnect:*":
+    "Runs waiting for a Claude web or ChatGPT web sign-in, behind the web-clients-enabled flag; their v1 routes follow with the web account API",
+  "customJudgePreviewAuth:listCustomJudgePreviewIterations":
+    "Past iterations to try a custom judge draft on, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
+  "customJudgePreview:previewCustomJudge":
+    "Tries an unsaved custom judge draft on a past iteration, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
+  "swarmJudge:requestSwarmSessionAutomaticJudge":
+    "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
+  "swarmJudge:getSwarmSessionJudgeEligibility":
+    "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
 };
 
 /**
@@ -86,4 +124,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 319;
+export const BACKLOG_MAX = 315;

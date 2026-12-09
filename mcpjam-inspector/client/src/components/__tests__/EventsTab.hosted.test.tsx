@@ -14,6 +14,8 @@ import {
   within,
 } from "@testing-library/react";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import type { EventsAccess } from "@/shared/events-api";
+import { getFunctionName, type FunctionReference } from "convex/server";
 
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
 
@@ -21,7 +23,9 @@ const mockLoadEventsCatalog = vi.fn();
 const mockFetchViewerToken = vi.fn();
 const mockFetchSlotState = vi.fn();
 const mutations = new Map<unknown, ReturnType<typeof vi.fn>>();
-let hostedRows: unknown[] | undefined = [];
+const queryNames = new Set<string>();
+let access: EventsAccess | Error | null;
+let hostedRows: unknown[] | Error | undefined = [];
 
 vi.mock("@/lib/apis/mcp-events-api", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -63,10 +67,22 @@ vi.mock("@/hooks/useClients", () => ({
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
-  useQuery: (_ref: unknown, args: unknown) =>
-    args === "skip" ? undefined : hostedRows,
+  useQuery: (_ref: unknown, args: unknown) => {
+    if (args === "skip") return undefined;
+    if (hostedRows instanceof Error) throw hostedRows;
+    return hostedRows;
+  },
+  useQueries: (queries: { result?: { query: FunctionReference<"query"> } }) => {
+    if (!queries.result) return {};
+    const name = getFunctionName(queries.result.query);
+    queryNames.add(name);
+    if (name === "eventSubscriptions:access") return { result: access };
+    if (name === "eventSubscriptions:list") return { result: hostedRows };
+    return {};
+  },
   useMutation: (ref: unknown) => {
-    if (!mutations.has(ref)) mutations.set(ref, vi.fn().mockResolvedValue({}));
+    if (!mutations.has(ref))
+      mutations.set(ref, vi.fn().mockResolvedValue(hostedRow));
     return mutations.get(ref);
   },
 }));
@@ -91,6 +107,9 @@ vi.mock("../ui/three-panel-layout", () => ({
 vi.mock("@/components/ui/json-editor", () => ({
   JsonEditor: (props: { value: unknown }) => (
     <div data-testid="json-editor">{JSON.stringify(props.value)}</div>
+  ),
+  ScrollableJsonView: (props: { value: unknown }) => (
+    <div data-testid="json-view">{JSON.stringify(props.value)}</div>
   ),
 }));
 
@@ -158,10 +177,26 @@ const hostedRow = {
   consecutiveFailures: 0,
 };
 
+async function openWorkspaceView(name: "Occurrences" | "Subscriptions") {
+  fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
+  if (name === "Subscriptions") {
+    const list = await screen.findByTestId("subscription-list");
+    fireEvent.click(within(list).getAllByRole("button")[0]!);
+  }
+}
+
+function subscribeButton() {
+  return screen.getByRole("button", {
+    name: "Subscribe",
+  });
+}
+
 describe("EventsTab (hosted)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mutations.clear();
+    queryNames.clear();
+    access = { scope: "project" };
     FakeEventSource.instances = [];
     Object.assign(globalThis, { EventSource: FakeEventSource });
     hostedRows = [hostedRow];
@@ -177,8 +212,55 @@ describe("EventsTab (hosted)", () => {
       protocolVersion: "2026-07-28",
     });
     mockFetchViewerToken
+      .mockReset()
       .mockResolvedValueOnce(viewerToken("tok_1"))
       .mockResolvedValueOnce(viewerToken("tok_2"));
+  });
+
+  it("does not load Events without a project grant", () => {
+    access = null;
+    const { container } = render(
+      <EventsTab
+        serverConfig={serverConfig()}
+        serverName="github"
+        projectId="proj_1"
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    expect(queryNames.has("eventSubscriptions:list")).toBe(false);
+    expect(mockLoadEventsCatalog).not.toHaveBeenCalled();
+    expect(mockFetchViewerToken).not.toHaveBeenCalled();
+  });
+
+  it("contains an access query failure without loading the registry", () => {
+    access = new Error("Could not find public function");
+    render(<EventsTab serverName="github" projectId="proj_1" />);
+    expect(screen.getByText(/couldn't load event subscriptions/i)).toBeVisible();
+    expect(queryNames.has("eventSubscriptions:list")).toBe(false);
+    expect(mockFetchViewerToken).not.toHaveBeenCalled();
+  });
+
+  it("keeps the catalog open when the subscription list is refused", async () => {
+    hostedRows = new Error("Project access denied");
+    render(
+      <EventsTab
+        serverConfig={serverConfig()}
+        serverName="github"
+        projectId="proj_1"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /issue.created/ }));
+    const recovery =
+      "Couldn't load event subscriptions. Reload the page to try again.";
+    expect(await screen.findByText(recovery)).toBeVisible();
+    expect(subscribeButton()).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Subscriptions/ }));
+    const notices = screen.getAllByText(recovery);
+    expect(notices).toHaveLength(2);
+    notices.forEach((notice) => expect(notice).toBeVisible());
+    expect(screen.queryByText(/no subscriptions yet/i)).not.toBeInTheDocument();
   });
 
   it("opens the inbox stream with a viewer token and reconnects with a fresh one", async () => {
@@ -212,6 +294,8 @@ describe("EventsTab (hosted)", () => {
       dispatchState: "acked",
       data: { title: "hi" },
     });
+    await openWorkspaceView("Occurrences");
+    fireEvent.click(await screen.findByTestId("select-occurrence-3"));
     const entry = await screen.findByTestId("feed-entry");
     expect(within(entry).getByText("evt_3")).toBeInTheDocument();
     expect(within(entry).getByText("acked")).toBeInTheDocument();
@@ -242,7 +326,8 @@ describe("EventsTab (hosted)", () => {
     );
   });
 
-  it("creates hosted subscriptions in the Convex registry", async () => {
+  it("creates a guest subscription and reopens its stream with a fresh token", async () => {
+    access = { scope: "own", logicalSubscriptionIds: [hostedRow.logicalId] };
     render(
       <EventsTab
         serverConfig={serverConfig()}
@@ -252,17 +337,28 @@ describe("EventsTab (hosted)", () => {
     );
 
     // The registry row for this server renders, labelled with its client.
+    await screen.findByTestId("events-activity");
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+    await openWorkspaceView("Subscriptions");
     const card = await screen.findByTestId("subscription-sub_convex_1");
     expect(within(card).getByTestId("subscription-host")).toHaveTextContent(
       "ChatGPT",
     );
 
+    fireEvent.click(await screen.findByRole("tab", { name: /^Events/ }));
+    fireEvent.click(
+      within(await screen.findByTestId("event-types")).getByRole("button", {
+        name: /issue\.created/,
+      }),
+    );
     // Hosted webhooks need no acknowledgement: they use the public inbox.
     fireEvent.click(screen.getByRole("radio", { name: /Webhook/ }));
     expect(
-      screen.queryByRole("checkbox", { name: /local development receiver/ }),
+      screen.queryByRole("checkbox", {
+        name: /Allow plain HTTP for local development/,
+      }),
     ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Subscribe/ }));
+    fireEvent.click(subscribeButton());
 
     const create = mutations.get(EVENT_SUBSCRIPTIONS_API.create)!;
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
@@ -279,9 +375,12 @@ describe("EventsTab (hosted)", () => {
       descriptor: { hash: "descriptor-hash", delivery: ["poll", "webhook"] },
       protocolVersion: "2026-07-28",
     });
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    expect(FakeEventSource.instances[1]?.url).toContain("token=tok_2");
+    expect(FakeEventSource.instances[0]?.closed).toBe(true);
   });
 
-  it("subscribes as the active client, offering only the modes it receives", async () => {
+  it("subscribes as MCPJam (built-in) even when a client is active", async () => {
     render(
       <EventsTab
         serverConfig={serverConfig()}
@@ -292,42 +391,63 @@ describe("EventsTab (hosted)", () => {
       />,
     );
 
-    await screen.findByTestId("subscribe-form");
-    // ChatGPT receives webhooks only; the event's poll is struck through.
-    expect(screen.queryByRole("radio", { name: /Poll/ })).toBeNull();
-    expect(screen.getByRole("radio", { name: /Webhook/ })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: /Subscribe/ }));
+    // A project-wide hosted subscription never borrows a saved client's
+    // identity, and there is no picker to choose one.
+    await screen.findByTestId("event-types");
+    expect(screen.queryByLabelText("Events client")).toBeNull();
+    fireEvent.click(await screen.findByRole("tab", { name: /^Events/ }));
+    fireEvent.click(
+      within(await screen.findByTestId("event-types")).getByRole("button", {
+        name: /issue\.created/,
+      }),
+    );
+    // Built-in receives every mode the hosted runtime supports.
+    expect(screen.getByRole("radio", { name: /Poll/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole("radio", { name: /Webhook/ }));
+    fireEvent.click(subscribeButton());
 
     const create = mutations.get(EVENT_SUBSCRIPTIONS_API.create)!;
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({ hostId: "host_chatgpt", mode: "webhook" }),
+        expect.objectContaining({ hostId: null, mode: "webhook" }),
       ),
     );
     expect(create.mock.calls[0]![0]).not.toHaveProperty("profile");
   });
 
-  it("keeps a client without Events support selected and explains why it can't subscribe", async () => {
+  it("keeps hosted push visibly unavailable, with the reason", async () => {
+    mockLoadEventsCatalog.mockResolvedValue({
+      events: [
+        {
+          name: "issue.created",
+          delivery: ["push", "poll"],
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+      support: { handshakeObserved: true, declared: true, listChanged: false },
+      protocolVersion: "2026-07-28",
+    });
     render(
       <EventsTab
         serverConfig={serverConfig()}
         serverName="github"
         projectId="proj_1"
-        activeHostId="host_claude"
-        activeHost={{ hostStyle: "claude" }}
       />,
     );
 
-    // The server's events are still all there to inspect.
-    expect(
-      await screen.findByRole("button", { name: /issue\.created/ }),
-    ).toBeInTheDocument();
-    expect(await screen.findByTestId("subscribe-blocked")).toHaveTextContent(
-      "Claude doesn't receive events. Turn on a delivery mode in its Protocol settings, or pick another client.",
+    fireEvent.click(await screen.findByRole("tab", { name: /^Events/ }));
+    fireEvent.click(
+      within(await screen.findByTestId("event-types")).getByRole("button", {
+        name: /issue\.created/,
+      }),
     );
-    expect(screen.getByRole("button", { name: /Subscribe/ })).toBeDisabled();
-    // Not swapped for another client behind the user's back.
-    expect(screen.getByLabelText("Events client")).toHaveTextContent("Claude");
+    expect(screen.getByRole("radio", { name: /Push/ })).toBeDisabled();
+    expect(
+      screen.getByText(
+        "Hosted subscriptions can't use push yet. Use webhook or poll, or subscribe from the local app.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Poll/ })).toBeChecked();
   });
 
   it("pauses through setDesiredState and loads slot rejections", async () => {
@@ -351,6 +471,11 @@ describe("EventsTab (hosted)", () => {
       />,
     );
 
+    await screen.findByTestId("events-activity");
+    expect(
+      screen.queryByRole("button", { name: /Rejected deliveries/ }),
+    ).not.toBeInTheDocument();
+    await openWorkspaceView("Subscriptions");
     const card = await screen.findByTestId("subscription-sub_convex_1");
     fireEvent.click(within(card).getByRole("button", { name: /Pause/ }));
     const setState = mutations.get(EVENT_SUBSCRIPTIONS_API.setDesiredState)!;
@@ -367,6 +492,10 @@ describe("EventsTab (hosted)", () => {
         projectId: "proj_1",
         subscriptionId: "sub_convex_1",
       }),
+    );
+    await openWorkspaceView("Occurrences");
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Rejected deliveries/ }),
     );
     expect(await screen.findByText("stale_timestamp")).toBeInTheDocument();
   });

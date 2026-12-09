@@ -1,6 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { convexErrMessage } from "@/lib/convex-error";
 import {
+  launchReasonOf,
+  runsOnMcpjamInstead,
+  suiteOnMcpjamUrl,
+} from "@/lib/eval-launch-reason";
+import {
   aiLaunchRefusalOf,
   type AiLaunchProblem,
 } from "@/lib/ai-launch-problems";
@@ -9,6 +14,7 @@ import { Loader2, Play, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { RunIterationControl } from "./run-iteration-control";
+import { RunModeControl, type RunMode } from "./run-mode-control";
 import { rememberIterations, suiteRunIterations } from "./suite-run-iterations";
 import {
   Sheet,
@@ -16,16 +22,21 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@mcpjam/design-system/sheet";
-import { compactModelIdTail } from "@/lib/environment-label";
+import {
+  compactModelIdTail,
+  disambiguateLabels,
+  trimOrUndefined,
+} from "@/lib/environment-label";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
 import {
   hasBlockingPreflight,
-  RunPreflightNotices,
   scopePreflightToEnvironments,
   scopePreflightToHosts,
   type RunPreflightState,
 } from "./suite-run-preflight";
+import { RunPreflightNotices } from "./run-preflight-notices";
+import { UncertainWritesCheck } from "./uncertain-writes-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
 import {
   savedCaseTargets,
@@ -34,7 +45,14 @@ import {
 import type { CaseLaunchTarget } from "./case-workspace/pending-case-launches";
 import { reasoningEffortLabel } from "@/components/effort/effort-control";
 import { RunsAsLine } from "./suite-runs-as";
-import { scopeAccountPreflight } from "./suite-run-account-preflight";
+import {
+  MockSignInPreflightNotice,
+  scopeAccountPreflight,
+} from "./suite-run-account-preflight";
+import { ServerLabel } from "../evals/account-picker";
+import { SharedServerAccountRows } from "../evals/shared-account-pickers";
+import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
+import { onlyModelFreeCases } from "@/lib/evals/case-run-steps";
 
 type ReviewEnvironment = Pick<
   ProjectEnvironmentView,
@@ -72,6 +90,8 @@ export type SuiteRunReviewProps = {
   onEditSettings?: () => void;
   disabledReason?: string | null;
   preflight?: RunPreflightState;
+  /** Tools whose write a cancelled run left unknown; Start waits for a check. */
+  uncertainWrites?: readonly string[];
 };
 
 export function suiteReviewTargets(
@@ -97,7 +117,7 @@ export function suiteReviewTargets(
                 : ""
             }`
           : "Client default",
-        detail: environment?.name,
+        detail: trimOrUndefined(environment?.name),
       };
     });
   if (suite.hostAttachments?.length)
@@ -177,6 +197,7 @@ export function SuiteRunReviewContent({
   onEditSettings,
   disabledReason: blockedReason,
   preflight,
+  uncertainWrites,
   matrix,
 }: SuiteRunReviewProps & {
   matrix?: {
@@ -188,7 +209,16 @@ export function SuiteRunReviewContent({
   };
 }) {
   const isCaseRun = caseTitle !== undefined;
-  const targets = suiteReviewTargets(suite, environments, hostNamesById);
+  const modelFree = !matrix && onlyModelFreeCases(cases);
+  const reviewTargets = suiteReviewTargets(suite, environments, hostNamesById);
+  const labeledTargets = reviewTargets.map((target) => ({
+    ...target,
+    label: [target.client, modelFree ? undefined : target.model, target.detail]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  const targets = modelFree ? disambiguateLabels(labeledTargets) : labeledTargets;
+  const [writesChecked, setWritesChecked] = useState(false);
   const [selected, setSelected] = useState(() =>
     targets.map((target) => target.id),
   );
@@ -202,17 +232,34 @@ export function SuiteRunReviewContent({
     ),
   );
   const [starting, setStarting] = useState(false);
+  const [mode, setMode] = useState<RunMode>("live");
+  // Only a frozen run names its mode; a live one sends what it always has.
+  const modeOption = mode === "frozen" ? { mode } : {};
+  const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // A refused sign-in to a mock shows as a notice with its fix, not as `error`.
+  const [mockSignIn, setMockSignIn] = useState<Omit<
+    Parameters<typeof MockSignInPreflightNotice>[0],
+    "disabled" | "realServerId"
+  > | null>(null);
+  const showFailure = (message: string, failure: unknown) => {
+    const refusal = launchReasonOf(failure).mockSignIn;
+    setMockSignIn(refusal ? { refusal, message } : null);
+    setError(refusal ? null : message);
+  };
   // The backend's launch refusal under the org's AI key policy lists every
   // dependency that can't run on the organization's providers.
   const [launchProblems, setLaunchProblems] = useState<AiLaunchProblem[]>([]);
+  const [cloudOnly, setCloudOnly] = useState(false);
   const [connecting, setConnecting] = useState(false);
   // A failed start's reason is about that setup; a different one gets a
   // fresh try.
   useEffect(() => {
     setError(null);
+    setMockSignIn(null);
     setLaunchProblems([]);
-  }, [iterations, selected, matrix?.signature]);
+    setCloudOnly(false);
+  }, [iterations, selected, runAccounts, mode, matrix?.signature]);
   const lock = useRef(false);
   const count = Number(iterations);
   const validCount = Number.isInteger(count) && count >= 1 && count <= 10;
@@ -235,15 +282,21 @@ export function SuiteRunReviewContent({
           suite,
           selectedIds,
         );
+  const sharedServers = scopedPreflight?.sharedServers;
+  const sharedServerName = scopedPreflight?.sharedServerName;
+  const unavailableRunAccounts = runAccounts.filter((account) =>
+    !sharedServers?.some((server) => server.serverId === account.serverId),
+  );
   // The notices say which server; this only has to stop the launch.
   const disabledReason =
     blockedReason ??
     scopedPreflight?.outOfCreditsReason ??
+    (unavailableRunAccounts.length ? "Review your MCP server account choices." : null) ??
     (hasBlockingPreflight(scopedPreflight)
       ? "Fix the setup problem above before running."
       : null);
   const variantsPerTarget =
-    matrix || suite.environmentIds?.length
+    modelFree || matrix || suite.environmentIds?.length
       ? cases.length
       : cases.reduce((sum, item) => sum + Math.max(1, item.models.length), 0);
   const total = validCount ? variantsPerTarget * count * selectionCount : null;
@@ -280,10 +333,13 @@ export function SuiteRunReviewContent({
               hostNamesById,
             }),
           count,
+          runAccounts,
+          modeOption,
         );
       } catch (failure) {
-        setError(
+        showFailure(
           convexErrMessage(failure, "Could not prepare this run. Try again."),
+          failure,
         );
       } finally {
         lock.current = false;
@@ -292,7 +348,9 @@ export function SuiteRunReviewContent({
     }
     setStarting(true);
     setError(null);
+    setMockSignIn(null);
     setLaunchProblems([]);
+    setCloudOnly(false);
     try {
       await onStart(
         matrix
@@ -302,7 +360,12 @@ export function SuiteRunReviewContent({
               activeTargets.map((target) => target.id),
             ),
         // Failures come back here to show inline, not as a toast behind it.
-        { iterationOverride: count, throwOnFailure: true },
+        {
+          iterationOverride: count,
+          throwOnFailure: true,
+          ...(runAccounts.length ? { runAccounts } : {}),
+          ...modeOption,
+        },
       );
       if (!isCaseRun) rememberIterations(suite._id, count);
       onClose();
@@ -313,9 +376,12 @@ export function SuiteRunReviewContent({
       // "[CONVEX M(…)] Server Error".
       const refusal = aiLaunchRefusalOf(failure);
       setLaunchProblems(refusal?.problems ?? []);
-      setError(
+      // A suite only MCPJam's runners can run: link to it there.
+      setCloudOnly(runsOnMcpjamInstead(failure));
+      showFailure(
         refusal?.message ??
           convexErrMessage(failure, "Could not start this run. Try again."),
+        failure,
       );
     } finally {
       lock.current = false;
@@ -348,27 +414,54 @@ export function SuiteRunReviewContent({
               {caseTitle || "Untitled test case"}
             </p>
           )}
+          {scopedPreflight?.serverNames?.length || onEditSettings ? (
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
+              <span
+                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+                data-testid="run-review-servers"
+              >
+                {scopedPreflight?.serverNames?.map((name, index) => (
+                  <span key={name} className="inline-flex min-w-0 items-center gap-2">
+                    {index > 0 ? <span aria-hidden className="text-muted-foreground">·</span> : null}
+                    <ServerLabel name={name} />
+                  </span>
+                ))}
+              </span>
+              {onEditSettings && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-muted-foreground"
+                  disabled={starting}
+                  onClick={() => {
+                    onClose();
+                    onEditSettings();
+                  }}
+                >
+                  <Settings2 className="size-4" aria-hidden />
+                  Suite settings
+                </Button>
+              )}
+            </div>
+          ) : null}
         </SheetHeader>
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
-          <RunIterationControl
-            value={iterations}
-            onChange={setIterations}
-            disabled={starting}
-          />
           {matrix ? (
             matrix.render(starting)
           ) : (
             <section>
               <h3 className="text-sm font-semibold">
-                Clients × models{" "}
+                {modelFree ? "Run setups" : "Clients and models"}{" "}
                 <span className="ml-1 font-mono text-xs font-normal text-muted-foreground">
                   {activeTargets.length}/{targets.length}
                 </span>
               </h3>
               <p className="mt-1 text-xs text-muted-foreground">
-                {isCaseRun
-                  ? "Each client/model combination runs this test case."
-                  : "Each client/model combination runs the whole suite."}
+                {modelFree
+                  ? "These render checks run without a target model."
+                  : isCaseRun
+                    ? "Each client/model combination runs this test case."
+                    : "Each client/model combination runs the whole suite."}
               </p>
               <div className="mt-3 overflow-hidden rounded-lg border border-border">
                 {targets.map((target) => (
@@ -386,34 +479,67 @@ export function SuiteRunReviewContent({
                             : current.filter((id) => id !== target.id),
                         )
                       }
-                      aria-label={`${target.client} · ${target.model}${
-                        target.detail ? ` · ${target.detail}` : ""
-                      }`}
+                      aria-label={target.label}
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium">
-                        {target.client}
+                        {modelFree ? target.label : target.client}
                       </span>
-                      {target.detail && (
+                      {!modelFree && target.detail && (
                         <span className="mt-0.5 block text-xs text-muted-foreground">
                           {target.detail}
                         </span>
                       )}
                     </span>
-                    <span className="max-w-[50%] break-words text-right font-mono text-xs text-muted-foreground">
-                      {target.model}
-                    </span>
+                    {!modelFree && (
+                      <span className="max-w-[50%] break-words text-right font-mono text-xs text-muted-foreground">
+                        {target.model}
+                      </span>
+                    )}
                   </label>
                 ))}
               </div>
               {!selectionCount && (
                 <p role="alert" className="mt-2 text-xs text-destructive">
-                  Select at least one client and model.
+                  {modelFree
+                    ? "Select at least one run setup."
+                    : "Select at least one client and model."}
                 </p>
               )}
             </section>
           )}
-          <RunsAsLine entries={scopedPreflight?.runsAs} />
+          <RunsAsLine
+            entries={scopedPreflight?.runsAs?.filter(
+              (entry) =>
+                !sharedServers?.some((server) => server.serverId === entry.serverId),
+            )}
+          />
+          {sharedServers?.length && sharedServerName ? (
+            <section data-testid="run-accounts-shared">
+              <h3 className="mb-3 text-sm font-semibold">
+                {sharedServers.length > 1 ? "Accounts" : "Account"}
+              </h3>
+              <SharedServerAccountRows
+                servers={sharedServers}
+                serverName={sharedServerName}
+                selections={runAccounts}
+                onChange={setRunAccounts}
+                disabled={starting}
+                suiteDefaults={suite.accounts}
+                cases={cases}
+              />
+            </section>
+          ) : null}
+          {unavailableRunAccounts.length ? (
+            <div className="text-sm" role="alert">
+              Some selected accounts are outside the current setup.
+              <Button type="button" variant="link" onClick={() => setRunAccounts((accounts) =>
+                accounts.filter((account) => !unavailableRunAccounts.includes(account)),
+              )}>
+                Clear those choices
+              </Button>
+            </div>
+          ) : null}
           {scopedPreflight && (
             <RunPreflightNotices
               preflight={scopedPreflight}
@@ -429,20 +555,26 @@ export function SuiteRunReviewContent({
               }
             />
           )}
-          {onEditSettings && (
-            <Button
-              variant="secondary"
-              size="sm"
+          {mockSignIn ? (
+            <MockSignInPreflightNotice
+              {...mockSignIn}
+              realServerId={scopedPreflight?.realServerOf?.(
+                mockSignIn.refusal.mockId,
+              )}
               disabled={starting}
-              onClick={() => {
-                onClose();
-                onEditSettings();
-              }}
-            >
-              <Settings2 className="size-4" aria-hidden />
-              Suite settings
-            </Button>
-          )}
+            />
+          ) : null}
+          <RunIterationControl
+            value={iterations}
+            onChange={setIterations}
+            disabled={starting}
+          />
+          <RunModeControl
+            cases={cases}
+            value={mode}
+            onChange={setMode}
+            disabled={starting}
+          />
         </div>
         <div className="space-y-4 border-t border-border bg-muted/20 p-6">
           <div className="flex items-baseline justify-between gap-4">
@@ -459,7 +591,7 @@ export function SuiteRunReviewContent({
                 <strong className="font-semibold tabular-nums text-foreground">
                   {selectionCount}
                 </strong>{" "}
-                client:model combos
+                {modelFree ? "run setups" : "client:model combos"}
               </p>
               {variantsPerTarget !== cases.length && (
                 <p className="mt-1 text-[11px] text-muted-foreground">
@@ -475,11 +607,26 @@ export function SuiteRunReviewContent({
               </span>
             </p>
           </div>
+          {uncertainWrites?.length ? (
+            <UncertainWritesCheck
+              tools={uncertainWrites}
+              checked={writesChecked}
+              disabled={starting}
+              onCheckedChange={setWritesChecked}
+            />
+          ) : null}
           {(error || (!starting && disabledReason)) && (
             <div role="alert" className="text-xs text-destructive">
               <p>{error ?? disabledReason}</p>
               {error ? (
                 <AiLaunchProblemsList problems={launchProblems} />
+              ) : null}
+              {error && cloudOnly ? (
+                <Button variant="link" size="sm" className="h-auto p-0 text-xs" asChild>
+                  <a href={suiteOnMcpjamUrl(suite._id)} target="_blank" rel="noreferrer">
+                    Open on MCPJam
+                  </a>
+                </Button>
               ) : null}
             </div>
           )}
@@ -491,7 +638,8 @@ export function SuiteRunReviewContent({
               !validCount ||
               !selectionCount ||
               !cases.length ||
-              Boolean(disabledReason)
+              Boolean(disabledReason) ||
+              (Boolean(uncertainWrites?.length) && !writesChecked)
             }
             onClick={() => void start()}
           >

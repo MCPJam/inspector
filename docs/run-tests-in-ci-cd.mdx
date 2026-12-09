@@ -1,0 +1,258 @@
+---
+title: "Run tests in CI/CD"
+description: "Copy a GitHub Actions workflow for MCP server checks, conformance suites, or evals."
+icon: "circle-check"
+---
+
+<CardGroup cols={2}>
+  <Card title="Check server health" icon="heart-pulse" href="/run-tests-in-ci-cd#check-server-health">
+    Connect to your deployed server and list what it exposes.
+  </Card>
+  <Card title="Run conformance checks" icon="list-checks" href="/run-tests-in-ci-cd#run-conformance-checks">
+    Run Protocol, Apps, and Tasks suites against an MCP server.
+  </Card>
+  <Card title="Test MCP tool responses" icon="wrench" href="/run-tests-in-ci-cd#test-mcp-tool-responses">
+    Call a tool with fixed inputs and check what it returns.
+  </Card>
+  <Card title="Run a hosted eval suite" icon="flask-conical" href="/run-tests-in-ci-cd#run-a-hosted-eval-suite">
+    Grade model responses to prompts in a saved MCPJam suite.
+  </Card>
+</CardGroup>
+
+<Tip>
+  Already running conformance or evals in MCPJam? Click **Run in CI/CD** next to **Run** (Evaluate) or **Run again** (Conformance) to copy or download a pre-filled workflow—or copy a setup prompt for your coding agent.
+</Tip>
+
+## Before you start
+
+- **GitHub Actions**: Enable GitHub Actions for your repository.
+- **Server endpoint**: Health and conformance workflows require a publicly reachable HTTP or HTTPS MCP endpoint; GitHub-hosted runners cannot reach `localhost` or private-network hosts.
+  - Use HTTPS whenever a workflow sends a bearer token or credential header.
+- **Secrets on fork PRs**: GitHub withholds repository secrets from fork and Dependabot pull requests, so workflows that read `MCP_SERVER_TOKEN` or `MCPJAM_API_KEY` guard the job with an `if:` condition.
+
+## Check server health
+
+Save this as `.github/workflows/mcpjam-health.yml` and replace `https://mcp.example.com/mcp` with your server’s HTTP or HTTPS endpoint.
+
+```yaml .github/workflows/mcpjam-health.yml
+name: MCPJam health check
+on: pull_request
+permissions: {}
+
+jobs:
+  mcp-health:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check the MCP server
+        env:
+          MCP_SERVER_URL: https://mcp.example.com/mcp
+        run: npx -y @mcpjam/cli@latest server doctor --url "$MCP_SERVER_URL" --format json
+```
+
+<span id="check-protocol-conformance" style={{ scrollMarginTop: "10rem" }} />
+<span id="check-mcp-apps-wiring" style={{ scrollMarginTop: "10rem" }} />
+<span id="conformance-workflow" style={{ scrollMarginTop: "10rem" }} />
+
+## Run conformance checks
+
+To skip manual editing, open a Conformance run in MCPJam and click **Run in CI/CD** next to **Run again** to export a workflow pre-filled with your server URL, suites, protocol version, and auth flags.
+
+<Frame caption="The green outline and yellow arrow mark Run in CI/CD next to Run again on a Conformance run.">
+  <img src="/images/ci-cd/v1/conformance-run-in-ci.png" alt="Conformance run page in MCPJam with the Run in CI/CD button highlighted next to Run again." />
+</Frame>
+
+<Frame caption="Green outlines mark the pre-filled workflow block and Copy prompt for your agent; the yellow arrow points to Copy.">
+  <img src="/images/ci-cd/v1/conformance-ci-drawer.png" alt="Run in CI/CD drawer for a Conformance run showing the generated workflow YAML, Download button, Copy icon, and Copy prompt for your agent." />
+</Frame>
+
+To set it up by hand, save this as `.github/workflows/mcpjam-conformance.yml` and replace the example URL with your server’s HTTP or HTTPS endpoint. The CLI runs on your GitHub Actions runner and does not require an MCPJam API key.
+
+- **Suites**: Repeat `--suite` for each suite you want to run (`protocol`, `apps`, `tasks`).
+  - Add `--protocol-version` (for example, `--protocol-version "2025-11-25"`) to pin a specific MCP protocol revision.
+- **OAuth servers**: Interactive OAuth logins expire and cannot refresh in CI; for headless OAuth or refresh-token setups, see the [CLI authentication examples](/cli/ci#authentication).
+
+```yaml .github/workflows/mcpjam-conformance.yml
+name: MCPJam conformance
+on: pull_request
+permissions: {}
+
+jobs:
+  mcp-conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run MCPJam conformance
+        env:
+          MCP_SERVER_URL: https://mcp.example.com/mcp
+        run: >-
+          npx -y @mcpjam/cli@latest conformance run
+          --url "$MCP_SERVER_URL"
+          --suite protocol
+          --suite apps
+          --suite tasks
+          --format human
+```
+
+### Authenticated server
+
+For a server that requires a static credential, add a repository secret named `MCP_SERVER_TOKEN` under **Settings** → **Secrets and variables** → **Actions**, then use this workflow. It skips fork and Dependabot pull requests and pins `@mcpjam/cli` and `actions/setup-node` because the job handles a secret.
+
+- **Bearer token**: Pass `--access-token "$MCP_SERVER_TOKEN"` (shown below).
+- **API key or cookie header**: Replace `--access-token "$MCP_SERVER_TOKEN"` with `--header "X-API-Key: $MCP_SERVER_TOKEN"` or `--header "Cookie: $MCP_SERVER_TOKEN"`.
+
+```yaml .github/workflows/mcpjam-conformance.yml
+name: MCPJam conformance
+on: pull_request
+permissions: {}
+
+jobs:
+  mcp-conformance:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Run MCPJam conformance
+        env:
+          # Save the server's token as the MCP_SERVER_TOKEN repository secret.
+          MCP_SERVER_URL: https://mcp.example.com/mcp
+          MCP_SERVER_TOKEN: ${{ secrets.MCP_SERVER_TOKEN }}
+        run: >-
+          npx -y @mcpjam/cli@7.1.0 conformance run
+          --url "$MCP_SERVER_URL"
+          --suite protocol
+          --suite apps
+          --suite tasks
+          --access-token "$MCP_SERVER_TOKEN"
+          --format human
+```
+
+## Test MCP tool responses
+
+1. Install the MCPJam SDK and the reference server with `npm install --save-dev @mcpjam/sdk @modelcontextprotocol/server-everything`.
+2. [Create the tool test](#create-the-tool-test).
+3. Add the test script with `npm pkg set 'scripts.test:mcp=node --test test/mcp-tools.test.mjs'`.
+4. Save this as `.github/workflows/mcpjam-tests.yml`.
+
+```yaml .github/workflows/mcpjam-tests.yml
+name: MCPJam tool tests
+on: pull_request
+permissions:
+  contents: read
+
+jobs:
+  mcp-tool-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run test:mcp
+```
+
+### Create the tool test
+
+Save this as `test/mcp-tools.test.mjs`. The test starts a reference MCP server, calls its `echo` tool, and checks the response.
+
+```javascript test/mcp-tools.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MCPClientManager } from "@mcpjam/sdk";
+
+test("echo returns the input message", async () => {
+  const manager = new MCPClientManager({
+    server: {
+      command: "npx",
+      args: ["--no-install", "@modelcontextprotocol/server-everything", "stdio"],
+    },
+  });
+  await manager.connectToServer("server");
+  try {
+    const result = await manager.executeTool("server", "echo", {
+      message: "works in CI",
+    });
+    assert.equal(result.isError ?? false, false);
+    assert.deepEqual(result.content, [{ type: "text", text: "Echo: works in CI" }]);
+  } finally {
+    await manager.disconnectServer("server");
+  }
+});
+```
+
+To test your own stdio server, replace the launch command and arguments, tool name, inputs, and expected response.
+
+Run `npm run test:mcp` locally, then commit the test file, `package.json`, and `package-lock.json` with the workflow.
+
+## Run a hosted eval suite
+
+On any Evaluate suite or run page in MCPJam, click **Run in CI/CD** next to **Run** to create an `MCPJAM_API_KEY` in place and export a workflow pre-filled with your project and suite IDs.
+
+<Frame caption="The green outline and yellow arrow mark Run in CI/CD next to Run on an Evaluate suite.">
+  <img src="/images/ci-cd/v1/evals-run-in-ci.png" alt="Evaluate suite page in MCPJam with the Run in CI/CD button highlighted next to Run." />
+</Frame>
+
+<Frame caption="Green outlines mark Create API key, the pre-filled workflow block, and Copy prompt for your agent; the yellow arrow points to Create API key.">
+  <img src="/images/ci-cd/v1/evals-ci-drawer.png" alt="Run in CI/CD drawer for an Evaluate suite showing Step 1 with MCPJAM_API_KEY and Create API key, Step 2 with the generated workflow YAML, and Copy prompt for your agent." />
+</Frame>
+
+To configure it by hand:
+
+1. Sign in to [MCPJam](https://app.mcpjam.com) and [create and run an eval suite](/evaluate/run-your-first-eval).
+2. Open [API Keys](https://app.mcpjam.com/settings/api-keys) and click **Create API key**. Select the organization that owns your suite, then copy the key.
+3. In your GitHub repository, open **Settings** → **Secrets and variables** → **Actions**, click **New repository secret**, and save the key as `MCPJAM_API_KEY`.
+4. Save this as `.github/workflows/mcpjam-evals.yml` and replace `project` and `suite` with your own names or IDs (IDs survive renames).
+
+```yaml .github/workflows/mcpjam-evals.yml
+name: MCPJam hosted evals
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  mcp-evals:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: MCPJam/inspector/actions/evals@evals-v1
+        with:
+          api-key: ${{ secrets.MCPJAM_API_KEY }}
+          project: "My project"
+          suite: "My eval suite"
+          comment: true
+```
+
+- **Checks and summary**: Every run reports to the `mcp-evals` check and writes the full report to the workflow run’s **Summary**.
+- **PR comments (optional)**: Setting `comment: true` with `pull-requests: write` posts or updates one pull request comment with the client/model table, failed-case matrix, and MCPJam run links.
+  - Skipped or preflight-failed runs do not post a comment.
+  - If posting fails (for example, missing `pull-requests: write`), the action logs a warning without changing the eval verdict.
+  - Omit `pull-requests: write` and `comment: true` to keep read-only permissions (the default exported by **Run in CI/CD**).
+
+## Run the workflow
+
+1. Commit the workflow and open a pull request from a branch in the repository.
+2. On the pull request, open **Checks** and select the job for your workflow (`mcp-health`, `mcp-conformance`, `mcp-tool-tests`, or `mcp-evals`).
+3. Inspect the output:
+   - **Health check**: Look for `"status": "ready"` in the job log.
+   - **Conformance and tool tests**: Read the pass/fail breakdown in the job log.
+   - **Hosted evals**: Open the workflow run’s **Summary** (and the PR comment when `comment: true` is enabled).
+
+## Good to know
+
+- For headless OAuth or refresh-token authentication, see [CLI authentication examples](/cli/ci#authentication).
+- To save JUnit reports or run in GitLab CI, see [CLI CI/CD examples](/cli/ci).
+- To set a pass-rate gate or compare against a baseline commit, see [Run evals in CI](/evaluate/run-evals-in-ci#choose-how-to-run).

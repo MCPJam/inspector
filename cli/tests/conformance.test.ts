@@ -81,6 +81,34 @@ test("buildConfig accepts a retired check id, which the SDK runs as advice", () 
   assert.deepEqual(config.checkIds, ["modern-log-level-filtering"]);
 });
 
+test("buildConfig accepts a removed check id, which the SDK drops", () => {
+  const config = buildConfig({
+    url: "https://example.com/mcp",
+    checkId: ["ping", "server-accepts-multiple-post-streams"],
+  });
+  assert.deepEqual(config.checkIds, [
+    "ping",
+    "server-accepts-multiple-post-streams",
+  ]);
+});
+
+test("buildConfig refuses a selection of removed check ids only", () => {
+  // Dropping the only id would leave no selection, which runs every check.
+  assert.throws(
+    () =>
+      buildConfig({
+        url: "https://example.com/mcp",
+        checkId: ["server-accepts-multiple-post-streams"],
+      }),
+    (error) =>
+      error instanceof CliError &&
+      error.exitCode === 2 &&
+      error.message.includes(
+        "Check server-accepts-multiple-post-streams was removed and nothing runs in its place.",
+      ),
+  );
+});
+
 test("buildConfig preserves validated conformance filters", () => {
   const config = buildConfig({
     url: "https://example.com/mcp",
@@ -572,6 +600,50 @@ test("log filter and input required: bad flags are usage errors", () => {
     [{ inputRequiredArgs: "{}" }, /--input-required-args needs --input-required-tool/],
     [{ inputRequiredTool: "  " }, /--input-required-tool needs a tool name/],
     [{ inputRequiredTool: "ask-name", inputRequiredArgs: "[]" }, /JSON object/],
+  ] as const) {
+    assert.throws(
+      () => buildConfig({ url: "https://example.com/mcp", ...options }),
+      (error: unknown) =>
+        error instanceof CliError && pattern.test(error.message),
+    );
+  }
+});
+
+test("progress: the two flags thread into progressProbe", async () => {
+  let captured: ReturnType<typeof buildConfig> | undefined;
+  const program = buildConformanceCommand((options) => {
+    captured = buildConfig(options as Parameters<typeof buildConfig>[0]);
+  });
+
+  await program.parseAsync(
+    [
+      "protocol",
+      "conformance",
+      "--url",
+      "https://example.com/mcp",
+      "--progress-tool",
+      "count-up",
+      "--progress-args",
+      '{"steps":3}',
+    ],
+    { from: "user" },
+  );
+
+  assert.deepEqual(captured?.progressProbe, {
+    toolName: "count-up",
+    arguments: { steps: 3 },
+  });
+});
+
+test("progress: no flags means the SDK sees no key, and bad flags are usage errors", () => {
+  assert.equal(
+    "progressProbe" in buildConfig({ url: "https://example.com/mcp" }),
+    false,
+  );
+  for (const [options, pattern] of [
+    [{ progressArgs: "{}" }, /--progress-args needs --progress-tool/],
+    [{ progressTool: "  " }, /--progress-tool needs a tool name/],
+    [{ progressTool: "count-up", progressArgs: "[]" }, /JSON object/],
   ] as const) {
     assert.throws(
       () => buildConfig({ url: "https://example.com/mcp", ...options }),

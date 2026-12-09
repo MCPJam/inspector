@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { once } from "node:events";
@@ -8,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const appDirectory = fileURLToPath(new URL("../", import.meta.url));
+const botToken = "ab".repeat(32);
 let app;
 let origin;
 let provider;
@@ -49,9 +51,17 @@ before(async () => {
   const next = require.resolve("next/dist/bin/next");
   const build = spawnSync(process.execPath, [next, "build"], { cwd: appDirectory, env: appEnv(port), encoding: "utf8" });
   assert.equal(build.status, 0, `next build failed:\n${build.stdout}\n${build.stderr}`);
-  app = spawn(process.execPath, [next, "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+  app = spawn(process.execPath, ["--import", new URL("./release-bot-upstreams.mjs", import.meta.url).href, next, "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     cwd: appDirectory,
-    env: appEnv(port),
+    env: {
+      ...appEnv(port),
+      GITHUB_PAT: "synthetic-dispatch-token",
+      RELEASE_BOT_TOKEN_SHA256: createHash("sha256").update(botToken).digest("hex"),
+      RELEASE_BOT_SLACK_CHANNEL: "fixture-channel",
+      RELEASE_BOT_SLACK_USER: "fixture-bot",
+      RELEASE_BOT_SLACK_OPERATORS: "fixture-operator",
+      RELEASE_BOT_SLACK_VERIFIER_TOKEN: "fixture-verifier"
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const ready = new Promise((resolve, reject) => {
@@ -89,10 +99,38 @@ for (const [path, method] of [["/", "GET"], ["/api/release/dispatch", "POST"]]) 
   });
 }
 
+test("GET /health is available without a WorkOS session", async () => {
+  const response = await fetch(`${origin}/health`, { redirect: "manual" });
+  assert.equal(response.status, 200, output);
+  assert.equal(await response.text(), "ok");
+  assert.equal(providerRequests, 0);
+});
+
 test("callback without matching sign-in state is rejected locally", async () => {
   const response = await fetch(`${origin}/callback?code=synthetic&state=unmatched`, { redirect: "manual" });
   assert.ok(response.status >= 400 && response.status < 600, output);
   assertPrivate(response);
   assert.equal(providerRequests, 0);
   assert.doesNotMatch(response.headers.get("set-cookie") ?? "", /wos-session=[^;]/);
+});
+
+for (const method of ["GET", "POST"]) {
+  test(`bot ${method} requires a bot credential without redirecting to WorkOS`, async () => {
+    const response = await fetch(origin + "/api/release/bot", { method, redirect: "manual" });
+    assert.equal(response.status, 401);
+    assert.equal(providerRequests, 0);
+  });
+}
+
+test("verified promotion reaches the fixed workflow once", async () => {
+  const ts = (Math.floor(Date.now() / 1000) - 1) + ".000001";
+  const submit = (action) => fetch(origin + "/api/release/bot", { method: "POST",
+    headers: { authorization: "Bearer " + botToken, "content-type": "application/json" },
+    body: JSON.stringify({ ts, action })
+  });
+  assert.equal((await submit()).status, 400);
+  const first = await submit("promote");
+  assert.equal(first.status, 200, output);
+  assert.match((await first.json()).message, /deploy-mcp-prod.yml dispatched/);
+  assert.equal((await submit("promote")).status, 409);
 });

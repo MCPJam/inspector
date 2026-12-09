@@ -76,7 +76,7 @@ export interface ConformanceProfile {
 }
 
 /**
- * `mcp-protocol` v2026-11-02.1 — the 36 checks shipping before the
+ * `mcp-protocol` v2026-11-30.1 — 32 of the 36 checks shipping before the
  * conformance-gap program's new checks landed, plus eight of those checks.
  *
  * FROZEN AT EXACTLY TODAY'S POOL, deliberately. Every check the gap program
@@ -106,26 +106,72 @@ export interface ConformanceProfile {
  * The inspector now collects the tool to call in step 2. A run that names none
  * is not applicable when no tool declares an `outputSchema`, and could not run
  * when one does: the MUST went unverified, as with any unnamed probe tool.
+ *
+ * v2026-11-02.1 → v2026-11-25.1 removes `server-accepts-multiple-post-streams`.
+ * The check is gone from the suite, not demoted to pending: the one rule
+ * behind it ("The client MAY remain connected to multiple SSE streams
+ * simultaneously") binds the client, so it scored servers on a requirement no
+ * 2025 revision states. A run under this version has one question fewer on a
+ * 2025 revision, and a server that refused a concurrent POST no longer loses
+ * that point.
+ *
+ * v2026-11-28.1 retires the session ID check into SHOULD advice.
+ * v2026-11-29.1 moves subscription graceful close to SHOULD advice.
+ * v2026-11-30.1 removes the localhost Origin acceptance check.
+ * v2026-12-03.1 adds the logging capability declaration check.
+ * v2026-12-03.2 adds the S007 declared list answered check.
+ * v2026-12-04.1 adds the S041 known result types check.
+ * v2026-12-04.2 adds the embedded prompt resource URI check.
+ * v2026-12-04.3 adds the embedded prompt resource MIME type check.
+ * v2026-12-04.4 adds the embedded prompt resource text-or-blob check.
+ * v2026-12-06.1 adds the RFC 3986 resource URI scheme check.
+ * v2026-12-06.2 adds the listed resource URI check.
+ * v2026-12-06.3 adds the S132 input request kinds check.
+ * v2026-12-06.4 adds the Audit-29 prompt image Base64 check.
+ * v2026-12-06.5 adds the Audit-30 prompt image MIME type check.
+ * v2026-12-06.6 adds the Audit-31 prompt audio Base64 check.
+ * v2026-12-06.7 adds the Audit-32 prompt audio MIME type check.
+ * v2026-12-06.8 adds the S231 error response id check.
+ * v2026-12-06.9 adds the S126 missing Mcp-Param header check.
+ * v2026-12-06.10 adds the S147 input required only on supported requests check.
+ * v2026-12-06.11 adds the S494 stream notifications belong to the request check.
+ * v2026-12-07.1 adds the S304 progress values increase check.
+ * v2026-12-07.2 adds the Audit-4 metadata key prefix format check.
+ * v2026-12-07.3 adds the Audit-5 metadata prefix label check.
+ * v2026-12-08.1 adds the Audit-7 metadata key name check.
+ * v2026-12-08.2 adds the S500 input request keys are unique check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-11-02.1",
+  version: "2026-12-08.2",
   scored: [
     "server-initialize",
     "ping",
+    "meta-key-prefix-format",
+    "meta-key-prefix-label-edges",
     "logging-set-level",
+    "logging-capability-declared",
     "completion-complete",
     "capabilities-consistent",
+    "meta-key-name-edges",
     "tools-list",
     "tools-input-schemas-valid",
     "tools-x-mcp-header-declarations-valid",
     "prompts-list",
+    "prompt-embedded-resource-uri-valid",
+    "prompt-embedded-resource-mime-type",
+    "prompt-embedded-resource-text-or-blob",
+    "prompt-image-data-base64",
+    "prompt-audio-data-base64",
+    "prompt-image-mime-type-valid",
+    "prompt-audio-mime-type-valid",
     "resources-list",
+    "resource-uri-valid",
+    "resource-custom-uri-scheme-rfc3986",
     "protocol-invalid-method-error",
+    "error-response-echoes-request-id",
     "localhost-host-rebinding-rejected",
-    "localhost-host-valid-accepted",
     "server-sse-polling-session",
-    "server-accepts-multiple-post-streams",
     "server-sse-streams-functional",
     "notification-post-accepted",
     "get-stream-or-405",
@@ -133,20 +179,26 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "post-response-content-type",
     "modern-client-handshake",
     "modern-server-discover",
+    "modern-declared-list-answered",
     "modern-result-type-present",
+    "modern-result-type-known",
+    "modern-input-required-only-on-mrtr-methods",
     "modern-cacheable-result-hints",
     "modern-protocol-version-header-mismatch",
     "modern-method-header-mismatch",
     "modern-name-header-mismatch",
+    "modern-param-header-missing-rejected",
+    "progress-values-increase",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
-    "modern-no-session-id",
+    "modern-input-requests-known-kinds",
+    "modern-input-request-keys-unique",
     "modern-removed-methods-not-found",
     "modern-resource-not-found-invalid-params",
     "modern-logs-require-log-level",
+    "modern-stream-notifications-relate-to-request",
     "modern-subscription-ack-precedes-notifications",
     "modern-subscription-filter-and-tagging",
-    "modern-subscription-graceful-close",
     "wire-schema-valid",
     "modern-cache-hint-coverage",
     "modern-cache-hint-values-valid",
@@ -194,6 +246,13 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
  *     `requiredCapabilities` does not name the tasks extension; the core spec
  *     requires it to list the missing capabilities (basic/index.mdx, a MUST).
  *
+ * v2026-11-02.1 → v2026-11-26.1 removes `tasks-wire-resolvable` and
+ * `tasks-declaration-hygiene`. The checks are gone from the suite, not demoted
+ * to pending: both graded MCPJam's own client, so a server could not fail
+ * them on their own logic, and every run scored them. Their rules are client
+ * tests in CI. A run under this version has two questions fewer, and a
+ * server with no tasks at all no longer collects two passed checks.
+ *
  * A SEPARATE profile rather than a section of `mcp-protocol`, which was the
  * open design question. Two reasons settled it:
  *
@@ -208,10 +267,8 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
  */
 const MCP_TASKS_PROFILE: ConformanceProfile = {
   id: "mcp-tasks",
-  version: "2026-11-02.1",
+  version: "2026-11-26.1",
   scored: [
-    "tasks-wire-resolvable",
-    "tasks-declaration-hygiene",
     "tasks-result-type-discipline",
     "tasks-undeclared-creation-refused",
     "tasks-undeclared-capability-rejected",

@@ -30,6 +30,11 @@ export interface AgentPanelState {
   toggle: () => void;
   setWidth: (next: number) => void;
   setActiveSession: (id: string | null, projectId: string | null) => void;
+  /**
+   * Hide a session pointer that belongs to another project in this tab only.
+   * The persisted pointer is left alone because another tab may own it.
+   */
+  dropForeignSession: () => void;
 }
 
 interface PersistedShape {
@@ -64,11 +69,19 @@ export function clampAgentPanelWidth(
   );
 }
 
-interface LoadedState {
+interface PanelSnapshot {
   isOpen: boolean;
   width: number;
   activeSessionId: string | null;
   activeSessionProjectId: string | null;
+}
+
+interface LoadedState extends PanelSnapshot {
+  /**
+   * Project of the last session change any tab wrote. Set even when that
+   * change cleared the session, so other tabs can ignore it by project.
+   */
+  sessionScopeProjectId: string | null;
 }
 
 function loadPersisted(): LoadedState {
@@ -77,6 +90,7 @@ function loadPersisted(): LoadedState {
     width: AGENT_PANEL_DEFAULT_WIDTH,
     activeSessionId: null,
     activeSessionProjectId: null,
+    sessionScopeProjectId: null,
   };
   if (!isWindowAvailable()) return fallback;
   let raw: string | null;
@@ -107,14 +121,15 @@ function loadPersisted(): LoadedState {
       // as a cross-project pointer (we don't know its project) and drop it
       // rather than hydrate it against the wrong project.
       activeSessionId: sessionProjectId ? sessionId : null,
-      activeSessionProjectId: sessionProjectId,
+      activeSessionProjectId: sessionId ? sessionProjectId : null,
+      sessionScopeProjectId: sessionProjectId,
     };
   } catch {
     return fallback;
   }
 }
 
-function persist(state: LoadedState): void {
+function persist(state: PanelSnapshot): void {
   if (!isWindowAvailable()) return;
   try {
     window.localStorage.setItem(
@@ -131,6 +146,26 @@ function persist(state: LoadedState): void {
   }
 }
 
+function isEvalSessionId(id: string | null): boolean {
+  return id?.startsWith("eval-") ?? false;
+}
+
+// Panel open state and width keep the stored general-chat pointer, because
+// this tab may have hidden a session another tab owns. Eval pointers stay
+// local to their tab, so they are not carried into other tabs' writes.
+function persistView(own: PanelSnapshot): void {
+  const stored = loadPersisted();
+  const keepStored = !isEvalSessionId(stored.activeSessionId);
+  persist({
+    isOpen: own.isOpen,
+    width: own.width,
+    activeSessionId: keepStored ? stored.activeSessionId : own.activeSessionId,
+    activeSessionProjectId: keepStored
+      ? stored.sessionScopeProjectId
+      : own.activeSessionProjectId,
+  });
+}
+
 const initial = loadPersisted();
 
 export const useAgentPanelStore = create<AgentPanelState>((set, get) => ({
@@ -140,21 +175,18 @@ export const useAgentPanelStore = create<AgentPanelState>((set, get) => ({
   activeSessionProjectId: initial.activeSessionProjectId,
   setOpen: (next) => {
     if (get().isOpen === next) return;
-    const current = get();
-    persist({ ...current, isOpen: next });
+    persistView({ ...get(), isOpen: next });
     set({ isOpen: next });
   },
   toggle: () => {
     const next = !get().isOpen;
-    const current = get();
-    persist({ ...current, isOpen: next });
+    persistView({ ...get(), isOpen: next });
     set({ isOpen: next });
   },
   setWidth: (next) => {
     const clamped = clampAgentPanelWidth(next);
     if (get().width === clamped) return;
-    const current = get();
-    persist({ ...current, width: clamped });
+    persistView({ ...get(), width: clamped });
     set({ width: clamped });
   },
   setActiveSession: (id, projectId) => {
@@ -169,14 +201,21 @@ export const useAgentPanelStore = create<AgentPanelState>((set, get) => ({
       return;
     }
     persist({
-      ...current,
+      isOpen: current.isOpen,
+      width: current.width,
       activeSessionId: nextId,
-      activeSessionProjectId: nextProjectId,
+      // A clear keeps the cleared session's project so tabs on other
+      // projects ignore it.
+      activeSessionProjectId: nextProjectId ?? current.activeSessionProjectId,
     });
     set({
       activeSessionId: nextId,
       activeSessionProjectId: nextProjectId,
     });
+  },
+  dropForeignSession: () => {
+    if (get().activeSessionId === null) return;
+    set({ activeSessionId: null, activeSessionProjectId: null });
   },
 }));
 
@@ -188,26 +227,32 @@ if (isWindowAvailable()) {
     // Eval conversations belong to this tab's suite/case. A background tab
     // closing its panel must not close the Generate sidebar in this one.
     if (
-      current.activeSessionId?.startsWith("eval-") ||
-      next.activeSessionId?.startsWith("eval-")
+      isEvalSessionId(current.activeSessionId) ||
+      isEvalSessionId(next.activeSessionId)
     ) {
       if (current.width !== next.width)
         useAgentPanelStore.setState({ width: next.width });
       return;
     }
+    // A tab on another project must not replace this tab's open chat.
+    const keepSession =
+      current.activeSessionId !== null &&
+      next.sessionScopeProjectId !== null &&
+      next.sessionScopeProjectId !== current.activeSessionProjectId;
+    const session = keepSession ? current : next;
     if (
       current.isOpen === next.isOpen &&
       current.width === next.width &&
-      current.activeSessionId === next.activeSessionId &&
-      current.activeSessionProjectId === next.activeSessionProjectId
+      current.activeSessionId === session.activeSessionId &&
+      current.activeSessionProjectId === session.activeSessionProjectId
     ) {
       return;
     }
     useAgentPanelStore.setState({
       isOpen: next.isOpen,
       width: next.width,
-      activeSessionId: next.activeSessionId,
-      activeSessionProjectId: next.activeSessionProjectId,
+      activeSessionId: session.activeSessionId,
+      activeSessionProjectId: session.activeSessionProjectId,
     });
   });
 

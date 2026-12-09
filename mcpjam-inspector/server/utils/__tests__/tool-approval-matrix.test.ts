@@ -23,6 +23,8 @@
  *     reads — invoking it with a representative input when it is a function.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { ToolSet } from "ai";
 import { hasUnresolvedToolCalls } from "@/shared/http-tool-calls";
 
@@ -37,6 +39,7 @@ vi.mock("../harness/run-harness-turn", () => ({
 import {
   createApprovalDecisionCache,
   handleMCPJamFreeChatModel,
+  type MCPJamToolResultEvent,
   toolCallNeedsApproval,
 } from "../mcpjam-stream-handler";
 import { mcpToolOptionsFor } from "../mcp-tool-options";
@@ -138,10 +141,6 @@ vi.mock("@/shared/http-tool-calls", () => ({
   executeToolCallsFromMessages: vi.fn().mockResolvedValue([]),
 }));
 
-vi.mock("../mcpjam-tool-helpers", () => ({
-  serializeToolsForConvex: vi.fn(() => []),
-}));
-
 // The MCP-apps scrubbers walk the manager's real server list; the stub manager
 // below has no such list, and this matrix is not about scrubbing.
 vi.mock("../chat-helpers", async () => {
@@ -182,6 +181,8 @@ async function mcpjamVerdict(args: {
   progressivePlan?: unknown;
   messages?: unknown[];
   approvalMode?: "auto-deny";
+  spans?: EvalTraceSpan[];
+  onToolResult?: (event: MCPJamToolResultEvent) => void;
 }): Promise<Verdict> {
   writtenChunks = [];
   global.fetch = vi.fn().mockResolvedValue(
@@ -208,8 +209,13 @@ async function mcpjamVerdict(args: {
       ? { progressivePlan: args.progressivePlan as any }
       : {}),
     ...(args.approvalMode ? { approvalMode: args.approvalMode } : {}),
+    onToolResult: args.onToolResult,
+    onConversationComplete: (_history, trace) => {
+      args.spans?.push(...trace.spans);
+    },
   });
   await lastExecution;
+  expect(writtenChunks.some((chunk) => chunk?.type === "tool-input-error")).toBe(false);
   return writtenChunks.some(
     (chunk: any) => chunk?.type === "tool-approval-request",
   )
@@ -1026,6 +1032,8 @@ describe("a server skill in use", () => {
       // The step left the call without a result, which is what sends the loop
       // to its approval handling (stubbed `false` for the rows above).
       vi.mocked(hasUnresolvedToolCalls).mockReturnValueOnce(true);
+      const spans: EvalTraceSpan[] = [];
+      const onToolResult = vi.fn();
       await mcpjamVerdict({
         name: "bash",
         input: { command: "ls" },
@@ -1033,6 +1041,8 @@ describe("a server skill in use", () => {
         requireToolApproval: flag,
         messages: SKILL_LOADED,
         approvalMode: "auto-deny",
+        spans,
+        onToolResult,
       });
       // Nobody can answer, so the call's result is a denial, and a call with
       // a result is not run.
@@ -1043,8 +1053,20 @@ describe("a server skill in use", () => {
       );
       expect(denial?.output).toMatchObject({
         type: "error-text",
-        value: "approval-denied (synthetic session)",
+        value: SYNTHETIC_SESSION_APPROVAL_DENIAL,
       });
+      const span = spans.find((span) => span.toolCallId === "call-1");
+      expect(span).toMatchObject({ category: "tool", status: "error", clientRefused: true });
+      expect(span?.clientDenial).toBeUndefined();
+      expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({
+        toolCallId: "call-1",
+        isError: true,
+        refusalSpan: expect.objectContaining({
+          id: span?.id,
+          toolCallId: "call-1",
+          clientRefused: true,
+        }),
+      }));
     });
   }
 

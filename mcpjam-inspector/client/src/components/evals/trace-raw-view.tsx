@@ -24,7 +24,7 @@ import {
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { ResolvedModelRequestPayload } from "@/shared/model-request-payload";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
-import type { TraceEnvelope, TraceMessage } from "./trace-viewer-adapter";
+import { getHarnessModelRequests, type TraceEnvelope, type TraceMessage } from "./trace-viewer-adapter";
 
 export interface TraceRawRequestPayloadHistory {
   entries: LiveChatTraceRequestPayloadEntry[];
@@ -70,6 +70,32 @@ function mergeLiveRequestPayloadWithTraceSnapshot(
   }
 
   return { ...payload, messages: traceMessages };
+}
+
+export function resolveTraceRawPayloadValue(
+  trace: TraceEnvelope | TraceMessage | TraceMessage[] | null,
+  requestPayloadHistory?: TraceRawRequestPayloadHistory | null,
+): unknown {
+  const entries = requestPayloadHistory?.entries ?? [];
+  const latestEntry = entries.at(-1);
+  if (!latestEntry) return trace;
+
+  const merged = mergeLiveRequestPayloadWithTraceSnapshot(
+    latestEntry.payload,
+    trace,
+  );
+  const messagesDropped =
+    latestEntry.messageCount !== undefined &&
+    merged.messages === latestEntry.payload.messages;
+  const { messages, ...requestConfig } = merged;
+  const runtimeToBrokerRequests = getHarnessModelRequests(trace);
+  return {
+    ...requestConfig,
+    ...(runtimeToBrokerRequests.length > 0 ? { runtimeToBrokerRequests } : {}),
+    ...(messagesDropped ? {} : { messages }),
+    ...(entries.some((entry) => entry.truncated) ? { truncated: true } : {}),
+    ...(messagesDropped ? { messageCount: latestEntry.messageCount } : {}),
+  };
 }
 
 /** Same centered spinner as the trace timeline `TraceViewer` Suspense fallback. */
@@ -176,25 +202,10 @@ export function TraceRawView({
     const hasLiveRequestLine = orderedEntries.length > 0 && latestEntry != null;
 
     if (hasLiveRequestLine && latestEntry) {
-      const merged = mergeLiveRequestPayloadWithTraceSnapshot(
-        latestEntry.payload,
+      const displayPayload = resolveTraceRawPayloadValue(
         trace,
+        requestPayloadHistory,
       );
-      // A capped saved request lost its own copy of `messages`. When the
-      // transcript stood in for it, the conversation shown is complete; when
-      // it did not, say how many there were rather than show an empty list.
-      const messagesDropped =
-        latestEntry.messageCount !== undefined &&
-        merged.messages === latestEntry.payload.messages;
-      const { messages, ...requestConfig } = merged;
-      const displayPayload = {
-        ...requestConfig,
-        ...(messagesDropped ? {} : { messages }),
-        ...(orderedEntries.some((entry) => entry.truncated)
-          ? { truncated: true }
-          : {}),
-        ...(messagesDropped ? { messageCount: latestEntry.messageCount } : {}),
-      };
 
       if (growWithContent) {
         return (

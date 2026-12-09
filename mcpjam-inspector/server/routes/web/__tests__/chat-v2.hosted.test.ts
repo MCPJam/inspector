@@ -128,6 +128,7 @@ vi.mock("@mcpjam/sdk", async () => {
     MCPClientManager: vi.fn().mockImplementation(function (_servers, options) {
       emitConstructorRpcLogMock(options?.rpcLogger);
       return {
+        setElicitationCallback: vi.fn(),
         disconnectAllServers: disconnectAllServersMock,
         listTools: managerListToolsMock,
         readResource: managerReadResourceMock,
@@ -254,6 +255,7 @@ vi.mock("../../../utils/computers/cloud-skill-tools.js", async () => {
 
 import { convertToModelMessages } from "ai";
 import { createWebTestApp, postJson } from "./helpers/test-app.js";
+import { WebClientTurnRefusedError } from "../../../services/web-clients/web-client-harness-turn.js";
 import {
   acquirePlaygroundHarnessBox,
   playgroundCredentialRefusal,
@@ -261,6 +263,7 @@ import {
 } from "../../../utils/harness/playground-box.js";
 import { MCPClientManager } from "@mcpjam/sdk";
 import { TurnTiming } from "../../../utils/turn-timing.js";
+import { DEMOTED_SYSTEM_MESSAGE_LABEL } from "../../../utils/history-provenance.js";
 
 describe("web routes — chat-v2 hosted mode", () => {
   const originalFetch = global.fetch;
@@ -555,12 +558,16 @@ describe("web routes — chat-v2 hosted mode", () => {
         surface: "preview",
         modelId: "openai/gpt-5-mini",
         modelSource: "mcpjam",
-      })
+      }),
+      expect.anything(),
     );
     // Non-direct flows must NOT send hostConfig — backend skips with
     // missing_field, which is the desired behavior for scenario/serverShare.
     const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
     expect(persistArgs.hostConfig).toBeUndefined();
+    // The request context, so a failed save is logged as a typed event.
+    const persistContext = persistChatSessionToConvexMock.mock.calls[0][1];
+    expect(persistContext.req.raw).toBeInstanceOf(Request);
   });
 
   it("validates a pageTools snapshot and forwards it, so a hosted turn can offer a page's own tools", async () => {
@@ -1248,6 +1255,44 @@ describe("web routes — chat-v2 hosted mode", () => {
     );
   });
 
+  it("forwards a multi-model column for hosted direct chats", async () => {
+    const { app, token } = createWebTestApp();
+    const multiModel = {
+      groupId: "group-1",
+      position: 1,
+      columnKind: "model",
+      compareId: "openai/gpt-5-mini",
+    };
+
+    const response = await postJson(
+      app,
+      "/api/web/chat-v2",
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-1"],
+        selectedServerNames: ["Asana"],
+        chatSessionId: "chat-session-column",
+        multiModel,
+        messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+        model: {
+          id: "openai/gpt-5-mini",
+          provider: "openai",
+          name: "GPT-5 Mini",
+        },
+      },
+      token
+    );
+
+    expect(response.status).toBe(200);
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatSessionId: "chat-session-column",
+        multiModel,
+      }),
+      expect.anything(),
+    );
+  });
+
   it("forwards directVisibility for hosted direct chats", async () => {
     const { app, token } = createWebTestApp();
 
@@ -1296,7 +1341,8 @@ describe("web routes — chat-v2 hosted mode", () => {
           // resolvedTemperature from prepareChatV2Mock default (0.7)
           temperature: 0.7,
         }),
-      })
+      }),
+      expect.anything(),
     );
     const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
     expect(
@@ -1342,7 +1388,8 @@ describe("web routes — chat-v2 hosted mode", () => {
         resumeConfig: expect.objectContaining({
           modelVisibleMcpToolResults: resolvedImagePolicyMatcher(false),
         }),
-      })
+      }),
+      expect.anything(),
     );
   });
 
@@ -1487,6 +1534,57 @@ describe("web routes — chat-v2 hosted mode", () => {
         chatSessionId: "chat-session-senders",
         directVisibility: "project",
         messages: [
+          {
+            role: "user",
+            parts: [{ type: "text", text: "hello from alice" }],
+            metadata: { senderUserId: "u-alice" },
+          },
+        ],
+        model: {
+          id: "openai/gpt-5-mini",
+          provider: "openai",
+          name: "GPT-5 Mini",
+        },
+      },
+      token
+    );
+
+    expect(response.status).toBe(200);
+    const persistArgs = persistChatSessionToConvexMock.mock.calls[0][0];
+    expect(persistArgs.sessionMessages).toEqual([
+      {
+        role: "user",
+        content: "preview request",
+        senderUserId: "u-alice",
+      },
+    ]);
+  });
+
+  it("keeps sender metadata on the right message when the history opens with an old instruction message", async () => {
+    const { app, token } = createWebTestApp();
+
+    const response = await postJson(
+      app,
+      "/api/web/chat-v2",
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-1"],
+        chatSessionId: "chat-session-senders-legacy",
+        directVisibility: "project",
+        messages: [
+          // How a saved chat's `Server docs instructions:` system message
+          // reaches this route: a user message under the demotion label. The
+          // model never sees it, and neither may the sender pairing count it.
+          {
+            role: "user",
+            parts: [
+              { type: "text", text: DEMOTED_SYSTEM_MESSAGE_LABEL },
+              {
+                type: "text",
+                text: "Server docs instructions: Search first.",
+              },
+            ],
+          },
           {
             role: "user",
             parts: [{ type: "text", text: "hello from alice" }],
@@ -2038,6 +2136,68 @@ describe("web routes — chat-v2 hosted mode", () => {
           hostModelId: "cursor/auto",
         })
       );
+    });
+  });
+
+  describe("hosted ChatGPT web", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("returns local app guidance and preserves protocol logs when the runtime refuses the turn", async () => {
+      vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+      fetchHostRuntimeConfigMock.mockResolvedValue({
+        ok: true,
+        config: {
+          harness: "chatgpt-web",
+          modelId: "chatgpt-web/default",
+          selectedServerIds: ["server-1"],
+        },
+      });
+      emitConstructorRpcLogMock.mockImplementation((rpcLogger) => {
+        rpcLogger?.({
+          direction: "send",
+          serverId: "server-1",
+          message: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        });
+      });
+      const message =
+        "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
+      handleMCPJamFreeChatModelMock.mockRejectedValueOnce(
+        new WebClientTurnRefusedError("surface-unsupported", message),
+      );
+      const { app, token } = createWebTestApp();
+
+      const response = await postJson(
+        app,
+        "/api/web/chat-v2",
+        {
+          projectId: "project-1",
+          selectedServerIds: ["server-1"],
+          hostId: "host-chatgpt",
+          chatSessionId: "chat-chatgpt-1",
+          messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+          model: { id: "chatgpt-web/default", provider: "chatgpt-web" },
+        },
+        token,
+      );
+
+      expect(handleMCPJamFreeChatModelMock).toHaveBeenCalledWith(
+        expect.objectContaining({ harness: "chatgpt-web" }),
+      );
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        code: "FEATURE_NOT_SUPPORTED",
+        message,
+        details: { reason: "HARNESS_UNAVAILABLE", kind: "surface-unsupported" },
+        _rpcLogs: [
+          expect.objectContaining({
+            serverId: "server-1",
+            direction: "send",
+            message: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+          }),
+        ],
+      });
     });
   });
 

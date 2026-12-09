@@ -511,6 +511,29 @@ describe("ServerConnectionCard", () => {
       });
     });
 
+    it("lets turning a mock row on start its sign-in", () => {
+      // A mock saves no auth of its own; only connecting it says it needs
+      // sign-in. Rows read from the backend carry the address as a URL.
+      const server = createServer({
+        connectionStatus: "disconnected",
+        config: { url: new URL("https://mock.mcpjam.invalid/mock1") } as any,
+      });
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      render(
+        <ServerConnectionCard
+          server={server}
+          {...defaultProps}
+          onReconnect={onReconnect}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("switch"));
+
+      expect(onReconnect).toHaveBeenCalledWith("test-server", {
+        allowInteractiveOAuthFlow: true,
+      });
+    });
+
     it("catches rejected reconnect promises and clears reconnect loading state", async () => {
       const server = createServer({ connectionStatus: "disconnected" });
       const onReconnect = vi.fn().mockImplementation(
@@ -693,6 +716,49 @@ describe("ServerConnectionCard", () => {
       await waitFor(() => {
         expect(mockClipboard.writeText).toHaveBeenCalledWith("node server.js");
       });
+    });
+
+    it.each([
+      ["the hosted app", "https://app.mcpjam.test"],
+      ["a local Inspector", "http://127.0.0.1:6274"],
+    ])(
+      "shows and copies a mock's dial address on %s, not its placeholder",
+      async (_name, origin) => {
+        const original = window.location;
+        Object.defineProperty(window, "location", {
+          configurable: true,
+          value: { ...original, origin },
+        });
+        try {
+          const server = createServer({
+            config: { url: "https://mock.mcpjam.invalid/mock123" },
+          });
+          render(<ServerConnectionCard server={server} {...defaultProps} />);
+
+          const expected = `${origin}/api/web/mock-mcp/mock123`;
+          expect(screen.getByText(expected)).toBeInTheDocument();
+          expect(screen.queryByText(/mock\.mcpjam\.invalid/)).toBeNull();
+          fireEvent.click(
+            screen.getByRole("button", { name: "Copy server command" })
+          );
+          await waitFor(() => {
+            expect(mockClipboard.writeText).toHaveBeenCalledWith(expected);
+          });
+        } finally {
+          Object.defineProperty(window, "location", {
+            configurable: true,
+            value: original,
+          });
+        }
+      }
+    );
+
+    it("leaves an ordinary server's address as it is", () => {
+      const server = createServer({
+        config: { url: "https://example.com/mcp" },
+      });
+      render(<ServerConnectionCard server={server} {...defaultProps} />);
+      expect(screen.getByText("https://example.com/mcp")).toBeInTheDocument();
     });
 
     it("does not open the actions menu when right-clicking the copy button", () => {

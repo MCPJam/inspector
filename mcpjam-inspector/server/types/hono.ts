@@ -10,6 +10,8 @@ declare module "hono" {
 
   interface ContextVariableMap {
     bridgeCaller?: "local" | "tunnel";
+    /** Set by the mock door's gate for a request with a mock token or no bearer (`routes/web/mock-mcp.ts`). */
+    mockSignInDoor?: "mock-token" | "anonymous";
     guestId?: string;
     /**
      * `Date.now()` when a hosted server check reached the server, before its
@@ -135,6 +137,13 @@ declare module "hono" {
     workosAgentRegistrationId?: string;
     /** WorkOS user externalId. Set with `authMethod`. */
     workosUserId?: string;
+    /**
+     * The `sub` of a correctly signed AuthKit token minted for another
+     * audience (the MCP worker, the CLI's Connect app). For usage analytics
+     * ONLY: the request is still `unverified_passthrough`, and no auth or route
+     * decision may read this. See `utils/v1-usage-event.ts`.
+     */
+    analyticsUserId?: string;
     /**
      * The AuthKit session (`sid` claim) of a gateway-verified `authkit_jwt`
      * bearer, when the token carries one. What revocation is keyed on

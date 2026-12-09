@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MCPClientManager } from "../src/mcp-client-manager/index.js";
 import { withEphemeralClient } from "../src/operations.js";
 import { serveMultiPageFixtureOnPort, type ServedMultiPageFixture } from "./support/multi-page-fixture.js";
@@ -521,6 +521,246 @@ describe("SEP-2243 mirroring disabled (mirrorToolParamHeaders: false)", () => {
     ).toHaveLength(0);
     expect(headers["mcp-name"]).toBe("tool-1");
   });
+
+  it("does not send the tools/call when the schema lookup times out", async () => {
+    // The real client raises its own timeout with the string code
+    // REQUEST_TIMEOUT. Falling back to the minimal definition here would send
+    // the very call the timeout was meant to stop.
+    const { manager } = await connect({ holdToolsList: true });
+    await expect(
+      manager.executeTool(
+        "fixture",
+        "tool-0",
+        { message: "hi" },
+        { timeout: 200 }
+      )
+    ).rejects.toMatchObject({ name: "SdkError", code: "REQUEST_TIMEOUT" });
+    expect(toolCalls()).toHaveLength(0);
+  });
+
+  it.each([-32001, -32000])(
+    "still sends the tools/call when the server answers the lookup with %i",
+    async (code) => {
+      // The server's own JSON-RPC error: it answered, so this is a lookup
+      // miss and the call goes out with the minimal definition.
+      const { manager } = await connect({ toolsListErrorCode: code });
+      await expect(
+        manager.executeTool("fixture", "tool-0", { message: "hi" })
+      ).resolves.toBeTruthy();
+      expect(toolCalls()).toHaveLength(1);
+    }
+  );
+});
+
+/**
+ * SEP-2243 recovery on the MRTR path. Every connected server gets an MRTR
+ * collector, so every modern `tools/call` goes out as an MRTR leg, and those
+ * do not go through upstream `callTool` or its retry. The spec (2026-07-28
+ * Streamable HTTP, Client Behavior): after a `-32020` the client SHOULD call
+ * `tools/list` to check for changes to the tool's `inputSchema`, then retry
+ * with the appropriate headers.
+ */
+describe("SEP-2243 -32020 recovery on the MRTR path", () => {
+  let served: ServedMultiPageFixture | undefined;
+  let manager: MCPClientManager | undefined;
+
+  afterEach(async () => {
+    await manager?.disconnectAllServers().catch(() => {});
+    await served?.close();
+    served = undefined;
+    manager = undefined;
+  });
+
+  async function connect(
+    fixtureOptions: Parameters<typeof serveMultiPageFixtureOnPort>[0],
+    config: { mirrorToolParamHeaders?: boolean } = {}
+  ): Promise<MCPClientManager> {
+    served = await serveMultiPageFixtureOnPort(fixtureOptions);
+    manager = new MCPClientManager();
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      timeout: 10_000,
+      ...config,
+    });
+    // This is what sends `executeTool` down the MRTR path.
+    manager.setMrtrInputCollector("fixture", async () => {
+      throw new Error("tool-0 completes on the first leg; must not elicit");
+    });
+    return manager;
+  }
+
+  const byMethod = (method: string) =>
+    served!.exchanges.filter(
+      (e) => getWireField(e.request.json, "method") === method
+    );
+  /** The `Mcp-Param-Message` header of each `tools/call`, in order. */
+  const sentHeaders = () =>
+    byMethod("tools/call").map((e) => e.request.headers["mcp-param-message"]);
+  /** Full `tools/list` walks: each one starts with a page that has no cursor. */
+  const listWalks = () =>
+    byMethod("tools/list").filter(
+      (e) => getWireField(e.request.json, "params.cursor") === undefined
+    ).length;
+  const mismatch = { code: -32020, message: "Mcp-Param-Message mismatch" };
+  // The client may keep each list for a minute, so it holds on to the stale
+  // one instead of listing again before the call.
+  const CACHED = { toolsListTtlMs: 60_000 } as const;
+
+  it("lists the tools again and resends once with the fresh headers", async () => {
+    // The first list has no mark, so the first call goes out without the
+    // header and is refused. The second list has the mark.
+    const manager = await connect({
+      ...CACHED,
+      requireParamHeaders: true,
+      listingsWithoutTheMark: 1,
+    });
+    await expect(
+      manager.executeTool("fixture", "tool-0", { message: "hi" })
+    ).resolves.toBeTruthy();
+
+    expect(sentHeaders()).toEqual([undefined, "hi"]);
+    expect(listWalks()).toBe(2);
+  });
+
+  it("keeps the fresh list, so the next call is right the first time", async () => {
+    const manager = await connect({
+      ...CACHED,
+      requireParamHeaders: true,
+      listingsWithoutTheMark: 1,
+    });
+    await manager.executeTool("fixture", "tool-0", { message: "one" });
+    const walks = listWalks();
+    await manager.executeTool("fixture", "tool-0", { message: "two" });
+
+    expect(sentHeaders()).toEqual([undefined, "one", "two"]);
+    expect(listWalks()).toBe(walks);
+  });
+
+  it("resends only once when the server refuses the fresh headers too", async () => {
+    const manager = await connect({
+      ...CACHED,
+      requireParamHeaders: true,
+      listingsWithoutTheMark: 1,
+      refuseEveryParamHeader: true,
+    });
+    await expect(
+      manager.executeTool("fixture", "tool-0", { message: "hi" })
+    ).rejects.toThrow(/Mcp-Param-Message header is not accepted/);
+
+    expect(sentHeaders()).toEqual([undefined, "hi"]);
+  });
+
+  it("does not resend when the fresh list changes nothing", async () => {
+    // `tool-0` is never listed, so no list can give it a mark.
+    const manager = await connect({
+      ...CACHED,
+      requireParamHeaders: true,
+      hideFromList: ["tool-0"],
+    });
+    await expect(
+      manager.executeTool("fixture", "tool-0", { message: "hi" })
+    ).rejects.toThrow(/Mcp-Param-Message header is absent/);
+
+    expect(sentHeaders()).toEqual([undefined]);
+    // It did look: the first walk, then one more after the refusal.
+    expect(listWalks()).toBe(2);
+  });
+
+  it("does not resend a caller's own Mcp-Param-* header", async () => {
+    // The caller's header wins over the mirrored one, so the fresh marks
+    // cannot change what goes out, and the same request would be refused.
+    const manager = await connect({
+      ...CACHED,
+      requireParamHeaders: true,
+      listingsWithoutTheMark: 1,
+      refuseEveryParamHeader: true,
+    });
+    await expect(
+      manager.executeTool(
+        "fixture",
+        "tool-0",
+        { message: "hi" },
+        { headers: { "Mcp-Param-Message": "deliberately-wrong" } }
+      )
+    ).rejects.toThrow(/Mcp-Param-Message header is not accepted/);
+
+    expect(sentHeaders()).toEqual(["deliberately-wrong"]);
+  });
+
+  it("does not resend when the caller set a different Mcp-Param-* header", async () => {
+    // The fresh list would add `Mcp-Param-Message`, which the caller did not
+    // set. The caller's own probe header still means: leave the refusal alone.
+    const manager = await connect({
+      ...CACHED,
+      requireParamHeaders: true,
+      listingsWithoutTheMark: 1,
+    });
+    await expect(
+      manager.executeTool(
+        "fixture",
+        "tool-0",
+        { message: "hi" },
+        { headers: { "mcp-param-probe": "x" } }
+      )
+    ).rejects.toThrow(/Mcp-Param-Message header is absent/);
+
+    expect(sentHeaders()).toEqual([undefined]);
+    expect(listWalks()).toBe(1);
+  });
+
+  it("does not list again or resend with mirroring off", async () => {
+    // `mirrorToolParamHeaders: false` simulates a client that never sends the
+    // headers. The refusal is the point, so nothing may fix it.
+    const manager = await connect(
+      { requireParamHeaders: true },
+      { mirrorToolParamHeaders: false }
+    );
+    await expect(
+      manager.executeTool("fixture", "tool-0", { message: "hi" })
+    ).rejects.toThrow(/Mcp-Param-Message header is absent/);
+
+    expect(sentHeaders()).toEqual([undefined]);
+    expect(byMethod("tools/list")).toHaveLength(0);
+  });
+
+  it("mrtrToolParamHeadersAfterMismatch gives the hosted path the fresh headers", async () => {
+    const manager = await connect({ ...CACHED, listingsWithoutTheMark: 1 });
+    const args = { message: "hi" };
+    // From the stale list: nothing to mirror, so the step went out bare.
+    const sent = await manager.mrtrToolParamHeaders("fixture", "tool-0", args);
+    expect(sent).toEqual({});
+    const afterMismatch = (error: unknown, headers: Record<string, string>) =>
+      manager.mrtrToolParamHeadersAfterMismatch("fixture", "tool-0", args, {
+        error,
+        headers,
+      });
+
+    expect(await afterMismatch(mismatch, sent)).toEqual({
+      "Mcp-Param-Message": "hi",
+    });
+    // Not a -32020: headers cannot fix it.
+    expect(
+      await afterMismatch(new Error("connection reset"), sent)
+    ).toBeUndefined();
+    // Already the fresh headers: the same request would be refused again.
+    expect(
+      await afterMismatch(mismatch, { "mcp-param-message": "hi" })
+    ).toBeUndefined();
+  });
+
+  it("mrtrToolParamHeadersAfterMismatch never resends under the omit knob", async () => {
+    const manager = await connect({}, { mirrorToolParamHeaders: false });
+    expect(
+      await manager.mrtrToolParamHeadersAfterMismatch(
+        "fixture",
+        "tool-0",
+        { message: "hi" },
+        { error: mismatch, headers: {} }
+      )
+    ).toBeUndefined();
+    expect(byMethod("tools/list")).toHaveLength(0);
+  });
 });
 
 /**
@@ -546,6 +786,180 @@ describe("cancellation suppression", () => {
     await served?.close();
     served = undefined;
     manager = undefined;
+  });
+
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
+    "honors both settings on the %s wire when the bridge opts into the saved profile",
+    async (version) => {
+      const modern = version === "2026-07-28";
+      for (const enabled of [false, true]) {
+        const dispatchedIds: unknown[] = [];
+        const upstreamAbort = vi.fn();
+        const streamOpened = Promise.withResolvers<void>();
+        const fixture = await serveMultiPageFixtureOnPort({
+          listSlowTool: true,
+          modernToolStream: modern,
+          onSlowToolAbort: upstreamAbort,
+        });
+        const client = new MCPClientManager();
+        try {
+          await client.connectToServer("fixture", {
+            url: fixture.url,
+            mcpProtocolVersion: version,
+            toolCallCancellation: { legacy: modern ? !enabled : enabled, modern: modern ? enabled : !enabled },
+            baseFetch: async (input, init) => {
+              const response = await fetch(input, init);
+              const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+              if (headers.get("mcp-method") === "tools/call" &&
+                  response.headers.get("content-type")?.includes("text/event-stream")) {
+                streamOpened.resolve();
+              }
+              return response;
+            },
+            rpcLogger: ({ direction, message }) => {
+              if (direction === "send" && getWireField(message, "method") === "tools/call") {
+                dispatchedIds.push(getWireField(message, "id"));
+              }
+            },
+          });
+          expect(client.getNegotiatedProtocolVersion("fixture")).toBe(version);
+          const controller = new AbortController();
+          const result = client.executeTool("fixture", "slow-tool", {
+            delayMs: enabled ? 60_000 : 500,
+          }, {
+            respectCancellationPolicy: true,
+            request: { signal: controller.signal },
+          });
+          const outcome = enabled
+            ? expect(result).rejects.toThrow()
+            : expect(result).resolves.toMatchObject({ content: [{ text: "slow-tool finished" }] });
+          await fixture.waitForToolCall("slow-tool");
+          if (modern) await streamOpened.promise;
+          controller.abort();
+          await outcome;
+
+          const byMethod = (method: string) => fixture.exchanges.filter(
+            ({ request }) => getWireField(request.json, "method") === method,
+          );
+          if (enabled && !modern) {
+            await vi.waitFor(() => expect(byMethod("notifications/cancelled")).toHaveLength(1));
+            const params = getWireField(byMethod("notifications/cancelled")[0]!.request.json, "params");
+            expect(params).toMatchObject({ requestId: dispatchedIds[0] });
+          } else {
+            if (modern && enabled) {
+              await vi.waitFor(() => expect(upstreamAbort).toHaveBeenCalledOnce());
+            } else {
+              expect(upstreamAbort).not.toHaveBeenCalled();
+            }
+            expect(byMethod("notifications/cancelled")).toHaveLength(0);
+          }
+          expect(dispatchedIds).toHaveLength(1);
+        } finally {
+          await client.disconnectAllServers();
+          await fixture.close();
+        }
+      }
+    },
+  );
+
+  it("blocks a Stop during schema discovery before dispatch even when cancellation is disabled", async () => {
+    served = await serveMultiPageFixtureOnPort({ listSlowTool: true, holdToolsList: true });
+    manager = new MCPClientManager();
+    const controller = new AbortController();
+    const methods: unknown[] = [];
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      toolCallCancellation: { modern: false },
+      rpcLogger: ({ direction, message }) => {
+        if (direction !== "send") return;
+        const method = getWireField(message, "method");
+        methods.push(method);
+        if (method === "tools/list") controller.abort();
+      },
+    });
+    await expect(manager.executeTool("fixture", "slow-tool", {}, {
+      respectCancellationPolicy: true,
+      request: { signal: controller.signal },
+    })).rejects.toThrow();
+    expect(methods).toContain("tools/list");
+    expect(methods).not.toContain("tools/call");
+  });
+
+  it.each([false, true])(
+    "uses the caller's schema discovery timeout with MRTR=%s and wire cancellation disabled",
+    async (mrtr) => {
+      served = await serveMultiPageFixtureOnPort({ holdToolsList: true });
+      manager = new MCPClientManager();
+      if (mrtr) {
+        manager.setMrtrInputCollector("fixture", vi.fn());
+      }
+      const stop = new AbortController();
+      const listTimedOut = vi.fn(() => stop.abort());
+      await manager.connectToServer("fixture", {
+        url: served.url,
+        mcpProtocolVersion: "2026-07-28",
+        toolCallCancellation: { modern: false },
+        baseFetch: async (input, init) => {
+          const request = new Request(input, init);
+          if (request.headers.get("mcp-method") === "tools/list") {
+            request.signal.addEventListener("abort", listTimedOut, { once: true });
+          }
+          return fetch(request);
+        },
+      });
+      const result = manager.executeTool("fixture", "tool-0", {}, {
+        respectCancellationPolicy: true,
+        request: { signal: stop.signal, timeout: 100 },
+      });
+      const settled = result.catch((error: unknown) => error);
+      try {
+        await vi.waitFor(() => expect(listTimedOut).toHaveBeenCalledOnce());
+        expect(await settled).toBeInstanceOf(Error);
+      } finally {
+        stop.abort();
+        await settled;
+      }
+    },
+  );
+
+  it("recovers a 401 while connecting before resolving wire cancellation policy", async () => {
+    served = await serveMultiPageFixtureOnPort();
+    manager = new MCPClientManager();
+    const refresh = vi.fn(async () => ({ accessToken: "refreshed" }));
+    let requireFreshToken = false;
+    const unauthorized = vi.fn();
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      mcpProtocolVersion: "2026-07-28",
+      toolCallCancellation: { modern: false },
+      disableSseFallback: true,
+      accessToken: "initial",
+      onUnauthorized: refresh,
+      baseFetch: async (input, init) => {
+        const request = new Request(input, init);
+        if (
+          requireFreshToken &&
+          request.headers.get("authorization") !== "Bearer refreshed"
+        ) {
+          unauthorized();
+          return new Response(null, { status: 401 });
+        }
+        return fetch(request);
+      },
+    });
+    await manager.disconnectServer("fixture");
+    requireFreshToken = true;
+
+    await expect(manager.executeTool("fixture", "tool-0", { message: "hi" }, {
+      respectCancellationPolicy: true,
+      request: { signal: new AbortController().signal },
+    })).resolves.toMatchObject({ content: [{ type: "text" }] });
+    expect(unauthorized).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(served.exchanges.filter(({ request }) =>
+      getWireField(request.json, "method") === "tools/call",
+    )).toHaveLength(1);
   });
 
   async function abortSlowToolThroughAiSdk(

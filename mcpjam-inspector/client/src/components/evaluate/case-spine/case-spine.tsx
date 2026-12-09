@@ -142,6 +142,7 @@ export type CaseSpineProps = {
   evalValidationBorderClass?: string;
   autoFocusPrompt?: boolean;
   validationAttempted?: boolean;
+  assertionBlockReason?: string | null;
   recording?: boolean;
   onStartRecording?: () => void;
   onStopRecording?: () => void;
@@ -202,6 +203,7 @@ export function CaseSpine({
   evalValidationBorderClass,
   autoFocusPrompt,
   validationAttempted = false,
+  assertionBlockReason,
   trialIteration,
   trialChain,
   onPredicatesChange,
@@ -1125,6 +1127,9 @@ export function CaseSpine({
               renderAction(first!, following),
             )}
           </ul>
+          {assertionBlockReason && !readOnly ? (
+            <p className="text-sm text-destructive">{assertionBlockReason}</p>
+          ) : null}
 
           {/* One outcome for the whole case, not one per prompt. It sits AFTER
           the last action because the judge grades the end state of the run:

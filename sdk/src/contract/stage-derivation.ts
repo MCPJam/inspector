@@ -258,6 +258,8 @@ export type StageSpanLike = {
   toolName?: string;
   promptIndex?: number;
   mcpErrorCode?: number;
+  /** `refused`: MCPJam refused the call, so the server never answered. */
+  clientDenial?: string;
 };
 
 export type StagePromptSummaryLike = {
@@ -290,7 +292,8 @@ export type StagePredicateResultLike = {
    * `passed: false` on the wire because the field is required, and reading
    * that as a failure would attribute to the server a measurement WE could not
    * take. Absent ⇒ `"scored"`, which is every row written before the field
-   * existed.
+   * existed. `"not_applicable"` ⇒ nothing to judge; it carries `passed: true`
+   * and is dropped the same way.
    */
   status?: string;
   /**
@@ -667,6 +670,12 @@ export const MAX_EVIDENCE_REASON_CHARS = 500;
 const isToolSpan = (s: StageSpanLike) => s.category === "tool";
 const spanFailed = (s: StageSpanLike) =>
   s.status === "error" || typeof s.mcpErrorCode === "number";
+/** A failure the server itself reported: it was reached and answered badly. */
+const serverReportedFailure = (s: StageSpanLike) =>
+  isToolSpan(s) &&
+  spanFailed(s) &&
+  typeof s.mcpErrorCode !== "number" &&
+  s.clientDenial !== "refused";
 
 const nonEmpty = (v: readonly unknown[] | undefined) => (v?.length ?? 0) > 0;
 
@@ -700,6 +709,9 @@ const LIFECYCLE_STOPPED: ReadonlySet<IterationStatus> =
     "timed_out",
     "setup_failed",
     "skipped",
+    // The run left its recorded script before failing; the failure is the
+    // journey's, not a stage's.
+    "left_recording",
   ]);
 
 /**
@@ -726,9 +738,7 @@ function hasObservedToolFailure(e: StageEvidence): boolean {
   const contentErrors = (e.toolErrors ?? []).some(
     (t) => t.kind === "content-error"
   );
-  const domainFailed = (e.spans ?? []).some(
-    (s) => isToolSpan(s) && spanFailed(s) && typeof s.mcpErrorCode !== "number"
-  );
+  const domainFailed = (e.spans ?? []).some(serverReportedFailure);
   return contentErrors || domainFailed;
 }
 
@@ -976,7 +986,8 @@ function isAdvisoryPredicateResult(r: StagePredicateResultLike): boolean {
 /**
  * Rows that may decide a stage: gating (analyzer v10) AND scored (v11).
  *
- * An `error` row is dropped rather than counted as a failure. The two
+ * An `error` row is dropped rather than counted as a failure, and a
+ * `not_applicable` row rather than counted as a pass. The two
  * exclusions are separate facts about the same row — one is the author's
  * policy, the other is whether there was anything to grade — but they have
  * the same consequence here, so they are applied in one place.
@@ -985,7 +996,10 @@ function gatingPredicateResults(
   results: readonly StagePredicateResultLike[] | undefined
 ): StagePredicateResultLike[] {
   return (results ?? []).filter(
-    (r) => !isAdvisoryPredicateResult(r) && r.status !== "error"
+    (r) =>
+      !isAdvisoryPredicateResult(r) &&
+      r.status !== "error" &&
+      r.status !== "not_applicable"
   );
 }
 
@@ -1203,9 +1217,7 @@ function deriveResponse(
   );
   // An errored tool span with NO code is a domain error reported the
   // protocol-correct way: the server answered, with unusable data.
-  const domainFailed = (e.spans ?? []).filter(
-    (s) => isToolSpan(s) && spanFailed(s) && typeof s.mcpErrorCode !== "number"
-  );
+  const domainFailed = (e.spans ?? []).filter(serverReportedFailure);
   // `hasObservedToolFailure` is the same condition, and it is what makes this
   // stage applicable on a case that authored nothing about tools — the two
   // must stay one rule, or a stage could be switched on and then found empty.

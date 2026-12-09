@@ -257,6 +257,81 @@ describe("eval-edit operation execution", () => {
     expect(patch?.body).toEqual({ import: null });
   });
 
+  it("carries failOnToolError through create_eval_case, create_eval_cases and update_eval_case", async () => {
+    const { client, calls } = makeClient();
+    const steps = [{ id: "s1", kind: "prompt" as const, prompt: "hi" }];
+    await createEvalCaseOperation.execute(
+      createEvalCaseOperation.inputSchema.parse({
+        suite: "s1",
+        title: "Recovers",
+        steps,
+        failOnToolError: false,
+      }),
+      { client }
+    );
+    await createEvalCasesOperation.execute(
+      createEvalCasesOperation.inputSchema.parse({
+        suite: "s1",
+        cases: [{ title: "Recovers", steps, failOnToolError: false }],
+      }),
+      { client }
+    );
+    await updateEvalCaseOperation.execute(
+      { suite: "s1", case: "c2", failOnToolError: true },
+      { client }
+    );
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts[0]?.body?.failOnToolError).toBe(false);
+    expect(posts[1]?.body?.cases?.[0]?.failOnToolError).toBe(false);
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      failOnToolError: true,
+    });
+    expect(
+      createEvalCaseOperation.inputSchema.safeParse({
+        suite: "s1",
+        title: "x",
+        failOnToolError: "false",
+      }).success
+    ).toBe(false);
+  });
+
+  it("carries a case's replies to a server's question on create and update, null clearing them", async () => {
+    const { client, calls } = makeClient();
+    const inputAnswers = [
+      { message: "name", action: "accept" as const, content: { name: "Ada" } },
+      { action: "decline" as const },
+    ];
+    await createEvalCaseOperation.execute(
+      { suite: "s1", title: "Asks", inputAnswers },
+      { client }
+    );
+    expect(calls.find((c) => c.method === "POST")?.body?.inputAnswers).toEqual(
+      inputAnswers
+    );
+    await updateEvalCaseOperation.execute(
+      { suite: "s1", case: "c2", inputAnswers: null },
+      { client }
+    );
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      inputAnswers: null,
+    });
+  });
+
+  it("refuses a reply the suite file would refuse", () => {
+    const parse = (inputAnswers: unknown) =>
+      createEvalCaseOperation.inputSchema.safeParse({
+        suite: "s1",
+        title: "t",
+        inputAnswers,
+      }).success;
+    expect(parse([{ action: "accept", content: { a: "b" } }])).toBe(true);
+    expect(parse([{ action: "decline", content: { a: "b" } }])).toBe(false);
+    expect(parse([{ action: "maybe" }])).toBe(false);
+    expect(parse(Array.from({ length: 21 }, () => ({ action: "cancel" })))).toBe(
+      false
+    );
+  });
+
   it("update_eval_case forwards null to clear a scenario binding", async () => {
     const { client, calls } = makeClient();
     await updateEvalCaseOperation.execute(

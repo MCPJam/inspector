@@ -22,6 +22,13 @@
  */
 import type { Command } from "commander";
 import { foldSwarmRunId, goalIdOf } from "./goals.js";
+import { registerSwarmRunLaunchCommands } from "./swarm-run-launch.js";
+import {
+  addGoalLineageOptions,
+  goalLineageCreateInput,
+  goalLineageUpdateInput,
+  type GoalLineageFlags,
+} from "./goal-lineage-options.js";
 import { usageError } from "../lib/output.js";
 import {
   archiveGoalOperation,
@@ -40,8 +47,10 @@ import {
   getSwarmOperation,
   getSwarmOverviewOperation,
   getSwarmRunInsightsOperation,
+  getSwarmRunOperation,
   listPersonasOperation,
   listSwarmFindingsOperation,
+  listSwarmRunSessionsOperation,
   listSwarmsOperation,
   requestSwarmRunInsightsOperation,
   undismissSwarmFindingOperation,
@@ -64,6 +73,7 @@ const SESSIONS_BOUNDS = { min: 1, max: 100 };
 const TURNS_BOUNDS = { min: 1, max: 200 };
 const JOURNEY_COUNT_BOUNDS = { min: 1, max: 5 };
 const PERSONA_COUNT_BOUNDS = { min: 1, max: 12 };
+const PAGE_BOUNDS = { min: 1, max: 200 };
 
 /**
  * The grounding half of a generation request, validated and normalized.
@@ -76,7 +86,12 @@ type GroundingOptions = {
   serverAttachment?: string;
   description?: string;
   journeyCount?: string;
+  /** False for `--no-search`; Commander defaults it to true. */
+  search?: boolean;
 };
+
+/** Generation that searches the docs takes longer than the 30 s default. */
+const GENERATE_TIMEOUT_MS = 200_000;
 
 function baseGroundingArgs(options: GroundingOptions) {
   requireExactlyOne({
@@ -89,6 +104,7 @@ function baseGroundingArgs(options: GroundingOptions) {
       ? { serverAttachmentId: options.serverAttachment }
       : {}),
     ...(options.description ? { description: options.description } : {}),
+    ...(options.search === false ? { searchDocs: false } : {}),
   };
 }
 
@@ -132,6 +148,7 @@ function goalGroundingArgs(options: GroundingOptions & { goalCount?: string }) {
 }
 
 type ProjectOptions = PlatformOptions & { project?: string };
+type GoalWriteOptions = ProjectOptions & GoalLineageFlags;
 
 /**
  * The two execution knobs, on the commands that take them.
@@ -220,7 +237,11 @@ function addGroundingOptions(command: Command): Command {
       "Legacy grounding source. Prefer --environment."
     )
     .option("--description <text>", "Who the audience is, in your own words.")
-    .option("--journey-count <n>", "How many goals to draft per persona.");
+    .option("--journey-count <n>", "How many goals to draft per persona.")
+    .option(
+      "--no-search",
+      "Draft from the tool list only, without searching the product's public docs."
+    );
 }
 
 /**
@@ -378,7 +399,8 @@ export function registerSwarmAuthoringCommands(
         ...groundingArgs(options),
         ...(personaCount !== undefined ? { personaCount } : {}),
       };
-    }
+    },
+    { defaultTimeoutMs: GENERATE_TIMEOUT_MS }
   );
 
   // ── goals: authoring + insights, added to the existing group ─────────────
@@ -403,8 +425,7 @@ export function registerSwarmAuthoringCommands(
   bindOperation(
     addConfigOptions(
       addProjectOption(
-        goals
-          .command("create")
+        addGoalLineageOptions(goals.command("create"), "create")
           .description(
             "Author a goal: a persona, a task, and the environments to pursue it against. Creating does NOT run it — `goals run` does, and that is the call that spends."
           )
@@ -426,7 +447,7 @@ export function registerSwarmAuthoringCommands(
     ),
     createGoalOperation,
     (
-      options: ProjectOptions & {
+      options: GoalWriteOptions & {
         goal: string;
         persona: string;
         name?: string;
@@ -452,6 +473,7 @@ export function registerSwarmAuthoringCommands(
       ...(options.environment?.length
         ? { environmentIds: options.environment }
         : {}),
+      ...goalLineageCreateInput(options),
       ...(options.idempotencyKey !== undefined
         ? { idempotencyKey: options.idempotencyKey }
         : {}),
@@ -461,8 +483,7 @@ export function registerSwarmAuthoringCommands(
   bindOperation(
     addConfigOptions(
       addProjectOption(
-        goals
-          .command("update")
+        addGoalLineageOptions(goals.command("update"), "update")
           .description(
             "Edit a goal. --iterations and --max-turns must be given together (they are one config upstream). A run already in flight keeps the config it launched with."
           )
@@ -484,7 +505,7 @@ export function registerSwarmAuthoringCommands(
     ),
     updateGoalOperation,
     (
-      options: ProjectOptions & {
+      options: GoalWriteOptions & {
         goalId?: string;
         journey?: string;
         name?: string;
@@ -519,6 +540,7 @@ export function registerSwarmAuthoringCommands(
         goalId: goalIdOf(options),
         ...(options.name !== undefined ? { name: options.name } : {}),
         ...(options.goal !== undefined ? { goal: options.goal } : {}),
+        ...goalLineageUpdateInput(options),
         ...(options.clearEnvironments
           ? { environmentIds: null }
           : options.environment?.length
@@ -594,7 +616,8 @@ export function registerSwarmAuthoringCommands(
           : {}),
       },
       ...goalGroundingArgs(options),
-    })
+    }),
+    { defaultTimeoutMs: GENERATE_TIMEOUT_MS }
   );
 
   bindOperation(
@@ -876,4 +899,53 @@ export function registerSwarmAuthoringCommands(
       swarm: options.swarm,
     })
   );
+
+  bindOperation(
+    addProjectOption(
+      swarms
+        .command("status")
+        .description(
+          "Show one swarm run: its state, session and grading counts, goal runs and launch. Grading continues after the sessions end, so the counts are final once `settled` is true."
+        )
+        .argument("<swarm-run>", "Swarm run ID (the swarmRunId on a goal run)")
+        .option(
+          "--launch-failures",
+          "Also show why sessions never ran. It reads every attempt, so leave it off when polling."
+        )
+    ),
+    getSwarmRunOperation,
+    (options: ProjectOptions & { launchFailures?: boolean }, id = "") => ({
+      project: options.project,
+      swarmRun: id,
+      ...(options.launchFailures ? { includeLaunchFailures: true } : {}),
+    })
+  );
+
+  bindOperation(
+    addProjectOption(
+      swarms
+        .command("sessions")
+        .description(
+          "List a swarm run's sessions, goal run by goal run. Pass nextCursor back as --cursor for the next page; the list is complete once the swarm run is settled."
+        )
+        .argument("<swarm-run>", "Swarm run ID")
+        .option("--cursor <cursor>", "Page cursor from a previous response")
+        .option("--limit <n>", "Sessions per page (1-200)")
+    ),
+    listSwarmRunSessionsOperation,
+    (
+      options: ProjectOptions & { cursor?: string; limit?: string },
+      swarmRun = ""
+    ) => {
+      const limit = parseIntegerOption(options.limit, "--limit", PAGE_BOUNDS);
+      return {
+        project: options.project,
+        swarmRun,
+        ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      };
+    }
+  );
+
+  registerSwarmRunLaunchCommands(swarms);
 }

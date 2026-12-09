@@ -1,4 +1,8 @@
 import {
+  iterationDurationMs,
+  iterationFinishedAt,
+} from "@/shared/eval-iteration-times";
+import {
   CommitGroup,
   EvalCase,
   EvalIteration,
@@ -24,6 +28,12 @@ import {
   getScenarioHostLabel,
   getScenarioHostLogo,
 } from "@/lib/scenario-client-style";
+import {
+  agentBoxNeeds,
+  joinNeeds,
+  sandboxPhaseNeeds,
+  type CodeGradingConfig,
+} from "./code-grading/code-grading-values";
 
 /**
  * What servers can this suite see at run-time? Mirrors the precedence
@@ -531,18 +541,22 @@ export function computeIterationSummary(items: EvalIteration[]) {
   let durationCount = 0;
 
   items.forEach((iteration) => {
-    if (iteration.result === "passed") summary.passed += 1;
-    else if (iteration.result === "failed") summary.failed += 1;
-    else if (iteration.result === "cancelled") summary.cancelled += 1;
+    // Failed after leaving its recording: its stored `failed` is not a
+    // verdict on the server, so it is in no bucket, as the backend folds it.
+    const leftRecording = iteration.status === "left_recording";
+    const result = leftRecording ? undefined : iteration.result;
+    if (result === "passed") summary.passed += 1;
+    else if (result === "failed") summary.failed += 1;
+    else if (result === "cancelled") summary.cancelled += 1;
     // A timed-out iteration is terminal; without an explicit verdict it counts
     // as failed, not pending.
     else if (iteration.status === "timed_out") summary.failed += 1;
-    else summary.pending += 1;
+    else if (!leftRecording) summary.pending += 1;
 
     summary.tokens += iteration.tokensUsed || 0;
 
     const startedAt = iteration.startedAt ?? iteration.createdAt;
-    const completedAt = iteration.updatedAt ?? iteration.createdAt;
+    const completedAt = iterationFinishedAt(iteration);
     if (startedAt && completedAt) {
       const duration = Math.max(completedAt - startedAt, 0);
       totalDuration += duration;
@@ -1328,14 +1342,6 @@ export function percentile(values: number[], p: number): number | null {
   return sorted[lo] * (1 - w) + sorted[hi] * w;
 }
 
-function iterationDurationMs(it: EvalIteration): number | null {
-  const start = it.startedAt;
-  const end = it.updatedAt;
-  if (typeof start !== "number" || typeof end !== "number") return null;
-  if (end < start) return null;
-  return end - start;
-}
-
 /** p50 of per-iteration durations (ms) across `completed` iterations. */
 export function iterationLatencyP50(items: EvalIteration[]): number | null {
   const vals = items
@@ -1420,6 +1426,39 @@ export function evalSuitePinsSandboxImage(
       )?.computerEnvironmentId,
     ),
   );
+}
+
+/**
+ * The same early message for setup and cleanup scripts and code evaluators
+ * (EFTW-90): why the backend will refuse this suite's next run, or this run's
+ * replay, before creating anything, or null. It mirrors the two rules of
+ * `EVAL_CODE_EVALUATORS_UNAVAILABLE` that only MCPJam's own runners lift
+ * (`CODE_EVALUATOR_RULES_FOR_MCPJAM`): `runner_without_sandboxes`, an
+ * Inspector that can't start eval sandboxes, refuses every script and
+ * Required code evaluator; `local_run`, an agent on the member's machine,
+ * refuses what needs the agent's box. Pass `localRun` only when it is known;
+ * the launch still refuses whatever this misses.
+ */
+export function evalSandboxPhaseRefusal(
+  subject: "suite" | "run",
+  config: CodeGradingConfig | null | undefined,
+  runner: { ephemeralCloudAvailable: boolean | undefined; localRun?: boolean },
+): { rule: "runner_without_sandboxes" | "local_run"; message: string } | null {
+  const withoutSandboxes =
+    runner.ephemeralCloudAvailable === false ? sandboxPhaseNeeds(config) : [];
+  if (withoutSandboxes.length > 0) {
+    return {
+      rule: "runner_without_sandboxes",
+      message: `This ${subject} has ${joinNeeds(withoutSandboxes)}, but this inspector can't run MCPJam cloud sandboxes. Run it on MCPJam instead.`,
+    };
+  }
+  const onThisMachine = runner.localRun ? agentBoxNeeds(config) : [];
+  return onThisMachine.length > 0
+    ? {
+        rule: "local_run",
+        message: `This ${subject} has ${joinNeeds(onThisMachine)}, which can't run while its agent runs on this machine. Run it on MCPJam instead.`,
+      }
+    : null;
 }
 
 // ── Cost ────────────────────────────────────────────────────────────────────
