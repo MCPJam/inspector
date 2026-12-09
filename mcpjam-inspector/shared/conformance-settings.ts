@@ -15,19 +15,18 @@ import type {
 import {
   CHECK_ERAS,
   checkRunsOnVersion,
-  MCP_APPS_CHECK_IDS,
-  MCP_CHECK_IDS,
   MCP_OAUTH_READINESS_IDS,
   MCP_READINESS_IDS,
-  MCP_TASKS_CHECK_IDS,
   MCP_TASKS_READINESS_IDS,
-  MCP_TASKS_TOOL_CHECK_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
   RENAMED_MCP_TASKS_CHECK_IDS,
   RETIRED_MCP_READINESS_IDS,
   taskCheckUsesInput,
   isTasksToolCheck,
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
   type MCPAppsCheckId,
   type MCPCheckId,
   type MCPLogLevel,
@@ -39,6 +38,10 @@ import {
   type MCPTasksToolCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
+import {
+  EVERY_TASKS_TOOL_CHECK_ID,
+  shownTasksToolCheckIds,
+} from "./conformance-new-checks";
 import {
   INPUT_REQUEST_KEYS_CHECK,
   OWN_INPUT_PROBES,
@@ -184,16 +187,19 @@ function retiredAdviceChecks(advice: readonly string[] | undefined): string[] {
  * The selection with each suite list cut to ids this build knows: saved
  * defaults are plain strings, so an id renamed or removed since would get the
  * whole suite refused. A pinned version also drops protocol checks outside
- * its era, which would only run as skips.
+ * its era, which would only run as skips. A check behind
+ * `conformance-new-checks` is known only when `newChecks` is true, so a pick
+ * saved while the flag was on never reaches a run with it off.
  */
 export function runnableSelection(
   selection: ConformanceSelection | undefined,
   versionPin: ProtocolVersionPin,
+  newChecks = false,
 ): ConformanceSelection | undefined {
   if (!selection) return undefined;
   const pinnedEra =
     versionPin === "auto" ? undefined : PROTOCOL_VERSION_ERAS[versionPin];
-  const protocolIds = MCP_CHECK_IDS.filter(
+  const protocolIds = visibleMcpCheckIds(newChecks).filter(
     (id) => versionPin === "auto" || checkRunsOnVersion(id, versionPin),
   );
   const adviceIds = MCP_READINESS_IDS.filter(
@@ -215,7 +221,7 @@ export function runnableSelection(
       protocolIds,
     ),
     protocolAdvice: knownIds(selection.protocolAdvice, adviceIds),
-    apps: knownIds(selection.apps, MCP_APPS_CHECK_IDS),
+    apps: knownIds(selection.apps, visibleMcpAppsCheckIds(newChecks)),
     tasks: knownIds(
       selection.tasks?.map((id) =>
         Object.hasOwn(RENAMED_MCP_TASKS_CHECK_IDS, id)
@@ -224,7 +230,7 @@ export function runnableSelection(
             ]
           : id,
       ),
-      MCP_TASKS_CHECK_IDS,
+      visibleMcpTasksCheckIds(newChecks),
     ),
     tasksAdvice: knownIds(selection.tasksAdvice, MCP_TASKS_READINESS_IDS),
     oauthAdvice: knownIds(selection.oauthAdvice, MCP_OAUTH_READINESS_IDS),
@@ -281,9 +287,11 @@ const PROTOCOL_PROBE_CHECKS: Record<
 /**
  * The Tasks checks that inspect the task the tool creates (or, for the two
  * creation checks, the call itself). The others never call it, and the Tasks
- * advice only reads what these checks already saw.
+ * advice only reads what these checks already saw. Holds the checks behind
+ * `conformance-new-checks` too: the picks it is read with are already cut to
+ * what the user sees (`runnableSelection`).
  */
-const TASKS_PROBE_CHECKS = MCP_TASKS_TOOL_CHECK_IDS;
+const TASKS_PROBE_CHECKS = EVERY_TASKS_TOOL_CHECK_ID;
 
 /** The checks and advice each shared probe may call. */
 export const PROBE_CHECKS: Record<ConformanceProbeKey, readonly string[]> = {
@@ -307,11 +315,12 @@ export const TASK_ANSWERS_CHECK =
  */
 export function withoutTaskAnswersCheck(
   selection: ConformanceSelection | undefined,
+  newChecks = false,
 ): ConformanceSelection {
   const renamed: Record<string, string> = RENAMED_MCP_TASKS_CHECK_IDS;
   return {
     ...selection,
-    tasks: (selection?.tasks ?? MCP_TASKS_CHECK_IDS).filter(
+    tasks: (selection?.tasks ?? visibleMcpTasksCheckIds(newChecks)).filter(
       (id) => (renamed[id] ?? id) !== TASK_ANSWERS_CHECK,
     ),
   };
@@ -499,8 +508,10 @@ export function hasNewProtocolInputs(
   next: McpProtocolVersion,
   selection: ConformanceSelection,
   probes: ConformanceProbes,
+  newChecks = false,
 ): boolean {
-  const { protocol, protocolAdvice } = runnableSelection(selection, next) ?? {};
+  const { protocol, protocolAdvice } =
+    runnableSelection(selection, next, newChecks) ?? {};
   // Advice runs only when at least one Protocol check will run.
   if (protocol?.length === 0) return false;
   const inputs = protocolProbesFor(probes, protocol);
@@ -572,6 +583,7 @@ export function protocolRunOptions(
   probes: ConformanceProbes,
   picked: ConformanceSelection | undefined,
   pin: ProtocolVersionPin,
+  newChecks = false,
 ) {
   const checkIds = picked?.protocol;
   // An unfinished choice of the advice's own tool must not fall back to the
@@ -584,7 +596,7 @@ export function protocolRunOptions(
         )
       : picked?.protocolAdvice;
   const sent = probesForRun(probes, checkIds, pin, readinessIds);
-  const promptOverrides = promptOverridesForRun(probes.promptOverrides, checkIds);
+  const promptOverrides = promptOverridesForRun(probes.promptOverrides, checkIds, newChecks);
   return {
     protocolVersion: pin === "auto" ? undefined : pin,
     ...(checkIds ? { checkIds } : {}),
@@ -602,12 +614,14 @@ export function protocolRunOptions(
 export function tasksRunOptions(
   probes: ConformanceProbes,
   picked: ConformanceSelection | undefined,
+  newChecks = false,
 ) {
   const checkIds = picked?.tasks;
+  const toolChecks = shownTasksToolCheckIds(newChecks);
   const readinessIds = picked?.tasksAdvice;
   const probe = tasksProbeRuns(checkIds) ? probes.tasksProbe : undefined;
   const checkOverrides: MCPTasksCheckOverrides = {};
-  for (const id of MCP_TASKS_TOOL_CHECK_IDS) {
+  for (const id of toolChecks) {
     const override = probes.tasksOverrides?.[id];
     if (override && (!checkIds || checkIds.includes(id)))
       checkOverrides[id] = {
@@ -618,7 +632,7 @@ export function tasksRunOptions(
         ...(override.arguments ? { toolArguments: override.arguments } : {}),
       };
   }
-  const sendsAnswers = MCP_TASKS_TOOL_CHECK_IDS.some(
+  const sendsAnswers = toolChecks.some(
     (id) => taskCheckUsesInput(id) && (!checkIds || checkIds.includes(id)) && !checkOverrides[id],
   );
   return {
@@ -717,11 +731,13 @@ export interface StoredConformanceSettings {
  */
 export function storedSelection(
   row: StoredConformanceSettings | null | undefined,
+  newChecks = false,
 ): ConformanceSelection {
   return (
     runnableSelection(
       { ...row?.defaultChecks, ...row?.defaultAdvice },
       "auto",
+      newChecks,
     ) ?? {}
   );
 }
@@ -831,15 +847,18 @@ export function tasksSdkFields(request: TasksSuiteRequest): TasksSuiteRequest {
 export function conformanceSuiteConfigs(
   settings: { selection?: ConformanceSelection; probes: ConformanceProbes },
   pin: ProtocolVersionPin,
+  newChecks = false,
 ) {
   const selection = runnableSelection(
-    withoutTaskAnswersCheck(settings.selection),
+    withoutTaskAnswersCheck(settings.selection, newChecks),
     pin,
+    newChecks,
   );
   const { checkIds, readinessIds, probes, promptOverrides } = protocolRunOptions(
     settings.probes,
     selection,
     pin,
+    newChecks,
   );
   return {
     selection,
@@ -850,6 +869,6 @@ export function conformanceSuiteConfigs(
       ...protocolProbeFields(probes),
     }),
     apps: selection?.apps ? { checkIds: selection.apps } : {},
-    tasks: tasksSdkFields(tasksRunOptions(settings.probes, selection)),
+    tasks: tasksSdkFields(tasksRunOptions(settings.probes, selection, newChecks)),
   };
 }

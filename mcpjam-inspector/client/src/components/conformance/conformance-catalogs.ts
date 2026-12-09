@@ -6,9 +6,6 @@ import {
   CHECK_ERAS,
   checkRunsOnVersion,
   CONFORMANCE_CHECK_METADATA,
-  MCP_APPS_CHECK_IDS,
-  MCP_CHECK_IDS,
-  MCP_TASKS_CHECK_IDS,
   MCP_OAUTH_READINESS_IDS,
   MCP_READINESS_IDS,
   MCP_TASKS_READINESS_IDS,
@@ -19,12 +16,26 @@ import {
   READINESS_ERAS,
   TASKS_CHECK_CATALOG,
   TASKS_READINESS_CATALOG,
+  NEW_OAUTH_CHECK_IDS,
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
+  withoutHiddenCheckIds,
   type OAuthConformanceCheckId,
 } from "@mcpjam/sdk/browser";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { TASK_ANSWERS_CHECK } from "@/shared/conformance-settings";
+import { NEW_CHECKS_FLAG } from "@/shared/conformance-new-checks";
 import type { ProtocolVersionPin } from "@/hooks/use-conformance-run";
 import type { CatalogEntry } from "./ConformanceCheckRows";
+
+/**
+ * Whether this user sees the checks behind `conformance-new-checks`. `=== true`,
+ * so a missing flag (or one PostHog has not hydrated yet) keeps them hidden.
+ * Every list below leaves those checks out unless it is given this answer.
+ */
+export const useNewChecksEnabled = () =>
+  useFeatureFlagEnabled(NEW_CHECKS_FLAG) === true;
 
 /**
  * The protocol suite is era-gated: a pinned version runs only its own era's
@@ -32,9 +43,12 @@ import type { CatalogEntry } from "./ConformanceCheckRows";
  * unknown until the connection negotiates, so we list everything and tag the
  * checks that are era-restricted rather than implying they all apply.
  */
-export function protocolCatalog(pin: ProtocolVersionPin): CatalogEntry[] {
+export function protocolCatalog(
+  pin: ProtocolVersionPin,
+  newChecks = false,
+): CatalogEntry[] {
   const pinnedEra = pin === "auto" ? undefined : PROTOCOL_VERSION_ERAS[pin];
-  return MCP_CHECK_IDS.filter(
+  return visibleMcpCheckIds(newChecks).filter(
     (id) => pin === "auto" || checkRunsOnVersion(id, pin),
   ).map((id) => {
     const eras = CHECK_ERAS[id] as readonly string[];
@@ -79,15 +93,20 @@ export const OAUTH_ADVICE_CATALOG: CatalogEntry[] = MCP_OAUTH_READINESS_IDS.map(
 // Catalog rows carry no spec link: `CatalogRow` builds it from the id and the
 // revision of the list it sits in (`ConformanceSourceVersion`), so a saved
 // run's rows and a pinned pre-run list link the pages they are graded against.
-export const APPS_CATALOG: CatalogEntry[] = MCP_APPS_CHECK_IDS.map((id) => ({
-  id,
-  ...APPS_CHECK_CATALOG[id],
-}));
+export function appsCatalog(newChecks = false): CatalogEntry[] {
+  return visibleMcpAppsCheckIds(newChecks).map((id) => ({
+    id,
+    ...APPS_CHECK_CATALOG[id],
+  }));
+}
 
-export const TASKS_CATALOG: CatalogEntry[] = MCP_TASKS_CHECK_IDS.map((id) => ({
-  id,
-  ...TASKS_CHECK_CATALOG[id],
-}));
+/** Every Tasks check this user may see, the update check included. */
+export function tasksCatalog(newChecks = false): CatalogEntry[] {
+  return visibleMcpTasksCheckIds(newChecks).map((id) => ({
+    id,
+    ...TASKS_CHECK_CATALOG[id],
+  }));
+}
 
 /**
  * The update acknowledgement check stays behind
@@ -99,42 +118,58 @@ export const useTasksUpdateCheckEnabled = () =>
   useFeatureFlagEnabled("conformance-tasks-update-check") === true;
 
 /** The Tasks checks a user can see and pick. */
-export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
+export function shownTasksCatalog(
+  updateCheck: boolean,
+  newChecks = false,
+): CatalogEntry[] {
+  const catalog = tasksCatalog(newChecks);
   return updateCheck
-    ? TASKS_CATALOG
-    : TASKS_CATALOG.filter((entry) => entry.id !== TASK_ANSWERS_CHECK);
+    ? catalog
+    : catalog.filter((entry) => entry.id !== TASK_ANSWERS_CHECK);
 }
 
 // Only the conformance checks have static identities. The authorization flow
 // steps themselves depend on the server's registration strategy and protocol
 // version, so they are discovered during the run rather than listed here.
-export const OAUTH_CATALOG = (
-  Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
-).map((id) => ({
-  id,
-  title: CONFORMANCE_CHECK_METADATA[id].title,
-  description: CONFORMANCE_CHECK_METADATA[id].summary,
-  alwaysUnscored: CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
-}));
+// The record holds the checks behind `conformance-new-checks` too (its key
+// type forces that), so the list comes from the SDK's helper, not its keys.
+export function oauthCatalog(newChecks = false) {
+  return withoutHiddenCheckIds(
+    Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[],
+    NEW_OAUTH_CHECK_IDS,
+    newChecks,
+  ).map((id) => ({
+    id,
+    title: CONFORMANCE_CHECK_METADATA[id].title,
+    description: CONFORMANCE_CHECK_METADATA[id].summary,
+    alwaysUnscored: CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
+  }));
+}
 
-export const OAUTH_SCORABLE_CATALOG = OAUTH_CATALOG.filter(
+/** The OAuth checks a user can count toward the score. None is behind the flag. */
+export const OAUTH_SCORABLE_CATALOG = oauthCatalog().filter(
   (entry) => !entry.alwaysUnscored,
 );
-export const OAUTH_UNSCORED_CATALOG = OAUTH_CATALOG.filter(
-  (entry) => entry.alwaysUnscored,
-);
+
+/** The OAuth checks that run with the flow and never count. */
+export function oauthUnscoredCatalog(newChecks = false) {
+  return oauthCatalog(newChecks).filter((entry) => entry.alwaysUnscored);
+}
 
 /** A saved run does not record its pin, so its protocol list is the "auto" one. */
-export function suiteCatalog(suiteKind: string): CatalogEntry[] {
+export function suiteCatalog(
+  suiteKind: string,
+  newChecks = false,
+): CatalogEntry[] {
   switch (suiteKind) {
     case "protocol":
-      return protocolCatalog("auto");
+      return protocolCatalog("auto", newChecks);
     case "apps":
-      return APPS_CATALOG;
+      return appsCatalog(newChecks);
     case "tasks":
-      return TASKS_CATALOG;
+      return tasksCatalog(newChecks);
     case "oauth":
-      return OAUTH_CATALOG;
+      return oauthCatalog(newChecks);
     default:
       return [];
   }

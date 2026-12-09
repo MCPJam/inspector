@@ -30,10 +30,10 @@ import {
   INSUFFICIENT_SCOPE_CHECK,
   InsufficientScopeField,
 } from "./InsufficientScopeField";
-import { OAUTH_CATALOG } from "./conformance-catalogs";
+import { oauthCatalog, useNewChecksEnabled } from "./conformance-catalogs";
 import { acceptsToolArguments } from "./conformance-tool-input";
 
-const OAUTH_CHECK_TITLE = OAUTH_CATALOG.find(
+const OAUTH_CHECK_TITLE = oauthCatalog().find(
   (entry) => entry.id === INSUFFICIENT_SCOPE_CHECK,
 )?.title;
 
@@ -58,6 +58,7 @@ export function ConformanceChecksEditor({
   defaultsMode?: boolean;
 }) {
   const [probeValid, setProbeValid] = useState<Record<string, boolean>>({});
+  const newChecks = useNewChecksEnabled();
   const protocolProbes = Boolean(
     server && isHttpServer(server) && (defaultsMode || probesApply(versionPin)),
   );
@@ -132,7 +133,7 @@ export function ConformanceChecksEditor({
       return selection.oauth !== false ? [report] : [];
     const at = report.indexOf("|");
     if (at < 0)
-      return taskProbePartIsSelected(report, probes, selection.tasks)
+      return taskProbePartIsSelected(report, probes, selection.tasks, newChecks)
         ? [report]
         : [];
     return protocolPicked(report.slice(0, at)) ? [report.slice(at + 1)] : [];
