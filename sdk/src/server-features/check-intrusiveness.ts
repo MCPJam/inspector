@@ -273,6 +273,7 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_authorization_response_single_code: "side-effecting",
   oauth_unauthenticated_challenge: "read-only",
   oauth_resource_metadata_challenge: "read-only",
+  oauth_as_metadata_status: "read-only",
   oauth_as_endpoints_https: "read-only",
   // Reads the sign-in callback and the metadata the run already has.
   oauth_iss_advertised_when_sent: "read-only",

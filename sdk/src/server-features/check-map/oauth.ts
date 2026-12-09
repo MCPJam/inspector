@@ -33,6 +33,7 @@ export const OAUTH_CHECK_FEATURES = {
   // resource_metadata parameter is graded by the next check.
   oauth_unauthenticated_challenge: ["auth.oauth"],
   oauth_resource_metadata_challenge: ["auth.resource-metadata-challenge"],
+  oauth_as_metadata_status: ["auth.as-metadata"],
   oauth_as_endpoints_https: "excluded",
   // The iss metadata field is an authorization server rule with no feature
   // row of its own.
