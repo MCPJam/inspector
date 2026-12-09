@@ -604,7 +604,7 @@ describe("RunPreflightNotices", () => {
       notices([key, "Choose a judge model from an organization provider."]),
     );
     expect(
-      screen.getByText(/if no organization model fits/),
+      screen.getByText("Choose an organization judge model in suite settings."),
     ).toBeInTheDocument();
   });
 
@@ -923,7 +923,8 @@ describe("Set up run with a preflight", () => {
     );
     expect(connect).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
-    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unable to start the run.");
+    expect(screen.queryByText(detail)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(connect).toHaveBeenCalledWith("crm");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1047,7 +1048,7 @@ describe("runPreflight while the organization requires its own keys", () => {
     );
     const { rerender } = render(review(false));
     expect(screen.getByTestId("preflight-notice")).toHaveTextContent(
-      "Then choose organization models for the run and judge.",
+      "Set up an AI provider to run this suite",
     );
     expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
@@ -1058,9 +1059,46 @@ describe("runPreflight while the organization requires its own keys", () => {
     expect(
       screen.queryByRole("button", { name: "Manage AI providers" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(CHOOSE_ORG_JUDGE_MODEL)).toBeVisible();
+    expect(screen.getByText("Choose an organization judge model in suite settings.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
     expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("gives a case run the right judge recovery when configLocked is %s", async (configLocked) => {
+    const onEditSettings = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <SuiteRunReviewContent
+        suite={connectionSuite}
+        cases={connectionCases}
+        caseTitle="Example case"
+        hostNamesById={new Map()}
+        onStart={vi.fn()}
+        onClose={onClose}
+        onEditSettings={onEditSettings}
+        configLocked={configLocked}
+        preflight={{
+          ...runPreflight({
+            serverRefs: [],
+            servers: {},
+            models: [],
+            orgConfig: policy,
+            judge: { kind: "explicit", modelId: "openai/gpt-5-mini" },
+            judgePickerCanReplace: true,
+          }),
+          serverName: (ref) => ref,
+        }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Run test case" })).toBeDisabled();
+    if (configLocked) {
+      expect(screen.queryByRole("button", { name: /suite settings/i })).not.toBeInTheDocument();
+      expect(screen.getByText(/Managed by CI/)).toBeVisible();
+    } else {
+      await userEvent.click(screen.getByRole("button", { name: "Open suite settings" }));
+      expect(onClose).toHaveBeenCalledWith({ preserveDraft: true });
+      expect(onEditSettings).toHaveBeenCalledOnce();
+    }
   });
 
   it("still blocks launch until the editable target is replaced after the judge is fixed", () => {

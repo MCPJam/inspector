@@ -44,6 +44,7 @@ import {
   type ServerConfigurationTarget,
 } from "./run-review-server-configuration";
 import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
+import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { UncertainWritesCheck } from "./uncertain-writes-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
 import {
@@ -95,6 +96,7 @@ export type SuiteRunReviewProps = {
    */
   saveBeforeRun?: () => Promise<boolean>;
   onEditSettings?: () => void;
+  configLocked?: boolean;
   disabledReason?: string | null;
   preflight?: RunPreflightState;
   /** Tools whose write a cancelled run left unknown; Start waits for a check. */
@@ -201,7 +203,8 @@ export function SuiteRunReviewContent({
   onClose,
   onStart,
   saveBeforeRun,
-  onEditSettings,
+  onEditSettings: editSettings,
+  configLocked = isCiOwnedSuite(suite),
   disabledReason: blockedReason,
   preflight,
   uncertainWrites,
@@ -218,6 +221,7 @@ export function SuiteRunReviewContent({
   };
 }) {
   const isCaseRun = caseTitle !== undefined;
+  const onEditSettings = configLocked ? undefined : editSettings;
   const modelFree = !matrix && onlyModelFreeCases(cases);
   const reviewTargets = suiteReviewTargets(suite, environments, hostNamesById);
   const labeledTargets = reviewTargets.map((target) => ({
@@ -587,6 +591,7 @@ export function SuiteRunReviewContent({
             <RunPreflightNotices
               preflight={scopedPreflight}
               disabled={starting}
+              configLocked={configLocked}
               onEditSettings={
                 onEditSettings
                   ? () => {
@@ -673,6 +678,11 @@ export function SuiteRunReviewContent({
             </PreflightNotice>
           ) : !starting && disabledReason && (
             <p role="alert" className="text-xs text-destructive">{disabledReason}</p>
+          )}
+          {scopedPreflight?.orgModelsLoading && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Checking organization models…
+            </p>
           )}
           <Button
             className="w-full"

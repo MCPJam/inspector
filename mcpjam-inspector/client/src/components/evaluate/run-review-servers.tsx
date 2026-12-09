@@ -197,9 +197,6 @@ export function RunReviewServers({
           >
             <div role="alert">
               <p>{manualMessage ?? launchFailure?.message}</p>
-              {failedRef && launchFailure?.detail && (
-                <p>{launchFailure.detail}</p>
-              )}
             </div>
           </PreflightNotice>
         );

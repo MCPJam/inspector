@@ -15,6 +15,7 @@ import {
 import type { EvalSuite, EvalCase } from "../../evals/types";
 import { replaceRunModelSelection } from "../suite-run-inherited-model";
 import type { ModelSelection as SavedModelSelection } from "@mcpjam/sdk/browser";
+import type { ModelDefinition } from "@/shared/types";
 const {
   ensure,
   query,
@@ -24,6 +25,7 @@ const {
   groups,
   projectDefault,
   availableModels,
+  orgConfig,
   useQueries,
   projectServers,
   userReady,
@@ -45,7 +47,8 @@ const {
   projectEnvironments: { value: [] as unknown[] | undefined },
   groups: { value: [] as unknown[] },
   projectDefault: { value: null as { id?: string } | null | undefined },
-  availableModels: { value: [] as Array<{ id: string }> },
+  availableModels: { value: [] as ModelDefinition[], pending: false },
+  orgConfig: { strict: false },
 }));
 // Where each harness client runs; each test sets Start's reason.
 const venueBlock = vi.hoisted(() => ({ reason: null as string | null }));
@@ -92,7 +95,16 @@ vi.mock("@/hooks/useClients", () => ({
   }),
 }));
 vi.mock("@/hooks/use-available-models", () => ({
-  useAvailableModels: () => ({ availableModels: availableModels.value }),
+  useAvailableModels: () => ({
+    availableModels: availableModels.value,
+    pending: availableModels.pending,
+  }),
+}));
+vi.mock("@/hooks/use-hosted-org-model-config", async (original) => ({
+  ...(await original<typeof import("@/hooks/use-hosted-org-model-config")>()),
+  useHostedOrgModelConfig: () => orgConfig.strict
+    ? { aiKeyPolicy: { requireOrgKeys: true }, providers: [] }
+    : undefined,
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useEnsureAdhocEnvironments: () => ensure,
@@ -769,11 +781,12 @@ it("restores explicit run picks over suite client additions and removals", () =>
   first.unmount();
 
   const current = { replacement: model("new-suite"), removed: model("three") };
-  const reopened = renderHook(() => useSuiteRunModelDraft("matrix", current));
+  const reopened = renderHook(() => useSuiteRunModelDraft(
+    "matrix", current, new Set(["replacement", "removed", "edited"]),
+  ));
   expect(reopened.result.current[0]).toEqual({
     replacement: current.replacement,
     edited: model("run-edit"),
-    added: model("run-add"),
   });
 });
 
@@ -793,6 +806,45 @@ beforeEach(() => {
   groups.value = [];
   projectDefault.value = null;
   availableModels.value = [];
+  availableModels.pending = false;
+  orgConfig.strict = false;
+});
+
+it("waits for organization models before showing provider recovery for a tools-locked catalog", () => {
+  orgConfig.strict = true;
+  availableModels.pending = true;
+  availableModels.value = [{
+    id: "openai/gpt-5",
+    name: "GPT-5",
+    provider: "openai",
+    orgProvider: { id: "connection", providerKey: "openai" },
+    hosted: false,
+    catalogObservedAt: 1,
+  }];
+  const review = () => (
+    <SuiteRunReview
+      projectId="project"
+      suite={suite}
+      cases={cases}
+      environments={[{ ...environments[0], modelId: "openai/gpt-5-mini" }]}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+    />
+  );
+  const { rerender } = render(review());
+  expect(screen.getByText("Checking organization models…")).toBeVisible();
+  expect(screen.queryByTestId("preflight-notice")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+
+  availableModels.pending = false;
+  rerender(review());
+  expect(screen.queryByText("Checking organization models…")).not.toBeInTheDocument();
+  expect(screen.getByTestId("preflight-notice")).toHaveTextContent(
+    "This suite needs an organization AI provider",
+  );
+  expect(screen.getByText("Ask an organization admin to add one.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
 });
 
 it("launches saved pairings without a temporary-environment flag or capability probe", async () => {
@@ -1117,7 +1169,7 @@ describe("a suite without environments", () => {
       },
     ];
     projectDefault.value = { id: "cfg-mcpjam" };
-    availableModels.value = [{ id: "haiku" }];
+    availableModels.value = [{ id: "haiku", name: "Haiku", provider: "anthropic", hosted: false }];
   });
 
   // Its cells run on the server group picked here, not on the servers the

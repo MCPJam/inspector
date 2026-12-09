@@ -19,7 +19,11 @@ const draftSchema = z.record(
   }).nullable(),
 );
 
-export function useSuiteRunModelDraft(key: string | null, defaults: Record<string, ModelSelection>) {
+export function useSuiteRunModelDraft(
+  key: string | null,
+  defaults: Record<string, ModelSelection>,
+  availableHostIds?: ReadonlySet<string>,
+) {
   const [draft, setDraft] = useState<z.infer<typeof draftSchema> | null>(() => {
     if (!key) return null;
     try {
@@ -32,6 +36,7 @@ export function useSuiteRunModelDraft(key: string | null, defaults: Record<strin
   });
   const selections: Record<string, RunModelSelection> = { ...defaults };
   for (const [id, model] of Object.entries(draft ?? {})) {
+    if (availableHostIds && !availableHostIds.has(id)) continue;
     if (model === null) delete selections[id];
     else selections[id] = model;
   }
@@ -39,6 +44,7 @@ export function useSuiteRunModelDraft(key: string | null, defaults: Record<strin
     // Record only run-specific picks and removals, so untouched rows follow the suite.
     const next = picks && Object.fromEntries(
       Object.keys({ ...defaults, ...draft, ...picks })
+        .filter((id) => !availableHostIds || availableHostIds.has(id))
         .filter((id) => picks[id] !== defaults[id] || (!picks[id] && draft?.[id] === null))
         .map((id) => [id, picks[id] ?? null]),
     );
