@@ -346,14 +346,10 @@ export async function createInteractiveAuthorizationSession(options?: {
       return;
     }
 
-    const stateValues = requestUrl.searchParams.getAll("state");
-    if (
-      pendingResolve &&
-      (activeExpectedState === undefined ||
-        stateValues.length === 0 ||
-        stateValues.includes(activeExpectedState))
-    ) {
-      recordActiveCallbackStateCount?.(stateValues.length);
+    if (pendingResolve) {
+      recordActiveCallbackStateCount?.(
+        requestUrl.searchParams.getAll("state").length,
+      );
     }
 
     const oauthError = requestUrl.searchParams.get("error");
