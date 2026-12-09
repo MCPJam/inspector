@@ -82,6 +82,9 @@ const ALLOWED = new Set(
     join(serverDir, "routes", "web", "mcpjam-agent.ts"),
     join(serverDir, "routes", "v1", "agent.ts"),
     join(serverDir, "services", "evals", "route-helpers.ts"),
+    // Anonymous live calls: a credential-free connection built from the
+    // address alone, so it cannot go through `createAuthorizedManager`.
+    join(serverDir, "services", "mock", "anonymous-forward.ts"),
   ].map((p) => resolve(p))
 );
 

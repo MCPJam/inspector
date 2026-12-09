@@ -17,6 +17,7 @@
 import { HOSTED_MODE, MCPJAM_HOSTED_ORIGIN } from "../../config.js";
 import type { ManagerCallerContext } from "../../routes/web/auth.js";
 import { mockRouteAddress } from "../../../shared/mock-address.js";
+import type { AnonymousLiveCalls } from "./anonymous-forward.js";
 import { resolveMockToken } from "./auth-backend.js";
 import type { ResolvedMock } from "./backend.js";
 import { MockRefusal, mockRefusalResponse, type MockRefusalKind } from "./refusal.js";
@@ -32,6 +33,8 @@ export interface AdmittedCaller {
   /** The bearer the backend's functions take for this caller; empty for an anonymous one. */
   bearerToken: string;
   auth?: MockAuthHost;
+  /** An anonymous caller only: the tools the backend allows to call the real server, and where. */
+  liveCalls?: AnonymousLiveCalls;
 }
 
 export interface MockTokenDoor {
@@ -79,11 +82,16 @@ export async function admitAnonymous(
   mockId: string,
   answerFor: typeof anonymousSignIn = anonymousSignIn,
 ): Promise<AdmittedCaller | Response> {
-  const { descriptor, resolved } = await answerFor(mockId);
+  const { descriptor, resolved, liveCalls } = await answerFor(mockId);
   // No sign-in to ask for: the mock wants a person's own key, as before.
   if (!descriptor.signIn) throw new MockRefusal("unauthorized");
   const { resourceMetadata } = urlsOrRefuse(mockId);
-  if (resolved) return { resolved, caller: {}, bearerToken: "", auth: { caller: undefined, resourceMetadata } };
+  if (resolved) {
+    // A listed tool calls the real server only when the backend allowed it (I9).
+    const anonymousLiveCallAllowed = (tool: string) => liveCalls?.tools.has(tool) === true;
+    const auth = { caller: undefined, resourceMetadata, anonymousLiveCallAllowed };
+    return { resolved, caller: {}, bearerToken: "", auth, ...(liveCalls && { liveCalls }) };
+  }
   // `on-connect`: the body is read first, so a client older than sign-in
   // discovery gets the revision error rather than a challenge it cannot follow.
   const decision = decideMockAuth({
