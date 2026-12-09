@@ -95,7 +95,7 @@ describe("useConformanceServerData", () => {
       serverId: "srv_1",
       defaultChecks: { protocol: ["ping"], oauth: false },
       defaultAdvice: { tasksAdvice: [] },
-      defaultInputs: { promptOverrides: {} },
+      defaultInputs: { promptOverrides: {}, tasksOverrides: {} },
     });
   });
   it("round-trips special JSON keys for every probe through the Convex boundary", async () => {
@@ -119,6 +119,7 @@ describe("useConformanceServerData", () => {
         inputResponses: JSON.stringify(json),
       },
       promptOverrides: {},
+      tasksOverrides: {},
     };
     save.mockImplementationOnce(async (args) => {
       expect(() => convexToJson(args)).not.toThrow();
@@ -158,6 +159,105 @@ describe("useConformanceServerData", () => {
       },
     });
   });
+  it("saves each Tasks check's own tool to Convex, loads it back and reloads it in a new browser", async () => {
+    const json = { filter: { $gt: 5 }, año: 2026 };
+    const answers = { name: { action: "accept", content: { name: "Ada" } } };
+    const tasksOverrides = {
+      "tasks-undeclared-creation-refused": { toolName: "hello" },
+      "tasks-inline-result": { toolName: "finish", arguments: json },
+      "tasks-update-ack-shape": { toolName: "ask", inputResponses: answers },
+      // No tool chosen yet: the backend refuses a blank tool, so it is left out.
+      "tasks-ttl-shape": { toolName: " " },
+    };
+    const saved = {
+      "tasks-undeclared-creation-refused": { toolName: "hello" },
+      "tasks-inline-result": {
+        toolName: "finish",
+        arguments: JSON.stringify(json),
+      },
+      "tasks-update-ack-shape": {
+        toolName: "ask",
+        inputResponses: JSON.stringify(answers),
+      },
+    };
+    const firstBrowser = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      await firstBrowser.result.current.saveDefaults!("alpha", {}, {
+        tasksProbe: { toolName: "task" },
+        tasksOverrides,
+      });
+    });
+    expect(() => convexToJson(save.mock.calls[0][0])).not.toThrow();
+    expect(save.mock.calls[0][0].defaultInputs).toEqual({
+      tasksProbe: { toolName: "task" },
+      promptOverrides: {},
+      tasksOverrides: saved,
+    });
+    firstBrowser.unmount();
+
+    const { "tasks-ttl-shape": _blank, ...kept } = tasksOverrides;
+    const stored = { ...row, defaultInputs: { tasksOverrides: saved } };
+    client.query.mockResolvedValue(stored);
+    const secondBrowser = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      expect(
+        (await secondBrowser.result.current.loadDefaults("alpha")).inputs,
+      ).toEqual({ tasksOverrides: kept });
+    });
+    expect(secondBrowser.result.current.inputsByServer.alpha).toEqual({
+      tasksOverrides: kept,
+    });
+    // Another browser changes one pick and removes the rest.
+    queries.mockReturnValue({
+      "proj_1:srv_1": {
+        ...row,
+        defaultInputs: {
+          tasksOverrides: { "tasks-inline-result": { toolName: "other" } },
+        },
+      },
+    });
+    secondBrowser.rerender();
+    expect(secondBrowser.result.current.inputsByServer.alpha).toEqual({
+      tasksOverrides: { "tasks-inline-result": { toolName: "other" } },
+    });
+    queries.mockReturnValue({
+      "proj_1:srv_1": { ...row, defaultInputs: { tasksOverrides: {} } },
+    });
+    secondBrowser.rerender();
+    expect(secondBrowser.result.current.inputsByServer.alpha).toEqual({});
+  });
+  it("keeps a saved Tasks pick for a check this build does not know and saves it back", async () => {
+    const saved = { "tasks-check-from-a-newer-build": { toolName: "hello" } };
+    client.query.mockResolvedValue({
+      ...row,
+      defaultInputs: { tasksOverrides: saved },
+    });
+    const { result } = renderHook(() => useConformanceServerData(props));
+    let loaded: Awaited<ReturnType<typeof result.current.loadDefaults>>;
+    await act(async () => {
+      loaded = await result.current.loadDefaults("alpha");
+    });
+    await act(async () => {
+      await result.current.saveDefaults!("alpha", {}, loaded.inputs);
+    });
+    expect(save.mock.calls[0][0].defaultInputs.tasksOverrides).toEqual(saved);
+  });
+  it("refuses to load a saved Tasks pick whose inputs are not JSON objects", async () => {
+    client.query.mockResolvedValue({
+      ...row,
+      defaultInputs: {
+        tasksOverrides: {
+          "tasks-inline-result": { toolName: "finish", arguments: "[1]" },
+        },
+      },
+    });
+    const { result } = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      await expect(result.current.loadDefaults("alpha")).rejects.toThrow(
+        "Could not load your saved inputs. Try again.",
+      );
+    });
+  });
   it("saves the prompt pick to Convex with JSON text arguments and loads it back", async () => {
     const checkId = "prompt-embedded-resource-uri-valid";
     const promptArguments = Object.fromEntries([
@@ -183,7 +283,10 @@ describe("useConformanceServerData", () => {
       });
     });
     expect(() => convexToJson(save.mock.calls[0][0])).not.toThrow();
-    expect(save.mock.calls[0][0].defaultInputs).toEqual(encodedInputs);
+    expect(save.mock.calls[0][0].defaultInputs).toEqual({
+      ...encodedInputs,
+      tasksOverrides: {},
+    });
     firstBrowser.unmount();
 
     client.query.mockResolvedValue({ ...row, defaultInputs: encodedInputs });
@@ -208,7 +311,10 @@ describe("useConformanceServerData", () => {
     await act(async () => {
       await result.current.saveDefaults!("alpha", {}, {});
     });
-    expect(save.mock.calls[0][0].defaultInputs).toEqual({ promptOverrides: {} });
+    expect(save.mock.calls[0][0].defaultInputs).toEqual({
+      promptOverrides: {},
+      tasksOverrides: {},
+    });
   });
   it("distinguishes a missing row from a failed read", async () => {
     const { result } = renderHook(() => useConformanceServerData(props));

@@ -521,7 +521,7 @@ describe("Tasks per-check settings", () => {
       ).inputResponses,
     ).toBeUndefined();
   });
-  it("keeps unselected overrides through storage and reads old defaults with their answers", () => {
+  it("keeps unselected overrides for this session, never writes them to storage, and reads old defaults with their answers", () => {
     const probes = {
       tasksProbe,
       tasksOverrides: {
@@ -541,7 +541,25 @@ describe("Tasks per-check settings", () => {
         ),
       ),
     );
-    expect(readStoredProbes("overrides-test").tasksOverrides).toEqual(
+    expect(
+      store.result.current.probesFor("overrides-test").tasksOverrides,
+    ).toEqual(probes.tasksOverrides);
+    expect(
+      window.localStorage.getItem(
+        "mcpjam.conformance.probes.v1:overrides-test",
+      ),
+    ).toBeNull();
+    // With a suite default, the entry holds the default and no overrides.
+    act(() => store.result.current.setProbes("default-test", probes));
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:default-test"),
+    ).toBe(JSON.stringify({ tasksProbe }));
+    // An entry an older build wrote is still read, to move it to the server.
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:legacy-test",
+      JSON.stringify({ tasksProbe, tasksOverrides: probes.tasksOverrides }),
+    );
+    expect(readStoredProbes("legacy-test").tasksOverrides).toEqual(
       probes.tasksOverrides,
     );
     window.localStorage.setItem(

@@ -34,12 +34,20 @@ export type StoredConformanceProbe = Omit<
   inputResponses?: string;
   scope?: string;
 };
+/** Each Tasks check's own tool and input answers, keyed by check id. */
+export type StoredTasksOverrides = Record<
+  string,
+  Pick<StoredConformanceProbe, "toolName" | "arguments" | "inputResponses">
+>;
 export type StoredConformanceProbes = Partial<
   Record<
-    Exclude<keyof ConformanceProbes, "promptOverrides">,
+    Exclude<keyof ConformanceProbes, "promptOverrides" | "tasksOverrides">,
     StoredConformanceProbe
   >
-> & { promptOverrides?: StoredPromptOverrides };
+> & {
+  promptOverrides?: StoredPromptOverrides;
+  tasksOverrides?: StoredTasksOverrides;
+};
 
 // JSON strings preserve tool-defined keys that Convex object fields cannot hold.
 export function encodeStoredProbes(
@@ -62,6 +70,21 @@ export function encodeStoredProbes(
   }
   // Always sent, so a save with no picks clears the stored ones.
   stored.promptOverrides = encodeStoredPromptOverrides(inputs.promptOverrides);
+  stored.tasksOverrides = {};
+  for (const [checkId, probe] of Object.entries(inputs.tasksOverrides ?? {})) {
+    // The backend refuses a blank tool: a check with no tool chosen yet is
+    // not saved, and reads as "Use suite default" next time.
+    if (!probe?.toolName.trim()) continue;
+    stored.tasksOverrides[checkId] = {
+      toolName: probe.toolName,
+      ...(probe.arguments !== undefined
+        ? { arguments: JSON.stringify(probe.arguments) }
+        : {}),
+      ...(probe.inputResponses !== undefined
+        ? { inputResponses: JSON.stringify(probe.inputResponses) }
+        : {}),
+    };
+  }
   return stored;
 }
 export function decodeStoredProbes(
@@ -92,6 +115,24 @@ export function decodeStoredProbes(
     );
     if (Object.keys(promptOverrides).length > 0)
       inputs.promptOverrides = promptOverrides;
+    // A check id this build does not know is kept, so saving does not erase it.
+    const tasksOverrides: Record<string, ConformanceProbe> = {};
+    for (const [checkId, probe] of Object.entries(
+      stored.tasksOverrides ?? {},
+    )) {
+      tasksOverrides[checkId] = {
+        toolName: probe.toolName,
+        ...(probe.arguments !== undefined
+          ? { arguments: parseObject(probe.arguments) }
+          : {}),
+        ...(probe.inputResponses !== undefined
+          ? { inputResponses: parseObject(probe.inputResponses) }
+          : {}),
+      };
+    }
+    if (Object.keys(tasksOverrides).length > 0)
+      inputs.tasksOverrides =
+        tasksOverrides as ConformanceProbes["tasksOverrides"];
     return inputs;
   } catch {
     // Report a failed read without exposing input contents or using partial inputs.

@@ -17,9 +17,9 @@
  * server that uses the Tasks extension no tool says it creates a task, so
  * without one those checks could not run either.
  *
- * Protocol defaults for saved servers live in Convex; their drafts stay in
- * session. Tasks defaults and overrides, and the advice's own log tool, also
- * persist in browser storage.
+ * Defaults for saved servers live in Convex, each Tasks check's own tool
+ * included; their drafts stay in session. The Tasks suite default and the
+ * advice's own log tool also persist in browser storage.
  */
 import { useCallback, useRef, useState } from "react";
 import {
@@ -119,6 +119,8 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     const raw = window.localStorage.getItem(STORAGE_PREFIX + serverName);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    // Read only: an older build kept each Tasks check's tool here. The next
+    // save moves them to the server and this entry is written without them.
     const tasksOverrides: NonNullable<ConformanceProbes["tasksOverrides"]> = {};
     if (isRecord(parsed.tasksOverrides))
       for (const [id, value] of Object.entries(parsed.tasksOverrides)) {
@@ -156,7 +158,6 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
     const key = STORAGE_PREFIX + serverName;
     if (
       PROBE_KEYS.every((name) => !probes[name]) &&
-      !Object.keys(probes.tasksOverrides ?? {}).length &&
       !probes.logLevelOverride &&
       !probes.loggingCapabilityProbe
     ) {
@@ -166,7 +167,6 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
         key,
         JSON.stringify({
           tasksProbe: probes.tasksProbe,
-          tasksOverrides: probes.tasksOverrides,
           logLevelOverride: probes.logLevelOverride,
           loggingCapabilityProbe: probes.loggingCapabilityProbe,
         }),
