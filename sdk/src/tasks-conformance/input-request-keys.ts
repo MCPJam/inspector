@@ -100,8 +100,6 @@ export interface InputKeyFindings {
   comparedKeys: string[];
   /** Keys whose answer the server acknowledged. */
   deliveredKeys: string[];
-  /** Answered keys that a later `tasks/get` no longer showed. */
-  goneKeys: string[];
   /** The last `tasks/get` answer showed a finished task. */
   ended: boolean;
   /** The first key that held two different requests. */
@@ -129,13 +127,13 @@ export function findInputKeyProblems(
   const shownIn = new Map<string, number>();
   /** Answered keys, each with the request it held when the answer went in. */
   const delivered = new Map<string, unknown>();
+  /** Answered keys that a later `tasks/get` no longer showed. */
   const gone = new Set<string>();
   const findings: InputKeyFindings = {
     reads: 0,
     keys: [],
     comparedKeys: [],
     deliveredKeys: [],
-    goneKeys: [],
     ended: false,
   };
   const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
@@ -177,7 +175,6 @@ export function findInputKeyProblems(
     (key) => (shownIn.get(key) ?? 0) > 1
   );
   findings.deliveredKeys = [...delivered.keys()];
-  findings.goneKeys = [...gone];
   return findings;
 }
 
@@ -285,9 +282,12 @@ function oneRequestResult(
   const early = withoutInputRequests(id, context, observation);
   if (early) return early;
   if (findings.comparedKeys.length === 0) {
+    const shown = findings.keys.map(quote).join(", ");
     return couldNotRun(
       id,
-      `only one tasks/get answer showed ${findings.keys.map(quote).join(", ")}, so there was no second answer to compare the request with`,
+      observation.pollError === undefined
+        ? `only one tasks/get answer showed ${shown}, so there was no second answer to compare the request with`
+        : `polling task ${context.createdTaskId} failed after one tasks/get answer showed ${shown}, so there was no second answer to compare the request with: ${errorMessage(observation.pollError)}`,
       { keys: findings.keys }
     );
   }
@@ -333,8 +333,22 @@ function answerNotFollowed(
       { answered: findings.deliveredKeys }
     );
   }
-  const requested = inputLeg?.requested ?? findings.keys;
-  if (inputLeg?.outcome === "update-rejected") {
+  if (!inputLeg) {
+    // The task never stayed waiting, so no answer was sent. That is not a
+    // setup problem: say what stopped the read instead.
+    const shown = findings.keys.map(quote).join(", ");
+    return couldNotRun(
+      id,
+      pollError !== undefined
+        ? `polling task ${createdTaskId} failed before an answer to ${shown} could be sent: ${errorMessage(pollError)}`
+        : findings.ended
+          ? `task ${createdTaskId} finished before an answer to ${shown} could be sent, so no key was answered`
+          : `task ${createdTaskId} did not stay waiting for input within ${operations.config.pollTimeoutMs}ms, so no answer to ${shown} was sent`,
+      { requested: findings.keys }
+    );
+  }
+  const requested = inputLeg.requested;
+  if (inputLeg.outcome === "update-rejected") {
     // Answers that cannot fit what the task asked for are the caller's setup
     // to fix; either way no response was delivered, so there is no key to
     // watch afterwards.
@@ -353,7 +367,7 @@ function answerNotFollowed(
           { requested, answered: inputLeg.answered }
         );
   }
-  if (inputLeg?.outcome === "updated") {
+  if (inputLeg.outcome === "updated") {
     return couldNotRun(
       id,
       "tasks/update was not acknowledged with a result object, so it is unknown whether the answer was delivered",
@@ -361,7 +375,7 @@ function answerNotFollowed(
     );
   }
   const message =
-    inputLeg?.outcome === "no-matching-responses"
+    inputLeg.outcome === "no-matching-responses"
       ? ANSWERS_UNMATCHED_MESSAGE
       : ANSWERS_MISSING_MESSAGE;
   return couldNotRun(id, message, {

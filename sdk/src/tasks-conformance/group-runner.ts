@@ -783,9 +783,11 @@ export class TaskGroupRunner extends TaskOperations {
           this.config.signal?.throwIfAborted();
           await runReadChecks(context);
           this.config.signal?.throwIfAborted();
-          await runMutationChecks(context);
-          this.config.signal?.throwIfAborted();
+          // Before the mutation checks: `tasks-cancel-ack-shape` cancels the
+          // task, and a cancelled task no longer shows its input requests.
           await runInputRequestKeyChecks(context);
+          this.config.signal?.throwIfAborted();
+          await runMutationChecks(context);
           this.config.signal?.throwIfAborted();
 
           // Which of these the `mcp-tasks` profile scores. A check outside the

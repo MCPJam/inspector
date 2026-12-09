@@ -12,6 +12,8 @@ import type {
   MCPTasksCheckResult,
 } from "../../src/tasks-conformance/index.js";
 import type { TaskCheckContext } from "../../src/tasks-conformance/check-context.js";
+import { TaskGroupRunner } from "../../src/tasks-conformance/group-runner.js";
+import { normalizeMCPTasksConformanceConfig } from "../../src/tasks-conformance/validation.js";
 import {
   findInputKeyProblems,
   readInputKeyTimeline,
@@ -104,15 +106,19 @@ async function run(
     },
   });
   closers.push(fixture.close);
+  const { failReadsFrom, ...config } = overrides as { failReadsFrom?: number };
   const result = await new MCPTasksConformanceTest({
-    url: fixture.url,
+    url:
+      failReadsFrom === undefined
+        ? fixture.url
+        : await failingReads(fixture.url, failReadsFrom),
     mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
     timeout: 10_000,
     toolName: TASK_TOOL_NAME,
     pollTimeoutMs: 1_500,
     checkIds,
     __newChecks: true,
-    ...overrides,
+    ...config,
   } as never).run();
   return new Map(result.checks.map((entry) => [entry.id, entry]));
 }
@@ -125,6 +131,56 @@ async function loginWall(): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   closers.push(() => new Promise((resolve) => server.close(() => resolve())));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+}
+
+/**
+ * Stands in front of a fixture and answers every `tasks/get` from the
+ * `failFrom`-th on with a JSON-RPC error. Everything else passes through.
+ */
+async function failingReads(target: string, failFrom: number): Promise<string> {
+  let reads = 0;
+  const server = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const body = Buffer.concat(chunks);
+    let message: { id?: unknown; method?: unknown } = {};
+    try {
+      message = JSON.parse(body.toString("utf8"));
+    } catch {
+      // Not JSON: pass it through.
+    }
+    if (message.method === "tasks/get" && (reads += 1) >= failFrom) {
+      res.writeHead(200, { "content-type": "application/json" }).end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32603, message: "task store offline" },
+        })
+      );
+      return;
+    }
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(req.headers)) {
+      if (typeof value === "string" && name !== "host" && name !== "content-length") {
+        headers.set(name, value);
+      }
+    }
+    const answer = await fetch(target, {
+      method: req.method,
+      headers,
+      ...(body.length > 0 ? { body } : {}),
+    });
+    const passed: Record<string, string> = {};
+    answer.headers.forEach((value, name) => {
+      if (name !== "content-length" && name !== "content-encoding" && name !== "transfer-encoding") {
+        passed[name] = value;
+      }
+    });
+    res.writeHead(answer.status, passed).end(Buffer.from(await answer.arrayBuffer()));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  closers.push(() => new Promise((resolve) => server.close(() => resolve())));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}${new URL(target).pathname}`;
 }
 
 const grade = (entry: MCPTasksCheckResult | undefined) =>
@@ -177,7 +233,6 @@ describe("the record the input key checks read", () => {
       keys: ["name"],
       comparedKeys: ["name"],
       deliveredKeys: ["name"],
-      goneKeys: ["name"],
       ended: true,
     });
     expect(findings.swapped).toBeUndefined();
@@ -203,14 +258,15 @@ describe("the record the input key checks read", () => {
 
   it("finds a key that holds another request right after its answer", () => {
     const findings = findInputKeyProblems([read(FIRST), answered, read(OTHER)]);
-    expect(findings.reused).toMatchObject({ key: "name", how: "new-request" });
     expect(findings.swapped).toMatchObject({ key: "name", afterAnswer: true });
+    expect(findings.reused).toMatchObject({ key: "name", how: "new-request" });
   });
 
-  it("does not call a key reused when no answer was delivered for it", () => {
+  it("does not call the same request shown again after a read without it a second request", () => {
     const findings = findInputKeyProblems([read(FIRST), read({}, "working"), read(FIRST)]);
-    expect(findings.reused).toBeUndefined();
     expect(findings.swapped).toBeUndefined();
+    // No answer was delivered for it, so it is not a reused key either.
+    expect(findings.reused).toBeUndefined();
   });
 });
 
@@ -248,6 +304,41 @@ describe("tasks-input-request-key-one-request", () => {
     expect(entry?.error?.message).toContain("only one tasks/get answer");
   });
 
+  it("could not run, naming the polling error, when the second read fails", async () => {
+    const entry = (await run([waits(), DONE], [ONE_REQUEST], { failReadsFrom: 2 })).get(ONE_REQUEST);
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.error?.message).toContain("failed after one tasks/get answer");
+    expect(entry?.error?.message).toContain("task store offline");
+  });
+
+  it("reads the keys before tasks-cancel-ack-shape cancels the task, when one group runs both", async () => {
+    const CANCEL: MCPTasksCheckId = "tasks-cancel-ack-shape";
+    // Waits for input until it is cancelled, then no longer asks for anything.
+    const phases: TaskPhase[] = [
+      { status: "input_required", inputRequests: FIRST, awaitCancel: true, polls: 0, pollIntervalMs: 5 },
+      { status: "cancelled", statusMessage: "Cancelled at the client's request." },
+    ];
+    const fixture = await serveExtensionTasksFixture({ tools: { [TASK_TOOL_NAME]: taskTool(phases) } });
+    closers.push(fixture.close);
+    // A full run plans the cancel check its own task. The group runner is what
+    // orders the two on one task, so this drives it directly.
+    const result = await new TaskGroupRunner({
+      ...normalizeMCPTasksConformanceConfig({
+        url: fixture.url,
+        mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
+        timeout: 10_000,
+        pollTimeoutMs: 1_500,
+        checkIds: [ONE_REQUEST, CANCEL],
+        __newChecks: true,
+      } as never),
+      toolName: TASK_TOOL_NAME,
+    }).run();
+    const checks = new Map(result.checks.map((entry) => [entry.id, entry]));
+    expect(fixture.tasks()).toHaveLength(1);
+    expect([grade(checks.get(ONE_REQUEST)), checks.get(ONE_REQUEST)?.error?.message]).toEqual(["passed", undefined]);
+    expect(checks.get(ONE_REQUEST)?.details).toMatchObject({ keys: ["name"] });
+    expect(grade(checks.get(CANCEL))).toBe("passed");
+  });
 });
 
 describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id) => {
@@ -255,6 +346,19 @@ describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id
     const entry = (await run(neverAsks(), [id])).get(id);
     expect(grade(entry)).toBe("not-applicable");
     expect(entry?.error?.message).toContain("never asked for input");
+  });
+
+  it("could not run when the task neither finishes nor asks for input before the poll deadline", async () => {
+    const entry = (await run([{ ...WORKING, polls: 1_000_000 }, DONE], [id], { pollTimeoutMs: 300 })).get(id);
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.error?.message).toContain("neither finished nor asked for input within 300ms");
+  });
+
+  it("could not run, naming the polling error, when tasks/get fails before the task asks for input", async () => {
+    const entry = (await run(neverAsks(), [id], { failReadsFrom: 1 })).get(id);
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.error?.message).toContain("failed before it asked for input");
+    expect(entry?.error?.message).toContain("task store offline");
   });
 
   it("W1: could not run behind a login wall", async () => {
@@ -373,6 +477,26 @@ describe("tasks-input-request-key-not-reused", () => {
     const unmatched = await result(defaultTaskPhases(), { inputResponses: { city: ANSWER.name } });
     expect(grade(unmatched)).toBe("could-not-run");
     expect(unmatched?.error?.message).toContain("did not match any key");
+  });
+
+  it("could not run, naming the polling error and not the setup, when the second read fails", async () => {
+    const entry = await result([waits(), DONE], { ...answers, failReadsFrom: 2 });
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.error?.message).toContain("polling task ext-task-1 failed before an answer");
+    expect(entry?.error?.message).toContain("task store offline");
+    expect(entry?.error?.message).not.toContain("Add answers in setup");
+    expect(entry?.details).not.toHaveProperty("missingInput");
+  });
+
+  it("could not run, without blaming the setup, when the task stops asking before an answer is sent", async () => {
+    const asksOnce: TaskPhase = { status: "input_required", inputRequests: FIRST, pollIntervalMs: 5 };
+    const finished = await result([asksOnce, DONE]);
+    expect(grade(finished)).toBe("could-not-run");
+    expect(finished?.error?.message).toContain("finished before an answer");
+    const stuck = await result([asksOnce, { ...WORKING, polls: 1_000_000 }, DONE], { ...answers, pollTimeoutMs: 300 });
+    expect(grade(stuck)).toBe("could-not-run");
+    expect(stuck?.error?.message).toContain("did not stay waiting for input within 300ms");
+    expect(stuck?.details).not.toHaveProperty("missingInput");
   });
 
   it("could not run when the task does not finish after the answer", async () => {
