@@ -1,8 +1,7 @@
 /**
- * Usage events for activity on this worker that never reaches `/api/v1`:
- * which agents connect, which skills they read, and which requests the worker
- * refuses before the Platform API. Everything that reaches the API is counted
- * there instead (`api_v1_request_completed`).
+ * Usage events for first contact, skill reads, auth rejections and tool
+ * outcomes on the Worker. Downstream HTTP requests are counted independently
+ * by `api_v1_request_completed`.
  *
  * Sent straight to PostHog's capture endpoint inside `ctx.waitUntil`, so a
  * request never waits on it and a PostHog outage cannot fail one. Off unless
@@ -19,6 +18,7 @@ import {
   telemetryRecord,
 } from "@mcpjam/sdk/internal/telemetry";
 import { SKILLS_BUNDLE_ENTRIES } from "./generated/SkillsBundle.generated.js";
+import type { ToolCompletion } from "./tool-outcomes.js";
 
 const POSTHOG_CAPTURE_URL = "https://us.i.posthog.com/i/v0/e/";
 const CLIENT_INFO_META_KEY = "io.modelcontextprotocol/clientInfo";
@@ -36,7 +36,8 @@ const MAX_INSPECTED_BODY_BYTES = 64 * 1024;
 export type WorkerEvent =
   | "mcp_session_started"
   | "mcp_skill_read"
-  | "mcp_request_rejected";
+  | "mcp_request_rejected"
+  | "mcp_tool_call_completed";
 
 /** What one `/mcp` request says about its client, read from its body. */
 export type McpRequestFacts = {
@@ -144,7 +145,7 @@ export async function readMcpRequestFacts(
   };
 }
 
-type Properties = Record<string, string | boolean>;
+type Properties = Record<string, string | boolean | number>;
 
 export interface WorkerAnalytics {
   capture(
@@ -218,6 +219,7 @@ export type McpCaller = {
   /** The agent's own name, for the launcher label on what it starts. */
   clientName?: string;
   onGuestMintFailed(): void;
+  onToolCompletion(event: ToolCompletion): void;
 };
 
 /**
@@ -248,6 +250,11 @@ export function recordMcpRequest(
   }
   return {
     ...(facts.clientName ? { clientName: facts.clientName } : {}),
+    onToolCompletion: (event) =>
+      analytics.capture("mcp_tool_call_completed", distinctId, {
+        ...shared,
+        ...event,
+      }),
     onGuestMintFailed: () =>
       analytics.capture("mcp_request_rejected", distinctId, {
         ...shared,

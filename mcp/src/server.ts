@@ -32,6 +32,7 @@ import {
 import { resolveCallerFeatures } from "@mcpjam/sdk/internal/mcp-surface";
 import { GUEST_ISSUER } from "./auth.js";
 import type { McpCaller } from "./analytics.js";
+import { ToolOutcomeServer } from "./tool-outcomes.js";
 import { mintGuestToken, type GuestMintFailure } from "./guestMint.js";
 
 const SERVER_INFO = {
@@ -219,7 +220,7 @@ async function buildServer(
   const clientIp =
     ctx.requestInfo?.headers.get("cf-connecting-ip") ?? undefined;
 
-  const server = new McpServer(SERVER_INFO, {
+  const serverOptions = {
     // The MCP equivalent of the hosted agent's prompt rule: this worker has no
     // system prompt of its own, so `instructions` is the only place it can
     // tell a model what to do with the URLs it hands back.
@@ -232,7 +233,10 @@ async function buildServer(
     // The workerd default already resolves to this eval-free validator; passing
     // it explicitly pins that choice regardless of how the bundle is built.
     jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
-  });
+  };
+  const server = caller
+    ? new ToolOutcomeServer(SERVER_INFO, serverOptions, caller.onToolCompletion)
+    : new McpServer(SERVER_INFO, serverOptions);
 
   // The calling agent's own name, from the request this server was built for.
   // `requestInfo` is optional on the context type (stdio serving never sets
@@ -267,7 +271,10 @@ async function buildServer(
     features,
   };
 
-  const registrar = createSessionToolRegistrar(server);
+  const registrar = createSessionToolRegistrar(
+    server,
+    server instanceof ToolOutcomeServer ? server.registeredTools : undefined
+  );
   registerShowServersTool(registrar, toolContext);
   registerPlatformCatalogTools(registrar, toolContext);
 

@@ -290,7 +290,131 @@ describe("worker usage events", () => {
       },
     });
   });
+
+  it.each(["legacy", "modern"])(
+    "counts a successful signed-in tool call once on %s HTTP",
+    async (era) => {
+      const { captured, ctx, settle } = harness();
+      const projectRequests = mockListProjects(Response.json({ items: [] }));
+      const modern = era === "modern";
+      const request = mcpRequest("tools/call", {
+        name: "list_projects",
+        arguments: {},
+        ...(modern ? {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        } : {}),
+      }, await authkitToken());
+      if (modern) {
+        request.headers.set("mcp-protocol-version", "2026-07-28");
+        request.headers.set("mcp-method", "tools/call");
+        request.headers.set("mcp-name", "list_projects");
+      }
+      const response = await worker.fetch(request, makeEnv(), ctx);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("structuredContent");
+      await settle();
+      expect(projectRequests()).toBe(1);
+      expect(captured).toHaveLength(1);
+      expect(captured[0]).toMatchObject({
+        event: "mcp_tool_call_completed",
+        distinct_id: "user_123",
+        properties: {
+          source: "mcp_worker",
+          environment: "prod",
+          is_guest: false,
+          tool_name: "list_projects",
+          outcome: "ok",
+          duration_ms: expect.any(Number),
+        },
+      });
+    }
+  );
+
+  it("counts tool validation and Platform API errors inside HTTP 200", async () => {
+    const { captured, ctx, settle } = harness();
+    const sensitive = "analytics-test-private-input";
+    const projectRequests = mockListProjects(
+      Response.json({ error: { code: "NOT_FOUND", message: sensitive } }, { status: 404 })
+    );
+    const token = await authkitToken();
+    for (const args of [{ organizationId: { private: sensitive } }, {}]) {
+      const response = await worker.fetch(
+        mcpRequest("tools/call", { name: "list_projects", arguments: args }, token),
+        makeEnv(),
+        ctx
+      );
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('"isError":true');
+    }
+    await settle();
+    expect(projectRequests()).toBe(1);
+    expect(captured.map(({ event }) => event)).toEqual([
+      "mcp_tool_call_completed", "mcp_tool_call_completed",
+    ]);
+    expect(captured.map(({ properties }) => [properties.outcome, properties.error_category]))
+      .toEqual([["error", "dispatch"], ["error", "platform_api"]]);
+    expect(JSON.stringify(captured)).not.toContain(sensitive);
+  });
+
+  it("records a guest mint failure as a tool outcome and an auth rejection", async () => {
+    const { captured, ctx, settle } = harness();
+    const mintUrl = "https://staging.mcpjam.com/api/web/guest-token";
+    const fallback = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((target, init) =>
+      String(target) === mintUrl
+        ? Promise.resolve(new Response(null, { status: 429 }))
+        : fallback(target, init)
+    );
+    const response = await worker.fetch(
+      mcpRequest("tools/call", { name: "list_projects", arguments: {} }),
+      {
+        ...makeEnv(),
+        MCPJAM_GUEST_ACCESS: "mixed",
+        MCPJAM_GUEST_MINT_URL: mintUrl,
+        MCPJAM_INSPECTOR_SERVICE_TOKEN: "fake-service-token",
+      },
+      ctx
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"isError":true');
+    await settle();
+    expect(captured).toMatchObject([
+      { event: "mcp_request_rejected", properties: { reason: "guest_mint_failed" } },
+      { event: "mcp_tool_call_completed", properties: {
+        is_guest: true, outcome: "error", error_category: "guest_mint",
+      } },
+    ]);
+  });
+
+  it("does not capture an unregistered tool name", async () => {
+    const { captured, ctx, settle } = harness();
+    const response = await worker.fetch(
+      mcpRequest("tools/call", { name: "not-a-registered-tool" }, await authkitToken()),
+      makeEnv(),
+      ctx
+    );
+    expect(await response.text()).toContain("not-a-registered-tool");
+    await settle();
+    expect(captured).toEqual([]);
+  });
 });
+
+function mockListProjects(response: Response): () => number {
+  const fallback = vi.mocked(fetch).getMockImplementation()!;
+  let calls = 0;
+  vi.mocked(fetch).mockImplementation((target, init) => {
+    const url = new URL(target instanceof Request ? target.url : String(target));
+    if (url.pathname === "/api/v1/projects") {
+      calls++;
+      return Promise.resolve(response.clone());
+    }
+    return fallback(target, init);
+  });
+  return () => calls;
+}
 
 describe("readMcpRequestFacts", () => {
   it("reads a 2026 client's identity from the request _meta", async () => {

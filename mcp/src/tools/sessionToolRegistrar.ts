@@ -69,7 +69,8 @@ export interface SessionToolRegistrar {
 }
 
 export function createSessionToolRegistrar(
-  server: McpServer
+  server: McpServer,
+  registeredNames?: Set<string>
 ): SessionToolRegistrar {
   return {
     registerTool<
@@ -84,6 +85,7 @@ export function createSessionToolRegistrar(
       const listed = config.inputSchema
         ? { ...config, inputSchema: withListedInputSchema(config.inputSchema) }
         : config;
+      registeredNames?.add(name);
       if (!ui) {
         return server.registerTool(name, listed, callback);
       }
