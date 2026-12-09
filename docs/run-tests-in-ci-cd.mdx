@@ -138,19 +138,19 @@ jobs:
 
 ### OAuth server (refresh token)
 
-When your server uses OAuth 2.1 with an interactive login or consent page, headless OAuth (`--auth-mode headless`) cannot complete in CI. Instead, obtain a refresh token once locally and let the CLI exchange it on each run:
+When your server uses OAuth 2.1 with an interactive login or consent page, headless OAuth (`--auth-mode headless`) cannot complete in CI. Instead, obtain a refresh token once locally and let `server doctor` exchange it on each run (`--refresh-token` authenticates `server doctor`, `--suite apps`, and `--suite tasks`; `conformance run --suite protocol` currently requires a bearer `--access-token`):
 
 1. Run `npx -y @mcpjam/cli@7.1.0 oauth login --url https://mcp.example.com/mcp --format json` locally and complete the sign-in flow.
 2. Under **Settings** → **Secrets and variables** → **Actions**, save `.credentials.refreshToken` as `MCP_REFRESH_TOKEN` and `.credentials.clientId` as `MCP_CLIENT_ID`. If your OAuth client is confidential, also save its secret as `MCP_CLIENT_SECRET`.
-3. Save this workflow as `.github/workflows/mcpjam-conformance.yml`:
+3. Save this workflow as `.github/workflows/mcpjam-oauth-health.yml`:
 
-```yaml .github/workflows/mcpjam-conformance.yml
-name: MCPJam conformance (OAuth)
+```yaml .github/workflows/mcpjam-oauth-health.yml
+name: MCPJam health check (OAuth)
 on: pull_request
 permissions: {}
 
 jobs:
-  mcp-conformance:
+  mcp-health:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]'
@@ -159,7 +159,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - name: Run MCPJam conformance
+      - name: Check server health
         env:
           MCP_SERVER_URL: https://mcp.example.com/mcp
           MCP_REFRESH_TOKEN: ${{ secrets.MCP_REFRESH_TOKEN }}
@@ -167,20 +167,19 @@ jobs:
           MCP_CLIENT_SECRET: ${{ secrets.MCP_CLIENT_SECRET }}
         run: |-
           if [ -z "$MCP_REFRESH_TOKEN" ] || [ -z "$MCP_CLIENT_ID" ]; then
-            echo "::error::Couldn't run conformance. Add MCP_REFRESH_TOKEN and MCP_CLIENT_ID to GitHub Actions secrets."
+            echo "::error::Couldn't check server health. Add MCP_REFRESH_TOKEN and MCP_CLIENT_ID to GitHub Actions secrets."
             exit 1
           fi
           extra_args=()
           if [ -n "${MCP_CLIENT_SECRET:-}" ]; then
             extra_args+=(--client-secret "$MCP_CLIENT_SECRET")
           fi
-          npx -y @mcpjam/cli@7.1.0 conformance run \
+          npx -y @mcpjam/cli@7.1.0 server doctor \
             --url "$MCP_SERVER_URL" \
-            --suite protocol \
             --refresh-token "$MCP_REFRESH_TOKEN" \
             --client-id "$MCP_CLIENT_ID" \
             "${extra_args[@]}" \
-            --format human
+            --format json
 ```
 
 ### Localhost-only server
