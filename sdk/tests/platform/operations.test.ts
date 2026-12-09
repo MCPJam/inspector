@@ -1450,6 +1450,31 @@ describe("createEvalSuiteOperation", () => {
     expect(body.tests[0]).toMatchObject({ inputAnswers, toolApprovals });
   });
 
+  it("sends a case's failOnToolError to the suite", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+    const input = createEvalSuiteOperation.inputSchema.parse({
+      name: "Recovers",
+      servers: ["echo"],
+      model: "anthropic/claude-haiku-4.5",
+      cases: [
+        {
+          title: "recovers from a tool error",
+          steps: [{ id: "s1", kind: "prompt", prompt: "try it" }],
+          failOnToolError: false,
+        },
+      ],
+    });
+    await createEvalSuiteOperation.execute(input, { client });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([target, init]) =>
+        String(target).endsWith("/eval-suites") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+    const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
+    expect(body.tests[0].failOnToolError).toBe(false);
+  });
+
   it("refuses a case that sets both `checks` and `predicates`", async () => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
     const gate = { mode: "replace", list: [] };
