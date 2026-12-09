@@ -9,6 +9,7 @@ import {
 } from "../ConformanceCheckPicker";
 import {
   OAUTH_ADVICE_CATALOG,
+  OAUTH_CATALOG,
   OAUTH_SCORABLE_CATALOG,
   TASKS_ADVICE_CATALOG,
   protocolAdviceCatalog,
@@ -265,6 +266,13 @@ describe("OAuth checks that do not count", () => {
     expect(withOAuthStep(selection, "oauth_as_endpoints_https", true)).toBe(
       selection,
     );
+  });
+
+  it("cannot turn S091's always-unscored check into a counting check", () => {
+    const pendingId = "oauth_authorization_response_single_code";
+    expect(withOAuthStep({ oauth: false }, pendingId, true)).toEqual({ oauth: false });
+    expect(OAUTH_CATALOG.some((entry) => entry.id === pendingId)).toBe(true);
+    expect(ids).not.toContain(pendingId);
   });
 
   it("records an unchecked OAuth check as unscored, and the flow still runs", () => {
