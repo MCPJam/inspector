@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  backendCanUseTokenEndpoint,
   decideTokenExchangeRoute,
+  isCloudOAuthEndpoint,
 } from "../token-exchange-route";
 
 describe("decideTokenExchangeRoute", () => {
@@ -59,14 +59,14 @@ describe("decideTokenExchangeRoute", () => {
   });
 });
 
-describe("backendCanUseTokenEndpoint", () => {
+describe("isCloudOAuthEndpoint", () => {
   it.each([
     "https://app.asana.com/-/oauth_token",
     "https://auth.example.com/token",
     "https://auth.example.com./token",
     "https://[2001:4860:4860::8888]/token",
   ])("accepts %s", (url) => {
-    expect(backendCanUseTokenEndpoint(url)).toBe(true);
+    expect(isCloudOAuthEndpoint(url)).toBe(true);
   });
 
   it.each([
@@ -76,11 +76,12 @@ describe("backendCanUseTokenEndpoint", () => {
     "https://[::1]:8443/token",
     "https://10.0.0.5/token",
     "https://192.168.1.20/token",
+    "https://100.64.0.5/token",
     "https://keycloak:8443/token",
     "https://host.docker.internal:8443/token",
     "https://auth.local/token",
     "not a url",
   ])("refuses %s", (url) => {
-    expect(backendCanUseTokenEndpoint(url)).toBe(false);
+    expect(isCloudOAuthEndpoint(url)).toBe(false);
   });
 });
