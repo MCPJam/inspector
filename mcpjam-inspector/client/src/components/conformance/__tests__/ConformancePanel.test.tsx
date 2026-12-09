@@ -95,7 +95,7 @@ import { useConformanceRun } from "@/hooks/use-conformance-run";
 import { checkConformanceConnection } from "@/lib/apis/conformance-connection-api";
 import { toast } from "@/lib/toast";
 import { MCP_TASKS_CHECK_IDS, TASKS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
-import { OAUTH_CATALOG } from "../conformance-catalogs";
+import { OAUTH_CATALOG, SCORABLE_OAUTH_CATALOG } from "../conformance-catalogs";
 import { ConformanceTab } from "../ConformanceTab";
 import { useConformanceRunRequest } from "../conformance-run-request";
 import {
@@ -2100,6 +2100,9 @@ describe("ConformanceTab", () => {
 
   it("runs an unchecked OAuth check but leaves it out of the score", async () => {
     const left = OAUTH_CATALOG[0]!;
+    const pending = OAUTH_CATALOG.find((entry) =>
+      entry.id === "oauth_authorization_response_single_code"
+    )!;
     setupSuccessfulRunMocks({
       oauth: createOAuthResult({
         passed: false,
@@ -2124,6 +2127,16 @@ describe("ConformanceTab", () => {
             logs: [],
             httpAttempts: [],
           },
+          {
+            step: "oauth_authorization_response_single_code",
+            title: pending.title,
+            summary: "…",
+            status: "failed",
+            pending: true,
+            durationMs: 1,
+            logs: [],
+            httpAttempts: [],
+          },
         ],
       }),
     });
@@ -2139,9 +2152,14 @@ describe("ConformanceTab", () => {
     );
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     await continueSetup();
+    const scorableCount = SCORABLE_OAUTH_CATALOG.length;
+    expect(screen.getByRole("button", {
+      name: new RegExp(`^OAuth.*${scorableCount}/${scorableCount} checks selected$`),
+    })).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: /^OAuth.*checks selected$/ }),
     );
+    expect(screen.queryByRole("checkbox", { name: `Run ${pending.title}` })).toBeNull();
     fireEvent.click(
       screen.getByRole("checkbox", { name: `Run ${left.title}` }),
     );
@@ -2160,6 +2178,8 @@ describe("ConformanceTab", () => {
 
     // The failed step reads as unscored, and does not fail the run.
     fireEvent.click(suiteHeader("oauth"));
+    const pendingRow = screen.getByText(pending.title).closest("button")!;
+    expect(within(pendingRow).getByText("unscored")).toBeInTheDocument();
     const row = screen.getByText(left.title).closest("button")!;
     expect(within(row).getByText("unscored")).toBeInTheDocument();
     // Its failure is reported, not counted: grey, not red. It shows once open.

@@ -30,7 +30,7 @@ import {
 import {
   APPS_CATALOG,
   OAUTH_ADVICE_CATALOG,
-  OAUTH_CATALOG,
+  SCORABLE_OAUTH_CATALOG,
   TASKS_ADVICE_CATALOG,
   TASKS_CATALOG,
   protocolAdviceCatalog,
@@ -178,17 +178,18 @@ export function withOAuthStep(
   id: string,
   scored: boolean,
 ): ConformanceSelection {
+  if (!SCORABLE_OAUTH_CATALOG.some((entry) => entry.id === id)) return selection;
   // Checking a box while the flow is off turns it on with only that check
   // counting, as the other suites' rows do.
   const unscored = new Set(
     selection.oauth === false
-      ? OAUTH_CATALOG.map((entry) => entry.id)
+      ? SCORABLE_OAUTH_CATALOG.map((entry) => entry.id)
       : (selection.oauthUnscored ?? []),
   );
   if (scored) unscored.delete(id);
   else unscored.add(id);
   // Nothing left counting: the flow would run for no score, so leave it out.
-  if (OAUTH_CATALOG.every((entry) => unscored.has(entry.id))) {
+  if (SCORABLE_OAUTH_CATALOG.every((entry) => unscored.has(entry.id))) {
     return withOAuthSuite(selection, false);
   }
   const next: ConformanceSelection = { ...selection, oauth: true };
@@ -400,7 +401,7 @@ export function ConformanceCheckPicker({
         <SuiteChecks
           title={SUITE_COPY.oauth.title}
           description={SUITE_COPY.oauth.description}
-          catalog={OAUTH_CATALOG}
+          catalog={SCORABLE_OAUTH_CATALOG}
           countLabel={countLabel}
           defaultOpen={defaultOpen}
           onSuiteChange={(value) =>

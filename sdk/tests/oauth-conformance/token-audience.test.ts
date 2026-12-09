@@ -16,6 +16,7 @@ import {
   runTokenAudienceCheck,
 } from "../../src/oauth-conformance/checks/oauth-token-audience.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
+import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { normalizeOAuthConformanceConfig } from "../../src/oauth-conformance/validation.js";
 import type { OAuthFlowState } from "../../src/oauth/state-machines/types.js";
 import type { TrackedRequestFn } from "../../src/oauth-conformance/types.js";
@@ -684,8 +685,29 @@ describe("OAuthConformanceTest with the token audience check", () => {
       const { server, fetchFn } = await startHttps({
         audienceBoundTokens: "unchecked",
       });
-      const { step } = await run(server, version, { fetchFn });
+      const { result, step } = await run(server, version, { fetchFn });
       expect(step?.status).toBe("failed");
+      // S572 is unscored: the row and its evidence stay, but a Fail neither
+      // changes the run's verdict nor lowers the score. Compare with the same
+      // run against a server that refuses the foreign token.
+      expect(step?.pending).toBe(true);
+      const enforced = await startHttps({ audienceBoundTokens: "enforced" });
+      const baseline = await run(enforced.server, version, {
+        fetchFn: enforced.fetchFn,
+      });
+      expect(baseline.step).toMatchObject({ status: "passed", pending: true });
+      expect(result.outcome).toBe(baseline.result.outcome);
+      expect(result.passed).toBe(baseline.result.passed);
+      const report = toConformanceReport(result);
+      const baselineReport = toConformanceReport(baseline.result);
+      expect(report.score?.failed).toBe(baselineReport.score?.failed);
+      expect(report.score?.passed).toBe(baselineReport.score?.passed);
+      expect(report.score?.pending).toBe(baselineReport.score?.pending);
+      expect(
+        report.groups
+          .flatMap((group) => group.cases)
+          .find((entry) => entry.id === "oauth_token_audience_rejected")
+      ).toMatchObject({ status: "failed", pending: true });
     });
 
     it.each(GRADED)(

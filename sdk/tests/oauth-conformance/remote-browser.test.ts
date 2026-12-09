@@ -66,23 +66,27 @@ describe("createRemoteBrowserAuthorizationController", () => {
       redirectUrl: "https://inspector.example/oauth/callback",
     });
     const session = await controller.createSession();
+    const recordCallbackCodeCount = vi.fn();
 
     const authorizePromise = session.authorize({
       authorizationUrl: "https://auth.example/authorize",
       expectedState: "abc",
       timeoutMs: 5_000,
+      recordCallbackCodeCount,
     });
 
     controller.deliverCode({
       code: "c",
       state: "abc",
       iss: "https://auth.example",
+      codeParameterCount: 2,
     });
 
     await expect(authorizePromise).resolves.toEqual({
       code: "c",
       iss: "https://auth.example",
     });
+    expect(recordCallbackCodeCount).toHaveBeenCalledWith(2);
   });
 
   it("propagates fail() to a pending authorize", async () => {

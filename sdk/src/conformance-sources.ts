@@ -324,6 +324,7 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),
+  oauth_authorization_response_single_code: everyEra(`${OAUTH_2_RFC}#section-3.1`),
   oauth_unauthenticated_challenge: {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,

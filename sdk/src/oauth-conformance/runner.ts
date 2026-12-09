@@ -6,6 +6,7 @@ import {
 } from "../openai-profile/capture.js";
 import { randomInt } from "node:crypto";
 import { decideConformanceOutcome } from "../conformance-outcome.js";
+import { PENDING_OAUTH_CHECK_IDS } from "../conformance-profile.js";
 import {
   DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL,
   getConformanceAuthCodeDynamicRegistrationMetadata,
@@ -41,6 +42,10 @@ import {
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import {
+  AUTHORIZATION_RESPONSE_SINGLE_CODE,
+  gradeAuthorizationResponseCode,
+} from "./checks/oauth-authorization-response-single-code.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
@@ -375,9 +380,8 @@ function buildSkippedStepResult(
   return { ...result, skipReason };
 }
 
-// The single row an authorization-optional run reports: the probe IS
-// `request_without_token`, and it is the only thing actually observed — not a
-// manufactured list of every flow step that "would have" run.
+// The probe records that authorization is optional; S091 separately records
+// why there is no authorization response to check.
 function buildAuthNotRequiredStep(
   protocolVersion: string,
   detail: string,
@@ -419,14 +423,16 @@ export function deriveOAuthRunOutcome(input: {
     return { outcome: "failed" };
   }
   const verdict = decideConformanceOutcome(
-    input.steps.map((step) => ({
-      id: step.step,
-      status: step.status,
-      ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-      ...(step.error?.message
-        ? { error: { message: step.error.message } }
-        : {}),
-    })),
+    input.steps
+      .filter((step) => !step.pending)
+      .map((step) => ({
+        id: step.step,
+        status: step.status,
+        ...(step.skipReason ? { skipReason: step.skipReason } : {}),
+        ...(step.error?.message
+          ? { error: { message: step.error.message } }
+          : {}),
+      })),
   );
   return verdict.outcome === "incomplete"
     ? { outcome: "incomplete", incompleteReason: verdict.incompleteReason }
@@ -448,15 +454,19 @@ function buildSummary(
 
   if (outcome === "incomplete") {
     const unrun = steps.filter(
-      (step) => step.status === "skipped" && step.skipReason === "could-not-run",
+      (step) =>
+        step.status === "skipped" &&
+        step.skipReason === "could-not-run" &&
+        !step.pending,
     );
     return `OAuth conformance incomplete for ${config.serverUrl}: ${unrun.length} applicable step(s) could not run (${unrun
       .map((step) => step.step)
       .join(", ")}), so the run does not establish conformance`;
   }
 
-  const failedSteps = steps.filter((step) => step.status === "failed");
-  const firstFailure = failedSteps[0];
+  const firstFailure = steps.find(
+    (step) => step.status === "failed" && !step.pending,
+  );
   if (!firstFailure) {
     return `OAuth conformance failed for ${config.serverUrl}`;
   }
@@ -539,6 +549,7 @@ export class OAuthConformanceTest {
     let redirectUrl: string | undefined;
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
+    let callbackCodeParameterCount: number | undefined;
     /** Set when the probe was challenged with a non-401 (a 403 + Bearer). */
     let nonCompliantChallengeStatus = false;
 
@@ -894,11 +905,15 @@ export class OAuthConformanceTest {
           const stepStartedAt = Date.now();
 
           try {
+            const recordCallbackCodeCount = (count: number) => {
+              callbackCodeParameterCount = count;
+            };
             const authorizationResult =
               this.config.auth.mode === "interactive"
                 ? await interactiveSession!.authorize({
                     authorizationUrl: state.authorizationUrl,
                     expectedState: state.state,
+                    recordCallbackCodeCount,
                     timeoutMs: this.config.stepTimeout,
                     openUrl: this.config.auth.openUrl,
                     signal: this.config.signal,
@@ -910,6 +925,7 @@ export class OAuthConformanceTest {
                     authorizationUrl: state.authorizationUrl,
                     redirectUrl,
                     expectedState: state.state,
+                    recordCallbackCodeCount,
                     request: trackedRequest,
                   });
 
@@ -1342,6 +1358,32 @@ export class OAuthConformanceTest {
       await interactiveSession?.stop().catch(() => undefined);
     }
 
+    if (this.config.oauthConformanceChecks) {
+      const grade = gradeAuthorizationResponseCode({
+        notApplicableMessage: notApplicableReason
+          ? "The server did not require sign-in, so there was no authorization callback."
+          : this.config.auth.mode === "client_credentials"
+            ? "Client credentials do not use an authorization callback."
+            : undefined,
+        codeParameterCount: callbackCodeParameterCount,
+        earlierStepFailed: steps.some((step) => step.status === "failed"),
+      });
+      steps.push({
+        ...buildStepResult(
+          AUTHORIZATION_RESPONSE_SINGLE_CODE,
+          grade.status,
+          0,
+          [],
+          [],
+          grade.error,
+        ),
+        ...(PENDING_OAUTH_CHECK_IDS.has(AUTHORIZATION_RESPONSE_SINGLE_CODE)
+          ? { pending: true }
+          : {}),
+        ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
+      });
+    }
+
     // The checks above run only when every step of the flow passed. The
     // rotation check needs no input, so it always gets a row: it could not
     // run, or does not apply (2025-03-26, where rotation is only a SHOULD, or
@@ -1419,6 +1461,12 @@ export class OAuthConformanceTest {
         verificationStep.skipReason = "could-not-run";
         verificationStep.error = { message: versionVerificationGap };
       }
+    }
+    // Unscored checks keep their row and evidence but stay out of the verdict
+    // and the score. Stamp every row here, fallbacks included, so a stored
+    // result keeps the grading it had when it was produced.
+    for (const step of steps) {
+      if (PENDING_OAUTH_CHECK_IDS.has(step.step)) step.pending = true;
     }
     const gradingConfig = { ...this.config, protocolVersion: wireVersion };
     const derived = deriveOAuthRunOutcome({

@@ -420,13 +420,15 @@ export function scoreFromOAuthResult(
     unscoredCheckIds?: readonly string[];
   }
 ): ConformanceScore {
-  const unscored = scorableOAuthIds(options?.unscoredCheckIds);
+  const unscored = new Set(scorableOAuthIds(options?.unscoredCheckIds));
+  for (const step of result.steps) {
+    if (step.pending) unscored.add(step.step);
+  }
   if (result.outcome === "not-applicable") {
     // Unscored steps stay pending here too, so the score and a report that
     // marks them pending count them the same way.
-    const unscoredIds = new Set(unscored);
     const pending = result.steps.filter((step) =>
-      unscoredIds.has(step.step)
+      unscored.has(step.step)
     ).length;
     return scoreFromCounts(
       {
@@ -458,6 +460,6 @@ export function scoreFromOAuthResult(
         tier: warning.specStrength === "MAY" ? "may" : "should",
       })),
     result.protocolVersion,
-    unscored.length > 0 ? { pendingCheckIds: [...unscored] } : undefined
+    unscored.size > 0 ? { pendingCheckIds: [...unscored] } : undefined
   );
 }

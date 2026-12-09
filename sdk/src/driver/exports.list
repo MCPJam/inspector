@@ -1521,6 +1521,7 @@ browser:OPENAI_RUNNER_CAPABILITIES	not-applicable JavaScript runtime entry point
 browser:OPENAI_STAGE_LANES	not-applicable JavaScript runtime entry point
 browser:OPENAI_SUBMISSION_MODES	not-applicable JavaScript runtime entry point
 browser:OPENAI_SUBMISSION_MODE_SHAPES	not-applicable JavaScript runtime entry point
+browser:PENDING_OAUTH_CHECK_IDS	not-applicable JavaScript runtime entry point
 browser:PROBE_VALUE_KEYS	not-applicable JavaScript runtime entry point
 browser:PROTOCOL_CHECK_CATALOG	not-applicable JavaScript runtime entry point
 browser:PROTOCOL_CHECK_INTRUSIVENESS	not-applicable JavaScript runtime entry point
