@@ -541,8 +541,9 @@ describe("run results matrix", () => {
     ).toBeNull();
     expect(screen.queryByLabelText(/loaded iterations/)).toBeNull();
     expect(screen.queryByTestId("result-count-bar")).toBeNull();
-    expect(screen.queryByText("1 passed")).toBeNull();
-    expect(screen.queryByText("1 failed")).toBeNull();
+    const table = within(screen.getByRole("table"));
+    expect(table.queryByText("1 passed")).toBeNull();
+    expect(table.queryByText("1 failed")).toBeNull();
     expect(screen.queryByText("Failures first")).toBeNull();
     expect(
       screen.queryByText(/Showing recorded iterations from this run/),
@@ -655,11 +656,21 @@ describe("run results matrix", () => {
     await user.click(screen.getByRole("option", { name: "Passed" }));
     expect(screen.queryByText("Refund order")).toBeNull();
     expect(screen.getByText("Clean case")).toBeVisible();
+    expect(
+      screen.queryByRole("complementary", { name: "Needs review" }),
+    ).toBeNull();
     await user.click(
       screen.getByRole("combobox", { name: "Filter by status" }),
     );
     await user.click(screen.getByRole("option", { name: "Failures" }));
-    expect(screen.getByText("Refund order")).toBeVisible();
+    expect(
+      screen.getByRole("rowheader", { name: "Refund order" }),
+    ).toBeVisible();
+    expect(
+      within(
+        screen.getByRole("complementary", { name: "Needs review" }),
+      ).getAllByRole("button", { name: /Review Refund order/ }),
+    ).toHaveLength(2);
     expect(screen.queryByText("Clean case")).toBeNull();
   });
 
