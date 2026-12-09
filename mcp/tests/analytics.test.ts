@@ -233,10 +233,10 @@ describe("worker usage events", () => {
     expect(captured).toEqual([]);
   });
 
-  it("sends nothing without a deployment label", async () => {
+  it("normalizes the production alias", async () => {
     const { captured, ctx, settle } = harness();
     const env = makeEnv();
-    delete env.MCPJAM_ANALYTICS_ENVIRONMENT;
+    Reflect.set(env, "MCPJAM_ANALYTICS_ENVIRONMENT", "production");
     const response = await worker.fetch(
       mcpRequest("initialize", INITIALIZE, await authkitToken()),
       env,
@@ -244,7 +244,32 @@ describe("worker usage events", () => {
     );
     expect(response.status).toBe(200);
     await settle();
+    expect(captured).toMatchObject([{ properties: { environment: "prod" } }]);
+  });
+
+  it("warns once and sends nothing for missing or invalid deployment labels", async () => {
+    const { captured, ctx, settle } = harness();
+    const env = makeEnv();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    delete env.MCPJAM_ANALYTICS_ENVIRONMENT;
+    const response = await worker.fetch(
+      mcpRequest("initialize", INITIALIZE, await authkitToken()),
+      env,
+      ctx
+    );
+    expect(response.status).toBe(200);
+    Reflect.set(env, "MCPJAM_ANALYTICS_ENVIRONMENT", "preview");
+    const invalid = await worker.fetch(
+      mcpRequest("initialize", INITIALIZE, await authkitToken()),
+      env,
+      ctx
+    );
+    expect(invalid.status).toBe(200);
+    await settle();
     expect(captured).toEqual([]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "[mcp] analytics disabled: missing or invalid deployment label"
+    );
   });
 
   it("never lets a failed capture reach the request", async () => {
