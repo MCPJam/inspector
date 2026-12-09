@@ -94,6 +94,7 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
     // suite's own drift test requires every id to be reachable through one.
     "tasks-invalid-task-id-rejected",
     "tasks-status-payload-shape",
+    "tasks-get-status-valid",
     "tasks-cancel-ack-shape",
     "tasks-update-ack-shape",
     "tasks-ttl-integer-shape",

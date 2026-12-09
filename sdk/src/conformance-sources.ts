@@ -294,6 +294,9 @@ export const TASKS_CHECK_SOURCES = {
     legacy: `${LEGACY_TASKS_SPEC}#task-status`,
     modern: `${TASKS_EXTENSION_SPEC}#task-status`,
   },
+  "tasks-get-status-valid": {
+    modern: `${TASKS_EXTENSION_SPEC}#response`,
+  },
   "tasks-cancel-ack-shape": {
     legacy: `${LEGACY_TASKS_SPEC}#cancelling-tasks`,
     modern: `${TASKS_EXTENSION_SPEC}#task-cancellation`,

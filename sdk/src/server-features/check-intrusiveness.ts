@@ -195,6 +195,7 @@ export const TASKS_CHECK_INTRUSIVENESS = {
   // Sends tasks/update and tasks/cancel for an unknown id as well.
   "tasks-invalid-task-id-rejected": "side-effecting",
   "tasks-status-payload-shape": "side-effecting",
+  "tasks-get-status-valid": "side-effecting",
   "tasks-cancel-ack-shape": "side-effecting",
   "tasks-update-ack-shape": "side-effecting",
   "tasks-ttl-integer-shape": "side-effecting",

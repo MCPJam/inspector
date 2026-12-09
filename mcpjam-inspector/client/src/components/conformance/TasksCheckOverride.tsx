@@ -33,6 +33,8 @@ const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
     "Choose a task that finishes successfully to check its completed result.",
   "tasks-status-payload-shape":
     "Checks the states this task reaches; states it never reaches are not tested.",
+  "tasks-get-status-valid":
+    "Checks the status in every tasks/get answer for this task.",
   "tasks-update-ack-shape":
     "Choose a task that waits for input, then supply the answers below.",
   "tasks-cancel-ack-shape":

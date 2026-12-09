@@ -469,6 +469,11 @@ export const TASKS_CHECK_CATALOG = {
     description:
       "Each observed task status carries the payload its status requires: `result` on completed, `error` on failed, `inputRequests` on input_required.",
   },
+  "tasks-get-status-valid": {
+    title: "Task Read Includes A Valid Status",
+    description:
+      "Every tasks/get answer includes the task's status, and it is one of working, input_required, completed, failed or cancelled.",
+  },
   "tasks-cancel-ack-shape": {
     title: "Cancel Acknowledged With An Empty Result",
     description:
