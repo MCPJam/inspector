@@ -144,7 +144,8 @@ declare module "hono" {
      * decision may read this. See `utils/v1-usage-event.ts`.
      */
     analyticsUserId?: string;
-    /** Signed AuthKit user subject for analytics, including foreign audiences. */
+    /** Signature-verified AuthKit subject for analytics. A foreign audience
+     * still requires backend authorization. Never use this to grant access. */
     analyticsVerifiedAuthKitSubject?: string;
     /**
      * The AuthKit session (`sid` claim) of a gateway-verified `authkit_jwt`

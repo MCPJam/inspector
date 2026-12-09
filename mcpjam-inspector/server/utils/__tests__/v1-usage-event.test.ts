@@ -256,8 +256,8 @@ describe("api_v1_request_completed", () => {
     { method: "workos_api_key", path: "/built-in-tools/project/definitions" },
     { method: "workos_agent", path: "/built-in-tools/project/definitions" },
     { method: "unverified_passthrough", path: "/built-in-tools/project/definitions" },
-    { method: "authkit_jwt", path: "/missing/inaccessible", subject: WORKER_USER },
-  ])("leaves $method on $path outside verified AuthKit successes", async ({
+    { method: "unverified_passthrough", path: "/missing/inaccessible", subject: WORKER_USER },
+  ])("leaves $method on $path outside verified AuthKit attribution", async ({
     method, path, subject,
   }) => {
     await createApp({
@@ -267,7 +267,38 @@ describe("api_v1_request_completed", () => {
     }).request(`/api/v1${path}`, {
       headers: { "user-agent": "mcpjam-sdk/12.3.0" },
     });
-    expect(captured().properties).not.toHaveProperty("authkit_user_verified");
+    const { event, distinctId, properties } = captured();
+    expect(properties).not.toHaveProperty("authkit_user_verified");
+    const { forwarded } = explainTelemetry({
+      analytics: event,
+      actorId: distinctId,
+      properties: { ...properties, authkit_user_verified: true },
+    });
+    if (method !== "unverified_passthrough" || subject) {
+      expect(forwarded).not.toHaveProperty("authkit_user_verified");
+    }
+  });
+
+  it.each([
+    ["/missing/inaccessible", 404],
+    ["/boom", 500],
+  ])("attributes an authenticated failure through capture and transport on %s", async (path, status) => {
+    const response = await createApp({
+      authMethod: "authkit_jwt",
+      workosUserId: WORKER_USER,
+      analyticsVerifiedAuthKitSubject: WORKER_USER,
+    }).request(`/api/v1${path}`, {
+      headers: { "user-agent": "mcpjam-sdk/12.3.0" },
+    });
+    expect(response.status).toBe(status);
+    const { event, distinctId, properties } = captured();
+    expect(properties.authkit_user_verified).toBe(true);
+    const { forwarded } = explainTelemetry({
+      analytics: event,
+      actorId: distinctId,
+      properties,
+    });
+    expect(forwarded.authkit_user_verified).toBe(true);
   });
 
   it("names an unrecognized agent other, never its own text", async () => {

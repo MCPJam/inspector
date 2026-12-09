@@ -15,11 +15,11 @@
  */
 
 import type { Context } from "hono";
+import { mcpClientFamily } from "@mcpjam/sdk/internal/telemetry";
 import {
-  mcpClientFamily,
-  telemetryActorId,
-} from "@mcpjam/sdk/internal/telemetry";
-import { stableClientVersion } from "../../shared/strict-server-analytics.js";
+  canMarkVerifiedAuthKitUsage,
+  stableClientVersion,
+} from "../../shared/strict-server-analytics.js";
 import { HOSTED_MODE } from "../config.js";
 import { getRequestLocal } from "../middleware/request-local.js";
 import { captureServerEventForActor } from "./analytics.js";
@@ -98,15 +98,9 @@ export function recordV1Usage(c: Context, facts: V1UsageFacts): void {
         ? client?.version
         : undefined,
   );
-  // The foreign-audience path verifies the subject signature, then leaves
-  // request authorization to the backend. Count only successful requests.
   const verifiedAuthKitUser =
-    facts.status >= 200 &&
-    facts.status < 300 &&
-    (surface === "cli" || surface === "mcp" || surface === "sdk") &&
     c.get("analyticsVerifiedAuthKitSubject") === distinctId &&
-    distinctId.startsWith("user_") &&
-    telemetryActorId(distinctId) !== undefined;
+    canMarkVerifiedAuthKitUsage(distinctId, surface, authMethod, facts.status);
   const meta =
     c.var.webErrorMeta?.status === facts.status ? c.var.webErrorMeta : undefined;
   const organizationId = c.get("mcpjamOrganizationId") ?? ctx?.orgId;

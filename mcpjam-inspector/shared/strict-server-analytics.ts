@@ -27,6 +27,22 @@ export function stableClientVersion(value: unknown): string | undefined {
     : undefined;
 }
 
+export function canMarkVerifiedAuthKitUsage(
+  distinctId: string,
+  surface: unknown,
+  authMethod: unknown,
+  status: unknown,
+): boolean {
+  return (
+    distinctId.startsWith("user_") &&
+    telemetryActorId(distinctId) !== undefined &&
+    (surface === "cli" || surface === "mcp" || surface === "sdk") &&
+    (authMethod === "authkit_jwt" ||
+      (authMethod === "unverified_passthrough" &&
+        typeof status === "number" && status >= 200 && status < 300))
+  );
+}
+
 const enums: Record<string, readonly string[]> = {
   origin: ["playground", "evals", "api", "scenario"],
   source_type: ["playground", "eval", "api", "direct", "scenario", "swarm"],
@@ -214,13 +230,12 @@ export function rebuildServerAnalytics(
     }
     if (
       input.authkit_user_verified === true &&
-      distinctId.startsWith("user_") &&
-      properties.outcome === "ok" &&
-      (properties.surface === "cli" ||
-        properties.surface === "mcp" ||
-        properties.surface === "sdk") &&
-      (properties.auth_method === "authkit_jwt" ||
-        properties.auth_method === "unverified_passthrough")
+      canMarkVerifiedAuthKitUsage(
+        distinctId,
+        properties.surface,
+        properties.auth_method,
+        properties.http_status,
+      )
     ) {
       properties.authkit_user_verified = true;
     }
