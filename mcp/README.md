@@ -123,6 +123,7 @@ beta; they are listed [after the table](#held-tools).
 | `get_session_export` | Read an export's status and counts. Once ready, each read returns fresh part links that work without credentials for about an hour. | — |
 | `summarize_recorded_app_actions` | Count the app actions and client decisions recorded in goal-run sessions. | — |
 | `propose_eval_case` | Turn a Playground chat or goal-run session into a proposed eval case: prompts, replies, capped approvals, app clicks and proposed checks. Save it with `create_eval_case`. | — |
+| `propose_eval_cases` | Turn a finished goal run, or up to 20 sessions, into proposed eval cases. A goal's case replays its passing session with the fewest tool calls and expects the goal as the run launched it. Pages after 25 seconds or 20,000 characters. | — |
 | `get_capabilities` | Your role, which betas this organization has, your plan's limits, and a `can` block of booleans. Ask this before planning work that authors, launches or publishes — the tool list is the same for every caller and cannot tell you a beta is off. | — |
 | `list_personas` | List the project's reusable synthetic characters — the cast Swarms goals run as. | — |
 | `get_persona` | Get one persona in full, including its behavioural notes. | — |

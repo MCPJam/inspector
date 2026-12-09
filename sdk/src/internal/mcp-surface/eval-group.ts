@@ -33,6 +33,7 @@ export const EVAL_TOOL_NAMES = [
   "generate_eval_cases",
   "import_eval_cases",
   "propose_eval_case",
+  "propose_eval_cases",
   // Runs and their results.
   "run_eval_suite",
   "run_eval_case",

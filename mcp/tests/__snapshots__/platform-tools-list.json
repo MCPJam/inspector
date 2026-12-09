@@ -988,6 +988,16 @@
     "spendNotice": false
   },
   {
+    "name": "propose_eval_cases",
+    "annotations": {
+      "title": "Propose eval cases from a goal run or sessions",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
     "name": "get_capabilities",
     "annotations": {
       "title": "Get what you may do in an MCPJam project",
