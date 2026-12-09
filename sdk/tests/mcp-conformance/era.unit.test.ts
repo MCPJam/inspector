@@ -113,6 +113,7 @@ describe("CHECK_ERAS map", () => {
       "ping",
       "logging-set-level",
       "late-cancellation-tolerated",
+      "protocol-version-header-invalid-rejected",
       "server-sse-polling-session",
       "server-sse-streams-functional",
       "notification-post-accepted",

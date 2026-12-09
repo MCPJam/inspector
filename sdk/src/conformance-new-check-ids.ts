@@ -13,6 +13,7 @@
 /** Protocol suite. */
 export const NEW_MCP_CHECK_IDS = [
   "notification-refusal-http-error",
+  "protocol-version-header-invalid-rejected",
 ] as const satisfies readonly string[];
 
 /** Tasks suite. */
