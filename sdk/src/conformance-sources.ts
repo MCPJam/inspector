@@ -205,6 +205,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-missing-version-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
+  "modern-missing-envelope-status-400": {
+    modern: `${MODERN_SPEC}/basic/index#_meta`,
+  },
   "modern-missing-client-capabilities-rejected": {
     modern: `${MODERN_SPEC}/basic/index#_meta`,
   },

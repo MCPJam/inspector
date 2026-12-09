@@ -13,6 +13,7 @@
 /** Protocol suite. */
 export const NEW_MCP_CHECK_IDS = [
   "modern-missing-client-capabilities-rejected",
+  "modern-missing-envelope-status-400",
   "modern-missing-meta-rejected",
   "modern-missing-protocol-version-rejected",
 ] as const satisfies readonly string[];
