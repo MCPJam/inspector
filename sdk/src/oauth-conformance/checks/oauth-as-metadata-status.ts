@@ -53,13 +53,18 @@ export function gradeAuthorizationServerMetadataStatus(
         )
       : [];
   const candidateUrls = new Set(candidates.map(({ url }) => url));
-  const document = httpAttempts.find(
-    ({ request, response }) =>
-      candidateUrls.has(request.url) &&
-      response &&
-      classifyAuthorizationServerMetadataResponse(request.url, response)
-        .kind === "document"
-  );
+  const document = httpAttempts.find(({ request, response }) => {
+    if (!candidateUrls.has(request.url) || !response) return false;
+    const outcome = classifyAuthorizationServerMetadataResponse(
+      request.url,
+      response
+    );
+    return (
+      outcome.kind === "document" &&
+      typeof outcome.document.issuer === "string" &&
+      outcome.document.issuer.trim() !== ""
+    );
+  });
   const status = document?.response?.status;
   const allMissing =
     candidates.length > 0 &&

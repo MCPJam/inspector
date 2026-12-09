@@ -106,6 +106,21 @@ describe("oauth_as_metadata_status", () => {
     expect(report.outcome).toBe("failed");
   });
 
+  it("does not pass for an HTTP 200 JSON error without an issuer", async () => {
+    const server = await startOAuth();
+    const { result, row } = await run(server, "2025-11-25", (input, init) =>
+      String(input) === server.origin + OAUTH
+        ? Promise.resolve(Response.json({ error: "server_error" }))
+        : fetchMetadata(input, init)
+    );
+    expect(result.outcome).toBe("failed");
+    expect(row).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      http: { response: { status: 200 } },
+    });
+  });
+
   it("S1: skips a plain MCP server without looking up authorization server metadata", async () => {
     const server = await startFakePlainMcpServer();
     const { row } = await run(server);
