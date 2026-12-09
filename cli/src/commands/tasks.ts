@@ -104,6 +104,7 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
     "tasks-input-requests-complete",
     "tasks-ttl-integer-shape",
     "tasks-undeclared-capability-names-requirements",
+    "tasks-partial-update-keeps-unanswered",
   ],
 };
 
