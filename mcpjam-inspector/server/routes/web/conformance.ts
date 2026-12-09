@@ -4,12 +4,9 @@ import { Hono } from "hono";
 import { withTasksDeadline } from "./tasks-deadline.js";
 import { z } from "zod";
 import {
-  MCP_APPS_CHECK_IDS,
-  MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSIONS,
   MCP_READINESS_IDS,
   MCP_OAUTH_READINESS_IDS,
-  MCP_TASKS_CHECK_IDS,
   MCP_TASKS_READINESS_IDS,
   oauthConformanceProfileSchema,
   type MCPServerConfig,
@@ -37,13 +34,13 @@ import {
   startOAuthConformance,
   submitOAuthConformanceCode,
 } from "../shared/conformance";
+import { appsRunFields, appsRunSelection } from "../shared/conformance-apps-tool-call";
 import {
-  appsToolCall,
   conformanceInputResponsesSchema,
-  conformanceTaskOverridesSchema,
   conformanceProbeFields,
   oauthInsufficientScopeProbeSchema,
 } from "../shared/conformance-probes";
+import { requestNewChecks, schemaByNewChecks } from "../shared/conformance-new-checks";
 import { authorizeServer, toHttpConfig } from "./auth.js";
 import {
   savedHeadersForConformance,
@@ -390,19 +387,19 @@ function suiteDeadlineMessage(suite: string): string {
   }-second limit for a hosted run, so no results came back. Run them again, or pick fewer checks for this suite.`;
 }
 
-const protocolSchema = z
+const protocolSchema = schemaByNewChecks((fields) => z
   .object({
     ...conformanceDeadlineFields,
     /** Pin the run to one protocol version; absent ⇒ adopt the negotiated one. */
     protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
     /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: z.array(z.enum(MCP_CHECK_IDS)).min(1).optional(),
+    checkIds: fields.protocolCheckIds,
     /** Run only this advice; absent ⇒ all of it, empty ⇒ none. */
     readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
     /** Tools named as safe for the checks that must call one. */
     ...conformanceProbeFields,
   })
-  .passthrough(); // project/guest fields pass through to resolveHostedHttpConfig
+  .passthrough()); // project/guest fields pass through to resolveHostedHttpConfig
 
 conformanceWeb.post("/protocol", async (c) =>
   handleRoute(c, async () => {
@@ -412,7 +409,8 @@ conformanceWeb.post("/protocol", async (c) =>
     const resolved = await resolveHostedHttpConfig(c, bearerToken, body, {
       withLogin: true,
     });
-    const parsed = parseWithSchema(protocolSchema, body);
+    const newChecks = await requestNewChecks(c);
+    const parsed = parseWithSchema(protocolSchema(newChecks), body);
 
     const controller = new AbortController();
     try {
@@ -425,6 +423,7 @@ conformanceWeb.post("/protocol", async (c) =>
           signal: AbortSignal.any([controller.signal, c.req.raw.signal]),
           protocolVersion: parsed.protocolVersion,
           checkIds: parsed.checkIds,
+          newChecks,
           readinessIds: parsed.readinessIds,
           promptOverrides: parsed.promptOverrides,
           logProbe: parsed.logProbe,
@@ -452,15 +451,13 @@ conformanceWeb.post("/protocol", async (c) =>
 
 // ── POST /apps ──────────────────────────────────────────────────────────
 
-const appsSchema = z
+const appsSchema = schemaByNewChecks((fields) => z
   .object({
     ...conformanceDeadlineFields,
     protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: z.array(z.enum(MCP_APPS_CHECK_IDS)).min(1).optional(),
-    ...appsToolCall.fields,
+    ...appsRunFields(fields),
   })
-  .passthrough(); // project/guest fields pass through to resolveHostedServerConfig
+  .passthrough()); // project/guest fields pass through to resolveHostedServerConfig
 
 conformanceWeb.post("/apps", async (c) =>
   handleRoute(c, async () => {
@@ -468,7 +465,8 @@ conformanceWeb.post("/apps", async (c) =>
     const requestStartedAt = Date.now();
     const body = await readJsonBody<Record<string, unknown>>(c);
     const config = await resolveHostedServerConfig(c, bearerToken, body);
-    const parsed = parseWithSchema(appsSchema, body);
+    const newChecks = await requestNewChecks(c);
+    const parsed = parseWithSchema(appsSchema(newChecks), body);
 
     const controller = new AbortController();
     try {
@@ -480,8 +478,8 @@ conformanceWeb.post("/apps", async (c) =>
           ...config,
           protocolVersion: parsed.protocolVersion,
           signal: AbortSignal.any([controller.signal, c.req.raw.signal]),
-          ...(parsed.checkIds ? { checkIds: parsed.checkIds } : {}),
-          ...appsToolCall.fixturesFrom(parsed),
+          ...appsRunSelection(parsed),
+          newChecks,
         }),
         HOSTED_SUITE_DEADLINE_MS,
         suiteDeadlineMessage("Apps"),
@@ -522,7 +520,7 @@ const HOSTED_TASKS_CALL_TIMEOUT_MS = 10_000;
 /** Wall-clock ceiling for the whole run, held just under the call budget. */
 const HOSTED_TASKS_DEADLINE_MS = WEB_CALL_TIMEOUT_MS - 2_000;
 
-const tasksSchema = z
+const tasksSchema = schemaByNewChecks((fields) => z
   .object({
     ...conformanceDeadlineFields,
     protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
@@ -531,14 +529,14 @@ const tasksSchema = z
     toolName: z.string().min(1).optional(),
     toolArguments: z.record(z.string(), z.unknown()).optional(),
     inputResponses: conformanceInputResponsesSchema,
-    checkOverrides: conformanceTaskOverridesSchema,
+    checkOverrides: fields.tasksCheckOverrides,
     pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
     /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: z.array(z.enum(MCP_TASKS_CHECK_IDS)).min(1).optional(),
+    checkIds: fields.tasksCheckIds,
     /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
     readinessIds: z.array(z.enum(MCP_TASKS_READINESS_IDS)).optional(),
   })
-  .passthrough(); // project/guest fields pass through to resolveHostedServerConfig
+  .passthrough()); // project/guest fields pass through to resolveHostedServerConfig
 
 conformanceWeb.post("/tasks", async (c) =>
   handleRoute(c, async () => {
@@ -546,7 +544,8 @@ conformanceWeb.post("/tasks", async (c) =>
     const requestStartedAt = Date.now();
     const body = await readJsonBody<Record<string, unknown>>(c);
     const config = await resolveHostedServerConfig(c, bearerToken, body);
-    const parsed = parseWithSchema(tasksSchema, body);
+    const newChecks = await requestNewChecks(c);
+    const parsed = parseWithSchema(tasksSchema(newChecks), body);
 
     try {
       const result = await withTasksDeadline(
@@ -560,6 +559,7 @@ conformanceWeb.post("/tasks", async (c) =>
             protocolVersion: parsed.protocolVersion,
             timeout: HOSTED_TASKS_CALL_TIMEOUT_MS,
             ...tasksSdkFields(parsed),
+            newChecks,
             pollTimeoutMs: Math.min(
               parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS,
               HOSTED_TASKS_POLL_TIMEOUT_MS,
@@ -641,7 +641,7 @@ conformanceWeb.post("/oauth/start", async (c) =>
         oauthProfile: parsed.oauthProfile,
         readinessIds: parsed.readinessIds,
         insufficientScopeProbe: parsed.insufficientScopeProbe,
-        owner: principalKey(c),
+        owner: principalKey(c), newChecks: await requestNewChecks(c),
         ...(convexBearer
           ? {
               onAuthorizationNeeded: async (session) => {

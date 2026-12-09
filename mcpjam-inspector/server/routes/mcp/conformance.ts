@@ -2,12 +2,9 @@ import { conformanceDeadlineFields } from "../shared/conformance-deadline.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
-  MCP_APPS_CHECK_IDS,
-  MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSIONS,
   MCP_READINESS_IDS,
   MCP_OAUTH_READINESS_IDS,
-  MCP_TASKS_CHECK_IDS,
   MCP_TASKS_READINESS_IDS,
   canRunConformance,
   oauthConformanceProfileSchema,
@@ -30,10 +27,10 @@ import {
   startOAuthConformance,
   submitOAuthConformanceCode,
 } from "../shared/conformance";
+import { requestNewChecks, schemaByNewChecks } from "../shared/conformance-new-checks";
+import { appsRunFields, appsRunSelection } from "../shared/conformance-apps-tool-call";
 import {
-  appsToolCall,
   conformanceInputResponsesSchema,
-  conformanceTaskOverridesSchema,
   conformanceProbeFields,
   oauthInsufficientScopeProbeSchema,
 } from "../shared/conformance-probes";
@@ -140,24 +137,25 @@ conformance.post("/connection-check", async (c) => {
 
 // ── POST /protocol ──────────────────────────────────────────────────────
 
-const protocolSchema = z.object({
+const protocolSchema = schemaByNewChecks((fields) => z.object({
   ...conformanceDeadlineFields,
   serverId: z.string().min(1),
   /** Pin the run to one protocol version; absent ⇒ adopt the negotiated one. */
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-  checkIds: z.array(z.enum(MCP_CHECK_IDS)).min(1).optional(),
+  checkIds: fields.protocolCheckIds,
   /** Run only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
   /** Tools named as safe for the checks that must call one. */
   ...conformanceProbeFields,
-});
+}));
 
 conformance.post("/protocol", async (c) => {
   try {
     const requestStartedAt = Date.now();
     const body = await readRequestJson(c);
-    const parsed = protocolSchema.safeParse(body);
+    const newChecks = await requestNewChecks(c);
+    const parsed = protocolSchema(newChecks).safeParse(body);
     if (!parsed.success) {
       return c.json(
         {
@@ -182,6 +180,7 @@ conformance.post("/protocol", async (c) => {
       ...toHttpResolved(resolved.config as HttpServerConfig),
       protocolVersion: parsed.data.protocolVersion,
       checkIds: parsed.data.checkIds,
+      newChecks,
       readinessIds: parsed.data.readinessIds,
       promptOverrides: parsed.data.promptOverrides,
       logProbe: parsed.data.logProbe,
@@ -217,20 +216,19 @@ conformance.post("/protocol", async (c) => {
 
 // ── POST /apps ──────────────────────────────────────────────────────────
 
-const appsSchema = z.object({
+const appsSchema = schemaByNewChecks((fields) => z.object({
     ...conformanceDeadlineFields,
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   serverId: z.string().min(1),
-  /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-  checkIds: z.array(z.enum(MCP_APPS_CHECK_IDS)).min(1).optional(),
-  ...appsToolCall.fields,
-});
+  ...appsRunFields(fields),
+}));
 
 conformance.post("/apps", async (c) => {
   try {
     const requestStartedAt = Date.now();
     const body = await readRequestJson(c);
-    const parsed = appsSchema.safeParse(body);
+    const newChecks = await requestNewChecks(c);
+    const parsed = appsSchema(newChecks).safeParse(body);
     if (!parsed.success) {
       return c.json(
         {
@@ -259,8 +257,8 @@ conformance.post("/apps", async (c) => {
       remainingRunTimeoutMs: parsed.data.remainingRunTimeoutMs,
       ...serverConfig,
       protocolVersion: parsed.data.protocolVersion,
-      ...(parsed.data.checkIds ? { checkIds: parsed.data.checkIds } : {}),
-      ...appsToolCall.fixturesFrom(parsed.data),
+      ...appsRunSelection(parsed.data),
+      newChecks,
     });
     return c.json({ success: true, result });
   } catch (error) {
@@ -282,7 +280,7 @@ conformance.post("/apps", async (c) => {
 
 // ── POST /tasks ─────────────────────────────────────────────────────────
 
-const tasksSchema = z.object({
+const tasksSchema = schemaByNewChecks((fields) => z.object({
     ...conformanceDeadlineFields,
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   serverId: z.string().min(1),
@@ -291,19 +289,20 @@ const tasksSchema = z.object({
   toolName: z.string().min(1).optional(),
   toolArguments: z.record(z.string(), z.unknown()).optional(),
   inputResponses: conformanceInputResponsesSchema,
-  checkOverrides: conformanceTaskOverridesSchema,
+  checkOverrides: fields.tasksCheckOverrides,
   pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
   /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-  checkIds: z.array(z.enum(MCP_TASKS_CHECK_IDS)).min(1).optional(),
+  checkIds: fields.tasksCheckIds,
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds: z.array(z.enum(MCP_TASKS_READINESS_IDS)).optional(),
-});
+}));
 
 conformance.post("/tasks", async (c) => {
   try {
     const requestStartedAt = Date.now();
     const body = await readRequestJson(c);
-    const parsed = tasksSchema.safeParse(body);
+    const newChecks = await requestNewChecks(c);
+    const parsed = tasksSchema(newChecks).safeParse(body);
     if (!parsed.success) {
       return c.json(
         {
@@ -331,6 +330,7 @@ conformance.post("/tasks", async (c) => {
       signal: c.req.raw.signal,
       ...serverConfig,
       ...runOptions,
+      newChecks,
     });
     return c.json({ success: true, result });
   } catch (error) {
@@ -414,6 +414,7 @@ conformance.post("/oauth/start", async (c) => {
       oauthProfile,
       readinessIds,
       insufficientScopeProbe: parsed.data.insufficientScopeProbe,
+      newChecks: await requestNewChecks(c),
     });
     return c.json(result);
   } catch (error) {

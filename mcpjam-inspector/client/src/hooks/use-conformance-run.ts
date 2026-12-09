@@ -170,7 +170,7 @@ export function useConformanceRun({
   const [resolvedProtocolVersion, setResolvedProtocolVersion] =
     useState<McpProtocolVersion>();
   // Read when a run starts; the caller passes it once, before Run.
-  const selectionRef = useShownSelectionRef(selection);
+  const { selectionRef, newChecksRef } = useShownSelectionRef(selection);
   // Read when the protocol suite starts, like the selection.
   const probesRef = useRef(probes);
   probesRef.current = probes;
@@ -602,9 +602,9 @@ export function useConformanceRun({
     const currentServer = server;
     const httpServerNow = isHttpServer(currentServer);
 
-    const selection = selectionRef.current;
+    const [selection, newChecks] = [selectionRef.current, newChecksRef.current];
     const probes = probesRef.current ?? {};
-    const selected = runnableSelection(selection, versionPin);
+    const selected = runnableSelection(selection, versionPin, newChecks);
     // Count only a run that starts a suite: protocol and OAuth need HTTP.
     if (
       isSelected(selected?.apps) ||
@@ -654,7 +654,7 @@ export function useConformanceRun({
     if (!isRunActive(runToken, currentServer.name)) return;
     setResolvedProtocolVersion(resolved);
     const pin = resolved ?? versionPin;
-    const picked = runnableSelection(selection, pin);
+    const picked = runnableSelection(selection, pin, newChecks);
     setOAuthUnscored(scorableOAuthIds(picked?.oauthUnscored));
     const promises: Promise<void>[] = [];
     if (httpServerNow) {
@@ -663,7 +663,7 @@ export function useConformanceRun({
           runProtocol(
             runToken,
             currentServer.name,
-            protocolRunOptions(probes, picked, pin),
+            protocolRunOptions(probes, picked, pin, newChecks),
           ),
         );
       } else {
@@ -682,8 +682,8 @@ export function useConformanceRun({
     if (isSelected(picked?.tasks)) {
       promises.push(
         runTasks(runToken, currentServer.name, {
-          ...tasksRunOptions(probes, picked),
-          protocolVersion: pin === "auto" ? undefined : pin,
+          ...tasksRunOptions(probes, picked, newChecks),
+          protocolVersion: pin === "auto" ? undefined : pin, ...(newChecks ? { newChecks } : {}),
         }),
       );
     } else {
