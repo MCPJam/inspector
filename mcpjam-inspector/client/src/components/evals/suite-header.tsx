@@ -828,7 +828,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           sideOffset={6}
           className="px-2 py-1 text-[11px]"
         >
-          Suite settings — where it runs, validators, judges
+          Suite settings: run targets, validators, and judges
         </TooltipContent>
       </Tooltip>
     ) : null;

@@ -71,7 +71,7 @@ describe("JudgeVerdictPanel calibration", () => {
       screen.getByRole("button", { name: "Reveal judge verdict" }),
     );
     expect(screen.getByTestId("trial-review-not-blind").textContent).toContain(
-      "won't count toward calibration",
+      "does not count toward calibration",
     );
     await user.click(screen.getByRole("button", { name: "pass" }));
     expect(onReview).toHaveBeenCalledWith("pass", { blind: false });

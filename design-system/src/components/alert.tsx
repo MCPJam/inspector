@@ -32,8 +32,11 @@ const alertVariants = cva(
       {
         layout: ["default", "detailed"],
         class:
-          "grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4 [&>svg]:translate-y-0.5",
+          "grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4",
       },
+      { layout: "default", class: "[&>svg]:translate-y-0.5" },
+      // Center the icon against the first line at the alert's text size.
+      { layout: "detailed", class: "[&>svg]:translate-y-[calc((1lh_-_100%)/2)]" },
       { layout: "detailed", tone: "info", class: "border-l-info/60" },
       { layout: "detailed", tone: "warning", class: "border-l-warning/60" },
       { layout: "detailed", tone: "error", class: "border-l-destructive/60" },

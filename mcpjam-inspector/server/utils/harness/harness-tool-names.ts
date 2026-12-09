@@ -17,12 +17,7 @@
  */
 import { createToolNameAliases } from "@mcpjam/sdk";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
-import { hostChannelToolName } from "./mcp-config.js";
-
-/** What Claude Code shows the model for one tool-name segment. */
-export function runtimeToolNameSegment(name: string): string {
-  return name.replace(/[^a-zA-Z0-9_-]/g, "_");
-}
+import { hostChannelToolName, runtimeToolNameSegment } from "./mcp-config.js";
 
 /** Runtimes whose own MCP client renames tools with {@link runtimeToolNameSegment}. */
 const RENAMING_RUNTIMES: ReadonlySet<Harness> = new Set<Harness>([

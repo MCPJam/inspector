@@ -14,6 +14,7 @@ import {
 } from "@mcpjam/design-system/dialog";
 import { cn } from "@mcpjam/design-system/cn";
 import { track } from "@/lib/analytics";
+import type { LocalHarnessConsentExpectations } from "@/shared/local-harness-consent-terms";
 import type {
   LocalHarnessControllerState,
   LocalHarnessPhase,
@@ -60,7 +61,7 @@ export interface LocalHarnessTrustDialogProps {
     displayRoot: string;
   } | null>;
   /** First-time project setup uses the folder selected in this dialog. */
-  onSetup?: (workspaceGrantId: string) => void;
+  onSetup?: (workspaceGrantId: string, expect: LocalHarnessConsentExpectations) => void;
   /**
    * Warm path: the runtime is already verified, so Allow awaits the grant and
    * the original send continues. Cold path: setup starts and this is not
@@ -97,7 +98,11 @@ export function LocalHarnessTrustDialog({
   const availability = controller.availability;
   const name = controller.harnessName ?? "Claude Code";
   const copy = LOCAL_RUNTIME_COPY[controller.harnessId ?? DEFAULT_LOCAL_HARNESS_ID];
-  const expectedPack = availability?.expectedPack ?? null;
+  const installed = controller.runtimeStatus;
+  const expectedPack =
+    onSetup && installed?.state === "ready" && installed.packVersion && installed.digest
+      ? { packVersion: installed.packVersion, treeDigest: installed.digest }
+      : availability?.expectedPack ?? null;
   const suggested = availability?.suggestedWorkspace ?? null;
   const displayRoot =
     controller.workspace?.displayRoot ?? suggested?.displayRoot ?? null;
@@ -126,6 +131,13 @@ export function LocalHarnessTrustDialog({
 
   const handleApprove = async () => {
     if (!canApprove || availability === null || expectedPack === null) return;
+    const expectations = {
+      machineId: availability.machineId!,
+      packVersion: expectedPack.packVersion,
+      treeDigest: expectedPack.treeDigest,
+      permissionProfile: availability.permissionProfile,
+      policyVersion: availability.policyVersion,
+    };
     setWorking(true);
     setError(null);
     try {
@@ -138,7 +150,7 @@ export function LocalHarnessTrustDialog({
       }
       if (onSetup) {
         onOpenChange(false);
-        onSetup(selection.workspace.workspaceGrantId);
+        onSetup(selection.workspace.workspaceGrantId, expectations);
         return;
       }
       // Recorded HERE — what was shown, at the moment it was agreed to. The
@@ -146,13 +158,7 @@ export function LocalHarnessTrustDialog({
       // difference, so this is the client's half of a comparison rather than
       // anything it is trusted about.
       const approval = controller.captureApproval({
-        expectations: {
-          machineId: availability.machineId!,
-          packVersion: expectedPack.packVersion,
-          treeDigest: expectedPack.treeDigest,
-          permissionProfile: availability.permissionProfile,
-          policyVersion: availability.policyVersion,
-        },
+        expectations,
         scopeKey,
       });
       if (approval === null) {
@@ -341,14 +347,13 @@ export function LocalHarnessTrustDialog({
           >
             <dt>Runtime</dt>
             <dd className="font-mono">
-              {/* The pack this build EXPECTS, readable before it is downloaded;
-                  after a grant, the runtime the server actually resolved. */}
-              {controller.consent?.runtime.packVersion ??
+              {/* Show the pack offered for setup or the runtime already granted. */}
+              {(onSetup ? undefined : controller.consent?.runtime.packVersion) ??
                 expectedPack?.packVersion ??
                 "unknown"}{" "}
               ·{" "}
               {(
-                controller.consent?.runtime.digest ?? expectedPack?.treeDigest
+                (onSetup ? undefined : controller.consent?.runtime.digest) ?? expectedPack?.treeDigest
               )?.slice(0, 17) ?? "no digest"}
               …
             </dd>

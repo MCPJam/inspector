@@ -2,11 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   evictExchangedApiKey,
   exchangeApiKey,
-  isTokenExchangeEnabled,
   resetTokenExchangeCacheForTests,
   tokenExchangeCacheForTests,
 } from "../token-exchange.js";
 
+import { lookupWorkosKeyBinding } from "../workos-key-bindings.js";
+
+vi.mock("../workos-key-bindings.js", () => ({ lookupWorkosKeyBinding: vi.fn() }));
+const lookupBinding = vi.mocked(lookupWorkosKeyBinding);
 const KEY = "sk_test_raw_key_value_0123456789";
 const NOW = 1_800_000_000_000;
 
@@ -27,6 +30,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   vi.stubEnv("CONVEX_HTTP_URL", "https://backend.example.convex.site");
   vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "service-token-for-tests");
+  lookupBinding.mockReset().mockResolvedValue({ mcpjamOrganizationId: "org_1" });
   resetTokenExchangeCacheForTests();
 });
 
@@ -34,21 +38,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-});
-
-describe("MCPJAM_TOKEN_EXCHANGE", () => {
-  it("is off unless set to an on value", () => {
-    expect(isTokenExchangeEnabled({})).toBe(false);
-    expect(isTokenExchangeEnabled({ MCPJAM_TOKEN_EXCHANGE: "off" })).toBe(
-      false,
-    );
-    expect(isTokenExchangeEnabled({ MCPJAM_TOKEN_EXCHANGE: "false" })).toBe(
-      false,
-    );
-    for (const on of ["on", "1", "true", " ON "]) {
-      expect(isTokenExchangeEnabled({ MCPJAM_TOKEN_EXCHANGE: on })).toBe(true);
-    }
-  });
 });
 
 describe("exchangeApiKey", () => {
@@ -119,6 +108,28 @@ describe("exchangeApiKey", () => {
     fetchMock.mockImplementationOnce(async () => exchanged(NOW + 1_140_000));
     await exchangeApiKey(KEY, "rest");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [null, "key_orphaned"],
+    [{ mcpjamOrganizationId: "different-org" }, "key_orphaned"],
+    [{ mcpjamOrganizationId: "org_1", expiresAt: NOW }, "key_expired"],
+  ] as const)("rejects a cached key whose live binding changed", async (binding, reason) => {
+    vi.stubGlobal("fetch", vi.fn(async () => exchanged()));
+    await exchangeApiKey(KEY, "rest");
+    lookupBinding.mockResolvedValue(binding);
+    const results = await Promise.all([exchangeApiKey(KEY, "rest"), exchangeApiKey(KEY, "rest")]);
+    for (const result of results) expect(result).toEqual({ kind: "refused", status: 401, reason });
+    expect(lookupBinding).toHaveBeenCalledExactlyOnceWith("api_key_1");
+    expect(tokenExchangeCacheForTests().keys).toEqual([]);
+  });
+
+  it("propagates a failed binding lookup before authorizing from cache", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => exchanged()));
+    await exchangeApiKey(KEY, "rest");
+    lookupBinding.mockRejectedValueOnce(new Error("lookup unavailable"));
+    await expect(exchangeApiKey(KEY, "rest")).rejects.toThrow("lookup unavailable");
+    await expect(exchangeApiKey(KEY, "rest")).resolves.toMatchObject({ kind: "exchanged" });
   });
 
   it("keys the cache by a keyed digest and never stores the key itself", async () => {
