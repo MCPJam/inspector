@@ -46,7 +46,7 @@ export type ConformanceStepId = OAuthFlowStep | OAuthConformanceCheckId;
 
 export const CONFORMANCE_CHECK_METADATA: Record<
   OAuthConformanceCheckId,
-  OAuthStepInfo
+  OAuthStepInfo & { alwaysUnscored?: true }
 > = {
   verify_profile_shape: {
     title: "Profile response",
@@ -139,6 +139,7 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   oauth_as_endpoints_https: {
     title: "OAuth Check: Authorization Server Endpoints Use HTTPS",
+    alwaysUnscored: true,
     summary:
       "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
     teachableMoments: [
@@ -173,7 +174,11 @@ export const CONFORMANCE_CHECK_METADATA: Record<
 };
 
 export const OAUTH_PENDING_CHECK_IDS: ReadonlySet<OAuthConformanceCheckId> =
-  new Set(["oauth_as_endpoints_https"]);
+  new Set(
+    (Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]).filter(
+      (id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
+    ),
+  );
 
 /**
  * The tool and scope for `oauth_insufficient_scope_403`. The check refreshes

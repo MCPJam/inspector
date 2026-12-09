@@ -2142,6 +2142,14 @@ describe("ConformanceTab", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /^OAuth.*checks selected$/ }),
     );
+    const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
+    expect(screen.getByText(httpsTitle)).toBeVisible();
+    expect(
+      screen.getByText("Runs with OAuth without counting toward the score."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("checkbox", { name: `Run ${httpsTitle}` }),
+    ).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("checkbox", { name: `Run ${left.title}` }),
     );
