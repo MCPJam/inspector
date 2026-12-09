@@ -162,11 +162,15 @@ export function segmentStepParts(
  * reasoning streaming, a tool running), so a separate "Thinking" line would
  * repeat it.
  */
-export function lastPartShowsProgress(parts: MessagePart[]): boolean {
+export function lastPartShowsProgress(
+  parts: MessagePart[],
+  { reasoningVisible }: { reasoningVisible: boolean },
+): boolean {
   const last = parts.filter((part) => part.type !== "step-start").at(-1);
   if (!last) return false;
-  if (last.type === "text" || last.type === "reasoning") {
-    return last.state === "streaming";
+  if (last.type === "text") return last.state === "streaming";
+  if (last.type === "reasoning") {
+    return reasoningVisible && last.state === "streaming";
   }
   if (isToolPart(last) || isDynamicTool(last)) {
     const info = getToolInfo(last as ToolPartLike);

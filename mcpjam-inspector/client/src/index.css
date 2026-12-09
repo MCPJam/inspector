@@ -524,8 +524,7 @@
   will-change: transform;
 }
 
-/* MCPJam thinking indicator — three primary dots in a staggered bounce
-   wave. Uses `--primary` for fill/glow so light/dark themes stay on-brand. */
+/* Staggered three-dot bounce wave, used by the n8n thinking indicator. */
 @keyframes mcpjam-mark-dot-wave {
   0%,
   80%,
@@ -540,9 +539,9 @@
   }
 }
 
-/* n8n thinking indicator — MCPJam's three-dot bounce wave recolored to n8n's
-   coral brand red (#FF6D5A, the n8n logo fill). Shares the
-   `mcpjam-mark-dot-wave` keyframes and reduced-motion fallback. */
+/* n8n thinking indicator — a three-dot bounce wave in n8n's coral brand red
+   (#FF6D5A, the n8n logo fill). Uses the `mcpjam-mark-dot-wave` keyframes and
+   has its own reduced-motion fallback below. */
 .n8n-mark-indicator {
   display: inline-flex;
   align-items: center;

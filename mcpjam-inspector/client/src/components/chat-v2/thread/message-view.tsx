@@ -627,7 +627,12 @@ function MessageViewImpl({
   // the full card per call.
   const groupsTools = scenarioHostStyle === "mcpjam" && minimalMode;
   const showsMcpjamFooter =
-    mcpjamFooterActive && !lastPartShowsProgress(message.parts ?? []);
+    mcpjamFooterActive &&
+    !lastPartShowsProgress(message.parts ?? [], {
+      reasoningVisible:
+        reasoningDisplayMode === "collapsed" ||
+        reasoningDisplayMode === "collapsible",
+    });
   // Only offer copy when there is text to copy — a tool-call-only turn would
   // put an empty string on the clipboard.
   const hasAssistantText = (message.parts ?? []).some(

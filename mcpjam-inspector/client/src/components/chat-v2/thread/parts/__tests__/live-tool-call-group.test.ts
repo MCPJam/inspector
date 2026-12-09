@@ -140,19 +140,34 @@ describe("toToolCallGroupItem", () => {
 });
 
 describe("lastPartShowsProgress", () => {
+  const visible = { reasoningVisible: true };
+  const streamingReasoning = {
+    type: "reasoning",
+    text: "",
+    state: "streaming",
+  } as Part;
+
   it("is true while text, reasoning or a tool is live", () => {
-    expect(lastPartShowsProgress([text("Hi", "streaming")])).toBe(true);
+    expect(lastPartShowsProgress([text("Hi", "streaming")], visible)).toBe(
+      true,
+    );
+    expect(lastPartShowsProgress([streamingReasoning], visible)).toBe(true);
+    expect(lastPartShowsProgress([tool("a", "input-available")], visible)).toBe(
+      true,
+    );
+  });
+
+  it("is false while reasoning streams but isn't shown", () => {
     expect(
-      lastPartShowsProgress([
-        { type: "reasoning", text: "", state: "streaming" } as Part,
-      ]),
-    ).toBe(true);
-    expect(lastPartShowsProgress([tool("a", "input-available")])).toBe(true);
+      lastPartShowsProgress([streamingReasoning], { reasoningVisible: false }),
+    ).toBe(false);
   });
 
   it("is false between steps, so the thinking line shows", () => {
-    expect(lastPartShowsProgress([])).toBe(false);
-    expect(lastPartShowsProgress([tool("a", "output-available")])).toBe(false);
-    expect(lastPartShowsProgress([text("Hi", "done")])).toBe(false);
+    expect(lastPartShowsProgress([], visible)).toBe(false);
+    expect(
+      lastPartShowsProgress([tool("a", "output-available")], visible),
+    ).toBe(false);
+    expect(lastPartShowsProgress([text("Hi", "done")], visible)).toBe(false);
   });
 });
