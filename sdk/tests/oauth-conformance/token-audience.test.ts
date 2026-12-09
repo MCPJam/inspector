@@ -1,8 +1,8 @@
 /**
  * `oauth_token_audience_rejected` against a real server: the lazy-auth
- * fixture issues JWT tokens and, with `audienceTokens: "enforced"`, rejects a
+ * fixture issues JWT tokens and, with `audienceBoundTokens: "enforced"`, rejects a
  * token issued for another resource, or with `"unchecked"`, accepts it. With
- * no `audienceTokens` its tokens are opaque and it refuses a refresh for
+ * no `audienceBoundTokens` its tokens are opaque and it refuses a refresh for
  * another resource.
  */
 
@@ -183,7 +183,7 @@ describe("runTokenAudienceCheck", () => {
     "P1: passes when the server rejects a token for another server (%s)",
     async (version) => {
       const { server, outcome, mcp } = await check(
-        { audienceTokens: "enforced" },
+        { audienceBoundTokens: "enforced" },
         version
       );
       expect(outcome).toMatchObject({ status: "passed" });
@@ -208,7 +208,7 @@ describe("runTokenAudienceCheck", () => {
     "F1: fails when the server accepts a token for another server (%s)",
     async (version) => {
       const { outcome, mcp } = await check(
-        { audienceTokens: "unchecked" },
+        { audienceBoundTokens: "unchecked" },
         version
       );
       expect(outcome.status).toBe("failed");
@@ -239,7 +239,7 @@ describe("runTokenAudienceCheck", () => {
 
   it("S1: not applicable when the token is opaque", async () => {
     const { outcome, mcp } = await check(
-      { audienceTokens: "enforced" },
+      { audienceBoundTokens: "enforced" },
       "2025-11-25",
       async (request) => {
         const response = await tracked(request);
@@ -261,7 +261,7 @@ describe("runTokenAudienceCheck", () => {
 
   it("S1: not applicable when the token is still for this server", async () => {
     const { server, outcome, mcp } = await check(
-      { audienceTokens: "enforced" },
+      { audienceBoundTokens: "enforced" },
       "2025-11-25",
       // An authorization server that drops `resource` from the refresh.
       async (request) => {
@@ -283,7 +283,7 @@ describe("runTokenAudienceCheck", () => {
 
   it("not applicable on 2025-03-26, which has no such rule", async () => {
     const { server, outcome, mcp } = await check(
-      { audienceTokens: "unchecked" },
+      { audienceBoundTokens: "unchecked" },
       "2025-03-26"
     );
     expect(outcome).toMatchObject({
@@ -297,7 +297,7 @@ describe("runTokenAudienceCheck", () => {
 
   it("not applicable when sign-in gave no refresh token", async () => {
     const { server, outcome } = await check(
-      { audienceTokens: "unchecked", issueRefreshTokens: false },
+      { audienceBoundTokens: "unchecked", issueRefreshTokens: false },
       "2025-11-25"
     );
     expect(outcome).toMatchObject({
@@ -309,7 +309,7 @@ describe("runTokenAudienceCheck", () => {
 
   it("could not run when the server answers a made-up token", async () => {
     const { outcome } = await check(
-      { audienceTokens: "unchecked" },
+      { audienceBoundTokens: "unchecked" },
       "2025-11-25",
       answering(200, { jsonrpc: "2.0", id: 999, result: {} })
     );
@@ -332,7 +332,7 @@ describe("runTokenAudienceCheck", () => {
     async (status, body) => {
       let calls = 0;
       const { outcome } = await check(
-        { audienceTokens: "enforced" },
+        { audienceBoundTokens: "enforced" },
         "2025-11-25",
         async (request) => {
           if (request.url.endsWith("/token")) return tracked(request);
@@ -355,7 +355,7 @@ describe("runTokenAudienceCheck", () => {
   it("could not run when the answer to the other server's token is a JSON-RPC error", async () => {
     let calls = 0;
     const { outcome } = await check(
-      { audienceTokens: "enforced" },
+      { audienceBoundTokens: "enforced" },
       "2025-11-25",
       async (request) => {
         if (request.url.endsWith("/token")) return tracked(request);
@@ -380,7 +380,7 @@ describe("runTokenAudienceCheck", () => {
 
   it("W1: could not run when the token request gets no answer", async () => {
     const { outcome } = await check(
-      { audienceTokens: "enforced" },
+      { audienceBoundTokens: "enforced" },
       "2025-11-25",
       async () => {
         throw new Error("Step timed out after 50ms");
@@ -436,7 +436,7 @@ describe("OAuthConformanceTest with the token audience check", () => {
   }
 
   it("reports not-applicable after a full 2025-03-26 sign-in", async () => {
-    const server = await start({ audienceTokens: "unchecked" });
+    const server = await start({ audienceBoundTokens: "unchecked" });
     const { step } = await run(server, "2025-03-26");
     expect(step).toMatchObject({
       status: "skipped",
@@ -453,7 +453,7 @@ describe("OAuthConformanceTest with the token audience check", () => {
 
     it.each(GRADED)("P1 in a full run (%s)", async (version) => {
       const { server, fetchFn } = await startHttps({
-        audienceTokens: "enforced",
+        audienceBoundTokens: "enforced",
       });
       const { result, step } = await run(server, version, { fetchFn });
       expect(step).toMatchObject({ status: "passed" });
@@ -477,7 +477,7 @@ describe("OAuthConformanceTest with the token audience check", () => {
 
     it.each(GRADED)("F1 in a full run (%s)", async (version) => {
       const { server, fetchFn } = await startHttps({
-        audienceTokens: "unchecked",
+        audienceBoundTokens: "unchecked",
       });
       const { step } = await run(server, version, { fetchFn });
       expect(step?.status).toBe("failed");
@@ -487,7 +487,7 @@ describe("OAuthConformanceTest with the token audience check", () => {
       "W1: could not run when sign-in fails (%s)",
       async (version) => {
         const { server, fetchFn } = await startHttps({
-          audienceTokens: "enforced",
+          audienceBoundTokens: "enforced",
         });
         const { step } = await run(server, version, {
           fetchFn,

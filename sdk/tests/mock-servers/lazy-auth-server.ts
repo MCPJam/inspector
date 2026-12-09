@@ -196,7 +196,7 @@ export interface LazyAuthServerOptions {
    * accepts it, as a server that ignores the audience. Unset by default:
    * opaque tokens, and a refresh for another resource is refused.
    */
-  audienceTokens?: "enforced" | "unchecked";
+  audienceBoundTokens?: "enforced" | "unchecked";
 }
 
 export interface LazyAuthServer {
@@ -588,7 +588,7 @@ export async function startLazyAuthServer(
   const insufficientScopeStatus = options.insufficientScopeStatus ?? 403;
   const issueRefreshTokens = options.issueRefreshTokens ?? true;
   const rotateRefreshTokens = options.rotateRefreshTokens ?? true;
-  const audienceTokens = options.audienceTokens;
+  const audienceBoundTokens = options.audienceBoundTokens;
   const endpointPath = transport === "sse" ? "/sse" : "/mcp";
   const authEnabled = mode !== "none";
 
@@ -613,7 +613,7 @@ export async function startLazyAuthServer(
     grant: Omit<AccessGrant, "expiresAt">,
     ttlSeconds = accessTokenTtlSeconds
   ): string {
-    const token = audienceTokens
+    const token = audienceBoundTokens
       ? unsignedJwt({
           aud: grant.resource,
           client_id: grant.clientId,
@@ -634,7 +634,7 @@ export async function startLazyAuthServer(
     if (!grant) return undefined;
     if (grant.expiresAt <= Date.now()) return undefined;
     // Audience-restricted (RFC 8707): a token for another resource is invalid.
-    if (audienceTokens !== "unchecked" && grant.resource !== resourceUrl) {
+    if (audienceBoundTokens !== "unchecked" && grant.resource !== resourceUrl) {
       return undefined;
     }
     return grant;
@@ -1002,7 +1002,7 @@ export async function startLazyAuthServer(
     if (!("id" in message)) return {};
     const id = requestId(message);
 
-    if (audienceTokens && token && !validGrant(token)) {
+    if (audienceBoundTokens && token && !validGrant(token)) {
       return {
         http: {
           status: 401,
@@ -1501,7 +1501,7 @@ export async function startLazyAuthServer(
     }
 
     let grant: RefreshGrant;
-    // Set only by a refresh for another resource (`audienceTokens`).
+    // Set only by a refresh for another resource (`audienceBoundTokens`).
     let accessResource: string | undefined;
     // Set only when a refresh answers with the refresh token it was given.
     let reusedRefreshToken: string | undefined;
@@ -1568,7 +1568,7 @@ export async function startLazyAuthServer(
         return;
       }
       const resource = form.get("resource");
-      if (audienceTokens && resource !== null) {
+      if (audienceBoundTokens && resource !== null) {
         accessResource = resource;
       } else if (resource !== null && resource !== previous.resource) {
         tokenError(
