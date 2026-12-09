@@ -31,6 +31,7 @@ import {
   submitOAuthConformanceCode,
 } from "../shared/conformance";
 import {
+  appsToolCall,
   conformanceInputResponsesSchema,
   conformanceTaskOverridesSchema,
   conformanceProbeFields,
@@ -222,6 +223,7 @@ const appsSchema = z.object({
   serverId: z.string().min(1),
   /** Run only these checks, as picked before Run; absent ⇒ all of them. */
   checkIds: z.array(z.enum(MCP_APPS_CHECK_IDS)).min(1).optional(),
+  ...appsToolCall.fields,
 });
 
 conformance.post("/apps", async (c) => {
@@ -258,6 +260,7 @@ conformance.post("/apps", async (c) => {
       ...serverConfig,
       protocolVersion: parsed.data.protocolVersion,
       ...(parsed.data.checkIds ? { checkIds: parsed.data.checkIds } : {}),
+      ...appsToolCall.fixturesFrom(parsed.data),
     });
     return c.json({ success: true, result });
   } catch (error) {

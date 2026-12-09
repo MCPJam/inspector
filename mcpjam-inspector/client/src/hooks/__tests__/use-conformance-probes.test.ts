@@ -375,6 +375,22 @@ describe("useConformanceProbeStore", () => {
     const next = renderHook(() => useConformanceProbeStore());
     expect(next.result.current.probesFor("alpha")).toEqual({});
   });
+  it("keeps the Apps UI tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const uiToolResultProbe = { toolName: "show_chart" };
+    const { result, unmount } = renderHook(() => useConformanceProbeStore());
+    act(() => result.current.setProbes("alpha", { uiToolResultProbe }));
+    expect(result.current.probesFor("alpha")).toEqual({ uiToolResultProbe });
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    unmount();
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:alpha",
+      JSON.stringify({ uiToolResultProbe }),
+    );
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({});
+  });
   it("keeps prompt picks out of browser storage", () => {
     // Convex holds the only saved copy; the browser keeps picks in memory.
     const promptOverrides = {

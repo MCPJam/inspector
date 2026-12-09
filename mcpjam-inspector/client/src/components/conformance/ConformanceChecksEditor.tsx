@@ -30,6 +30,11 @@ import {
   INSUFFICIENT_SCOPE_CHECK,
   InsufficientScopeField,
 } from "./InsufficientScopeField";
+import { UiToolResultField } from "./UiToolResultField";
+import {
+  UI_TOOL_RESULT_CHECK,
+  uiToolResultCheckRuns,
+} from "@/shared/conformance-apps-probe";
 import { OAUTH_CATALOG } from "./conformance-catalogs";
 import { acceptsToolArguments } from "./conformance-tool-input";
 
@@ -130,6 +135,8 @@ export function ConformanceChecksEditor({
     // suite runs.
     if (report === INSUFFICIENT_SCOPE_CHECK)
       return selection.oauth !== false ? [report] : [];
+    if (report === UI_TOOL_RESULT_CHECK)
+      return uiToolResultCheckRuns(selection.apps) ? [report] : [];
     const at = report.indexOf("|");
     if (at < 0)
       return taskProbePartIsSelected(report, probes, selection.tasks)
@@ -236,6 +243,26 @@ export function ConformanceChecksEditor({
                     setProbeValid((prev) => ({ ...prev, [part]: valid }))
                   }
                 />
+              ) : suite === "apps" ? (
+                checkId === UI_TOOL_RESULT_CHECK ? (
+                  <UiToolResultField
+                    tools={probeTools}
+                    probe={probes.uiToolResultProbe}
+                    checkTitle={checkTitle(checkId)}
+                    onChange={(next) => {
+                      const all = { ...probes };
+                      if (next) all.uiToolResultProbe = next;
+                      else delete all.uiToolResultProbe;
+                      onProbesChange(all);
+                    }}
+                    onValidChange={(valid) =>
+                      setProbeValid((prev) => ({
+                        ...prev,
+                        [UI_TOOL_RESULT_CHECK]: valid,
+                      }))
+                    }
+                  />
+                ) : null
               ) : suite === "protocol" &&
                 isPromptOverrideCheck(checkId) &&
                 isHttpServer(probeServer) ? (
@@ -329,6 +356,13 @@ export function ConformanceChecksEditor({
           return checkNotApplicable(suite, checkId)
             ? undefined
             : inputStatusFor(checkId);
+        }
+        if (suite === "apps") {
+          if (checkId !== UI_TOOL_RESULT_CHECK || !probeServer) return undefined;
+          return probes.uiToolResultProbe?.toolName &&
+            probeValid[UI_TOOL_RESULT_CHECK] !== false
+            ? "set"
+            : "missing";
         }
         // With the suite off too, so an off row still says it needs a tool.
         if (suite === "tasks") {

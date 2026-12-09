@@ -56,6 +56,24 @@ export const oauthInsufficientScopeProbeSchema = z
   })
   .strict();
 
+/**
+ * The Apps check `ui-tool-result-content-present`: the UI tool the operator
+ * names as safe to call. Both routes accept the same shape, and send it to
+ * the SDK as the Apps suite's `fixtures.toolCalls`.
+ */
+export const appsToolCall = {
+  fields: { uiToolResultProbe: conformanceProbeSchema.optional() },
+  fixturesFrom(input: {
+    uiToolResultProbe?: z.infer<typeof conformanceProbeSchema>;
+  }): {
+    fixtures?: { toolCalls: Array<z.infer<typeof conformanceProbeSchema>> };
+  } {
+    return input.uiToolResultProbe
+      ? { fixtures: { toolCalls: [input.uiToolResultProbe] } }
+      : {};
+  },
+};
+
 export const conformanceProbeFields = {
   promptOverrides: z
     .record(
