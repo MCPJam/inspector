@@ -22,12 +22,14 @@ import {
   decodeMcpHeaderValue,
   scanXMcpHeaderDeclarations,
   type XMcpHeaderDeclaration,
+  type XMcpHeaderScan,
 } from "../../mcp-client-manager/mcp-header-mirror.js";
 import type { MCPCheckResult } from "../types.js";
 import {
   answeredInFrontOfServer,
   inFrontOfServerMessage,
   jsonRpcError,
+  jsonRpcResult,
   type RawHttpResult,
 } from "../raw-http.js";
 import {
@@ -94,21 +96,44 @@ export function mismatchedHeaderValue(value: string, type: string): string {
  * still admits `number` to match the bundled client, so the check skips such
  * a tool here; `tools-x-mcp-header-declarations-valid` already grades it.
  */
-function declaresNumberHeader(
+export function declaresNumberHeader(
   declarations: readonly XMcpHeaderDeclaration[]
 ): boolean {
   return declarations.some((declaration) => declaration.type === "number");
 }
 
 /**
- * The first fixture that sets an argument a client mirrors into a header, and
- * the fixtures whose tool the run found no schema for.
+ * Why a fixture's tool is left out, when it is: its `x-mcp-header`
+ * declarations are invalid, so a client never calls it. Undefined for a tool
+ * the check can use.
+ */
+export function leftOutReason(
+  toolName: string,
+  scan: XMcpHeaderScan
+): string | undefined {
+  if (!scan.valid) {
+    return `${toolName} has an invalid x-mcp-header declaration (${scan.reason})`;
+  }
+  return declaresNumberHeader(scan.declarations)
+    ? `${toolName} marks a number argument with x-mcp-header, which 2026-07-28 does not permit`
+    : undefined;
+}
+
+/** The not-applicable text for tool calls that were all left out. */
+export function leftOutMessage(leftOut: readonly string[]): string {
+  return `No Mcp-Param header was sent: ${leftOut.join("; ")}. A client drops such a tool from the listing and never calls it. To run this check, add a fixtures.toolCalls entry for a tool whose x-mcp-header declarations are valid.`;
+}
+
+/**
+ * The first fixture that sets an argument a client mirrors into a header, the
+ * fixtures whose tool the run found no schema for, and why any were left out.
  */
 async function findMismatchProbe(
   fixtures: readonly ParamHeaderToolCall[],
   inputSchema: (toolName: string) => Promise<unknown>
-): Promise<{ probe?: MismatchProbe; unknown: string[] }> {
+): Promise<{ probe?: MismatchProbe; unknown: string[]; leftOut: string[] }> {
   const unknown: string[] = [];
+  const leftOut: string[] = [];
   for (const fixture of fixtures) {
     const schema = await inputSchema(fixture.toolName);
     if (schema === undefined) {
@@ -116,7 +141,11 @@ async function findMismatchProbe(
       continue;
     }
     const scan = scanXMcpHeaderDeclarations(schema);
-    if (!scan.valid || declaresNumberHeader(scan.declarations)) continue;
+    const reason = leftOutReason(fixture.toolName, scan);
+    if (!scan.valid || reason !== undefined) {
+      if (reason !== undefined) leftOut.push(reason);
+      continue;
+    }
     const args = fixture.arguments ?? {};
     for (const declaration of scan.declarations) {
       const [entry] = Object.entries(buildMcpParamHeaders([declaration], args));
@@ -129,10 +158,10 @@ async function findMismatchProbe(
       };
       const argument = declaration.path.join(".");
       const probe = { fixture, paramHeaders, header, expected, sent, argument };
-      return { probe, unknown };
+      return { probe, unknown, leftOut };
     }
   }
-  return { unknown };
+  return { unknown, leftOut };
 }
 
 export async function runParamHeaderMismatchCheck(
@@ -154,7 +183,7 @@ export async function runParamHeaderMismatchCheck(
   if (deps.fixtures.length === 0) {
     return notApplicableResult(meta, NO_TOOL_CALL);
   }
-  const { probe, unknown } = await findMismatchProbe(
+  const { probe, unknown, leftOut } = await findMismatchProbe(
     deps.fixtures,
     deps.inputSchema
   );
@@ -169,7 +198,8 @@ export async function runParamHeaderMismatchCheck(
     );
   }
   if (!probe) {
-    return notApplicableResult(meta, NO_MIRRORED_VALUE, { toolCalls });
+    const text = leftOut.length > 0 ? leftOutMessage(leftOut) : NO_MIRRORED_VALUE;
+    return notApplicableResult(meta, text, { toolCalls });
   }
 
   const result = await deps.send(probe.fixture, probe.paramHeaders);
@@ -195,12 +225,21 @@ export async function runParamHeaderMismatchCheck(
   if (result.status === 400 && error?.code === HEADER_MISMATCH_CODE) {
     return passedResult(meta, Date.now() - startedAt, details);
   }
+  // A 2xx answer with no JSON-RPC message (an HTML login or gateway page)
+  // never reached the MCP layer, so it does not show the tool ran.
+  const accepted = result.status >= 200 && result.status < 300;
+  if (accepted && !error && jsonRpcResult(result) === undefined) {
+    return couldNotRunResult(
+      meta,
+      `tools/call ${toolName} returned HTTP ${result.status} with no JSON-RPC message, so no MCP-layer answer was observed to judge.`,
+      details
+    );
+  }
   const sent = `${probe.header}: ${probe.sent}, which does not match arguments.${probe.argument} in the body (a client sends ${probe.header}: ${probe.expected})`;
-  // Only a 2xx answer shows the tool ran; any other has no JSON-RPC error.
-  const ran = result.status >= 200 && result.status < 300;
+  // Only a 2xx result shows the tool ran; any other has no JSON-RPC error.
   const answer = error
     ? `refused it with HTTP ${result.status} and ${error.code}`
-    : ran
+    : accepted
       ? `answered it with HTTP ${result.status} and no error, so the tool ran`
       : `answered it with HTTP ${result.status} and no JSON-RPC error`;
   return failedResult(
