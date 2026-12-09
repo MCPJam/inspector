@@ -251,6 +251,26 @@ describe("starting a release", () => {
     expect(start.env.SHA).toBe("${{ steps.push.outputs.sha }}");
   });
 
+  it("plans the next release on every pull request, so a changeset Start release would refuse fails its own PR", () => {
+    const { jobs } = workflow("lint");
+    const job = jobs.changesets;
+    // Every scope: a changeset-only PR is docs to ci-scope.mjs.
+    expect(job.needs).toBeUndefined();
+    expect(job.if).toBeUndefined();
+    // Under the required `Build and Test` check.
+    expect(jobs["build-and-test"].needs).toContain("changesets");
+    expect(jobs["build-and-test"].steps[0].run).toContain('check "Pending changesets" "$CHANGESETS"');
+    // `changeset status` finds changed packages from the merge base with main.
+    const checkout = job.steps.find((step: any) => step.uses?.startsWith("actions/checkout"));
+    expect(checkout.with["fetch-depth"]).toBe(0);
+    const run = job.steps.at(-1).run as string;
+    expect(run).toContain("packages['node_modules/@changesets/cli'].version");
+    expect(run).toMatch(/npx --yes "@changesets\/cli@\$version" status$/m);
+    // With nothing pending it would fail every code PR, so it doesn't run.
+    expect(run.indexOf("No pending changesets.")).toBeGreaterThan(-1);
+    expect(run.indexOf("No pending changesets.")).toBeLessThan(run.indexOf("npx --yes"));
+  });
+
   it("builds and pins packs outside the release, so the release commit carries versions only", () => {
     const callers = readdirSync(workflowsDir)
       .filter((name) => /\.ya?ml$/.test(name))

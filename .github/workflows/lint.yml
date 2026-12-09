@@ -291,8 +291,48 @@ jobs:
   # The required check. `!cancelled()` so it reports after any job fails,
   # which means it must check each result itself: a failed need does not fail
   # it. Skipped jobs pass, which is what a docs-only PR should get.
+  # Plans the next release from every pending changeset, the way Start
+  # release (prepare-release.yml) does, so a changeset it would refuse fails
+  # the pull request that adds it. Changesets rejects one that names an
+  # ignored package next to a released one. Runs on every scope: a
+  # changeset-only PR is docs to ci-scope.mjs.
+  #
+  # `changeset status` also fails when packages changed and no changeset is
+  # pending at all, which is every code PR right after a release. With none
+  # pending there is nothing to plan, so it doesn't run. It finds what changed
+  # from the merge base with a local `main`, hence the full (treeless) history.
+  changesets:
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    timeout-minutes: 5
+    name: Pending changesets
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: tree:0
+          persist-credentials: false
+
+      # No npm cache: nothing here runs `npm ci`.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # The CLI version the lockfile pins, without installing the workspace.
+      - name: Plan the next release
+        run: |
+          if [ -z "$(find .changeset -maxdepth 1 -name '*.md' ! -name README.md -print -quit)" ]; then
+            echo "No pending changesets."
+            exit 0
+          fi
+          git rev-parse --verify --quiet refs/heads/main >/dev/null || git branch main origin/main
+          version="$(node -p "require('./package-lock.json').packages['node_modules/@changesets/cli'].version")"
+          npx --yes "@changesets/cli@$version" status
+
   build-and-test:
-    needs: [checks, typecheck, typecheck-client, typecheck-server, build]
+    needs: [checks, typecheck, typecheck-client, typecheck-server, build, changesets]
     if: ${{ !cancelled() }}
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
@@ -306,6 +346,7 @@ jobs:
           TYPECHECK_CLIENT: ${{ needs.typecheck-client.result }}
           TYPECHECK_SERVER: ${{ needs.typecheck-server.result }}
           BUILD: ${{ needs.build.result }}
+          CHANGESETS: ${{ needs.changesets.result }}
         shell: bash
         run: |
           failed=0
@@ -320,4 +361,5 @@ jobs:
           check "Typecheck Inspector client" "$TYPECHECK_CLIENT"
           check "Typecheck Inspector server" "$TYPECHECK_SERVER"
           check "Build Inspector" "$BUILD"
+          check "Pending changesets" "$CHANGESETS"
           exit "$failed"
