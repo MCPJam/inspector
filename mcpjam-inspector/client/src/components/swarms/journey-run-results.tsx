@@ -767,7 +767,7 @@ export function SwarmLiveStreamPane({
           data-testid="swarm-live-pane-span-error"
         >
           <AlertTriangle className="size-3 shrink-0" aria-hidden />
-          {persisted.spanError}. {SPAN_LOAD_FAILURE_CONSEQUENCE}.
+          {persisted.spanError}; {SPAN_LOAD_FAILURE_CONSEQUENCE}.
         </div>
       ) : null}
 

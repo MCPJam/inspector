@@ -272,7 +272,7 @@ export function SuggestionRow({
         data-key={suggestion.key}
         data-accepted="yes"
       >
-        Added. Run again to grade the new assertion.
+        Added for future runs. Run again to grade the new assertion.
       </li>
     );
   }

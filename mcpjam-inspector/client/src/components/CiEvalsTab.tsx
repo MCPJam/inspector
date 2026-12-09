@@ -894,7 +894,7 @@ export function CiEvalsTab({
               <DialogTitle>Sample trace</DialogTitle>
               <DialogDescription>
                 This example shows tool calls and timing in the same tabs as a
-                real run: Timeline, Chat, and Raw.
+                real run: Trace, Chat, and Raw.
               </DialogDescription>
             </DialogHeader>
             <div className="min-h-0 flex-1 overflow-y-auto">

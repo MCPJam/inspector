@@ -120,7 +120,7 @@ describe("accepting", () => {
     renderCard({ accepted: new Set(["k1"]) });
     expect(
       screen.getByText(
-        "Added — run again to grade it; this run is not re-graded.",
+        "Added for future runs. Run again to grade the new assertion.",
       ),
     ).toBeTruthy();
   });

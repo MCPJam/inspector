@@ -86,8 +86,6 @@ export function stateChip(schedule: SuiteSchedule | undefined): {
   }
   return {
     label: "Paused",
-    // The state's own sentence, from the editor's map — one copy, so the chip
-    // and the resume banner below cannot tell a reader two different stories.
     detail: PAUSE_COPY[schedule.state],
     tone: "text-warning",
   };
@@ -197,7 +195,12 @@ export function SuiteAutomationRow({
             ) : null}
           </div>
           {chip.detail ? (
-            <p className="text-[11px] text-warning">{chip.detail}</p>
+            <p className="text-[11px] text-warning">
+              {chip.detail}
+              {pausedForAuth && canTakeOver
+                ? " Select Take over to run the schedule with your access."
+                : null}
+            </p>
           ) : null}
           <p className="text-[11px] text-muted-foreground/60">
             Next run: {enabled ? formatNextDue(scheduleNextDueAt) : "—"}

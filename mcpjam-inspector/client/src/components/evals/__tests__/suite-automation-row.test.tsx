@@ -184,6 +184,7 @@ describe("SuiteAutomationRow", () => {
       },
     });
     expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+    expect(screen.queryByText(/select take over/i)).not.toBeInTheDocument();
   });
 
   it("shows only scheduled runs, and never paints an inconclusive one red", () => {
@@ -277,5 +278,6 @@ describe("SuiteAutomationRow — a schedule that paused itself", () => {
     });
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
     expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+    expect(screen.getByText(/select take over/i)).toBeInTheDocument();
   });
 });

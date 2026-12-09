@@ -1635,11 +1635,10 @@ export function NewSwarmRunningStep({
                   role="status"
                 >
                   <p className="font-medium">
-                    {bannerFailure.kind === "rate_limited"
-                      ? "No sessions completed because requests were rate-limited."
-                      : bannerFailure.info.rerunnable
-                        ? "This run's authorization needs re-running."
-                        : "No sessions completed successfully."}
+                    {bannerFailure.kind !== "rate_limited" &&
+                    bannerFailure.info.rerunnable
+                      ? "This run's authorization needs re-running."
+                      : "No sessions completed successfully."}
                   </p>
                   {bannerFailure.causes.map((cause, index) => (
                     <p className="mt-0.5" key={index}>
