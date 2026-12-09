@@ -35,5 +35,12 @@ export function gradeAuthorizationResponseCode(input: {
       },
     };
   }
+  if (input.codeParameterCount === 0) {
+    return {
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: "The callback carried no code to check" },
+    };
+  }
   return { status: "passed" };
 }
