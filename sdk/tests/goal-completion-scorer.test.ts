@@ -269,3 +269,20 @@ it("deduplicates an unpadded App image also recorded as a raw MCP image", async 
     },
   ]);
 });
+
+it.each([
+  { type: "image", mimeType: "image/png", data: "A" },
+  { type: "audio", mimeType: "audio/wav", data: "AQI" },
+])("does not repair invalid recorded $type data", async (artifact) => {
+  await expect(
+    goalCompletionScorer({
+      ...options,
+      evidence: () => ({
+        version: 1,
+        trace: context.trace,
+        context: { toolOutput: { content: [artifact] } },
+      }),
+    }).score(context)
+  ).rejects.toMatchObject({ code: "judge_evidence_unavailable" });
+  expect(mocks.generate).not.toHaveBeenCalled();
+});

@@ -481,10 +481,15 @@ export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
         "judge_evidence_unsupported",
         "A recorded media reference has no readable captured bytes."
       );
-    const base64 = data.replace(/[\r\n]/g, "");
-    const normalized = !base64.includes("=")
-      ? base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")
-      : base64;
+    let normalized = data.replace(/[\r\n]/g, "");
+    const remainder = normalized.length % 4;
+    if (
+      mediaType.startsWith("image/") &&
+      !normalized.includes("=") &&
+      remainder >= 2
+    ) {
+      normalized = normalized.padEnd(normalized.length + 4 - remainder, "=");
+    }
     const key = mediaType + ":" + normalized;
     if (seen.has(key)) return;
     seen.add(key);
