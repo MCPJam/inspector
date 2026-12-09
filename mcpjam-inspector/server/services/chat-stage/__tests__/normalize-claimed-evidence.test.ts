@@ -137,6 +137,18 @@ describe("spans are narrowed to what the analyzer reads", () => {
     ]);
   });
 
+  it("keeps a refused call's mark, so it never reads as the server's error", () => {
+    expect(
+      normalizeSpans([
+        { id: "s1", status: "error", clientDenial: "refused" },
+        { id: "s2", status: "error", clientDenial: "denied" },
+      ]),
+    ).toEqual([
+      { id: "s1", status: "error", clientDenial: "refused" },
+      { id: "s2", status: "error" },
+    ]);
+  });
+
   it("drops non-objects and non-finite numbers rather than coercing", () => {
     expect(
       normalizeSpans([null, "x", { id: "s", mcpErrorCode: Number.NaN }]),

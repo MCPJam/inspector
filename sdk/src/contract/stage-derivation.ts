@@ -264,6 +264,8 @@ export type StageSpanLike = {
   mcpErrorCode?: number;
   /** The argument paths that broke the tool's input schema; MCPJam's check. */
   invalidArguments?: readonly string[];
+  /** `refused`: MCPJam refused the call, so the server never answered. */
+  clientDenial?: string;
 };
 
 export type StagePromptSummaryLike = {
@@ -674,6 +676,12 @@ export const MAX_EVIDENCE_REASON_CHARS = 500;
 const isToolSpan = (s: StageSpanLike) => s.category === "tool";
 const spanFailed = (s: StageSpanLike) =>
   s.status === "error" || typeof s.mcpErrorCode === "number";
+/** A failure the server itself reported: it was reached and answered badly. */
+const serverReportedFailure = (s: StageSpanLike) =>
+  isToolSpan(s) &&
+  spanFailed(s) &&
+  typeof s.mcpErrorCode !== "number" &&
+  s.clientDenial !== "refused";
 
 const nonEmpty = (v: readonly unknown[] | undefined) => (v?.length ?? 0) > 0;
 /** The agent's arguments, not the server, failed this call (analyzer 13). */
@@ -681,10 +689,7 @@ const brokeInputSchema = (s: StageSpanLike) =>
   isToolSpan(s) && spanFailed(s) && nonEmpty(s.invalidArguments);
 /** A failed call the server answered, with no argument at fault. */
 const domainFailedSpan = (s: StageSpanLike) =>
-  isToolSpan(s) &&
-  spanFailed(s) &&
-  typeof s.mcpErrorCode !== "number" &&
-  !brokeInputSchema(s);
+  serverReportedFailure(s) && !brokeInputSchema(s);
 
 const spanIds = (spans: readonly StageSpanLike[]): string[] =>
   spans.map((s) => s.id).filter((id): id is string => typeof id === "string");

@@ -6,7 +6,7 @@
  *
  *   mcpjam cloud climbs start --run <id> --server "docs"
  *   mcpjam cloud climbs round --climb <id> --mock "docs (mock)" --aim pass_rate --summary "Clearer search description"
- *   mcpjam cloud climbs get --climb <id>
+ *   mcpjam cloud climbs get --climb <id> --mock "docs (mock)"
  */
 import type { Command } from "commander";
 import {
@@ -58,10 +58,23 @@ export function registerClimbsCommands(cloud: Command): void {
 
   bindOperation(
     addProjectOption(
-      climbs.command("get").description("Read a climb: targets, baseline numbers and rounds").requiredOption("--climb <id>", "The climb's ID")
+      climbs
+        .command("get")
+        .description(
+          "Read a climb: targets, baseline numbers, rounds, and the mock's sign-in",
+        )
+        .requiredOption("--climb <id>", "The climb's ID")
+        .option(
+          "--mock <id-or-name>",
+          "The mock whose sign-in to show (defaults to the latest round's)",
+        ),
     ),
     getClimbOperation,
-    (options: Options & { climb: string }) => ({ project: options.project, climb: options.climb })
+    (options: Options & { climb: string; mock?: string }) => ({
+      project: options.project,
+      climb: options.climb,
+      mock: options.mock,
+    }),
   );
 
   bindOperation(

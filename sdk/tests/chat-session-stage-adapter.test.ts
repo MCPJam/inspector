@@ -602,3 +602,37 @@ describe("lifecycle", () => {
     expect([...CHAT_SESSION_STAGE_SOURCES]).toEqual(expected);
   });
 });
+
+describe("a call MCPJam refused because no one could approve it", () => {
+  test("is not the server's answer, so the response stage does not fail", () => {
+    const rows = derive(
+      base({
+        spans: [
+          {
+            ...domainErrorToolSpan("s1", "record_marker"),
+            clientDenial: "refused",
+          },
+        ],
+      })
+    );
+    expect(rowFor(rows.stageResults, "response").state).not.toBe("failed");
+  });
+
+  test("a server-reported error beside it still fails the response", () => {
+    const rows = derive(
+      base({
+        spans: [
+          {
+            ...domainErrorToolSpan("s1", "record_marker"),
+            clientDenial: "refused",
+          },
+          domainErrorToolSpan("s2", "search"),
+        ],
+      })
+    );
+    expect(rowFor(rows.stageResults, "response")).toMatchObject({
+      state: "failed",
+      reason: "toolError",
+    });
+  });
+});

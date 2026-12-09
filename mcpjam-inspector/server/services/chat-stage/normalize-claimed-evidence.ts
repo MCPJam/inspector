@@ -81,7 +81,7 @@ function messageCarriesText(content: unknown): boolean {
 /**
  * Trace spans, narrowed to what the analyzer reads.
  *
- * Only the six fields `StageSpanLike` declares survive. Everything else on a
+ * Only the fields `StageSpanLike` declares survive. Everything else on a
  * normalized span — timings, token counts, `finishReason` (advisory display
  * only, and explicitly never a gate) — is dropped here rather than passed
  * through, so no future analyzer change can start reading a field this
@@ -115,6 +115,9 @@ export function normalizeSpans(spans: unknown): StageSpanLike[] {
       )
     ) {
       entry.invalidArguments = [...paths];
+    }
+    if (span.clientDenial === "refused" || span.clientRefused === true) {
+      entry.clientDenial = "refused";
     }
     normalized.push(entry);
   }
