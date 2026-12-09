@@ -105,6 +105,7 @@ import {
   useActiveMcpProfile,
 } from "@/contexts/active-mcp-profile-context";
 import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import {
   gateMcpToolResultImageRenderingByModelVisibility,
   type HostConfigDtoV2,
@@ -428,6 +429,7 @@ export function MultiModelPlaygroundCard({
   resolveSenderAvatar,
   outgoingSenderMetadata,
 }: MultiModelPlaygroundCardProps) {
+  const themePreset = usePreferencesStore((state) => state.themePreset);
   // Resolve effective per-card values from `hostSnapshot` with fall-back
   // to the tab-root provider context. Callers in model mode (or any
   // single-host caller) leave `hostSnapshot` undefined: the card inherits
@@ -1336,6 +1338,7 @@ export function MultiModelPlaygroundCard({
     <div
       data-testid="multi-model-playground-card-root"
       data-host-style={hostStyle}
+      data-theme-preset={themePreset}
       data-thread-theme={effectiveThreadTheme}
       className={cn(
         "app-theme-scope flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-background text-foreground",
