@@ -1,10 +1,11 @@
 import { toast } from "sonner";
 import { authFetch } from "@/lib/session-token";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatSession } from "../use-chat-session";
 import { useHostedMrtrStore } from "@/stores/hosted-mrtr-store";
 import { HOSTED_MRTR_DATA_PART_TYPE } from "@/shared/mrtr-continuation";
+import { legacyFormAnswerApplied } from "@/lib/legacy-form-answers";
 
 /**
  * Hosted MRTR browser consumer leg (MCP 2026-07-28 §12.5): the chat hook
@@ -754,4 +755,67 @@ it.each(["finish", "unmount"])("owns renewal by actual request generation and st
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(authFetch).toHaveBeenCalledOnce();
   } finally { if (end !== "unmount") rendered.unmount(); vi.useRealTimers(); }
+});
+
+describe("inline form answers", () => {
+  const operation = {
+    projectId: "project",
+    workspaceId: "workspace",
+    instanceId: "instance",
+    generation: 1,
+    serverId: "srv-1",
+    invocationId: "call-1",
+  };
+  afterEach(() => {
+    mockState.chatStatus = "ready";
+  });
+
+  it("applies an answer once the running turn's tool call has its output", async () => {
+    mockState.messages = [openToolCallMessage];
+    mockState.chatStatus = "streaming";
+    const rendered = await renderChatSession();
+    const applied = legacyFormAnswerApplied(operation);
+    expect(applied).toBeDefined();
+    expect(
+      legacyFormAnswerApplied({ ...operation, invocationId: "other" }),
+    ).toBeUndefined();
+    let settled = false;
+    void applied!.then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    mockState.messages = [
+      {
+        ...openToolCallMessage,
+        parts: [{ ...openToolCallMessage.parts[0], state: "output-available" }],
+      },
+    ];
+    rendered.rerender();
+    await expect(applied).resolves.toBeUndefined();
+    rendered.unmount();
+    expect(legacyFormAnswerApplied(operation)).toBeUndefined();
+  });
+
+  it("refuses an answer the turn ends without using", async () => {
+    mockState.messages = [openToolCallMessage];
+    mockState.chatStatus = "streaming";
+    const rendered = await renderChatSession();
+    const applied = legacyFormAnswerApplied(operation);
+    act(() => {
+      mockState.chatOnFinish?.({
+        isAbort: false,
+        message: openToolCallMessage,
+        finishReason: "stop",
+      } as never);
+    });
+    await expect(applied).resolves.toMatchObject({ code: "refused" });
+    rendered.unmount();
+  });
+
+  it("leaves an answer outside a running turn to other owners", async () => {
+    mockState.messages = [openToolCallMessage];
+    const rendered = await renderChatSession();
+    expect(legacyFormAnswerApplied(operation)).toBeUndefined();
+    rendered.unmount();
+  });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { UIMessage } from "@ai-sdk/react";
 import {
   buildMrtrChatResumeBody,
+  createInlineFormOutcomes,
   createMrtrResumeOutcomes,
   findUnresolvedMrtrToolCallId,
 } from "../mrtr-chat-resume";
@@ -182,5 +183,46 @@ describe("createMrtrResumeOutcomes", () => {
       outcomes.finish(false),
     );
     await expect(skipped).resolves.toMatchObject({ code: "refused" });
+  });
+});
+
+describe("createInlineFormOutcomes", () => {
+  const call = (state: string, extra: Record<string, unknown> = {}) =>
+    ({
+      id: "assistant",
+      role: "assistant",
+      parts: [{ type: "tool-create_part", toolCallId: "call-1", state, ...extra }],
+    }) as never;
+
+  it("waits only for an open tool call", () => {
+    const outcomes = createInlineFormOutcomes();
+    expect(outcomes.track("call-1", [call("output-available")])).toBeUndefined();
+    expect(outcomes.track("call-2", [call("input-available")])).toBeUndefined();
+    expect(outcomes.track("call-1", [call("input-available")])).toBeDefined();
+  });
+
+  it("keeps a coded tool error and fails on the turn's error", async () => {
+    const outcomes = createInlineFormOutcomes();
+    const errored = outcomes.track("call-1", [call("input-available")]);
+    outcomes.observe([
+      call("output-error", { errorText: "CONTINUATION_DENIED" }),
+    ]);
+    await expect(errored).resolves.toMatchObject({
+      code: "CONTINUATION_DENIED",
+    });
+    const failed = outcomes.track("call-1", [call("input-available")]);
+    const stream = new Error("fetch failed");
+    outcomes.fail(stream);
+    await expect(failed).resolves.toBe(stream);
+  });
+
+  it("withdraws an answer on a stopped turn and applies one in its final message", async () => {
+    const outcomes = createInlineFormOutcomes();
+    const stopped = outcomes.track("call-1", [call("input-available")]);
+    outcomes.finish(true, call("input-available"));
+    await expect(stopped).resolves.toMatchObject({ name: "AbortError" });
+    const applied = outcomes.track("call-1", [call("input-available")]);
+    outcomes.finish(false, call("output-available"));
+    await expect(applied).resolves.toBeUndefined();
   });
 });

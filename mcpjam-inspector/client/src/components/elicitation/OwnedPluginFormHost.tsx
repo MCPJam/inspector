@@ -1,4 +1,5 @@
 import { useLegacyFormOperation } from "./use-legacy-form-operation";
+import { legacyFormAnswerApplied } from "@/lib/legacy-form-answers";
 import { useRetainedFormPortal } from "./use-retained-form-portal";
 import { PluginFormPreviewServices } from "./form-app-preview";
 import { formResourcePreviewPorts } from "./form-resource-preview";
@@ -358,14 +359,22 @@ function OwnedRequest({
       setResolved(true);
     }
   };
+  const operation = useLegacyFormOperation(projectId, workspaceId, request);
   const respond = (answer: HostedElicitationAnswer) => {
     if (pendingAnswer.current) return pendingAnswer.current;
     setSubmitting(true);
+    // Waited for before sending, so an answer applied right away still
+    // counts. A decline or cancel counts once delivered.
+    const applied =
+      answer.action === "accept"
+        ? legacyFormAnswerApplied(operation)
+        : undefined;
     const pending = observeExtensionOperation(
       {
         operation: "form_response",
         profile: hostProfile,
         choice: formChoice(answer.action),
+        applied: () => applied,
       },
       () => sendResponse(answer),
     );
@@ -381,7 +390,6 @@ function OwnedRequest({
   };
   const serverName = request.serverName?.trim() || request.serverId;
   const icons = useServerIconSources(request.serverId);
-  const operation = useLegacyFormOperation(projectId, workspaceId, request);
   const queue = useComposerFormRegistration(
     resolved
       ? null

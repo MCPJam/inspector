@@ -1,4 +1,4 @@
-import { watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
+import { stopWithOutcome, watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
 import { withPluginOperationAuthorization } from "@/lib/plugin-operation-authorization";
 import { readTransferredFile, writeTransferredFile } from "./file-transfer";
 import { PLUGIN_FILE_MEDIA_TYPE } from "@/shared/plugin-file-transfer";
@@ -590,9 +590,11 @@ export function createThreadAppApi(
             signal,
             onInputPending,
           );
-          return post(
-            path, { ...next, ...(authorization ? { authorization } : {}) }, signal,
-          ).finally(stop);
+          return stopWithOutcome(
+            post(path, { ...next, ...(authorization ? { authorization } : {}) }, signal),
+            stop,
+            (reply) => accepted(reply.response, reply.value),
+          );
         },
       );
       let reply = await send(body);

@@ -352,9 +352,11 @@ import { acknowledgeHostedMrtrContinuation, cancelHostedMrtrContinuation } from 
 import {
   buildMrtrChatResumeBody,
   buildOwnedMrtrChatResumeBody,
+  createInlineFormOutcomes,
   createMrtrResumeOutcomes,
   findUnresolvedMrtrToolCallId,
 } from "@/lib/mrtr-chat-resume";
+import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
 import {
   useHostedMrtrStore,
   type HostedMrtrRound,
@@ -2546,7 +2548,18 @@ export function useChatSession(
    * before it — the same late-binding shape the transport refs use.
    */
   const ownedMrtrAnswers = useRef(new Map<string, ReturnType<typeof createPrivateFormAnswer>>());
-  useEffect(() => () => { for (const answer of ownedMrtrAnswers.current.values()) answer.dispose(); ownedMrtrAnswers.current.clear(); }, []);
+  const [inlineFormOutcomes] = useState(createInlineFormOutcomes);
+  useEffect(() => {
+    // An inline form's answer (a Codex turn) is applied when the running
+    // turn's open tool call, whose id is the form's invocation, has its output.
+    const release = ownLegacyFormAnswers((operation) =>
+      statusRef.current === "submitted" || statusRef.current === "streaming"
+        ? inlineFormOutcomes.track(operation.invocationId, messagesRef.current)
+        : undefined,
+    );
+    const answers = ownedMrtrAnswers.current;
+    return () => { release(); for (const answer of answers.values()) answer.dispose(); answers.clear(); };
+  }, [inlineFormOutcomes]);
   const onMrtrRoundAnsweredRef = useRef(options.onMrtrRoundAnswered);
   const [mrtrResumeOutcomes] = useState(createMrtrResumeOutcomes);
   const mrtrResumeSenderRef = useRef<
@@ -4793,6 +4806,7 @@ export function useChatSession(
       turnAuthorizationRenewal.stop();
       disposeLocalElicitationOwners(chatSessionId);
       mrtrResumeOutcomes.fail(error);
+      inlineFormOutcomes.fail(error);
       handleChatError(error);
     },
     // Records whether the turn was aborted, for `consumeTurnAborted`. Runs in
@@ -4804,6 +4818,7 @@ export function useChatSession(
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
       mrtrResumeOutcomes.finish(isAbort);
+      inlineFormOutcomes.finish(isAbort, message);
       disposeLocalElicitationOwners(chatSessionId);
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
@@ -5562,6 +5577,8 @@ export function useChatSession(
   stopRef.current = stop;
   const statusRef = useRef(status);
   statusRef.current = status;
+  // An inline form's answer (a Codex turn) is applied when this turn's open
+  // tool call, whose id is the form's invocation, gets its output.
   const hostedProjectIdRef = useRef(hostedProjectId);
   hostedProjectIdRef.current = hostedProjectId;
   const browserProjectIdRef = useRef(
@@ -5696,6 +5713,7 @@ export function useChatSession(
   >(null);
 
   useEffect(() => {
+    inlineFormOutcomes.observe(messages);
     const persistent = messages.filter(
       (message) => !isTransientMessage(message),
     );
@@ -5717,7 +5735,7 @@ export function useChatSession(
     return () => {
       cancelled = true;
     };
-  }, [messages]);
+  }, [inlineFormOutcomes, messages]);
 
   const [previewWallTick, setPreviewWallTick] = useState(0);
 

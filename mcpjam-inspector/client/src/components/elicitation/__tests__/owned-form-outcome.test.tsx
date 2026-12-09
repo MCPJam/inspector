@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   action: vi.fn(),
   post: vi.fn(),
   track: vi.fn(),
+  operation: undefined as Record<string, unknown> | undefined,
 }));
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
@@ -21,7 +22,13 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("@/lib/apis/web/base", () => ({ webPost: state.post }));
 vi.mock("@/lib/analytics", () => ({ track: state.track }));
+vi.mock("../use-legacy-form-operation", () => ({
+  useLegacyFormOperation: () => state.operation,
+}));
 import { OwnedPluginFormHost } from "../OwnedPluginFormHost";
+import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
+import { createInlineFormOutcomes } from "@/lib/mrtr-chat-resume";
+import { watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
 import { __resetComposerFormStore } from "../composer-form-store";
 
 const schema = {
@@ -54,13 +61,18 @@ describe("owned form response outcome", () => {
       .mockReset()
       .mockResolvedValue({ ok: true, storageId: "owned-receipt" });
     state.track.mockClear();
+    state.operation = undefined;
   });
   afterEach(() => {
     cleanup();
     __resetComposerFormStore();
   });
 
-  async function answer(button: string, profile?: "chatgpt" | "codex") {
+  async function answer(
+    button: string,
+    profile?: "chatgpt" | "codex",
+    sent = 1,
+  ) {
     render(
       <OwnedPluginFormHost
         projectId="project"
@@ -72,7 +84,8 @@ describe("owned form response outcome", () => {
       target: { value: "PRIVATE_ANSWER" },
     });
     fireEvent.click(screen.getByRole("button", { name: button, exact: true }));
-    await waitFor(() => expect(outcomes()).toHaveLength(1));
+    if (sent) await waitFor(() => expect(outcomes()).toHaveLength(sent));
+    else await waitFor(() => expect(state.mutate).toHaveBeenCalled());
   }
 
   it("records one success when the answer is delivered", async () => {
@@ -109,5 +122,113 @@ describe("owned form response outcome", () => {
     expect(outcomes()).toEqual([
       expect.objectContaining({ outcome: "failure", error_code: "other" }),
     ]);
+  });
+
+  describe("an answer its operation applies later", () => {
+    const operation = {
+      projectId: "project",
+      workspaceId: "workspace",
+      instanceId: "instance",
+      generation: 1,
+      serverId: "owned-server",
+      invocationId: "call-1",
+    };
+    const toolCall = (state: string, extra: Record<string, unknown> = {}) => [
+      {
+        id: "assistant",
+        role: "assistant" as const,
+        parts: [
+          {
+            type: "tool-create_part",
+            toolCallId: "call-1",
+            state,
+            ...extra,
+          },
+        ],
+      },
+    ];
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+    let release: (() => void) | undefined;
+    beforeEach(() => {
+      state.operation = { ...operation, expiresAt: Date.now() + 60000 };
+    });
+    afterEach(() => release?.());
+
+    function codexChat() {
+      const chat = createInlineFormOutcomes();
+      release = ownLegacyFormAnswers((op) =>
+        chat.track(op.invocationId, toolCall("input-available") as never),
+      );
+      return chat;
+    }
+
+    it("records a Codex inline answer only once its tool call resolves", async () => {
+      const chat = codexChat();
+      await answer("Accept", "codex", 0);
+      await settled();
+      expect(outcomes()).toEqual([]);
+      chat.observe(toolCall("output-available", { output: {} }) as never);
+      await waitFor(() =>
+        expect(outcomes()).toEqual([
+          expect.objectContaining({
+            host_profile: "codex",
+            outcome: "success",
+          }),
+        ]),
+      );
+    });
+
+    it("records a failure when the server never accepts the retry", async () => {
+      const chat = codexChat();
+      await answer("Accept", "codex", 0);
+      chat.observe(
+        toolCall("output-error", { errorText: "fixture refused" }) as never,
+      );
+      await waitFor(() =>
+        expect(outcomes()).toEqual([
+          expect.objectContaining({
+            host_profile: "codex",
+            outcome: "failure",
+            error_code: "other",
+          }),
+        ]),
+      );
+    });
+
+    it("records a refusal when the turn ends with the call still open", async () => {
+      const chat = codexChat();
+      await answer("Accept", "codex", 0);
+      chat.finish(false, toolCall("input-available")[0] as never);
+      await waitFor(() =>
+        expect(outcomes()).toEqual([
+          expect.objectContaining({ outcome: "failure", error_code: "refused" }),
+        ]),
+      );
+    });
+
+    it("records an App or Settings answer once its call returns", async () => {
+      const stop = watchOwnedLegacyInput(
+        operation,
+        new AbortController().signal,
+      );
+      await answer("Accept", "chatgpt", 0);
+      await settled();
+      expect(outcomes()).toEqual([]);
+      stop(new Error("fixture refused"));
+      await waitFor(() =>
+        expect(outcomes()).toEqual([
+          expect.objectContaining({ outcome: "failure", error_code: "other" }),
+        ]),
+      );
+    });
+
+    it("does not count an answer whose call was stopped", async () => {
+      const controller = new AbortController();
+      watchOwnedLegacyInput(operation, controller.signal);
+      await answer("Accept", "chatgpt", 0);
+      controller.abort();
+      await settled();
+      expect(outcomes()).toEqual([]);
+    });
   });
 });

@@ -44,6 +44,7 @@ interface ToolPartLike {
   toolCallId?: unknown;
   toolName?: unknown;
   state?: unknown;
+  errorText?: unknown;
 }
 
 function isToolPart(part: unknown): part is ToolPartLike {
@@ -155,6 +156,13 @@ function codedError(code: string): Error {
   return Object.assign(new Error(code), { code });
 }
 
+/** A failed turn or tool call streams its error code as the error's text. */
+function streamError(error: unknown): unknown {
+  return error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message)
+    ? codedError(error.message)
+    : error;
+}
+
 /**
  * When an owned resume's answer is applied. `submitMrtrResume` sends the
  * resume turn without waiting for it, so the answer's outcome waits here:
@@ -204,13 +212,7 @@ export function createMrtrResumeOutcomes() {
         resolveApplied(error);
       };
       pending.set(toolCallId, resolveOwn);
-      const failed = (error: unknown) =>
-        resolveOwn(
-          // A failed resume streams its error code as the error's text.
-          error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message)
-            ? codedError(error.message)
-            : error,
-        );
+      const failed = (error: unknown) => resolveOwn(streamError(error));
       void send()
         .finally(() => running.splice(running.indexOf(ended), 1))
         .then(
@@ -227,6 +229,70 @@ export function createMrtrResumeOutcomes() {
           failed,
         );
       return applied;
+    },
+  };
+}
+
+/**
+ * When a chat's inline form answer is applied. An inline form (a Codex turn)
+ * keeps its tool call open while the answer goes through the form's
+ * rendezvous row, and the server then retries the call with it. The answer is
+ * applied once that call has an output, and failed when the call errors or
+ * the turn fails. A turn that ends with the call still open refused it, unless
+ * it was stopped (AbortError, never recorded). Outcomes never reject.
+ */
+export function createInlineFormOutcomes() {
+  const pending = new Map<string, ((error?: unknown) => void)[]>();
+  const settle = (toolCallId: string, error?: unknown) => {
+    const answers = pending.get(toolCallId) ?? [];
+    pending.delete(toolCallId);
+    for (const resolve of answers) resolve(error);
+  };
+  const toolCalls = (messages: readonly UIMessage[]) =>
+    messages.flatMap((message) =>
+      (Array.isArray(message?.parts) ? (message.parts as unknown[]) : []).filter(
+        isToolPart,
+      ),
+    );
+  const observe = (messages: readonly UIMessage[]) => {
+    if (!pending.size) return;
+    for (const part of toolCalls(messages)) {
+      if (typeof part.toolCallId !== "string") continue;
+      if (part.state === "output-available") settle(part.toolCallId);
+      else if (part.state === "output-error")
+        settle(part.toolCallId, streamError(new Error(String(part.errorText))));
+    }
+  };
+  return {
+    /** Waits for the open tool call `toolCallId`; undefined when it isn't open. */
+    track(toolCallId: string, messages: readonly UIMessage[]) {
+      const open = toolCalls(messages).some(
+        (part) =>
+          part.toolCallId === toolCallId &&
+          typeof part.state === "string" &&
+          UNRESOLVED_TOOL_STATES.has(part.state),
+      );
+      if (!open) return undefined;
+      return new Promise<unknown>((resolve) =>
+        pending.set(toolCallId, [...(pending.get(toolCallId) ?? []), resolve]),
+      );
+    },
+    observe,
+    /** The running turn's stream error, from `useChat`'s `onError`. */
+    fail(error: unknown) {
+      for (const toolCallId of [...pending.keys()])
+        settle(toolCallId, streamError(error));
+    },
+    /** The running turn ended, from `useChat`'s `onFinish`. */
+    finish(isAbort: boolean, message: UIMessage) {
+      observe([message]);
+      for (const toolCallId of [...pending.keys()])
+        settle(
+          toolCallId,
+          isAbort
+            ? new DOMException(undefined, "AbortError")
+            : codedError("refused"),
+        );
     },
   };
 }
