@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   FOREIGN_RESOURCE,
   TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
+  isJsonRpcError,
   readTokenAudience,
   runTokenAudienceCheck,
 } from "../../src/oauth-conformance/checks/oauth-token-audience.js";
@@ -394,6 +395,36 @@ describe("runTokenAudienceCheck", () => {
           "The request for a token for another server got no answer: Step timed out after 50ms",
       },
     });
+  });
+});
+
+describe("isJsonRpcError", () => {
+  it("does not treat a property in a tools/list result as a JSON-RPC error", () => {
+    const message = {
+      jsonrpc: "2.0",
+      id: 999,
+      result: {
+        tools: [
+          {
+            name: "report",
+            inputSchema: {
+              type: "object",
+              properties: { error: { type: "string" } },
+            },
+          },
+        ],
+      },
+    };
+    expect(isJsonRpcError(`data: ${JSON.stringify(message)}\n\n`)).toBe(false);
+  });
+
+  it("recognizes a top-level JSON-RPC error in an SSE message", () => {
+    const message = {
+      jsonrpc: "2.0",
+      id: 999,
+      error: { code: -32600, message: "Invalid request" },
+    };
+    expect(isJsonRpcError(`data: ${JSON.stringify(message)}\n\n`)).toBe(true);
   });
 });
 

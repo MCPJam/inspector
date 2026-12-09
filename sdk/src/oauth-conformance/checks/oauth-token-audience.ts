@@ -1,3 +1,4 @@
+import { parseSseEvents, sseMessagePayloads } from "../../mcp-conformance/raw-capture.js";
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
 import { mergeHeadersForAuthServer } from "../../oauth/state-machines/shared/headers.js";
 import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
@@ -82,9 +83,13 @@ function isRejection(status: number): boolean {
 }
 
 /** A JSON-RPC error answer, as JSON or inside an SSE stream. */
-function isJsonRpcError(body: unknown): boolean {
-  if (typeof body === "string") return /"error"\s*:/.test(body);
-  return record(body)?.error !== undefined;
+export function isJsonRpcError(body: unknown): boolean {
+  if (typeof body !== "string") return record(body)?.error !== undefined;
+  return parseSseEvents(body).some((event) =>
+    sseMessagePayloads(event, undefined).some(
+      (payload) => record(payload)?.error !== undefined
+    )
+  );
 }
 
 export async function runTokenAudienceCheck(
