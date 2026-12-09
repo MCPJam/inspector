@@ -553,6 +553,8 @@ interface ModernRunState {
    * listing of them (a pinned run that selected only raw checks).
    */
   resourceTemplates?: Promise<TemplateListing>;
+  /** The S123 and S120 tool calls sent so far. See {@link paramHeaderDeps}. */
+  paramHeaderCalls?: Map<string, Promise<RawHttpResult>>;
   /** One raw `tools/list` walk, shared by every check that needs tool schemas. */
   toolsWalk?: Promise<ToolsListWalk>;
   /**
@@ -675,6 +677,50 @@ async function toolInputSchema(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What S123 and S120 share: the operator's tool calls, the listed schemas,
+ * and one sender. S120 runs S123 on a tool call S123 may already have sent,
+ * so the sender keeps each answer and a call with the same tool, arguments
+ * and `Mcp-Param-*` headers goes out once per run.
+ */
+function paramHeaderDeps(ctx: RawHttpCheckContext, state: ModernRunState) {
+  const sent = (state.paramHeaderCalls ??= new Map());
+  return {
+    fixtures: ctx.config.fixtures.toolCalls,
+    inputSchema: (name: string) => toolInputSchema(ctx, state, name),
+    listingComplete: async () => {
+      try {
+        const walk = await walkToolsOnce(ctx, state);
+        return walk.termination === "complete" && !walk.malformedPage;
+      } catch {
+        // A listing that could not be read is not a complete one.
+        return false;
+      }
+    },
+    // The probe's Mcp-Param headers win over an operator's custom header of
+    // the same name, so the changed value is the one sent.
+    send: (
+      fixture: { toolName: string; arguments?: Record<string, unknown> },
+      paramHeaders: Record<string, string>
+    ): Promise<RawHttpResult> => {
+      const args = fixture.arguments ?? {};
+      const key = JSON.stringify([fixture.toolName, args, paramHeaders]);
+      let answer = sent.get(key);
+      if (!answer) {
+        answer = modernProbe(ctx, {
+          id: 8120 + sent.size,
+          method: "tools/call",
+          params: { name: fixture.toolName, arguments: args },
+          name: fixture.toolName,
+          paramHeaders,
+        });
+        sent.set(key, answer);
+      }
+      return answer;
+    },
+  };
 }
 
 /**
@@ -3053,69 +3099,38 @@ async function runModernCheck(
       if (advertisedCapabilities(discover).tools === undefined) {
         return notApplicableResult(meta, "Server does not advertise the tools capability");
       }
-      return await runParamHeaderMismatchCheck(meta, startedAt, {
-        fixtures: ctx.config.fixtures.toolCalls,
-        inputSchema: (name) => toolInputSchema(ctx, state, name),
-        listingComplete: async () => {
-          try {
-            const walk = await walkToolsOnce(ctx, state);
-            return walk.termination === "complete" && !walk.malformedPage;
-          } catch {
-            // A listing that could not be read is not a complete one.
-            return false;
-          }
-        },
-        // The probe's Mcp-Param headers win over an operator's custom header
-        // of the same name, so the changed value is the one sent.
-        send: (fixture, paramHeaders) =>
-          modernProbe(ctx, {
-            id: 8123,
-            method: "tools/call",
-            params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
-            name: fixture.toolName,
-            paramHeaders,
-          }),
-      });
+      // A tool call the check's timer ended shows no answer to judge.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderMismatchCheck(meta, startedAt, paramHeaderDeps(ctx, state))
+      );
     }
     case "modern-param-header-base64-decoded": {
+      // The capability gate above already graded an unusable discovery.
       const meta = MODERN_CHECK_METADATA[id];
       const discover = await discoverOnce(ctx, state);
-      if (jsonRpcResult(discover) === undefined) {
-        const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
-        return blamedOnDiscover(couldNotRunResult(meta, reason), state);
-      }
       if (advertisedCapabilities(discover).tools === undefined) {
         return notApplicableResult(
           meta,
           "Server does not advertise the tools capability"
         );
       }
-      return await runParamHeaderBase64Check(meta, startedAt, {
-        fixtures: ctx.config.fixtures.toolCalls,
-        inputSchema: (name) => toolInputSchema(ctx, state, name),
-        listingComplete: async () => {
-          try {
-            const walk = await walkToolsOnce(ctx, state);
-            return walk.termination === "complete" && !walk.malformedPage;
-          } catch {
-            // A listing that could not be read is not a complete one.
-            return false;
-          }
-        },
-        send: (fixture, paramHeaders) =>
-          modernProbe(ctx, {
-            id: 8120,
-            method: "tools/call",
-            params: {
-              name: fixture.toolName,
-              arguments: fixture.arguments ?? {},
-            },
-            name: fixture.toolName,
-            paramHeaders,
-          }),
-        // S120 runs S123 first, on the same tool call.
-        mismatchCheck: MODERN_CHECK_METADATA["modern-param-header-mismatch"],
-      });
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderBase64Check(meta, startedAt, {
+          ...paramHeaderDeps(ctx, state),
+          // S120 runs S123 first, on the same tool call.
+          mismatchCheck: MODERN_CHECK_METADATA["modern-param-header-mismatch"],
+          badArgs: (fixture, status) =>
+            badArgsResult(
+              ctx,
+              state,
+              meta,
+              fixture.toolName,
+              fixture.arguments,
+              "toolCallProbe",
+              status
+            ),
+        })
+      );
     }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);

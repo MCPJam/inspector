@@ -53,6 +53,9 @@ async function run(options: {
   regionType?: string;
   /** Headers the tool call carried, by lower-case name. */
   sent?: Array<Record<string, string>>;
+  /** The tool call never answers, so the check's timer ends it. */
+  callHangs?: boolean;
+  checkTimeout?: number;
 }): Promise<{ check: MCPCheckResult; log: RegionServerLog }> {
   const log: RegionServerLog = [];
   const server = regionServerFetch(options.server ?? {}, log);
@@ -61,7 +64,7 @@ async function run(options: {
     protocolVersion: options.protocolVersion ?? "2026-07-28",
     checkIds: [ID],
     readinessIds: [],
-    checkTimeout: 5_000,
+    checkTimeout: options.checkTimeout ?? 5_000,
     ...(options.toolCalls
       ? { fixtures: { toolCalls: options.toolCalls } }
       : {}),
@@ -89,6 +92,14 @@ async function run(options: {
           tool.inputSchema.properties.region.type = options.regionType;
         }
         return Response.json(answer);
+      }
+      if (options.callHangs && method === "tools/call") {
+        log.push("tools/call (hangs)");
+        return await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError"))
+          );
+        });
       }
       if (options.call && method === "tools/call") {
         log.push(
@@ -332,6 +343,35 @@ describe("S123 an Mcp-Param header that does not match the body is rejected (202
       "answered it with HTTP 400 and no JSON-RPC error."
     );
     expect(check.error?.message).not.toContain("the tool ran");
+  });
+
+  it("could not run when a 200 answer is an HTML page: it does not show the tool ran", async () => {
+    const { check } = await run({ callGateway: 200, toolCalls: EU });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("HTTP 200 with no JSON-RPC message");
+    expect(check.error?.message).not.toContain("the tool ran");
+  });
+
+  it("could not run when the tool call does not answer in time", async () => {
+    const { check, log } = await run({
+      callHangs: true,
+      checkTimeout: 300,
+      toolCalls: EU,
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("did not answer within");
+    expect(calls(log)).toEqual(["tools/call (hangs)"]);
+  });
+
+  it("S1: says why a tool with a number x-mcp-header argument is left out", async () => {
+    const { check } = await run({
+      regionType: "number",
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: 5 } }],
+    });
+    expect(check.error?.message).toContain(
+      `${REGION_TOOL} marks a number argument with x-mcp-header`
+    );
+    expect(check.error?.message).not.toContain("gives a value to");
   });
 
   it("could not run when something in front of the server answers the call", async () => {

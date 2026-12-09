@@ -34,6 +34,8 @@ const ID: MCPCheckId = "modern-param-header-base64-decoded";
 const MISMATCHED_VALUE = "mcpjam-mismatch";
 /** "ñ" as a client sends it: UTF-8, then Base64, inside the marker. */
 const ENCODED_N = "=?base64?w7E=?=";
+/** The encoded header S120 sends that decodes to another value than the body. */
+const WRONG_ENCODED = "=?base64?bWNwamFtLW1pc21hdGNoLcOx?=";
 
 const verdict = (check: MCPCheckResult) =>
   check.status === "skipped" ? check.skipReason : check.status;
@@ -56,15 +58,24 @@ async function run(options: {
   discoverResult?: Record<string, unknown>;
   /** Declare the region argument with this JSON Schema type in tools/list. */
   regionType?: string;
+  /** The wrong encoded call answers this status and JSON body instead of the server. */
+  wrongEncoded?: { status: number; body: (id: unknown) => unknown };
+  /** The right encoded call never answers, so the check's timer ends it. */
+  callHangs?: boolean;
+  /** Mark this argument of the tool as required in tools/list. */
+  requiredArgument?: string;
+  checkTimeout?: number;
+  /** Run these checks too, before S120. */
+  alsoRun?: MCPCheckId[];
 }): Promise<{ check: MCPCheckResult; log: RegionServerLog }> {
   const log: RegionServerLog = [];
   const server = regionServerFetch(options.server ?? {}, log);
   const result = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
     protocolVersion: options.protocolVersion ?? "2026-07-28",
-    checkIds: [ID],
+    checkIds: [...(options.alsoRun ?? []), ID],
     readinessIds: [],
-    checkTimeout: 5_000,
+    checkTimeout: options.checkTimeout ?? 5_000,
     ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
     fetchFn: async (input, init) => {
       if (options.status) {
@@ -79,10 +90,18 @@ async function run(options: {
           result: options.discoverResult,
         });
       }
-      if (options.regionType && method === "tools/list") {
+      if (
+        (options.regionType || options.requiredArgument) &&
+        method === "tools/list"
+      ) {
         const answer = await (await server(input, init)).json();
         for (const tool of answer.result.tools ?? []) {
-          tool.inputSchema.properties.region.type = options.regionType;
+          if (options.regionType) {
+            tool.inputSchema.properties.region.type = options.regionType;
+          }
+          if (options.requiredArgument) {
+            tool.inputSchema.required = [options.requiredArgument];
+          }
         }
         return Response.json(answer);
       }
@@ -105,6 +124,25 @@ async function run(options: {
       // The control reaches the server, which refuses it, so a scripted
       // answer below is for the encoded call.
       if (isControl) return server(input, init);
+      const isWrongEncoded =
+        method === "tools/call" &&
+        new Headers(init?.headers).get("mcp-param-region") === WRONG_ENCODED;
+      if (isWrongEncoded && options.wrongEncoded) {
+        log.push("tools/call (scripted wrong encoded)");
+        return Response.json(options.wrongEncoded.body(id()), {
+          status: options.wrongEncoded.status,
+        });
+      }
+      // So does the wrong encoded value.
+      if (isWrongEncoded) return server(input, init);
+      if (options.callHangs && method === "tools/call") {
+        log.push("tools/call (hangs)");
+        return await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError"))
+          );
+        });
+      }
       if (options.callBody && method === "tools/call") {
         log.push("tools/call (scripted)");
         return Response.json(options.callBody(id()));
@@ -135,6 +173,7 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
     expect(calls(log)).toEqual([
       `tools/call Mcp-Param-Region=${MISMATCHED_VALUE}`,
+      `tools/call Mcp-Param-Region=${WRONG_ENCODED}`,
       `tools/call Mcp-Param-Region=${ENCODED_N}`,
     ]);
     expect(check.details).toMatchObject({
@@ -149,6 +188,97 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
         jsonRpcCode: -32020,
       },
     });
+  });
+
+  it("F1: fails when the server compares plain headers but lets an encoded one through unchecked", async () => {
+    const { check, log } = await run({
+      server: { skipEncoded: true },
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain(
+      `accepted tools/call ${REGION_TOOL} with Mcp-Param-Region: ${WRONG_ENCODED}, which decodes to "mcpjam-mismatch-ñ"`
+    );
+    expect(check.details?.wrongEncoded).toMatchObject({
+      sent: WRONG_ENCODED,
+      httpStatus: 200,
+    });
+    // The right encoded value is never sent.
+    expect(calls(log)).toEqual([
+      `tools/call Mcp-Param-Region=${MISMATCHED_VALUE}`,
+      `tools/call Mcp-Param-Region=${WRONG_ENCODED}`,
+    ]);
+  });
+
+  it("sends S123's call once when the run grades S123 too", async () => {
+    const { check, log } = await run({
+      alsoRun: ["modern-param-header-mismatch"],
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(check.status).toBe("passed");
+    expect(calls(log)).toEqual([
+      `tools/call Mcp-Param-Region=${MISMATCHED_VALUE}`,
+      `tools/call Mcp-Param-Region=${WRONG_ENCODED}`,
+      `tools/call Mcp-Param-Region=${ENCODED_N}`,
+    ]);
+  });
+
+  it("could not run when the wrong encoded value gets another error than -32020", async () => {
+    const { check, log } = await run({
+      wrongEncoded: {
+        status: 200,
+        body: (id) => ({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32603, message: "boom" },
+        }),
+      },
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("JSON-RPC error -32603");
+    expect(calls(log)).toEqual([
+      `tools/call Mcp-Param-Region=${MISMATCHED_VALUE}`,
+      "tools/call (scripted wrong encoded)",
+    ]);
+  });
+
+  it("is a setup gap at no cost when the tool call's arguments do not fit the tool's schema", async () => {
+    const { check } = await run({
+      requiredArgument: "name",
+      callBody: (id) => ({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32602, message: "name is required" },
+      }),
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details).toMatchObject({
+      missingInput: "toolCallProbe",
+      probedTool: REGION_TOOL,
+    });
+  });
+
+  it("could not run when the encoded tool call does not answer in time: a slow tool is no refusal", async () => {
+    const { check, log } = await run({
+      callHangs: true,
+      checkTimeout: 300,
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("did not answer within");
+    expect(calls(log).at(-1)).toBe("tools/call (hangs)");
+  });
+
+  it("S1: says why a tool with a number x-mcp-header argument is left out", async () => {
+    const { check } = await run({
+      regionType: "number",
+      toolCalls: [{ toolName: REGION_TOOL, arguments: { region: "ñ" } }],
+    });
+    expect(check.error?.message).toContain(
+      `${REGION_TOOL} marks a number argument with x-mcp-header`
+    );
   });
 
   it("F1: fails when the server compares the raw header and refuses it with -32020", async () => {
@@ -172,6 +302,7 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     expect(check.status).toBe("passed");
     expect(calls(log)).toEqual([
       `tools/call Mcp-Param-Region=${MISMATCHED_VALUE}`,
+      `tools/call Mcp-Param-Region=${WRONG_ENCODED}`,
       "tools/call Mcp-Param-Region==?base64?IHVzLXdlc3Qx?=",
     ]);
   });
@@ -258,6 +389,7 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     expect(check.status).toBe("passed");
     expect(calls(log)).toEqual([
       `tools/call Mcp-Param-Region=${MISMATCHED_VALUE}`,
+      `tools/call Mcp-Param-Region=${WRONG_ENCODED}`,
       "tools/call Mcp-Param-Region==?base64?IMOx?=",
     ]);
   });
@@ -272,6 +404,7 @@ describe("S120 a Base64 Mcp-Param header is decoded before comparison (2026-07-2
     expect(check.status).toBe("passed");
     expect(calls(log)).toEqual([
       `tools/call Mcp-Param-Region=${MISMATCHED_VALUE}`,
+      `tools/call Mcp-Param-Region=${WRONG_ENCODED}`,
       `tools/call Mcp-Param-Region=${ENCODED_N}`,
     ]);
   });

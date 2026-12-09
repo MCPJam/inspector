@@ -39,6 +39,11 @@ export interface RegionServerOptions {
    * `=?base64?…?=` value first, so a correctly encoded header is refused.
    */
   compareRaw?: boolean;
+  /**
+   * Compare a plain header with the body, but let every `=?base64?…?=` value
+   * through without decoding or comparing it.
+   */
+  skipEncoded?: boolean;
   /** Send one log notification along with every refusal. */
   logOnRefusal?: boolean;
   /**
@@ -181,6 +186,12 @@ export function createRegionServer(
         }
         if (request.paramRegion === undefined) {
           return refuse("Missing Mcp-Param-Region header");
+        }
+        if (
+          options.skipEncoded &&
+          decodeMcpHeaderValue(request.paramRegion).encoded
+        ) {
+          return ok({ content: [{ type: "text", text: "Hello" }] });
         }
         const received = options.compareRaw
           ? request.paramRegion

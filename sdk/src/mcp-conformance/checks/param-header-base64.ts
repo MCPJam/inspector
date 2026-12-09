@@ -15,13 +15,17 @@
  * Accepting the encoded value only shows decoding if the server compares the
  * header at all. That is S123's rule (`modern-param-header-mismatch`: refuse
  * a header that does not match the body with 400 and `-32020`), so this check
- * first runs S123 on the same tool call, with S123's own code. Only when S123
- * passes is the encoded value sent: the server then provably compares, and a
- * `-32020` on the encoded call can only mean it compared the raw text. When
- * S123 fails, the check does not apply (S123 already grades that, so no
- * point is lost twice); when S123 could not run, neither can this check.
- * S123's call runs the tool on a server that does not compare, as the encoded
- * call would.
+ * first runs S123 on the same tool call, with S123's own code. When S123
+ * fails, the check does not apply (S123 already grades that, so no point is
+ * lost twice); when S123 could not run, neither can this check. S123's call
+ * runs the tool on a server that does not compare, as the encoded call would.
+ *
+ * S123 sends a plain value, so it only shows the server compares plain
+ * headers. A server that lets every `=?base64?…?=` value through unchecked
+ * would pass it and accept the encoded value too, without decoding anything.
+ * So the check next sends an encoded value that decodes to something else
+ * than the body. A server that refuses that one with `-32020` and accepts the
+ * right one tells the two apart, which it can only do by decoding.
  *
  * The headers come from the schema the run listed once. A server that adds a
  * parameter header to that tool between the listing and this call would
@@ -33,11 +37,16 @@
 import {
   buildMcpParamHeaders,
   decodeMcpHeaderValue,
+  encodeMcpHeaderValue,
   scanXMcpHeaderDeclarations,
-  type XMcpHeaderDeclaration,
 } from "../../mcp-client-manager/mcp-header-mirror.js";
 import type { MCPCheckResult } from "../types.js";
-import { runParamHeaderMismatchCheck } from "./param-header-mismatch.js";
+import {
+  leftOutMessage,
+  leftOutReason,
+  runParamHeaderMismatchCheck,
+  type ParamHeaderToolCall,
+} from "./param-header-mismatch.js";
 import {
   answeredInFrontOfServer,
   inFrontOfServerMessage,
@@ -56,10 +65,12 @@ type CheckMetadata = Parameters<typeof passedResult>[0];
 
 const HEADER_MISMATCH_CODE = -32020;
 
-export interface ParamHeaderToolCall {
-  toolName: string;
-  arguments?: Record<string, unknown>;
-}
+/**
+ * The text the wrong encoded header decodes to. The non-ASCII letter makes a
+ * client send it in Base64, so the server meets the same encoding as the
+ * right value.
+ */
+const WRONG_VALUE = "mcpjam-mismatch-ñ";
 
 /** The call the check sends, and the encoded header it is about. */
 interface EncodedProbe {
@@ -80,28 +91,15 @@ const NO_ENCODED_VALUE =
   'None of the given tool calls sends an Mcp-Param value that needs Base64 (a non-ASCII letter, a control character, leading or trailing spaces, or text that looks like =?base64?…?=), so there is no encoded header to send. To run this check, give an x-mcp-header argument a value like "ñ".';
 
 /**
- * Whether the tool marks a `number` argument with `x-mcp-header`. 2026-07-28
- * (Streamable HTTP, Schema Extension) says "Parameters with type `number`
- * are not permitted", so the tool definition is invalid and a conforming
- * client drops it from the listing and never calls it. The shared scanner
- * still admits `number` to match the bundled client, so the check skips such
- * a tool here; `tools-x-mcp-header-declarations-valid` already grades it.
- */
-function declaresNumberHeader(
-  declarations: readonly XMcpHeaderDeclaration[]
-): boolean {
-  return declarations.some((declaration) => declaration.type === "number");
-}
-
-/**
- * The first fixture that mirrors a value a client must send in Base64, and
- * the fixtures whose tool the run found no schema for.
+ * The first fixture that mirrors a value a client must send in Base64, the
+ * fixtures whose tool the run found no schema for, and why any were left out.
  */
 async function findEncodedProbe(
   fixtures: readonly ParamHeaderToolCall[],
   inputSchema: (toolName: string) => Promise<unknown>
-): Promise<{ probe?: EncodedProbe; unknown: string[] }> {
+): Promise<{ probe?: EncodedProbe; unknown: string[]; leftOut: string[] }> {
   const unknown: string[] = [];
+  const leftOut: string[] = [];
   for (const fixture of fixtures) {
     const schema = await inputSchema(fixture.toolName);
     if (schema === undefined) {
@@ -109,7 +107,11 @@ async function findEncodedProbe(
       continue;
     }
     const scan = scanXMcpHeaderDeclarations(schema);
-    if (!scan.valid || declaresNumberHeader(scan.declarations)) continue;
+    const reason = leftOutReason(fixture.toolName, scan);
+    if (!scan.valid || reason !== undefined) {
+      if (reason !== undefined) leftOut.push(reason);
+      continue;
+    }
     const args = fixture.arguments ?? {};
     for (const declaration of scan.declarations) {
       const [entry] = Object.entries(buildMcpParamHeaders([declaration], args));
@@ -124,10 +126,10 @@ async function findEncodedProbe(
         decoded: decoded.value,
         argument: declaration.path.join("."),
       };
-      return { probe, unknown };
+      return { probe, unknown, leftOut };
     }
   }
-  return { unknown };
+  return { unknown, leftOut };
 }
 
 export async function runParamHeaderBase64Check(
@@ -146,12 +148,20 @@ export async function runParamHeaderBase64Check(
     ) => Promise<RawHttpResult>;
     /** S123's metadata, for the result it grades first. */
     mismatchCheck: CheckMetadata;
+    /**
+     * A no-cost setup gap when the fixture's arguments do not fit the tool's
+     * own schema, else undefined.
+     */
+    badArgs: (
+      fixture: ParamHeaderToolCall,
+      httpStatus: number
+    ) => Promise<MCPCheckResult | undefined>;
   }
 ): Promise<MCPCheckResult> {
   if (deps.fixtures.length === 0) {
     return notApplicableResult(meta, NO_TOOL_CALL);
   }
-  const { probe, unknown } = await findEncodedProbe(
+  const { probe, unknown, leftOut } = await findEncodedProbe(
     deps.fixtures,
     deps.inputSchema
   );
@@ -165,7 +175,8 @@ export async function runParamHeaderBase64Check(
     );
   }
   if (!probe) {
-    return notApplicableResult(meta, NO_ENCODED_VALUE, {
+    const text = leftOut.length > 0 ? leftOutMessage(leftOut) : NO_ENCODED_VALUE;
+    return notApplicableResult(meta, text, {
       toolCalls: deps.fixtures.map((fixture) => fixture.toolName),
     });
   }
@@ -200,22 +211,75 @@ export async function runParamHeaderBase64Check(
     );
   }
 
-  const result = await deps.send(probe.fixture, probe.paramHeaders);
-  const details = {
+  // An answer that says nothing about the header: something in front of the
+  // server, another JSON-RPC error (-32602, -32601, -32603 may come before or
+  // apart from the header comparison), or a 200 with no JSON-RPC message.
+  const unjudged = async (
+    result: RawHttpResult,
+    details: Record<string, unknown>
+  ): Promise<MCPCheckResult | undefined> => {
+    if (answeredInFrontOfServer(result)) {
+      return couldNotRunResult(
+        meta,
+        inFrontOfServerMessage(`tools/call ${toolName}`, result),
+        details
+      );
+    }
+    const error = jsonRpcError(result);
+    if (error) {
+      return (
+        (await deps.badArgs(probe.fixture, result.status)) ??
+        couldNotRunResult(
+          meta,
+          `The server answered tools/call ${toolName} with JSON-RPC error ${error.code} (${error.message}) instead of a result, so whether it decoded ${probe.header} is unknown. Pick a tool call that succeeds.`,
+          { ...details, jsonRpcCode: error.code }
+        )
+      );
+    }
+    if (jsonRpcResult(result) === undefined) {
+      return couldNotRunResult(
+        meta,
+        `tools/call ${toolName} returned HTTP ${result.status} with no JSON-RPC result, so no MCP-layer answer was observed to judge.`,
+        details
+      );
+    }
+    return undefined;
+  };
+
+  const wrongText =
+    probe.decoded === WRONG_VALUE ? `${WRONG_VALUE}-2` : WRONG_VALUE;
+  const wrongSent = encodeMcpHeaderValue(wrongText);
+  const wrong = await deps.send(probe.fixture, {
+    ...probe.paramHeaders,
+    [probe.header]: wrongSent,
+  });
+  const wrongCode = jsonRpcError(wrong)?.code;
+  const facts = {
     probedTool: toolName,
     header: probe.header,
     sent: probe.sent,
     decoded: probe.decoded,
-    httpStatus: result.status,
     mismatch: mismatchDetails,
+    wrongEncoded: {
+      sent: wrongSent,
+      decoded: wrongText,
+      httpStatus: wrong.status,
+      jsonRpcCode: wrongCode,
+    },
   };
-  if (answeredInFrontOfServer(result)) {
-    return couldNotRunResult(
+  if (wrongCode !== HEADER_MISMATCH_CODE) {
+    const skipped = await unjudged(wrong, facts);
+    if (skipped) return skipped;
+    return failedResult(
       meta,
-      inFrontOfServerMessage(`tools/call ${toolName}`, result),
-      details
+      Date.now() - startedAt,
+      `The server refuses a plain ${probe.header} that does not match the body, but it accepted tools/call ${toolName} with ${probe.header}: ${wrongSent}, which decodes to ${JSON.stringify(wrongText)} and not to the value of arguments.${probe.argument}. A server must decode a Base64 header value before comparing it with the body.`,
+      facts
     );
   }
+
+  const result = await deps.send(probe.fixture, probe.paramHeaders);
+  const details = { ...facts, httpStatus: result.status };
   const error = jsonRpcError(result);
   if (error?.code === HEADER_MISMATCH_CODE) {
     return failedResult(
@@ -226,23 +290,9 @@ export async function runParamHeaderBase64Check(
     );
   }
   // Only a result shows the server took the decoded header as matching the
-  // body. Another JSON-RPC error (-32602, -32601, -32603) may come before or
-  // apart from the header comparison, and a 200 with no JSON-RPC message (an
-  // HTML login or gateway page) never reached the MCP layer.
-  if (error) {
-    return couldNotRunResult(
-      meta,
-      `The server answered tools/call ${toolName} with JSON-RPC error ${error.code} (${error.message}) instead of a result, so whether it decoded ${probe.header} is unknown. Pick a tool call that succeeds.`,
-      { ...details, jsonRpcCode: error.code }
-    );
-  }
-  if (jsonRpcResult(result) === undefined) {
-    return couldNotRunResult(
-      meta,
-      `tools/call ${toolName} returned HTTP ${result.status} with no JSON-RPC result, so no MCP-layer answer was observed to judge.`,
-      details
-    );
-  }
+  // body.
+  const skipped = await unjudged(result, details);
+  if (skipped) return skipped;
   return passedResult(meta, Date.now() - startedAt, {
     ...details,
     answer: "result",
