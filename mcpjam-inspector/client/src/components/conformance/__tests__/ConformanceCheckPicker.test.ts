@@ -9,6 +9,7 @@ import {
 } from "../ConformanceCheckPicker";
 import {
   OAUTH_ADVICE_CATALOG,
+  OAUTH_CATALOG,
   OAUTH_SCORABLE_CATALOG,
   TASKS_ADVICE_CATALOG,
   protocolAdviceCatalog,
