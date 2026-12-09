@@ -5,9 +5,7 @@ import { withTasksDeadline } from "./tasks-deadline.js";
 import { z } from "zod";
 import {
   MCP_PROTOCOL_VERSIONS,
-  MCP_READINESS_IDS,
   MCP_OAUTH_READINESS_IDS,
-  MCP_TASKS_READINESS_IDS,
   oauthConformanceProfileSchema,
   type MCPServerConfig,
 } from "@mcpjam/sdk";
@@ -34,13 +32,14 @@ import {
   startOAuthConformance,
   submitOAuthConformanceCode,
 } from "../shared/conformance";
-import { appsRunFields, appsRunSelection } from "../shared/conformance-apps-tool-call";
+import { appsRunSelection } from "../shared/conformance-apps-tool-call";
+import { oauthInsufficientScopeProbeSchema } from "../shared/conformance-probes";
+import { requestNewChecks } from "../shared/conformance-new-checks";
 import {
-  conformanceInputResponsesSchema,
-  conformanceProbeFields,
-  oauthInsufficientScopeProbeSchema,
-} from "../shared/conformance-probes";
-import { requestNewChecks, schemaByNewChecks } from "../shared/conformance-new-checks";
+  appsSchema,
+  protocolSchema,
+  tasksSchema,
+} from "./conformance-run-schemas.js";
 import { authorizeServer, toHttpConfig } from "./auth.js";
 import {
   savedHeadersForConformance,
@@ -387,20 +386,6 @@ function suiteDeadlineMessage(suite: string): string {
   }-second limit for a hosted run, so no results came back. Run them again, or pick fewer checks for this suite.`;
 }
 
-const protocolSchema = schemaByNewChecks((fields) => z
-  .object({
-    ...conformanceDeadlineFields,
-    /** Pin the run to one protocol version; absent ⇒ adopt the negotiated one. */
-    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: fields.protocolCheckIds,
-    /** Run only this advice; absent ⇒ all of it, empty ⇒ none. */
-    readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
-    /** Tools named as safe for the checks that must call one. */
-    ...conformanceProbeFields,
-  })
-  .passthrough()); // project/guest fields pass through to resolveHostedHttpConfig
-
 conformanceWeb.post("/protocol", async (c) =>
   handleRoute(c, async () => {
     const bearerToken = assertBearerToken(c);
@@ -450,14 +435,6 @@ conformanceWeb.post("/protocol", async (c) =>
 );
 
 // ── POST /apps ──────────────────────────────────────────────────────────
-
-const appsSchema = schemaByNewChecks((fields) => z
-  .object({
-    ...conformanceDeadlineFields,
-    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    ...appsRunFields(fields),
-  })
-  .passthrough()); // project/guest fields pass through to resolveHostedServerConfig
 
 conformanceWeb.post("/apps", async (c) =>
   handleRoute(c, async () => {
@@ -519,24 +496,6 @@ const HOSTED_TASKS_POLL_TIMEOUT_MS = 20_000;
 const HOSTED_TASKS_CALL_TIMEOUT_MS = 10_000;
 /** Wall-clock ceiling for the whole run, held just under the call budget. */
 const HOSTED_TASKS_DEADLINE_MS = WEB_CALL_TIMEOUT_MS - 2_000;
-
-const tasksSchema = schemaByNewChecks((fields) => z
-  .object({
-    ...conformanceDeadlineFields,
-    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    /** Tool used to provoke a task; required on the extension wire, where
-     *  tools carry no task metadata to pick from. */
-    toolName: z.string().min(1).optional(),
-    toolArguments: z.record(z.string(), z.unknown()).optional(),
-    inputResponses: conformanceInputResponsesSchema,
-    checkOverrides: fields.tasksCheckOverrides,
-    pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: fields.tasksCheckIds,
-    /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
-    readinessIds: z.array(z.enum(MCP_TASKS_READINESS_IDS)).optional(),
-  })
-  .passthrough()); // project/guest fields pass through to resolveHostedServerConfig
 
 conformanceWeb.post("/tasks", async (c) =>
   handleRoute(c, async () => {
@@ -641,7 +600,8 @@ conformanceWeb.post("/oauth/start", async (c) =>
         oauthProfile: parsed.oauthProfile,
         readinessIds: parsed.readinessIds,
         insufficientScopeProbe: parsed.insufficientScopeProbe,
-        owner: principalKey(c), newChecks: await requestNewChecks(c),
+        owner: principalKey(c),
+        newChecks: await requestNewChecks(c),
         ...(convexBearer
           ? {
               onAuthorizationNeeded: async (session) => {

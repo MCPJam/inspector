@@ -52,7 +52,11 @@ import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import { ConformanceDefaultsError } from "./ConformanceDefaultsError";
 import { ConformanceSettings } from "./ConformanceSettings";
 import { ConformanceSetup } from "./ConformanceSetup";
-import { useNewChecksEnabled, useTasksUpdateCheckEnabled } from "./conformance-catalogs";
+import { useDropSetupParam } from "./use-drop-setup-param";
+import {
+  useNewChecksEnabled,
+  useTasksUpdateCheckEnabled,
+} from "./conformance-catalogs";
 import { track } from "@/lib/analytics";
 import { ConformanceRunRequestContext } from "./conformance-run-request";
 import {
@@ -177,18 +181,9 @@ export function ConformanceTab({
   } | null>(() =>
     new URLSearchParams(location.search).has(CONFORMANCE_SETUP_PARAM) ? {} : null,
   );
-  const [tasksUpdateCheckEnabled, newChecks] = [useTasksUpdateCheckEnabled(), useNewChecksEnabled()];
-  // Dropped once read, so a refresh or a view change doesn't reopen setup.
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    if (!params.has(CONFORMANCE_SETUP_PARAM)) return;
-    params.delete(CONFORMANCE_SETUP_PARAM);
-    const query = params.toString();
-    navigate(
-      `${location.pathname}${query ? `?${query}` : ""}${location.hash}`,
-      { replace: true },
-    );
-  }, [location.search, location.pathname, location.hash, navigate]);
+  const tasksUpdateCheckEnabled = useTasksUpdateCheckEnabled();
+  const newChecks = useNewChecksEnabled();
+  useDropSetupParam(location, navigate);
   const [start, setStart] = useState<{
     id: number;
     serverName: string;
@@ -377,8 +372,11 @@ export function ConformanceTab({
       const target = servers?.find((offered) => offered.name === serverName);
       const hasHttpSuites = !target || isHttpServer(target);
       const checks = runnableSelection(
-        tasksUpdateCheckEnabled ? selection : withoutTaskAnswersCheck(selection, newChecks),
-        resolvedProtocolVersion ?? versionPin, newChecks,
+        tasksUpdateCheckEnabled
+          ? selection
+          : withoutTaskAnswersCheck(selection, newChecks),
+        resolvedProtocolVersion ?? versionPin,
+        newChecks,
       );
       if (
         checks &&
@@ -452,7 +450,8 @@ export function ConformanceTab({
           previousVersion,
           resolvedVersion,
           defaults.selection,
-          defaults.inputs, newChecks,
+          defaults.inputs,
+          newChecks,
         )
       )
         setSetupTarget({ serverName: name, version: resolvedVersion, defaults });

@@ -170,7 +170,7 @@ export function useConformanceRun({
   const [resolvedProtocolVersion, setResolvedProtocolVersion] =
     useState<McpProtocolVersion>();
   // Read when a run starts; the caller passes it once, before Run.
-  const { selectionRef, newChecksRef } = useShownSelectionRef(selection);
+  const shownRef = useShownSelectionRef(selection);
   // Read when the protocol suite starts, like the selection.
   const probesRef = useRef(probes);
   probesRef.current = probes;
@@ -602,7 +602,7 @@ export function useConformanceRun({
     const currentServer = server;
     const httpServerNow = isHttpServer(currentServer);
 
-    const [selection, newChecks] = [selectionRef.current, newChecksRef.current];
+    const { selection, newChecks } = shownRef.current;
     const probes = probesRef.current ?? {};
     const selected = runnableSelection(selection, versionPin, newChecks);
     // Count only a run that starts a suite: protocol and OAuth need HTTP.
@@ -683,7 +683,7 @@ export function useConformanceRun({
       promises.push(
         runTasks(runToken, currentServer.name, {
           ...tasksRunOptions(probes, picked, newChecks),
-          protocolVersion: pin === "auto" ? undefined : pin, ...(newChecks ? { newChecks } : {}),
+          protocolVersion: pin === "auto" ? undefined : pin,
         }),
       );
     } else {
