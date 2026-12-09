@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // this file gives them test-only ids. Nothing outside this file sees them.
 vi.mock("../../../../../sdk/src/conformance-new-check-ids", () => ({
   NEW_MCP_CHECK_IDS: ["test-new-protocol-check"],
-  NEW_MCP_TASKS_CHECK_IDS: ["test-new-tasks-check", "test-new-tasks-tool-check"],
+  NEW_MCP_TASKS_CHECK_IDS: [
+    "test-new-tasks-check",
+    "test-new-tasks-tool-check",
+  ],
   NEW_MCP_TASKS_TOOL_CHECK_IDS: ["test-new-tasks-tool-check"],
   NEW_MCP_APPS_CHECK_IDS: ["test-new-apps-check"],
   NEW_OAUTH_CHECK_IDS: ["test-new-oauth-check"],
@@ -36,7 +39,10 @@ vi.mock("../auth.js", async () => {
           message?: string;
           status?: number;
         };
-        return c.json({ code: code ?? "INTERNAL_ERROR", message }, status ?? 500);
+        return c.json(
+          { code: code ?? "INTERNAL_ERROR", message },
+          status ?? 500,
+        );
       }
     },
     projectServerSchema: z.object({}).passthrough(),
@@ -76,7 +82,10 @@ async function post(suite: string, body: Record<string, unknown>) {
     },
     body: JSON.stringify({ projectId: "p1", serverId: "s1", ...body }),
   });
-  return { status: res.status, body: (await res.json()) as { message?: string } };
+  return {
+    status: res.status,
+    body: (await res.json()) as { message?: string },
+  };
 }
 
 const SUITES = [
@@ -92,7 +101,10 @@ beforeEach(async () => {
   const guard = await import("../../../utils/hosted-egress-guard.js");
   guard.setEgressHostResolverForTests(async () => ["93.184.216.34"]);
   authorizeServerMock.mockResolvedValue({
-    serverConfig: { transportType: "http", url: "https://mcp.example.test/mcp" },
+    serverConfig: {
+      transportType: "http",
+      url: "https://mcp.example.test/mcp",
+    },
   });
   for (const [, , run] of SUITES)
     run.mockResolvedValue({ result: { outcome: "passed", checks: [] } });

@@ -67,17 +67,13 @@ describe("resolveConformanceNewChecks", () => {
     await expect(resolveConformanceNewChecks("Bearer token-1")).resolves.toBe(
       true,
     );
-    expect(mocks.isFeatureEnabled).toHaveBeenCalledWith(
-      FLAG,
-      MEMBER,
-      {
-        sendFeatureFlagEvents: false,
-        personProperties: {
-          deployment: "self_hosted",
-          email: "member@example.test",
-        },
+    expect(mocks.isFeatureEnabled).toHaveBeenCalledWith(FLAG, MEMBER, {
+      sendFeatureFlagEvents: false,
+      personProperties: {
+        deployment: "self_hosted",
+        email: "member@example.test",
       },
-    );
+    });
   });
 
   it("keeps a yes for a minute without asking again", async () => {
@@ -175,7 +171,9 @@ describe("resolveConformanceNewChecks", () => {
       guestId: "0192a3f1-8c5e-7b3d-8f21-6a4c9e0d1b2f",
     });
     mocks.isFeatureEnabled.mockResolvedValue(true);
-    await expect(resolveConformanceNewChecks("guest-token")).resolves.toBe(true);
+    await expect(resolveConformanceNewChecks("guest-token")).resolves.toBe(
+      true,
+    );
     expect(mocks.flagAccountEmail).not.toHaveBeenCalled();
     expect(mocks.isFeatureEnabled.mock.calls[0]?.[1]).toBe(
       "0192a3f1-8c5e-7b3d-8f21-6a4c9e0d1b2f",

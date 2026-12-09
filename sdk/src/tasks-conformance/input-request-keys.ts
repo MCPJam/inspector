@@ -1,6 +1,4 @@
 import { needsSetupDetails } from "../conformance-input.js";
-import type { MCPServerConfig } from "../mcp-client-manager/index.js";
-import { isTasksExtensionEra } from "../mcp-client-manager/tasks-dispatch.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { TERMINAL_STATUSES } from "./evidence.js";
 import {
@@ -411,28 +409,6 @@ const INPUT_KEY_CHECKS = {
 const INPUT_KEY_CHECK_IDS = Object.keys(INPUT_KEY_CHECKS) as Array<
   keyof typeof INPUT_KEY_CHECKS
 >;
-
-/**
- * A run pinned to a version before the tasks extension cannot reach the
- * extension wire, so these checks do not apply to it even when the server
- * could not be reached at all (a login wall). `undefined` for any other check
- * or run.
- */
-export function inputKeyCheckOffPinnedVersion(
-  id: MCPTasksCheckId,
-  serverConfig: MCPServerConfig
-): MCPTasksCheckResult | undefined {
-  if (!INPUT_KEY_CHECK_IDS.some((known) => known === id)) return undefined;
-  const pinned = (serverConfig as { mcpProtocolVersion?: unknown })
-    .mcpProtocolVersion;
-  if (typeof pinned !== "string" || isTasksExtensionEra(pinned)) {
-    return undefined;
-  }
-  return notApplicable(
-    id,
-    `check applies to the extension wire only, and this run is pinned to ${pinned}`
-  );
-}
 
 export async function runInputRequestKeyChecks(context: TaskCheckContext) {
   const { selected, checks } = context;
