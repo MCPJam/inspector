@@ -321,6 +321,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A request with no client capabilities in its _meta is refused with the Invalid params error (-32602).",
   },
+  "modern-missing-meta-rejected": {
+    title: "Missing _meta Rejected",
+    description:
+      "A request with no _meta is refused with the Invalid params error (-32602).",
+  },
   "modern-header-names-case-insensitive": {
     title: "Header Names Are Case-Insensitive",
     description:
