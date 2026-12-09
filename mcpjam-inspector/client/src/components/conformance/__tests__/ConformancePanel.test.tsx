@@ -94,7 +94,11 @@ import { cancelOAuthConformance } from "@/lib/apis/mcp-conformance-api";
 import { useConformanceRun } from "@/hooks/use-conformance-run";
 import { checkConformanceConnection } from "@/lib/apis/conformance-connection-api";
 import { toast } from "@/lib/toast";
-import { MCP_TASKS_CHECK_IDS, TASKS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
+import {
+  MCP_TASKS_CHECK_IDS,
+  PENDING_OAUTH_CHECK_IDS,
+  TASKS_CHECK_CATALOG,
+} from "@mcpjam/sdk/browser";
 import { OAUTH_CATALOG } from "../conformance-catalogs";
 import { ConformanceTab } from "../ConformanceTab";
 import { useConformanceRunRequest } from "../conformance-run-request";
@@ -2152,7 +2156,9 @@ describe("ConformanceTab", () => {
     );
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     await continueSetup();
-    const scorableCount = OAUTH_CATALOG.length - 1;
+    const scorableCount = OAUTH_CATALOG.filter(
+      ({ id }) => !PENDING_OAUTH_CHECK_IDS.has(id),
+    ).length;
     expect(screen.getByRole("button", {
       name: new RegExp(`^OAuth.*${scorableCount}/${scorableCount} checks selected$`),
     })).toBeInTheDocument();
