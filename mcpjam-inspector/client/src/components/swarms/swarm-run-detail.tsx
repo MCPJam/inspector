@@ -607,9 +607,10 @@ export function SwarmRunDetail({
               followedFinding.criterionId}
           </span>
           <span className="text-muted-foreground">
-            Failed in {followedFinding.failCount} of{" "}
+            {followedFinding.failCount} of{" "}
             {followedFinding.sessionsGraded} graded{" "}
-            {followedFinding.sessionsGraded === 1 ? "session" : "sessions"}
+            {followedFinding.sessionsGraded === 1 ? "session" : "sessions"} did
+            not meet this criterion.
           </span>
         </div>
       ) : null}

@@ -67,7 +67,7 @@ describe("BrowserArtifactsView", () => {
       />,
     );
     expect(
-      screen.getByText(/Bridge handshake timed out/),
+      screen.getByText(/bridge handshake timed out/i),
     ).toBeInTheDocument();
   });
 

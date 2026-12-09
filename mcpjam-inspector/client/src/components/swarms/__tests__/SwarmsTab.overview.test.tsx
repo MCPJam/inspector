@@ -1422,7 +1422,9 @@ describe("Swarm run state and navigation", () => {
     );
     expect(banner.getAttribute("data-criterion-id")).toBe("crit-quick");
     expect(banner.textContent).toMatch(/Quick resolution/);
-    expect(banner).toHaveTextContent("Failed in 4 of 6 graded sessions");
+    expect(banner).toHaveTextContent(
+      "4 of 6 graded sessions did not meet this criterion.",
+    );
   });
 
   it("shows no finding banner for a criterion this wave does not carry", async () => {

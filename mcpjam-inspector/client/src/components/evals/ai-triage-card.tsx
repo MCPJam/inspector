@@ -245,11 +245,10 @@ export function AiTriageCard({
       ) : !hasRows ? (
         noInsights ? (
           <div className="px-3 py-3 text-sm text-muted-foreground">
-            {serverQuality.summary?.trim() ||
-              "The analysis produced no per-tool or per-workflow insights."}
+            {serverQuality.summary?.trim()}
             <p className="mt-1 text-xs text-warning">
-              No per-tool/workflow breakdown was produced. The analysis may
-              have been truncated. Re-run to retry.
+              The analysis did not return a breakdown by tool or workflow.
+              Run the analysis again.
             </p>
           </div>
         ) : (

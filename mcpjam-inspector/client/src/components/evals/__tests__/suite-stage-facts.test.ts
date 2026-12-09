@@ -120,7 +120,7 @@ describe("connection facts", () => {
     // The fixture client pins 30 s of its own, so that is what is in force.
     expect(timeout.value).toBe("30 s · from this client");
     expect(timeout.note).toBe(
-      "This server sets 10 s — eval runs use the client's value",
+      "This server sets 10 s. Eval runs use the client's value",
     );
   });
 
