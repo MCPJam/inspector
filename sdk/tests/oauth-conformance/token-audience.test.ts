@@ -347,6 +347,18 @@ describe("runTokenAudienceCheck", () => {
       expect(outcome.restoredTokens).toBeUndefined();
     });
 
+    it("never keeps a restored token that doesn't name this server", async () => {
+      const request = vi
+        .fn<TrackedRequestFn>()
+        .mockResolvedValueOnce(probeAnswer)
+        .mockResolvedValueOnce(
+          answer({ access_token: jwt({ aud: "https://third.invalid/mcp" }) })
+        );
+      const { outcome } = await check({}, "2025-11-25", request);
+      expect(outcome.rotatedRefreshToken).toBe("probe-rotated");
+      expect(outcome.restoredTokens).toBeUndefined();
+    });
+
     it("never keeps a restored token issued for the other server", async () => {
       const request = vi
         .fn<TrackedRequestFn>()
@@ -434,7 +446,7 @@ describe("runTokenAudienceCheck", () => {
     }
   );
 
-  it("could not run when the probe is rejected for insufficient scope", async () => {
+  it.each([401, 403])("could not run when the probe gets %i for insufficient scope", async (status) => {
     let mcpRequests = 0;
     const { outcome } = await check(
       { audienceBoundTokens: "enforced" },
@@ -444,8 +456,8 @@ describe("runTokenAudienceCheck", () => {
           return tracked(request);
         }
         return {
-          status: 403,
-          statusText: "Forbidden",
+          status,
+          statusText: "",
           headers: {
             "WWW-Authenticate": 'Bearer error="insufficient_scope"',
           },

@@ -163,12 +163,14 @@ export async function runTokenAudienceCheck(
     typeof body?.refresh_token === "string" && body.refresh_token
       ? { ...outcome, rotatedRefreshToken: body.refresh_token }
       : outcome;
+  if (!restore.ok || typeof body?.access_token !== "string") return rotated;
+  // An opaque token is kept; a readable one must name this server only.
+  const audience = readTokenAudience(body.access_token);
   if (
-    !restore.ok ||
-    typeof body?.access_token !== "string" ||
-    readTokenAudience(body.access_token)?.some(
-      (value) => value === FOREIGN_RESOURCE
-    )
+    audience &&
+    (audience.some((value) => value === FOREIGN_RESOURCE) ||
+      (ownResource !== undefined &&
+        !audience.some((value) => value === ownResource)))
   ) {
     return rotated;
   }
@@ -328,7 +330,7 @@ async function probeTokenAudience(
     return noAnswer("The MCP request with the other server's token", error);
   }
   if (
-    probe.status === 403 &&
+    isRejection(probe.status) &&
     parseInsufficientScopeChallenge(
       normalizeResponseHeaders(probe.headers)["www-authenticate"]
     ).isInsufficientScope
