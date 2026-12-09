@@ -1,5 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 import { MoreVertical, Plug, Settings2 } from "lucide-react";
+import { describeError } from "@mcpjam/sdk/browser";
 import { Button } from "@mcpjam/design-system/button";
 import {
   DropdownMenu,
@@ -59,8 +60,12 @@ export function RunReviewServers({
         ? await connect(ref, { reconnect: true })
         : await connect(ref);
     } catch (error) {
-      console.warn("[Set up run] Connect failed.", error);
-      message = `Couldn't connect to ${name}. Check that the server is running.`;
+      const { slug } = describeError(error);
+      console.warn("[Set up run] Connect failed.", slug);
+      message =
+        slug === "auth/consent_required"
+          ? `Reauthenticate ${name} to continue.`
+          : `Couldn't connect to ${name}. Check that the server is running.`;
     } finally {
       onRetry?.(name);
       setConnecting(null);

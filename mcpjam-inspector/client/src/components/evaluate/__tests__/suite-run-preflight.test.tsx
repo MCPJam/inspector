@@ -453,6 +453,44 @@ describe("Run review server actions", () => {
     expect(connect).toHaveBeenCalledWith("crm", { reconnect: true });
   });
 
+  it.each([
+    ["Reauthenticate crm to continue.", "Reauthenticate crm to continue."],
+    [
+      "OAuth consent is required for crm. Click Reconnect to continue.",
+      "Reauthenticate crm to continue.",
+    ],
+    [
+      "Unexpected upstream response",
+      "Couldn't connect to crm. Check that the server is running.",
+    ],
+  ])("shows a safe inline message when Reconnect rejects with %s", async (reason, message) => {
+    const connect = vi.fn().mockRejectedValue(new Error(reason));
+    render(
+      <SuiteRunReviewContent
+        suite={connectionSuite}
+        cases={connectionCases}
+        hostNamesById={new Map()}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
+        preflight={{
+          disconnected: [],
+          serverNames: ["crm"],
+          serverConnection: () => ({ connected: true }),
+          removed: [],
+          refused: [],
+          disabledProviders: [],
+          serverName: (ref) => ref,
+          connect,
+        }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Actions for crm" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Reconnect" }));
+    expect(connect).toHaveBeenCalledWith("crm", { reconnect: true });
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
+  });
+
   it("connects a disconnected server from the sheet", async () => {
     const connect = vi.fn().mockResolvedValue(undefined);
     render(
