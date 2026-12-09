@@ -209,6 +209,9 @@ export const TASKS_CHECK_INTRUSIVENESS = {
   "tasks-status-payload-shape": "side-effecting",
   "tasks-cancel-ack-shape": "side-effecting",
   "tasks-update-ack-shape": "side-effecting",
+  "tasks-input-request-key-not-reused": "side-effecting",
+  "tasks-input-request-key-one-request": "side-effecting",
+  "tasks-input-request-keys-unique": "side-effecting",
   "tasks-ttl-integer-shape": "side-effecting",
   "tasks-undeclared-capability-names-requirements": "side-effecting",
 } as const satisfies TasksIntrusiveness;
