@@ -215,6 +215,32 @@ describe("OverallScoreCard", () => {
     ).toBeNull();
   });
 
+  it("says the checks finished when every one of them is unscored", () => {
+    // The checks ran, so "No check finished" would be wrong.
+    render(
+      <OverallScoreCard
+        score={{
+          score: null,
+          outcome: "incomplete",
+          applicable: 0,
+          passed: 0,
+          failed: 0,
+          couldNotRun: 0,
+          pending: 2,
+        }}
+        serverName="srv"
+        version="Auto"
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Finished. None of the checks in this run counts toward the score, so there is no score.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/2 checks unscored/)).toBeInTheDocument();
+    expect(screen.queryByText(/No check finished/)).toBeNull();
+  });
+
   // Staging QA (Asana): a server that needs sign-in, run without a session.
   const signInBlocked: ScoreSummary = {
     score: 16,

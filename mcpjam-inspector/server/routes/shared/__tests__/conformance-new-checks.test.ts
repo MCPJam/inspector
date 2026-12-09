@@ -84,11 +84,14 @@ describe("checks behind conformance-new-checks", () => {
     },
   );
 
-  it.each(SUITES)("%s leaves them out when the flag is off", async (suite, run) => {
-    expect(await newChecksOf(suite, () => run({ newChecks: false }))).toBe(
-      false,
-    );
-  });
+  it.each(SUITES)(
+    "%s leaves them out when the flag is off",
+    async (suite, run) => {
+      expect(await newChecksOf(suite, () => run({ newChecks: false }))).toBe(
+        false,
+      );
+    },
+  );
 
   it.each(SUITES)("%s runs them when the flag is on", async (suite, run) => {
     expect(await newChecksOf(suite, () => run({ newChecks: true }))).toBe(true);

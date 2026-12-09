@@ -259,7 +259,30 @@ describe("tasks-listen-no-progress-or-log", () => {
         [ID]: ["skipped", "not-applicable"],
         "tasks-ttl-shape": ["skipped", "could-not-run"],
       });
+      expect(
+        result.checks.find((entry) => entry.id === ID)?.error?.message
+      ).toBe("check applies to the extension wire only");
     }
+  });
+
+  it("is not a skip when a pinned 2025 run cannot connect at all", async () => {
+    // Only a refusal of credentials says the server is there; a refused
+    // connection keeps the suite's own verdict.
+    const server = http.createServer();
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
+    const { port } = server.address() as AddressInfo;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    const result = await new MCPTasksConformanceTest({
+      url: `http://127.0.0.1:${port}/mcp`,
+      mcpProtocolVersion: "2025-11-25",
+      timeout: 5_000,
+      toolName: TASK_TOOL_NAME,
+      checkIds: [ID],
+      __newChecks: true,
+    } as never).run();
+    expect(result.checks.map((entry) => entry.status)).toEqual(["failed"]);
   });
 });
 
