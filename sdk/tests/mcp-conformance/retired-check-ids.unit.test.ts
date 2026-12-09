@@ -100,15 +100,16 @@ describe("check ids an older SDK accepted", () => {
         "readiness-protocol-version-header-required",
       ],
     });
-    expect(config.checkIds).toEqual([
-      "ping",
+    // The picked checks stay as they are; the runner adds the header check.
+    expect(config.checkIds).toEqual(["ping"]);
+    expect(config.retiredAdviceCheckIds).toEqual([
       "modern-missing-version-header-rejected",
     ]);
     expect(config.readinessIds).toEqual(["readiness-server-identity"]);
   });
 
   it("keeps every check on when the retired header advice is picked alone", () => {
-    // Adding the check to an absent or empty list would narrow the run to it.
+    // Narrowing an absent or empty list to the header check would drop the rest.
     for (const checkIds of [undefined, []]) {
       const config = normalizeMCPConformanceConfig({
         serverUrl,
@@ -116,6 +117,9 @@ describe("check ids an older SDK accepted", () => {
         readinessIds: ["readiness-protocol-version-header-required"],
       });
       expect(config.checkIds).toBeUndefined();
+      expect(config.retiredAdviceCheckIds).toEqual([
+        "modern-missing-version-header-rejected",
+      ]);
       expect(config.readinessIds).toEqual([]);
     }
   });
@@ -126,21 +130,20 @@ describe("check ids an older SDK accepted", () => {
       checkIds: ["modern-log-level-filtering"],
       readinessIds: ["readiness-protocol-version-header-required"],
     });
-    expect(config.checkIds).toEqual([
-      "modern-logs-require-log-level",
+    expect(config.checkIds).toEqual(["modern-logs-require-log-level"]);
+    expect(config.retiredAdviceCheckIds).toEqual([
       "modern-missing-version-header-rejected",
     ]);
     expect(config.readinessIds).toEqual(["readiness-log-level-filtering"]);
   });
 
-  it("runs the header check when the retired session check left no checks", () => {
+  it("adds no check when no retired advice id is picked", () => {
     const config = normalizeMCPConformanceConfig({
       serverUrl,
-      checkIds: ["modern-no-session-id"],
-      readinessIds: ["readiness-protocol-version-header-required"],
+      checkIds: ["ping"],
+      readinessIds: ["readiness-server-identity"],
     });
-    expect(config.checkIds).toEqual(["modern-missing-version-header-rejected"]);
-    expect(config.readinessIds).toEqual(["readiness-no-session-id"]);
+    expect(config.retiredAdviceCheckIds).toBeUndefined();
   });
 
   it("runs a renamed Tasks check under its current name", () => {

@@ -127,34 +127,25 @@ function resolveRetiredCheckIds(
 }
 
 /**
- * Picks with each retired advice id swapped for the check that replaced it.
- * Every check runs unless the caller narrowed them, so the check is added
- * only to a narrowed list. It runs after the retired check ids are resolved,
- * so their own fallback still sees only the checks the caller picked.
+ * Advice picks without the retired advice ids, and the checks those ids now
+ * stand for. The checks run on top of whatever checks or categories were
+ * picked, so the caller's own selection is left as it is.
  */
 function resolveRetiredReadinessIds(
-  checkIds: MCPCheckId[] | undefined,
   readinessIds: MCPConformanceConfig["readinessIds"],
-): { checkIds?: MCPCheckId[]; readinessIds?: MCPReadinessId[] } {
+): { readinessIds?: MCPReadinessId[]; retiredAdviceCheckIds: MCPCheckId[] } {
   const retired = (readinessIds ?? []).filter(
     (id): id is RetiredMCPReadinessId =>
       Object.hasOwn(RETIRED_MCP_READINESS_IDS, id),
   );
-  if (retired.length === 0) {
-    return {
-      checkIds,
-      readinessIds: readinessIds as MCPReadinessId[] | undefined,
-    };
-  }
   return {
-    checkIds:
-      checkIds === undefined
-        ? undefined
-        : [...checkIds, ...retired.map((id) => RETIRED_MCP_READINESS_IDS[id])],
-    readinessIds: readinessIds!.filter(
+    readinessIds: readinessIds?.filter(
       (id): id is MCPReadinessId =>
         !Object.hasOwn(RETIRED_MCP_READINESS_IDS, id),
     ),
+    retiredAdviceCheckIds: [
+      ...new Set(retired.map((id) => RETIRED_MCP_READINESS_IDS[id])),
+    ],
   };
 }
 
@@ -409,12 +400,9 @@ export function normalizeMCPConformanceConfig(
     dropRemovedCheckIds(config.checkIds),
     config.readinessIds,
   );
-  const picks = resolveRetiredReadinessIds(
-    retiredChecks.checkIds,
-    retiredChecks.readinessIds,
-  );
-  const checkIds = normalizeCheckIds(picks.checkIds);
-  const readinessIds = normalizeReadinessIds(picks.readinessIds);
+  const advice = resolveRetiredReadinessIds(retiredChecks.readinessIds);
+  const checkIds = normalizeCheckIds(retiredChecks.checkIds);
+  const readinessIds = normalizeReadinessIds(advice.readinessIds);
   const { protocolVersion, era } = normalizeProtocolVersion(
     config.protocolVersion,
   );
@@ -427,6 +415,9 @@ export function normalizeMCPConformanceConfig(
     checkTimeout: config.checkTimeout ?? 30_000,
     categories,
     checkIds,
+    ...(advice.retiredAdviceCheckIds.length > 0
+      ? { retiredAdviceCheckIds: advice.retiredAdviceCheckIds }
+      : {}),
     ...(readinessIds ? { readinessIds } : {}),
     fetchFn: withAbortSignalFetch(config.fetchFn ?? http1Fetch, config.signal),
     clientName: config.clientName?.trim() || "mcpjam-sdk-conformance",

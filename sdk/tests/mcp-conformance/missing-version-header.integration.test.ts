@@ -17,6 +17,7 @@ import {
   MCPConformanceTest,
   type MCPCheckId,
   type MCPCheckResult,
+  type MCPConformanceConfig,
 } from "../../src/mcp-conformance/index.js";
 import {
   modernHeaders,
@@ -54,6 +55,8 @@ interface FakeServerOptions {
   discover?: "ok" | "error500" | "noVersions" | "emptyVersions";
   protocolVersion?: string;
   customHeaders?: Record<string, string>;
+  /** What the run picks. Defaults to only this check and no advice. */
+  select?: Pick<MCPConformanceConfig, "checkIds" | "categories" | "readinessIds">;
 }
 
 const verdict = (check: MCPCheckResult) =>
@@ -74,8 +77,7 @@ async function run(options: FakeServerOptions = {}): Promise<{
   const result = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
     protocolVersion: options.protocolVersion ?? MODERN,
-    checkIds: [ID],
-    readinessIds: [],
+    ...(options.select ?? { checkIds: [ID], readinessIds: [] }),
     checkTimeout: options.missing === "hang" ? 300 : 5_000,
     ...(options.customHeaders ? { customHeaders: options.customHeaders } : {}),
     fetchFn: async (_input, init) => {
@@ -203,6 +205,16 @@ describe("S048 missing MCP-Protocol-Version header rejected", () => {
     const { check } = await run({ missing: "bare400" });
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("in-band JSON-RPC error");
+  });
+
+  it("runs for the retired header advice even when categories leave protocol out", async () => {
+    const { check } = await run({
+      select: {
+        categories: ["tools"],
+        readinessIds: ["readiness-protocol-version-header-required"],
+      },
+    });
+    expect(verdict(check)).toBe("passed");
   });
 
   it("S1: is not applicable when the server serves the request", async () => {

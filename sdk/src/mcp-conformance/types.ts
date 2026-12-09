@@ -349,6 +349,11 @@ export interface NormalizedMCPConformanceConfig {
   checkTimeout: number;
   categories: MCPCheckCategory[];
   checkIds?: MCPCheckId[];
+  /**
+   * Checks a retired advice id stands for ({@link RETIRED_MCP_READINESS_IDS}).
+   * They run on top of the picked checks or categories, as the advice did.
+   */
+  retiredAdviceCheckIds?: MCPCheckId[];
   /** See {@link MCPConformanceConfig.readinessIds}. Absent ⇒ every advice. */
   readinessIds?: MCPReadinessId[];
   fetchFn: typeof fetch;

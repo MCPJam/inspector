@@ -25,6 +25,7 @@ import {
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
   RENAMED_MCP_TASKS_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   taskCheckUsesInput,
   isTasksToolCheck,
   type MCPAppsCheckId,
@@ -163,6 +164,19 @@ function knownIds<T extends string>(
     : known.filter((id) => picked.includes(id));
 }
 
+/** The checks that saved advice picks now stand for (`RETIRED_MCP_READINESS_IDS`). */
+function retiredAdviceChecks(advice: readonly string[] | undefined): string[] {
+  return (advice ?? []).flatMap((id) =>
+    Object.hasOwn(RETIRED_MCP_READINESS_IDS, id)
+      ? [
+          RETIRED_MCP_READINESS_IDS[
+            id as keyof typeof RETIRED_MCP_READINESS_IDS
+          ],
+        ]
+      : [],
+  );
+}
+
 /**
  * The selection with each suite list cut to ids this build knows: saved
  * defaults are plain strings, so an id renamed or removed since would get the
@@ -186,7 +200,17 @@ export function runnableSelection(
   );
   return {
     ...selection,
-    protocol: knownIds(selection.protocol, protocolIds),
+    // A picked advice that became a check now picks that check. An empty
+    // list leaves the protocol suite out, so it stays empty.
+    protocol: knownIds(
+      selection.protocol?.length
+        ? [
+            ...selection.protocol,
+            ...retiredAdviceChecks(selection.protocolAdvice),
+          ]
+        : selection.protocol,
+      protocolIds,
+    ),
     protocolAdvice: knownIds(selection.protocolAdvice, adviceIds),
     apps: knownIds(selection.apps, MCP_APPS_CHECK_IDS),
     tasks: knownIds(

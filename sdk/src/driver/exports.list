@@ -1539,6 +1539,7 @@ browser:REMOVED_MCP_TASKS_CHECK_CATEGORIES	not-applicable JavaScript runtime ent
 browser:REMOVED_MCP_TASKS_CHECK_IDS	not-applicable JavaScript runtime entry point
 browser:RENAMED_MCP_TASKS_CHECK_IDS	not-applicable JavaScript runtime entry point
 browser:RESOURCE_METADATA_NOT_IMPLEMENTED	not-applicable JavaScript runtime entry point
+browser:RETIRED_MCP_READINESS_IDS	not-applicable JavaScript runtime entry point
 browser:RETRYABLE_NODE_ERROR_CODES	not-applicable JavaScript runtime entry point
 browser:RUNTIME_EVENT_DELIVERY_MODES	not-applicable JavaScript runtime entry point
 browser:SAML2_TOKEN_TYPE	not-applicable JavaScript runtime entry point
