@@ -7,28 +7,10 @@
  * already carried, and one that silently went stale the moment an environment
  * was repointed at a different host. Nothing ever read it: env resolution
  * takes the hosts from the environments themselves.
- *
- * Clearing BACK to legacy is the one case that still needs real hosts, and it
- * computes them at that moment from the journey's current environments — see
- * {@link buildClearToLegacyPayload}.
  */
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 
 export const MAX_ENVIRONMENTS_PER_JOURNEY = 10;
-
-/** Selected envs' resolved hostIds, deduped, in selection order. Unknown env
- * ids (not in the live list) resolve to nothing. */
-export function compatHostIdsForEnvironments(
-  environmentIds: string[],
-  environments: ProjectEnvironmentView[],
-): string[] {
-  const out: string[] = [];
-  for (const environmentId of environmentIds) {
-    const env = environments.find((e) => e.environmentId === environmentId);
-    if (env?.hostId && !out.includes(env.hostId)) out.push(env.hostId);
-  }
-  return out;
-}
 
 /**
  * Payload for an env-mode create/edit: `environmentIds` plus an EMPTY
@@ -55,22 +37,4 @@ export function buildEnvJourneyPayload(
   );
   if (!allResolve) return null;
   return { environmentIds, hostIds: [] };
-}
-
-/**
- * Payload for clearing an env-based journey back to legacy: `environmentIds:
- * null` + compat `hostIds` recomputed from the journey's CURRENT environment
- * definitions in the SAME update call. Returns null when no valid compat host
- * resolves (clear must be blocked — the user has to pick clients instead).
- */
-export function buildClearToLegacyPayload(
-  currentEnvironmentIds: string[],
-  environments: ProjectEnvironmentView[],
-): { environmentIds: null; hostIds: string[] } | null {
-  const hostIds = compatHostIdsForEnvironments(
-    currentEnvironmentIds,
-    environments,
-  );
-  if (hostIds.length === 0) return null;
-  return { environmentIds: null, hostIds };
 }

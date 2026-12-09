@@ -50,6 +50,7 @@ import { negotiationTelemetryLogger } from "./utils/negotiation-telemetry";
 // Security imports
 import { generateSessionToken, validateToken } from "./services/session-token";
 import { inspectorCommandBus } from "./services/inspector-command-bus";
+import { initElicitationCallback } from "./routes/mcp/elicitation.js";
 import { isAllowedHost, mayServeGuestBootstrap } from "./utils/localhost-check";
 import { getActiveTunnelDomains } from "./services/tunnel-registry";
 import {
@@ -485,6 +486,10 @@ const mcpClientManager = new MCPClientManager(
     negotiationOutcomeLogger: negotiationTelemetryLogger("local-inspector"),
   },
 );
+// Mirror of the call in server/app.ts::createHonoApp. A 2025-era `initialize`
+// declares `elicitation` only when a handler is registered at connect time, so
+// this cannot wait for the first `/api/mcp/elicitation/*` request.
+initElicitationCallback(mcpClientManager);
 // Local App documents answer their own `localhost` subdomains before any
 // other middleware or route sees the request.
 mountLocalSandboxViewHost(app);

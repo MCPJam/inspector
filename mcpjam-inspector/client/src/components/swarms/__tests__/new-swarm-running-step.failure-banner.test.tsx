@@ -296,13 +296,81 @@ describe("NewSwarmRunningStep — XAA failure banner", () => {
     // Each cause is stated exactly once: the server failure in the banner, the
     // model limit in its own callout (which carries the top-up path).
     const banner = await screen.findByTestId("new-swarm-running-failure");
-    expect(banner).toHaveTextContent("10 sessions: Protocol mismatch");
+    expect(banner).toHaveTextContent("10 sessions: Try running the session again.");
     expect(banner).not.toHaveTextContent("Daily MCPJam model limit");
     expect(banner.className).toContain("destructive");
     expect(
       screen.getByTestId("new-swarm-running-account-limit"),
     ).toHaveTextContent("10 stopped at an organization usage limit");
   });
+
+  it("prints one line for two codes that read the same sentence", async () => {
+    mutableRun.summary = { total: 5, succeeded: 0, failed: 5, rateLimited: 0 };
+    mutableRun.hostSummaries = [
+      {
+        hostId: "host-1",
+        targetId: "environment:env-1",
+        ...mutableRun.summary,
+      },
+    ];
+    mutableRun.snapshot.sessionsPerTarget = 5;
+    mutableRun.attempts = Array.from({ length: 5 }, (_, sessionIdx) => ({
+      ...attempt,
+      sessionIdx,
+      errorCode: sessionIdx < 3 ? "session_failed" : "execution_failed",
+      errorMessage: sessionIdx < 3 ? "Protocol mismatch" : "Handshake rejected",
+    }));
+    streamState.cellStatus = Object.fromEntries(
+      Array.from({ length: 5 }, (_, i) => [`environment:env-1:${i}`, "failed"]),
+    );
+    renderStep();
+    const banner = await screen.findByTestId("new-swarm-running-failure");
+    expect(banner).toHaveTextContent("5 sessions: Try running the session again.");
+    expect(banner).not.toHaveTextContent("3 sessions");
+    expect(banner).not.toHaveTextContent("2 sessions");
+  });
+
+  it.each([
+    ["sponsored stop first", ["platform_capacity", "session_failed"]],
+    ["ordinary failure first", ["session_failed", "platform_capacity"]],
+  ])(
+    "keeps a sponsored stop out of the banner when it reads the same sentence (%s)",
+    async (_order, codes) => {
+      mutableRun.summary = {
+        total: 2,
+        succeeded: 0,
+        failed: 2,
+        rateLimited: 0,
+      };
+      mutableRun.hostSummaries = [
+        {
+          hostId: "host-1",
+          targetId: "environment:env-1",
+          ...mutableRun.summary,
+        },
+      ];
+      mutableRun.snapshot.sessionsPerTarget = 2;
+      mutableRun.attempts = codes.map((errorCode, sessionIdx) => ({
+        ...attempt,
+        sessionIdx,
+        errorCode,
+        errorMessage: "Protocol mismatch",
+      }));
+      streamState.cellStatus = {
+        "environment:env-1:0": "failed",
+        "environment:env-1:1": "failed",
+      };
+      renderStep();
+      const banner = await screen.findByTestId("new-swarm-running-failure");
+      expect(banner).toHaveTextContent(
+        "1 session: Try running the session again.",
+      );
+      expect(banner).not.toHaveTextContent("2 sessions");
+      expect(
+        screen.getByTestId("new-swarm-running-sponsored-stop"),
+      ).toHaveTextContent("1 sponsored conversation stopped.");
+    },
+  );
 
   it("does not invent a cause for an attempt without error metadata", async () => {
     renderStep();

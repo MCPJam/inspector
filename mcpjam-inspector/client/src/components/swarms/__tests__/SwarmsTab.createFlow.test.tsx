@@ -47,6 +47,7 @@ const { environmentsFlagRef } = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => environmentsFlagRef.current === true,
+  useProjectEnvironmentsEnabledState: () => environmentsFlagRef.current,
 }));
 
 vi.mock("@/hooks/useSkillsEnabled", () => ({
@@ -115,9 +116,18 @@ vi.mock("@/contexts/db-user-ready-context", () => ({
   }),
 }));
 
+const { workOsUserRef } = vi.hoisted(() => ({
+  workOsUserRef: {
+    current: { id: "user-1", email: "user-1@example.com" } as {
+      id: string;
+      email: string;
+    } | null,
+  },
+}));
+
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
-    user: { id: "user-1", email: "user-1@example.com" },
+    user: workOsUserRef.current,
   }),
 }));
 
@@ -173,7 +183,8 @@ vi.mock("@/hooks/useProjectEnvironments", async (importOriginal) => {
   };
 });
 
-let environments = environmentsRef.current;
+let environments: typeof environmentsRef.current | undefined =
+  environmentsRef.current;
 
 let existingPersonas: Array<Record<string, unknown>> = [];
 let personaJourneys: Array<Record<string, unknown>> = [];
@@ -319,6 +330,7 @@ const updatePersonaMock = vi.fn();
 
 import { SwarmsTab } from "../SwarmsTab";
 import {
+  readLastSwarmDescribeSetup,
   readNewSwarmFlowDraft,
   saveLastSwarmDescribeSetup,
 } from "../new-swarm-flow-draft";
@@ -329,10 +341,14 @@ import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provi
  * The create flow under the provider the app mounts it under: Confirm's judge
  * picker shows the chosen model's provider logo, which reads the theme.
  */
-function createFlowTab() {
+function createFlowTab(isAuthenticated = true) {
   return (
     <PreferencesStoreProvider themeMode="light" themePreset="default">
-      <SwarmsTab projectId="proj-1" isAuthenticated createFlow />
+      <SwarmsTab
+        projectId="proj-1"
+        isAuthenticated={isAuthenticated}
+        createFlow
+      />
     </PreferencesStoreProvider>
   );
 }
@@ -464,6 +480,7 @@ beforeEach(() => {
     modelSource: "host",
   });
   environmentsFlagRef.current = true;
+  workOsUserRef.current = { id: "user-1", email: "user-1@example.com" };
   availableModelsRef.current = [];
   // The flow now mirrors its resumable state into sessionStorage, so a leftover
   // draft would otherwise resume the previous case's slate.
@@ -667,7 +684,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     );
   });
 
-  it("attaches a .txt or .md file into the description, by picker or by drop", async () => {
+  it("attaches .txt and .md files from the picker, text area, and footer", async () => {
     openDescribe();
     const input = screen.getByTestId(
       "new-swarm-describe-input",
@@ -690,6 +707,17 @@ describe("SwarmsTab — New swarm create flow", () => {
     await waitFor(() =>
       expect(input.value).toBe(
         "Typed first.\n\nPersona: Maya.\n\nPersona: Dev.",
+      ),
+    );
+    fireEvent.drop(screen.getByTestId("new-swarm-describe-count"), {
+      dataTransfer: {
+        types: ["Files"],
+        files: [textFile("Persona: Alex.", "footer.txt")],
+      },
+    });
+    await waitFor(() =>
+      expect(input.value).toBe(
+        "Typed first.\n\nPersona: Maya.\n\nPersona: Dev.\n\nPersona: Alex.",
       ),
     );
     expect(screen.queryByTestId("new-swarm-describe-attach-error")).toBeNull();
@@ -745,6 +773,75 @@ describe("SwarmsTab — New swarm create flow", () => {
       /claude/i,
     );
     expect(screen.queryByText(/grounded on/i)).not.toBeInTheDocument();
+  });
+
+  it("waits for named environment defaults before seeding or remembering a target", async () => {
+    environmentsFlagRef.current = undefined;
+    openDescribe();
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /no clients/i,
+    );
+    fillDescribe();
+    expect(screen.getByTestId("new-swarm-continue")).toBeDisabled();
+
+    environmentsFlagRef.current = true;
+    rendered.rerender(createFlowTab());
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-proposed-personas");
+    expect(
+      readLastSwarmDescribeSetup("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-1"]);
+  });
+
+  it("seeds the named default on a fresh visit after a reuse-only setup without a target", async () => {
+    environmentsFlagRef.current = undefined;
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+
+    rendered.unmount();
+    environmentsFlagRef.current = true;
+    openDescribe();
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
+    );
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-1"]);
+  });
+
+  it("keeps the remembered environment on Continue while the list loads", async () => {
+    saveLastSwarmDescribeSetup("proj-1", "user-1", {
+      description: "",
+      reusedIds: [],
+      targetState: { ...emptyComposerState(), environmentIds: ["env-2"] },
+    });
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    environments = undefined;
+    openDescribe();
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+
+    expect(
+      readLastSwarmDescribeSetup("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    rendered.unmount();
+    environments = environmentsRef.current;
+    openDescribe();
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
   });
 
   it("prefills the last Describe submission and resumes later edits from the draft", async () => {
@@ -2452,6 +2549,36 @@ describe("SwarmsTab create flow — survives a remount", () => {
     rendered = render(createFlowTab());
   }
 
+  it.each([false, true])(
+    "restores signed-in setup once WorkOS resolves (has in-progress draft: %s)",
+    (hasDraft) => {
+      saveLastSwarmDescribeSetup("proj-1", "user-1", {
+        description: "Last submitted setup",
+        reusedIds: [],
+        targetState: emptyComposerState(),
+      });
+      if (hasDraft) {
+        openDescribe();
+        fillDescribe("Unsaved research");
+        rendered.unmount();
+      }
+      const storedDraft = readNewSwarmFlowDraft("proj-1", "user-1");
+      workOsUserRef.current = null;
+      rendered = render(createFlowTab(false));
+
+      expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue("");
+      expect(readNewSwarmFlowDraft("proj-1", "user-1")).toEqual(storedDraft);
+      fillDescribe("Typing before sign-in");
+      expect(readNewSwarmFlowDraft("proj-1", "user-1")).toEqual(storedDraft);
+
+      workOsUserRef.current = { id: "user-1", email: "user-1@example.com" };
+      rendered.rerender(createFlowTab());
+      expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue(
+        hasDraft ? "Unsaved research" : "Last submitted setup",
+      );
+    },
+  );
+
   it("restores Confirm with a retry message if startup was interrupted before a run started", async () => {
     createSwarmMock.mockImplementation(() => new Promise(() => {}));
     openDescribe();
@@ -2697,6 +2824,33 @@ describe("SwarmsTab create flow — survives a remount", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue(
       "Support agents answering refunds",
+    );
+  });
+
+  it("compares edits with the setup submitted on Continue", async () => {
+    saveLastSwarmDescribeSetup("proj-1", "user-1", {
+      description: "Original description",
+      reusedIds: [],
+      targetState: emptyComposerState(),
+    });
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    openDescribe();
+    fillDescribe("");
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-reused-personas");
+    fireEvent.click(screen.getByRole("button", { name: /^back to describe$/i }));
+
+    fillDescribe("Original description");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Ana" }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(toast.info).toHaveBeenCalledWith("New swarm draft discarded");
+    remount();
+    expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue("");
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
     );
   });
 

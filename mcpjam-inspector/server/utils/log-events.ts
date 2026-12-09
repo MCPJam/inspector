@@ -394,6 +394,7 @@ export type RequestEventMap = {
       | "event"
       | "readiness";
   };
+  "chat.partial_turn.persist": import("./log-events/partial-turn-persist.js").ChatPartialTurnPersistEvent;
   /**
    * The backend accepted the request but declined the write, judging the
    * transcript a replay. Previously invisible — the turn was dropped and

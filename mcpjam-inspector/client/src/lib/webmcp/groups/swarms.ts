@@ -13,8 +13,8 @@
  *   `ui_open_server_form` / `ui_open_eval_suite_form` precedent. The only
  *   prefill it may carry is the goal text.
  * - **Billing.** `ui_launch_goal_run` fans out N sessions and SPENDS the
- *   org's quota through the SAME `launchJourneyRun` REST path the Run button
- *   uses (with the same per-launch idempotency key). It is `destructiveHint:
+ *   org's quota through the `launchJourneyRun` REST path (with a per-launch
+ *   idempotency key), so the server's quota and billing checks apply. It is `destructiveHint:
  *   true` (confirmation pill) and `openWorldHint: true` (real model + MCP
  *   traffic). A 402/quota rejection comes back as an `execution_failed`
  *   command error naming the limit, never a bypass. It launches ONE goal;
@@ -52,7 +52,7 @@ const JOURNEY_PROPERTY = {
 } as const;
 
 const LAUNCH_GOAL_RUN_DESCRIPTION =
-  "Launch a run of one existing goal: its sessions per host run on each of its hosts, making REAL model and MCP tool calls that SPEND the organization's quota (the same gate as the Run goal button: a quota or billing refusal comes back as an error and nothing runs). The goal must belong to the currently selected persona. The run continues in the background; ui_snapshot_app shows its progress.";
+  "Launch a run of one existing goal: its sessions per host run on each of its hosts, making REAL model and MCP tool calls that SPEND the organization's quota (the server's quota and billing checks apply: a refusal comes back as an error and nothing runs). The goal must belong to the currently selected persona. The run continues in the background; ui_snapshot_app shows its progress.";
 
 /** Launch one goal's run, under its name or the name it had before. */
 function launchGoalRunTool(

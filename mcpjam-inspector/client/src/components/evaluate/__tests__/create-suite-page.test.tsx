@@ -174,6 +174,24 @@ describe("CreateSuitePage", () => {
     });
   });
 
+  it("explains how to continue when a saved case draft cannot reopen", () => {
+    render(
+      <CreateSuitePage
+        onCancel={onCancel}
+        onSubmit={onSubmit}
+        projectId="proj-1"
+        recoveringCaseDraft
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Couldn't reopen this case draft. Create a suite to generate new cases.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("create-suite-continue")).toBeInTheDocument();
+  });
+
   it("blocks in the same vocabulary the field invites", async () => {
     // `hasServer` is satisfied by ANY serverAttachments row, including the one
     // minted for a bare server, so a reason that says "server group" tells the

@@ -9,7 +9,12 @@ import {
   evaluatorResultSchema,
   scoreResultSchema,
 } from "../../contract/index.js";
-import { traceMessagePartIndicatesToolFailure } from "../../eval-tool-execution.js";
+import type { EvalTraceInput } from "../../eval-reporting-types.js";
+import {
+  finalizePassedForEval,
+  traceIndicatesToolExecutionFailure,
+  traceMessagePartIndicatesToolFailure,
+} from "../../eval-tool-execution.js";
 import {
   renderStructuredRunHtml,
   renderStructuredRunJson,
@@ -123,6 +128,19 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
     },
     async "functions.traceMessagePartIndicatesToolFailure"({ part }) {
       return traceMessagePartIndicatesToolFailure(part);
+    },
+    // A trace is engine-shaped data; the engine reads it defensively.
+    async "functions.traceIndicatesToolExecutionFailure"({ trace }) {
+      return traceIndicatesToolExecutionFailure(
+        trace as EvalTraceInput | undefined
+      );
+    },
+    async "functions.finalizePassedForEval"({ params }) {
+      const { trace, ...rest } = params;
+      return finalizePassedForEval({
+        ...rest,
+        ...(trace !== undefined && { trace: trace as EvalTraceInput }),
+      });
     },
     async "functions.allGatingEvaluatorsPassed"({ results, config }) {
       return allGatingEvaluatorsPassed(

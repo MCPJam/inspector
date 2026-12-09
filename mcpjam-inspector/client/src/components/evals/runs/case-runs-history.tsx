@@ -5,6 +5,7 @@
  * Run that produced them (Braintrust/LangSmith style). Clicking an iteration
  * replays it in Preview.
  */
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import { useMemo, useState } from "react";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -38,7 +39,7 @@ function formatTimeAgo(ts: number): string {
 
 function durationSecs(it: EvalIteration): number | null {
   const start = it.startedAt ?? it.createdAt;
-  const end = it.updatedAt ?? it.createdAt;
+  const end = iterationFinishedAt(it);
   if (!start || !end) return null;
   return Math.max(0, Math.round((end - start) / 1000));
 }

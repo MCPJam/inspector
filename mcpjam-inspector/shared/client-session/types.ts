@@ -66,7 +66,9 @@ export type ClientIntent = ClientIntentInput & { target: SessionTarget; id: stri
 
 export type IntentReceipt =
   | { ok: true; outcome: "accepted" | "executed" | "resumed" }
-  | { ok: false; reason: "stale" | "expired" | "not-pending" | "unsupported" | "denied-by-policy" | "lost" };
+  | { ok: false; reason: "stale" | "expired" | "not-pending" | "unsupported" | "denied-by-policy" | "lost" }
+  /** The chat declined before sending anything, so the request can be answered again. */
+  | { ok: false; reason: "refused" };
 
 export interface ClientSession {
   view(): SessionView;

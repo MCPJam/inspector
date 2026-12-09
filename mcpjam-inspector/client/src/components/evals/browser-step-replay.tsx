@@ -147,6 +147,18 @@ export function summarizeRecording(
   return parts;
 }
 
+/**
+ * What the recording shows. A web client's video is the vendor's own window
+ * (Claude web, ChatGPT web), not MCPJam's browser drawing the App.
+ */
+export function recordingCaption(
+  meta: ReplayVideoMeta | null | undefined,
+): string {
+  return meta?.source === "vendor"
+    ? "screen recording of the web client's window in this run"
+    : "screen recording of the app interactions in this run";
+}
+
 /** `m:ss`, or `h:mm:ss` past an hour. Wall clock, as the recorder measured it. */
 function formatRecordingDuration(durationMs: number): string {
   const total = Math.round(durationMs / 1000);
@@ -502,7 +514,7 @@ export function BrowserStepFilmstrip({
         <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Replay
           <span className="ml-1.5 font-normal normal-case text-muted-foreground/70">
-            screen recording of the app interactions in this run
+            {recordingCaption(videoMeta)}
           </span>
         </h3>
         {resolvedVideoUrl &&

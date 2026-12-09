@@ -1,13 +1,15 @@
 import { NOT_SUPPORTED, type HostComparisonSubject, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
-import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
+import { getCaniuseSupportLabel, type CaniuseSupportLevel } from "./caniuse-capability-catalog";
 import { capabilityResults, publicClientIdentity } from "./caniuse-coverage";
-import { CARD_INSET, CARD_RIGHT, prepareShareCanvas } from "./caniuse-share-canvas";
+import { CARD_INSET, CARD_RIGHT, prepareShareCanvas, shareTextLines } from "./caniuse-share-canvas";
 import { isSupportField } from "./support-level";
 
 const MAX_CLIENTS = 4;
 const MAX_ROWS = 5;
 
-function scalarCell(value: unknown, field: HostConfigFieldDef) {
+type ImageCell = { status: Exclude<CaniuseSupportLevel, "neutral"> | "value"; label: string };
+
+function scalarCell(value: unknown, field: HostConfigFieldDef): ImageCell {
   if (value === undefined || value === NOT_SUPPORTED) {
     const status = value === undefined ? "unknown" : "unsupported";
     return { status, label: getCaniuseSupportLabel(status, field.id) };
@@ -16,12 +18,12 @@ function scalarCell(value: unknown, field: HostConfigFieldDef) {
     const label = "same" in value
       ? String(value.same)
       : `Light ${"light" in value ? value.light ?? "—" : "—"}\nDark ${"dark" in value ? value.dark ?? "—" : "—"}`;
-    return { status: "value" as const, label };
+    return { status: "value", label };
   }
-  return { status: "value" as const, label: value === "" ? '""' : String(value) };
+  return { status: "value", label: value === "" ? '""' : String(value) };
 }
 
-function supportCells(field: HostConfigFieldDef, clients: readonly HostComparisonSubject[], slice?: string) {
+function supportCells(field: HostConfigFieldDef, clients: readonly HostComparisonSubject[], slice?: string): ImageCell[] {
   const values = field.id.startsWith("supportedProtocolVersions") && field.kind.kind === "boolean"
     ? clients.map(({ config }) => {
         const value = field.read(config);
@@ -29,7 +31,10 @@ function supportCells(field: HostConfigFieldDef, clients: readonly HostCompariso
         return value === true ? "supported" : "unsupported";
       })
     : capabilityResults(field, clients, slice).rows.map(({ status }) => status);
-  return values.map((status) => ({ status, label: getCaniuseSupportLabel(status, field.id) }));
+  return values.map((level) => {
+    const status = level === "neutral" ? "unsupported" : level;
+    return { status, label: getCaniuseSupportLabel(status, field.id) };
+  });
 }
 
 export function comparisonImageRows(fields: readonly HostConfigFieldDef[], clients: readonly HostComparisonSubject[]) {
@@ -76,7 +81,7 @@ export async function drawCaniuseComparisonCard(
   const rows = comparisonImageRows(fields, clients);
   const card = await prepareShareCanvas(canvas, clients, signal);
   if (!card) return;
-  const { text, fit, rect, divider, clientImage } = card;
+  const { ctx, text, fit, fitSize, rect, statusPill, divider, clientImage } = card;
   const muted = "--muted-foreground";
   text("MCP capability comparison", CARD_INSET, 155, 52, 700);
   const difference = rows.some((row) => row.difference === 2);
@@ -88,9 +93,14 @@ export async function drawCaniuseComparisonCard(
         : "Matching results across these clients"
       : "Capability support";
   text(subtitle, CARD_INSET, 193, 26, 600, "--primary");
-  // `q` comes from the URL; capping it keeps fit's per-character trim short.
-  if (query) fit(`Search: ${query.slice(0, 120)}`, 593, 193, 559, 23, 500, muted);
-  const fieldWidth = 326;
+  if (query) {
+    const queryWidth = CARD_RIGHT - CARD_INSET - ctx.measureText(subtitle).width - 32;
+    ctx.textAlign = "right";
+    // `q` comes from the URL; capping it keeps fit's per-character trim short.
+    fit(`Search: ${query.slice(0, 120)}`, CARD_RIGHT, 193, queryWidth, 23, 500, muted);
+    ctx.textAlign = "left";
+  }
+  const fieldWidth = 248;
   const clientWidth = (CARD_RIGHT - CARD_INSET - fieldWidth) / clients.length;
   const clientX = (i: number) => CARD_INSET + fieldWidth + i * clientWidth;
   clients.forEach((client, i) => {
@@ -99,8 +109,10 @@ export async function drawCaniuseComparisonCard(
     const name = family === "chatgpt" ? "ChatGPT" : client.hostName;
     const label = family === "chatgpt" ? `${surface} · ${mode}` : surface;
     clientImage(client, x, 219, 39);
-    fit(name, x + 49, 236, clientWidth - 56, 21, 700);
-    fit(label, x + 49, 260, clientWidth - 56, 18, 500, muted);
+    const nameWidth = clientWidth - 51;
+    const nameSize = Math.max(16, fitSize(name, nameWidth, 21, 700));
+    fit(name, x + 46, 236, nameWidth, nameSize, 700);
+    fit(label, x + 46, 260, nameWidth, 18, 500, muted);
   });
   divider(275);
 
@@ -108,23 +120,31 @@ export async function drawCaniuseComparisonCard(
   rows.slice(0, MAX_ROWS).forEach((row, i) => {
     const y = 280 + i * 50;
     if (row.difference === 2) rect(CARD_INSET, y + 2, 4, 44, 2, "--primary");
-    fit(row.label, CARD_INSET + 15, y + 30, fieldWidth - 25, 23, 650);
+    const labelWidth = fieldWidth - 25;
+    ctx.font = '650 23px "Caniuse Instrument Sans", sans-serif';
+    const labelLines = shareTextLines(row.label, (line) => ctx.measureText(line).width, labelWidth, {
+      identifier: row.label.startsWith("--"),
+    });
+    labelLines.forEach((line, index) => {
+      const twoLines = labelLines.length === 2;
+      fit(line, CARD_INSET + 15, y + (twoLines ? 21 + index * 21 : 30), labelWidth, twoLines ? 20 : 23, 650);
+    });
     const measuredLines = row.cells.filter(({ status }) => status === "value").map(({ label }) => label.split("\n", 2));
     row.cells.forEach(({ label, status }, index) => {
       const x = clientX(index);
-      const color = status === "supported" ? "--success"
-        : status === "partial" ? "--warning"
-          : status === "value" ? "--foreground"
-            : status === "unknown" ? muted : "--destructive";
-      const width = status === "value" ? clientWidth - 30 : Math.min(143, clientWidth - 30);
+      if (status !== "value") {
+        statusPill(label, x, y + 3, clientWidth - 10, 42, 36, status, {
+          weight: 700, padding: 12, minSize: 32,
+        });
+        return;
+      }
+      const width = clientWidth - 30;
       rect(x, y + 7, width + 20, 34, 8, "--card", "--border");
       const lines = label.split("\n", 2);
       lines.forEach((line, i) => {
-        const offset = status === "value"
-          ? measuredDifferenceOffset(line, measuredLines.flatMap((peer) => peer[i] ?? []))
-          : 0;
+        const offset = measuredDifferenceOffset(line, measuredLines.flatMap((peer) => peer[i] ?? []));
         const twoLines = lines.length === 2;
-        fit(line, x + 10, y + (twoLines ? 21 + i * 15 : 30), width, twoLines ? 14 : 19, 650, color, offset);
+        fit(line, x + 10, y + (twoLines ? 21 + i * 15 : 30), width, twoLines ? 14 : 19, 650, "--foreground", offset);
       });
     });
     divider(y + 49);

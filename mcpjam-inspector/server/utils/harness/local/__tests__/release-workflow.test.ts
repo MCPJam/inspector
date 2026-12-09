@@ -129,6 +129,44 @@ describe("release critical path", () => {
     expect(String(docker.jobs.publish.if)).toContain("inputs.stage != 'build'");
   });
 
+  it("builds the Python wheels with Node's signature checked against the pinned keyring", () => {
+    const { jobs } = workflow("release");
+    const steps: Array<{ run?: string }> = jobs["build-python"].steps;
+    const run = steps.map((step) => step.run ?? "").join("\n");
+    expect(run).toContain("build_wheels.py");
+    expect(run).toContain("smoke_wheel.py");
+    expect(run).not.toContain("--skip-signature");
+    expect(run).not.toContain("--keyring");
+  });
+
+  it("builds Python without the PyPI token and publishes only what it built", () => {
+    const { jobs } = workflow("release");
+    expect(jobs["build-python"].permissions).toEqual({ contents: "read" });
+    expect(jobs["build-python"].environment).toBeUndefined();
+    const publish = jobs["publish-python"];
+    expect(publish.needs).toContain("build-python");
+    expect(publish.environment).toBe("pypi");
+    expect(publish.permissions).toEqual({ contents: "read", "id-token": "write" });
+    const steps: Array<{ uses?: string; run?: string; with?: Record<string, unknown> }> = publish.steps;
+    expect(steps.filter((step) => step.run)).toEqual([]);
+    expect(steps.map((step) => step.uses?.split("@")[0])).toEqual([
+      "actions/download-artifact",
+      "pypa/gh-action-pypi-publish",
+    ]);
+    for (const step of steps) expect(step.uses).toMatch(/@[0-9a-f]{40}$/);
+    expect(steps[1].with?.["skip-existing"]).toBe(true);
+  });
+
+  it("ships only when PyPI got a due Python version", () => {
+    const { jobs } = workflow("release");
+    expect(jobs.shipped.needs).toContain("publish-python");
+    const run: string = jobs.shipped.steps[0].run;
+    expect(run).toContain('[ "$PUBLISH_PYTHON" = "true" ] && [ "$PYTHON_PUBLISHED" != "success" ]');
+    expect(jobs.finalize.needs).not.toContain("publish-python");
+    expect(jobs["announce-finish"].needs).toContain("publish-python");
+    expect(String(jobs["announce-start"].if)).toContain("publish_python");
+  });
+
   it("runs every Ubuntu release job on RELEASE_RUNNER when it is set", () => {
     const { jobs } = workflow("release");
     const ubuntu = Object.entries(jobs).filter(([, job]: [string, any]) => typeof job["runs-on"] === "string");

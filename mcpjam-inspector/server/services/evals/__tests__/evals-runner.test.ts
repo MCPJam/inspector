@@ -3,6 +3,7 @@ import { logger } from "../../../utils/logger";
 import type { RunAssistantTurnResult } from "../../../utils/assistant-turn";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import creditRefusalCorpus from "../../../../../sdk/tests/fixtures/credit-refusal-fixtures.json";
+import type { ModelMessage } from "ai";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
 const streamTextMock = vi.hoisted(() => vi.fn());
@@ -166,6 +167,7 @@ import { withPluginExecutionServers } from "../plugin-execution-servers";
 import { PERSONAL, accountToolSet } from "./helpers/account-tools";
 import { HarnessToolNameCollisionError } from "../../../utils/harness/harness-tool-names";
 import { HarnessInfraSetupError } from "../../../utils/harness/harness-provider-error";
+import type { SuiteRunRecorder } from "../recorder";
 import {
   createConcurrencyLimiter,
   defaultEvalExecutionBudgets,
@@ -1074,6 +1076,49 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     expect(streamTextMock).not.toHaveBeenCalled();
   });
 
+  it("stops local native work after the iteration start is refused", async () => {
+    const config = buildQuickRunConfig();
+    const refusal = new Error("Native iteration start was refused");
+    const recorder = {
+      runId: "quick-run",
+      suiteId: "suite-1",
+      startIteration: vi.fn(async () => "iter-native-local"),
+      finishIteration: vi.fn(async () => {}),
+      finalize: vi.fn(async () => {}),
+      nativeStartRefusalFor: vi.fn(() => refusal),
+    } satisfies SuiteRunRecorder;
+    const args = {
+      test: config.config.tests[0],
+      tools: {},
+      selectedServers: ["srv-1"],
+      mcpClientManager: config.mcpClientManager,
+      recorder,
+      modelApiKeys: config.modelApiKeys,
+      orgModelConfigTarget: { projectId: "project-1" },
+      convexHttpUrl: config.convexHttpUrl,
+      convexAuthToken: config.convexAuthToken,
+      convexClient: config.convexClient,
+      testCaseId: config.testCaseId,
+      suiteId: config.suiteId,
+      runId: null,
+      budgets: defaultEvalExecutionBudgets(),
+      harnessRuntimeVenue: "local" as const,
+      suiteHostConfig: { harness: "claude-code" },
+      emit: () => {},
+    } satisfies Parameters<typeof streamTestCase>[0];
+
+    await streamTestCase(args);
+
+    expect(recorder.startIteration).toHaveBeenCalledOnce();
+    expect(recorder.nativeStartRefusalFor).toHaveBeenCalledWith("iter-native-local");
+    expect(recorder.finishIteration).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "failed", error: refusal.message }),
+    );
+    expect(localVenueMocks.prepare).not.toHaveBeenCalled();
+    expect(generateTextMock).not.toHaveBeenCalled();
+    expect(streamTextMock).not.toHaveBeenCalled();
+  });
+
   describe("a hosted harness quick run never reaches a personal computer", () => {
     function hostedHarnessQuickRun() {
       const config = buildQuickRunConfig();
@@ -1123,6 +1168,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
 
     it("fails the iteration before its first turn when no box was booted", async () => {
       // A gap in the sandbox rule must not become a personal-computer run.
+      convexClient.query.mockResolvedValue({ status: "running", hostConfigId: "host-1" });
       sandboxNeedOverride.current = { needed: false, runtimeKind: "terminal" };
       await runEvalSuiteWithAiSdk(hostedHarnessQuickRun());
       const update = convexClient.action.mock.calls.find(
@@ -1176,46 +1222,50 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     mcpClientManager.getAllToolAnnotations.mockReturnValue({
       [toolName]: annotations,
     });
+    let resolveToolResult: ((messages: ModelMessage[]) => void) | undefined;
+    const responseMessages: Promise<ModelMessage[]> = expectedToolCall
+      ? new Promise<ModelMessage[]>((resolve) => {
+          resolveToolResult = resolve;
+        })
+      : Promise.resolve<ModelMessage[]>([
+          { role: "assistant", content: "Done" },
+        ]);
     streamTextMock.mockImplementationOnce((options: any) => ({
       consumeStream: async () => {
-        await options.tools[toolName].execute(
+        const output = await options.tools[toolName].execute(
           {},
           { toolCallId: "policy-call" },
         );
-      },
-      response: Promise.resolve({
-        modelId: "gpt-4-turbo",
-        messages: [
+        resolveToolResult?.([
           {
             role: "assistant",
-            content: expectedToolCall
-              ? [
-                  {
-                    type: "tool-call",
-                    toolName,
-                    toolCallId: "policy-call",
-                    input: {},
-                  },
-                ]
-              : "Done",
+            content: [
+              {
+                type: "tool-call",
+                toolName,
+                toolCallId: "policy-call",
+                input: {},
+              },
+            ],
           },
-        ],
-      }),
-      responseMessages: Promise.resolve([
-        {
-          role: "assistant",
-          content: expectedToolCall
-            ? [
-                {
-                  type: "tool-call",
-                  toolName,
-                  toolCallId: "policy-call",
-                  input: {},
-                },
-              ]
-            : "Done",
-        },
-      ]),
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "policy-call",
+                toolName,
+                output,
+              },
+            ],
+          },
+        ]);
+      },
+      response: responseMessages.then((messages) => ({
+        modelId: "gpt-4-turbo",
+        messages,
+      })),
+      responseMessages,
       steps: Promise.resolve([]),
       totalUsage: Promise.resolve({
         inputTokens: 1,
@@ -1328,6 +1378,17 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
             toolName: "delete_task",
             toolCallId: "account-call",
             input: { id: "task-1", link_id: PERSONAL.connectionId },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "account-call",
+            toolName: "delete_task",
+            output: { content: [] },
           },
         ],
       },
@@ -5335,6 +5396,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         result: "cancelled",
         metadata: { stopReason: "user_cancelled" },
       });
+      expect(cancelWrite?.[1]).not.toHaveProperty("attemptId");
       // The reason the person will read, carried from the abort itself.
       expect((cancelWrite?.[1] as any).error).toBe(
         "Eval stream aborted by the client",

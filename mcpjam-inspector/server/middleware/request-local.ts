@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import type { ChatSendTelemetry } from "../utils/chat-send-telemetry.js";
 import type {
   AgentRegistrationCaller,
   AgentRegistrationClaims,
@@ -19,6 +20,7 @@ import type {
  * stays immediate.
  */
 export interface RequestLocalMap {
+  chatSendTelemetry: ChatSendTelemetry;
   /** Successful project authorization, usable only with this request's bearer. */
   authorizedProject: {
     projectId: string;
@@ -28,6 +30,11 @@ export interface RequestLocalMap {
   /** Server-owned same-identity resolver for an active long-running turn. */
   turnAuthorizationBearer: () => Promise<string>;
   workosApiKeyValidation: unknown;
+  /**
+   * The backend-issued token for an exchanged API key. When present, it is
+   * the Convex bearer for this request.
+   */
+  exchangedConvexBearer: { token: string; expiresAt: number };
   /**
    * Memoized result of the org-binding lookup for an `sk_…` key. Like the
    * validation cache, this keeps a single user-visible request to one backend
@@ -48,6 +55,7 @@ export interface RequestLocalMap {
    * caches above defend against).
    */
   workosRateLimitConsumed: boolean;
+  preauthFloodGuardChecked: boolean;
   /**
    * The claims of a `workos_agent` bearer, kept so a long turn can resolve the
    * same user and org again after the 5-minute token has expired.

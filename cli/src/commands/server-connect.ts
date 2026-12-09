@@ -137,6 +137,19 @@ export function registerServerConnectCommands(servers: Command): void {
           },
         );
 
+        // For when the CLI stops watching before it knows whether a person is
+        // needed. A fresh request is usually still `discovering`, so the wording
+        // must not say one is, yet the link is the only way to finish it if one
+        // turns out to be.
+        const writeTentativeHandoff = async (handoffUrl: string) => {
+          process.stderr.write(
+            `If the server needs sign-in or a project choice, open:\n  ${handoffUrl}\n`,
+          );
+          process.stderr.write(
+            describeHandoffAudience(await resolveHandoffAudience(context)),
+          );
+        };
+
         const writeProjectHint = (status: string) => {
           if (status === "awaiting_project" && projectChosenInBrowser) {
             process.stderr.write(
@@ -152,14 +165,7 @@ export function registerServerConnectCommands(servers: Command): void {
               `Not waiting on request ${created.connectionRequestId}.\n`,
             );
             if (created.handoffUrl) {
-              // A fresh request is usually still `discovering`, so whether a
-              // person is needed is not known yet and the wording must not say so.
-              process.stderr.write(
-                `If the server needs sign-in or a project choice, open:\n  ${created.handoffUrl}\n`,
-              );
-              process.stderr.write(
-                describeHandoffAudience(await resolveHandoffAudience(context)),
-              );
+              await writeTentativeHandoff(created.handoffUrl);
             }
             writeProjectHint(created.status);
             process.stderr.write(
@@ -224,6 +230,11 @@ export function registerServerConnectCommands(servers: Command): void {
         const latest = settled.result ?? created;
         writeResult(withoutSpentHandoff(latest), globalOptions.format);
         if (settled.gaveUp) {
+          // Giving up while still `discovering` never reached a status that
+          // shows the link, and poll results do not carry it.
+          if (!handoffShown && created.handoffUrl) {
+            await writeTentativeHandoff(created.handoffUrl);
+          }
           // A script must be able to tell "it finished" from "I stopped
           // watching". Returning the last poll silently made those identical.
           process.stderr.write(

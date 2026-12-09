@@ -1,4 +1,10 @@
-import type { ChatApprovalDecision, PlatformChatApprovalState, ChatMessageInput } from "./chat-turn-approval-types.js";
+import type {
+  ChatApprovalDecision,
+  ChatMessageInput,
+  ChatTurnInputResponse,
+  PlatformChatApprovalState,
+  PlatformChatTurnInputState,
+} from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
 import { ExportDestinationClient } from "./export-destination-client.js";
@@ -1347,19 +1353,31 @@ export class PlatformApiClient extends ExportDestinationClient {
     turnId: string,
     decision: ChatApprovalDecision,
     options?: RequestOptions
-  ): Promise<PlatformChatTurn | PlatformChatApprovalState> {
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
     return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, { body: decision }, options);
+  }
+
+  getChatTurnInputs(turnId: string, options?: RequestOptions): Promise<PlatformChatTurnInputState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, {}, options);
+  }
+
+  respondToChatTurnInput(
+    turnId: string,
+    input: ChatTurnInputResponse,
+    options?: RequestOptions,
+  ): Promise<PlatformChatTurn | PlatformChatTurnInputState | PlatformChatApprovalState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, { body: input }, options);
   }
 
   sendChatMessage(
     params: ChatMessageInput & { interactionMode: "durable" },
     options?: RequestOptions
-  ): Promise<PlatformChatTurn | PlatformChatApprovalState>;
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState>;
   sendChatMessage(params: ChatMessageInput, options?: RequestOptions): Promise<PlatformChatTurn>;
   sendChatMessage(
     params: ChatMessageInput & { interactionMode?: "durable" },
     options?: RequestOptions
-  ): Promise<PlatformChatTurn | PlatformChatApprovalState> {
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
     // Built field by field rather than forwarded wholesale. The route's body
     // schema is STRICT, so any extra key a caller happens to carry on its own
     // params object would turn a valid request into a 400 — and forwarding an

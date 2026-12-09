@@ -1243,6 +1243,37 @@ test("server connect without a project says the browser picks it and how to skip
   }
 });
 
+test("server connect that gives up while discovering still prints the link once", async () => {
+  // Poll results never carry the link, so stopping before any status asks for
+  // a person used to leave a request nobody could finish.
+  const fixture = await startConnectionFixture({
+    created: {
+      connectionRequestId: "scr_1",
+      status: "discovering",
+      handoffUrl: HANDOFF_URL,
+      // Already expired, so the loop stops after its first poll.
+      expiresAt: new Date(Date.now() - 1_000).toISOString(),
+    },
+    statuses: [{ connectionRequestId: "scr_1", status: "discovering" }],
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(connectArgv(fixture.baseUrl), { telemetry: telemetryDisabled }),
+    );
+
+    assert.equal(run.result.exitCode, 1);
+    assert.equal(occurrences(run.stderr, HANDOFF_URL), 1);
+    assert.match(
+      run.stderr,
+      /If the server needs sign-in or a project choice, open:/,
+    );
+    assert.doesNotMatch(run.stderr, /Open this link to finish connecting/);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
 test("server connect refuses to call a disabled saved server ready, and does not enable it", async () => {
   const fixture = await startConnectionFixture({
     created: {
