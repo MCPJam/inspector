@@ -3291,7 +3291,7 @@ describe("ToolsTab", () => {
       mockListTools.mockResolvedValue({
         tools: [{ name, inputSchema: { type: "object", properties: {} } }],
       });
-      render(
+      const view = render(
         <ToolsTab
           serverConfig={createServerConfig()}
           serverName="test-server"
@@ -3307,6 +3307,7 @@ describe("ToolsTab", () => {
         ).toBeInTheDocument();
       });
       fireEvent.click(screen.getByRole("button", { name: /^run/i }));
+      return view;
     }
 
     it("reports one event when handling the result throws after it is reported", async () => {
@@ -3325,6 +3326,33 @@ describe("ToolsTab", () => {
       });
       expect(completedEvents()).toHaveLength(1);
       expect(completedEvents()[0][1]).toMatchObject({ is_error: false });
+    });
+
+    it("reports one event when a result arrives after the tab unmounts", async () => {
+      let resolveExecution!: (value: unknown) => void;
+      mockExecuteToolApi.mockReturnValue(
+        new Promise((resolve) => {
+          resolveExecution = resolve;
+        })
+      );
+
+      const { unmount } = await runTool("slow-tool");
+      await waitFor(() => {
+        expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+      });
+
+      // Unmounting supersedes the call, so its result takes the stale path.
+      unmount();
+
+      await act(async () => {
+        resolveExecution({
+          status: "completed",
+          result: { content: [{ type: "text", text: "late" }], isError: true },
+        });
+      });
+
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
     });
 
     it("reports the call when the server creates a task", async () => {

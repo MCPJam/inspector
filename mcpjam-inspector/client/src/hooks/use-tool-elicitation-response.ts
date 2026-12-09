@@ -122,6 +122,8 @@ export function useToolElicitationResponse({
           "error" in response &&
           (response.status === 404 || response.status === 410)
         ) {
+          responded = true;
+          trackToolCallCompleted({ source: "tools_tab", isError: true });
           setExpired(true);
           return;
         }

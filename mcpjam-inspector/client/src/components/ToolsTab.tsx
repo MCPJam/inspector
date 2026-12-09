@@ -892,6 +892,16 @@ export function ToolsTab({
       (options?.executionContext?.serverId !== undefined &&
         options.executionContext.serverId !== serverName);
     if (isStaleExecution) {
+      // executeTool already marked the call answered, so the superseded call
+      // is reported here or not at all.
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError:
+          "error" in response ||
+          ("result" in response &&
+            response.status === "completed" &&
+            response.result.isError === true),
+      });
       if ("status" in response && response.status === "task_created") {
         trackCreatedToolTask(
           response,
