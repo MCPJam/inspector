@@ -218,7 +218,9 @@ describe("JudgeAnswerRow", () => {
   it("points a quick-run trial at the control that works", () => {
     render(<JudgeAnswerRow state={{ kind: "quickRun" }} />);
     expect(
-      screen.getByText("Quick runs are not graded — use Run test"),
+      screen.getByText(
+        "Quick runs are not graded. Use Run test to grade this case.",
+      ),
     ).toBeTruthy();
   });
 

@@ -83,7 +83,8 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
  *     were removed from the 2026 wire (a modern server answers -32601), so on
  *     a modern run they are era-skipped and `modern-client-handshake` /
  *     `modern-removed-methods-not-found` carry the equivalent evidence.
- *   - The three `modern-subscription-*` checks are modern-only for the
+ *   - The `modern-subscription-*` checks and
+ *     `modern-no-requests-on-listen-stream` are modern-only for the
  *     strongest possible reason: `subscriptions/listen` does not exist on the
  *     2025 wire at all, so there is nothing for them to assert on a legacy
  *     run. They observe ONE real listen stream (see `raw-listen.ts`) and skip
@@ -95,7 +96,12 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
 export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "server-initialize": ["legacy"],
   ping: ["legacy"],
+  "meta-key-prefix-format": ["legacy", "modern"],
+  "meta-key-prefix-label-edges": ["legacy", "modern"],
+  "meta-key-prefix-label-chars": ["legacy", "modern"],
   "capabilities-consistent": ["legacy", "modern"],
+  "messages-utf8-encoded": ["legacy", "modern"],
+  "meta-key-name-edges": ["legacy", "modern"],
   "server-sse-polling-session": ["legacy"],
   "server-sse-streams-functional": ["legacy"],
   // Client-to-server notifications, the GET stream endpoint and sessions were
@@ -116,6 +122,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "prompt-embedded-resource-mime-type": ["legacy", "modern"],
   "prompt-embedded-resource-text-or-blob": ["legacy", "modern"],
   "prompt-image-data-base64": ["legacy", "modern"],
+  "prompt-audio-data-base64": ["legacy", "modern"],
+  "prompt-image-mime-type-valid": ["legacy", "modern"],
+  "prompt-audio-mime-type-valid": ["legacy", "modern"],
   "resources-list": ["legacy", "modern"],
   "resource-uri-valid": ["legacy", "modern"],
   "resource-custom-uri-scheme-rfc3986": ["legacy", "modern"],
@@ -126,11 +135,15 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "completion-complete": ["legacy", "modern"],
   "completions-capability-declared": ["legacy", "modern"],
   "protocol-invalid-method-error": ["legacy", "modern"],
+  "error-response-echoes-request-id": ["legacy", "modern"],
+  "late-cancellation-tolerated": ["legacy"],
   "modern-client-handshake": ["modern"],
   "modern-server-discover": ["modern"],
   "modern-declared-list-answered": ["modern"],
   "modern-result-type-present": ["modern"],
   "modern-result-type-known": ["modern"],
+  "modern-input-required-only-on-mrtr-methods": ["modern"],
+  "modern-no-server-requests-on-stream": ["modern"],
   "modern-cacheable-result-hints": ["modern"],
   "modern-cache-hint-coverage": ["modern"],
   "modern-cache-hint-values-valid": ["modern"],
@@ -138,11 +151,21 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-protocol-version-header-mismatch": ["modern"],
   "modern-method-header-mismatch": ["modern"],
   "modern-name-header-mismatch": ["modern"],
+  "modern-param-header-mismatch": ["modern"],
+  "modern-param-header-base64-decoded": ["modern"],
+  "modern-param-header-missing-rejected": ["modern"],
+  "modern-param-header-not-expected-when-absent": ["modern"],
+  "progress-values-increase": ["legacy", "modern"],
+  "progress-token-from-active-request": ["legacy", "modern"],
+  "progress-only-while-in-progress": ["legacy", "modern"],
   "modern-unsupported-version-error": ["modern"],
   "modern-missing-method-header-rejected": ["modern"],
+  "modern-missing-version-header-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
   "modern-undeclared-capability-error": ["modern"],
   "modern-input-requests-known-kinds": ["modern"],
+  "modern-server-requests-use-mrtr": ["modern"],
+  "modern-input-request-keys-unique": ["modern"],
   "modern-removed-methods-not-found": ["modern"],
   "modern-resource-not-found-invalid-params": ["modern"],
   "modern-resource-read-no-empty-contents": ["modern"],
@@ -150,8 +173,10 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   // 2025-03-26 has no `outputSchema`: see CHECK_FIRST_PROTOCOL_VERSION.
   "modern-tool-output-schema-conformant": ["legacy", "modern"],
   "modern-logs-require-log-level": ["modern"],
+  "modern-stream-notifications-relate-to-request": ["modern"],
   "modern-subscription-ack-precedes-notifications": ["modern"],
   "modern-subscription-filter-and-tagging": ["modern"],
+  "modern-no-requests-on-listen-stream": ["modern"],
   "wire-schema-valid": ["legacy", "modern"],
 } as const satisfies Record<MCPCheckId, MCPCheckEras>;
 
@@ -165,7 +190,11 @@ export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
   Record<MCPCheckId, McpProtocolVersion>
 > = {
   "modern-tool-output-schema-conformant": "2025-06-18",
+  "meta-key-prefix-label-chars": "2025-06-18",
   "resource-custom-uri-scheme-rfc3986": "2025-06-18",
+  "meta-key-prefix-format": "2025-06-18",
+  "meta-key-prefix-label-edges": "2025-06-18",
+  "meta-key-name-edges": "2025-06-18",
 };
 
 /**

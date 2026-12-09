@@ -164,7 +164,7 @@ export function JudgeModelPicker({
             />
           ) : null}
           {isOrgKeysDisallowedRow(currentModel) ? (
-            <OrgKeysDisallowedTriggerLabel model={currentModel} />
+            <OrgKeysDisallowedTriggerLabel />
           ) : currentModel === NO_JUDGE_MODEL ? (
             <span
               className="min-w-0 truncate text-muted-foreground"

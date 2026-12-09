@@ -97,8 +97,10 @@ feature PRs.
 
 ## UI and generated files
 
-- Read DESIGN.md before UI work. Use `@mcpjam/design-system/*` primitives and
-  role tokens, except for the documented chat-ui trace palette.
+- Before editing or reviewing UI, read [DESIGN.md](DESIGN.md) and check the
+  matching Storybook pattern. Use `@mcpjam/design-system/*` primitives and role
+  tokens, except for the documented chat-ui trace palette. Put new surface
+  styles in a shared primitive or variant and use it from the feature.
 - Edit colors in `design-system/src/tokens.css`, then run `npm run design:sync`,
   `npm run design:check`, and `npm run design:lint`. Never edit generated mirrors.
 
