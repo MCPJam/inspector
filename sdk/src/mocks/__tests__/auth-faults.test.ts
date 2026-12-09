@@ -20,6 +20,7 @@ import type {
   MockAuthFaultId,
 } from "../index.js";
 import { mockToolCallChallenge } from "../auth/gate.js";
+import { withSecuritySchemes } from "../auth/serve.js";
 import { ADA, LAZY, ORDERS, RM } from "./auth-fixture.js";
 import { useProtocolHarness } from "./protocol-harness.js";
 
@@ -331,5 +332,24 @@ describe("no-tool-schemes", () => {
       expect(tool._meta ?? {}).not.toHaveProperty("securitySchemes");
     }
     expect(decide(["no-tool-schemes"], "cancel_order").kind).toBe("http");
+  });
+
+  it("drops schemes the real server or a saved entry set, and keeps other metadata", () => {
+    const scheme = [{ type: "oauth2", scopes: ["orders:read"] }];
+    const tool = {
+      name: "search",
+      inputSchema: { type: "object" as const },
+      securitySchemes: scheme,
+      _meta: {
+        securitySchemes: scheme,
+        "openai/outputTemplate": "ui://orders",
+      },
+    };
+    const [listed] = withSecuritySchemes([tool], {
+      settings: settingsOf(["no-tool-schemes"]),
+    } as Parameters<typeof withSecuritySchemes>[1]);
+    expect(listed).not.toHaveProperty("securitySchemes");
+    expect(listed._meta).toEqual({ "openai/outputTemplate": "ui://orders" });
+    expect(withSecuritySchemes([tool], undefined)).toEqual([tool]);
   });
 });

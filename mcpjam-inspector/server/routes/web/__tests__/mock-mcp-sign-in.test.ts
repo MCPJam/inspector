@@ -72,6 +72,7 @@ const FAULTED: Record<string, string[]> = {
   ocbare: ["bare-challenge"],
   ocnone: ["no-challenge-header"],
   ocmeta: ["metadata-only-in-header", "no-scope-in-challenge"],
+  ocone: ["one-scope-at-a-time"],
 };
 const saved = (text: string) => ({ from: "saved", cases: [{ result: { content: [{ type: "text", text }] } }] });
 const resolved = {
@@ -108,7 +109,10 @@ function backend(url: string, headers: Record<string, string>, body: Record<stri
     if (!service) return Response.json({ code: "MOCK_UNAUTHORIZED" }, { status: 401 });
     if (body.mockId === "oc") return Response.json({ descriptor: descriptor("on-connect") });
     const faults = FAULTED[String(body.mockId)];
-    if (faults) return Response.json({ descriptor: { ...descriptor("on-connect"), mockId: body.mockId, faults } });
+    if (faults) {
+      const scopes = body.mockId === "ocone" && { baseScopes: ["orders:read", "profile"] };
+      return Response.json({ descriptor: { ...descriptor("on-connect"), mockId: body.mockId, faults, ...scopes } });
+    }
     if (body.mockId === "plain") return Response.json({ descriptor: { mockId: "plain", signIn: false } });
     return Response.json({ ...resolved, descriptor: descriptor("when-needed") });
   }
@@ -354,6 +358,12 @@ describe("a person's own key on a mock that asks for sign-in", () => {
     expect(body.error.message).toBe(
       "This mock asks for sign-in. Connect to it at its address on MCPJam and sign in when your client asks.",
     );
+  });
+
+  it("asks for one scope at a time when the mock's fault says so", async () => {
+    const response = await rpc("ocone", { method: "tools/list" }, { token: "sk_ann" });
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain('scope="orders:read"');
   });
 
   it("keeps the API key advice for a refused credential with no challenge", async () => {

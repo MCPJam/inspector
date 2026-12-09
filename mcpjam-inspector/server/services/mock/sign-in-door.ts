@@ -112,9 +112,10 @@ export async function admitAnonymous(
 
 /** The 401 challenge the door sends itself, shaped by the mock's challenge faults as the gate's are. */
 function doorChallenge(settings: MockAuthSettings, resourceMetadata: string, invalidToken = false) {
+  const oneAtATime = settings.faults?.includes("one-scope-at-a-time") ?? false;
   return unauthorizedChallenge({
     resourceMetadata: mockChallengeMetadataUrl(settings, resourceMetadata),
-    scopes: settings.baseScopes,
+    scopes: oneAtATime ? settings.baseScopes.slice(0, 1) : settings.baseScopes,
     faults: settings.faults,
     ...(invalidToken && { invalidToken: true, description: INVALID_TOKEN }),
   });
