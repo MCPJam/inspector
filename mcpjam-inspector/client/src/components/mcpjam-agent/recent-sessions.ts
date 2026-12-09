@@ -4,7 +4,7 @@
  * Stored client-side in `localStorage` so the "Recent chat" pill doesn't
  * need a server tagging field (avoids the closed-union `sourceType` /
  * `surface` cross-repo work for v1). Entries are an MRU stack capped at
- * `MAX_ENTRIES`.
+ * `MAX_ENTRIES` per project.
  */
 
 const STORAGE_KEY = "mcpjam:agent-recent-sessions";
@@ -68,7 +68,13 @@ export function appendRecentMcpjamAgentSession(
   const existing = loadRecentMcpjamAgentSessions().filter(
     (s) => s.id !== entry.id
   );
-  const next = [entry, ...existing].slice(0, MAX_ENTRIES);
+  // Cap per project so one busy project can't evict another's recent chat.
+  const perProject = new Map<string | undefined, number>();
+  const next = [entry, ...existing].filter((s) => {
+    const count = perProject.get(s.projectId) ?? 0;
+    perProject.set(s.projectId, count + 1);
+    return count < MAX_ENTRIES;
+  });
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
