@@ -48,10 +48,28 @@ export interface FakeOAuthMcpServerOptions {
    * `code_challenge_methods_supported` at all is expressed.
    */
   authorizationServerMetadata?: Record<string, unknown>;
+  /**
+   * How the authorization-server metadata response is sent. `status` sets the
+   * HTTP status of both well-known paths, and `oidcStatus` overrides it for
+   * `/.well-known/openid-configuration`; a status of 300 or more sends an
+   * error body instead of the document. `contentType` replaces the
+   * `Content-Type` header while the body stays the same JSON.
+   *
+   * Omitted by default: the document goes out as HTTP 200 `application/json`.
+   */
   authorizationServerMetadataResponse?: {
     status?: number;
     oidcStatus?: number;
+    contentType?: string;
   };
+  /**
+   * `"openid-only"` serves the authorization-server metadata only at
+   * `/.well-known/openid-configuration` (OpenID Connect Discovery), and
+   * answers 404 at `/.well-known/oauth-authorization-server` (RFC 8414).
+   *
+   * Omitted by default: both well-known paths serve the document.
+   */
+  authorizationServerMetadataPath?: "openid-only";
   /** Same merge semantics, for the protected-resource metadata document. */
   protectedResourceMetadata?: Record<string, unknown>;
   /**
@@ -299,7 +317,8 @@ export async function startFakeOAuthMcpServer(
       }
 
       if (
-        url.pathname === "/.well-known/oauth-authorization-server" ||
+        (url.pathname === "/.well-known/oauth-authorization-server" &&
+          options.authorizationServerMetadataPath !== "openid-only") ||
         url.pathname === "/.well-known/openid-configuration"
       ) {
         if (options.omitAuthorizationServerMetadata) {
@@ -315,6 +334,7 @@ export async function startFakeOAuthMcpServer(
           sendJson(response, status, { error: "metadata_unavailable" });
           return;
         }
+        const contentType = metadataResponse?.contentType;
         sendJson(
           response,
           status,
@@ -331,7 +351,8 @@ export async function startFakeOAuthMcpServer(
               scopes_supported: ["openid", "profile", "email"],
             },
             options.authorizationServerMetadata
-          )
+          ),
+          contentType ? { "Content-Type": contentType } : {}
         );
         return;
       }

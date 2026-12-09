@@ -59,6 +59,7 @@ import {
   AUTHORIZATION_RESPONSE_SINGLE_STATE,
   gradeAuthorizationResponseState,
 } from "./checks/oauth-authorization-response-single-state.js";
+import { gradeAuthorizationServerMetadataContentType } from "./checks/oauth-as-metadata-content-type.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
@@ -1610,6 +1611,13 @@ export class OAuthConformanceTest {
 
     if (this.config.oauthConformanceChecks) {
       gradeAuthorizationServerMetadataStatus(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts,
+      );
+      gradeAuthorizationServerMetadataContentType(
         steps,
         wireVersion,
         state.authorizationServerUrl,
