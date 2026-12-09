@@ -5,9 +5,11 @@
  * each mode answers with, so suites built on the fixture can rely on them.
  */
 
+import { spawnSync } from "node:child_process";
 import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { MCPClientManager } from "../../src/mcp-client-manager/index.js";
 import {
@@ -24,6 +26,25 @@ import {
   type LazyAuthServer,
   type LazyAuthServerOptions,
 } from "./lazy-auth-server.js";
+
+it(
+  "rejects an invalid --audience-bound-tokens option before starting",
+  () => {
+    const script = fileURLToPath(
+      new URL("./start-lazy-auth-server.ts", import.meta.url)
+    );
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "tsx", script, "--audience-bound-tokens", "typo"],
+      { encoding: "utf8", timeout: 10_000 }
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "--audience-bound-tokens must be enforced or unchecked"
+    );
+  },
+  15_000
+);
 
 // ---------------------------------------------------------------------------
 // Helpers

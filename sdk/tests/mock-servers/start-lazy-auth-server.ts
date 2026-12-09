@@ -58,6 +58,14 @@ const status = Number(values["insufficient-scope-status"]);
 if (status !== 401 && status !== 403) {
   throw new Error("--insufficient-scope-status must be 401 or 403");
 }
+const audienceBoundTokens = values["audience-bound-tokens"];
+if (
+  audienceBoundTokens !== undefined &&
+  audienceBoundTokens !== "enforced" &&
+  audienceBoundTokens !== "unchecked"
+) {
+  throw new Error("--audience-bound-tokens must be enforced or unchecked");
+}
 
 const server = await startLazyAuthServer({
   mode,
@@ -69,10 +77,7 @@ const server = await startLazyAuthServer({
   ...(values["scope-on-every-request"]
     ? { scopeOnEveryRequest: values["scope-on-every-request"] }
     : {}),
-  ...(values["audience-bound-tokens"] === "enforced" ||
-  values["audience-bound-tokens"] === "unchecked"
-    ? { audienceBoundTokens: values["audience-bound-tokens"] }
-    : {}),
+  ...(audienceBoundTokens === undefined ? {} : { audienceBoundTokens }),
   ...(tlsKey && tlsCert
     ? { tls: { key: readFileSync(tlsKey), cert: readFileSync(tlsCert) } }
     : {}),
