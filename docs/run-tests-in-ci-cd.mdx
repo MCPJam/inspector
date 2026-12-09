@@ -184,7 +184,7 @@ jobs:
 
 ### Localhost-only server
 
-If your MCP server is not deployed publicly, check out the repository, build and start the server inside the runner job, wait until it answers `initialize`, and point the CLI at `http://localhost:<port>/mcp`. Replace `npm run build`, `npm start`, and `http://localhost:3001/mcp` with your server’s commands and URL.
+If your MCP server is not deployed publicly, check out the repository, build and start the server inside the runner job, wait until it accepts HTTP requests, and point the CLI at `http://localhost:<port>/mcp`. Replace `npm run build`, `npm start`, and `http://localhost:3001/mcp` with your server’s commands and URL.
 
 ```yaml .github/workflows/mcpjam-conformance.yml
 name: MCPJam checks (local server)
@@ -210,10 +210,7 @@ jobs:
         run: |
           nohup npm start > server.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -sf "$MCP_SERVER_URL" \
-              -H 'content-type: application/json' \
-              -H 'accept: application/json, text/event-stream' \
-              -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' > /dev/null; then
+            if curl -s -o /dev/null --max-time 2 "$MCP_SERVER_URL"; then
               echo "Server is ready"
               exit 0
             fi
