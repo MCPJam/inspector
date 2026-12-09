@@ -21,7 +21,7 @@ const cancelActiveMutation = makeFunctionReference<
 >("harnessApprovalCancellation:cancelActiveTurn");
 
 export const UNKNOWN_TURN_NOTICE = "MCPJam couldn't confirm whether the last action completed. Check its result on the server before trying again.";
-export const OTHER_CHAT_UNKNOWN_TURN_NOTICE = "A stopped action in another chat has an unknown result. Check it on the server before you retry it here.";
+export const OTHER_CHAT_UNKNOWN_TURN_NOTICE = "An action in another chat or pane has an unknown result. Check it on the server before you retry it here.";
 
 type OtherChats = { projectId: string; chatSessionId: string };
 const otherChatQuery = makeFunctionReference<"query", OtherChats, boolean>(

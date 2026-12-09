@@ -240,6 +240,7 @@ export async function submitOAuthConformanceCode(input: {
   sessionId: string;
   code: string;
   codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
   iss?: string;
 }, options?: { signal?: AbortSignal }): Promise<{ success: boolean }> {

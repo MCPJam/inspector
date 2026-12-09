@@ -447,6 +447,8 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "The swarm run page's Stop control shows the run being stopped; a chat tool would stop every goal run by id with none of that context.",
   resume_swarm_run:
     "Resuming spends model credits on the goals a stopped launch did not start; a chat tool would start them from an id with none of the run in view.",
+  request_swarm_run_judge:
+    "Grading again spends model credits on every session without a verdict; a chat tool would start those grades from an id with none of the run in view.",
   // Swarms authoring writes that REMOVE or SPEND. The reversible half of
   // authoring (create/update persona, journey, swarm) is advertised above —
   // you can see the result in the tab and undo it. These cannot be undone by

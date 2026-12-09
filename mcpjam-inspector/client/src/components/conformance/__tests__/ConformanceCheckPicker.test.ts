@@ -268,8 +268,11 @@ describe("OAuth checks that do not count", () => {
     );
   });
 
-  it("cannot turn S091's always-unscored check into a counting check", () => {
-    const pendingId = "oauth_authorization_response_single_code";
+  it.each([
+    "oauth_authorization_response_single_code",
+    "oauth_authorization_response_single_state",
+    "oauth_token_response_no_store",
+  ])("cannot make always-unscored %s count toward the score", (pendingId) => {
     expect(withOAuthStep({ oauth: false }, pendingId, true)).toEqual({ oauth: false });
     // A main-list check: listed with the new-checks flag off and on.
     for (const newChecks of [false, true]) {
