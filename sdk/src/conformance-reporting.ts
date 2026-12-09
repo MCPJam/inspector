@@ -4,6 +4,7 @@ import type {
 } from "./conformance-outcome.js";
 import {
   describeConformanceScore,
+  isAlwaysUnscoredOAuthStep,
   pooledConformanceScore,
   scoreFromAppsResult,
   scoreFromOAuthResult,
@@ -16,7 +17,6 @@ import { deepJsonSafe } from "./json-safe.js";
 import { readinessAdvisoryFields } from "./conformance-report-advisories.js";
 import { redactForTelemetry } from "./telemetry-redaction.js";
 import type { ConformanceProfileStamp } from "./conformance-profile.js";
-import { OAUTH_PENDING_CHECK_IDS } from "./oauth-conformance/types.js";
 import type {
   MCPConformanceResult,
   MCPConformanceSuiteResult,
@@ -339,13 +339,16 @@ function reportCaseFromOAuthStep(
   unscoredIds?: ReadonlySet<string>
 ): ConformanceReportCase {
   const output = summarizeHttpAttempts(step);
+  const pending = isAlwaysUnscoredOAuthStep(step.step)
+    ? step.status !== "skipped"
+    : unscoredIds?.has(step.step);
   return {
     id: step.step,
     title: step.title || step.step,
     category: "oauth",
     status: step.status,
     ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-    ...(unscoredIds?.has(step.step) ? { pending: true } : {}),
+    ...(pending ? { pending: true } : {}),
     durationMs: step.durationMs,
     description: step.summary,
     ...(step.error?.message ? { error: step.error.message } : {}),
@@ -726,8 +729,10 @@ function createOAuthReport(
   result: OAuthConformanceResult | OAuthConformanceSuiteResult,
   options?: OAuthReportOptions
 ): ConformanceReport {
-  const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds);
-  const unscoredIds = new Set([...unscoredCheckIds, ...OAUTH_PENDING_CHECK_IDS]);
+  const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds).filter(
+    (id) => !isAlwaysUnscoredOAuthStep(id)
+  );
+  const unscoredIds = new Set(unscoredCheckIds);
   const filtered = unscoredCheckIds.length > 0;
   const scoreOptions = { unscoredCheckIds };
   if ("results" in result) {
