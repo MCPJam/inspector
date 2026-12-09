@@ -6,21 +6,34 @@ import {
 } from "@mcpjam/sdk/browser";
 import {
   conformanceSuiteConfigs,
-  decodeStoredProbes,
-  encodeStoredProbes,
   isSelected,
+  probeInputStatus,
   probesAfterRun,
   protocolProbeFields,
+  protocolRunOptions,
   protocolSdkFields,
+  promptSelectionInputStatus,
   storedSelection,
   tasksSdkFields,
   withoutTaskAnswersCheck,
   type ConformanceProbes,
   type ConformanceSelection,
 } from "../conformance-settings";
+import {
+  decodeStoredProbes,
+  encodeStoredProbes,
+} from "../conformance-stored-probes";
 
 const echo = { toolName: "echo", arguments: { text: "hi" } };
 const createTask = { toolName: "create_task", arguments: { n: 1 } };
+
+describe("prompt selection input status", () => {
+  it("marks setup only when prompts are advertised and no selection exists", () => {
+    expect(promptSelectionInputStatus(false, undefined)).toBeUndefined();
+    expect(promptSelectionInputStatus(false, {})).toBe("missing");
+    expect(promptSelectionInputStatus(true, {})).toBeUndefined();
+  });
+});
 
 /** Ids in the catalog's order, which is the order a runnable selection keeps. */
 function inCatalogOrder(ids: string[]): string[] {
@@ -28,6 +41,22 @@ function inCatalogOrder(ids: string[]): string[] {
 }
 
 describe("protocolSdkFields", () => {
+  it("persists and sends the S488 pick separately from the output probe", () => {
+    const absentParamHeaderProbe = { toolName: "lookup", arguments: {} };
+    const probes = { toolCallProbe: echo, absentParamHeaderProbe };
+    const restored = decodeStoredProbes(encodeStoredProbes(probes));
+    expect(restored).toEqual(probes);
+    if (restored instanceof Error) throw restored;
+    const checkIds: MCPCheckId[] = ["modern-param-header-not-expected-when-absent"];
+    const selected = protocolRunOptions(restored, { protocol: checkIds }, "2026-07-28");
+    expect(protocolSdkFields({
+      checkIds: selected.checkIds,
+      ...protocolProbeFields(selected.probes),
+    })).toEqual({
+      checkIds,
+      absentParamHeaderProbe,
+    });
+  });
   it("hands the output-schema check's tool to the SDK as a tool-call fixture", () => {
     expect(
       protocolSdkFields({
@@ -37,6 +66,13 @@ describe("protocolSdkFields", () => {
     ).toEqual({
       checkIds: ["modern-tool-output-schema-conformant"],
       fixtures: { toolCalls: [echo] },
+    });
+  });
+
+  it("does not let S488 call a tool chosen only for the output-schema check", () => {
+    expect(protocolSdkFields({ toolCallProbe: echo })).toEqual({
+      fixtures: { toolCalls: [echo] },
+      absentParamHeaderProbe: null,
     });
   });
 
@@ -54,6 +90,18 @@ describe("protocolSdkFields", () => {
       logProbe: echo,
       logLevelFilteringProbe: loud,
       inputRequiredProbe: echo,
+    });
+  });
+
+  it("hands the progress check its own tool, apart from the output check's", () => {
+    expect(
+      protocolSdkFields({
+        checkIds: ["progress-values-increase"],
+        progressProbe: echo,
+      }),
+    ).toEqual({
+      checkIds: ["progress-values-increase"],
+      progressProbe: echo,
     });
   });
 
@@ -127,6 +175,8 @@ describe("storedSelection", () => {
 });
 
 describe("stored probes", () => {
+  const URI_CHECK = "prompt-embedded-resource-uri-valid";
+
   it("round-trips tool arguments and answers through their stored JSON text", () => {
     const probes: ConformanceProbes = {
       toolCallProbe: echo,
@@ -140,6 +190,15 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("round-trips the progress check's own tool", () => {
+    const stored = encodeStoredProbes({ progressProbe: echo });
+    expect(stored.progressProbe).toEqual({
+      toolName: "echo",
+      arguments: '{"text":"hi"}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual({ progressProbe: echo });
+  });
+
   it("round-trips the independent logging capability probe", () => {
     const probes: ConformanceProbes = {
       loggingCapabilityProbe: { toolName: "hello-typed", arguments: { count: 1 } },
@@ -150,6 +209,128 @@ describe("stored probes", () => {
       arguments: '{"count":1}',
     });
     expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("round-trips the stream notifications check's own probe", () => {
+    const probes: ConformanceProbes = {
+      streamNotificationsProbe: { toolName: "hello-log", arguments: { n: 2 } },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.streamNotificationsProbe).toEqual({
+      toolName: "hello-log",
+      arguments: '{"n":2}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("round-trips S501's own input tool", () => {
+    const probes: ConformanceProbes = {
+      serverRequestsProbe: { toolName: "hello-elicit", arguments: { a: 1 } },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.serverRequestsProbe).toEqual({
+      toolName: "hello-elicit",
+      arguments: '{"a":1}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("round-trips S500's own input tool", () => {
+    const probes: ConformanceProbes = {
+      inputRequestKeysProbe: { toolName: "hello-elicit", arguments: { a: 1 } },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.inputRequestKeysProbe).toEqual({
+      toolName: "hello-elicit",
+      arguments: '{"a":1}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("stores prompt picks with JSON text arguments, keeping any argument name", () => {
+    const args = Object.fromEntries([
+      ["__proto__", "x"],
+      ["$locale", "es"],
+      ["año", "2026"],
+    ]);
+    const probes: ConformanceProbes = {
+      promptOverrides: {
+        [URI_CHECK]: { promptName: "hello-prompt", arguments: args },
+      },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.promptOverrides).toEqual({
+      [URI_CHECK]: {
+        promptName: "hello-prompt",
+        arguments: JSON.stringify(args),
+      },
+    });
+    const decoded = decodeStoredProbes(stored) as ConformanceProbes;
+    const decodedArgs = decoded.promptOverrides?.[URI_CHECK]?.arguments ?? {};
+    expect(Object.keys(decodedArgs)).toEqual(["__proto__", "$locale", "año"]);
+    expect(Object.hasOwn(decodedArgs, "__proto__")).toBe(true);
+    expect(decodedArgs["$locale"]).toBe("es");
+  });
+
+  it("always saves the prompt picks, so saving none clears them", () => {
+    expect(encodeStoredProbes({}).promptOverrides).toEqual({});
+  });
+
+  it("never saves or sends a pick with a blank prompt name", () => {
+    const probes: ConformanceProbes = {
+      promptOverrides: { [URI_CHECK]: { promptName: "  " } },
+    };
+    expect(encodeStoredProbes(probes).promptOverrides).toEqual({});
+    expect(
+      protocolRunOptions(probes, { protocol: [URI_CHECK] }, "auto")
+        .promptOverrides,
+    ).toBeUndefined();
+  });
+
+  it("sends a pick only when its check is in the run", () => {
+    const promptOverrides = { [URI_CHECK]: { promptName: "hello-prompt" } };
+    expect(
+      protocolRunOptions({ promptOverrides }, { protocol: [URI_CHECK] }, "auto")
+        .promptOverrides,
+    ).toEqual(promptOverrides);
+    expect(
+      protocolRunOptions(
+        { promptOverrides },
+        { protocol: ["prompts-list"] },
+        "auto",
+      ).promptOverrides,
+    ).toBeUndefined();
+  });
+
+  it("keeps the saved pick when its check did not run", () => {
+    const saved: ConformanceProbes = {
+      promptOverrides: { [URI_CHECK]: { promptName: "saved-prompt" } },
+    };
+    const draft: ConformanceProbes = {
+      promptOverrides: { [URI_CHECK]: { promptName: "draft-prompt" } },
+    };
+    expect(
+      probesAfterRun(saved, draft, { protocol: ["prompts-list"] }, "auto")
+        .promptOverrides,
+    ).toEqual(saved.promptOverrides);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [URI_CHECK] }, "auto")
+        .promptOverrides,
+    ).toEqual(draft.promptOverrides);
+    expect(
+      probesAfterRun(saved, {}, { protocol: [URI_CHECK] }, "auto")
+        .promptOverrides,
+    ).toBeUndefined();
+  });
+
+  it("refuses a stored pick whose arguments are not all strings", () => {
+    expect(
+      decodeStoredProbes({
+        promptOverrides: {
+          [URI_CHECK]: { promptName: "hello-prompt", arguments: '{"n":1}' },
+        },
+      }),
+    ).toBeInstanceOf(Error);
   });
 
   it("round-trips the OAuth insufficient-scope tool and scope", () => {
@@ -174,7 +355,7 @@ describe("stored probes", () => {
       encodeStoredProbes({
         insufficientScopeProbe: { toolName: " ", scope: "orders:write" },
       }),
-    ).toEqual({});
+    ).toEqual({ promptOverrides: {} });
   });
 
   it("keeps the OAuth choice from a run only when the OAuth suite ran", () => {
@@ -241,6 +422,45 @@ describe("conformanceSuiteConfigs", () => {
       checkIds: inCatalogOrder(picked),
       readinessIds: [],
       fixtures: { toolCalls: [echo] },
+    });
+  });
+
+  it("sends the input tool for S132 picked alone", () => {
+    const picked: MCPCheckId[] = ["modern-input-requests-known-kinds"];
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: picked, protocolAdvice: [] }, probes },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: picked,
+      readinessIds: [],
+      inputRequiredProbe: echo,
+    });
+  });
+
+  it("sends the input tool for S501 picked alone", () => {
+    const picked: MCPCheckId[] = ["modern-server-requests-use-mrtr"];
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: picked, protocolAdvice: [] }, probes },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: picked,
+      readinessIds: [],
+      inputRequiredProbe: echo,
+    });
+  });
+
+  it("sends the input tool for S500 picked alone", () => {
+    const picked: MCPCheckId[] = ["modern-input-request-keys-unique"];
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: picked, protocolAdvice: [] }, probes },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: picked,
+      readinessIds: [],
+      inputRequiredProbe: echo,
     });
   });
 
@@ -402,5 +622,155 @@ describe("the logging capability check's own tool", () => {
       "2026-07-28",
     );
     expect(protocol).toMatchObject({ logProbe, loggingCapabilityProbe });
+  });
+});
+
+describe("the stream notifications check's own tool", () => {
+  const S494 = "modern-stream-notifications-relate-to-request";
+  const logProbe = { toolName: "modern-log" };
+  const streamNotificationsProbe = { toolName: "stream-log" };
+
+  it("routes its probe separately from the shared logging probe", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S494, "modern-logs-require-log-level"] },
+        probes: { logProbe, streamNotificationsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ logProbe, streamNotificationsProbe });
+  });
+
+  it("sends the shared log tool when it has none of its own", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: [S494], protocolAdvice: [] }, probes: { logProbe } },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [S494],
+      readinessIds: [],
+      logProbe,
+    });
+  });
+
+  it("does not send its tool when it is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-logs-require-log-level"] },
+        probes: { logProbe, streamNotificationsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).not.toHaveProperty("streamNotificationsProbe");
+  });
+
+  it("does not send its tool on a 2025 run, where it does not apply", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S494] },
+        probes: { logProbe, streamNotificationsProbe },
+      },
+      "2025-11-25",
+    );
+    expect(protocol).not.toHaveProperty("streamNotificationsProbe");
+  });
+});
+
+describe("S501's own input tool", () => {
+  const inputRequiredProbe = { toolName: "shared-ask" };
+  const serverRequestsProbe = { toolName: "s501-ask" };
+
+  it("routes its probe next to the shared input probe", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: [
+            "modern-server-requests-use-mrtr",
+            "modern-input-requests-known-kinds",
+          ],
+        },
+        probes: { inputRequiredProbe, serverRequestsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ inputRequiredProbe, serverRequestsProbe });
+  });
+
+  it("is not sent when S501 is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-input-requests-known-kinds"] },
+        probes: { inputRequiredProbe, serverRequestsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ inputRequiredProbe });
+    expect(protocol).not.toHaveProperty("serverRequestsProbe");
+  });
+
+  it("counts as set from its own tool or the shared one", () => {
+    const id = "modern-server-requests-use-mrtr";
+    expect(probeInputStatus(id, {})).toBe("missing");
+    expect(probeInputStatus(id, { serverRequestsProbe })).toBe("set");
+    expect(probeInputStatus(id, { inputRequiredProbe })).toBe("set");
+  });
+});
+
+describe("S500's own input tool", () => {
+  const inputRequiredProbe = { toolName: "shared-ask" };
+  const inputRequestKeysProbe = { toolName: "s500-ask" };
+  const serverRequestsProbe = { toolName: "s501-ask" };
+
+  it("routes its probe next to the shared and S501 input probes", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: [
+            "modern-input-request-keys-unique",
+            "modern-server-requests-use-mrtr",
+            "modern-input-requests-known-kinds",
+          ],
+        },
+        probes: { inputRequiredProbe, inputRequestKeysProbe, serverRequestsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({
+      inputRequiredProbe,
+      inputRequestKeysProbe,
+      serverRequestsProbe,
+    });
+  });
+
+  it("is not sent when S500 is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-server-requests-use-mrtr"] },
+        probes: { inputRequiredProbe, inputRequestKeysProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ inputRequiredProbe });
+    expect(protocol).not.toHaveProperty("inputRequestKeysProbe");
+  });
+
+  it("is not sent on a 2025 version, where S500 does not run", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-input-request-keys-unique"] },
+        probes: { inputRequestKeysProbe },
+      },
+      "2025-11-25",
+    );
+    expect(protocol).not.toHaveProperty("inputRequestKeysProbe");
+  });
+
+  it("counts as set from its own tool or the shared one", () => {
+    const id = "modern-input-request-keys-unique";
+    expect(probeInputStatus(id, {})).toBe("missing");
+    expect(probeInputStatus(id, { inputRequestKeysProbe })).toBe("set");
+    expect(probeInputStatus(id, { inputRequiredProbe })).toBe("set");
+    // S501's own tool is not S500's.
+    expect(probeInputStatus(id, { serverRequestsProbe })).toBe("missing");
   });
 });

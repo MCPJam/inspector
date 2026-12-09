@@ -7,6 +7,7 @@
 import type {
   PlatformSwarmRunLaunch,
   PlatformSwarmRunLaunchError,
+  PlatformSwarmMcpTraffic,
 } from "./swarm-run-read-types.js";
 
 /** One goal of an explicit list, with its own iterations and environments. */
@@ -32,6 +33,12 @@ export interface PlatformSwarmRunPlanBody {
   environmentIds?: string[];
   /** Refuse the launch when fewer conversations would be sponsored. */
   expectedSponsored?: number;
+  mcpTraffic?: PlatformSwarmMcpTrafficInput;
+}
+
+export interface PlatformSwarmMcpTrafficInput {
+  requestsPerMinute?: number;
+  backoff?: boolean;
 }
 
 export interface PlatformSwarmRunLaunchBody extends PlatformSwarmRunPlanBody {
@@ -76,6 +83,7 @@ export interface PlatformSwarmRunPlanProblem {
     | "not_found"
     | "environment"
     | "model_policy"
+    | "mcp_traffic"
     | "bounds"
     | "empty";
   message: string;
@@ -104,6 +112,7 @@ export interface PlatformSwarmRunPlan {
   /** Empty when the launch can start. */
   problems: PlatformSwarmRunPlanProblem[];
   sessionTotal: number;
+  mcpTraffic?: PlatformSwarmMcpTraffic;
   funding?: PlatformSwarmRunFunding;
 }
 

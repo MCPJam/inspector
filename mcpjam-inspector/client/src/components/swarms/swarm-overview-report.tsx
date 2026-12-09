@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { Button } from "@mcpjam/design-system/button";
+import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 import { useInsightsEnvelope } from "@/components/shared/actionable-insights/use-insights-envelope";
 import { SessionFlowSankey } from "@/components/shared/usage-insights/SessionFlowSankey";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -73,9 +74,9 @@ export function SwarmOverviewReport({
           goalJudge={goalJudge}
         />
       </header>
-      <section aria-labelledby="swarm-overview-findings" className="space-y-2">
+      <section aria-labelledby="swarm-overview-findings" className="mb-5 space-y-2">
         <h3 id="swarm-overview-findings" className="px-0.5 text-sm font-semibold">
-          Findings
+          {SHOW_RUN_REPORT_FINDINGS ? "Findings" : "Persona sentiment"}
         </h3>
         <div
           className="max-h-[min(55dvh,32rem)] overflow-y-auto rounded-lg p-0.5"
@@ -88,11 +89,15 @@ export function SwarmOverviewReport({
               </p>
             }
           >
-            <OverviewFindings row={row} projectId={projectId} personas={personas} />
+            <OverviewFindings
+              row={row}
+              projectId={projectId}
+              personas={personas}
+            />
           </ErrorBoundary>
         </div>
       </section>
-      <section aria-labelledby="swarm-overview-flow" className="mt-5 space-y-2">
+      <section aria-labelledby="swarm-overview-flow" className="space-y-2">
         <h3 id="swarm-overview-flow" className="px-0.5 text-sm font-semibold">
           Session flow
         </h3>

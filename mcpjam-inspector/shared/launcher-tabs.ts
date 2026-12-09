@@ -8,6 +8,7 @@
  */
 export const LAUNCHER_TABS = [
   "client-config",
+  "climbs",
   "clients",
   "compatibility",
   "computer",

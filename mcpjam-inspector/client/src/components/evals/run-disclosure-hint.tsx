@@ -106,7 +106,7 @@ export function formatRunDisclosureSummary(
       // and never receives `error` at all, so this line is the only text a
       // user in an error state actually sees. Guidance parked on `message`
       // would be invisible.
-      return "Disclosure covers one target — this runs several. Run one host at a time to see its disclosure.";
+      return "This runs several hosts. Run one host at a time to see its disclosure.";
     }
     return state.error?.contractUnavailable
       ? "Disclosure not available on this deployment yet"
@@ -122,15 +122,15 @@ export function formatRunDisclosureSummary(
     // run but are not derivable here — never the same claim as "no models",
     // which would hide that the launch calls models at all.
     return disclosure.execution.modelsUnresolved
-      ? `Runs via ${disclosure.execution.engine} — its models aren't resolved yet`
+      ? `Runs via ${disclosure.execution.engine}. Its models aren't resolved yet`
       : `Runs via ${disclosure.execution.engine}`;
   }
   if (disclosure.executionAbsence?.kind === "ingested-run") {
-    return "This run was ingested — MCPJam did not execute it";
+    return "This run was imported. MCPJam did not execute it";
   }
   // 'plan-unresolved': WILL execute, models are just not derivable yet. Never
   // rendered as "nothing leaves" — that is the ingested-run copy above.
-  return "This run will execute — its models aren't resolved yet";
+  return "This run will execute, but its models aren't resolved yet";
 }
 
 /**
@@ -169,11 +169,11 @@ export function describeRunDisclosureDetail(
         (model.rail.managed
           ? `${model.rail.possibleDestinations.join(" or ")} (currently: ${model.rail.outcomeIfRunNow.destination})`
           : model.tenantEgress);
-      lines.push(`Model: ${model.modelId} — ${destination}`);
+      lines.push(`Model: ${model.modelId}, destination: ${destination}`);
     }
     if (disclosure.execution.modelsUnresolved) {
       lines.push(
-        `Models: not derivable — ${disclosure.execution.modelsUnresolved.reason}`,
+        `Models unresolved: ${disclosure.execution.modelsUnresolved.reason}`,
       );
     }
   }
@@ -211,7 +211,7 @@ export function describeRunDisclosureDetail(
     `Redaction: ${disclosure.capture.redaction.kind}` +
       (disclosure.capture.redaction.isDlp
         ? ""
-        : ` — not a DLP system (${disclosure.capture.redaction.limitation})`),
+        : `. Some sensitive data can still be recorded (${disclosure.capture.redaction.limitation}).`),
   );
   // A separate question from at-rest redaction. Older backends omit it, and
   // then no line is shown rather than a guess.
@@ -354,7 +354,7 @@ function MultiTargetDisclosureHint({
       // visible text). Kept as the machine-readable reason, worded to match
       // the SDK's `isMultiTargetHostLaunch` skip.
       message:
-        "Run all fans out across several hosts — the disclosure covers one launch plan, so there is no single set of models or engine to describe here.",
+        "Run all launches several hosts. The disclosure covers only one launch plan.",
       contractUnavailable: false,
       multiTargetUnavailable: true,
     },

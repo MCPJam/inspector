@@ -6,14 +6,14 @@ import { getConvexBearerForDelegation } from "./v1-convex-token.js";
 
 /**
  * For a request whose Convex bearer is the token the backend exchanged its
- * `sk_` key for (`MCPJAM_TOKEN_EXCHANGE`), a function that resolves that
+ * `sk_` key for, a function that resolves that
  * bearer again at each use, for work kept past the request: a manager's 401
  * refresh, a turn's MRTR store writes.
  *
  * The exchanged token lasts at most 10 minutes and can't be renewed, because
  * the raw key isn't kept. So this returns it while it has life left
  * (`usableExchangedBearer`), then a token minted for the same user and
- * organization, as the switch-off path does; `getConvexBearerForDelegation`
+ * organization. `getConvexBearerForDelegation`
  * re-mints that one near its own expiry. It reads the request now and never
  * touches `c` again.
  *

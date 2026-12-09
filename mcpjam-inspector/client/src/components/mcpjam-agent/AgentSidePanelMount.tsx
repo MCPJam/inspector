@@ -93,11 +93,12 @@ export function AgentSidePanelMount({
     toggle,
   ]);
 
-  // Drop the persisted session pointer whenever the panel state and the
-  // current active project disagree about which project the session belongs
-  // to. The render path (`AgentSidePanel`) already gates the thread on a
-  // project match, so a stale pointer is inert; this effect just GCs it so
-  // it doesn't linger in localStorage. Wait for `useAppReady` so the normal
+  // Drop the session pointer from this tab whenever it belongs to a
+  // different project than the current one. The render path
+  // (`AgentSidePanel`) already gates the thread on a project match. Only the
+  // in-memory pointer is cleared: the persisted one may belong to another
+  // tab, and clearing it would reset that tab's chat mid-send. Wait for
+  // `useAppReady` so the normal
   // bootstrap step where `activeProjectId` flips from a synthetic
   // local-fallback id to the real Convex-scoped id isn't treated as a
   // project switch.
@@ -111,7 +112,7 @@ export function AgentSidePanelMount({
     if (inEvaluate && !host) return;
     if (activeSessionId === null) return;
     if (activeSessionProjectId === resolvedProjectId) return;
-    useAgentPanelStore.getState().setActiveSession(null, null);
+    useAgentPanelStore.getState().dropForeignSession();
   }, [
     activeSessionId,
     activeSessionProjectId,

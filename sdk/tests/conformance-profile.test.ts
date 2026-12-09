@@ -32,13 +32,60 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 42 checks of v2026-12-03.2", () => {
+  it("scores exactly the 65 checks of v2026-12-08.5", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
-    // v2026-12-03.2 the S007 declared list answered check.
-    expect(PROFILE.version).toBe("2026-12-03.2");
-    expect(PROFILE.scored).toHaveLength(42);
+    // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
+    // S041 known result types check; v2026-12-04.2 the embedded prompt
+    // resource URI check; v2026-12-04.3 the embedded prompt resource MIME
+    // type check; v2026-12-04.4 the embedded prompt resource text-or-blob
+    // check; v2026-12-06.1 the RFC 3986 resource URI scheme check;
+    // v2026-12-06.2 the listed resource URI check; v2026-12-06.3 the S132
+    // input request kinds check; v2026-12-06.4 the Audit-29 prompt image
+    // Base64 check; v2026-12-06.5 the Audit-30 prompt image MIME type check;
+    // v2026-12-06.6 the Audit-31 prompt audio Base64 check; v2026-12-06.7 the
+    // Audit-32 prompt audio MIME type check; v2026-12-06.8 the S231 error
+    // response id check; v2026-12-06.9 the S126 missing Mcp-Param header check;
+    // v2026-12-06.10 the S147 input required only on supported requests check;
+    // v2026-12-06.11 the S494 stream notifications belong to the request check.
+    // v2026-12-07.1 the S304 progress values increase check.
+    // v2026-12-07.2 the Audit-4 metadata key prefix format check.
+    // v2026-12-07.3 the Audit-5 metadata prefix label check.
+    // v2026-12-08.1 the Audit-7 metadata key name check.
+    // v2026-12-08.2 the S500 input request keys are unique check.
+    // v2026-12-08.3 the S123 Mcp-Param header mismatch check.
+    // v2026-12-08.4 the S120 Base64 Mcp-Param header check.
+    // v2026-12-08.5 the S048 missing MCP-Protocol-Version header check.
+    expect(PROFILE.version).toBe("2026-12-08.5");
+    expect(PROFILE.scored).toHaveLength(65);
+    expect(PROFILE.scored).toContain("modern-param-header-mismatch");
+    expect(PROFILE.scored).toContain("modern-param-header-base64-decoded");
+    expect(PROFILE.scored).toContain("modern-missing-version-header-rejected");
+    expect(PROFILE.scored).toContain("progress-values-increase");
+    expect(PROFILE.scored).toContain("meta-key-prefix-format");
+    expect(PROFILE.scored).toContain("meta-key-prefix-label-edges");
+    expect(PROFILE.scored).toContain("meta-key-name-edges");
+    expect(PROFILE.scored).toContain(
+      "modern-stream-notifications-relate-to-request"
+    );
+    expect(PROFILE.scored).toContain("modern-input-request-keys-unique");
+    expect(PROFILE.scored).toContain("prompt-audio-mime-type-valid");
+    expect(PROFILE.scored).toContain("prompt-audio-data-base64");
+    expect(PROFILE.scored).toContain("error-response-echoes-request-id");
+    expect(PROFILE.scored).toContain("modern-param-header-missing-rejected");
+    expect(PROFILE.scored).toContain(
+      "modern-input-required-only-on-mrtr-methods"
+    );
+    expect(PROFILE.scored).toContain("modern-input-requests-known-kinds");
+    expect(PROFILE.scored).toContain("prompt-image-data-base64");
+    expect(PROFILE.scored).toContain("prompt-image-mime-type-valid");
     expect(PROFILE.scored).toContain("logging-capability-declared");
     expect(PROFILE.scored).toContain("modern-declared-list-answered");
+    expect(PROFILE.scored).toContain("modern-result-type-known");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-uri-valid");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-mime-type");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-text-or-blob");
+    expect(PROFILE.scored).toContain("resource-uri-valid");
+    expect(PROFILE.scored).toContain("resource-custom-uri-scheme-rfc3986");
   });
 
   it("no longer scores the check that graded a client rule", () => {
@@ -53,6 +100,15 @@ describe("conformance profile manifest", () => {
     // New checks stay pending until a deliberate profile version promotes them.
     expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
       "completions-capability-declared",
+      "late-cancellation-tolerated",
+      "messages-utf8-encoded",
+      "meta-key-prefix-label-chars",
+      "modern-no-requests-on-listen-stream",
+      "modern-no-server-requests-on-stream",
+      "modern-param-header-not-expected-when-absent",
+      "modern-server-requests-use-mrtr",
+      "progress-only-while-in-progress",
+      "progress-token-from-active-request",
     ]);
   });
 

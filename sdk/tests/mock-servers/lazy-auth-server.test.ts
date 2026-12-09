@@ -610,6 +610,56 @@ describe("conformance QA options", () => {
     expect(body).not.toHaveProperty("refresh_token");
   });
 
+  it("rotates refresh tokens by default: a refresh returns a new one and spends the old one", async () => {
+    const server = await start({ mode: "http401", autoApprove: true });
+    const { clientId, body } = await signInAutoApproved(server, "orders:read");
+    const first = body.refresh_token as string;
+    const refreshed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.refresh_token).toBeTruthy();
+    expect(refreshed.body.refresh_token).not.toBe(first);
+    const reused = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(reused.status).toBe(400);
+  });
+
+  it("rotateRefreshTokens false: a refresh returns the same refresh token, still valid", async () => {
+    const server = await start({
+      mode: "http401",
+      autoApprove: true,
+      rotateRefreshTokens: false,
+    });
+    const { clientId, body } = await signInAutoApproved(
+      server,
+      "orders:read orders:write"
+    );
+    const first = body.refresh_token as string;
+    const narrowed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+      scope: "orders:read",
+    });
+    expect(narrowed.status).toBe(200);
+    expect(narrowed.body.refresh_token).toBe(first);
+    // The kept token still holds the whole original grant.
+    const again = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(again.status).toBe(200);
+    expect(again.body.scope).toBe("orders:read orders:write");
+    expect(again.body.refresh_token).toBe(first);
+  });
+
   it("scopeOnEveryRequest: a valid token without the scope is refused at initialize", async () => {
     const server = await start({
       mode: "http401",

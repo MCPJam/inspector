@@ -1,4 +1,5 @@
 import { driveClientControl, type ScriptedClientAction } from "./browser-harness/drive-client-control";
+import { DEFAULT_BROWSER_HOST_CAPABILITIES } from "./browser-host-capabilities.js";
 import { MAX_RECORDED_APP_BROWSER_STEPS } from "@mcpjam/sdk/contract";
 import { HarnessViewDocument } from "./browser-harness/view-document.js";
 import { VIEW_ACTION_TIMEOUT_MS } from "./webmcp-view/action-queue.js";
@@ -197,6 +198,7 @@ export interface BrowserActionResult {
   screenshotBase64?: string;
   widgetToolCalls: WidgetToolCall[];
   elapsedMs: number;
+  appFollowUpQueued?: true;
   /**
    * Set when a budget/limit forced a no-op. One of `"no_rendered_widget"`,
    * `"step_budget_exceeded"` (per-widget step cap hit — widget force-dismissed),
@@ -341,6 +343,7 @@ export interface McpAppBrowserHarnessOptions {
     serverId: string,
     name: string,
     args: Record<string, unknown>,
+    isCurrentView?: () => boolean,
   ) => Promise<unknown>;
   /** Read through the authenticated connection that produced the widget. */
   readResource: (
@@ -390,20 +393,6 @@ export { isBlockedEgressHost };
 function framesEqual(a: Buffer | null, b: Buffer | null): boolean {
   return !!a && !!b && a.length === b.length && a.equals(b);
 }
-
-// SEP-1865 host capabilities are declared as OBJECTS (an empty `{}` means
-// "supported"), not booleans — the guest's ui/initialize schema rejects
-// booleans. Empty objects are still truthy, so the capability gating in
-// `registerHostBridgeHandlers` (which checks `caps.message` etc.) is unaffected.
-const DEFAULT_HOST_CAPABILITIES = {
-  message: {},
-  openLinks: {},
-  serverTools: {},
-  serverResources: {},
-  logging: {},
-  updateModelContext: {},
-  downloadFile: {},
-} as const;
 
 interface MountedWidget {
   resourceUri?: string;
@@ -520,7 +509,11 @@ export class McpAppBrowserHarness {
       mount: () => { const viewId = this.getMountedWidgetId(); const mount = viewId ? this.mounted.get(viewId) : null; return viewId && mount ? { viewId, serverId: mount.serverId, resourceUri: mount.resourceUri } : null; },
       dismiss: id => this.unmount(id),
       beginAction: (viewId) => { this.appCalls.begin(viewId); this.followUpBuffer = []; },
-      drain: async () => ({ widgetToolCalls: (await this.drainAfterAction()).records, followUps: this.followUpBuffer.splice(0) }),
+      drain: async (followUpSignal) => {
+        const { records: widgetToolCalls } = await this.drainAfterAction();
+        if (followUpSignal) await this.waitForFollowUpReceipts(followUpSignal, false);
+        return { widgetToolCalls, followUps: this.followUpBuffer.splice(0) };
+      },
     });
   }
 
@@ -528,10 +521,10 @@ export class McpAppBrowserHarness {
     return this.mounted.size > 0;
   }
 
-  async waitForFollowUpReceipts(signal?: AbortSignal): Promise<boolean> {
+  async waitForFollowUpReceipts(signal?: AbortSignal, cancelOnAbort = true): Promise<boolean> {
     while (true) {
       if (signal?.aborted) {
-        this.cancelPendingFollowUpReceipts(signal);
+        if (cancelOnAbort) this.cancelPendingFollowUpReceipts(signal);
         return false;
       }
       const pagePending = this.page?.evaluate(() =>
@@ -567,12 +560,12 @@ export class McpAppBrowserHarness {
           );
         });
         if (!completed) {
-          this.cancelPendingFollowUpReceipts(signal);
+          if (cancelOnAbort) this.cancelPendingFollowUpReceipts(signal);
           return false;
         }
       }
       if (signal?.aborted) {
-        this.cancelPendingFollowUpReceipts(signal);
+        if (cancelOnAbort) this.cancelPendingFollowUpReceipts(signal);
         return false;
       }
       if (this.pendingFollowUpReceipts.size === 0) return true;
@@ -915,7 +908,7 @@ export class McpAppBrowserHarness {
           return { error: "widget not mounted" };
         }
         const capabilities =
-          this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES;
+          this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES;
         if (!capabilities.serverTools) {
           return { error: "Tool calls are disabled for this host" };
         }
@@ -925,6 +918,10 @@ export class McpAppBrowserHarness {
         let record: WidgetToolCall | undefined;
         try {
           const serverId = widget.serverId;
+          const isCurrentView = () =>
+            !this.closing &&
+            payload.widgetId === this.activeWidgetId &&
+            this.mounted.get(payload.widgetId) === widget;
           let visibility: Array<"model" | "app"> | undefined;
           try {
             visibility = await this.opts.resolveToolVisibility?.(serverId, payload.name);
@@ -938,7 +935,7 @@ export class McpAppBrowserHarness {
           if (this.closing || payload.widgetId !== this.activeWidgetId || this.mounted.get(payload.widgetId) !== widget) {
             return { error: "widget not mounted" };
           }
-          if (!(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).serverTools) {
+          if (!(this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES).serverTools) {
             return { error: "Tool calls are disabled for this host" };
           }
           if (isVisibleToModelOnly({ ui: { visibility } })) {
@@ -953,6 +950,7 @@ export class McpAppBrowserHarness {
               serverId,
               payload.name,
               payload.args,
+              isCurrentView,
             );
             completeRecording(true);
             record = {
@@ -1001,7 +999,7 @@ export class McpAppBrowserHarness {
         if (!widget || this.closing)
           return { error: "Resource read owner is closed" };
         const capabilities =
-          this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES;
+          this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES;
         if (!capabilities.serverResources)
           return { error: RESOURCE_READS_DISABLED_MESSAGE };
         this.pendingRpcCount += 1;
@@ -1035,7 +1033,7 @@ export class McpAppBrowserHarness {
         if (!this.mounted.has(payload.widgetId) || this.closing)
           throw new Error("App context owner is closed");
         const capabilities =
-          this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES;
+          this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES;
         if (!capabilities.updateModelContext)
           throw new Error("App context is unavailable");
         // Eval turns keep MCPJam's default budgets.
@@ -1076,7 +1074,7 @@ export class McpAppBrowserHarness {
         // Fail closed: ignore messages from a widget that isn't mounted.
         if (payload.widgetId !== this.activeWidgetId || !this.mounted.has(payload.widgetId) || this.closing || this.clientDecisionPending ||
             this.followUpAdmissionsAborted ||
-            !(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).message) return;
+            !(this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES).message) return;
         const text =
           typeof payload.text === "string" ? payload.text.trim() : "";
         if (text) {
@@ -1302,7 +1300,7 @@ export class McpAppBrowserHarness {
           viewUrl,
           presentation: this.opts.getWorkspacePresentation?.(),
           hostCapabilities:
-            this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES,
+            this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES,
           hostInfo: this.opts.hostInfo ?? {
             name: this.opts.getWorkspacePresentation?.()?.hostStyle === "chatgpt"
               ? "ChatGPT" : "mcpjam-eval-harness",
@@ -1502,13 +1500,13 @@ export class McpAppBrowserHarness {
   executeAction(input: {
     toolCallId: string;
     action: BrowserActionSpec;
-  }): Promise<BrowserActionResult> {
-    return this.viewTools.runAction(input.toolCallId, () => this.executeActionSerial(input), undefined,
+  }, followUpSignal?: AbortSignal): Promise<BrowserActionResult> {
+    return this.viewTools.runAction(input.toolCallId, () => this.executeActionSerial(input, followUpSignal), followUpSignal,
       this.retainsWidgets && this.mounted.has(input.toolCallId) ? () => this.selectMountedWidget(input.toolCallId) : undefined)
       .then((result) => this.withWorkspaceRecording(result));
   }
 
-  private async executeActionSerial(input: Parameters<McpAppBrowserHarness["executeAction"]>[0]): Promise<BrowserActionResult> {
+  private async executeActionSerial(input: Parameters<McpAppBrowserHarness["executeAction"]>[0], followUpSignal?: AbortSignal): Promise<BrowserActionResult> {
     const started = Date.now();
     const widget = this.mounted.get(input.toolCallId);
     if (!widget || !this.page) {
@@ -1559,11 +1557,15 @@ export class McpAppBrowserHarness {
       /* leave undefined */
     }
 
+    const followUpQueued = followUpSignal &&
+      await this.waitForFollowUpReceipts(followUpSignal, false) &&
+      this.followUpBuffer.length > 0;
     return {
       action: input.action,
       screenshotBase64,
       widgetToolCalls,
       elapsedMs: Date.now() - started,
+      ...(followUpQueued ? { appFollowUpQueued: true } : {}),
     };
   }
 

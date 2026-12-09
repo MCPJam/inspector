@@ -1,10 +1,15 @@
 import {
+  Client,
+  type ElicitResult,
   ProtocolErrorCode,
   SdkError,
   SdkErrorCode,
 } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { MCPClientManager } from "../src/mcp-client-manager";
 import { ElicitationManager } from "../src/mcp-client-manager/elicitation";
+import { OfficialSdkClientAdapter } from "../src/mcp-client-manager/official-sdk-client-adapter.js";
 import {
   createElicitationTimeoutSuspension,
   ELICITATION_WATCHDOG_INTERVAL_MS,
@@ -36,10 +41,13 @@ function createHandlerCapturingClient() {
   return {
     client,
     hasElicitHandler: () => handlers.has(ELICIT_METHOD),
-    elicit: (params: unknown) => {
+    elicit: (params: unknown, signal?: AbortSignal) => {
       const handler = handlers.get(ELICIT_METHOD);
       if (!handler) throw new Error("no elicitation handler registered");
-      return handler({ method: ELICIT_METHOD, params }, {});
+      return handler(
+        { method: ELICIT_METHOD, params },
+        signal ? { signal } : {}
+      );
     },
   };
 }
@@ -62,6 +70,86 @@ function seedLiveState(
 }
 
 describe("elicitation callback passthrough", () => {
+  it("passes a legacy direct request signal to server-specific handlers", async () => {
+    const manager = new ElicitationManager();
+    const controller = new AbortController();
+    let receivedSignal: AbortSignal | undefined;
+    manager.setHandler("srv", (_params, signal) => {
+      receivedSignal = signal;
+      return { action: "cancel" };
+    });
+
+    const fake = createHandlerCapturingClient();
+    manager.applyToClient("srv", fake.client, { form: {} });
+
+    await fake.elicit({ message: "Your date?" }, controller.signal);
+
+    expect(receivedSignal).toBe(controller.signal);
+  });
+
+  it("forwards cancellation from a real modern client request context", async () => {
+    const server = new Server({ name: "fixture-server", version: "1" });
+    const client = new Client(
+      { name: "fixture-client", version: "1" },
+      {
+        supportedProtocolVersions: ["2025-11-25"],
+        capabilities: { elicitation: { form: {} } },
+      }
+    );
+    const adapter = new OfficialSdkClientAdapter(client);
+    const manager = new ElicitationManager();
+    let receivedSignal: AbortSignal | undefined;
+    let markStarted!: () => void;
+    const handlerStarted = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let finishHandler: (() => void) | undefined;
+    manager.setHandler("srv", (_params, signal) => {
+      receivedSignal = signal;
+      markStarted();
+      return new Promise<ElicitResult>((resolve) => {
+        finishHandler = () => resolve({ action: "cancel" });
+      });
+    });
+    manager.applyToClient("srv", adapter, { form: {} });
+
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    const sendSpy = vi.spyOn(serverTransport, "send");
+    const controller = new AbortController();
+
+    try {
+      await Promise.all([
+        server.connect(serverTransport),
+        adapter.connect(clientTransport),
+      ]);
+      const request = server.elicitInput(
+        {
+          message: "Choose a date",
+          requestedSchema: { type: "object", properties: {} },
+        },
+        { signal: controller.signal, timeout: 2000 }
+      );
+      const requestRejected = expect(request).rejects.toThrow();
+
+      await handlerStarted;
+      controller.abort();
+      await requestRejected;
+
+      expect(
+        sendSpy.mock.calls.some(
+          ([message]) =>
+            "method" in message && message.method === "notifications/cancelled"
+        )
+      ).toBe(true);
+      expect(receivedSignal).toBeDefined();
+      expect(receivedSignal?.aborted).toBe(true);
+    } finally {
+      finishHandler?.();
+      await Promise.allSettled([adapter.close(), server.close()]);
+    }
+  });
+
   it("passes serverId, mode, url and elicitationId through to the global callback", async () => {
     const manager = new ElicitationManager();
     const received: any[] = [];

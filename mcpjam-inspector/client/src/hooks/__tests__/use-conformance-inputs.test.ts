@@ -75,6 +75,14 @@ it("uses shared S005 defaults over local run snapshots, including clearing", () 
   expect(result.current("alpha")).toBe(saved);
 });
 
+it("uses the saved S494 tool over a local draft, including clearing", () => {
+  const logProbe = { toolName: "hello-log" };
+  const local = { logProbe, streamNotificationsProbe: { toolName: "old" } };
+  const shared = { logProbe, streamNotificationsProbe: { toolName: "hello-log" } };
+  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
+  expect(mergeConformanceInputs({ logProbe }, local)).toEqual({ logProbe });
+});
+
 it("uses the shared insufficient-scope tool over a local one", () => {
   const shared = { insufficientScopeProbe: { toolName: "saved", scope: "a" } };
   const local = { insufficientScopeProbe: { toolName: "local", scope: "b" } };

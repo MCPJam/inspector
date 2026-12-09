@@ -74,6 +74,59 @@ describe("conformance check sources", () => {
 });
 
 describe("conformanceCheckSourceUrl", () => {
+  it.each(["prompt-embedded-resource-uri-valid", "prompt-embedded-resource-text-or-blob"])(
+    "links %s to embedded resources on every rubric revision",
+    (checkId) => {
+      const versions = ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
+
+      for (const version of versions) {
+        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+          "/server/prompts#embedded-resources"
+        );
+      }
+    }
+  );
+
+  it.each(["prompt-image-data-base64", "prompt-image-mime-type-valid"])(
+    "links %s to image content on every rubric revision",
+    (checkId) => {
+      for (const version of [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ]) {
+        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+          "/server/prompts#image-content"
+        );
+      }
+    }
+  );
+
+  it.each(["prompt-audio-data-base64", "prompt-audio-mime-type-valid"])(
+    "links %s to audio content on every rubric revision",
+    (checkId) => {
+      for (const version of [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ]) {
+        expect(conformanceCheckSourceUrl(checkId, version)).toContain(
+          "/server/prompts#audio-content"
+        );
+      }
+    }
+  );
+
+  it("links resource-uri-valid to resource security on every rubric revision", () => {
+    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]) {
+      expect(conformanceCheckSourceUrl("resource-uri-valid", version)).toContain(
+        "/server/resources#security-considerations"
+      );
+    }
+  });
+
   it("picks the section of the negotiated revision", () => {
     expect(conformanceCheckSourceUrl("tools-list", "2025-06-18")).toBe(
       "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools"

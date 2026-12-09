@@ -11,6 +11,7 @@
  *   --auto-approve                     `/authorize` redirects back with a code at once
  *   --insufficient-scope-status <401|403>  status for a token without the needed scope
  *   --no-refresh-tokens                issue access tokens only
+ *   --no-refresh-rotation              a refresh returns the same refresh token
  *   --scope-on-every-request <scope>   refuse a token without it at connect too
  *   --tls-key <path> --tls-cert <path> serve HTTPS (PEM files). The OAuth suite
  *                                      needs https from 2025-06-18 on; trust a
@@ -32,6 +33,7 @@ const { values } = parseArgs({
     "auto-approve": { type: "boolean", default: false },
     "insufficient-scope-status": { type: "string", default: "403" },
     "no-refresh-tokens": { type: "boolean", default: false },
+    "no-refresh-rotation": { type: "boolean", default: false },
     "scope-on-every-request": { type: "string" },
     "tls-key": { type: "string" },
     "tls-cert": { type: "string" },
@@ -61,6 +63,7 @@ const server = await startLazyAuthServer({
   autoApprove: values["auto-approve"],
   insufficientScopeStatus: status,
   issueRefreshTokens: !values["no-refresh-tokens"],
+  rotateRefreshTokens: !values["no-refresh-rotation"],
   ...(values["scope-on-every-request"]
     ? { scopeOnEveryRequest: values["scope-on-every-request"] }
     : {}),

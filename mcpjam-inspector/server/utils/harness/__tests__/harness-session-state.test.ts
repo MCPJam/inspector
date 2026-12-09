@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ApiFormCommitUnconfirmedError,
   claimHarnessSessionState,
   commitHarnessSessionState,
   getHarnessResumeEligibility,
@@ -364,6 +365,58 @@ describe("getHarnessResumeEligibility", () => {
 });
 
 describe("commitHarnessSessionState", () => {
+  function commitForm() {
+    return commitHarnessSessionState({
+      owner: OWNER,
+      leaseId: "lease",
+      expectedStateVersion: 1,
+      harnessSessionId: "h1",
+      resumeState: {},
+      computerId: "comp",
+      runtimeFingerprint: "fp",
+      bearer: "t",
+      apiInputPause: {
+        turnId: "turn", executionOwnerToken: "owner", continuationId: "continuation",
+        operationId: "op", serverId: "server", hostId: "host", hostConfigId: "config",
+        toolCallId: "call", toolName: "tool", toolInputDigest: "digest",
+        resumeRequestJson: "{}", pendingInputRequests: [],
+      },
+    });
+  }
+
+  it("recovers a lost form commit request with the same lease and checkpoint", async () => {
+    const fetchCommit = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("connection closed"))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchCommit);
+    await expect(commitForm()).resolves.toBe(true);
+    expect(fetchCommit).toHaveBeenCalledTimes(2);
+    const requests = fetchCommit.mock.calls.map(([url, init]) => [url, init?.body]);
+    expect(requests[1]).toEqual(requests[0]);
+  });
+
+  it("keeps a form commit unconfirmed when the retry loses the version fence", async () => {
+    const fetchCommit = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("connection closed"))
+      .mockResolvedValueOnce(Response.json(
+        { ok: false, error: "harness_commit_version_conflict" },
+        { status: 409 },
+      ));
+    vi.stubGlobal("fetch", fetchCommit);
+    await expect(commitForm()).rejects.toBeInstanceOf(ApiFormCommitUnconfirmedError);
+    expect(fetchCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the form unconfirmed without retrying a rejected lease", async () => {
+    const fetchCommit = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(
+      { ok: false, error: "harness_commit_lease_mismatch" },
+      { status: 409 },
+    ));
+    vi.stubGlobal("fetch", fetchCommit);
+    await expect(commitForm()).rejects.toBeInstanceOf(ApiFormCommitUnconfirmedError);
+    expect(fetchCommit).toHaveBeenCalledTimes(1);
+  });
+
   it("returns false (non-fatal) when the commit endpoint rejects", async () => {
     mockFetch(
       () =>

@@ -91,6 +91,7 @@ const MODERN_PASSING: MCPCheckId[] = [
   "tools-input-schemas-valid",
   "prompts-list",
   "resources-list",
+  "resource-uri-valid",
   "protocol-invalid-method-error",
   // 2026-07-28 keeps the Origin MUST, so the modern run grades it too.
   "localhost-host-rebinding-rejected",
@@ -127,6 +128,7 @@ const MODERN_MUST_PASSING: MCPCheckId[] = [
   "modern-client-handshake",
   "modern-server-discover",
   "modern-result-type-present",
+  "modern-result-type-known",
   "modern-cacheable-result-hints",
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
@@ -185,9 +187,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
 
     // Exit gate: no false failures, no crash.
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // These checks need setup this fixture does not give: the -32021 path
-    // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
-    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // These checks need setup this fixture does not give: the -32021 path,
+    // S132, S500 and S501 need an `inputRequiredProbe`, the logging checks and
+    // S494 need a `logProbe` naming a tool that actually logs, the prompt
+    // checks need a selected prompt, and the progress checks need a
+    // `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -198,8 +202,22 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .sort(),
     ).toEqual([
       "logging-capability-declared",
+      "modern-input-request-keys-unique",
+      "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
+      "modern-server-requests-use-mrtr",
+      "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
+      "progress-only-while-in-progress",
+      "progress-token-from-active-request",
+      "progress-values-increase",
+      "prompt-audio-data-base64",
+      "prompt-audio-mime-type-valid",
+      "prompt-embedded-resource-mime-type",
+      "prompt-embedded-resource-text-or-blob",
+      "prompt-embedded-resource-uri-valid",
+      "prompt-image-data-base64",
+      "prompt-image-mime-type-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
 
@@ -263,6 +281,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     for (const id of [
       "modern-subscription-ack-precedes-notifications",
       "modern-subscription-filter-and-tagging",
+      "modern-no-requests-on-listen-stream",
     ] as const) {
       expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
     }
@@ -315,9 +334,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     }).run();
 
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // These checks need setup this fixture does not give: the -32021 path
-    // needs an `inputRequiredProbe`, and both logging checks need a `logProbe`
-    // naming a tool that actually logs. They are gray "Not run" at no cost. A
+    // These checks need setup this fixture does not give: the -32021 path,
+    // S132, S500 and S501 need an `inputRequiredProbe`, the logging checks and
+    // S494 need a `logProbe` naming a tool that actually logs, the prompt
+    // checks need a selected prompt, and the progress checks need a
+    // `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -328,8 +349,22 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .sort(),
     ).toEqual([
       "logging-capability-declared",
+      "modern-input-request-keys-unique",
+      "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
+      "modern-server-requests-use-mrtr",
+      "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
+      "progress-only-while-in-progress",
+      "progress-token-from-active-request",
+      "progress-values-increase",
+      "prompt-audio-data-base64",
+      "prompt-audio-mime-type-valid",
+      "prompt-embedded-resource-mime-type",
+      "prompt-embedded-resource-text-or-blob",
+      "prompt-embedded-resource-uri-valid",
+      "prompt-image-data-base64",
+      "prompt-image-mime-type-valid",
     ]);
     expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
     for (const id of LEGACY_ONLY) {
@@ -601,7 +636,7 @@ describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode =
     const methods: string[] = [];
     const checkIds: MCPCheckId[] = [
       "modern-server-discover", "modern-result-type-present",
-      "modern-cacheable-result-hints", "modern-cache-hint-coverage",
+      "modern-result-type-known", "modern-cacheable-result-hints", "modern-cache-hint-coverage",
       "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages",
     ];
     if (mode === "mixed") checkIds.push("capabilities-consistent", "modern-client-handshake");
@@ -623,11 +658,26 @@ describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode =
     }).run();
     for (const id of checkIds) {
       const check = byId(result.checks, id);
-      if (id === "modern-client-handshake" || id === "modern-result-type-present") {
+      if (id === "modern-client-handshake") {
         expect(check.status).toBe("failed");
         if (resultType === "input_required") {
           expect(check.error?.message).toBe(
             'server/discover returned "input_required", which the MCP spec forbids for this request',
+          );
+        }
+      } else if (id === "modern-result-type-present") {
+        // Check 23 grades presence only; the value is S041's.
+        expect(check.status, id).toBe(resultType === null ? "failed" : "passed");
+      } else if (id === "modern-result-type-known") {
+        if (resultType === null) expect(check.skipReason, id).toBe("not-applicable");
+        else if (resultType === "input_required") {
+          // A core value, so it is in the supported set. That discovery must
+          // not send it is the handshake's failure above (and S147's rule).
+          expect(check.status, id).toBe("passed");
+        } else {
+          expect(check.status, id).toBe("failed");
+          expect(check.error?.message).toContain(
+            'server/discover: "partial" is not a value the server supports',
           );
         }
       } else expect(check.skipReason, id).toBe("could-not-run");
