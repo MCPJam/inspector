@@ -1033,9 +1033,11 @@ function selectEnabledRunCases(
 /**
  * Whether a resume of `run` reruns the hosted case. The backend's selection is
  * exact. A run read can omit it (an older deployment, or a bounded read that
- * came back incomplete); then a case whose trials all finished is left out,
- * and a case with no trial is kept, because the resume also reruns snapshot
- * cases that never got one.
+ * came back incomplete); then only a case with an unfinished trial is kept.
+ * A case with no trial may not be in the source run's snapshot, and the
+ * backend rejects the launch over an approval outside its selection, so an
+ * approved snapshot case that never got a trial is left for the backend to
+ * refuse as unapproved.
  */
 async function resumeRerunsCase(
   client: PlatformApiClient,
@@ -1048,10 +1050,7 @@ async function resumeRerunsCase(
   const { items } = await fetchAllIterations(client, signal, projectId, run.id);
   return (testCaseId) => {
     const trials = items.filter((trial) => trial.testCaseId === testCaseId);
-    return (
-      trials.length === 0 ||
-      incompleteCasesOfIterations(trials).cases.length > 0
-    );
+    return incompleteCasesOfIterations(trials).cases.length > 0;
   };
 }
 

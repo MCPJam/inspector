@@ -232,8 +232,9 @@ export interface ResumeSource {
  * A run that stopped partway is resumed on its suite with `--resume
  * --resume-from <runId>` and no target: the backend runs it on the source
  * run's own target, which a selector may not be able to name (a composed or
- * since-detached environment). It keeps the launch's grading flags, because
- * the backend inherits only the target and the case list. Its key is derived
+ * since-detached environment). It keeps the launch's grading flags; the
+ * backend inherits grading settings from the source run, and a flag passed
+ * explicitly wins over the inherited one. Its key is derived
  * from the stopped run, `resume:<runId>`: the launch's own key would return
  * the stopped run itself, and a fixed key makes running the printed command
  * twice return the resume it already started instead of a second paid run.
