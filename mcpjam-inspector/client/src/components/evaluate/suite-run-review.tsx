@@ -207,6 +207,7 @@ export function SuiteRunReviewContent({
     needsModelChoice?: boolean;
     targets?: CaseLaunchTarget[];
     count: number;
+    fieldBlocked?: boolean;
     render: (disabled: boolean) => ReactNode;
     /** Changes whenever the matrix selection does. */
     signature?: string;
@@ -289,6 +290,7 @@ export function SuiteRunReviewContent({
   const launchBlocked =
     Boolean(disabledReason) ||
     matrix?.needsModelChoice === true ||
+    Boolean(matrix?.fieldBlocked) ||
     unavailableRunAccounts.length > 0 ||
     hasBlockingPreflight(scopedPreflight);
   const variantsPerTarget =
