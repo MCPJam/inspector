@@ -39,7 +39,7 @@ export function RunMetadataDisplay({ run }: { run: EvalSuiteRun }) {
       {run.runEvaluationsByCase?.map((envelope) => (
         <div key={envelope.caseId} className="space-y-1 text-xs">
           <p className="font-medium">
-            {envelope.caseId} — consistency observations (advisory)
+            {envelope.caseId}: consistency observations (advisory)
           </p>
           {envelope.results.map((result) => {
             const observation = envelope.observations.find(

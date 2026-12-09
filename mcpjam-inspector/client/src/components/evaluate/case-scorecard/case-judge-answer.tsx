@@ -2,7 +2,11 @@
 
 import { useContext, type ReactNode } from "react";
 import type { EvalIteration, EvalSuiteRun } from "@/components/evals/types";
-import { resolveIterationJudge } from "@/components/evals/goal-completion-presentation";
+import {
+  goalJudgeIsRequired,
+  goalJudgeNeedsOrgModel,
+  resolveIterationJudge,
+} from "@/components/evals/goal-completion-presentation";
 import {
   ModelDisplayNamesContext,
   modelDisplayName,
@@ -14,7 +18,6 @@ import {
   judgeAnswerState,
   type JudgeAnswerState,
 } from "./judge-answer-row";
-import { isRequiredRole } from "@mcpjam/sdk/predicates";
 
 type JudgedIteration = {
   _id?: string;
@@ -44,14 +47,13 @@ export function caseJudgeAnswerState(input: {
     judgeEnabledOnSuite: judgeConfig?.enabled !== false,
     skippedForCase: input.skippedForCase,
     runJudgeStatus: graded ? run?.goalCompletionStatus : undefined,
+    needsOrgModel: graded && goalJudgeNeedsOrgModel(run),
     judgeCase: resolveIterationJudge(input.iteration, run ? [run] : []),
     threshold:
       run?.goalCompletion?.threshold ??
       judgeConfig?.threshold ??
       GOAL_COMPLETION_DEFAULTS.threshold,
-    // Either spelling: storage said `"gating"` before the rename and says
-    // `"required"` after it, and this row renders both old and new runs.
-    gating: isRequiredRole(judgeConfig?.role),
+    gating: goalJudgeIsRequired(run),
   });
 }
 
@@ -111,7 +113,9 @@ export function CaseJudgeAnswer({
       state={state}
       {...(modelUsed ? { model: modelDisplayName(modelUsed, models) } : {})}
       onRetry={
-        canRequest ? () => requestGoalCompletion(undefined, true) : undefined
+        canRequest && state.kind !== "needsOrgModel"
+          ? () => requestGoalCompletion(undefined, true)
+          : undefined
       }
       onOpenSuiteSettings={onOpenSuiteSettings}
     >

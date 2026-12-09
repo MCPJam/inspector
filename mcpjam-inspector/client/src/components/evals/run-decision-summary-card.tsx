@@ -256,7 +256,7 @@ function DecisionSummaryBody({
         <p className="text-[11px] text-muted-foreground">
           counted in {unit}
           {summary.verdictSource === "legacy"
-            ? " — decided by the suite accuracy threshold, so these are iterations, not cases"
+            ? ". These counts are for iterations, not cases. The suite accuracy threshold determines the verdict."
             : ""}
         </p>
       ) : null}

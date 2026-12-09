@@ -29,11 +29,16 @@ export {
 export const MCP_CHECK_IDS = [
   "server-initialize",
   "ping",
+  "meta-key-prefix-format",
+  "meta-key-prefix-label-edges",
+  "meta-key-prefix-label-chars",
   "logging-set-level",
   "logging-capability-declared",
   "completion-complete",
   "completions-capability-declared",
   "capabilities-consistent",
+  "messages-utf8-encoded",
+  "meta-key-name-edges",
   "tools-list",
   "tools-input-schemas-valid",
   // SEP-2243 (2026-07-28): `x-mcp-header` declarations are part of the tool
@@ -55,6 +60,7 @@ export const MCP_CHECK_IDS = [
   "resource-custom-uri-scheme-rfc3986",
   "protocol-invalid-method-error",
   "error-response-echoes-request-id",
+  "late-cancellation-tolerated",
   "localhost-host-rebinding-rejected",
   "server-sse-polling-session",
   "server-sse-streams-functional",
@@ -94,16 +100,24 @@ export const MCP_CHECK_IDS = [
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
+  "modern-param-header-mismatch",
+  "modern-param-header-base64-decoded",
   "modern-param-header-missing-rejected",
+  "modern-param-header-not-expected-when-absent",
   "progress-values-increase",
+  "progress-token-from-active-request",
+  "progress-only-while-in-progress",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
   // case-insensitivity is an ACCEPTANCE MUST rather than a rejection MUST.
   "modern-missing-method-header-rejected",
+  "modern-missing-version-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
   "modern-input-requests-known-kinds",
+  "modern-server-requests-use-mrtr",
+  "modern-input-request-keys-unique",
   "modern-removed-methods-not-found",
   "modern-resource-not-found-invalid-params",
   // SEP-2164's other half: the right error CODE and a non-ambiguous answer are
@@ -117,6 +131,7 @@ export const MCP_CHECK_IDS = [
   "modern-stream-notifications-relate-to-request",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-no-requests-on-listen-stream",
   // The one check whose subject is the RUN rather than a probe of its own: it
   // sends nothing and grades every message the other families made the server
   // say against the revision's published JSON Schema. Both eras: each revision
@@ -188,9 +203,10 @@ export interface MCPConformanceConfig {
    * advice. Unlike `checkIds`, an empty list means NO advice: advice never
    * decides the verdict, so turning all of it off is a real choice. An advice
    * left out never sends its probe, so the log level filtering advice, for
-   * one, does not call the `logProbe` tool.
+   * one, does not call the `logProbe` tool. A retired id
+   * ({@link RETIRED_MCP_READINESS_IDS}) runs the check that replaced it.
    */
-  readinessIds?: MCPReadinessId[];
+  readinessIds?: (MCPReadinessId | RetiredMCPReadinessId)[];
   fetchFn?: typeof fetch;
   clientName?: string;
   /**
@@ -215,9 +231,11 @@ export interface MCPConformanceConfig {
     arguments?: Record<string, unknown>;
   };
   /**
-   * Tool the `progress-values-increase` check (S304) calls once with a
-   * `progressToken`, to read the progress notifications the server sends while
-   * it works. Pick one that reports progress at least twice. Opt-in for the
+   * Tool the progress checks call with a `progressToken` to read the server's
+   * progress notifications. The ordering check calls it once. The other
+   * progress checks call it again on modern when the server asks for a retry
+   * (HTTP 400 / JSON-RPC -32020), so pick one that is safe to call more than
+   * once and reports progress at least twice. Opt-in for the
    * same reason as {@link MCPConformanceConfig.inputRequiredProbe}: no
    * metadata says which tool reports progress or is safe to call.
    *
@@ -252,11 +270,29 @@ export interface MCPConformanceConfig {
   };
   /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** S488 tool call. Unset uses fixtures; null opts out of using fixtures. */
+  absentParamHeaderProbe?: MCPConformanceConfig["inputRequiredProbe"] | null;
   /**
    * Tool for S494 (`modern-stream-notifications-relate-to-request`), called
    * once with a log level; absent ⇒ use {@link MCPConformanceConfig.logProbe}.
    */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /**
+   * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
+   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   */
+  serverRequestsProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
+   * Tool for S500 (`modern-input-request-keys-unique`); absent ⇒ use
+   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   */
+  inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
   /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
@@ -316,6 +352,11 @@ export interface NormalizedMCPConformanceConfig {
   checkTimeout: number;
   categories: MCPCheckCategory[];
   checkIds?: MCPCheckId[];
+  /**
+   * Checks a retired advice id stands for ({@link RETIRED_MCP_READINESS_IDS}).
+   * They run on top of the picked checks or categories, as the advice did.
+   */
+  retiredAdviceCheckIds?: MCPCheckId[];
   /** See {@link MCPConformanceConfig.readinessIds}. Absent ⇒ every advice. */
   readinessIds?: MCPReadinessId[];
   fetchFn: typeof fetch;
@@ -342,8 +383,20 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
   loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.absentParamHeaderProbe}. */
+  absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
+  serverRequestsProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /** See {@link MCPConformanceConfig.inputRequestKeysProbe}. */
+  inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;
@@ -387,12 +440,6 @@ export const MCP_READINESS_IDS = [
   // on the 2025 revisions, and 405-on-GET/DELETE is the 2026 revision's
   // backward-compat SHOULD; neither can fail a run.
   "readiness-session-termination",
-  // SEP-2243 makes `MCP-Protocol-Version` REQUIRED on every POST and lists its
-  // absence as a validation-failure condition — but the same section says a
-  // server supporting pre-2025-06-18 clients "MAY treat a request that omits
-  // the header as protocol version 2025-03-26". Tolerating the omission is
-  // therefore spec-legal, so it can only be advice.
-  "readiness-protocol-version-header-required",
   // 2026-07-28: "Servers SHOULD include [io.modelcontextprotocol/serverInfo]
   // in every result's `_meta`, unless specifically configured not to do so".
   // The field is optional, so a server without it can only be advised.
@@ -452,6 +499,18 @@ export const REMOVED_MCP_CHECK_IDS = {
 export type RemovedMCPCheckId = keyof typeof REMOVED_MCP_CHECK_IDS;
 
 /**
+ * Advice ids an older SDK accepted that are now scored checks, each with the
+ * check that runs the same test. Kept so configs and `--advice-id` values
+ * written for that SDK still run instead of failing as unknown.
+ */
+export const RETIRED_MCP_READINESS_IDS = {
+  "readiness-protocol-version-header-required":
+    "modern-missing-version-header-rejected",
+} as const satisfies Record<string, MCPCheckId>;
+
+export type RetiredMCPReadinessId = keyof typeof RETIRED_MCP_READINESS_IDS;
+
+/**
  * The eras each advice can show up in, so a UI lists only the advice a pinned
  * run can produce. Mirrors the era guards in `readiness.ts`: an advice listed
  * for an era may still find nothing to say there (its probe decides).
@@ -461,7 +520,6 @@ export const READINESS_ERAS: Record<MCPReadinessId, MCPCheckEras> = {
   // Modern: removed capabilities. Legacy: a revision older than 2025-11-25.
   "readiness-deprecated-feature-use": ["legacy", "modern"],
   "readiness-session-termination": ["legacy", "modern"],
-  "readiness-protocol-version-header-required": ["modern"],
   // The 2025 revisions carry `serverInfo` in `InitializeResult`, as a
   // required member: there it is a check's business, not advice.
   "readiness-server-identity": ["modern"],
@@ -610,6 +668,8 @@ export interface MCPClientCheckContext {
   /** How long the connect (the initialize handshake) took, in ms. */
   connectDurationMs?: number;
   listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
+  /** Server messages before the client consumes protocol metadata. */
+  recorder?: WireObservationRecorder;
   availableTools: string[];
   availablePrompts: string[];
   /** Argument names each listed prompt declares, and the ones it marks `required`, keyed by prompt name. */

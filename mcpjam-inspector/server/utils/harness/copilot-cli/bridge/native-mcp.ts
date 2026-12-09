@@ -9,9 +9,8 @@
  * `kind: "hook"`) and pauses on the host's decision before execution.
  * On an allow-all Eval turn, only tools with case rules are asked.
  *
- * On a forwarded turn MCPJam's correlation id rides in `_meta`, so the
- * forwarder can file each result under the call the stream shows. A proxied
- * call carries no such key: the proxy passes request metadata to the server.
+ * MCPJam's correlation id rides in `_meta` for forwarded results and signed
+ * proxy denial receipts. Both gateways remove that key before dispatch.
  *
  * Shapes measured on CLI 1.0.92 with SDK 1.0.11: `tool.execution_start` names
  * the configured server key and the server's tool, then the permission request
@@ -28,6 +27,7 @@ import type {
   SessionEvent,
   SessionHooks,
 } from "@github/copilot-sdk";
+import { nativeDenialReceiptOf } from "../../../../../shared/tool-approval.js";
 
 type PreMcpToolCall = NonNullable<SessionHooks["onPreMcpToolCall"]>;
 type PreToolUse = NonNullable<SessionHooks["onPreToolUse"]>;
@@ -193,21 +193,24 @@ export function createNativeMcpCalls(input: {
         open.delete(event.data.toolCallId);
         decisions.delete(event.data.toolCallId);
         const { success, result, error } = event.data;
+        const mcpResult = {
+          content: result?.contents ?? [
+            { type: "text", text: result?.content ?? "" },
+          ],
+          ...(result?.structuredContent !== undefined
+            ? { structuredContent: result.structuredContent }
+            : {}),
+        };
         emit({
           type: "tool-result",
           toolCallId: event.data.toolCallId,
           toolName,
-          result: success
-            ? {
-                content: result?.contents ?? [
-                  { type: "text", text: result?.content ?? "" },
-                ],
+          result: success ? mcpResult
+            : nativeDenialReceiptOf(mcpResult) ? { ...mcpResult, isError: true } : {
+                content: [{ type: "text", text: error?.message ?? "" }],
                 ...(result?.structuredContent !== undefined
                   ? { structuredContent: result.structuredContent }
                   : {}),
-              }
-            : {
-                content: [{ type: "text", text: error?.message ?? "" }],
                 isError: true,
               },
           ...(success ? {} : { isError: true }),

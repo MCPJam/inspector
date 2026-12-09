@@ -24,6 +24,7 @@ export function IterationResultsPage({
   onRetryChain,
   onEditCase,
   onEditScripts,
+  onEditJudge,
   pager,
   share,
   tab,
@@ -38,6 +39,7 @@ export function IterationResultsPage({
   onRetryChain?: () => void;
   onEditCase?: () => void;
   onEditScripts?: () => void;
+  onEditJudge?: () => void;
   pager?: ReactNode;
   share?: ReactNode;
   tab?: IterationTab;
@@ -75,6 +77,7 @@ export function IterationResultsPage({
           chainDisplay={chainDisplay}
           onRetryChain={onRetryChain}
           onEditScripts={onEditScripts}
+          onEditJudge={onEditJudge}
           traceDetailPlacement="auto"
           tab={tab}
           onTabChange={onTabChange}
