@@ -50,6 +50,7 @@ const {
     isMultiSelectMode: false,
     activeProject: undefined,
     handleConnect: vi.fn(),
+    applyProjectOAuthFailure: vi.fn(),
     handleDisconnect: vi.fn(),
     handleReconnect: vi.fn(),
     handleUpdate: vi.fn(),

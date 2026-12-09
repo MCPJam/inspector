@@ -235,6 +235,7 @@ export type AppAction =
       type: "CONNECT_FAILURE";
       name: string;
       error: string;
+      server?: ServerWithName;
       /**
        * Optional rich describe-error block. Forwarded onto
        * `ServerWithName.lastNormalizedError` so the ErrorCard renders

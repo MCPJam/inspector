@@ -240,7 +240,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       // Check state.servers first, then fallback to project servers (for cloud-synced servers)
       const activeProject = state.projects[state.activeProjectId];
       const existing =
-        state.servers[action.name] ?? activeProject?.servers[action.name];
+        action.server ??
+        state.servers[action.name] ??
+        activeProject?.servers[action.name];
       if (!existing) return state;
       return {
         ...state,
