@@ -219,12 +219,18 @@ export function useConformanceProbeStore(): {
  * Only selected inputs can block Run, including a default used by at least one check.
  * A check behind `conformance-new-checks` counts only when `newChecks` is true.
  */
-export function taskProbePartIsSelected(part: string, probes: ConformanceProbes, selected?: readonly string[], newChecks = false): boolean {
+export function taskProbePartIsSelected(
+  part: string,
+  probes: ConformanceProbes,
+  selected?: readonly string[],
+  newChecks = false,
+): boolean {
   if (part === "tasksProbe" || part === "tasksProbeAnswers") {
-    return shownTasksToolCheckIds(newChecks).some(id =>
-      (!selected || selected.includes(id)) &&
-      !probes.tasksOverrides?.[id] &&
-      (part === "tasksProbe" || taskCheckUsesInput(id))
+    return shownTasksToolCheckIds(newChecks).some(
+      (id) =>
+        (!selected || selected.includes(id)) &&
+        !probes.tasksOverrides?.[id] &&
+        (part === "tasksProbe" || taskCheckUsesInput(id)),
     );
   }
   const check = part.replace(/:answers$/, "");

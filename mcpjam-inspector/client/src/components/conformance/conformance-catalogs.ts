@@ -48,19 +48,19 @@ export function protocolCatalog(
   newChecks = false,
 ): CatalogEntry[] {
   const pinnedEra = pin === "auto" ? undefined : PROTOCOL_VERSION_ERAS[pin];
-  return visibleMcpCheckIds(newChecks).filter(
-    (id) => pin === "auto" || checkRunsOnVersion(id, pin),
-  ).map((id) => {
-    const eras = CHECK_ERAS[id] as readonly string[];
-    return {
-      id,
-      ...PROTOCOL_CHECK_CATALOG[id],
-      note:
-        pinnedEra === undefined && eras.length === 1
-          ? `${eras[0]} only`
-          : undefined,
-    };
-  });
+  return visibleMcpCheckIds(newChecks)
+    .filter((id) => pin === "auto" || checkRunsOnVersion(id, pin))
+    .map((id) => {
+      const eras = CHECK_ERAS[id] as readonly string[];
+      return {
+        id,
+        ...PROTOCOL_CHECK_CATALOG[id],
+        note:
+          pinnedEra === undefined && eras.length === 1
+            ? `${eras[0]} only`
+            : undefined,
+      };
+    });
 }
 
 /** The protocol suite's advice, narrowed by a pin like its checks. */

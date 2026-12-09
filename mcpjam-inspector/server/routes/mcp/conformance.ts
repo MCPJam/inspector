@@ -27,7 +27,10 @@ import {
   startOAuthConformance,
   submitOAuthConformanceCode,
 } from "../shared/conformance";
-import { requestNewChecks, schemaByNewChecks } from "../shared/conformance-new-checks";
+import {
+  requestNewChecks,
+  schemaByNewChecks,
+} from "../shared/conformance-new-checks";
 import {
   conformanceInputResponsesSchema,
   conformanceProbeFields,
@@ -136,18 +139,20 @@ conformance.post("/connection-check", async (c) => {
 
 // ── POST /protocol ──────────────────────────────────────────────────────
 
-const protocolSchema = schemaByNewChecks((fields) => z.object({
-  ...conformanceDeadlineFields,
-  serverId: z.string().min(1),
-  /** Pin the run to one protocol version; absent ⇒ adopt the negotiated one. */
-  protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-  /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-  checkIds: fields.protocolCheckIds,
-  /** Run only this advice; absent ⇒ all of it, empty ⇒ none. */
-  readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
-  /** Tools named as safe for the checks that must call one. */
-  ...conformanceProbeFields,
-}));
+const protocolSchema = schemaByNewChecks((fields) =>
+  z.object({
+    ...conformanceDeadlineFields,
+    serverId: z.string().min(1),
+    /** Pin the run to one protocol version; absent ⇒ adopt the negotiated one. */
+    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
+    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
+    checkIds: fields.protocolCheckIds,
+    /** Run only this advice; absent ⇒ all of it, empty ⇒ none. */
+    readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
+    /** Tools named as safe for the checks that must call one. */
+    ...conformanceProbeFields,
+  }),
+);
 
 conformance.post("/protocol", async (c) => {
   try {
@@ -215,13 +220,15 @@ conformance.post("/protocol", async (c) => {
 
 // ── POST /apps ──────────────────────────────────────────────────────────
 
-const appsSchema = schemaByNewChecks((fields) => z.object({
+const appsSchema = schemaByNewChecks((fields) =>
+  z.object({
     ...conformanceDeadlineFields,
-  protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-  serverId: z.string().min(1),
-  /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-  checkIds: fields.appsCheckIds,
-}));
+    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
+    serverId: z.string().min(1),
+    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
+    checkIds: fields.appsCheckIds,
+  }),
+);
 
 conformance.post("/apps", async (c) => {
   try {
@@ -280,22 +287,24 @@ conformance.post("/apps", async (c) => {
 
 // ── POST /tasks ─────────────────────────────────────────────────────────
 
-const tasksSchema = schemaByNewChecks((fields) => z.object({
+const tasksSchema = schemaByNewChecks((fields) =>
+  z.object({
     ...conformanceDeadlineFields,
-  protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-  serverId: z.string().min(1),
-  /** Tool used to provoke a task; required on the extension wire, where tools
-   *  carry no task metadata to pick from. */
-  toolName: z.string().min(1).optional(),
-  toolArguments: z.record(z.string(), z.unknown()).optional(),
-  inputResponses: conformanceInputResponsesSchema,
-  checkOverrides: fields.tasksCheckOverrides,
-  pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
-  /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-  checkIds: fields.tasksCheckIds,
-  /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
-  readinessIds: z.array(z.enum(MCP_TASKS_READINESS_IDS)).optional(),
-}));
+    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
+    serverId: z.string().min(1),
+    /** Tool used to provoke a task; required on the extension wire, where tools
+     *  carry no task metadata to pick from. */
+    toolName: z.string().min(1).optional(),
+    toolArguments: z.record(z.string(), z.unknown()).optional(),
+    inputResponses: conformanceInputResponsesSchema,
+    checkOverrides: fields.tasksCheckOverrides,
+    pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
+    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
+    checkIds: fields.tasksCheckIds,
+    /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
+    readinessIds: z.array(z.enum(MCP_TASKS_READINESS_IDS)).optional(),
+  }),
+);
 
 conformance.post("/tasks", async (c) => {
   try {

@@ -26,15 +26,12 @@ import {
 } from "./conformance-ui";
 import {
   CatalogList,
-  CheckRow,
-  OAuthStepRow,
   pendingIdSet,
   type CatalogEntry,
 } from "./ConformanceCheckRows";
 import {
   appsCatalog,
   oauthCatalog,
-  oauthUnscoredCatalog,
   protocolCatalog,
   shownTasksCatalog,
   useNewChecksEnabled,
@@ -59,7 +56,7 @@ import {
 import { ConformanceRunHeader } from "./ConformanceRunHeader";
 import { conformanceCiTarget } from "@/components/ci-cd/conformance-run-in-ci";
 import { useConformanceRunCompleted } from "./use-conformance-run-completed";
-import { isHiddenCheckId, withoutHiddenChecks } from "@/shared/conformance-new-checks";
+import { ShownCheckRows, ShownOAuthStepRows } from "./ConformanceShownRows";
 import {
   ConformanceRunButton,
   ConformanceRunRequestContext,
@@ -320,7 +317,11 @@ export function ConformanceContent({
 
   const newChecks = useNewChecksEnabled();
   const protocolChecks = useMemo(
-    () => protocolCatalog(snapshot.resolvedProtocolVersion ?? versionPin, newChecks),
+    () =>
+      protocolCatalog(
+        snapshot.resolvedProtocolVersion ?? versionPin,
+        newChecks,
+      ),
     [snapshot.resolvedProtocolVersion, versionPin, newChecks],
   );
   const protocolPendingIds = pendingIdSet(protocol.result);
@@ -677,13 +678,11 @@ export function ConformanceContent({
                   >
                     {protocol.result ? (
                       <div>
-                        {withoutHiddenChecks(protocol.result.checks, newChecks).map((check) => (
-                          <CheckRow
-                            key={`${runVersion}-${check.id}`}
-                            check={check}
-                            pending={protocolPendingIds.has(check.id)}
-                          />
-                        ))}
+                        <ShownCheckRows
+                          checks={protocol.result.checks}
+                          runVersion={runVersion}
+                          pendingIds={protocolPendingIds}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
@@ -699,12 +698,10 @@ export function ConformanceContent({
                   >
                     {apps.result ? (
                       <div>
-                        {withoutHiddenChecks(apps.result.checks, newChecks).map((check) => (
-                          <CheckRow
-                            key={`${runVersion}-${check.id}`}
-                            check={check}
-                          />
-                        ))}
+                        <ShownCheckRows
+                          checks={apps.result.checks}
+                          runVersion={runVersion}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
@@ -723,13 +720,11 @@ export function ConformanceContent({
                         <UncheckedAdvice
                           unchecked={tasks.result.uncheckedAdvice}
                         />
-                        {withoutHiddenChecks(tasks.result.checks, newChecks).map((check) => (
-                          <CheckRow
-                            key={`${runVersion}-${check.id}`}
-                            check={check}
-                            pending={tasksPendingIds.has(check.id)}
-                          />
-                        ))}
+                        <ShownCheckRows
+                          checks={tasks.result.checks}
+                          runVersion={runVersion}
+                          pendingIds={tasksPendingIds}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
@@ -764,18 +759,11 @@ export function ConformanceContent({
                       </div>
                     ) : oauth.result ? (
                       <div>
-                        {oauth.result.steps.filter((step) => !isHiddenCheckId(step.step, newChecks)).map((step) => (
-                          <OAuthStepRow
-                            key={`${runVersion}-${step.step}`}
-                            step={step}
-                            pending={
-                              oauthUnscored.includes(step.step) ||
-                              oauthUnscoredCatalog(true).some(
-                                ({ id }) => id === step.step,
-                              )
-                            }
-                          />
-                        ))}
+                        <ShownOAuthStepRows
+                          steps={oauth.result.steps}
+                          runVersion={runVersion}
+                          unscored={oauthUnscored}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
