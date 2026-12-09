@@ -7,7 +7,7 @@ import { getProviderDisplayName } from "@/lib/provider-registry";
 import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import { AccountPreflightNotices } from "./suite-run-account-preflight";
 import { PreflightNotice } from "./preflight-notice";
-import { ORG_MODEL_PICKER_BLOCKED, ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
+import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
 import type { RunPreflightState } from "./suite-run-preflight";
 
 export function OrgProviderSetupNotice({
@@ -34,12 +34,11 @@ export function OrgProviderSetupNotice({
         )
       }
     >
-      <p className="font-semibold">
-        {manageModels
-          ? ORG_PROVIDER_SETUP_REQUIRED
-          : "This suite needs an organization AI provider"}
-      </p>
-      {!manageModels && <p>{ASK_ORG_ADMIN} to add one.</p>}
+      {manageModels ? (
+        <p className="font-semibold">{ORG_PROVIDER_SETUP_REQUIRED}</p>
+      ) : (
+        <p>This suite needs an organization AI provider. Ask an organization admin to add one.</p>
+      )}
     </PreflightNotice>
   );
 }
@@ -59,7 +58,8 @@ export function RunPreflightNotices({
 }) {
   const { removed, refused, disabledProviders, serverName } = preflight;
   const orgConfigProblems = (preflight.orgConfigProblems ?? []).filter(
-    (problem) => problem !== ORG_PROVIDER_SETUP_REQUIRED && problem !== ORG_MODEL_PICKER_BLOCKED,
+    (problem): problem is string =>
+      typeof problem === "string" && problem !== ORG_PROVIDER_SETUP_REQUIRED,
   );
   if (
     !removed.length &&

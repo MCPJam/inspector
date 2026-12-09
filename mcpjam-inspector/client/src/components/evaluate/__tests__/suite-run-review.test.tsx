@@ -162,7 +162,9 @@ describe("suite run review", () => {
         onClose={vi.fn()}
       />,
     );
-    expect(screen.getByTestId("preflight-notice")).toHaveTextContent(reason);
+    expect(screen.getByTestId("preflight-notice")).toHaveTextContent(
+      "Choose an organization judge model in suite settings.",
+    );
     expect(screen.queryByRole("alert")).toBeNull();
     const button = screen.getByRole("button", { name: "Run test case" });
     expect(button).toBeDisabled();

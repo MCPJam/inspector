@@ -18,6 +18,7 @@ import {
   CHOOSE_ORG_JUDGE_MODEL,
   orgConfigProblemsOf,
   hostsForPreflight,
+  type OrgConfigProblem,
   type PreflightHost,
   preflightJudgeOf,
   type PreflightJudge,
@@ -72,7 +73,7 @@ export type RunPreflight = {
    * the backend refuses the same launch.
    * Absent when there are none.
    */
-  orgConfigProblems?: string[];
+  orgConfigProblems?: OrgConfigProblem[];
   orgModelsLoading?: boolean;
 } & AccountPreflight;
 
@@ -86,7 +87,7 @@ export type RunPreflightState = RunPreflight & {
   /** Organization-key problems for only the environments picked in the sheet. */
   orgConfigProblemsForEnvironments?: (
     environmentIds: readonly string[],
-  ) => string[];
+  ) => OrgConfigProblem[];
   serverName: (ref: string) => string;
   serverConnection?: (name: string) => {
     connected: boolean;

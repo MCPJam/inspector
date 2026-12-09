@@ -139,7 +139,8 @@ export type PreflightJudge =
 export { CHOOSE_ORG_JUDGE_MODEL };
 export const ORG_PROVIDER_SETUP_REQUIRED = "Set up an AI provider to run this suite";
 /** Blocks launch with recovery shown directly in the run model picker. */
-export const ORG_MODEL_PICKER_BLOCKED = "org_model_picker_blocked";
+export const ORG_MODEL_PICKER_BLOCKED = Symbol("organization model picker blocked");
+export type OrgConfigProblem = string | typeof ORG_MODEL_PICKER_BLOCKED;
 
 /**
  * Whether a connection matching `predicate` is usable under the policy:
@@ -364,7 +365,7 @@ export function orgConfigProblemsOf(
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
   availability?: OrgPickerAvailability,
-): string[] {
+): OrgConfigProblem[] {
   if (!orgConfig) return [];
   const policy = orgRequiresOwnKeys(orgConfig);
   const problems = new Set(
@@ -403,8 +404,8 @@ export function orgKeyProblemsOf(
     modelPickerCanReplace = false,
     judgePickerCanReplace = modelPickerCanReplace,
   }: OrgPickerAvailability = {},
-): string[] {
-  const problems = new Set<string>();
+): OrgConfigProblem[] {
+  const problems = new Set<OrgConfigProblem>();
   const emulatedModelProblems = new Set<string>();
   for (const model of models) {
     // A Claude web client, or a claude.ai model, runs on a claude.ai account,
