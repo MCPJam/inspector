@@ -208,6 +208,25 @@ describe("owned form response outcome", () => {
       );
     });
 
+    it("does not count an answer whose form closed during the lookup", async () => {
+      let found!: (operation: unknown) => void;
+      state.lookup = new Promise((resolve) => (found = resolve));
+      const loaded = state.operation;
+      state.operation = undefined;
+      const view = render(
+        <OwnedPluginFormHost projectId="project" workspaceId="workspace" />,
+      );
+      fireEvent.change(await screen.findByLabelText(/note/i), {
+        target: { value: "hello" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Accept", exact: true }));
+      view.unmount();
+      found(loaded);
+      await settled();
+      expect(state.mutate).not.toHaveBeenCalled();
+      expect(outcomes()).toEqual([]);
+    });
+
     it("records a failure when the server never accepts the retry", async () => {
       const chat = codexChat();
       await answer("Accept", "codex", 0);

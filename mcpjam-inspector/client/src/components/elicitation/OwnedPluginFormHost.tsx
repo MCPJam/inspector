@@ -378,8 +378,12 @@ function OwnedRequest({
         applied: () => applied,
       },
       async () => {
-        if (answer.action === "accept")
-          applied = legacyFormAnswerApplied(await resolveOperation());
+        if (answer.action === "accept") {
+          const owned = await resolveOperation();
+          // The request closed during the lookup, which withdrew the answer.
+          if (!answerRef.current) throw new DOMException(undefined, "AbortError");
+          applied = legacyFormAnswerApplied(owned);
+        }
         await sendResponse(answer);
       },
     );
