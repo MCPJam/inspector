@@ -313,7 +313,7 @@ describe("BrowserStepFilmstrip", () => {
     );
     expect(
       screen.getByTestId("browser-replay-video-unavailable"),
-    ).toHaveTextContent("no screenshots survived");
+    ).toHaveTextContent("No recording or screenshots are available.");
   });
 
   it("says the recording failed to LOAD when the player errored", async () => {

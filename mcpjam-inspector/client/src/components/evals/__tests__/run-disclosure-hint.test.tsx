@@ -120,7 +120,7 @@ describe("formatRunDisclosureSummary — executionAbsence kinds render distingui
         }),
       }),
     );
-    expect(summary).toMatch(/ingested/i);
+    expect(summary).toMatch(/imported/i);
     expect(summary).toMatch(/did not execute/i);
   });
 
@@ -183,7 +183,7 @@ describe("formatRunDisclosureSummary — executionAbsence kinds render distingui
     expect(summary).toMatch(/aren't resolved|not derivable|unresolved/i);
     const detail = describeRunDisclosureDetail(state);
     expect(
-      detail.some((line) => /not derivable/i.test(line)),
+      detail.some((line) => /models unresolved/i.test(line)),
     ).toBe(true);
   });
 
@@ -402,7 +402,7 @@ describe("formatRunDisclosureSummary — executionAbsence kinds render distingui
     ).toBe(true);
     expect(
       detail.some((line) =>
-        /Redaction: credential-shaped — not a DLP system \(not DLP\)/.test(
+        /Redaction: credential-shaped\. This is not a DLP system \(not DLP\)/.test(
           line,
         ),
       ),
@@ -710,7 +710,7 @@ describe("SuiteRunDisclosureHint — gate-then-mount", () => {
         multiTargetUnavailable: true,
       },
     });
-    expect(summary).toMatch(/covers one target/);
+    expect(summary).toMatch(/runs several hosts/);
     expect(summary).toMatch(/Run one host at a time/);
     expect(
       formatRunDisclosureSummary({

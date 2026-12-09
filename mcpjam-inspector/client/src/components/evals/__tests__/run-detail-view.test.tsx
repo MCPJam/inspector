@@ -256,7 +256,7 @@ describe("RunDetailView", () => {
       ).toBeInTheDocument();
     });
 
-    it('describes incomplete evidence as "not gateable", not as a failure', () => {
+    it("says incomplete evidence cannot gate changes, not that a test failed", () => {
       vi.mocked(useRunImportEligibility).mockReturnValue({
         eligibility: {
           status: "incomplete",
@@ -277,7 +277,7 @@ describe("RunDetailView", () => {
 
       renderRun();
       const card = screen.getByTestId("import-evidence-card");
-      expect(within(card).getByText(/not gateable/i)).toBeInTheDocument();
+      expect(within(card).getByText(/cannot gate changes/i)).toBeInTheDocument();
       expect(
         within(card).getByText(/not a test failure/i),
       ).toBeInTheDocument();

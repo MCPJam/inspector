@@ -228,7 +228,11 @@ describe("TrialScorecard inspector and chain views", () => {
   });
 
   it("shows that no specific route is required without changing the verdict", () => {
-    renderInspector({ authored: { ...authored, toolsChoice: "checks" } });
+    const checksOnlySteps: TestStep[] = [steps[0], evaluatorSteps[2]];
+    renderInspector({
+      authored: { ...authored, steps: checksOnlySteps },
+      steps: checksOnlySteps,
+    });
 
     expect(optionFor("selection")).toHaveTextContent("No specific route required");
     expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
