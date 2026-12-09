@@ -16047,7 +16047,7 @@ export const generatePersonasOperation: PlatformOperation<
   name: "generate_personas",
   title: "Draft MCPJam personas with a model",
   description:
-    "Draft candidate personas grounded in what the project's servers actually do. Nothing is saved; create_persona saves a draft. Runs a model. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
+    "Draft candidate personas grounded in what the project's servers actually do. Nothing is saved; create_persona saves a draft. A goal draft may carry sources (the docs pages it is based on, each a url) and possibleGap; create_goal accepts both, and the saved goal keeps them. Runs a model. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -16134,7 +16134,7 @@ export const generateGoalsOperation: PlatformOperation<
   name: "generate_goals",
   title: "Draft MCPJam goals with a model",
   description:
-    "Draft candidate goals for a persona, grounded in the project's servers. Nothing is saved; create_goal saves a draft. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
+    "Draft candidate goals for a persona, grounded in the project's servers. Nothing is saved; create_goal saves a draft. A draft may carry sources (the docs pages it is based on, each a url) and possibleGap; create_goal accepts both, and the saved goal keeps them. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
