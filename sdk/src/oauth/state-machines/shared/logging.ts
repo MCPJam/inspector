@@ -129,9 +129,15 @@ export function toLogErrorDetails(error: unknown): LogErrorDetails {
 export function markLatestHttpEntryAsError(
   history: OAuthFlowState["httpHistory"],
   error: LogErrorDetails,
+  failedStep?: OAuthFlowStep,
 ): Array<HttpHistoryEntry> | undefined {
   if (!history || history.length === 0) {
     return history || undefined;
+  }
+
+  const latest = history[history.length - 1];
+  if (failedStep && latest.response && latest.step !== failedStep) {
+    return history;
   }
 
   const updatedHistory = [...history];
