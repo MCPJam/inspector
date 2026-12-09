@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECK_ERAS, MCP_CHECK_IDS } from "@mcpjam/sdk/browser";
+import { CHECK_ERAS, MCP_CHECK_IDS, PENDING_OAUTH_CHECK_IDS } from "@mcpjam/sdk/browser";
 import { runnableSelection } from "@/hooks/use-conformance-run";
 import {
   checkCatalogs,
@@ -237,10 +237,11 @@ describe("runnableSelection", () => {
 });
 
 describe("OAuth checks that do not count", () => {
-  const pendingId = "oauth_authorization_response_single_code";
-  const ids = OAUTH_CATALOG.map((entry) => entry.id).filter((id) => id !== pendingId);
+  const ids = OAUTH_CATALOG.map((entry) => entry.id).filter(
+    (id) => !PENDING_OAUTH_CHECK_IDS.has(id),
+  );
 
-  it("cannot turn a fixed unscored check into a counting check", () => {
+  it.each([...PENDING_OAUTH_CHECK_IDS])("cannot make %s count toward the score", (pendingId) => {
     expect(withOAuthStep({ oauth: false }, pendingId, true)).toEqual({ oauth: false });
     expect(OAUTH_CATALOG.some((entry) => entry.id === pendingId)).toBe(true);
   });
