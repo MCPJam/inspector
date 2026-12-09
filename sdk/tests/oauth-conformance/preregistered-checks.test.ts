@@ -314,7 +314,7 @@ it("grades token refusals when anonymous initialize negotiates to protected tool
   ]);
 });
 
-it("skips both token checks when the initial open SSE preflight times out but the recheck confirms anonymous access", async () => {
+it("skips audit-106 but still grades the 401 check when the open SSE preflight times out and the recheck confirms anonymous access", async () => {
   const { result, mcpRequests, preflightAborted } = await runFlow({
     protocolVersion: "2025-03-26",
     anonymousInitializeSse: true,
@@ -322,16 +322,18 @@ it("skips both token checks when the initial open SSE preflight times out but th
 
   expect(mcpRequests[0]).toMatchObject({ authorization: null, body: { method: "initialize" } });
   expect(preflightAborted).toBe(true);
-  for (const id of [VALIDATION, REJECTION_FORMAT]) {
-    expect(result.steps.find((step) => step.step === id)).toMatchObject({
-      status: "skipped",
-      skipReason: "not-applicable",
-    });
-  }
-  expect(mcpRequests.some(({ authorization }) => authorization === "Bearer invalid-access-token")).toBe(false);
+  expect(result.steps.find((step) => step.step === VALIDATION)).toMatchObject({
+    status: "skipped",
+    skipReason: "not-applicable",
+  });
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({
+    status: "failed",
+    error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
+  });
+  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
 });
 
-it("skips both token checks when negotiated tools/list is public over an open event stream", async () => {
+it("skips audit-106 but still grades the 401 check when negotiated tools/list is public over an open event stream", async () => {
   const { result, mcpRequests } = await runFlow({
     anonymousInitialize: true,
     anonymousToolsListSse: true,
@@ -339,13 +341,33 @@ it("skips both token checks when negotiated tools/list is public over an open ev
   });
 
   expect(result.protocolVersion).toBe("2026-07-28");
-  for (const id of [VALIDATION, REJECTION_FORMAT]) {
-    expect(result.steps.find((step) => step.step === id)).toMatchObject({
-      status: "skipped",
-      skipReason: "not-applicable",
-    });
-  }
-  expect(mcpRequests.some(({ authorization }) => authorization === "Bearer invalid-access-token")).toBe(false);
+  expect(result.steps.find((step) => step.step === VALIDATION)).toMatchObject({
+    status: "skipped",
+    skipReason: "not-applicable",
+  });
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({
+    status: "failed",
+    error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
+  });
+  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
+});
+
+// Lazy OAuth: initialize works with no token, and sign-in is still offered.
+// A signed-in client sends its token on every request, so a fake token must
+// still get HTTP 401 there.
+it.each([
+  { name: "refuses", acceptAnyBearerToken: false, rejection: "passed", outcome: "passed" },
+  { name: "accepts", acceptAnyBearerToken: true, rejection: "failed", outcome: "failed" },
+] as const)("grades the 401 check on a lazy OAuth server that $name a fake token", async ({ acceptAnyBearerToken, rejection, outcome }) => {
+  const { result, mcpRequests } = await runFlow({ anonymousInitialize: true, acceptAnyBearerToken });
+
+  expect(result.steps.find((step) => step.step === VALIDATION)).toMatchObject({
+    status: "skipped",
+    skipReason: "not-applicable",
+  });
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)?.status).toBe(rejection);
+  expect(result.outcome).toBe(outcome);
+  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
 });
 
 it("runs both token checks when negotiated tools/list returns an anonymous SSE error with HTTP 200", async () => {

@@ -177,6 +177,24 @@ describe("oauth conformance unit checks", () => {
     expect(verdicts.map(({ status }) => status)).toEqual(["passed", "passed"]);
   });
 
+  it.each([
+    [{ status: 401, headers: { "www-authenticate": "Bearer" } }, "passed"],
+    [{ status: 200, body: { jsonrpc: "2.0", id: 999, result: {} } }, "failed"],
+  ] as const)("skips validation for a public request but still grades the refusal format (%o)", async (probe, expected) => {
+    const trackedRequest = jest.fn()
+      .mockResolvedValueOnce({ status: 200, body: { jsonrpc: "2.0", id: 1001, result: {} } })
+      .mockResolvedValueOnce(probe);
+    const [validation, rejection] = await runInvalidTokenChecks(
+      normalizeOAuthConformanceConfig(baseNegativeInput.config),
+      trackedRequest,
+      true,
+    );
+
+    expect(trackedRequest).toHaveBeenCalledTimes(2);
+    expect(validation).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+    expect(rejection.status).toBe(expected);
+  });
+
   it("does not probe with an invalid token when canceled during the no-token recheck", async () => {
     const controller = new AbortController();
     const canceled = new Error("Canceled");

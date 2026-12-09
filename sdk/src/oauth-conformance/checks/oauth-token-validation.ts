@@ -81,8 +81,9 @@ async function readMcpProbeResponse(response: Response, requestId: unknown): Pro
  * expired tokens MUST receive a HTTP 401 response.” Any other HTTP answer
  * fails `oauth_invalid_token`, whatever the first verdict is.
  *
- * `recheckAnonymousAccess`: both checks skip only when this request returns a
- * result with no token.
+ * `recheckAnonymousAccess`: when this request returns a result with no token,
+ * audit-106 skips. The probe is still sent and the 401 check is still graded:
+ * a signed-in client sends its token on every request, public ones included.
  */
 export async function runInvalidTokenChecks(
   config: NormalizedOAuthConformanceConfig,
@@ -111,6 +112,9 @@ export async function runInvalidTokenChecks(
 
   const notARejection = (message: string) =>
     verdict(REJECTION_FORMAT, "skipped", message, "not-applicable");
+  const publicRequest = () =>
+    verdict(VALIDATION, "skipped", "This request is available without an access token.", "not-applicable");
+  let anonymous = false;
   if (recheckAnonymousAccess) {
     try {
       const open = buildUnauthenticatedMcpRequest(config);
@@ -118,10 +122,7 @@ export async function runInvalidTokenChecks(
         readBody: (response) => readMcpProbeResponse(response, open.body.id),
       });
       config.signal?.throwIfAborted();
-      if (reply.status >= 200 && reply.status < 300 && hasProbeResult(reply.body, new Headers(reply.headers), open.body.id)) {
-        const message = "This request is available without an access token.";
-        return [verdict(VALIDATION, "skipped", message, "not-applicable"), notARejection(message)];
-      }
+      anonymous = reply.status >= 200 && reply.status < 300 && hasProbeResult(reply.body, new Headers(reply.headers), open.body.id);
     } catch {
       config.signal?.throwIfAborted();
     }
@@ -149,7 +150,9 @@ export async function runInvalidTokenChecks(
     config.signal?.throwIfAborted();
     const detail = error instanceof Error ? error.message : String(error);
     return [
-      verdict(VALIDATION, "skipped", `The server's response could not be read: ${detail}`, "could-not-run"),
+      anonymous
+        ? publicRequest()
+        : verdict(VALIDATION, "skipped", `The server's response could not be read: ${detail}`, "could-not-run"),
       notARejection("No token refusal was available to check."),
     ];
   }
@@ -171,11 +174,13 @@ export async function runInvalidTokenChecks(
   const refused = !returnedResult && (status === 401 || (status === 403 && challenge) || invalidTokenError);
 
   return [
-    returnedResult
-      ? verdict(VALIDATION, "failed", "The server returned a JSON-RPC result for a request with an invalid access token.")
-      : refused
-        ? verdict(VALIDATION, "passed")
-        : verdict(VALIDATION, "skipped", "The response did not show whether the server validated the access token.", "could-not-run"),
+    anonymous
+      ? publicRequest()
+      : returnedResult
+        ? verdict(VALIDATION, "failed", "The server returned a JSON-RPC result for a request with an invalid access token.")
+        : refused
+          ? verdict(VALIDATION, "passed")
+          : verdict(VALIDATION, "skipped", "The response did not show whether the server validated the access token.", "could-not-run"),
     status === 401
       ? challenge
         ? verdict(REJECTION_FORMAT, "passed")

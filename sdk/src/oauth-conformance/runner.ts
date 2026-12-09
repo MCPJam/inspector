@@ -1199,7 +1199,8 @@ export class OAuthConformanceTest {
             redirectUrl: oauthCheckRedirectUrl,
           }),
         );
-        // Confirm anonymous access at the negotiated version before skipping.
+        // Ask again with no token at the negotiated version. A public request
+        // skips audit-106 only; the 401 check is still graded.
         await recordOAuthCheck(OAUTH_TOKEN_VALIDATION_CHECK_ID, () =>
           runInvalidTokenChecks(
             gradingConfig,
