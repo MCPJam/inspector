@@ -183,7 +183,8 @@ export function withOAuthStep(
   id: string,
   scored: boolean,
 ): ConformanceSelection {
-  if (oauthUnscoredCatalog(true).some((entry) => entry.id === id)) return selection;
+  if (oauthUnscoredCatalog(true).some((entry) => entry.id === id))
+    return selection;
   // Checking a box while the flow is off turns it on with only that check
   // counting, as the other suites' rows do.
   const unscored = new Set(
@@ -292,7 +293,14 @@ export function ConformanceCheckPicker({
               onChange: suiteRuns
                 ? (id: string, value: boolean) =>
                     onChange(
-                      withPicked(selection, list, catalog, [id], value, newChecks),
+                      withPicked(
+                        selection,
+                        list,
+                        catalog,
+                        [id],
+                        value,
+                        newChecks,
+                      ),
                     )
                 : undefined,
             }

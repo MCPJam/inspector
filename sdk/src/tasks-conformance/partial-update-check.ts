@@ -14,8 +14,6 @@
  * task until it is seen waiting again. This file only grades what that left.
  */
 import { needsSetupDetails } from "../conformance-input.js";
-import type { MCPServerConfig } from "../mcp-client-manager/index.js";
-import { isTasksExtensionEra } from "../mcp-client-manager/tasks-dispatch.js";
 import type { TaskCheckContext } from "./check-context.js";
 import {
   couldNotRun,
@@ -25,7 +23,7 @@ import {
   notApplicable,
   passed,
 } from "./metadata.js";
-import type { MCPTasksCheckId, MCPTasksCheckResult } from "./types.js";
+import type { MCPTasksCheckResult } from "./types.js";
 
 const ID = "tasks-partial-update-keeps-unanswered";
 
@@ -127,26 +125,4 @@ export function partialUpdateKeepsUnanswered(
         }: ${quote(missing)} got no answer and is missing. inputRequests must contain every outstanding request.`,
         { ...details, listed, missing }
       );
-}
-
-/**
- * A run pinned to a version before the tasks extension cannot reach the
- * extension wire, so this check does not apply to it even when the server
- * could not be reached at all (a login wall). `undefined` for any other check
- * or run.
- */
-export function partialUpdateCheckOffPinnedVersion(
-  id: MCPTasksCheckId,
-  serverConfig: MCPServerConfig
-): MCPTasksCheckResult | undefined {
-  if (id !== ID) return undefined;
-  const pinned = (serverConfig as { mcpProtocolVersion?: unknown })
-    .mcpProtocolVersion;
-  if (typeof pinned !== "string" || isTasksExtensionEra(pinned)) {
-    return undefined;
-  }
-  return notApplicable(
-    id,
-    `check applies to the extension wire only, and this run is pinned to ${pinned}`
-  );
 }

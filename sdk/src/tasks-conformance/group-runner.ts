@@ -70,9 +70,9 @@ import {
   serverConfigForAnswers,
   taskInputAnswersFor,
 } from "./input-required-result.js";
+import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
-import { partialUpdateCheckOffPinnedVersion } from "./partial-update-check.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
@@ -883,15 +883,21 @@ export class TaskGroupRunner extends TaskOperations {
       // could not run — `incomplete`, not `failed`. Each one is reported, so
       // the run names what it was asked rather than one stand-in check.
       const results: MCPTasksCheckResult[] = isAuthorizationRefusal(error)
-        ? [...selected].map((id) =>
-            couldNotRun(
-              id,
-              AUTHORIZATION_REQUIRED_MESSAGE,
-              loginRequiredDetails(
-                error,
-                credentialsFromServerConfig(this.config.serverConfig)
+        ? [...selected].map(
+            (id) =>
+              notApplicableOnPinnedVersion(
+                id,
+                this.config.serverConfig,
+                error
+              ) ??
+              couldNotRun(
+                id,
+                AUTHORIZATION_REQUIRED_MESSAGE,
+                loginRequiredDetails(
+                  error,
+                  credentialsFromServerConfig(this.config.serverConfig)
+                )
               )
-            )
           )
         : [...selected].map((id) =>
             failed(
@@ -902,13 +908,6 @@ export class TaskGroupRunner extends TaskOperations {
               error
             )
           );
-      for (const [index, check] of results.entries()) {
-        results[index] =
-          partialUpdateCheckOffPinnedVersion(
-            check.id,
-            this.config.serverConfig
-          ) ?? check;
-      }
       for (const check of results) {
         if (isTasksToolCheck(check.id) && this.config.toolName)
           check.details = { ...check.details, toolName: this.config.toolName };

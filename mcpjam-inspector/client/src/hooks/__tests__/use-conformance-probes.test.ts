@@ -1,5 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const { enabledFlags } = vi.hoisted(() => ({
+  enabledFlags: new Set<string>(),
+}));
+vi.mock("posthog-js/react", () => ({
+  useFeatureFlagEnabled: (key: string) => enabledFlags.has(key),
+}));
 import { MCP_TASKS_CHECK_IDS } from "@mcpjam/sdk/browser";
 import {
   LOG_LEVEL_ADVICE,
@@ -480,6 +486,10 @@ describe("Tasks probe", () => {
 });
 
 describe("Tasks per-check settings", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    enabledFlags.clear();
+  });
   it("sends only selected overrides and uses the update override answers", () => {
     const probes = {
       tasksProbe,
@@ -521,7 +531,38 @@ describe("Tasks per-check settings", () => {
       ).inputResponses,
     ).toBeUndefined();
   });
-  it("keeps unselected overrides for this session, never writes them to storage, and reads old defaults with their answers", () => {
+  it("without the new checks flag, keeps unselected overrides through storage and across a reload", () => {
+    const probes = {
+      tasksProbe,
+      tasksOverrides: {
+        "tasks-inline-result": { toolName: "finish" },
+        "tasks-update-ack-shape": { toolName: "" },
+      },
+    };
+    const store = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      store.result.current.setProbes(
+        "overrides-test",
+        probesAfterRun(
+          {},
+          probes,
+          { tasks: ["tasks-invalid-task-id-rejected"] },
+          "auto",
+        ),
+      ),
+    );
+    expect(readStoredProbes("overrides-test").tasksOverrides).toEqual(
+      probes.tasksOverrides,
+    );
+    // A reload: a new store reads the picks back from the browser.
+    store.unmount();
+    const reloaded = renderHook(() => useConformanceProbeStore());
+    expect(
+      reloaded.result.current.probesFor("overrides-test").tasksOverrides,
+    ).toEqual(probes.tasksOverrides);
+  });
+  it("with the new checks flag, keeps unselected overrides for this session, never writes them to storage, and reads old defaults with their answers", () => {
+    enabledFlags.add("conformance-new-checks");
     const probes = {
       tasksProbe,
       tasksOverrides: {

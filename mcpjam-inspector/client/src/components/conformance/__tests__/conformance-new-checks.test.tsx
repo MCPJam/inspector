@@ -5,7 +5,10 @@ import { render, renderHook, screen } from "@testing-library/react";
 // this file gives them test-only ids. Nothing outside this file sees them.
 vi.mock("../../../../../../sdk/src/conformance-new-check-ids", () => ({
   NEW_MCP_CHECK_IDS: ["test-new-protocol-check"],
-  NEW_MCP_TASKS_CHECK_IDS: ["test-new-tasks-check", "test-new-tasks-tool-check"],
+  NEW_MCP_TASKS_CHECK_IDS: [
+    "test-new-tasks-check",
+    "test-new-tasks-tool-check",
+  ],
   NEW_MCP_TASKS_TOOL_CHECK_IDS: ["test-new-tasks-tool-check"],
   NEW_MCP_APPS_CHECK_IDS: ["test-new-apps-check"],
   NEW_OAUTH_CHECK_IDS: ["test-new-oauth-check"],
@@ -34,7 +37,11 @@ import {
   type ConformanceProbes,
 } from "@/hooks/use-conformance-probes";
 import { useShownSelectionRef } from "@/hooks/use-shown-selection-ref";
-import { checkCatalogs, nothingPicked, withPicked } from "../ConformanceCheckPicker";
+import {
+  checkCatalogs,
+  nothingPicked,
+  withPicked,
+} from "../ConformanceCheckPicker";
 import { SuiteReportCases } from "../ConformanceSavedChecks";
 import {
   OAUTH_SCORABLE_CATALOG,
@@ -146,10 +153,23 @@ describe("picking", () => {
   });
 
   it("keeps a new check's pick with the flag on and drops it with the flag off", () => {
-    const next = withPicked({}, "apps", on.apps, [MCP_APPS_CHECK_IDS[0]], false, true);
+    const next = withPicked(
+      {},
+      "apps",
+      on.apps,
+      [MCP_APPS_CHECK_IDS[0]],
+      false,
+      true,
+    );
     expect(next.apps).toContain("test-new-apps-check");
     expect(next.apps).not.toContain(MCP_APPS_CHECK_IDS[0]);
-    const hidden = withPicked(next, "apps", off.apps, [MCP_APPS_CHECK_IDS[0]], false);
+    const hidden = withPicked(
+      next,
+      "apps",
+      off.apps,
+      [MCP_APPS_CHECK_IDS[0]],
+      false,
+    );
     expect(hidden.apps).not.toContain("test-new-apps-check");
   });
 
@@ -169,15 +189,13 @@ describe("a run's picks", () => {
   it("names the new Tasks checks only with the flag on when the update check is hidden", () => {
     const picks = () =>
       renderHook(() => useShownSelectionRef(undefined)).result.current;
-    expect(picks().selectionRef.current?.tasks).not.toContain(
+    expect(picks().current.selection?.tasks).not.toContain(
       "test-new-tasks-check",
     );
-    expect(picks().newChecksRef.current).toBe(false);
+    expect(picks().current.newChecks).toBe(false);
     flags.values = { "conformance-new-checks": true };
-    expect(picks().selectionRef.current?.tasks).toContain(
-      "test-new-tasks-check",
-    );
-    expect(picks().newChecksRef.current).toBe(true);
+    expect(picks().current.selection?.tasks).toContain("test-new-tasks-check");
+    expect(picks().current.newChecks).toBe(true);
   });
 });
 
@@ -201,7 +219,12 @@ describe("Tasks inputs for a new check", () => {
       false,
     );
     expect(
-      taskProbePartIsSelected("test-new-tasks-tool-check", probes, undefined, true),
+      taskProbePartIsSelected(
+        "test-new-tasks-tool-check",
+        probes,
+        undefined,
+        true,
+      ),
     ).toBe(true);
   });
 
@@ -221,8 +244,9 @@ describe("Tasks inputs for a new check", () => {
   };
 
   it("holds back a new check whose own tool is blank, with the flag on", async () => {
-    run.mockImplementation((_name: string, group: { checkIds: MCPTasksCheckId[] }) =>
-      Promise.resolve(passed(group.checkIds)),
+    run.mockImplementation(
+      (_name: string, group: { checkIds: MCPTasksCheckId[] }) =>
+        Promise.resolve(passed(group.checkIds)),
     );
     const result = await runTaskConformanceGroups(
       "fixture",
@@ -243,8 +267,9 @@ describe("Tasks inputs for a new check", () => {
   });
 
   it("sends no new check with the flag off", async () => {
-    run.mockImplementation((_name: string, group: { checkIds: MCPTasksCheckId[] }) =>
-      Promise.resolve(passed(group.checkIds)),
+    run.mockImplementation(
+      (_name: string, group: { checkIds: MCPTasksCheckId[] }) =>
+        Promise.resolve(passed(group.checkIds)),
     );
     const result = await runTaskConformanceGroups(
       "fixture",
@@ -262,8 +287,16 @@ describe("Tasks inputs for a new check", () => {
 
 describe("run history", () => {
   const cases = [
-    { id: "ui-tool-metadata-valid", title: "UI Tool Metadata Valid", status: "passed" },
-    { id: "test-new-apps-check", title: "Test New Apps Check", status: "passed" },
+    {
+      id: "ui-tool-metadata-valid",
+      title: "UI Tool Metadata Valid",
+      status: "passed",
+    },
+    {
+      id: "test-new-apps-check",
+      title: "Test New Apps Check",
+      status: "passed",
+    },
   ];
   const show = () =>
     render(
