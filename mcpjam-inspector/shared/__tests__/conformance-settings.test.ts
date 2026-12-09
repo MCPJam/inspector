@@ -355,7 +355,7 @@ describe("stored probes", () => {
       encodeStoredProbes({
         insufficientScopeProbe: { toolName: " ", scope: "orders:write" },
       }),
-    ).toEqual({ promptOverrides: {} });
+    ).toEqual({ promptOverrides: {}, tasksOverrides: {} });
   });
 
   it("keeps the OAuth choice from a run only when the OAuth suite ran", () => {

@@ -294,7 +294,6 @@ export function ConformanceTab({
       ) => {
         if (inputs) setProbes(serverName, inputs);
         const {
-          tasksOverrides: _localOverrides,
           logLevelOverride: _localLogTool,
           ...sharedInputs
         } = inputs ?? {};
