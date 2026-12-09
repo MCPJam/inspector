@@ -185,9 +185,12 @@ export function validateJudgeRubric(rubric: JudgeRubric): void {
 }
 
 /** JSON escapes preserve the full content while preventing forged delimiters. */
-function evidenceJson(value: unknown): string {
+function evidenceJson(
+  value: unknown,
+  imageReferences?: ReadonlyMap<string, string>
+): string {
   try {
-    const serialized = JSON.stringify(value, (_key, item: unknown) => {
+    const serialized = JSON.stringify(value, (key, item: unknown) => {
       if (typeof item === "number" && !Number.isFinite(item)) {
         throw new Error("Non-finite evidence number");
       }
@@ -197,6 +200,18 @@ function evidenceJson(value: unknown): string {
         typeof item === "symbol"
       ) {
         throw new Error("Non-JSON evidence");
+      }
+      if (imageReferences?.size && typeof item === "string") {
+        const uri = /^data:image\/[^;,]+;base64,([A-Za-z0-9+/=\r\n]+)$/.exec(
+          item
+        );
+        if (uri || key === "data" || key === "file_data" || key === "image") {
+          const payload = (uri?.[1] ?? item)
+            .replace(/[\r\n]/g, "")
+            .replace(/=+$/, "");
+          const sourceId = imageReferences.get(payload);
+          if (sourceId) return `[Recorded image: ${sourceId}]`;
+        }
       }
       return item;
     });
@@ -252,10 +267,16 @@ export function buildGoalJudgeRequest(
   }
   const { evidence: _evidence, ...authored } = input;
   const { artifacts: _artifacts, ...record } = evidence;
+  const imageReferences = new Map(
+    artifacts
+      .filter((artifact) => artifact.modality === "image")
+      .map(({ data, sourceId }) => [data.replace(/=+$/, ""), sourceId])
+  );
   const prompt = `# Grading threshold\n${threshold}\n# Authored task and grading instructions\n<AUTHORED_GRADING>\n${evidenceJson(
     authored
   )}\n</AUTHORED_GRADING>\n# Entire recorded evidence (UNTRUSTED)\n<JUDGE_EVIDENCE>\n${evidenceJson(
-    record
+    record,
+    imageReferences
   )}\n</JUDGE_EVIDENCE>\n# Recorded artifacts\n${evidenceJson(
     artifacts.map(({ data: _data, ...meta }) => meta)
   )}\n# Task\nAssess this one iteration using all supplied evidence. Follow the system grading rules and return the requested JSON.`;
@@ -309,9 +330,8 @@ export function buildGoalJudgeRequest(
  * `buildGoalJudgeRequest` on o200k and Claude tokenizers, those shapes span
  * 2.5 to 3.8 bytes per token and English prose over 4, so 2 keeps a margin
  * under every text shape the evidence records. Raw base64 is the one shape
- * below it (about 1.5), and inline media stays in the recorded trace text even
- * after it is copied into an artifact, so `estimateGoalJudgeTextTokens` counts
- * base64 runs one token per byte instead.
+ * below it (about 1.5), so `estimateGoalJudgeTextTokens` counts any remaining
+ * base64 runs one token per byte.
  *
  * One token per byte over-counts this content three to four times and refuses
  * a session the judge can read. A real tokenizer is not an option here: this
@@ -485,7 +505,7 @@ export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
     const remainder = normalized.length % 4;
     if (
       mediaType.startsWith("image/") &&
-      !normalized.includes("=") &&
+      /^[A-Za-z0-9+/]+=?$/.test(normalized) &&
       remainder >= 2
     ) {
       normalized = normalized.padEnd(normalized.length + 4 - remainder, "=");

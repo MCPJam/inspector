@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 const mocks = vi.hoisted(() => ({ generate: vi.fn(), model: vi.fn(() => ({})) }));
 vi.mock("ai", () => ({ generateObject: mocks.generate }));
 vi.mock("../src/model-factory.js", () => ({
@@ -157,6 +158,15 @@ it.each([
     },
     base64: "AQI=",
   },
+  {
+    name: "partially padded image file",
+    image: {
+      type: "file",
+      mediaType: "image/png",
+      data: { type: "data", data: "iVBORw0KGg=" },
+    },
+    base64: "iVBORw0KGg==",
+  },
 ])("sends a captured $name to the judge", async ({ image, base64 }) => {
   const { resolveScoreDefinition, finalizeScoreResult } =
     await import("../src/contract/derive.js");
@@ -268,6 +278,50 @@ it("deduplicates an unpadded App image also recorded as a raw MCP image", async 
       mediaType: "image/png",
     },
   ]);
+});
+
+it("grades a realistic screenshot once through the default hosted SDK route", async () => {
+  const png = readFileSync(
+    new URL("../../docs/images/connection/streamable.png", import.meta.url)
+  );
+  expect(png.length).toBeGreaterThan(85_000);
+  const data = png.toString("base64");
+  const score = await goalCompletionScorer({
+    ...options,
+    model: "mcpjam/openai/gpt-5.4-mini",
+    modelLimits: {
+      ...options.modelLimits,
+      supportedModalities: ["image"],
+    },
+  }).score({
+    ...context,
+    trace: {
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Inspect the screenshot" },
+            { type: "image", image: `data:image/png;base64,${data}` },
+          ],
+        },
+        {
+          role: "tool",
+          content: [{
+            type: "image",
+            mimeType: "image/png",
+            data: data.replace(/=+$/, ""),
+          }],
+        },
+      ],
+    },
+  });
+  expect(score).toMatchObject({ kind: "scored", value: 0.85 });
+  const parts = mocks.generate.mock.calls[0][0].messages[0].content;
+  expect(parts).toEqual([
+    { type: "text", text: expect.stringContaining("Inspect the screenshot") },
+    { type: "image", image: `data:image/png;base64,${data}`, mediaType: "image/png" },
+  ]);
+  expect(parts[0].text).not.toContain(data.slice(0, 100));
 });
 
 it.each([

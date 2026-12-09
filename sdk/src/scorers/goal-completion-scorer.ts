@@ -167,7 +167,15 @@ export function goalCompletionScorer(
           query:
             typeof firstUser?.content === "string"
               ? firstUser.content
-              : JSON.stringify(firstUser?.content ?? ""),
+              : Array.isArray(firstUser?.content)
+                ? firstUser.content
+                    .flatMap((part) =>
+                      part?.type === "text" && typeof part.text === "string"
+                        ? [part.text]
+                        : []
+                    )
+                    .join("\n")
+                : "",
           expectedOutput: context.expectedOutput,
           isNegativeTest: context.scenario.isNegativeTest,
           suiteRubric: options.rubric,
@@ -185,7 +193,7 @@ export function goalCompletionScorer(
           limits.artifactInputTokens ??
           (!options.customProviders && !options.baseUrls
             ? goalJudgeArtifactTokenUpperBound(
-                options.model,
+                options.model.replace(/^mcpjam\//, ""),
                 evidence.artifacts
               )
             : undefined),
