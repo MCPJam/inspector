@@ -243,7 +243,7 @@ describe("tasks-partial-update-keeps-unanswered", () => {
     ]);
   });
 
-  it("W1: a 401 is a login to fix, so the check could not run", async () => {
+  async function loginWall(): Promise<string> {
     const server = http.createServer((_req, res) => {
       res.writeHead(401, { "www-authenticate": 'Bearer realm="test"' }).end();
     });
@@ -254,12 +254,42 @@ describe("tasks-partial-update-keeps-unanswered", () => {
       () => new Promise<void>((resolve) => server.close(() => resolve()))
     );
     const { port } = server.address() as AddressInfo;
-    const entry = await grade(`http://127.0.0.1:${port}/mcp`);
+    return `http://127.0.0.1:${port}/mcp`;
+  }
+
+  it("W1: a 401 is a login to fix, so the check could not run", async () => {
+    const entry = await grade(await loginWall());
     expect([entry.status, entry.skipReason]).toEqual([
       "skipped",
       "could-not-run",
     ]);
     expect(entry.details).toMatchObject({ missingInput: "login" });
+  });
+
+  it("is not applicable behind a login wall when the run is pinned to a 2025 version", async () => {
+    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+      const result = await new MCPTasksConformanceTest({
+        url: await loginWall(),
+        mcpProtocolVersion: version,
+        timeout: 5_000,
+        toolName: TASK_TOOL_NAME,
+        checkIds: [ID, "tasks-ttl-shape"],
+        __newChecks: true,
+      } as never).run();
+      // The older checks keep the suite's login verdict.
+      expect(
+        Object.fromEntries(
+          result.checks.map((entry) => [
+            entry.id,
+            [entry.status, entry.skipReason],
+          ])
+        ),
+        version
+      ).toEqual({
+        [ID]: ["skipped", "not-applicable"],
+        "tasks-ttl-shape": ["skipped", "could-not-run"],
+      });
+    }
   });
 });
 
