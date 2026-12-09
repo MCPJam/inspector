@@ -14,7 +14,9 @@
  * request's id are the stream.
  */
 import { setTimeout as delay } from "node:timers/promises";
+import type { MCPServerConfig } from "../mcp-client-manager/index.js";
 import { SUBSCRIPTION_ID_META_KEY } from "../mcp-client-manager/subscription-coordinator.js";
+import { isTasksExtensionEra } from "../mcp-client-manager/tasks-dispatch.js";
 import { parseSseEvents } from "../mcp-conformance/raw-capture.js";
 import type { TaskCheckContext } from "./check-context.js";
 import {
@@ -32,7 +34,7 @@ import {
   notApplicable,
   passed,
 } from "./metadata.js";
-import type { MCPTasksCheckResult } from "./types.js";
+import type { MCPTasksCheckId, MCPTasksCheckResult } from "./types.js";
 
 const ID = "tasks-listen-no-progress-or-log";
 const LISTEN = "subscriptions/listen";
@@ -305,4 +307,26 @@ export async function listenCarriesNoProgressOrLog(
     acknowledgedTaskIds,
     closedBy,
   });
+}
+
+/**
+ * A run pinned to a version before the tasks extension cannot reach the
+ * extension wire, so this check does not apply to it even when the server
+ * could not be reached at all (a login wall). `undefined` for any other check
+ * or run.
+ */
+export function listenCheckOffPinnedVersion(
+  id: MCPTasksCheckId,
+  serverConfig: MCPServerConfig
+): MCPTasksCheckResult | undefined {
+  if (id !== ID) return undefined;
+  const pinned = (serverConfig as { mcpProtocolVersion?: unknown })
+    .mcpProtocolVersion;
+  if (typeof pinned !== "string" || isTasksExtensionEra(pinned)) {
+    return undefined;
+  }
+  return notApplicable(
+    id,
+    `check applies to the extension wire only, and this run is pinned to ${pinned}`
+  );
 }
