@@ -235,6 +235,16 @@ export function pairingKey(
   }`;
 }
 
+function iterationPairingKey(
+  run: EvalSuiteRunListItem,
+  iteration: EvalIteration,
+): string {
+  return pairingKey(
+    run,
+    runIterationTargetKey(run, iteration) ?? CLIENT_DEFAULT_TARGET,
+  );
+}
+
 /** Passed polarity: more is progress, fewer is regression. No fake zeros. */
 export function buildPassedDelta(
   current: number,
@@ -378,19 +388,26 @@ function previousRowsFor(
   if (previousLaunch && previousLaunch.length > 0) {
     const targetKey = target.targetKey ?? target.modelId;
     const key = pairingKey(target.run, targetKey);
-    const twin =
-      previousLaunch.find((run) => pairingKey(run) === key) ??
-      previousLaunch.find(
-        (run) => !run.effectiveModelId && pairingKey(run, targetKey) === key,
+    const matchingRows = (run: EvalSuiteRunListItem) =>
+      previousIterations.filter(
+        (iteration) =>
+          iteration.suiteRunId === run._id &&
+          iterationPairingKey(run, iteration) === key,
       );
-    if (!twin) return null;
-    const rows = previousIterations.filter(
-      (iteration) =>
-        iteration.suiteRunId === twin._id &&
-        (runIterationTargetKey(twin, iteration) ?? CLIENT_DEFAULT_TARGET) ===
-          targetKey,
-    );
-    return rows.length === 0 ? null : rows;
+    const twin = previousLaunch.find((run) => pairingKey(run) === key);
+    const twinRows = twin ? matchingRows(twin) : [];
+    if (twinRows.length > 0) return twinRows;
+    for (const run of previousLaunch) {
+      if (
+        run === twin ||
+        run.effectiveModelId ||
+        pairingKey(run, targetKey) !== key
+      )
+        continue;
+      const rows = matchingRows(run);
+      if (rows.length > 0) return rows;
+    }
+    return null;
   }
   // Single-run page: previous rows are already scoped to that pairing.
   // Never roll a multi-pairing launch into every row.
@@ -459,33 +476,36 @@ export function previousHeroIterations({
   suiteRuns,
   allIterations,
   previousRunId,
-  matchSelectedPairings = false,
+  selectedPairings,
 }: {
   selectedRuns: readonly EvalSuiteRunListItem[];
   suiteRuns: readonly EvalSuiteRunListItem[];
   allIterations: readonly EvalIteration[] | undefined;
   previousRunId?: string | null;
-  matchSelectedPairings?: boolean;
+  selectedPairings?: readonly Pick<
+    HeroPairingSource,
+    "run" | "targetKey" | "modelId"
+  >[];
 }): EvalIteration[] | null {
   if (!allIterations || selectedRuns.length === 0) return null;
 
   const launch = previousLaunchRuns(selectedRuns, suiteRuns, previousRunId);
-  let previousIds = launch?.map((run) => run._id) ?? [];
-  if (previousIds.length === 0 && previousRunId) {
-    previousIds = [previousRunId];
-  }
-  if (matchSelectedPairings && launch) {
-    const wanted = new Set(selectedRuns.map((run) => pairingKey(run)));
-    previousIds = launch
-      .filter((run) => wanted.has(pairingKey(run)))
-      .map((run) => run._id);
-  }
-  if (previousIds.length === 0) return null;
-
-  const rows = allIterations.filter(
-    (iteration) =>
-      iteration.suiteRunId != null &&
-      previousIds.includes(iteration.suiteRunId),
-  );
+  const previousRuns = new Map(launch?.map((run) => [run._id, run]));
+  const wanted =
+    selectedPairings &&
+    new Set(
+      selectedPairings.map((target) =>
+        pairingKey(target.run, target.targetKey ?? target.modelId),
+      ),
+    );
+  const rows = allIterations.filter((iteration) => {
+    if (iteration.suiteRunId == null) return false;
+    if (!launch) return iteration.suiteRunId === previousRunId;
+    const run = previousRuns.get(iteration.suiteRunId);
+    return (
+      run != null &&
+      (!wanted || wanted.has(iterationPairingKey(run, iteration)))
+    );
+  });
   return rows.length > 0 ? rows : null;
 }

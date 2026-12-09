@@ -177,7 +177,7 @@ export function CombinedRunContent({
     suiteRuns,
     allIterations,
     previousRunId,
-    matchSelectedPairings: isFiltered,
+    selectedPairings: isFiltered ? targets : undefined,
   });
   const previousLaunch = previousLaunchRuns(
     selectedRuns,

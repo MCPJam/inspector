@@ -255,15 +255,19 @@ describe("previous completed run", () => {
         suiteRuns: [current, previous, older, otherHost, sameGroup],
         allIterations: previousRows,
         previousRunId: "run-2",
-        matchSelectedPairings: true,
+        selectedPairings: [{ run: current, modelId: "gpt-5.1" }],
       }),
     ).toEqual([previousRows[0]]);
   });
 });
 
 describe("buildHeroPairings", () => {
-  it("uses only matching case-model rows from a mixed-model baseline", () => {
-    const current = run({ _id: "now", effectiveModelId: undefined });
+  it("keeps same-model deltas when filtering a mixed-model baseline", () => {
+    const current = run({
+      _id: "now",
+      effectiveModelId: undefined,
+      runNumber: 2,
+    });
     const previous = run({ _id: "prev", effectiveModelId: undefined });
     const passed: EvalIteration = {
       _id: "passed",
@@ -285,16 +289,19 @@ describe("buildHeroPairings", () => {
       result: "failed",
       targetKey: "haiku",
     };
+    const targets = ["sonnet", "haiku"].map((targetKey) => ({
+      key: targetKey,
+      run: current,
+      client: "Claude",
+      modelId: targetKey,
+      targetKey,
+      model: targetKey,
+      iterations: [{ ...passed, suiteRunId: current._id, targetKey }],
+    }));
+    const previousLaunch = [previous];
     const pairings = buildHeroPairings({
-      targets: ["sonnet", "haiku"].map((targetKey) => ({
-        key: targetKey,
-        run: current,
-        client: "Claude",
-        modelId: targetKey,
-        model: targetKey,
-        iterations: [{ ...passed, suiteRunId: current._id, targetKey }],
-      })),
-      previousLaunch: [previous],
+      targets,
+      previousLaunch,
       previousIterations: [passed, failed],
     });
 
@@ -302,6 +309,22 @@ describe("buildHeroPairings", () => {
       "=",
       "+100 pp",
     ]);
+
+    const selectedPairings = targets.slice(1);
+    const filteredRows = previousHeroIterations({
+      selectedRuns: [current],
+      selectedPairings,
+      suiteRuns: [current, previous],
+      allIterations: [passed, failed],
+    });
+    expect(filteredRows).toEqual([failed]);
+    expect(
+      buildHeroPairings({
+        targets: selectedPairings,
+        previousLaunch,
+        previousIterations: filteredRows,
+      })[0].passRateDelta?.label,
+    ).toBe("+100 pp");
   });
 
   it("compares each pairing to its previous-launch twin, not the aggregate", () => {

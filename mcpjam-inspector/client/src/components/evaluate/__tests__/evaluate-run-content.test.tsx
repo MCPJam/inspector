@@ -308,9 +308,7 @@ describe("EvaluateRunContent", () => {
     expect(
       within(sonnet).getByTestId("run-verdict-pairing-rate"),
     ).toHaveTextContent("100%");
-    expect(
-      within(sonnet).getByText("0 running, 1 queued"),
-    ).toBeVisible();
+    expect(within(sonnet).getByText("0 running, 1 queued")).toBeVisible();
   });
 
   it("hides findings and the fallback explanation on the run report", () => {
