@@ -27,6 +27,7 @@ export interface FakeMcpServer {
 export interface FakeOAuthMcpServerOptions {
   acceptAnyBearerToken?: boolean;
   protocolVersion?: string;
+  tokenResponseHeaders?: Record<string, string>;
   omitAuthorizationServerMetadata?: boolean;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
@@ -48,12 +49,17 @@ export interface FakeOAuthMcpServerOptions {
    */
   authorizationServerMetadata?: Record<string, unknown>;
   /**
-   * How the authorization-server metadata response is sent. `contentType`
-   * replaces the `Content-Type` header while the body stays the same JSON.
+   * How the authorization-server metadata response is sent. `status` sets the
+   * HTTP status of both well-known paths, and `oidcStatus` overrides it for
+   * `/.well-known/openid-configuration`; a status of 300 or more sends an
+   * error body instead of the document. `contentType` replaces the
+   * `Content-Type` header while the body stays the same JSON.
    *
-   * Omitted by default: the document goes out as `application/json`.
+   * Omitted by default: the document goes out as HTTP 200 `application/json`.
    */
   authorizationServerMetadataResponse?: {
+    status?: number;
+    oidcStatus?: number;
     contentType?: string;
   };
   /**
@@ -312,11 +318,19 @@ export async function startFakeOAuthMcpServer(
           sendJson(response, 404, { error: "not_found" });
           return;
         }
-        const contentType =
-          options.authorizationServerMetadataResponse?.contentType;
+        const metadataResponse = options.authorizationServerMetadataResponse;
+        const status =
+          (url.pathname === "/.well-known/openid-configuration"
+            ? metadataResponse?.oidcStatus
+            : undefined) ?? metadataResponse?.status ?? 200;
+        if (status >= 300) {
+          sendJson(response, status, { error: "metadata_unavailable" });
+          return;
+        }
+        const contentType = metadataResponse?.contentType;
         sendJson(
           response,
-          200,
+          status,
           applyMetadataOverrides(
             {
               issuer: origin,
@@ -421,12 +435,17 @@ export async function startFakeOAuthMcpServer(
           }
         }
 
-        sendJson(response, 200, {
-          access_token: ACCESS_TOKEN,
-          refresh_token: REFRESH_TOKEN,
-          token_type: "Bearer",
-          expires_in: 3600,
-        });
+        sendJson(
+          response,
+          200,
+          {
+            access_token: ACCESS_TOKEN,
+            refresh_token: REFRESH_TOKEN,
+            token_type: "Bearer",
+            expires_in: 3600,
+          },
+          options.tokenResponseHeaders,
+        );
         return;
       }
 

@@ -50,7 +50,9 @@ import feedback from "./feedback.js";
 import swarms from "./swarms.js";
 import swarmInsights from "./swarm-insights.js";
 import swarmRunReads from "./swarm-run-reads.js";
+import toolErrors from "./tool-errors.js";
 import swarmRunLaunch from "./swarm-run-launch.js";
+import swarmRunJudge from "./swarm-run-judge.js";
 import swarmGenerateV1 from "./swarm-generate.js";
 import scenarios from "./scenarios.js";
 import studies from "./studies.js";
@@ -296,9 +298,13 @@ v1.route("/", swarms);
 v1.route("/", swarmInsights);
 // One swarm run and its sessions. Reads; Convex checks project membership.
 v1.route("/", swarmRunReads);
+// A run's failed tool calls, grouped. A read of up to 20 seconds; Convex
+// checks project membership.
+v1.route("/", toolErrors);
 // Launching, planning, stopping and resuming a swarm run. Launching SPENDS;
 // launch and resume are refused while this process drains.
 v1.route("/", swarmRunLaunch);
+v1.route("/", swarmRunJudge);
 // Scenarios — publishing a project environment for user testing. WRITES, so
 // they live here rather than in the read-proxy catalog. Guest-DENIED by
 // default: no GUEST_ALLOWED_V1_RULES entry matches these, and the existing

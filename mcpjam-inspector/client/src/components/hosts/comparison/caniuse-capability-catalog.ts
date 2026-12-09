@@ -6,6 +6,7 @@ import {
 } from "@/lib/host-config-field-schema";
 import type { HostListItem } from "@/hooks/useClients";
 import { getSupportLevel, isSupportField } from "./support-level";
+import { CANIUSE_EXTENSION_ROWS } from "./caniuse-extension-probes";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 
 export const PUBLIC_CAN_I_USE_INLINE_PRESET_IDS = [
@@ -60,8 +61,11 @@ export interface CaniuseCapability {
   field: HostConfigFieldDef;
 }
 
-/** A public capability page can say "not yet measured" without treating it as a failure. */
-export type CaniuseSupportLevel = SupportLevel | "unknown";
+/**
+ * A public capability page's level. `untested` lets it say "not yet measured"
+ * without treating it as a failure; it is the same level the chips use.
+ */
+export type CaniuseSupportLevel = SupportLevel;
 
 function toKebab(input: string): string {
   return input
@@ -178,26 +182,20 @@ export function clientCompareFieldsWithData(
   );
 }
 
-export const CANIUSE_TASKS: CaniuseCapability = {
-  slug: "mcp-tasks",
-  field: {
-    id: "mcpTasks",
-    section: "protocol",
-    subsection: "Extensions",
-    label: "MCP Tasks",
-    path: "clientCapabilities.tasks",
-    description: "Run long-lived MCP operations and check their progress.",
-    kind: { kind: "string" },
-    read: () => undefined,
-  },
-};
+/**
+ * The MCP extension rows (Tasks, Skills over MCP, Events, Client Credentials).
+ * Always listed, even before any client is probed: an untested row is the
+ * point of the page until the probes run, and every cell says so.
+ */
+export const CANIUSE_EXTENSIONS: ReadonlyArray<CaniuseCapability> =
+  CANIUSE_EXTENSION_ROWS;
 
 export const CANIUSE_CAPABILITIES: ReadonlyArray<CaniuseCapability> = [
   ...PUBLIC_CAN_I_USE_FIELDS.map((field) => ({
     slug: slugForField(field),
     field,
   })),
-  CANIUSE_TASKS,
+  ...CANIUSE_EXTENSIONS,
 ];
 
 const capabilitiesBySlug = new Map<string, CaniuseCapability>();
@@ -281,7 +279,7 @@ export function getCaniuseSupportLevel(
       field.id.startsWith("mcpToolResultImageRendering")) &&
     field.read(config) === undefined
   ) {
-    return "unknown";
+    return "untested";
   }
   const level = getSupportLevel(field, config);
   if (level !== null) return level;
@@ -290,7 +288,7 @@ export function getCaniuseSupportLevel(
   if (field.kind.kind === "boolean" && field.read(config) === undefined) {
     return "neutral";
   }
-  return "unknown";
+  return "untested";
 }
 
 // Rows that describe a sandboxing choice rather than a feature a client can
@@ -315,7 +313,9 @@ export function getCaniuseSupportLabel(
     case "neutral":
     case "unsupported":
       return "Not supported";
-    case "unknown":
+    case "beta":
+      return "Beta";
+    case "untested":
       return "Not yet tested";
   }
 }
