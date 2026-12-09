@@ -101,6 +101,8 @@ export type ServerPickerProps = {
   triggerTestId?: string;
   /** So a sibling `<Label htmlFor>` names it "Server", not "Stripe". */
   triggerId?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
   /**
    * Shape only. `field` lines up with an `<Input>` in a labelled column; a
    * pill beside a select reads as a different kind of control. The empty
@@ -120,6 +122,8 @@ export function ServerPicker({
   inModal = false,
   triggerTestId,
   triggerId,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
   variant = "pill",
 }: ServerPickerProps) {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
@@ -769,6 +773,8 @@ export function ServerPicker({
             disabled={disabled || creating}
             id={triggerId}
             data-testid={triggerTestId ?? "server-picker-trigger"}
+            aria-invalid={ariaInvalid}
+            aria-describedby={ariaDescribedBy}
             className={cn(
               "flex items-center gap-1.5 border text-foreground",
               "outline-none transition-colors",

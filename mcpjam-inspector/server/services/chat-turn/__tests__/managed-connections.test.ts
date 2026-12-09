@@ -8,8 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { HOSTED_HARNESS_INPUT_VERSION } from "../../../../shared/hosted-elicitation";
 import { setRequestLocal } from "../../../middleware/request-local.js";
-const m = vi.hoisted(() => ({ order: [] as string[], authorize: vi.fn(), refused: {} as Record<string, unknown>, capture: vi.fn(async (..._args: unknown[]) => {}) }));
+const m = vi.hoisted(() => ({ order: [] as string[], authorize: vi.fn(), refused: {} as Record<string, unknown>, capture: vi.fn(async (..._args: unknown[]) => {}), hostedCallback: vi.fn() }));
 const gate = vi.hoisted(() => ({ elicitation: true }));
+vi.mock("../../../config.js", async (original) => ({
+  ...(await original<typeof import("../../../config.js")>()),
+  HOSTED_MODE: true,
+}));
 vi.mock("../../../routes/web/hosted-elicitation.js", async (original) => ({
   ...(await original<
     typeof import("../../../routes/web/hosted-elicitation.js")
@@ -19,7 +23,7 @@ vi.mock("../../../routes/web/hosted-elicitation.js", async (original) => ({
     enabled: gate.elicitation,
   }),
   HostedElicitationBridge: class {
-    callback = vi.fn();
+    callback = m.hostedCallback;
     async dispose() {
       m.order.push("withdraw elicitations");
     }
@@ -266,6 +270,43 @@ describe("managed connection ownership", () => {
     },
   );
 
+  it("installs owned input and MRTR collector for hosted Claude Code even without native forwarding", async () => {
+    vi.stubEnv("HARNESS_NATIVE_FORWARDING", "false");
+    m.authorize.mockClear();
+    const resources = new TurnResources((error) => {
+      throw error;
+    });
+    const app = new Hono();
+    app.post("/", async (c) => {
+      const prepared = await prepareManagedConnections({
+        c,
+        rawBody: { hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION },
+        bearerToken: "bearer",
+        rpcCollector: createHostedRpcLogCollector({}),
+        resources,
+        setup: {
+          ...setup,
+          turnRail: "hosted",
+          hostId: "host",
+          isHostAuthoritative: false,
+          resolvedExecution: { ...setup.resolvedExecution, harness: "claude-code" },
+        },
+        onOAuthServerUrls: () => {},
+      });
+      return c.json({ ownedInput: prepared.harnessOwnedInput });
+    });
+    const response = await app.request("/", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ownedInput: true });
+    const authorizeOptions = m.authorize.mock.calls.at(-1)?.[7] as
+      | { mrtrInputCollectorForServer?: (serverId: string, orgId?: string) => unknown }
+      | undefined;
+    expect(
+      authorizeOptions?.mrtrInputCollectorForServer?.("srv-1", "ordinary-org"),
+    ).toBeTypeOf("function");
+    await resources.dispose();
+  });
+
   it.each([true, false])(
     "resolves the bearer again for a 401 refresh, an exchanged token's too: %s",
     async (exchanged) => {
@@ -386,6 +427,12 @@ describe("managed connection ownership", () => {
       return c.json({});
     });
     expect((await app.request("/", { method: "POST" })).status).toBe(200);
+    expect(m.authorize.mock.calls.at(-1)?.[7]).toEqual(
+      expect.objectContaining({
+        elicitationCallback: m.hostedCallback,
+        elicitationTimeoutExtensionMs: expect.any(Number),
+      }),
+    );
     await resources.dispose();
     expect(m.order).toEqual(["withdraw elicitations", "disconnect servers"]);
   });
