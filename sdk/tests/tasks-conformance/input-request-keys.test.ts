@@ -1,0 +1,298 @@
+/**
+ * The input request key checks, behind the `conformance-new-checks` flag.
+ * Each rubric row runs end to end against the extension fixture over a real
+ * socket; the record the checks read is also tested on its own.
+ */
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { MCPTasksConformanceTest } from "../../src/tasks-conformance/index.js";
+import type {
+  MCPTasksCheckId,
+  MCPTasksCheckResult,
+} from "../../src/tasks-conformance/index.js";
+import type { TaskCheckContext } from "../../src/tasks-conformance/check-context.js";
+import {
+  findInputKeyProblems,
+  readInputKeyTimeline,
+  runInputRequestKeyChecks,
+  type InputKeyEvent,
+} from "../../src/tasks-conformance/input-request-keys.js";
+import {
+  DEFAULT_INPUT_REQUESTS,
+  EXTENSION_PROTOCOL_VERSION,
+  SYNC_TOOL_NAME,
+  TASK_TOOL_NAME,
+  defaultTaskPhases,
+  serveExtensionTasksFixture,
+  taskTool,
+  type TaskPhase,
+} from "../support/extension-tasks-fixture.js";
+
+const ONE_REQUEST: MCPTasksCheckId = "tasks-input-request-key-one-request";
+
+const closers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close().catch(() => {});
+});
+
+const FIRST = DEFAULT_INPUT_REQUESTS;
+/** Another request under the same key `name`. */
+const OTHER = {
+  name: {
+    method: "elicitation/create",
+    params: {
+      mode: "form",
+      message: "What should we call you?",
+      requestedSchema: {
+        type: "object",
+        properties: { name: { type: "string" } },
+        required: ["name"],
+      },
+    },
+  },
+};
+const ANSWER = { name: { action: "accept", content: { name: "Ada" } } };
+const DONE: TaskPhase = {
+  status: "completed",
+  result: { content: [{ type: "text", text: "done" }], isError: false },
+};
+const WORKING: TaskPhase = { status: "working", ttlMs: 60_000, pollIntervalMs: 5 };
+/** Waits for an answer to `name`, showing `requests` on every read. */
+const waits = (requests: Record<string, unknown> = FIRST): TaskPhase => ({
+  status: "input_required",
+  inputRequests: requests,
+  awaitInputKeys: ["name"],
+  pollIntervalMs: 5,
+});
+
+/** Shows the first request on one read, then another one under the same key. */
+const swapsRequest = (): TaskPhase[] => [
+  WORKING,
+  { status: "input_required", inputRequests: FIRST, pollIntervalMs: 5 },
+  waits(OTHER),
+  DONE,
+];
+/**
+ * After the answer the task works, then waits again with a request under the
+ * answered key. `extra` puts it on the wire: the fixture drops answered keys.
+ */
+const reusesKey = (again: Record<string, unknown>): TaskPhase[] => [
+  waits(),
+  WORKING,
+  { status: "input_required", pollIntervalMs: 5, polls: 1_000, extra: { inputRequests: again } },
+  DONE,
+];
+const neverAsks = (): TaskPhase[] => [WORKING, DONE];
+
+async function run(
+  phases: TaskPhase[],
+  checkIds: MCPTasksCheckId[],
+  overrides: Record<string, unknown> = {}
+): Promise<Map<MCPTasksCheckId, MCPTasksCheckResult>> {
+  const fixture = await serveExtensionTasksFixture({
+    tools: {
+      [TASK_TOOL_NAME]: taskTool(phases),
+      [SYNC_TOOL_NAME]: { mode: "sync", result: { content: [] } },
+    },
+  });
+  closers.push(fixture.close);
+  const result = await new MCPTasksConformanceTest({
+    url: fixture.url,
+    mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
+    timeout: 10_000,
+    toolName: TASK_TOOL_NAME,
+    pollTimeoutMs: 1_500,
+    checkIds,
+    __newChecks: true,
+    ...overrides,
+  } as never).run();
+  return new Map(result.checks.map((entry) => [entry.id, entry]));
+}
+
+/** A server that answers every request with 401. */
+async function loginWall(): Promise<string> {
+  const server = http.createServer((_req, res) => {
+    res.writeHead(401, { "www-authenticate": 'Bearer realm="test"' }).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  closers.push(() => new Promise((resolve) => server.close(() => resolve())));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+}
+
+const grade = (entry: MCPTasksCheckResult | undefined) =>
+  entry?.status === "skipped" ? entry.skipReason : entry?.status;
+
+describe("the record the input key checks read", () => {
+  const read = (requests: Record<string, unknown> = {}, status = "input_required"): InputKeyEvent => ({
+    kind: "read",
+    status,
+    requests,
+  });
+  const answered: InputKeyEvent = { kind: "answered", keys: ["name"] };
+
+  it("keeps the tasks/get answers and acknowledged answers of one task, in order", () => {
+    const sent = [
+      { id: 1, method: "tools/call", params: { name: "t" } },
+      { id: 2, method: "tasks/get", params: { taskId: "a" } },
+      { id: 3, method: "tasks/get", params: { taskId: "other" } },
+      { id: 4, method: "tasks/update", params: { taskId: "a", inputResponses: ANSWER } },
+      { id: 5, method: "tasks/update", params: { taskId: "a", inputResponses: ANSWER } },
+      { id: 6, method: "tasks/get", params: { taskId: "a" } },
+    ];
+    const received = [
+      { id: 1, result: { resultType: "task", taskId: "a", status: "input_required" } },
+      { id: 2, result: { taskId: "a", status: "input_required", inputRequests: FIRST } },
+      { id: 3, result: { taskId: "other", status: "input_required", inputRequests: OTHER } },
+      { id: 4, result: { resultType: "complete" } },
+      { id: 5, error: { code: -32602, message: "no" } },
+      { id: 6, result: { taskId: "a", status: "completed" } },
+    ];
+    expect(readInputKeyTimeline(sent, received, "a")).toEqual([
+      read(FIRST),
+      answered,
+      read({}, "completed"),
+    ]);
+  });
+
+  it("finds nothing wrong when the key is answered once and never comes back", () => {
+    const findings = findInputKeyProblems([
+      read(FIRST),
+      read(FIRST),
+      answered,
+      // tasks/update is eventually consistent: the old request may still show.
+      read(FIRST),
+      read({}, "working"),
+      read({}, "completed"),
+    ]);
+    expect(findings).toMatchObject({
+      reads: 5,
+      keys: ["name"],
+      comparedKeys: ["name"],
+      deliveredKeys: ["name"],
+      goneKeys: ["name"],
+      ended: true,
+    });
+    expect(findings.swapped).toBeUndefined();
+    expect(findings.reused).toBeUndefined();
+  });
+
+  it("reads the same request with its members in another order as the same request", () => {
+    const reordered = { name: Object.fromEntries(Object.entries(FIRST.name as object).reverse()) };
+    expect(findInputKeyProblems([read(FIRST), read(reordered)]).swapped).toBeUndefined();
+  });
+
+  it("finds a key that holds another request before any answer", () => {
+    const findings = findInputKeyProblems([read(FIRST), read(OTHER)]);
+    expect(findings.swapped).toMatchObject({ key: "name", afterAnswer: false });
+    expect(findings.reused).toBeUndefined();
+  });
+
+  it("finds a key that comes back with the same request after it was gone", () => {
+    const findings = findInputKeyProblems([read(FIRST), answered, read({}, "working"), read(FIRST)]);
+    expect(findings.reused).toMatchObject({ key: "name", how: "came-back" });
+    expect(findings.swapped).toBeUndefined();
+  });
+
+  it("finds a key that holds another request right after its answer", () => {
+    const findings = findInputKeyProblems([read(FIRST), answered, read(OTHER)]);
+    expect(findings.reused).toMatchObject({ key: "name", how: "new-request" });
+    expect(findings.swapped).toMatchObject({ key: "name", afterAnswer: true });
+  });
+
+  it("does not call a key reused when no answer was delivered for it", () => {
+    const findings = findInputKeyProblems([read(FIRST), read({}, "working"), read(FIRST)]);
+    expect(findings.reused).toBeUndefined();
+    expect(findings.swapped).toBeUndefined();
+  });
+});
+
+describe("tasks-input-request-key-one-request", () => {
+  it("P1: passes when key `name` holds the same request on every read", async () => {
+    const entry = (await run(defaultTaskPhases(), [ONE_REQUEST])).get(ONE_REQUEST);
+    expect([grade(entry), entry?.error?.message]).toEqual(["passed", undefined]);
+    expect(entry?.details).toMatchObject({ keys: ["name"], toolName: TASK_TOOL_NAME });
+  });
+
+  it("F1: fails when a later read shows another request under key `name`", async () => {
+    const entry = (await run(swapsRequest(), [ONE_REQUEST])).get(ONE_REQUEST);
+    expect(grade(entry)).toBe("failed");
+    expect(entry?.error?.message).toContain('key "name" held two different requests');
+    expect(entry?.error?.message).toContain("before any answer was sent");
+    expect(entry?.details).toMatchObject({ key: "name", firstRequest: FIRST.name, laterRequest: OTHER.name });
+  });
+
+  it("S1: is not applicable when the task never asks for input", async () => {
+    const entry = (await run(neverAsks(), [ONE_REQUEST])).get(ONE_REQUEST);
+    expect(grade(entry)).toBe("not-applicable");
+    expect(entry?.error?.message).toContain("never asked for input");
+  });
+
+  it("W1: could not run behind a login wall", async () => {
+    const result = await new MCPTasksConformanceTest({
+      url: await loginWall(),
+      mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
+      timeout: 5_000,
+      toolName: TASK_TOOL_NAME,
+      checkIds: [ONE_REQUEST],
+      __newChecks: true,
+    } as never).run();
+    expect(result.checks.map((entry) => [entry.id, grade(entry)])).toEqual([[ONE_REQUEST, "could-not-run"]]);
+    expect(result.checks[0]?.details).toMatchObject({ missingInput: "login" });
+  });
+
+  it("also passes in a group that answers the request, and fails a new request under the answered key", async () => {
+    const answers = { inputResponses: ANSWER };
+    // This check sends no answers of its own; a check in its group may.
+    const ids: MCPTasksCheckId[] = [ONE_REQUEST, "tasks-status-payload-shape"];
+    const fine = await run(defaultTaskPhases(), ids, answers);
+    expect(grade(fine.get(ONE_REQUEST))).toBe("passed");
+    expect(grade(fine.get("tasks-status-payload-shape"))).toBe("passed");
+    const reused = (await run(reusesKey(OTHER), ids, answers)).get(ONE_REQUEST);
+    expect(grade(reused)).toBe("failed");
+    expect(reused?.error?.message).toContain("after its answer was delivered");
+  });
+
+  it("could not run when only one read showed the request", async () => {
+    const phases: TaskPhase[] = [{ status: "input_required", inputRequests: FIRST, pollIntervalMs: 5 }, DONE];
+    const entry = (await run(phases, [ONE_REQUEST])).get(ONE_REQUEST);
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.error?.message).toContain("only one tasks/get answer");
+  });
+
+  it("could not run when the tool makes no task", async () => {
+    const entry = (await run(neverAsks(), [ONE_REQUEST], { toolName: SYNC_TOOL_NAME })).get(ONE_REQUEST);
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.details).toMatchObject({ missingInput: "tasksProbe" });
+  });
+
+  it("is not applicable off the extension wire, and reads nothing there", async () => {
+    for (const wire of ["legacy", "none"] as const) {
+      const checks: MCPTasksCheckResult[] = [];
+      await runInputRequestKeyChecks({
+        wire,
+        createdTaskId: wire === "legacy" ? "task-1" : undefined,
+        selected: new Set([ONE_REQUEST]),
+        checks,
+        sent: [],
+        received: [],
+      } as unknown as TaskCheckContext);
+      expect(checks.map(grade), wire).toEqual(["not-applicable"]);
+    }
+  });
+
+  it("is left out of a default run and refused by id unless the flag is on", async () => {
+    const fixture = await serveExtensionTasksFixture({});
+    closers.push(fixture.close);
+    const config = { url: fixture.url, mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION, timeout: 10_000, pollTimeoutMs: 1_500 };
+    const byDefault = await new MCPTasksConformanceTest({
+      ...config,
+      toolName: SYNC_TOOL_NAME,
+    } as never).run();
+    expect(byDefault.checks.length).toBeGreaterThan(0);
+    expect(byDefault.checks.map((entry) => entry.id)).not.toContain(ONE_REQUEST);
+    expect(
+      () => new MCPTasksConformanceTest({ ...config, checkIds: [ONE_REQUEST] } as never)
+    ).toThrow(`Unknown MCP Tasks conformance check id: ${ONE_REQUEST}`);
+  });
+});

@@ -72,6 +72,7 @@ import {
 } from "./input-required-result.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
+import { runInputRequestKeyChecks } from "./input-request-keys.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
@@ -780,6 +781,8 @@ export class TaskGroupRunner extends TaskOperations {
           await runReadChecks(context);
           this.config.signal?.throwIfAborted();
           await runMutationChecks(context);
+          this.config.signal?.throwIfAborted();
+          await runInputRequestKeyChecks(context);
           this.config.signal?.throwIfAborted();
 
           // Which of these the `mcp-tasks` profile scores. A check outside the
