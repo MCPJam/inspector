@@ -1161,6 +1161,51 @@ describe("run_eval_suite target selection", () => {
     });
   });
 
+  it("offers no call for a sibling's first refusal during a group replay", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({
+        hosts: [
+          { id: "host-claude", name: "Claude" },
+          { id: "host-chatgpt", name: "ChatGPT" },
+          { id: "host-cursor", name: "Cursor" },
+        ],
+      }),
+      groupFailures: {
+        "host-chatgpt": {
+          code: "FORBIDDEN",
+          message: "Out of credits.",
+          recovery,
+          idempotentReplay: true,
+        },
+        "host-cursor": {
+          code: "FORBIDDEN",
+          message: "Out of credits.",
+          recovery,
+          idempotentReplay: false,
+        },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke", allAttached: true, idempotencyKey: "group-key" },
+      { client },
+    );
+    const failed = result.targets.filter(
+      (target) => target.status === "failed",
+    );
+    expect(failed).toHaveLength(2);
+    for (const target of failed) {
+      expect(target).toMatchObject({ stillBlocked: true });
+      expect(target).not.toHaveProperty("resume");
+    }
+  });
+
   it("pins an allAttached replay to the targets it launched, not later attachments", async () => {
     const recovery = {
       version: 1,
