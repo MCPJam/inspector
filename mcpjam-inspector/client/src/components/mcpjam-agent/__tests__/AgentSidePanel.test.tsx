@@ -172,6 +172,18 @@ it("docks the general chat as a card that lines up with the working panel", () =
   ).toHaveStyle({ borderTopLeftRadius: "var(--app-chrome-panel-radius, 0px)" });
 });
 
+it("starts the overlay below the header so the header stays clickable", () => {
+  narrow = true;
+  useAgentPanelStore.setState({ activeSessionId: null, activeSessionProjectId: null });
+  const { container } = render(
+    <AgentSidePanel projectId="p" organizationId={null} activeTab="evaluate" />,
+  );
+  const panel = container.querySelector<HTMLElement>('[data-slot="agent-side-panel"]')!;
+  expect(panel).toHaveClass("absolute");
+  expect(panel.style.top).toBe("var(--app-chrome-panel-top, 0px)");
+  expect(panel.style.paddingTop).toBe("");
+});
+
 it("opens a fresh eval chat when the eval chat is on its case editor", () => {
   useDescribeSurface.setState({
     scope: useEvalAgentScopes.getState().scopes["eval-panel"],

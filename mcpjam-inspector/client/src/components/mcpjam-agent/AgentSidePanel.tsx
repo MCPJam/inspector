@@ -315,7 +315,13 @@ function InlineSidePanelShell({
     display: isOpen ? undefined : "none",
     // Docked beside the working panel, the card starts where that panel
     // starts and shares its top radius, so the two read as one frame.
-    paddingTop: describeScreen ? undefined : `var(${CHROME_PANEL_TOP}, 0px)`,
+    // An overlay moves its top edge instead of padding down, so the header
+    // above it stays clickable.
+    ...(describeScreen
+      ? {}
+      : overlay
+        ? { top: `var(${CHROME_PANEL_TOP}, 0px)` }
+        : { paddingTop: `var(${CHROME_PANEL_TOP}, 0px)` }),
   };
   const cardRadius = `var(${CHROME_PANEL_RADIUS}, 0px)`;
 

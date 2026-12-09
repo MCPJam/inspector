@@ -90,6 +90,7 @@ export function AgentSidePanelMount({
     agentOff,
     activeTab,
     inEvaluate,
+    onDescribe,
     describeReady,
     describeScope,
     scoped,
