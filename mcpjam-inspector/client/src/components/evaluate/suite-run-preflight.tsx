@@ -75,6 +75,7 @@ export type RunPreflight = {
    */
   orgConfigProblems?: OrgConfigProblem[];
   orgModelsLoading?: boolean;
+  hasIncompatibleOrgModels?: boolean;
 } & AccountPreflight;
 
 export type RunPreflightState = RunPreflight & {
@@ -572,6 +573,8 @@ export function useSuiteRunPreflight({
   return {
     ...preflight,
     orgModelsLoading,
+    hasIncompatibleOrgModels: noOrgModels && !orgModelsLoading &&
+      availableModels.some((row) => orgSelectionTarget(row, "evalTarget")),
     ...accounts,
     ...environmentServerNames,
     outOfCreditsReason: creditsReasonFor(targets.models),

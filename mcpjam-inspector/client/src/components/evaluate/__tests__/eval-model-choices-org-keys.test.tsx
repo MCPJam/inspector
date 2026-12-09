@@ -36,6 +36,7 @@ describe("EvalModelChoices — organization requires its own keys", () => {
         value={{ includeClientDefaults: true, explicitTargets: [] }}
         inheritedModel={ORG_MODELS[0]}
         inheritedOverride
+        defaultModelId="anthropic/claude-haiku-4.5"
         onChange={vi.fn()}
         disabled={false}
         testId="choices"
@@ -43,10 +44,10 @@ describe("EvalModelChoices — organization requires its own keys", () => {
         requireOrgKeys
       />,
     );
-    expect(screen.getByRole("button", { name: /Claude Sonnet 4.5.*For this run/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Claude Sonnet 4.5.*For this run.*Claude Haiku 4.5/ })).toBeVisible();
   });
 
-  it("prompts for a replacement without displaying the saved hosted target", async () => {
+  it("names the saved hosted target while prompting for a replacement", async () => {
     render(
       <EvalModelChoices
         harnessTargets={[]}
@@ -66,7 +67,7 @@ describe("EvalModelChoices — organization requires its own keys", () => {
     expect(warning).toHaveTextContent(
       "Choose an organization model",
     );
-    expect(warning).not.toHaveTextContent("Claude Haiku 4.5");
+    expect(screen.getByRole("button", { name: /Choose an organization model.*Claude Haiku 4.5/ })).toBeVisible();
 
     await userEvent
       .setup()
@@ -114,6 +115,8 @@ describe("EvalModelChoices — organization requires its own keys", () => {
     const choices = within(screen.getByTestId("choices"));
     expect(choices.getByText("Low")).toBeInTheDocument();
     expect(choices.getByText("High")).toBeInTheDocument();
+    expect(choices.getByRole("button", { name: /Remove unavailable model Claude Haiku 4.5, Low/ })).toBeVisible();
+    expect(choices.getByRole("button", { name: /Remove unavailable model Claude Haiku 4.5, High/ })).toBeVisible();
   });
 
   it("warns about a saved hosted target that an org connection also lists, by source and connection", () => {

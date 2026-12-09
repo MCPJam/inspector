@@ -844,9 +844,9 @@ it("waits for organization models before showing provider recovery for a tools-l
   rerender(review());
   expect(screen.queryByText("Checking organization models…")).not.toBeInTheDocument();
   expect(screen.getByTestId("preflight-notice")).toHaveTextContent(
-    "This suite needs an organization AI provider",
+    "None of the organization’s models can run this suite.",
   );
-  expect(screen.getByText(/Ask an organization admin to add one\./)).toBeVisible();
+  expect(screen.getByText(/Ask an organization admin to add a model with tool calling/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
 });
 
