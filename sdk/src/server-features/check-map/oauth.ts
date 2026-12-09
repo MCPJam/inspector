@@ -26,6 +26,7 @@ export const OAUTH_CHECK_FEATURES = {
   oauth_invalid_redirect: "excluded",
   // Token response fields are OAuth 2.0 itself.
   oauth_token_format: "excluded",
+  oauth_token_response_no_store: "excluded",
   oauth_authorization_response_single_code: "excluded",
   // A 401 with a Bearer challenge shows the server protects requests; the
   // resource_metadata parameter is graded by the next check.

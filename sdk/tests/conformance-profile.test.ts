@@ -20,6 +20,7 @@ const PROFILE = conformanceProfile("mcp-protocol");
 it("keeps newly shipped OAuth checks out of the score", () => {
   expect([...PENDING_OAUTH_CHECK_IDS]).toEqual([
     "oauth_authorization_response_single_code",
+    "oauth_token_response_no_store",
   ]);
 });
 

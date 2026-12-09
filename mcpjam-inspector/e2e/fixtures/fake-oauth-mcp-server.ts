@@ -24,6 +24,7 @@ export interface FakeMcpServer {
 }
 
 export interface FakeOAuthMcpServerOptions {
+  tokenResponseHeaders?: Record<string, string>;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
    * is interpolated into `error_description` verbatim, which is how a real
@@ -371,12 +372,17 @@ export async function startFakeOAuthMcpServer(
           }
         }
 
-        sendJson(response, 200, {
-          access_token: ACCESS_TOKEN,
-          refresh_token: REFRESH_TOKEN,
-          token_type: "Bearer",
-          expires_in: 3600,
-        });
+        sendJson(
+          response,
+          200,
+          {
+            access_token: ACCESS_TOKEN,
+            refresh_token: REFRESH_TOKEN,
+            token_type: "Bearer",
+            expires_in: 3600,
+          },
+          options.tokenResponseHeaders,
+        );
         return;
       }
 

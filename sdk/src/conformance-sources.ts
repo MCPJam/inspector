@@ -322,6 +322,10 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),
+  oauth_token_response_no_store: {
+    ...everyEra("https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-3.2.3"),
+    "2025-03-26": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-12#section-3.2.3",
+  },
   oauth_authorization_response_single_code: {
     ...everyEra("https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-3.1"),
     "2025-03-26": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-12#section-3.1",

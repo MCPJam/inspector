@@ -26,6 +26,7 @@ import {
   type HttpHistoryEntry,
   type OAuthFlowState,
   type OAuthHttpRequest,
+  type OAuthHttpResponse,
 } from "../oauth/state-machines/types.js";
 import { resolveResourceIndicatorValue } from "../oauth/resource-policy.js";
 import { performClientCredentialsGrant } from "./auth-strategies/client-credentials.js";
@@ -42,6 +43,10 @@ import {
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import {
+  TOKEN_RESPONSE_NO_STORE,
+  gradeTokenResponseNoStore,
+} from "./checks/oauth-token-response-no-store.js";
 import {
   AUTHORIZATION_RESPONSE_SINGLE_CODE,
   gradeAuthorizationResponseCode,
@@ -547,6 +552,7 @@ export class OAuthConformanceTest {
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
     let callbackCodeParameterCount: number | undefined;
+    let successfulTokenResponse: OAuthHttpResponse | undefined;
     /** Set when the probe was challenged with a non-401 (a 403 + Bearer). */
     let nonCompliantChallengeStatus = false;
 
@@ -856,6 +862,7 @@ export class OAuthConformanceTest {
               error: undefined,
             });
 
+            successfulTokenResponse = tokenResult.tokenResponse;
             steps.push(buildStepResult("received_access_token", "passed", 0, [], []));
           } catch (error) {
             this.config.signal?.throwIfAborted();
@@ -1033,6 +1040,13 @@ export class OAuthConformanceTest {
 
         await machine.proceedToNextStep();
         this.config.signal?.throwIfAborted();
+
+        if (startStep === "token_request") {
+          const tokenState = getState();
+          if (tokenState.currentStep === "received_access_token" && tokenState.accessToken) {
+            successfulTokenResponse = tokenState.lastResponse;
+          }
+        }
 
         const durationMs = Date.now() - stepStartedAt;
         const logs = (state.infoLogs ?? []).slice(beforeLogs);
@@ -1346,6 +1360,21 @@ export class OAuthConformanceTest {
           grade.error,
         ),
         ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
+      });
+      const tokenGrade = gradeTokenResponseNoStore({
+        applicable: !notApplicableReason,
+        tokenResponse: successfulTokenResponse,
+      });
+      steps.push({
+        ...buildStepResult(
+          TOKEN_RESPONSE_NO_STORE,
+          tokenGrade.status,
+          0,
+          [],
+          [],
+          tokenGrade.error,
+        ),
+        ...(tokenGrade.skipReason ? { skipReason: tokenGrade.skipReason } : {}),
       });
     }
 

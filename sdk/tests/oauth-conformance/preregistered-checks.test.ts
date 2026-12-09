@@ -128,11 +128,13 @@ async function runFlow({
       if (body.get("redirect_uri")?.includes("invalid=1")) {
         return jsonResponse({ error: "invalid_redirect_uri" }, 400);
       }
-      return jsonResponse({
+      const response = jsonResponse({
         access_token: "access-token",
         token_type: "Bearer",
         expires_in: 3600,
       });
+      response.headers.set("Cache-Control", "no-store");
+      return response;
     }
 
     return jsonResponse({ error: "not_found" }, 404);
@@ -208,6 +210,7 @@ describe.each(["headless", "client_credentials"] as const)(
           "oauth_invalid_client",
           "oauth_invalid_token",
           "oauth_token_format",
+          "oauth_token_response_no_store",
         ]) {
           expect(result.steps.find((step) => step.step === check)?.status).toBe(
             "passed"

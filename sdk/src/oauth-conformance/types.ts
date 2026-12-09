@@ -33,6 +33,7 @@ export type OAuthConformanceCheckId =
   | "oauth_invalid_token"
   | "oauth_invalid_redirect"
   | "oauth_token_format"
+  | "oauth_token_response_no_store"
   | "oauth_authorization_response_single_code"
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
@@ -125,6 +126,13 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     title: "OAuth Check: One Authorization Code",
     summary: "Check that the OAuth callback does not repeat the code parameter.",
     teachableMoments: [],
+  },
+  oauth_token_response_no_store: {
+    title: "OAuth Check: Token Response Cache-Control",
+    summary: "Check that a successful OAuth token response includes the Cache-Control: no-store directive.",
+    teachableMoments: [
+      "OAuth 2.1 §3.2.3 requires no-store so HTTP caches do not store responses that contain tokens.",
+    ],
   },
   oauth_unauthenticated_challenge: {
     title: "OAuth Check: Unauthenticated Request Challenge",

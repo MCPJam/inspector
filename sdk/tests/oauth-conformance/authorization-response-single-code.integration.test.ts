@@ -55,7 +55,7 @@ describe("S091: one code in the OAuth authorization response", () => {
         status,
         pending: true,
       });
-      expect(report.score?.pending).toBe(1);
+      expect(report.score?.pending).toBe(2);
       expect(wire[0]).toMatchObject({ path: "/mcp", method: "POST", authorization: null });
       const authorization = wire.filter(({ path, redirectUri }) =>
         path === "/authorize" && redirectUri === callback
