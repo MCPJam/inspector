@@ -679,7 +679,7 @@ describe("OAuthConformanceTest with the token audience check", () => {
   async function run(
     server: LazyAuthServer,
     protocolVersion: Version,
-    extra: { scopes?: string; fetchFn?: typeof fetch } = {}
+    extra: { scopes?: string; fetchFn?: typeof fetch; stepTimeout?: number } = {}
   ) {
     const result = await new OAuthConformanceTest({
       serverUrl: server.url,
@@ -773,6 +773,59 @@ describe("OAuthConformanceTest with the token audience check", () => {
           }));
         expect(statuses(result.steps)).toEqual(statuses(expected.result.steps));
         expect(result.outcome).toBe(expected.result.outcome);
+      }
+    );
+
+    // Streamable HTTP lets a server answer over SSE and keep the stream open.
+    it.each(GRADED)(
+      "F1 when the answer is an SSE result on a stream that stays open (%s)",
+      async (version) => {
+        const { server, fetchFn } = await startHttps({
+          audienceBoundTokens: "unchecked",
+        });
+        const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+        const openStream: typeof fetch = async (url, init) => {
+          const token = new Headers(init?.headers)
+            .get("authorization")
+            ?.replace(/^Bearer /, "");
+          const foreign =
+            String(url) === server.url &&
+            readTokenAudience(token ?? "")?.includes(FOREIGN_RESOURCE);
+          if (!foreign) return fetchFn(url, init);
+          const { id } = JSON.parse(String(init?.body));
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                streams.push(controller);
+                controller.enqueue(
+                  new TextEncoder().encode(
+                    `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id, result: { tools: [] } })}\n\n`
+                  )
+                );
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "text/event-stream" } }
+          );
+        };
+        try {
+          const { step } = await run(server, version, {
+            fetchFn: openStream,
+            stepTimeout: 1_000,
+          });
+          expect(streams).toHaveLength(1);
+          expect(step?.status).toBe("failed");
+          expect(step?.error?.message).toContain(
+            "The server accepted a token issued for another server"
+          );
+        } finally {
+          for (const stream of streams) {
+            try {
+              stream.close();
+            } catch {
+              // Already cancelled by the reader.
+            }
+          }
+        }
       }
     );
 

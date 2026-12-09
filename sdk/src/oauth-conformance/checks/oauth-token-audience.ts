@@ -18,6 +18,7 @@ import type {
 } from "../types.js";
 import { buildInvalidTokenMcpRequest } from "./oauth-negative.js";
 import type { RefreshedTokens } from "./oauth-refresh-rotation.js";
+import { readMcpProbeResponse } from "./oauth-token-validation.js";
 
 // ── Tokens issued for another server are rejected ─────────────────────
 //
@@ -104,6 +105,18 @@ export function hasJsonRpcResult(body: unknown): boolean {
   return parseSseEvents(body).some((event) =>
     sseMessagePayloads(event, undefined).some(isResult)
   );
+}
+
+/**
+ * Sends the run's MCP request with `token`. A server may answer over SSE and
+ * keep the stream open, so reading stops once the reply to this request
+ * arrives.
+ */
+function sendMcpRequest(input: TokenAudienceCheckInput, token?: string) {
+  const request = buildInvalidTokenMcpRequest(input, token);
+  return input.trackedRequest(request, {
+    readBody: (response) => readMcpProbeResponse(response, request.body.id),
+  });
 }
 
 function refreshRequest(
@@ -315,7 +328,7 @@ async function probeTokenAudience(
   // The request must be one the server checks tokens on.
   let control: Awaited<ReturnType<TrackedRequestFn>>;
   try {
-    control = await input.trackedRequest(buildInvalidTokenMcpRequest(input));
+    control = await sendMcpRequest(input);
   } catch (error) {
     return noAnswer("The MCP request with a made-up token", error);
   }
@@ -329,9 +342,7 @@ async function probeTokenAudience(
 
   let probe: Awaited<ReturnType<TrackedRequestFn>>;
   try {
-    probe = await input.trackedRequest(
-      buildInvalidTokenMcpRequest(input, foreignToken)
-    );
+    probe = await sendMcpRequest(input, foreignToken);
   } catch (error) {
     return noAnswer("The MCP request with the other server's token", error);
   }
