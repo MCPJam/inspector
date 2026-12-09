@@ -574,7 +574,9 @@ export function useSuiteRunPreflight({
     ...preflight,
     orgModelsLoading,
     hasIncompatibleOrgModels: noOrgModels && !orgModelsLoading &&
-      availableModels.some((row) => orgSelectionTarget(row, "evalTarget")),
+      availableModels.some(
+        (row) => !row.disabled && orgSelectionTarget(row, "evalTarget"),
+      ),
     ...accounts,
     ...environmentServerNames,
     outOfCreditsReason: creditsReasonFor(targets.models),

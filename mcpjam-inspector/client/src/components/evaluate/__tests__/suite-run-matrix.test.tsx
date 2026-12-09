@@ -16,6 +16,7 @@ import type { EvalSuite, EvalCase } from "../../evals/types";
 import { replaceRunModelSelection } from "../suite-run-inherited-model";
 import type { ModelSelection as SavedModelSelection } from "@mcpjam/sdk/browser";
 import type { ModelDefinition } from "@/shared/types";
+import { INSPECTOR_RUN_POLICY_REASON } from "@/lib/org-keys-refusal";
 const {
   ensure,
   query,
@@ -813,7 +814,10 @@ beforeEach(() => {
   orgConfig.strict = false;
 });
 
-it("waits for organization models before showing provider recovery for a tools-locked catalog", () => {
+it.each([
+  { catalog: "a model with unverified tool calling", policyBlocked: false },
+  { catalog: "a model from a policy-blocked connection", policyBlocked: true },
+])("waits before showing provider recovery for $catalog", ({ policyBlocked }) => {
   orgConfig.strict = true;
   availableModels.pending = true;
   availableModels.value = [{
@@ -823,6 +827,9 @@ it("waits for organization models before showing provider recovery for a tools-l
     orgProvider: { id: "connection", providerKey: "openai" },
     hosted: false,
     catalogObservedAt: 1,
+    ...(policyBlocked
+      ? { disabled: true, disabledReason: INSPECTOR_RUN_POLICY_REASON }
+      : {}),
   }];
   const review = () => (
     <SuiteRunReview
@@ -844,9 +851,16 @@ it("waits for organization models before showing provider recovery for a tools-l
   rerender(review());
   expect(screen.queryByText("Checking organization models…")).not.toBeInTheDocument();
   expect(screen.getByTestId("preflight-notice")).toHaveTextContent(
-    "None of the organization’s models can run this suite.",
+    policyBlocked
+      ? "This suite needs an organization AI provider."
+      : "None of the organization’s models can run this suite.",
   );
-  expect(screen.getByText(/Ask an organization admin to add a model with tool calling/)).toBeVisible();
+  const toolCallingAdvice = screen.queryByText(/add a model with tool calling/);
+  if (policyBlocked) {
+    expect(toolCallingAdvice).not.toBeInTheDocument();
+  } else {
+    expect(toolCallingAdvice).toBeVisible();
+  }
   expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
 });
 
