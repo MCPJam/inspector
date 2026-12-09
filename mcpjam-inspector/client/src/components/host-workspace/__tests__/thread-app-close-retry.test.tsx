@@ -185,6 +185,63 @@ describe("closing and retrying an App that failed to show", () => {
     expect(rowOf(result).status).toBe("live");
   });
 
+  it("a close refused without a host code is not taken as already closed", async () => {
+    f.invoke.mockRejectedValueOnce(refusal());
+    // A proxy's JSON error without a code also reads as INSTANCE_UNAVAILABLE.
+    f.close.mockRejectedValueOnce(new ThreadAppError("INSTANCE_UNAVAILABLE"));
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () => result.current.launch(servers[0], declaration));
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(f.close.mock.calls.map(([handle]) => handle)).toEqual([first, first]);
+    expect(f.close.mock.invocationCallOrder[1]).toBeLessThan(
+      f.open.mock.invocationCallOrder[1],
+    );
+    expect(rowOf(result).status).toBe("live");
+  });
+
+  it("the host saying the refused copy already ended counts as closed", async () => {
+    f.invoke.mockRejectedValueOnce(refusal());
+    f.close.mockRejectedValueOnce(
+      new ThreadAppError("INSTANCE_UNAVAILABLE", { fromHost: true }),
+    );
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () => result.current.launch(servers[0], declaration));
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(f.close).toHaveBeenCalledTimes(1);
+    expect(f.open).toHaveBeenCalledTimes(2);
+    expect(rowOf(result).status).toBe("live");
+  });
+
+  it("Close releases a Retry that waits on the refused copy's close, so the next open goes ahead", async () => {
+    f.invoke.mockRejectedValueOnce(refusal());
+    f.close.mockReturnValueOnce(new Promise<void>(() => {}));
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () => result.current.launch(servers[0], declaration));
+    let retry!: Promise<void>;
+    await act(async () => {
+      retry = result.current.launch(servers[0], declaration);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => result.current.close(rowOf(result)));
+    expect(f.close).toHaveBeenLastCalledWith(first, expect.any(AbortSignal));
+    expect(result.current.apps).toHaveLength(0);
+    await act(async () => retry);
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(f.open).toHaveBeenCalledTimes(2);
+    expect(rowOf(result).status).toBe("live");
+  });
+
+  it("Retry after a refused deep link opens the new copy at the same destination", async () => {
+    f.invoke.mockRejectedValueOnce(refusal());
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () =>
+      result.current.launch(servers[0], declaration, "https://app.test/board/7"),
+    );
+    await act(async () => result.current.launch(servers[0], declaration));
+    expect(f.open).toHaveBeenCalledTimes(2);
+    expect(f.open.mock.calls[1][4]).toBe("https://app.test/board/7");
+  });
+
   it("Retry after an unreadable response, such as a gateway error page, keeps the same activation", async () => {
     f.invoke.mockRejectedValueOnce(new ThreadAppError("INSTANCE_RESPONSE_INVALID"));
     const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));

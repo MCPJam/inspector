@@ -92,7 +92,10 @@ import {
   maskPluginAppHandle,
 } from "@/lib/client-config-v2-plugin-extensions";
 import { describeExtensionError, logExtensionEvent } from "./extension-log";
-import { withPluginDeadline } from "@/shared/plugin-operation";
+import {
+  waitForPluginOperation,
+  withPluginDeadline,
+} from "@/shared/plugin-operation";
 import type { PluginIcons } from "@/lib/plugins/plugin-api-types";
 import { useServerIconSources } from "./plugin-icon-directory";
 import {
@@ -132,7 +135,12 @@ export interface AppRow {
   /** A refused activation whose close resolves to its failure, if any. The
    * next launch waits for it, and closes again after a failure, before it
    * opens a new copy: until then the host hands back the refused one. */
-  refused?: { handle: ThreadAppHandle; closed: Promise<unknown> };
+  refused?: {
+    handle: ThreadAppHandle;
+    closed: Promise<unknown>;
+    /** The deep link it was opened with; the new copy opens there too. */
+    deepLink?: string;
+  };
   abort: AbortController;
   /** The handle's lease deadline. A handle is never reused after it. */
   expiresAt?: number;
@@ -459,26 +467,37 @@ export function useThreadAppWorkspace(
     if (handle && api && closeHandle)
       void api.close(handle, AbortSignal.timeout(15_000)).catch(() => {});
   }
-  function closeRefused(row: AppRow, handle: ThreadAppHandle) {
+  function closeRefused(
+    row: AppRow,
+    handle: ThreadAppHandle,
+    deepLink?: string,
+  ) {
     if (!api) return;
     row.refused = {
       handle,
+      ...(deepLink ? { deepLink } : {}),
       closed: api.close(handle, AbortSignal.timeout(15_000)).then(
         () => undefined,
-        // Already ended: nothing is left to replay.
+        // The host says it already ended: nothing is left to replay.
         (error: unknown) =>
           error instanceof ThreadAppError &&
+          error.fromHost &&
           error.code === "INSTANCE_UNAVAILABLE"
             ? undefined
             : error,
       ),
     };
   }
-  async function settleRefused(row: AppRow) {
+  /** A cancelled launch stops waiting; the close itself carries on. */
+  async function settleRefused(row: AppRow, signal: AbortSignal) {
     const refused = row.refused;
     if (!refused) return;
-    if (await refused.closed) closeRefused(row, refused.handle);
-    const failure = await row.refused?.closed;
+    if (await waitForPluginOperation(signal, () => refused.closed))
+      closeRefused(row, refused.handle, refused.deepLink);
+    const failure = await waitForPluginOperation(
+      signal,
+      async () => row.refused?.closed,
+    );
     if (failure) throw failure;
     delete row.refused;
   }
@@ -882,10 +901,10 @@ export function useThreadAppWorkspace(
     // also receive the refusal. No rejected admission promise is left unobserved.
     void admission.catch(() => {});
     row.admission = admission;
+    const destination = deepLink ?? row.refused?.deepLink;
     const task = (async () => {
       try {
-        await settleRefused(row);
-        signal.throwIfAborted();
+        await settleRefused(row, signal);
         row.handle ??= await withPluginDeadline(
           signal,
           APP_OPEN_TIMEOUT_MS,
@@ -896,7 +915,7 @@ export function useThreadAppWorkspace(
               declaration.toolName,
               bounded,
               declaration.kind,
-              deepLink,
+              destination,
               declaration.resourceUri,
             ),
         );
@@ -969,7 +988,7 @@ export function useThreadAppWorkspace(
             handle
           ) {
             retire(row, false);
-            closeRefused(row, handle);
+            closeRefused(row, handle, destination);
           }
           row.status = "error";
           row.retryable = !(
