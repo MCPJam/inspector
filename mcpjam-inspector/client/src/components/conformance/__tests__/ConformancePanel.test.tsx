@@ -95,7 +95,7 @@ import { useConformanceRun } from "@/hooks/use-conformance-run";
 import { checkConformanceConnection } from "@/lib/apis/conformance-connection-api";
 import { toast } from "@/lib/toast";
 import { MCP_TASKS_CHECK_IDS, TASKS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
-import { OAUTH_CATALOG } from "../conformance-catalogs";
+import { oauthCatalog } from "../conformance-catalogs";
 import { ConformanceTab } from "../ConformanceTab";
 import { useConformanceRunRequest } from "../conformance-run-request";
 import {
@@ -2099,7 +2099,7 @@ describe("ConformanceTab", () => {
   });
 
   it("runs an unchecked OAuth check but leaves it out of the score", async () => {
-    const left = OAUTH_CATALOG[0]!;
+    const left = oauthCatalog()[0]!;
     const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
     setupSuccessfulRunMocks({
       oauth: createOAuthResult({
@@ -5737,6 +5737,39 @@ describe("ConformanceTab", () => {
     expect(scoredRow).not.toHaveTextContent("unscored");
     fireEvent.click(scoredRow!);
     expect(screen.getByText("pong missing")).toHaveClass("text-red-600");
+  });
+
+  it("badges a suite whose only finished check is unscored as unscored, not incomplete", async () => {
+    setupSuccessfulRunMocks({
+      protocol: createProtocolResult({
+        passed: false,
+        outcome: "incomplete",
+        checks: [
+          {
+            id: "wire-schema-valid",
+            category: "protocol",
+            title: "Wire schema is valid",
+            description: "Schema check.",
+            status: "passed",
+            durationMs: 1,
+          },
+        ],
+        profile: {
+          profileId: "mcp-protocol",
+          profileVersion: "1",
+          manifestDigest: "digest",
+          checkerVersion: "1",
+          pendingCheckIds: ["wire-schema-valid"],
+        },
+      }),
+    });
+
+    render(<ConformanceTab server={createHttpServer()} />);
+    await runToCompletion();
+
+    const header = suiteHeader("protocol");
+    expect(within(header).getByText("UNSCORED")).toBeDefined();
+    expect(within(header).queryByText("INCOMPLETE")).toBeNull();
   });
 
   it("badges an incomplete tasks run distinctly from a passing one", async () => {
