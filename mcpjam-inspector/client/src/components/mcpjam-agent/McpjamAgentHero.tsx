@@ -107,7 +107,10 @@ export function McpjamAgentHero({
   const latestRecent = useMemo<RecentMcpjamAgentSession | undefined>(
     () =>
       projectId
-        ? recentSessions.find((s) => s.projectId === projectId)
+        ? recentSessions.find(
+            // Eval chats only open inside Evaluate, so the pill skips them.
+            (s) => s.projectId === projectId && !s.id.startsWith("eval-")
+          )
         : undefined,
     [recentSessions, projectId]
   );
