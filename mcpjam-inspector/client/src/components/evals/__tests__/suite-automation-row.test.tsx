@@ -106,7 +106,7 @@ describe("SuiteAutomationRow", () => {
   });
 
   it.each([
-    ["paused_quota", /eval iteration quota was exhausted/],
+    ["paused_quota", /reached its eval iteration quota/],
     ["paused_auth", /could no longer authenticate/],
     ["paused_failures", /repeated consecutive failures/],
   ] as const)("says why it paused for %s", (state, copy) => {

@@ -76,7 +76,7 @@ describe("JudgeRubricEditor", () => {
     });
     const error = container.querySelector("[data-criterion-error]");
     expect(error?.textContent).toContain("unique");
-    expect(error?.textContent).toContain("cites them in its reasons");
+    expect(error?.textContent).toContain("cites them in its explanations");
   });
 
   it("refuses an id the backend's pattern would reject", () => {
