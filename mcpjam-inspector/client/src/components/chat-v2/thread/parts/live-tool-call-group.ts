@@ -51,6 +51,20 @@ function humanizeToolName(toolName: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : toolName;
 }
 
+const DETAIL_KEYS = ["query", "q", "search", "path", "url", "name", "id"];
+
+/** The call's subject, such as its search query, when the input has a short one. */
+function inputDetail(input: unknown): string | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  for (const key of DETAIL_KEYS) {
+    const value = (input as Record<string, unknown>)[key];
+    if (typeof value === "string" && value.trim() && value.length <= 60) {
+      return value.trim();
+    }
+  }
+  return undefined;
+}
+
 function toolStatus(state: string | undefined, errorText?: string) {
   if (state === "output-error" || errorText) return "error";
   return (state === "output-available" ? "done" : "running") as ToolCallStatus;
@@ -86,7 +100,9 @@ export function toToolCallGroupItem(part: ToolPartLike): ToolCallGroupItem {
     toolName: info.toolName,
     summary: step
       ? [step.verb, step.detail].filter(Boolean).join(" ")
-      : humanizeToolName(info.toolName),
+      : [humanizeToolName(info.toolName), inputDetail(info.input)]
+          .filter(Boolean)
+          .join(" · "),
     status: toolStatus(info.toolState, info.errorText),
     icon: toolIcon(info.toolName),
     input: info.input,

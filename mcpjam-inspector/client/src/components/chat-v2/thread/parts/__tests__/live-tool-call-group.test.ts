@@ -84,11 +84,18 @@ describe("toToolCallGroupItem", () => {
     expect(item).toMatchObject({
       id: "a",
       toolName: "search_mcp_docs",
-      summary: "Search mcp docs",
+      summary: "Search mcp docs · auth",
       status: "error",
       errorText: "Boom",
       icon: Search,
     });
+  });
+
+  it("adds a short query from the input", () => {
+    const item = toToolCallGroupItem(
+      tool("a", "output-available", { input: { query: "swarms" } }) as never,
+    );
+    expect(item.summary).toBe("Search mcp docs · swarms");
   });
 });
 
