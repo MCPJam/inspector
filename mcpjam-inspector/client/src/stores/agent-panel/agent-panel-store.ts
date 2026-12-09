@@ -146,15 +146,23 @@ function persist(state: PanelSnapshot): void {
   }
 }
 
-// Panel open state and width are written without this tab's session view,
-// which may have hidden a session another tab owns.
-function persistView(isOpen: boolean, width: number): void {
+function isEvalSessionId(id: string | null): boolean {
+  return id?.startsWith("eval-") ?? false;
+}
+
+// Panel open state and width keep the stored general-chat pointer, because
+// this tab may have hidden a session another tab owns. Eval pointers stay
+// local to their tab, so they are not carried into other tabs' writes.
+function persistView(own: PanelSnapshot): void {
   const stored = loadPersisted();
+  const keepStored = !isEvalSessionId(stored.activeSessionId);
   persist({
-    isOpen,
-    width,
-    activeSessionId: stored.activeSessionId,
-    activeSessionProjectId: stored.sessionScopeProjectId,
+    isOpen: own.isOpen,
+    width: own.width,
+    activeSessionId: keepStored ? stored.activeSessionId : own.activeSessionId,
+    activeSessionProjectId: keepStored
+      ? stored.sessionScopeProjectId
+      : own.activeSessionProjectId,
   });
 }
 
@@ -167,18 +175,18 @@ export const useAgentPanelStore = create<AgentPanelState>((set, get) => ({
   activeSessionProjectId: initial.activeSessionProjectId,
   setOpen: (next) => {
     if (get().isOpen === next) return;
-    persistView(next, get().width);
+    persistView({ ...get(), isOpen: next });
     set({ isOpen: next });
   },
   toggle: () => {
     const next = !get().isOpen;
-    persistView(next, get().width);
+    persistView({ ...get(), isOpen: next });
     set({ isOpen: next });
   },
   setWidth: (next) => {
     const clamped = clampAgentPanelWidth(next);
     if (get().width === clamped) return;
-    persistView(get().isOpen, clamped);
+    persistView({ ...get(), width: clamped });
     set({ width: clamped });
   },
   setActiveSession: (id, projectId) => {
@@ -219,8 +227,8 @@ if (isWindowAvailable()) {
     // Eval conversations belong to this tab's suite/case. A background tab
     // closing its panel must not close the Generate sidebar in this one.
     if (
-      current.activeSessionId?.startsWith("eval-") ||
-      next.activeSessionId?.startsWith("eval-")
+      isEvalSessionId(current.activeSessionId) ||
+      isEvalSessionId(next.activeSessionId)
     ) {
       if (current.width !== next.width)
         useAgentPanelStore.setState({ width: next.width });

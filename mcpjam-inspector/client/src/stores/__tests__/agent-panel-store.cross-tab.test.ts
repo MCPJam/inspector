@@ -129,4 +129,24 @@ describe("agent panel store across tabs", () => {
       activeSessionProjectId: "project-a",
     });
   });
+
+  it("does not carry another tab's eval chat into this tab's panel writes", () => {
+    window.localStorage.setItem(
+      AGENT_PANEL_STORAGE_KEY,
+      JSON.stringify({
+        isOpen: true,
+        width: 420,
+        activeSessionId: "eval-suite-1",
+        activeSessionProjectId: "project-a",
+      }),
+    );
+
+    useAgentPanelStore.getState().setOpen(false);
+
+    expect(persisted()).toMatchObject({
+      isOpen: false,
+      activeSessionId: null,
+      activeSessionProjectId: null,
+    });
+  });
 });
