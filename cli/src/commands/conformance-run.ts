@@ -7,11 +7,12 @@ import {
   isConformanceReportingConfigured,
   isKnownProtocolVersion,
   MCP_APPS_SELECTABLE_CHECK_IDS,
-  MCP_CHECK_IDS,
+  NEW_MCP_APPS_CHECK_IDS,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
   MCP_OAUTH_READINESS_IDS,
   MCP_PROTOCOL_VERSIONS,
   MCP_READINESS_IDS,
-  MCP_TASKS_CHECK_IDS,
   MCP_TASKS_READINESS_IDS,
   REMOVED_MCP_TASKS_CHECK_IDS,
   RENAMED_MCP_TASKS_CHECK_IDS,
@@ -58,6 +59,11 @@ import {
   uploadConformanceReport,
 } from "../lib/conformance-upload.js";
 import { declareMcpjamUse } from "../lib/deployment-preflight.js";
+import {
+  loadNewChecksFlag,
+  newChecksEnabled,
+  newChecksInput,
+} from "../lib/new-checks-flag.js";
 import { captureConformanceRunEvent } from "../lib/telemetry.js";
 import { parseReporterFormat } from "../lib/reporting.js";
 import {
@@ -100,27 +106,37 @@ export interface CompositeConformanceOptions
  * `--check-id` and one `--advice-id` serve every suite. Retired and renamed
  * ids go to their old suite, whose builder says what changed.
  */
-const CHECK_ID_SUITES: ReadonlyArray<
+function checkIdSuites(): ReadonlyArray<
   readonly [ConformanceSuiteKind, readonly string[]]
-> = [
+> {
+  // Ids behind the `conformance-new-checks` flag are unknown while it is off.
+  const newChecks = newChecksEnabled();
+  return [
   [
     "protocol",
     [
-      ...MCP_CHECK_IDS,
+      ...visibleMcpCheckIds(newChecks),
       ...Object.keys(RETIRED_MCP_CHECK_IDS),
       ...Object.keys(REMOVED_MCP_CHECK_IDS),
     ],
   ],
-  ["apps", MCP_APPS_SELECTABLE_CHECK_IDS],
+  [
+    "apps",
+    [
+      ...MCP_APPS_SELECTABLE_CHECK_IDS,
+      ...(newChecks ? NEW_MCP_APPS_CHECK_IDS : []),
+    ],
+  ],
   [
     "tasks",
     [
-      ...MCP_TASKS_CHECK_IDS,
+      ...visibleMcpTasksCheckIds(newChecks),
       ...Object.keys(RENAMED_MCP_TASKS_CHECK_IDS),
       ...Object.keys(REMOVED_MCP_TASKS_CHECK_IDS),
     ],
   ],
-];
+  ];
+}
 const ADVICE_ID_SUITES: ReadonlyArray<
   readonly [ConformanceSuiteKind, readonly string[]]
 > = [
@@ -200,6 +216,7 @@ export function registerConformanceRunCommand(program: Command): void {
       )
       .option("--reporter <reporter>", "json-summary or junit-xml"),
   ).action(async (options: CompositeConformanceOptions, command) => {
+    await loadNewChecksFlag();
     const globalOptions = getGlobalOptions(command);
     const reporter = parseReporterFormat(
       (options as { reporter?: string }).reporter,
@@ -245,6 +262,7 @@ export function registerConformanceRunCommand(program: Command): void {
 
     captureConformanceRunEvent("run", "suite");
     const report = await runConformance({
+      ...newChecksInput(),
       server,
       suites,
       oauth,
@@ -364,7 +382,7 @@ export function buildConformanceRunInput(
   const checkIds = routeIdsToSuites(
     "check",
     options.checkId?.filter(Boolean),
-    CHECK_ID_SUITES,
+    checkIdSuites(),
     suites,
   );
   const adviceIds = routeIdsToSuites(

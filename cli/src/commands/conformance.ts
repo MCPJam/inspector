@@ -10,7 +10,7 @@ import {
   isKnownProtocolVersion,
   scoreFromProtocolResult,
   MCP_CHECK_CATEGORIES,
-  MCP_CHECK_IDS,
+  visibleMcpCheckIds,
   MCP_LOG_LEVELS,
   MCP_PROTOCOL_VERSIONS,
   MCP_READINESS_IDS,
@@ -28,6 +28,11 @@ import {
   loadProtocolSuiteConfig,
   validateFixtures,
 } from "../lib/config-file.js";
+import {
+  loadNewChecksFlag,
+  newChecksEnabled,
+  newChecksInput,
+} from "../lib/new-checks-flag.js";
 import {
   renderConformanceForCli,
   resolveConformanceOutputFormatForCli,
@@ -144,11 +149,13 @@ export function registerProtocolCommands(program: Command): void {
     .action(async (options, command) => {
       const reporter = parseReporterFormat(options.reporter as string | undefined);
       const format = getFormat(command, reporter);
+      await loadNewChecksFlag();
       const config = buildConfig(options as ProtocolConformanceOptions);
       // The CLI counts the run itself, under its own opt-outs.
       const test = new MCPConformanceTest({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("protocol", "single");
       const result = await test.run();
@@ -188,11 +195,13 @@ export function registerProtocolCommands(program: Command): void {
     .action(async (options, command) => {
       const reporter = parseReporterFormat(options.reporter as string | undefined);
       const format = getFormat(command, reporter);
+      await loadNewChecksFlag();
       const config = loadProtocolSuiteConfig(options.config as string);
       // The CLI counts the run itself, under its own opt-outs.
       const suite = new MCPConformanceSuite({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("protocol", "suite");
       const result = await suite.run();
@@ -531,7 +540,7 @@ export function buildProtocolRunConfig(
 
   const checkIds = options.checkId?.filter(Boolean);
   const invalidCheckIds = collectInvalidEntries(checkIds, [
-    ...MCP_CHECK_IDS,
+    ...visibleMcpCheckIds(newChecksEnabled()),
     ...Object.keys(RETIRED_MCP_CHECK_IDS),
     ...Object.keys(REMOVED_MCP_CHECK_IDS),
   ]);
