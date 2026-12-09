@@ -75,6 +75,16 @@ import {
   OAUTH_PENDING_STORAGE_KEY,
 } from "@/lib/oauth/mcp-oauth";
 import {
+  ABANDONED_SIGN_IN_MESSAGE,
+  REPLACED_SIGN_IN_MESSAGE,
+  rememberAbandonedSignIn,
+  takeAbandonedSignIn,
+} from "@/lib/oauth/abandoned-sign-ins";
+import {
+  SIGN_IN_TIMED_OUT_MESSAGE,
+  startSignInTimeout,
+} from "@/lib/oauth/sign-in-timeout";
+import {
   buildOAuthRequest,
   selectStoredResourceUrl,
   type BuiltOAuthRequest,
@@ -1042,6 +1052,34 @@ export function useServerState({
   // token deletes the row its in-flight save creates, which the removal missed.
   // A later connect for it clears that: both saves land on one row.
   const removedAtOpTokenRef = useRef(new Map<string, number>());
+  // The stop function of each server's open browser sign-in clock.
+  const signInClocksRef = useRef(new Map<string, () => void>());
+  // abandonConnectAttempt is declared further down, so the clock reaches the
+  // timeout handler through a ref, as with handleRemoveServerRef.
+  const endTimedOutSignInRef = useRef<(serverName: string) => void>(
+    () => undefined,
+  );
+  const stopSignInClock = useCallback((serverName: string) => {
+    signInClocksRef.current.get(serverName)?.();
+    signInClocksRef.current.delete(serverName);
+  }, []);
+  // Called when the card enters "oauth-flow". The token check covers every
+  // way a sign-in ends without stopping the clock: a newer connect, a
+  // disconnect or a removal each take a new token.
+  const startSignInClock = useCallback(
+    (serverName: string, token: number) => {
+      stopSignInClock(serverName);
+      signInClocksRef.current.set(
+        serverName,
+        startSignInTimeout(() => {
+          signInClocksRef.current.delete(serverName);
+          if (!isStaleOp(serverName, token))
+            endTimedOutSignInRef.current(serverName);
+        }),
+      );
+    },
+    [isStaleOp, stopSignInClock],
+  );
 
   const failPendingOAuthConnection = useCallback(
     (errorMessage: string, oauthTrace?: OAuthTrace) => {
@@ -3121,8 +3159,15 @@ export function useServerState({
       state: string | null,
       iss: string | null,
       hostedCallbackContext: ReturnType<typeof getHostedOAuthCallbackContext>,
-      isCancelled: () => boolean = () => false,
+      isCallerCancelled: () => boolean = () => false,
     ) => {
+      // Set when the exchange starts. Cancel, the sign-in timeout and a newer
+      // connect each advance the server's op token, and every write after
+      // the exchange yields to them.
+      let claim: { name: string; token: number } | undefined;
+      const isCancelled = () =>
+        isCallerCancelled() ||
+        (claim !== undefined && isStaleOp(claim.name, claim.token));
       const finishDiagnostic = startDesktopOperation("oauth_callback");
       const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
       const isHostedProjectCallback =
@@ -3192,6 +3237,10 @@ export function useServerState({
         const callbackServer = connectingName
           ? effectiveServers[connectingName]
           : undefined;
+        if (connectingName) {
+          claim = { name: connectingName, token: nextOpToken(connectingName) };
+          stopSignInClock(connectingName);
+        }
         if (connectingName && callbackServer)
           dispatch({
             type: "CONNECT_REQUEST",
@@ -3627,6 +3676,7 @@ export function useServerState({
       useLocalFallback,
       withProjectConnectionDefaults,
       effectiveServers,
+      stopSignInClock,
     ],
   );
 
@@ -3670,6 +3720,40 @@ export function useServerState({
       ? localStorage.getItem(`mcp-oauth-issued-state-${pendingServer}`)
       : null;
     if (oauthCallbackHandledRef.current.has(attempt)) return;
+    // The issued state names the attempt that owns the pending key, the
+    // return hash and the hosted context. A callback carrying another state
+    // belongs to an attempt that was cancelled, timed out or replaced, and
+    // must not write to any of them. Read from storage so this holds after a
+    // renderer reload.
+    const wasAbandoned = Boolean(code || error) && takeAbandonedSignIn(state);
+    const newerAttemptOwnsKey =
+      Boolean(code || error) &&
+      !(hostedOAuthCallbackContext && !isHostedProjectCallback) &&
+      issuedState !== null &&
+      issuedState !== state;
+    if (wasAbandoned || newerAttemptOwnsKey) {
+      oauthCallbackHandledRef.current.add(attempt);
+      consumeOAuthCallbackParams(callbackAttempt);
+      // Back to where the newer attempt, if any, started; its return hash
+      // stays for its own callback.
+      navigateApp(
+        newerAttemptOwnsKey && hostedOAuthCallbackContext?.returnPath
+          ? resolveHostedOAuthReturnPath(hostedOAuthCallbackContext)
+          : restorePathAfterOAuthCallback(
+              window.location.pathname,
+              (newerAttemptOwnsKey &&
+                localStorage.getItem("mcp-oauth-return-hash")) ||
+                "",
+            ),
+        { replace: true },
+      );
+      toast.error(
+        newerAttemptOwnsKey
+          ? REPLACED_SIGN_IN_MESSAGE
+          : ABANDONED_SIGN_IN_MESSAGE,
+      );
+      return;
+    }
     if (isHostedProjectCallback && (code || error)) {
       const access = checkProjectOAuthAccess(
         hostedOAuthCallbackContext,
@@ -3677,8 +3761,6 @@ export function useServerState({
       );
       if (access === "wait") return;
       if (access !== "allow") {
-        // A delayed result must not discard a newer authorization attempt.
-        if (issuedState && issuedState !== state) return;
         oauthCallbackHandledRef.current.add(attempt);
         recoverProjectOAuth(hostedOAuthCallbackContext, access, state);
         return;
@@ -4307,6 +4389,7 @@ export function useServerState({
               useOAuth: true,
             } as ServerWithName,
           });
+          startSignInClock(formData.name, token);
 
           const oauthInputs = await resolveOAuthInitiationInputs(formData);
           const existingServer = appState.servers[formData.name];
@@ -4627,6 +4710,7 @@ export function useServerState({
       isStaleOp,
       nextOpToken,
       requestAutoOAuthAuthorization,
+      startSignInClock,
     ],
   );
 
@@ -5507,7 +5591,7 @@ export function useServerState({
   // Used by host-switch auto-disconnect, where we want to drop the runtime
   // connection but keep the server entry intact so the user can re-connect
   // (or another host can require it) without re-adding the server.
-  const handleRuntimeDisconnect = useCallback(
+  const abandonConnectAttempt = useCallback(
     (serverName: string) => {
       // Invalidate any connect/reconnect that is still awaiting I/O. Without
       // this, a late completion can overwrite this disconnect with success or
@@ -5516,15 +5600,31 @@ export function useServerState({
       if (queuedScope)
         serverCheckQueue.cancelServer(queuedScope.projectId, serverName);
       nextOpToken(serverName);
+      stopSignInClock(serverName);
       clearAutoOAuthEscalation(serverName);
+      rememberAbandonedSignIn(serverName);
       clearPendingOAuthAttempt(serverName);
       if (readHostedOAuthPendingMarker()?.serverName === serverName) {
         clearHostedOAuthPendingState();
       }
+    },
+    [clearAutoOAuthEscalation, nextOpToken, stopSignInClock],
+  );
+  const handleRuntimeDisconnect = useCallback(
+    (serverName: string) => {
+      abandonConnectAttempt(serverName);
       dispatch({ type: "DISCONNECT", name: serverName });
     },
-    [clearAutoOAuthEscalation, dispatch, nextOpToken],
+    [abandonConnectAttempt, dispatch],
   );
+  endTimedOutSignInRef.current = (serverName) => {
+    abandonConnectAttempt(serverName);
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: serverName,
+      error: SIGN_IN_TIMED_OUT_MESSAGE,
+    });
+  };
 
   const cleanupServerLocalArtifacts = useCallback((serverName: string) => {
     // Slice 5: env removal handled by Convex deleteServer; only OAuth local
@@ -5911,7 +6011,7 @@ export function useServerState({
         }
 
         if (!options?.connectionIntent) clearOAuthData(serverName);
-        if (!options?.connectionIntent)
+        if (!options?.connectionIntent) {
           dispatch({
             type: "UPSERT_SERVER",
             name: serverName,
@@ -5923,6 +6023,8 @@ export function useServerState({
               useOAuth: true,
             },
           });
+          startSignInClock(serverName, token);
+        }
         let oauthResult: Awaited<ReturnType<typeof initiateOAuth>>;
         try {
           if (!options?.connectionIntent) await deleteServer(serverName);
@@ -6263,6 +6365,7 @@ export function useServerState({
               useOAuth: true,
             },
           });
+          startSignInClock(serverName, token);
         },
       };
       try {
@@ -6276,6 +6379,7 @@ export function useServerState({
             // orchestrator treats a tokenless auto server as
             // ready-unauthenticated instead of redirecting.
             interactiveOAuthConfirmed: autoInteractiveConfirmed,
+            shouldContinue: () => !isStaleOp(serverName, token),
           },
         );
         if (authResult.kind === "redirect") {
@@ -6475,6 +6579,7 @@ export function useServerState({
       isStaleOp,
       nextOpToken,
       requestAutoOAuthAuthorization,
+      startSignInClock,
     ],
   );
 
