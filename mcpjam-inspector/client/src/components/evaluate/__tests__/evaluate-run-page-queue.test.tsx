@@ -120,7 +120,11 @@ function renderPairingCards(
   return render(
     <RunVerdictHero
       view={{
-        ...buildRunVerdictHero({ run, iterations }),
+        ...buildRunVerdictHero({
+          run,
+          iterations,
+          decision: { status: "disabled", summary: null, diagnostics: [] },
+        }),
         pairings: buildHeroPairings({
           targets,
           previousLaunch: null,
