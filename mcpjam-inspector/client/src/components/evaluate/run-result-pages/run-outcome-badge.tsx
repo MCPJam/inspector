@@ -1,4 +1,5 @@
 import { Badge } from "@mcpjam/design-system/badge";
+import { cn } from "@mcpjam/design-system/cn";
 import {
   Check,
   CircleAlert,
@@ -31,10 +32,23 @@ const appearance: Record<string, typeof inactive> = {
   },
 };
 
-export function RunOutcomeBadge({ result }: { result: string }) {
+export function RunOutcomeBadge({
+  result,
+  size = "compact",
+}: {
+  result: string;
+  size?: "compact" | "header";
+}) {
   const { icon: Icon, tone } = appearance[result] ?? inactive;
   return (
-    <Badge variant="outline" className={tone} data-result={result}>
+    <Badge
+      variant="outline"
+      className={cn(
+        tone,
+        size === "header" && "gap-1.5 py-1 text-sm [&>svg]:size-3.5",
+      )}
+      data-result={result}
+    >
       <Icon aria-hidden />
       {outcomeLabel(result)}
     </Badge>

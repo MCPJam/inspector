@@ -22,8 +22,6 @@ import {
   average,
   compactMetric,
   formatCostOrDash,
-  formatRelativeTime,
-  formatRunId,
   iterationLatencyP50,
   iterationLatencyP95,
   runClientLogo,
@@ -49,6 +47,7 @@ import { cellStatus, type CellStatus } from "./run-queue-model";
 import { CellResults } from "./run-results-cell";
 import { RunReviewQueue, type RunCaseLinkProps } from "./run-review-queue";
 import { CaseIterations } from "./run-result-pages/case-iterations";
+import { IterationHeaderFacts } from "./run-result-pages/iteration-header-facts";
 import { IterationReport } from "./run-result-pages/iteration-report";
 import { iterationOutcome } from "./run-result-pages/outcome";
 import { RunOutcomeBadge } from "./run-result-pages/run-outcome-badge";
@@ -685,6 +684,7 @@ function IterationDrawer({
   onBack: () => void;
   onEditEvaluator?: () => void;
 }) {
+  const runName = suiteName ?? target.run.name;
   return (
     <>
       <EvalInspectHeader
@@ -696,16 +696,12 @@ function IterationDrawer({
         }
         onBack={onBack}
         backAriaLabel="Back to test case iterations"
-        title={`#${iterationNumber} ${suiteName ?? target.run.name ?? "Run"}`}
-        badge={<RunOutcomeBadge result={iterationOutcome(iteration)} />}
+        title={`Iteration #${iterationNumber}${runName ? ` of ${runName}` : ""}`}
+        badge={
+          <RunOutcomeBadge result={iterationOutcome(iteration)} size="header" />
+        }
         description={
-          <>
-            {target.client} · {target.model} ·{" "}
-            {formatRelativeTime(
-              iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt,
-            )}{" "}
-            · {formatRunId(iteration._id)}
-          </>
+          <IterationHeaderFacts iteration={iteration} target={target} />
         }
       />
       {/* `fill` keeps IterationDetails / TraceViewer in a definite flex

@@ -352,7 +352,9 @@ describe("RunResultPage", () => {
       iterationId: "it2",
     });
     expect(screen.getByRole("heading", { name: "Iteration #1" })).toBeVisible();
-    expect(screen.getByText(/Cursor · gpt/)).toBeVisible();
+    expect(screen.getByText("Cursor")).toBeVisible();
+    expect(screen.getByText("gpt")).toHaveAttribute("data-slot", "badge");
+    expect(screen.getByText("Failed")).toHaveAttribute("data-result", "failed");
     expect(screen.getByTestId("iteration-report")).toHaveTextContent(
       "it2 chain:yes trace:auto",
     );

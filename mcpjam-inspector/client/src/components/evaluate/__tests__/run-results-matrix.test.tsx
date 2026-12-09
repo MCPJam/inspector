@@ -726,8 +726,10 @@ describe("run results matrix", () => {
       drawer.getByRole("button", { name: "Back to test case iterations" }),
     ).toHaveTextContent("Refund order › Run #3");
     expect(
-      drawer.getByRole("heading", { name: "#1 excalidraw" }),
+      drawer.getByRole("heading", { name: "Iteration #1 of excalidraw" }),
     ).toBeVisible();
+    expect(drawer.getByText("Cursor")).toBeVisible();
+    expect(drawer.getByText("gpt")).toHaveAttribute("data-slot", "badge");
     expect(drawer.getByText("Failed")).toBeVisible();
     expect(drawer.getByRole("button", { name: "Scorecard" })).toBeVisible();
   });
