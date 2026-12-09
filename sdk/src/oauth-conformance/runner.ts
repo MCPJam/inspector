@@ -1,4 +1,8 @@
 import { refreshAuthorization } from "../oauth/browser-auth.js";
+import {
+  NEW_OAUTH_CHECK_IDS,
+  isNewCheckId,
+} from "../conformance-new-checks.js";
 import { captureConformanceRun } from "../telemetry.js";
 import {
   captureOpenAIProfile,
@@ -42,14 +46,15 @@ import {
 } from "./checks/oauth-negative.js";
 import { runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
-import {
-  TOKEN_RESPONSE_NO_STORE,
-  gradeTokenResponseNoStore,
-} from "./checks/oauth-token-response-no-store.js";
+import { gradeAuthorizationServerMetadataStatus } from "./checks/oauth-as-metadata-status.js";
 import {
   AUTHORIZATION_RESPONSE_SINGLE_CODE,
   gradeAuthorizationResponseCode,
 } from "./checks/oauth-authorization-response-single-code.js";
+import {
+  TOKEN_RESPONSE_NO_STORE,
+  gradeTokenResponseNoStore,
+} from "./checks/oauth-token-response-no-store.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
@@ -57,6 +62,10 @@ import {
   type RefreshedTokens,
 } from "./checks/oauth-refresh-rotation.js";
 import { runInsufficientScopeCheck } from "./checks/oauth-insufficient-scope.js";
+import {
+  runTokenAudienceCheck,
+  TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
+} from "./checks/oauth-token-audience.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
 import { oauthReadiness } from "./readiness.js";
@@ -531,6 +540,8 @@ export class OAuthConformanceTest {
   private readonly config: NormalizedOAuthConformanceConfig;
   private readonly deps: OAuthConformanceRunnerDependencies;
   private readonly suppressTelemetry: boolean;
+  /** Whether the checks behind the `conformance-new-checks` flag may run. */
+  private readonly newChecks: boolean;
 
   constructor(
     config: OAuthConformanceConfig,
@@ -540,6 +551,7 @@ export class OAuthConformanceTest {
     this.deps = deps;
     // The normalized config drops it, so read it from the caller's config.
     this.suppressTelemetry = config.__suppressTelemetry === true;
+    this.newChecks = config.__newChecks === true;
   }
 
   async run(): Promise<ConformanceResult> {
@@ -553,6 +565,7 @@ export class OAuthConformanceTest {
     let versionVerificationGap: string | undefined;
     let interactiveSession: InteractiveAuthorizationSession | undefined;
     let activeCollector: RunCollector | undefined;
+    let metadataAttempts: HttpHistoryEntry[] = [];
     let redirectUrl: string | undefined;
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
@@ -576,6 +589,10 @@ export class OAuthConformanceTest {
       execute: () => Promise<CheckVerdict | CheckVerdict[]>,
     ) => {
       this.config.signal?.throwIfAborted();
+      // A check behind the flag does not run and leaves no row while it is off.
+      const hidden = (step: StepResult["step"]) =>
+        !this.newChecks && isNewCheckId(step, NEW_OAUTH_CHECK_IDS);
+      if (hidden(fallbackStep)) return;
       const beforeHistory = state.httpHistory?.length ?? 0;
       activeCollector = { attempts: [] };
 
@@ -583,6 +600,7 @@ export class OAuthConformanceTest {
         const verdicts = await execute();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
         for (const outcome of Array.isArray(verdicts) ? verdicts : [verdicts]) {
+          if (hidden(outcome.step)) continue;
           const step = buildStepResult(
             outcome.step,
             outcome.status,
@@ -1064,6 +1082,9 @@ export class OAuthConformanceTest {
         const durationMs = Date.now() - stepStartedAt;
         const logs = (state.infoLogs ?? []).slice(beforeLogs);
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
+        if (startStep === "request_authorization_server_metadata") {
+          metadataAttempts = activeCollector.attempts;
+        }
         activeCollector = undefined;
 
         if (
@@ -1353,6 +1374,31 @@ export class OAuthConformanceTest {
           updateState({ refreshToken: refreshedTokens.refreshToken });
         }
 
+        // Refreshes for another server, then again for this one; the run
+        // keeps this server's tokens.
+        let audienceRefreshToken: string | undefined;
+        let restoredTokens: RefreshedTokens | undefined;
+        await recordOAuthCheck("oauth_token_audience_rejected", async () => {
+          const outcome = await runTokenAudienceCheck({
+            config: gradingConfig,
+            state,
+            trackedRequest,
+          });
+          audienceRefreshToken = outcome.rotatedRefreshToken;
+          restoredTokens = outcome.restoredTokens;
+          return outcome;
+        });
+        if (restoredTokens?.accessToken) {
+          updateState({
+            accessToken: restoredTokens.accessToken,
+            tokenType: restoredTokens.tokenType,
+            expiresIn: restoredTokens.expiresIn,
+          });
+        }
+        if (audienceRefreshToken) {
+          updateState({ refreshToken: audienceRefreshToken });
+        }
+
         // Last of the checks: it refreshes the token, and a server that
         // rotates refresh tokens spends the run's old one on that refresh.
         let rotatedRefreshToken: string | undefined;
@@ -1477,6 +1523,26 @@ export class OAuthConformanceTest {
       );
     }
 
+    if (
+      this.config.oauthConformanceChecks &&
+      !notApplicableReason &&
+      !steps.some((step) => step.step === "oauth_token_audience_rejected")
+    ) {
+      steps.push(
+        wireVersion === "2025-03-26"
+          ? buildSkippedStepResult(
+              "oauth_token_audience_rejected",
+              "not-applicable",
+              TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
+            )
+          : buildSkippedStepResult(
+              "oauth_token_audience_rejected",
+              "could-not-run",
+              "An earlier step failed, so this check did not run. Fix that step and run again.",
+            ),
+      );
+    }
+
     // The checks above run only when every step of the flow passed. When the
     // user asked for this one (a tool and a scope are set) and a step failed,
     // report that it could not run instead of leaving no row at all.
@@ -1494,6 +1560,16 @@ export class OAuthConformanceTest {
           "could-not-run",
           "An earlier step failed, so this check did not run. Fix that step and run again.",
         ),
+      );
+    }
+
+    if (this.config.oauthConformanceChecks) {
+      gradeAuthorizationServerMetadataStatus(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts,
       );
     }
 

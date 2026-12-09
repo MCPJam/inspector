@@ -34,6 +34,7 @@ export const OAUTH_CHECK_FEATURES = {
   // resource_metadata parameter is graded by the next check.
   oauth_unauthenticated_challenge: ["auth.oauth"],
   oauth_resource_metadata_challenge: ["auth.resource-metadata-challenge"],
+  oauth_as_metadata_status: ["auth.as-metadata"],
   oauth_as_endpoints_https: "excluded",
   oauth_stale_session_rejection: ["transport-behavior.session-expiry"],
   // Grades the status code alone. `auth.step-up` also needs the
@@ -42,4 +43,9 @@ export const OAUTH_CHECK_FEATURES = {
   // Refresh token rotation is an authorization server rule with no feature
   // row of its own.
   oauth_refresh_token_rotation: "excluded",
+  // Intended to have no effect while S572 is unscored: the canvas builds its
+  // evidence from the backend's check digest, which drops pending rows, so a
+  // Fail here does not reach "Token audience validation" until the row is
+  // promoted to scored.
+  oauth_token_audience_rejected: ["auth.token-validation"],
 } as const satisfies OAuthCheckFeatureMap;

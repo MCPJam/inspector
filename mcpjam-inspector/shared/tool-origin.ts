@@ -19,11 +19,20 @@ export function harnessToolOrigin(input: {
   rawToolName: string;
   toolName: string;
   serverId?: string;
+  /**
+   * The harness's own id. A harness names its own tools `mcp__<id>__…` (Codex
+   * lists and reads MCP resources that way), so such a name with no server is
+   * the client's tool, not a server's.
+   */
+  harnessId?: string;
   hostTools: Record<string, unknown>;
   nativeTools: readonly { key: string; name?: string; commonName?: string }[];
 }): ToolOrigin {
   const { rawToolName, toolName, serverId, hostTools, nativeTools } = input;
-  if (serverId || rawToolName.startsWith("mcp__")) return "mcp";
+  if (serverId) return "mcp";
+  if (input.harnessId && rawToolName.startsWith(`mcp__${input.harnessId}__`))
+    return "native";
+  if (rawToolName.startsWith("mcp__")) return "mcp";
   const hostTool = hostTools[rawToolName];
   if (hostTool && typeof hostTool === "object") {
     const origin = toolOrigin(rawToolName, hostTool);

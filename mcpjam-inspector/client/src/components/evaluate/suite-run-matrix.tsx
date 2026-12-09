@@ -1,6 +1,7 @@
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useConvex, useConvexAuth, useQuery } from "convex/react";
+import { CircleAlert } from "lucide-react";
 import { useHostList, type HostListItem } from "@/hooks/useClients";
 import { useAvailableModels } from "@/hooks/use-available-models";
 import {
@@ -14,6 +15,7 @@ import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { useEvalComposeCapable } from "@/components/environment-composer/use-eval-compose-capable";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { ServerPicker } from "@/components/hosts/server-picker";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Label } from "@mcpjam/design-system/label";
 import { RadioGroup, RadioGroupItem } from "@mcpjam/design-system/radio-group";
 import {
@@ -29,6 +31,7 @@ import {
   dedupeModelTargets,
   environmentModelTarget,
   modelTarget,
+  modelTargetKey,
   type ModelTarget,
 } from "@/lib/model-target";
 import {
@@ -56,6 +59,13 @@ import {
   type SuiteRunReviewProps,
 } from "./suite-run-review";
 import { runPreflight, useSuiteRunPreflight } from "./suite-run-preflight";
+import { useSuiteRunModelDraft } from "./use-suite-run-model-draft";
+import {
+  deriveInheritedEnvironment,
+  replaceRunModelSelection,
+  useRunClientDefaults,
+  type RunModelSelection,
+} from "./suite-run-inherited-model";
 import { SuiteRunVenues } from "./suite-run-venues";
 import { useLocalHarnessEvalVenues } from "./use-local-harness-eval-venues";
 import { asLocalHarnessClientId, type LocalHarnessClientId } from "@/lib/local-harness-consent";
@@ -132,7 +142,7 @@ const NO_REPORTED_MODEL = "n/a";
 export function suiteCaseModels(
   suite: Pick<EvalSuite, "defaultConfig">,
   cases: readonly Pick<EvalCase, "models" | "steps" | "promptTurns">[],
-  runnable: ReadonlySet<string>,
+  runnable: ReadonlySet<string> | undefined,
 ): ModelSelection {
   const targets: ModelTarget[] = [];
   let promptCaseWithoutModel = false;
@@ -156,7 +166,7 @@ export function suiteCaseModels(
   if (promptCaseWithoutModel && suite.defaultConfig?.modelId)
     targets.push({ modelId: suite.defaultConfig.modelId });
   const explicitTargets = dedupeModelTargets(
-    targets.filter((target) => runnable.has(target.modelId)),
+    runnable ? targets.filter((target) => runnable.has(target.modelId)) : targets,
   );
   return explicitTargets.length
     ? { includeClientDefaults: false, explicitTargets }
@@ -219,7 +229,7 @@ export function seedSuiteRunMatrix(
     "hostId" | "hostConfigId" | "ownerScope"
   >[],
   projectDefaultHostConfigId: string | null | undefined,
-  runnable: ReadonlySet<string>,
+  runnable: ReadonlySet<string> | undefined,
 ): Record<string, ModelSelection> {
   const models = suiteCaseModels(suite, cases, runnable);
   return Object.fromEntries(
@@ -261,7 +271,7 @@ export async function inEnvironmentBatches<T, R>(
 export function planRunMatrix(
   suite: SuiteRunReviewProps["suite"],
   environments: Environments,
-  selections: Record<string, ModelSelection>,
+  selections: Record<string, RunModelSelection>,
   options: {
     /**
      * The backend derives one-run cells from the stored source
@@ -275,6 +285,7 @@ export function planRunMatrix(
     modelSelections?: boolean;
     /** A suite without environments: the server group its cells run on. */
     group?: string | null;
+    inheritedOverrides?: Record<string, Required<ModelTarget> | undefined>;
   } = {},
 ): PlannedCombination[] {
   const attached = (suite.environmentIds ?? []).map((id) => {
@@ -308,19 +319,39 @@ export function planRunMatrix(
         picked,
         efforts: options.modelSelections === true,
       });
-      if (existing.length)
-        return existing.map((environment) => ({
-          environmentId: environment.environmentId,
-          stack: { hostId, modelId },
-          missingGroup: lacksServerSource(environment),
-        }));
+      const inherited = !target ? options.inheritedOverrides?.[hostId] : undefined;
+      const reused = existing.map((environment) => ({
+        environmentId: environment.environmentId,
+        stack: { hostId, modelId },
+        missingGroup: lacksServerSource(environment),
+      }));
+      const replacement =
+        target?.selection?.source === "org" &&
+        modelTargetKey(target) === selection.inheritedReplacementKey
+          ? { modelId: target.modelId, selection: target.selection }
+          : inherited;
+      const originals = target && replacement
+        ? attached.filter((env) => env.hostId === hostId && !env.modelId)
+        : existing;
+      if (options.lossless && replacement && originals.length) {
+        return [
+          ...(target ? reused : []),
+          ...originals.map((environment) => ({
+            ...deriveInheritedEnvironment(environment, replacement),
+            missingGroup: lacksServerSource(environment),
+          })),
+        ];
+      }
+      if (reused.length) return reused;
       const onHost = attached.filter(
         (environment) => environment.hostId === hostId,
       );
       const bare = {
         hostId,
-        ...(modelId ? { modelId } : {}),
-        ...(pickedSelection ? { modelSelection: pickedSelection } : {}),
+        ...(modelId || inherited ? { modelId: modelId ?? inherited?.modelId } : {}),
+        ...(pickedSelection || inherited?.selection
+          ? { modelSelection: pickedSelection ?? inherited?.selection }
+          : {}),
       };
       const choice = chooseTemplate(
         (onHost.length ? onHost : attached) as ProjectEnvironmentView[],
@@ -358,8 +389,8 @@ export function planRunMatrix(
               expectedRevision: choice.source.revision,
               overrides: {
                 hostId,
-                modelId: modelId ?? null,
-                ...(pickedSelection ? { modelSelection: pickedSelection } : {}),
+                modelId: bare.modelId ?? null,
+                ...(bare.modelSelection ? { modelSelection: bare.modelSelection } : {}),
               },
             },
             missingGroup: lacksServerSource(choice.composition),
@@ -436,9 +467,10 @@ export function ConfiguredSuiteRunReview(
   reviewProps: SuiteRunReviewProps & { projectId: string },
 ) {
   const { suite, cases, projectId, environments = [] } = reviewProps;
+  const serverGroupId = useId();
   const { isAuthenticated } = useConvexAuth();
   const { hosts, isLoading } = useHostList({ isAuthenticated, projectId });
-  const { availableModels, modelSelectionsSupported } = useAvailableModels({
+  const { availableModels, modelSelectionsSupported, requireOrgKeys, pending: modelsPending } = useAvailableModels({
     projectId,
     harnessTargets: hosts.map((host) => ({ harnessId: effectiveHarnessId(host) ?? "" })),
   });
@@ -449,9 +481,6 @@ export function ConfiguredSuiteRunReview(
   const lossless = capabilities?.environmentDerivation === true;
   const ensure = useEnsureAdhocEnvironments();
   const convex = useConvex();
-  const [draft, setDraft] = useState<Record<string, ModelSelection> | null>(
-    null,
-  );
   // A suite WITHOUT environments (made before "Where it runs", or reported by
   // an SDK) runs one-run cells composed here: a server group, clients and
   // models. The suite itself is never changed.
@@ -508,17 +537,23 @@ export function ConfiguredSuiteRunReview(
   const [pickedGroup, setPickedGroup] = useState<string | null>(null);
   const [runSaved, setRunSaved] = useState(false);
   const [savedId, setSavedId] = useState<string>();
-  const selections =
-    draft ??
-    (withoutSetups
+  const [selections, setDraft] = useSuiteRunModelDraft(
+    reviewProps.caseTitle === undefined
+      ? `mcpjam:eval-run-models:v3:${projectId}:${suite._id}`
+      : null,
+    withoutSetups
       ? seedSuiteRunMatrix(
           suite,
           cases,
           hosts,
           projectDefault?.id,
-          new Set(availableModels.map((model) => String(model.id))),
+          requireOrgKeys && !sdkSuite
+            ? undefined
+            : new Set(availableModels.map((model) => String(model.id))),
         )
-      : seedRunMatrix(suite, environments));
+      : seedRunMatrix(suite, environments),
+    isLoading ? undefined : new Set(hosts.map((host) => host.hostId)),
+  );
   const group = withoutSetups
     ? (pickedGroup ?? seedSuiteRunGroup(suite, groups))
     : null;
@@ -526,12 +561,19 @@ export function ConfiguredSuiteRunReview(
     (id) =>
       !environments.some((environment) => environment.environmentId === id),
   );
+  const defaults = useRunClientDefaults(selections, availableModels, {
+    enabled: requireOrgKeys && !modelFree,
+    canOverride: modelSelectionsSupported &&
+      capabilities?.ephemeralEnvironmentLaunch === true &&
+      (withoutSetups || lossless),
+  });
   const plan = unresolved || useSavedSetup
     ? []
     : planRunMatrix(suite, environments, selections, {
         lossless,
         modelSelections: modelSelectionsSupported,
         group,
+        inheritedOverrides: defaults.overrides,
       });
   const blockedCell = plan.find((item) => item.blocked)?.blocked ?? null;
   // Start is refused for any cell that would connect no servers: a new cell
@@ -574,8 +616,14 @@ export function ConfiguredSuiteRunReview(
   // environments, the server group picked here.
   const props = {
     ...reviewProps,
+    onClose: (options?: { preserveDraft: boolean }) => {
+      if (!options?.preserveDraft) setDraft(null);
+      reviewProps.onClose();
+    },
     preflight: useSuiteRunPreflight({
       ...reviewProps,
+      hostSelections: defaults.hostSelections,
+      editableModels: capable && !useSavedSetup && !ownLaunch && !runInSaved,
       ...(!useSavedSetup && !withoutSetups
         ? { planned: plannedPreflight(plan, environments) }
         : useSavedSetup || (!capable && !pending) || ownLaunch
@@ -637,11 +685,28 @@ export function ConfiguredSuiteRunReview(
     (capabilities === undefined ||
       groupsLoading ||
       (defaultClientQueried && projectDefault === undefined));
+  const serverGroupError =
+    withoutSetups && !loadingSetups && !runInSaved && missingGroup
+      ? "Pick a server group to run this suite."
+      : null;
+  const serverGroupErrorId = `${serverGroupId}-error`;
+  const unavailableClientIds = [...defaults.failed, ...defaults.missing];
+  const failedClients = defaults.failed.map((id) =>
+    hosts.find((host) => host.hostId === id)?.name ?? "a selected client",
+  );
+  const clientLoadProblem = runInSaved
+    ? null
+    : failedClients.length
+      ? `Couldn't load client settings for ${failedClients.join(", ")}. Reopen run setup or choose another client.`
+      : defaults.missing.length
+        ? "A selected client is no longer available. Choose another client."
+        : null;
   const blocked =
     props.disabledReason ??
-    (isLoading || pending || unresolved || loadingSetups
+    (isLoading || pending || modelsPending || unresolved || loadingSetups ||
+      (!runInSaved && defaults.loading)
       ? "Loading clients and models…"
-      : runInSaved
+      : clientLoadProblem ?? (runInSaved
         ? savedEnvironment
           ? venues.startBlockedReason
           : "Pick the environment to run this suite in."
@@ -653,9 +718,9 @@ export function ConfiguredSuiteRunReview(
               ? blockedCell
               : missingGroup
                 ? withoutSetups
-                  ? "Pick a server group to run this suite."
+                  ? null
                   : "A selected client has no server group, so its run would connect no servers. Pick a server group in suite settings."
-                : venues.startBlockedReason);
+                : venues.startBlockedReason));
   const startMatrix: SuiteRunReviewProps["onStart"] = async (_, options) => {
     const missing = plan.filter((item) => !item.environmentId);
     if (missing.length) {
@@ -732,6 +797,8 @@ export function ConfiguredSuiteRunReview(
       {...props}
       disabledReason={blocked}
       matrix={{
+        needsModelChoice: !runInSaved && plan.some(({ stack }) =>
+          !stack.modelId && defaults.rows[stack.hostId] === null),
         targets: (runInSaved
           ? savedEnvironment
             ? [savedEnvironment]
@@ -748,7 +815,8 @@ export function ConfiguredSuiteRunReview(
             : plan[index].environmentId,
         })),
         count: runInSaved ? (savedEnvironment ? 1 : 0) : plan.length,
-        signature: JSON.stringify([selections, group, runInSaved, savedId]),
+        fieldBlocked: Boolean(serverGroupError),
+        signature: JSON.stringify([selections, defaults.overrides, group, runInSaved, savedId]),
         render: (starting) => (
           <div className="space-y-5">
             {sdkSuite ? (
@@ -771,7 +839,7 @@ export function ConfiguredSuiteRunReview(
               <>
                 {withoutSetups ? (
                   <div className="space-y-1.5">
-                    <p className="text-sm font-medium">Servers</p>
+                    <Label htmlFor={serverGroupId}>Servers</Label>
                     <ServerPicker
                       projectId={projectId}
                       value={group}
@@ -782,8 +850,25 @@ export function ConfiguredSuiteRunReview(
                       inModal
                       disabled={starting || loadingSetups}
                       emptyTriggerLabel="Pick a server group"
+                      triggerId={serverGroupId}
                       triggerTestId="suite-run-server-group"
+                      aria-invalid={serverGroupError ? true : undefined}
+                      aria-describedby={
+                        serverGroupError ? serverGroupErrorId : undefined
+                      }
                     />
+                    {serverGroupError && (
+                      <FieldError
+                        id={serverGroupErrorId}
+                        className="flex items-start gap-1.5 text-xs text-foreground"
+                      >
+                        <CircleAlert
+                          aria-hidden
+                          className="mt-0.5 size-3 shrink-0 text-destructive"
+                        />
+                        {serverGroupError}
+                      </FieldError>
+                    )}
                   </div>
                 ) : null}
                 <EvalTargetMatrix
@@ -792,6 +877,9 @@ export function ConfiguredSuiteRunReview(
                   modelSelection={undefined}
                   modelSelectionsByHost={selections}
                   availableModels={availableModels}
+                  inheritedModels={defaults.rows}
+                  inheritedOverrides={defaults.overrides}
+                  unreadableClients={unavailableClientIds}
                   maxTargets={MAX_SUITE_ENVIRONMENTS}
                   projectId={projectId}
                   disabled={
@@ -809,8 +897,17 @@ export function ConfiguredSuiteRunReview(
                       ),
                     )
                   }
-                  onModelSelectionChange={(hostId, selection) =>
-                    setDraft({ ...selections, [hostId]: selection })
+                  onModelSelectionChange={(hostId, selection, edit) =>
+                    setDraft({
+                      ...selections,
+                      [hostId]: requireOrgKeys
+                        ? replaceRunModelSelection(
+                            selections[hostId],
+                            selection,
+                            edit,
+                          )
+                        : selection,
+                    })
                   }
                   onRemoveClient={(hostId) =>
                     setDraft(

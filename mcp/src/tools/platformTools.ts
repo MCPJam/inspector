@@ -124,6 +124,7 @@ import {
   deleteExportDestinationOperation,
   testExportDestinationOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
   listEvalRunIterationsOperation,
@@ -209,6 +210,7 @@ import {
   cancelGoalRunOperation,
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
   planSwarmRunOperation,
   launchSwarmRunOperation,
   launchSwarmRunKeyedInput,
@@ -565,6 +567,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   testExportDestinationOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
 
   // ── Swarms and user testing ─────────────────────────────────────────────
   //
@@ -611,6 +614,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   cancelGoalRunOperation,
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
   planSwarmRunOperation,
   launchSwarmRunOperation,
   stopSwarmRunOperation,

@@ -337,6 +337,10 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#token-handling`,
     modern: `${MODERN_AUTHORIZATION}#token-handling`,
   },
+  oauth_token_audience_rejected: {
+    legacy: `${LEGACY_AUTHORIZATION}#token-audience-binding-and-validation`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#token-audience-binding-and-validation`,
+  },
   oauth_token_validated_before_processing: {
     legacy: `${LEGACY_AUTHORIZATION}#access-token-privilege-restriction`,
     modern: `${MODERN_AUTHORIZATION}/security-considerations#access-token-privilege-restriction`,
@@ -361,6 +365,7 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
   },
+  oauth_as_metadata_status: everyEra("https://www.rfc-editor.org/rfc/rfc8414#section-3.2"),
   oauth_as_endpoints_https: {
     legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
     modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,
