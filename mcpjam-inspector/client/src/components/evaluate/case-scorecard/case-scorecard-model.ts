@@ -282,7 +282,8 @@ export const OBJECTIVE_MODE_SCORE_CAP = 0.85;
 export function inactiveJudgeReason(judge: JudgeFacts): string | undefined {
   if (judge.runsForCase) return undefined;
   if (judge.suiteMode === "off") return "Judge is off for this suite.";
-  if (judge.suiteMode === "unknown") return "Judge settings are unavailable.";
+  if (judge.suiteMode === "unknown")
+    return "Open suite settings to check whether the judge is enabled.";
   if (judge.skippedForCase) return "Judge is skipped for this case.";
   return "No AI grading. Add an expected outcome to grade this case.";
 }
