@@ -313,6 +313,19 @@ function exceptionSentence(parts: string[]): string {
  * in words, every count by kind, and a bar splitting the applicable checks by
  * outcome.
  */
+/**
+ * Every check in the run or suite is left out of the score: the checks
+ * finished, but there is nothing to score, so "incomplete" would misread it.
+ */
+export function onlyUnscoredChecks(score: ScoreSummary | undefined): boolean {
+  return (
+    score !== undefined &&
+    score.score === null &&
+    (score.pending ?? 0) > 0 &&
+    score.passed + score.failed + score.couldNotRun === 0
+  );
+}
+
 export function OverallScoreCard({
   score,
   serverName,
@@ -396,6 +409,9 @@ export function OverallScoreCard({
       score.couldNotRun === missingInputs
     ) {
       return `Incomplete. ${inputSentence}`;
+    }
+    if (onlyUnscoredChecks(score)) {
+      return "Finished. None of the checks in this run counts toward the score, so there is no score.";
     }
     if (!scored) {
       // A run that ended before any check was scored, such as one that timed

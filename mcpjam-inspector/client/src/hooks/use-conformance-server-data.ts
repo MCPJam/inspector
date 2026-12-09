@@ -14,6 +14,7 @@ import {
   type StoredConformanceProbes,
 } from "@/shared/conformance-stored-probes";
 import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
+import { useNewChecksEnabled } from "@/components/conformance/conformance-catalogs";
 
 export type ConformanceDefaults = {
   selection: ConformanceSelection;
@@ -57,6 +58,7 @@ export function useConformanceServerData({
   const [requested, setRequested] = useState<
     ReadonlyMap<string, { projectId: string; serverId: string }>
   >(() => new Map());
+  const newChecks = useNewChecksEnabled();
   const [snapshots, setSnapshots] = useState<
     ReadonlyMap<string, ServerSettingsRow | null>
   >(() => new Map());
@@ -100,7 +102,7 @@ export function useConformanceServerData({
       decoded = decodeStoredProbes(row?.defaultInputs);
       if (decoded instanceof Error) continue;
     }
-    defaults.set(name, storedSelection(row));
+    defaults.set(name, storedSelection(row, newChecks));
     inputs.set(name, decoded);
     if (row?.runTimeoutSeconds !== undefined) timeouts.set(name, row.runTimeoutSeconds);
   }
@@ -118,11 +120,11 @@ export function useConformanceServerData({
       if (inputs instanceof Error) throw inputs;
       setSnapshots((prev) => new Map(prev).set(key, row));
       return {
-        selection: storedSelection(row),
+        selection: storedSelection(row, newChecks),
         inputs,
       };
     },
-    [client, projectId, serversByName, serversLoading],
+    [client, projectId, serversByName, serversLoading, newChecks],
   );
   const saveTimeout = useCallback(async (serverName: string, seconds: number | null) => {
     const serverId = serversByName.get(serverName);
