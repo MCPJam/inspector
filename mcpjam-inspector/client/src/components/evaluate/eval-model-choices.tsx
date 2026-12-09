@@ -291,9 +291,11 @@ export function EvalModelChoices({
       {choices.map(({ key, model, inherited, target }) => {
         const effort = selectionReasoningEffort(target?.selection);
         const disallowed = isOrgKeysDisallowedRow(model);
-        const removeLabel = disallowed
-          ? `Remove unavailable model ${model.name}${effort ? `, ${reasoningEffortLabel(effort)}` : ""}`
-          : `Remove ${model.name} model`;
+        const modelLabel = disallowed
+          ? `unavailable model ${model.name}`
+          : `${model.name} model`;
+        const effortSuffix = effort ? `, ${reasoningEffortLabel(effort)}` : "";
+        const removeLabel = `Remove ${modelLabel}${effortSuffix}`;
         return (
           <div key={key} className="flex min-w-0 items-start">
             <ModelSelector
