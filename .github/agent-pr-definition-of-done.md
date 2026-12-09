@@ -19,6 +19,6 @@ Draft for the Poteto pilot. Gabriel (`olartgabo`) owns the pilot and this docume
 | Performance change | Before and after measurements from the same workload and environment. Include the input, command, and metric so a reviewer can repeat the comparison. |
 | CI, lint, or architectural guard | A passing example and a known violation that the guard rejects. Include the diagnostic and the command that produced it. |
 | Refactor or dependency change | Targeted test results for the consumers or behavior most likely to regress. |
-| Documentation only | `git diff --check origin/main...HEAD` and confirmation that the changed links and commands resolve or run as written. |
+| Documentation only | `git diff --check origin/<base>...HEAD`, where `<base>` is the PR's base branch, and confirmation that the changed links and commands resolve or run as written. |
 
 Use the rows that apply to the change. One artifact can cover several criteria if the PR points reviewers to the relevant steps or timestamps. For a generated test, record the seed and replay command for any failure used as evidence. Use sanitized captures and logs so the evidence can be shared with reviewers.
