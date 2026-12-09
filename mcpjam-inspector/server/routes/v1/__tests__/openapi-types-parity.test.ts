@@ -233,6 +233,7 @@ const PAIRS: Readonly<Record<string, string>> = {
   SwarmRunPlanProblem: "PlatformSwarmRunPlanProblem",
   SwarmRunPlannedGoal: "PlatformSwarmRunPlannedGoal",
   SwarmRunPlan: "PlatformSwarmRunPlan",
+  JudgeSpendEstimate: "PlatformJudgeSpendEstimate",
   SwarmRunStoppedRun: "PlatformSwarmRunStoppedRun",
   SwarmRunStopped: "PlatformSwarmRunStopped",
 
