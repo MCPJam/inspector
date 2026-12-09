@@ -588,6 +588,7 @@ export function ShareUsageThreadDetail({
       },
       toolResultDisplay:
         thread?.sourceType === "scenario" ? "attached-to-tool" : "sibling-text",
+      showClientRefusals: thread?.sourceType === "swarm",
       hideInternalScreenshotCalls,
     });
     return {

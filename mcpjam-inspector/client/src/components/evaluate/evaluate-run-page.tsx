@@ -293,6 +293,7 @@ export function EvaluateRunPage({
               <ProjectLinkShareButton
                 target={{
                   projectId: run.projectId ?? launchReview?.projectId,
+                  resourceType: "eval run",
                   resourceName: [
                     suiteName,
                     run.runNumber

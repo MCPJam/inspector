@@ -9,8 +9,13 @@ import {
   CODE_EVALUATORS_UNAVAILABLE,
   CODE_EVALUATOR_RULES_FOR_MCPJAM,
 } from "@/shared/local-eval-venue";
+import type { MockRunSignInRefusal } from "@/shared/mock-sign-in-refusal";
 
-type WithReason = Error & { reason?: string; rule?: string };
+type WithReason = Error & {
+  reason?: string;
+  rule?: string;
+  mockSignIn?: MockRunSignInRefusal;
+};
 
 export class EvalServerConnectionError extends Error {
   constructor(
@@ -27,12 +32,15 @@ const MCPJAM_ORIGIN =
   (import.meta.env.VITE_MCPJAM_HOSTED_ORIGIN as string | undefined)?.replace(/\/+$/, "") ||
   MCPJAM_HOSTED_APP_ORIGIN;
 
-export function launchReasonOf(error: unknown): { reason?: string; rule?: string } {
+export function launchReasonOf(
+  error: unknown,
+): Pick<WithReason, "reason" | "rule" | "mockSignIn"> {
   if (!(error instanceof Error)) return {};
-  const { reason, rule } = error as WithReason;
+  const { reason, rule, mockSignIn } = error as WithReason;
   return {
     ...(typeof reason === "string" ? { reason } : {}),
     ...(typeof rule === "string" ? { rule } : {}),
+    ...(mockSignIn ? { mockSignIn } : {}),
   };
 }
 
