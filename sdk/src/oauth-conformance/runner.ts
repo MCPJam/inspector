@@ -29,6 +29,7 @@ import {
   type HttpHistoryEntry,
   type OAuthFlowState,
   type OAuthHttpRequest,
+  type OAuthHttpResponse,
 } from "../oauth/state-machines/types.js";
 import { resolveResourceIndicatorValue } from "../oauth/resource-policy.js";
 import { performClientCredentialsGrant } from "./auth-strategies/client-credentials.js";
@@ -50,6 +51,14 @@ import {
   AUTHORIZATION_RESPONSE_SINGLE_CODE,
   gradeAuthorizationResponseCode,
 } from "./checks/oauth-authorization-response-single-code.js";
+import {
+  TOKEN_RESPONSE_NO_STORE,
+  gradeTokenResponseNoStore,
+} from "./checks/oauth-token-response-no-store.js";
+import {
+  AUTHORIZATION_RESPONSE_SINGLE_STATE,
+  gradeAuthorizationResponseState,
+} from "./checks/oauth-authorization-response-single-state.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
@@ -569,6 +578,8 @@ export class OAuthConformanceTest {
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
     let callbackCodeParameterCount: number | undefined;
+    let successfulTokenResponse: OAuthHttpResponse | undefined;
+    let callbackStateParameterCount: number | undefined;
     let endpointsHttps: ReturnType<typeof gradeAuthorizationServerEndpoints> | undefined;
     const metadataLandingUrls = new Map<string, string>();
     /** The authorization response, once the callback is reached. */
@@ -893,6 +904,7 @@ export class OAuthConformanceTest {
               error: undefined,
             });
 
+            successfulTokenResponse = tokenResult.tokenResponse;
             steps.push(buildStepResult("received_access_token", "passed", 0, [], []));
           } catch (error) {
             this.config.signal?.throwIfAborted();
@@ -942,12 +954,16 @@ export class OAuthConformanceTest {
             const recordCallbackCodeCount = (count: number) => {
               callbackCodeParameterCount = count;
             };
+            const recordCallbackStateCount = (count: number) => {
+              callbackStateParameterCount = count;
+            };
             const authorizationResult =
               this.config.auth.mode === "interactive"
                 ? await interactiveSession!.authorize({
                     authorizationUrl: state.authorizationUrl,
                     expectedState: state.state,
                     recordCallbackCodeCount,
+                    recordCallbackStateCount,
                     timeoutMs: this.config.stepTimeout,
                     openUrl: this.config.auth.openUrl,
                     signal: this.config.signal,
@@ -960,6 +976,7 @@ export class OAuthConformanceTest {
                     redirectUrl,
                     expectedState: state.state,
                     recordCallbackCodeCount,
+                    recordCallbackStateCount,
                     request: trackedRequest,
                   });
 
@@ -1074,6 +1091,13 @@ export class OAuthConformanceTest {
 
         await machine.proceedToNextStep();
         this.config.signal?.throwIfAborted();
+
+        if (startStep === "token_request") {
+          const tokenState = getState();
+          if (tokenState.currentStep === "received_access_token" && tokenState.accessToken) {
+            successfulTokenResponse = tokenState.lastResponse;
+          }
+        }
 
         const durationMs = Date.now() - stepStartedAt;
         const logs = (state.infoLogs ?? []).slice(beforeLogs);
@@ -1431,33 +1455,59 @@ export class OAuthConformanceTest {
         });
       }
 
-      const grade = gradeAuthorizationResponseCode({
-        notApplicableMessage: notApplicableReason
-          ? "The server did not require sign-in, so there was no authorization callback."
-          : this.config.auth.mode === "client_credentials"
-            ? "Client credentials do not use an authorization callback."
-            : undefined,
-        codeParameterCount: callbackCodeParameterCount,
-        // Only a failure that stopped sign-in: a check that failed after the
-        // callback is not why the count is missing.
-        earlierStepFailed:
-          steps.some((step) => step.status === "failed") &&
-          !steps.some(
-            (step) =>
-              step.step === "received_authorization_code" &&
-              step.status === "passed",
-          ),
+      // S091 and S092 read the same callback, so they share why it is missing.
+      const callbackNotApplicable = notApplicableReason
+        ? "The server did not require sign-in, so there was no authorization callback."
+        : this.config.auth.mode === "client_credentials"
+          ? "Client credentials do not use an authorization callback."
+          : undefined;
+      // Only a failure that stopped sign-in: a check that failed after the
+      // callback is not why the count is missing.
+      const earlierStepFailed =
+        steps.some((step) => step.status === "failed") &&
+        !steps.some(
+          (step) =>
+            step.step === "received_authorization_code" &&
+            step.status === "passed",
+        );
+      const callbackGrades = [
+        {
+          step: AUTHORIZATION_RESPONSE_SINGLE_CODE,
+          grade: gradeAuthorizationResponseCode({
+            notApplicableMessage: callbackNotApplicable,
+            codeParameterCount: callbackCodeParameterCount,
+            earlierStepFailed,
+          }),
+        },
+        {
+          step: AUTHORIZATION_RESPONSE_SINGLE_STATE,
+          grade: gradeAuthorizationResponseState({
+            notApplicableMessage: callbackNotApplicable,
+            stateParameterCount: callbackStateParameterCount,
+            earlierStepFailed,
+          }),
+        },
+      ] as const;
+      for (const { step, grade } of callbackGrades) {
+        steps.push({
+          ...buildStepResult(step, grade.status, 0, [], [], grade.error),
+          ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
+        });
+      }
+      const tokenGrade = gradeTokenResponseNoStore({
+        applicable: !notApplicableReason,
+        tokenResponse: successfulTokenResponse,
       });
       steps.push({
         ...buildStepResult(
-          AUTHORIZATION_RESPONSE_SINGLE_CODE,
-          grade.status,
+          TOKEN_RESPONSE_NO_STORE,
+          tokenGrade.status,
           0,
           [],
           [],
-          grade.error,
+          tokenGrade.error,
         ),
-        ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
+        ...(tokenGrade.skipReason ? { skipReason: tokenGrade.skipReason } : {}),
       });
     }
 
