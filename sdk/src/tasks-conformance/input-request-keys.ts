@@ -31,8 +31,9 @@ import {
  *
  * `tasks/update` is eventually consistent: a `tasks/get` sent right after an
  * answer may still show the answered request. So a key that is still there
- * with the same request is never a failure. A key that holds a different
- * request is.
+ * with the same request is never a failure. Only two things are: the key
+ * holds a different request, or the key is shown again after a `tasks/get`
+ * showed it gone.
  */
 export const INPUT_KEY_ONE_REQUEST_ID =
   "tasks-input-request-key-one-request" satisfies MCPTasksCheckId;
@@ -94,6 +95,8 @@ export interface InputKeyFindings {
   keys: string[];
   /** Keys that two or more answers showed, so their requests were compared. */
   comparedKeys: string[];
+  /** Keys whose answer the server acknowledged. */
+  deliveredKeys: string[];
   /** The last `tasks/get` answer showed a finished task. */
   ended: boolean;
   /** The first key that held two different requests. */
@@ -104,25 +107,38 @@ export interface InputKeyFindings {
     /** The other request showed up after the key's answer was delivered. */
     afterAnswer: boolean;
   };
+  /** The first key the server used again after its answer was delivered. */
+  reused?: {
+    key: string;
+    /** `came-back`: shown again after a read without it. `new-request`: it holds another request. */
+    how: "came-back" | "new-request";
+    request: unknown;
+  };
 }
 
 export function findInputKeyProblems(
   events: InputKeyEvent[]
 ): InputKeyFindings {
   const first = new Map<string, unknown>();
+  const last = new Map<string, unknown>();
   const shownIn = new Map<string, number>();
-  /** Keys whose answer the server acknowledged. */
-  const delivered = new Set<string>();
+  /** Answered keys, each with the request it held when the answer went in. */
+  const delivered = new Map<string, unknown>();
+  /** Answered keys that a later `tasks/get` no longer showed. */
+  const gone = new Set<string>();
   const findings: InputKeyFindings = {
     reads: 0,
     keys: [],
     comparedKeys: [],
+    deliveredKeys: [],
     ended: false,
   };
   const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
   for (const event of events) {
     if (event.kind === "answered") {
-      for (const key of event.keys) delivered.add(key);
+      for (const key of event.keys) {
+        if (!delivered.has(key)) delivered.set(key, last.get(key));
+      }
       continue;
     }
     findings.reads += 1;
@@ -138,12 +154,24 @@ export function findInputKeyProblems(
           afterAnswer: delivered.has(key),
         };
       }
+      if (!findings.reused && delivered.has(key)) {
+        if (gone.has(key)) {
+          findings.reused = { key, how: "came-back", request };
+        } else if (!same(delivered.get(key), request)) {
+          findings.reused = { key, how: "new-request", request };
+        }
+      }
+      last.set(key, request);
+    }
+    for (const key of delivered.keys()) {
+      if (!Object.hasOwn(event.requests, key)) gone.add(key);
     }
   }
   findings.keys = [...first.keys()];
   findings.comparedKeys = findings.keys.filter(
     (key) => (shownIn.get(key) ?? 0) > 1
   );
+  findings.deliveredKeys = [...delivered.keys()];
   return findings;
 }
 
@@ -302,8 +330,22 @@ function answerNotFollowed(
       { answered: findings.deliveredKeys }
     );
   }
-  const requested = inputLeg?.requested ?? findings.keys;
-  if (inputLeg?.outcome === "update-rejected") {
+  if (!inputLeg) {
+    // The task never stayed waiting, so no answer was sent. That is not a
+    // setup problem: say what stopped the read instead.
+    const shown = findings.keys.map(quote).join(", ");
+    return couldNotRun(
+      id,
+      pollError !== undefined
+        ? `polling task ${createdTaskId} failed before an answer to ${shown} could be sent: ${errorMessage(pollError)}`
+        : findings.ended
+          ? `task ${createdTaskId} finished before an answer to ${shown} could be sent, so no key was answered`
+          : `task ${createdTaskId} did not stay waiting for input within ${operations.config.pollTimeoutMs}ms, so no answer to ${shown} was sent`,
+      { requested: findings.keys }
+    );
+  }
+  const requested = inputLeg.requested;
+  if (inputLeg.outcome === "update-rejected") {
     // Answers that cannot fit what the task asked for are the caller's setup
     // to fix; either way no response was delivered, so there is no key to
     // watch afterwards.
@@ -322,7 +364,7 @@ function answerNotFollowed(
           { requested, answered: inputLeg.answered }
         );
   }
-  if (inputLeg?.outcome === "updated") {
+  if (inputLeg.outcome === "updated") {
     return couldNotRun(
       id,
       "tasks/update was not acknowledged with a result object, so it is unknown whether the answer was delivered",
@@ -330,7 +372,7 @@ function answerNotFollowed(
     );
   }
   const message =
-    inputLeg?.outcome === "no-matching-responses"
+    inputLeg.outcome === "no-matching-responses"
       ? ANSWERS_UNMATCHED_MESSAGE
       : ANSWERS_MISSING_MESSAGE;
   return couldNotRun(id, message, {

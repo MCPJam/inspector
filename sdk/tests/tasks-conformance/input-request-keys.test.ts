@@ -231,9 +231,11 @@ describe("the record the input key checks read", () => {
       reads: 5,
       keys: ["name"],
       comparedKeys: ["name"],
+      deliveredKeys: ["name"],
       ended: true,
     });
     expect(findings.swapped).toBeUndefined();
+    expect(findings.reused).toBeUndefined();
   });
 
   it("reads the same request with its members in another order as the same request", () => {
@@ -244,16 +246,26 @@ describe("the record the input key checks read", () => {
   it("finds a key that holds another request before any answer", () => {
     const findings = findInputKeyProblems([read(FIRST), read(OTHER)]);
     expect(findings.swapped).toMatchObject({ key: "name", afterAnswer: false });
+    expect(findings.reused).toBeUndefined();
+  });
+
+  it("finds a key that comes back with the same request after it was gone", () => {
+    const findings = findInputKeyProblems([read(FIRST), answered, read({}, "working"), read(FIRST)]);
+    expect(findings.reused).toMatchObject({ key: "name", how: "came-back" });
+    expect(findings.swapped).toBeUndefined();
   });
 
   it("finds a key that holds another request right after its answer", () => {
     const findings = findInputKeyProblems([read(FIRST), answered, read(OTHER)]);
     expect(findings.swapped).toMatchObject({ key: "name", afterAnswer: true });
+    expect(findings.reused).toMatchObject({ key: "name", how: "new-request" });
   });
 
   it("does not call the same request shown again after a read without it a second request", () => {
     const findings = findInputKeyProblems([read(FIRST), read({}, "working"), read(FIRST)]);
     expect(findings.swapped).toBeUndefined();
+    // No answer was delivered for it, so it is not a reused key either.
+    expect(findings.reused).toBeUndefined();
   });
 });
 
@@ -464,6 +476,26 @@ describe("tasks-input-request-key-not-reused", () => {
     const unmatched = await result(defaultTaskPhases(), { inputResponses: { city: ANSWER.name } });
     expect(grade(unmatched)).toBe("could-not-run");
     expect(unmatched?.error?.message).toContain("did not match any key");
+  });
+
+  it("could not run, naming the polling error and not the setup, when the second read fails", async () => {
+    const entry = await result([waits(), DONE], { ...answers, failReadsFrom: 2 });
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.error?.message).toContain("polling task ext-task-1 failed before an answer");
+    expect(entry?.error?.message).toContain("task store offline");
+    expect(entry?.error?.message).not.toContain("Add answers in setup");
+    expect(entry?.details).not.toHaveProperty("missingInput");
+  });
+
+  it("could not run, without blaming the setup, when the task stops asking before an answer is sent", async () => {
+    const asksOnce: TaskPhase = { status: "input_required", inputRequests: FIRST, pollIntervalMs: 5 };
+    const finished = await result([asksOnce, DONE]);
+    expect(grade(finished)).toBe("could-not-run");
+    expect(finished?.error?.message).toContain("finished before an answer");
+    const stuck = await result([asksOnce, { ...WORKING, polls: 1_000_000 }, DONE], { ...answers, pollTimeoutMs: 300 });
+    expect(grade(stuck)).toBe("could-not-run");
+    expect(stuck?.error?.message).toContain("did not stay waiting for input within 300ms");
+    expect(stuck?.details).not.toHaveProperty("missingInput");
   });
 
   it("could not run when the task does not finish after the answer", async () => {
