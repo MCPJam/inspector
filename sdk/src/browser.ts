@@ -904,6 +904,7 @@ export {
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
+  RETIRED_MCP_READINESS_IDS,
 } from "./mcp-conformance/types.js";
 export type {
   MCPCheckEra,
@@ -985,7 +986,6 @@ export {
   unscoredCheckIds,
   CONFORMANCE_CHECKER_VERSION,
   CONFORMANCE_PROFILE_IDS,
-  PENDING_OAUTH_CHECK_IDS,
 } from "./conformance-profile.js";
 export type {
   ConformanceProfile,

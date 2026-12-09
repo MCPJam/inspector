@@ -13,7 +13,6 @@ import {
   MCP_READINESS_IDS,
   MCP_TASKS_READINESS_IDS,
   OAUTH_READINESS_CATALOG,
-  PENDING_OAUTH_CHECK_IDS,
   PROTOCOL_CHECK_CATALOG,
   PROTOCOL_VERSION_ERAS,
   READINESS_CATALOG,
@@ -106,19 +105,23 @@ export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
     : TASKS_CATALOG.filter((entry) => entry.id !== TASK_ANSWERS_CHECK);
 }
 
-// Only the post-flow checks have static identities. The authorization flow
+// Only the conformance checks have static identities. The authorization flow
 // steps themselves depend on the server's registration strategy and protocol
 // version, so they are discovered during the run rather than listed here.
-export const OAUTH_CATALOG: CatalogEntry[] = (
+export const OAUTH_CATALOG = (
   Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
 ).map((id) => ({
   id,
   title: CONFORMANCE_CHECK_METADATA[id].title,
   description: CONFORMANCE_CHECK_METADATA[id].summary,
+  alwaysUnscored: CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
 }));
 
-export const SCORABLE_OAUTH_CATALOG = OAUTH_CATALOG.filter(
-  (entry) => !PENDING_OAUTH_CHECK_IDS.has(entry.id),
+export const OAUTH_SCORABLE_CATALOG = OAUTH_CATALOG.filter(
+  (entry) => !entry.alwaysUnscored,
+);
+export const OAUTH_UNSCORED_CATALOG = OAUTH_CATALOG.filter(
+  (entry) => entry.alwaysUnscored,
 );
 
 /** A saved run does not record its pin, so its protocol list is the "auto" one. */

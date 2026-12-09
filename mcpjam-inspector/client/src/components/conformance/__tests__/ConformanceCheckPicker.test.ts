@@ -10,7 +10,7 @@ import {
 import {
   OAUTH_ADVICE_CATALOG,
   OAUTH_CATALOG,
-  SCORABLE_OAUTH_CATALOG,
+  OAUTH_SCORABLE_CATALOG,
   TASKS_ADVICE_CATALOG,
   protocolAdviceCatalog,
 } from "../conformance-catalogs";
@@ -191,6 +191,27 @@ describe("runnableSelection", () => {
       )?.tasks,
     ).toEqual(["tasks-update-ack-shape"]);
   });
+  it("picks the check that replaced a saved retired advice", () => {
+    const saved = JSON.parse(
+      '{"protocol":["ping"],"protocolAdvice":["readiness-protocol-version-header-required","readiness-server-identity"]}',
+    );
+    const selection = runnableSelection(saved, "auto");
+    expect(selection?.protocol).toEqual([
+      "ping",
+      "modern-missing-version-header-rejected",
+    ]);
+    expect(selection?.protocolAdvice).toEqual(["readiness-server-identity"]);
+    // An empty protocol list leaves the suite out, so the advice adds nothing.
+    expect(
+      runnableSelection(
+        JSON.parse(
+          '{"protocol":[],"protocolAdvice":["readiness-protocol-version-header-required"]}',
+        ),
+        "auto",
+      )?.protocol,
+    ).toEqual([]);
+  });
+
   it("drops ids this build does not know", () => {
     const selection = runnableSelection(
       {
@@ -238,12 +259,22 @@ describe("runnableSelection", () => {
 });
 
 describe("OAuth checks that do not count", () => {
-  const pendingId = "oauth_authorization_response_single_code";
-  const ids = SCORABLE_OAUTH_CATALOG.map((entry) => entry.id);
+  const ids = OAUTH_SCORABLE_CATALOG.map((entry) => entry.id);
 
-  it("cannot turn a fixed unscored check into a counting check", () => {
+  it("does not enable OAuth when asked to score an always-unscored check", () => {
+    const selection = { oauth: false };
+    expect(withOAuthStep(selection, "oauth_as_endpoints_https", true)).toBe(
+      selection,
+    );
+  });
+
+  it.each([
+    "oauth_authorization_response_single_code",
+    "oauth_authorization_response_single_state",
+  ])("cannot make always-unscored %s count toward the score", (pendingId) => {
     expect(withOAuthStep({ oauth: false }, pendingId, true)).toEqual({ oauth: false });
     expect(OAUTH_CATALOG.some((entry) => entry.id === pendingId)).toBe(true);
+    expect(ids).not.toContain(pendingId);
   });
 
   it("records an unchecked OAuth check as unscored, and the flow still runs", () => {
@@ -263,6 +294,7 @@ describe("OAuth checks that do not count", () => {
     expect(next.oauth).toBe(true);
     expect(next.oauthUnscored).toHaveLength(ids.length - 1);
     expect(next.oauthUnscored).not.toContain(ids[1]);
+    expect(next.oauthUnscored).not.toContain("oauth_as_endpoints_https");
   });
 
   it("puts every check back with the suite's box", () => {
