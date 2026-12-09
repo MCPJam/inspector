@@ -382,7 +382,7 @@ import {
   type HarnessPolicyBlockEvent,
 } from "./harness-policy-block-channel.js";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
-import { withoutStructuredContentRule } from "@mcpjam/sdk";
+import { withoutStructuredContentRule, type McpCallSpanFields } from "@mcpjam/sdk";
 import {
   harnessScopeStepUpServerMatches,
   matchHarnessScopeStepUpToolCall,
@@ -1413,6 +1413,8 @@ export async function runHarnessTurn(
     // which shows the raw result and projects for the model alone. Claimed once
     // per tool result and then dropped, so the map cannot outgrow the turn.
     const hostExecutedRawResults = new Map<string, unknown>();
+    // HOST-EXECUTED delivery only: each settled call's MCP span fields, by `toolCallId`.
+    const hostExecutedCallFields = new Map<string, McpCallSpanFields>();
     const localClientDenials = new Map<string, ReturnType<typeof caseApprovalBlockedResult>>();
     const nativePersonaDenials = new Set<string>();
     const rememberClientDenial = (callId: string, decision: ClientDenial, reason?: string) => {
@@ -2067,6 +2069,7 @@ export async function runHarnessTurn(
               onRawResult: ({ toolCallId, raw }) => {
                 hostExecutedRawResults.set(toolCallId, raw);
               },
+              onCallFields: ({ toolCallId, fields }) => hostExecutedCallFields.set(toolCallId, fields),
               // The host's own tool-CONSTRUCTION inputs. Everything the
               // emulated engine derives for `getToolsForAiSdk` lands here too,
               // via the same shared builder — this projection is the host's
@@ -4664,6 +4667,7 @@ export async function runHarnessTurn(
                 ...(toolMeta.get(toolCallId)?.skill
                   ? { skill: toolMeta.get(toolCallId)!.skill }
                   : {}),
+                ...hostExecutedCallFields.get(toolCallId),
               };
               capturedSpans.push(toolSpan);
               await onToolResult?.({
@@ -4680,6 +4684,7 @@ export async function runHarnessTurn(
                 promptIndex,
                 serverId: meta.serverId,
               });
+              hostExecutedCallFields.delete(toolCallId);
             }
             // `!policyBlock` for the SAME reason the result and span above
             // exclude it: a policy block never reached the server, so no tool
