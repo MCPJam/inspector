@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { cn } from "@mcpjam/design-system/cn";
 import {
   average,
   compactMetric,
@@ -13,12 +12,8 @@ import {
   resultCounts,
   type RunResultsMatrixData,
 } from "../run-results-matrix-model";
-import {
-  iterationOutcome,
-  outcomeDotTone,
-  outcomeLabel,
-  outcomeTextTone,
-} from "./outcome";
+import { iterationOutcome } from "./outcome";
+import { RunOutcomeBadge } from "./run-outcome-badge";
 import { followLink } from "./result-page-links";
 
 export function CaseIterations({
@@ -53,13 +48,6 @@ export function CaseIterations({
     ),
   );
   const sorted = cellIterationOrder(items);
-  const passTone = counts.pending
-    ? "text-pending"
-    : counts.passed === items.length
-      ? "text-success"
-      : counts.cancelled === items.length
-        ? "text-muted-foreground"
-        : "text-destructive";
   const metricLabel =
     "text-[11px] font-semibold uppercase leading-[14px] tracking-[0.06em] text-muted-foreground";
   return (
@@ -67,12 +55,7 @@ export function CaseIterations({
       <div className="mb-4 flex w-full rounded-xl border border-border px-5 py-4">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className={metricLabel}>Passed</span>
-          <span
-            className={cn(
-              "text-[28px] font-bold leading-8 tracking-[-0.03em] tabular-nums",
-              passTone,
-            )}
-          >
+          <span className="text-[28px] font-bold leading-8 tracking-[-0.03em] text-card-foreground tabular-nums">
             {counts.passed}/{items.length}
           </span>
         </div>
@@ -110,13 +93,6 @@ export function CaseIterations({
             const row = (
               <>
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-1.5 shrink-0 rounded-full",
-                      outcomeDotTone(result),
-                    )}
-                  />
                   <span className="text-[13px] font-medium text-card-foreground">
                     #{item.iterationNumber ?? index + 1}
                   </span>
@@ -134,11 +110,7 @@ export function CaseIterations({
                     {target.model}
                   </span>
                 </span>
-                <span
-                  className={cn("text-xs font-medium", outcomeTextTone(result))}
-                >
-                  {outcomeLabel(result)}
-                </span>
+                <RunOutcomeBadge result={result} />
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {formatRunCaseLatencyMs(iterationLatencyP95([item]))}
                 </span>

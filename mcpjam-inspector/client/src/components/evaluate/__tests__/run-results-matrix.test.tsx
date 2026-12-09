@@ -189,7 +189,7 @@ describe("run results matrix", () => {
     ).toBeVisible();
   });
 
-  it("renders result fractions with the larger dark design treatment", () => {
+  it("shows the pass fraction alongside the outcome badge", () => {
     render(
       <RunResultsMatrix
         run={run("one")}
@@ -197,11 +197,8 @@ describe("run results matrix", () => {
         hostNamesById={names}
       />,
     );
-    expect(screen.getByLabelText("1 of 1 iterations passed")).toHaveClass(
-      "text-lg",
-      "font-semibold",
-      "text-card-foreground",
-    );
+    expect(screen.getByLabelText("1 of 1 iterations passed")).toHaveTextContent("1/1");
+    expect(screen.getByText("Passed", { exact: true })).toHaveAttribute("data-slot", "badge");
   });
 
   it("opens evaluator settings from the iteration scorecard", async () => {
@@ -512,11 +509,11 @@ describe("run results matrix", () => {
     ).toEqual(["50%", "50%"]);
     expect(cell.queryByText("50%")).toBeNull();
     expect(cell.getByText("1/2")).toBeVisible();
-    expect(cell.getByText("Fail", { exact: true })).toBeVisible();
+    expect(cell.getByText("Failed", { exact: true })).toBeVisible();
     expect(cell.queryByText("P50")).toBeNull();
     expect(screen.getByRole("radio", { name: "Results" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "Metrics" }));
-    expect(cell.queryByText("Fail", { exact: true })).toBeNull();
+    expect(cell.queryByText("Failed", { exact: true })).toBeNull();
     expect(cell.queryByRole("img")).toBeNull();
     expect(cell.getByText("P50")).toBeVisible();
     expect(cell.getByText("P95")).toBeVisible();

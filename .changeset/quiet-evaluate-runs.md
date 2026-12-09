@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Make Evaluate runs easier to scan with client summary cards, muted pass-rate gradients, and links to failed results beside the test case matrix.
+Make Evaluate runs easier to scan with models grouped by client, visible running and queued case counts, muted pass-rate gradients, and consistent status badges for results and iterations.

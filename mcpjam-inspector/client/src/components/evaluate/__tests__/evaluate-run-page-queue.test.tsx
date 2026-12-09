@@ -135,12 +135,14 @@ describe("EvaluateRunPage queue", () => {
     expect(within(pill).getByRole("status")).toHaveTextContent(
       "1 running, 5 queued",
     );
-    expect(
-      within(pill).getByLabelText("Claude Desktop · sonnet, 1 running, 2 queued"),
-    ).toBeInTheDocument();
-    expect(
-      within(pill).getByLabelText("ChatGPT · gpt-5, 0 running, 3 queued"),
-    ).toBeInTheDocument();
+    const clients = within(screen.getByRole("list", { name: "Clients and models" }));
+    const [claudeGroup, chatgptGroup] = clients.getAllByRole("listitem");
+    expect(claudeGroup).toHaveTextContent("Claude Desktop");
+    expect(claudeGroup).toHaveTextContent("sonnet");
+    expect(within(claudeGroup).getByText("1 running, 2 queued")).toBeVisible();
+    expect(chatgptGroup).toHaveTextContent("ChatGPT");
+    expect(chatgptGroup).toHaveTextContent("gpt-5");
+    expect(within(chatgptGroup).getByText("0 running, 3 queued")).toBeVisible();
   });
 
   it("drops the queued half once nothing waits", () => {

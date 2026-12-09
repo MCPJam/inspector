@@ -30,7 +30,6 @@ import {
 } from "../evals/helpers";
 import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preferences-provider";
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
-import { computeIterationResult } from "../evals/pass-criteria";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -51,7 +50,8 @@ import { CellResults } from "./run-results-cell";
 import { RunReviewQueue, type RunCaseLinkProps } from "./run-review-queue";
 import { CaseIterations } from "./run-result-pages/case-iterations";
 import { IterationReport } from "./run-result-pages/iteration-report";
-import { outcomeLabel } from "./run-result-pages/outcome";
+import { iterationOutcome } from "./run-result-pages/outcome";
+import { RunOutcomeBadge } from "./run-result-pages/run-outcome-badge";
 import {
   trackCaseResultViewed,
   trackIterationViewed,
@@ -685,8 +685,6 @@ function IterationDrawer({
   onBack: () => void;
   onEditEvaluator?: () => void;
 }) {
-  const result = computeIterationResult(iteration);
-
   return (
     <>
       <EvalInspectHeader
@@ -699,20 +697,7 @@ function IterationDrawer({
         onBack={onBack}
         backAriaLabel="Back to test case iterations"
         title={`#${iterationNumber} ${suiteName ?? target.run.name ?? "Run"}`}
-        badge={
-          <span
-            className={cn(
-              "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-              result === "passed"
-                ? "border-success/30 bg-success/10 text-success"
-                : result === "failed" || result === "timed_out"
-                  ? "border-destructive/30 bg-destructive/10 text-destructive"
-                  : "border-border bg-muted text-muted-foreground",
-            )}
-          >
-            {outcomeLabel(result)}
-          </span>
-        }
+        badge={<RunOutcomeBadge result={iterationOutcome(iteration)} />}
         description={
           <>
             {target.client} · {target.model} ·{" "}

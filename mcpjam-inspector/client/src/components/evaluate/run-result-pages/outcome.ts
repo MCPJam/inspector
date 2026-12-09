@@ -16,6 +16,8 @@ export const outcomeLabel = (result: string) =>
     passed: "Passed",
     failed: "Failed",
     pending: "In progress",
+    running: "Running",
+    queued: "Queued",
     cancelled: "Cancelled",
     timed_out: "Timed out",
     setup_failed: "Setup failed",

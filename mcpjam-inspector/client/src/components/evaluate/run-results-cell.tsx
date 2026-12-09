@@ -1,62 +1,32 @@
 import { cn } from "@mcpjam/design-system/cn";
 import type { EvalIteration } from "../evals/types";
 import { resultCounts } from "./run-results-matrix-model";
-import { outcomeTextTone } from "./run-result-pages/outcome";
-import { cellStatus, type CellStatus } from "./run-queue-model";
-
-const STATUS_WORD: Record<CellStatus, string> = {
-  passed: "Pass",
-  failed: "Fail",
-  cancelled: "Cancelled",
-  running: "Running",
-  queued: "Queued",
-  left_recording: "Left the recording",
-};
+import { RunOutcomeBadge } from "./run-result-pages/run-outcome-badge";
+import { cellStatus } from "./run-queue-model";
 
 /**
  * One case on one client and model in the Results view: its status, the
  * iterations that passed, and a bar of every iteration's outcome.
  *
  * A queued case has no amber anywhere: amber is work in flight, and a case
- * that has not started is not. It gets a hollow muted dot, a muted count and
+ * that has not started is not. It gets a neutral badge, a muted count and
  * an empty bar instead.
  */
 export function CellResults({ items }: { items: EvalIteration[] }) {
   const counts = resultCounts(items);
   const status = cellStatus(items) ?? "passed";
   const queued = status === "queued";
-  const statusTone = queued
-    ? "text-muted-foreground"
-    : status === "passed" || status === "failed"
-      ? "text-card-foreground"
-      : outcomeTextTone(status === "running" ? "pending" : status);
   const left = counts.leftRecording
     ? `, ${counts.leftRecording} left the recording`
     : "";
   const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} ${queued ? "queued" : "in progress"}, ${counts.cancelled} cancelled${left}`;
   return (
     <span className="w-full space-y-2">
-      <span className="flex items-center justify-between gap-3 tabular-nums">
-        <span className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn(
-              "flex items-center gap-1.5 text-[12px] font-semibold",
-              statusTone,
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                queued ? "border border-current" : "bg-current",
-              )}
-            />
-            {STATUS_WORD[status]}
-          </span>
-        </span>
+      <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 tabular-nums">
+        <RunOutcomeBadge result={status} />
         <span
           className={cn(
-            "shrink-0 text-lg font-semibold leading-6",
+            "shrink-0 text-xs font-medium",
             queued ? "text-muted-foreground" : "text-card-foreground",
           )}
           aria-label={`${counts.passed} of ${items.length} iterations passed`}

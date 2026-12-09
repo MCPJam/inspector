@@ -10,7 +10,8 @@ import type { EvalIteration } from "../../evals/types";
 import type { TrialChainDisplay } from "../case-scorecard/trial-chain-state";
 import { IterationReport } from "./iteration-report";
 import { iterationOutcome } from "./outcome";
-import { IterationResultBadge, ResultPageTitle } from "./result-page-parts";
+import { ResultPageTitle } from "./result-page-parts";
+import { RunOutcomeBadge } from "./run-outcome-badge";
 import type { MatrixTarget } from "./result-page-links";
 
 export function IterationResultsPage({
@@ -50,7 +51,7 @@ export function IterationResultsPage({
     >
       <ResultPageTitle
         title={`Iteration #${iterationNumber}`}
-        badge={<IterationResultBadge result={iterationOutcome(iteration)} />}
+        badge={<RunOutcomeBadge result={iterationOutcome(iteration)} />}
         meta={
           <>
             {target.client} · {target.model} ·{" "}
