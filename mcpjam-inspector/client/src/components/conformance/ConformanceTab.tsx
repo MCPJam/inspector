@@ -204,7 +204,7 @@ export function ConformanceTab({
   // The tools each server's checks may call: set in step 2, and
   // used by every later run of that server, Run again included.
   const { probesFor: sessionProbesFor, setProbes } = useConformanceProbeStore();
-  const probesFor = useConformanceInputs(serverInputs, sessionProbesFor);
+  const probesFor = useConformanceInputs(serverInputs, sessionProbesFor, newChecks);
   // Defaults changed here while their save is in flight: Run again right
   // after a change in Settings must already run the new checks. Each entry
   // goes once its save settles, so the saved rows (a teammate's changes
@@ -288,11 +288,9 @@ export function ConformanceTab({
         inputs?: ConformanceProbes,
       ) => {
         if (inputs) setProbes(serverName, inputs);
-        const {
-          tasksOverrides: _localOverrides,
-          logLevelOverride: _localLogTool,
-          ...sharedInputs
-        } = inputs ?? {};
+        const { logLevelOverride: _localLogTool, ...sharedInputs } = inputs ?? {};
+        // Kept on this browser unless the flag is on.
+        if (!newChecks) delete sharedInputs.tasksOverrides;
         setChangedDefaults((prev) => ({ ...prev, [serverName]: selection }));
         const settle = () =>
           setChangedDefaults((prev) => {
@@ -409,10 +407,7 @@ export function ConformanceTab({
     !(isSavedServer && !isSavedServer(name) && !projectServersLoading)
       ? onLoadServerDefaults(name).then((defaults) => ({
           ...defaults,
-          inputs: mergeConformanceInputs(
-            defaults.inputs,
-            sessionProbesFor(name),
-          ),
+          inputs: mergeConformanceInputs(defaults.inputs, sessionProbesFor(name), newChecks),
         }))
       : Promise.resolve({
           selection:
