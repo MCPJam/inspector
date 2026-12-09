@@ -2,6 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
 import type { BenchRun } from "@/lib/apis/bench-api";
+import { writeHostedOAuthResumeMarker } from "@/lib/hosted-oauth-resume";
+import { writeScoreRunResume } from "../score-run-resume";
 
 const { mockCancelBenchRun, mockFetchBenchResult, mockFetchBenchRun } =
   vi.hoisted(() => ({
@@ -82,10 +84,34 @@ beforeEach(() => {
   mockFetchBenchResult.mockReset();
   mockFetchBenchRun.mockReset();
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it("shows the failed OAuth callback alongside the restored benchmark URL", async () => {
+  const serverUrl = "https://mcp.acme.com/mcp";
+  writeScoreRunResume({ serverUrl, serverName: "score-acme" });
+  writeHostedOAuthResumeMarker({
+    surface: "score",
+    serverUrl,
+    serverName: "score-acme",
+    errorMessage: "Sign-in could not finish. Start the scan again.",
+  });
+
+  render(
+    <MemoryRouter>
+      <BenchRunnerPage convexProjectId="proj_1" />
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Sign-in could not finish. Start the scan again.",
+  );
+  expect(screen.getByLabelText("MCP server URL")).toHaveValue(serverUrl);
+  expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
 });
 
 /**

@@ -3,6 +3,10 @@ import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebApiError } from "@/lib/apis/web/base";
+import {
+  readHostedOAuthResumeMarker,
+  writeHostedOAuthResumeMarker,
+} from "@/lib/hosted-oauth-resume";
 import { readScoreRunResume, writeScoreRunResume } from "../score-run-resume";
 
 const {
@@ -118,6 +122,7 @@ beforeEach(() => {
   mockScoreState.protocolScore = undefined;
   mockScoreState.protocolResult = undefined;
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 describe("ScoreRunnerPage", () => {
@@ -391,6 +396,12 @@ describe("ScoreRunnerPage", () => {
       serverName: "score-acme",
       deliveryEmail: DELIVERY_EMAIL,
     });
+    writeHostedOAuthResumeMarker({
+      surface: "score",
+      serverName: "score-acme",
+      serverUrl: SERVER_URL,
+      errorMessage: null,
+    });
 
     render(<ScoreRunnerPage convexProjectId="proj_1" />);
 
@@ -401,6 +412,37 @@ describe("ScoreRunnerPage", () => {
       expect.objectContaining({ url: SERVER_URL }),
     );
     expect(readScoreRunResume()).toBeNull();
+  });
+
+  it("shows a failed OAuth callback and lets the visitor restart with their saved inputs", async () => {
+    writeScoreRunResume({
+      serverUrl: SERVER_URL,
+      serverName: "score-acme",
+      deliveryEmail: DELIVERY_EMAIL,
+    });
+    writeHostedOAuthResumeMarker({
+      surface: "score",
+      serverName: "score-acme",
+      serverUrl: SERVER_URL,
+      errorMessage: "Sign-in could not finish. Start the scan again.",
+    });
+    const user = userEvent.setup();
+    render(<ScoreRunnerPage convexProjectId="proj_1" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Sign-in could not finish. Start the scan again.",
+    );
+    expect(screen.getByLabelText("MCP server URL")).toHaveValue(SERVER_URL);
+    expect(mockCreateServerIfMissing).not.toHaveBeenCalled();
+    expect(mockRunAll).not.toHaveBeenCalled();
+    expect(readScoreRunResume()).toBeNull();
+    expect(readHostedOAuthResumeMarker("score")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Score this server" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Scorecard email")).toHaveValue(DELIVERY_EMAIL);
+    await user.click(screen.getByRole("button", { name: "Email the scorecard" }));
+    await waitFor(() => expect(mockRunAll).toHaveBeenCalledOnce());
   });
 
   it("asks for an email when resuming a legacy record without one", async () => {
