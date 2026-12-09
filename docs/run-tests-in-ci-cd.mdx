@@ -210,7 +210,8 @@ jobs:
         run: |
           nohup npm start > server.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -s -o /dev/null --max-time 2 "$MCP_SERVER_URL"; then
+            status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$MCP_SERVER_URL" || true)
+            if [ "$status" -ge 200 ] && [ "$status" -lt 500 ]; then
               echo "Server is ready"
               exit 0
             fi
