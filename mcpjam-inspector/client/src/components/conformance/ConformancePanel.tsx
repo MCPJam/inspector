@@ -21,6 +21,7 @@ import {
   notApplicableSubtitle,
   OverallScoreCard,
   onlyUnscoredChecks,
+  unscoredStops,
   SUITE_COPY,
   SuiteRow,
   VerdictBadge,
@@ -173,7 +174,13 @@ function SuiteSection({
         <SuiteBadge
           state={state}
           notApplicable={appliedToNothing}
-          unscored={onlyUnscoredChecks(score)}
+          unscored={onlyUnscoredChecks(
+            score,
+            unscoredStops(
+              (state as { result?: Parameters<typeof unscoredStops>[0] })
+                .result,
+            ).couldNotRun,
+          )}
         />
       }
       score={
@@ -656,6 +663,7 @@ export function ConformanceContent({
                   serverIconUrl={serverIconUrl}
                   blockedBySignIn={blockedBySignIn}
                   timedOut={timedOut}
+                  unscoredStopped={unscoredStops(protocol.result, tasks.result)}
                 />
 
                 {waitingOnAuthorization > 0 && (

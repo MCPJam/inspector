@@ -5796,6 +5796,103 @@ describe("ConformanceTab", () => {
     expect(within(header).queryByText("INCOMPLETE")).toBeNull();
   });
 
+  it.each([
+    [
+      "a 401",
+      { authorizationRequired: true, statusCode: 401 },
+      "Incomplete. 1 check could not run because sign-in failed. Reconnect the server and run again.",
+    ],
+    [
+      "a timeout",
+      { timedOut: true, timeoutMs: 30000 },
+      "Incomplete. 1 check could not run because the server did not answer in time. 1 more could not run.",
+    ],
+  ])(
+    "reads a run of only unscored checks as incomplete when %s stopped one",
+    async (_cause, details, verdict) => {
+      const unscored = (id: string, more: object) => ({
+        id,
+        category: "protocol" as const,
+        title: id,
+        description: "Unscored check.",
+        durationMs: 0,
+        ...more,
+      });
+      const stopped = { status: "skipped", skipReason: "could-not-run" };
+      setupSuccessfulRunMocks({
+        protocol: createProtocolResult({
+          passed: false,
+          outcome: "incomplete",
+          checks: [
+            unscored("wire-schema-valid", { status: "passed" }),
+            unscored("unscored-stopped", { ...stopped, details }),
+            ...("timedOut" in details
+              ? [unscored("unscored-unrun", stopped)]
+              : []),
+          ] as MCPConformanceResult["checks"],
+          profile: {
+            profileId: "mcp-protocol",
+            profileVersion: "1",
+            manifestDigest: "digest",
+            checkerVersion: "1",
+            pendingCheckIds: [
+              "wire-schema-valid",
+              "unscored-stopped",
+              "unscored-unrun",
+            ],
+          },
+        }),
+      });
+
+      render(<ConformanceTab server={createHttpServer()} />);
+      await runToCompletion();
+
+      expect(screen.getByText(verdict)).toBeDefined();
+      expect(screen.queryByText(/^Finished\./)).toBeNull();
+      const header = suiteHeader("protocol");
+      expect(within(header).getByText("INCOMPLETE")).toBeDefined();
+      expect(within(header).queryByText("UNSCORED")).toBeNull();
+    },
+  );
+
+  it("reads a run of only unscored checks as finished when each passed or failed", async () => {
+    const unscored = (id: string, status: "passed" | "failed") => ({
+      id,
+      category: "protocol" as const,
+      title: id,
+      description: "Unscored check.",
+      status,
+      durationMs: 1,
+    });
+    setupSuccessfulRunMocks({
+      protocol: createProtocolResult({
+        passed: false,
+        outcome: "incomplete",
+        checks: [
+          unscored("wire-schema-valid", "passed"),
+          unscored("unscored-failed", "failed"),
+        ] as MCPConformanceResult["checks"],
+        profile: {
+          profileId: "mcp-protocol",
+          profileVersion: "1",
+          manifestDigest: "digest",
+          checkerVersion: "1",
+          pendingCheckIds: ["wire-schema-valid", "unscored-failed"],
+        },
+      }),
+    });
+
+    render(<ConformanceTab server={createHttpServer()} />);
+    await runToCompletion();
+
+    expect(
+      screen.getByText(
+        "Finished. None of the checks in this run counts toward the score, so there is no score.",
+      ),
+    ).toBeDefined();
+    expect(within(suiteHeader("protocol")).getByText("UNSCORED")).toBeDefined();
+  });
+
   it("badges an incomplete tasks run distinctly from a passing one", async () => {
     setupSuccessfulRunMocks();
     mockRunTasks.mockResolvedValue({
