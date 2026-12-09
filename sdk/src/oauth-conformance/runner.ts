@@ -102,6 +102,17 @@ type RunCollector = {
   attempts: HttpHistoryEntry[];
 };
 
+/** What post-auth verification found, for the run to report. */
+interface SignInVerification {
+  verification: VerificationResult;
+  steps: StepResult[];
+  /** A verification step failed, which fails the run. */
+  failed: boolean;
+  profileId?: string;
+  /** Tokens from the profile check's refresh, for the run to keep. */
+  tokens?: Pick<OAuthFlowState, "accessToken" | "refreshToken">;
+}
+
 export interface OAuthConformanceRunnerDependencies {
   /** Negotiate the MCP wire for a composite Auto run once it can authenticate. */
   resolveAuthenticatedVersion?: (
@@ -558,6 +569,8 @@ export class OAuthConformanceTest {
     let wireVersion = this.config.protocolVersion;
     let negotiatedVersion: typeof wireVersion | undefined;
     let versionVerificationGap: string | undefined;
+    /** Post-auth verification, run right after sign-in. */
+    let signInVerification: SignInVerification | undefined;
     let interactiveSession: InteractiveAuthorizationSession | undefined;
     let activeCollector: RunCollector | undefined;
     let metadataAttempts: HttpHistoryEntry[] = [];
@@ -1212,6 +1225,27 @@ export class OAuthConformanceTest {
         );
       }
 
+      // Verify while the sign-in token is fresh: the checks below refresh it,
+      // and an authorization server may revoke old access tokens on refresh.
+      const signInToken = state.accessToken;
+      if (
+        this.config.verification.listTools &&
+        signInToken &&
+        !versionVerificationGap &&
+        deriveOAuthRunOutcome({
+          steps,
+          flowComplete: state.currentStep === "complete",
+          notApplicableReason,
+        }).outcome === "passed"
+      ) {
+        signInVerification = await this.verifySignIn(
+          signInToken,
+          state,
+          wireVersion
+        );
+        if (signInVerification.tokens) updateState(signInVerification.tokens);
+      }
+
       if (
         state.currentStep === "complete" &&
         // A non-401 challenge is red but leaves a complete flow to probe, so
@@ -1563,302 +1597,16 @@ export class OAuthConformanceTest {
     let passed = outcome === "passed";
 
     // ── Post-auth verification ────────────────────────────────────────
-    let verification: VerificationResult | undefined;
-    let profileId: string | undefined;
-
-    if (passed && this.config.verification.listTools && state.accessToken) {
-      verification = {};
-      const verifyConfig: HttpServerConfig = {
-        url: this.config.serverUrl,
-        accessToken: state.accessToken,
-        requestInit: this.config.customHeaders
-          ? { headers: this.config.customHeaders }
-          : undefined,
-        timeout: this.config.verification.timeout ?? 30_000,
-        // Post-auth verification must speak the negotiated wire era. For 2026
-        // the MCP endpoint is stateless (no initialize), so pin the transport;
-        // older OAuth flows keep the legacy default (unset).
-        ...(wireVersion === "2026-07-28"
-          ? { mcpProtocolVersion: "2026-07-28" as const }
-          : {}),
-      };
-      try {
-        await withEphemeralClient(
-          verifyConfig,
-          async (manager, serverId) => {
-            // List tools
-            const listStart = Date.now();
-            try {
-              const toolsResult = await listTools(manager, { serverId });
-              const listDuration = Date.now() - listStart;
-              verification!.listTools = {
-                passed: true,
-                toolCount: toolsResult.tools.length,
-                durationMs: listDuration,
-              };
-              steps.push(
-                buildStepResult("verify_list_tools", "passed", listDuration, [], []),
-              );
-              if (
-                this.config.verification.profile?.enabled !== false &&
-                findOpenAIProfileTool(toolsResult.tools)
-              ) {
-                const start = Date.now();
-                const first = await captureOpenAIProfile(manager, serverId, {
-                  timeoutMs: this.config.verification.timeout,
-                });
-                const shapeOk = !!first.profile && first.structuredContent;
-                steps.push({
-                  ...buildStepResult(
-                    "verify_profile_shape",
-                    shapeOk ? "passed" : "failed",
-                    Date.now() - start,
-                    [],
-                    [],
-                    shapeOk
-                      ? undefined
-                      : {
-                          message:
-                            "Return a valid profile in structuredContent.",
-                        }
-                  ),
-                  intrusiveness: "active",
-                });
-                if (!shapeOk) {
-                  passed = false;
-                  outcome = "failed";
-                }
-                if (first.profile) {
-                  profileId = first.profile.id;
-                  const second = await captureOpenAIProfile(manager, serverId, {
-                    timeoutMs: this.config.verification.timeout,
-                  });
-                  const stable = second.profile?.id === first.profile.id;
-                  steps.push({
-                    ...buildStepResult(
-                      "verify_profile_stable",
-                      stable ? "passed" : "failed",
-                      Date.now() - start,
-                      [],
-                      [],
-                      stable
-                        ? undefined
-                        : {
-                            message:
-                              "The same credentials did not return the same profile identity.",
-                          }
-                    ),
-                    intrusiveness: "active",
-                  });
-                  if (!stable) {
-                    passed = false;
-                    outcome = "failed";
-                  }
-                  const resemblesDisplay =
-                    first.profile.id === first.profile.email ||
-                    first.profile.id === first.profile.name ||
-                    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(first.profile.id);
-                  steps.push({
-                    ...buildStepResult(
-                      "verify_profile_id_opaque",
-                      "passed",
-                      0,
-                      [],
-                      []
-                    ),
-                    ...(resemblesDisplay
-                      ? {
-                          warnings: [
-                            "The ID resembles display metadata; verify immutability and non-reassignment. This is a heuristic.",
-                          ],
-                        }
-                      : {}),
-                    intrusiveness: "passive",
-                  });
-                  if (
-                    state.refreshToken &&
-                    state.authorizationServerUrl &&
-                    state.clientId
-                  ) {
-                    const refreshStarted = Date.now();
-                    try {
-                      const refreshed = await refreshAuthorization(
-                        state.authorizationServerUrl,
-                        {
-                          metadata: state.authorizationServerMetadata,
-                          clientInformation: {
-                            client_id: state.clientId,
-                            ...(state.clientSecret
-                              ? { client_secret: state.clientSecret }
-                              : {}),
-                            ...(state.tokenEndpointAuthMethod
-                              ? {
-                                  token_endpoint_auth_method:
-                                    state.tokenEndpointAuthMethod,
-                                }
-                              : {}),
-                          },
-                          refreshToken: state.refreshToken,
-                          resource: resolveResourceIndicatorValue({
-                            serverUrl: this.config.serverUrl,
-                            prmResource: state.resourceMetadata?.resource,
-                            resolved: state.resourceIndicator,
-                          }),
-                          // An authorization server that requires one of the
-                          // run's custom headers gets it on discovery and on
-                          // the token exchange; without it here the refresh
-                          // fails and a healthy server is reported as failing
-                          // profile stability. Authorization is excluded —
-                          // `refreshAuthorization` owns that one.
-                          fetchFn: (input, init) => {
-                            const headers = new Headers(init?.headers);
-                            for (const [name, value] of Object.entries(
-                              this.config.customHeaders ?? {}
-                            ))
-                              if (
-                                name.toLowerCase() !== "authorization" &&
-                                !headers.has(name)
-                              )
-                                headers.set(name, value);
-                            return (this.config.fetchFn ?? fetch)(input, {
-                              ...init,
-                              headers,
-                              signal: AbortSignal.timeout(
-                                this.config.verification.timeout ?? 30_000
-                              ),
-                            });
-                          },
-                        }
-                      );
-                      state = {
-                        ...state,
-                        accessToken: refreshed.access_token,
-                        refreshToken:
-                          refreshed.refresh_token ?? state.refreshToken,
-                      };
-                      const refreshedProfile = await withEphemeralClient(
-                        {
-                          ...verifyConfig,
-                          accessToken: refreshed.access_token,
-                        },
-                        (freshManager, freshKey) =>
-                          captureOpenAIProfile(freshManager, freshKey, {
-                            timeoutMs: this.config.verification.timeout,
-                          }),
-                        { signal: this.config.signal },
-                      );
-                      const same = refreshedProfile.profile?.id === profileId;
-                      steps.push({
-                        ...buildStepResult(
-                          "verify_profile_stable_after_refresh",
-                          same ? "passed" : "failed",
-                          Date.now() - refreshStarted,
-                          [],
-                          [],
-                          same
-                            ? undefined
-                            : {
-                                message:
-                                  "Profile identity changed or became unavailable after refresh.",
-                              }
-                        ),
-                        intrusiveness: "active",
-                      });
-                      if (!same) {
-                        passed = false;
-                        outcome = "failed";
-                      }
-                    } catch {
-                      steps.push({
-                        ...buildStepResult(
-                          "verify_profile_stable_after_refresh",
-                          "failed",
-                          Date.now() - refreshStarted,
-                          [],
-                          [],
-                          {
-                            message:
-                              "Could not refresh and verify the profile identity.",
-                          }
-                        ),
-                        intrusiveness: "active",
-                      });
-                      passed = false;
-                      outcome = "failed";
-                    }
-                  }
-                }
-              }
-            } catch (error) {
-              const listDuration = Date.now() - listStart;
-              const message = error instanceof Error ? error.message : String(error);
-              verification!.listTools = {
-                passed: false,
-                durationMs: listDuration,
-                error: message,
-              };
-              steps.push(
-                buildStepResult("verify_list_tools", "failed", listDuration, [], [], {
-                  message,
-                }),
-              );
-              passed = false;
-              outcome = "failed";
-              return;
-            }
-
-            // Call tool (optional)
-            const callToolConfig = this.config.verification.callTool;
-            if (callToolConfig) {
-              const callStart = Date.now();
-              try {
-                await manager.executeTool(
-                  serverId,
-                  callToolConfig.name,
-                  callToolConfig.params ?? {},
-                );
-                const callDuration = Date.now() - callStart;
-                verification!.callTool = {
-                  passed: true,
-                  toolName: callToolConfig.name,
-                  durationMs: callDuration,
-                };
-                steps.push(
-                  buildStepResult("verify_call_tool", "passed", callDuration, [], []),
-                );
-              } catch (error) {
-                const callDuration = Date.now() - callStart;
-                const message = error instanceof Error ? error.message : String(error);
-                verification!.callTool = {
-                  passed: false,
-                  toolName: callToolConfig.name,
-                  durationMs: callDuration,
-                  error: message,
-                };
-                steps.push(
-                  buildStepResult("verify_call_tool", "failed", callDuration, [], [], {
-                    message,
-                  }),
-                );
-                passed = false;
-                outcome = "failed";
-              }
-            }
-          },
-          { signal: this.config.signal, serverId: "__conformance_verify__", timeout: this.config.verification.timeout ?? 30_000 },
-        );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        verification.listTools = {
-          passed: false,
-          durationMs: 0,
-          error: message,
-        };
-        steps.push(
-          buildStepResult("verify_list_tools", "failed", 0, [], [], { message }),
-        );
+    // It ran right after sign-in. Its steps join the report after the
+    // checks' verdict, so they never change how a check is graded.
+    const verification = signInVerification?.verification;
+    const profileId = signInVerification?.profileId;
+    if (signInVerification) {
+      steps.push(...signInVerification.steps);
+      if (signInVerification.failed) {
         passed = false;
         outcome = "failed";
+        incompleteReason = undefined;
       }
     }
 
@@ -1885,5 +1633,309 @@ export class OAuthConformanceTest {
       ...(profileId ? { profileId } : {}),
       ...oauthReadiness(gradingConfig, state),
     };
+  }
+
+  /**
+   * Post-auth verification: connects with the sign-in token, lists tools,
+   * runs the OpenAI profile checks when the server has a profile tool, and
+   * calls the configured tool. The run calls it right after sign-in and adds
+   * what it returns to the report after the verdict.
+   */
+  private async verifySignIn(
+    accessToken: string,
+    state: OAuthFlowState,
+    wireVersion: NormalizedOAuthConformanceConfig["protocolVersion"]
+  ): Promise<SignInVerification> {
+    const verification: VerificationResult = {};
+    const steps: StepResult[] = [];
+    let failed = false;
+    let profileId: string | undefined;
+    let tokens:
+      Pick<OAuthFlowState, "accessToken" | "refreshToken"> | undefined;
+    const verifyConfig: HttpServerConfig = {
+      url: this.config.serverUrl,
+      accessToken,
+      requestInit: this.config.customHeaders
+        ? { headers: this.config.customHeaders }
+        : undefined,
+      timeout: this.config.verification.timeout ?? 30_000,
+      // Post-auth verification must speak the negotiated wire era. For 2026
+      // the MCP endpoint is stateless (no initialize), so pin the transport;
+      // older OAuth flows keep the legacy default (unset).
+      ...(wireVersion === "2026-07-28"
+        ? { mcpProtocolVersion: "2026-07-28" as const }
+        : {}),
+    };
+    try {
+      await withEphemeralClient(
+        verifyConfig,
+        async (manager, serverId) => {
+          // List tools
+          const listStart = Date.now();
+          try {
+            const toolsResult = await listTools(manager, { serverId });
+            const listDuration = Date.now() - listStart;
+            verification.listTools = {
+              passed: true,
+              toolCount: toolsResult.tools.length,
+              durationMs: listDuration,
+            };
+            steps.push(
+              buildStepResult("verify_list_tools", "passed", listDuration, [], []),
+            );
+            if (
+              this.config.verification.profile?.enabled !== false &&
+              findOpenAIProfileTool(toolsResult.tools)
+            ) {
+              const start = Date.now();
+              const first = await captureOpenAIProfile(manager, serverId, {
+                timeoutMs: this.config.verification.timeout,
+              });
+              const shapeOk = !!first.profile && first.structuredContent;
+              steps.push({
+                ...buildStepResult(
+                  "verify_profile_shape",
+                  shapeOk ? "passed" : "failed",
+                  Date.now() - start,
+                  [],
+                  [],
+                  shapeOk
+                    ? undefined
+                    : {
+                        message:
+                          "Return a valid profile in structuredContent.",
+                      }
+                ),
+                intrusiveness: "active",
+              });
+              if (!shapeOk) {
+                failed = true;
+              }
+              if (first.profile) {
+                profileId = first.profile.id;
+                const second = await captureOpenAIProfile(manager, serverId, {
+                  timeoutMs: this.config.verification.timeout,
+                });
+                const stable = second.profile?.id === first.profile.id;
+                steps.push({
+                  ...buildStepResult(
+                    "verify_profile_stable",
+                    stable ? "passed" : "failed",
+                    Date.now() - start,
+                    [],
+                    [],
+                    stable
+                      ? undefined
+                      : {
+                          message:
+                            "The same credentials did not return the same profile identity.",
+                        }
+                  ),
+                  intrusiveness: "active",
+                });
+                if (!stable) {
+                  failed = true;
+                }
+                const resemblesDisplay =
+                  first.profile.id === first.profile.email ||
+                  first.profile.id === first.profile.name ||
+                  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(first.profile.id);
+                steps.push({
+                  ...buildStepResult(
+                    "verify_profile_id_opaque",
+                    "passed",
+                    0,
+                    [],
+                    []
+                  ),
+                  ...(resemblesDisplay
+                    ? {
+                        warnings: [
+                          "The ID resembles display metadata; verify immutability and non-reassignment. This is a heuristic.",
+                        ],
+                      }
+                    : {}),
+                  intrusiveness: "passive",
+                });
+                if (
+                  state.refreshToken &&
+                  state.authorizationServerUrl &&
+                  state.clientId
+                ) {
+                  const refreshStarted = Date.now();
+                  try {
+                    const refreshed = await refreshAuthorization(
+                      state.authorizationServerUrl,
+                      {
+                        metadata: state.authorizationServerMetadata,
+                        clientInformation: {
+                          client_id: state.clientId,
+                          ...(state.clientSecret
+                            ? { client_secret: state.clientSecret }
+                            : {}),
+                          ...(state.tokenEndpointAuthMethod
+                            ? {
+                                token_endpoint_auth_method:
+                                  state.tokenEndpointAuthMethod,
+                              }
+                            : {}),
+                        },
+                        refreshToken: state.refreshToken,
+                        resource: resolveResourceIndicatorValue({
+                          serverUrl: this.config.serverUrl,
+                          prmResource: state.resourceMetadata?.resource,
+                          resolved: state.resourceIndicator,
+                        }),
+                        // An authorization server that requires one of the
+                        // run's custom headers gets it on discovery and on
+                        // the token exchange; without it here the refresh
+                        // fails and a healthy server is reported as failing
+                        // profile stability. Authorization is excluded —
+                        // `refreshAuthorization` owns that one.
+                        fetchFn: (input, init) => {
+                          const headers = new Headers(init?.headers);
+                          for (const [name, value] of Object.entries(
+                            this.config.customHeaders ?? {}
+                          ))
+                            if (
+                              name.toLowerCase() !== "authorization" &&
+                              !headers.has(name)
+                            )
+                              headers.set(name, value);
+                          return (this.config.fetchFn ?? fetch)(input, {
+                            ...init,
+                            headers,
+                            signal: AbortSignal.timeout(
+                              this.config.verification.timeout ?? 30_000
+                            ),
+                          });
+                        },
+                      }
+                    );
+                    tokens = {
+                      accessToken: refreshed.access_token,
+                      refreshToken:
+                        refreshed.refresh_token ?? state.refreshToken,
+                    };
+                    const refreshedProfile = await withEphemeralClient(
+                      {
+                        ...verifyConfig,
+                        accessToken: refreshed.access_token,
+                      },
+                      (freshManager, freshKey) =>
+                        captureOpenAIProfile(freshManager, freshKey, {
+                          timeoutMs: this.config.verification.timeout,
+                        }),
+                      { signal: this.config.signal },
+                    );
+                    const same = refreshedProfile.profile?.id === profileId;
+                    steps.push({
+                      ...buildStepResult(
+                        "verify_profile_stable_after_refresh",
+                        same ? "passed" : "failed",
+                        Date.now() - refreshStarted,
+                        [],
+                        [],
+                        same
+                          ? undefined
+                          : {
+                              message:
+                                "Profile identity changed or became unavailable after refresh.",
+                            }
+                      ),
+                      intrusiveness: "active",
+                    });
+                    if (!same) {
+                      failed = true;
+                    }
+                  } catch {
+                    steps.push({
+                      ...buildStepResult(
+                        "verify_profile_stable_after_refresh",
+                        "failed",
+                        Date.now() - refreshStarted,
+                        [],
+                        [],
+                        {
+                          message:
+                            "Could not refresh and verify the profile identity.",
+                        }
+                      ),
+                      intrusiveness: "active",
+                    });
+                    failed = true;
+                  }
+                }
+              }
+            }
+          } catch (error) {
+            const listDuration = Date.now() - listStart;
+            const message = error instanceof Error ? error.message : String(error);
+            verification.listTools = {
+              passed: false,
+              durationMs: listDuration,
+              error: message,
+            };
+            steps.push(
+              buildStepResult("verify_list_tools", "failed", listDuration, [], [], {
+                message,
+              }),
+            );
+            failed = true;
+            return;
+          }
+
+          // Call tool (optional)
+          const callToolConfig = this.config.verification.callTool;
+          if (callToolConfig) {
+            const callStart = Date.now();
+            try {
+              await manager.executeTool(
+                serverId,
+                callToolConfig.name,
+                callToolConfig.params ?? {},
+              );
+              const callDuration = Date.now() - callStart;
+              verification.callTool = {
+                passed: true,
+                toolName: callToolConfig.name,
+                durationMs: callDuration,
+              };
+              steps.push(
+                buildStepResult("verify_call_tool", "passed", callDuration, [], []),
+              );
+            } catch (error) {
+              const callDuration = Date.now() - callStart;
+              const message = error instanceof Error ? error.message : String(error);
+              verification.callTool = {
+                passed: false,
+                toolName: callToolConfig.name,
+                durationMs: callDuration,
+                error: message,
+              };
+              steps.push(
+                buildStepResult("verify_call_tool", "failed", callDuration, [], [], {
+                  message,
+                }),
+              );
+              failed = true;
+            }
+          }
+        },
+        { signal: this.config.signal, serverId: "__conformance_verify__", timeout: this.config.verification.timeout ?? 30_000 },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      verification.listTools = {
+        passed: false,
+        durationMs: 0,
+        error: message,
+      };
+      steps.push(
+        buildStepResult("verify_list_tools", "failed", 0, [], [], { message })
+      );
+      failed = true;
+    }
+    return { verification, steps, failed, profileId, tokens };
   }
 }
