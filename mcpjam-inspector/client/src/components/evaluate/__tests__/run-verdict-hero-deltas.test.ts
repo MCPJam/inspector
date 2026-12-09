@@ -262,6 +262,48 @@ describe("previous completed run", () => {
 });
 
 describe("buildHeroPairings", () => {
+  it("uses only matching case-model rows from a mixed-model baseline", () => {
+    const current = run({ _id: "now", effectiveModelId: undefined });
+    const previous = run({ _id: "prev", effectiveModelId: undefined });
+    const passed: EvalIteration = {
+      _id: "passed",
+      suiteRunId: previous._id,
+      createdBy: "u1",
+      createdAt: 1,
+      updatedAt: 2,
+      iterationNumber: 1,
+      actualToolCalls: [],
+      tokensUsed: 0,
+      status: "completed",
+      result: "passed",
+      resultSource: "reported",
+      targetKey: "sonnet",
+    };
+    const failed: EvalIteration = {
+      ...passed,
+      _id: "failed",
+      result: "failed",
+      targetKey: "haiku",
+    };
+    const pairings = buildHeroPairings({
+      targets: ["sonnet", "haiku"].map((targetKey) => ({
+        key: targetKey,
+        run: current,
+        client: "Claude",
+        modelId: targetKey,
+        model: targetKey,
+        iterations: [{ ...passed, suiteRunId: current._id, targetKey }],
+      })),
+      previousLaunch: [previous],
+      previousIterations: [passed, failed],
+    });
+
+    expect(pairings.map((pairing) => pairing.passRateDelta?.label)).toEqual([
+      "=",
+      "+100 pp",
+    ]);
+  });
+
   it("compares each pairing to its previous-launch twin, not the aggregate", () => {
     const cursor = run({
       _id: "now-cursor",

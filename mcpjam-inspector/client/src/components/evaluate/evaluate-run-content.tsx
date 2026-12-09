@@ -21,7 +21,7 @@ import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 
-import { runTargetKey } from "@/lib/eval-target-key";
+import { modelIdFromTargetKey, targetKeyLabels } from "@/lib/eval-target-key";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
@@ -53,8 +53,10 @@ import {
   previousCompletedRunOf,
 } from "./run-verdict-hero-deltas";
 import { CombinedRunContent } from "./combined-run-content";
-import { launchRuns } from "./run-results-matrix-model";
-import { modelsFromRun } from "./run-launch-context";
+import {
+  groupRunIterationsByTarget,
+  launchRuns,
+} from "./run-results-matrix-model";
 import { useRunErrorBreakdownToast } from "./run-error-breakdown";
 import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
 import { useCaseResultLinks } from "./run-result-pages/result-page-links";
@@ -145,25 +147,23 @@ export function SingleRunContent({
   }, [allIterations, previousLaunch]);
 
   const pairings = useMemo(() => {
-    const names = hostNamesById ?? new Map();
-    // Identity and label stay separate: the twin lookup keys on the run's
-    // own effective model, so a fallback label must not leak into the key.
-    const modelId = run.effectiveModelId ?? "";
-    // The run's target (`targetKey`, the bare model id when default) is the
-    // twin key, so the previous Sonnet·Low run is not Sonnet·High's baseline.
-    const targetKey = run.effectiveModelId ? runTargetKey(run) : undefined;
+    const groups = groupRunIterationsByTarget(
+      run,
+      iterations,
+      run.configSnapshot?.tests ?? [],
+    );
+    const labels = targetKeyLabels(groups.keys());
+    const client = runClientIdentity(run, hostNamesById).name;
     return buildHeroPairings({
-      targets: [
-        {
-          key: run._id,
-          run,
-          client: runClientIdentity(run, names).name,
-          modelId,
-          ...(targetKey ? { targetKey } : {}),
-          model: modelsFromRun(run, iterations).join(", ") || "Client default",
-          iterations,
-        },
-      ],
+      targets: [...groups].map(([targetKey, rows]) => ({
+        key: targetKey,
+        run,
+        client,
+        modelId: modelIdFromTargetKey(targetKey),
+        targetKey,
+        model: labels.get(targetKey) ?? targetKey,
+        iterations: rows,
+      })),
       previousLaunch: previousLaunch.length > 0 ? previousLaunch : null,
       previousIterations,
     });

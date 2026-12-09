@@ -13,9 +13,16 @@ import {
 } from "../evals/helpers";
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
 import type { EvalIteration, EvalSuiteRunListItem } from "../evals/types";
-import { runTargetKey, sameRunTarget } from "@/lib/eval-target-key";
+import {
+  runIterationTargetKey,
+  runTargetKey,
+  sameRunTarget,
+} from "@/lib/eval-target-key";
 import type { HeroStats } from "./run-verdict-hero-model";
-import { measuredResultCounts } from "./run-results-matrix-model";
+import {
+  CLIENT_DEFAULT_TARGET,
+  measuredResultCounts,
+} from "./run-results-matrix-model";
 import { isActiveRun } from "../evals/run-metrics";
 import { queueCountsLabel, runQueueCounts } from "./run-queue-model";
 
@@ -369,11 +376,19 @@ function previousRowsFor(
 ): EvalIteration[] | null {
   if (!previousIterations || previousIterations.length === 0) return null;
   if (previousLaunch && previousLaunch.length > 0) {
-    const key = pairingKey(target.run, target.targetKey ?? target.modelId);
-    const twin = previousLaunch.find((run) => pairingKey(run) === key);
+    const targetKey = target.targetKey ?? target.modelId;
+    const key = pairingKey(target.run, targetKey);
+    const twin =
+      previousLaunch.find((run) => pairingKey(run) === key) ??
+      previousLaunch.find(
+        (run) => !run.effectiveModelId && pairingKey(run, targetKey) === key,
+      );
     if (!twin) return null;
     const rows = previousIterations.filter(
-      (iteration) => iteration.suiteRunId === twin._id,
+      (iteration) =>
+        iteration.suiteRunId === twin._id &&
+        (runIterationTargetKey(twin, iteration) ?? CLIENT_DEFAULT_TARGET) ===
+          targetKey,
     );
     return rows.length === 0 ? null : rows;
   }

@@ -103,6 +103,42 @@ export function matrixCaseKey(iteration: EvalIteration): string {
   );
 }
 
+export const CLIENT_DEFAULT_TARGET = "Client default";
+
+export function groupRunIterationsByTarget(
+  run: EvalSuiteRunListItem,
+  iterations: readonly EvalIteration[],
+  snapshotTests: EvalSuiteRun["configSnapshot"]["tests"],
+) {
+  const models = new Map<string, EvalIteration[]>();
+  for (const iteration of iterations) {
+    const key = runIterationTargetKey(run, iteration) ?? CLIENT_DEFAULT_TARGET;
+    const bucket = models.get(key);
+    if (bucket) bucket.push(iteration);
+    else models.set(key, [iteration]);
+  }
+  if (models.size) return models;
+
+  const runTarget = runTargetKey(run);
+  if (run.effectiveModelId && runTarget) {
+    models.set(runTarget, []);
+    return models;
+  }
+  // Only seed from the snapshot until the run starts recording iterations.
+  for (const test of snapshotTests) {
+    const entries = snapshotTestModels(test);
+    if (entries.length === 0) models.set(CLIENT_DEFAULT_TARGET, []);
+    for (const entry of entries) {
+      models.set(
+        iterationTargetKey({ testCaseSnapshot: entry }) ?? entry.model,
+        [],
+      );
+    }
+  }
+  if (!models.size) models.set(runTarget ?? CLIENT_DEFAULT_TARGET, []);
+  return models;
+}
+
 export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
   run,
   runs,
@@ -123,15 +159,7 @@ export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
     const targetIterations = iterations.filter(
       (iteration) => iteration.suiteRunId === targetRun._id,
     );
-    const models = new Map<string, EvalIteration[]>();
     for (const iteration of targetIterations) {
-      // Keyed by TARGET (`targetKey`, the bare model id for a default
-      // selection), so two efforts of one model are two columns.
-      const model =
-        runIterationTargetKey(targetRun, iteration) ?? "Client default";
-      const bucket = models.get(model) ?? [];
-      bucket.push(iteration);
-      models.set(model, bucket);
       const key = matrixCaseKey(iteration);
       cases.set(key, {
         key,
@@ -159,26 +187,11 @@ export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
       if (!cases.has(key))
         cases.set(key, { key, title: test.title, testCaseId: test.testCaseId });
     }
-    // Models are NOT seeded the same way. Once a target has produced
-    // iterations they are the truth about what it ran, and a snapshot model it
-    // never used would mint a phantom empty column beside the real one.
-    if (targetIterations.length === 0) {
-      for (const test of snapshotTests) {
-        const snapshotModels = snapshotTestModels(test).map(
-          (entry) =>
-            iterationTargetKey({ testCaseSnapshot: entry }) ?? entry.model,
-        );
-        for (const model of targetRun.effectiveModelId
-          ? [runTargetKey(targetRun) ?? targetRun.effectiveModelId]
-          : snapshotModels.length
-            ? snapshotModels
-            : ["Client default"]) {
-          if (!models.has(model)) models.set(model, []);
-        }
-      }
-    }
-    if (!models.size)
-      models.set(runTargetKey(targetRun) ?? "Client default", []);
+    const models = groupRunIterationsByTarget(
+      targetRun,
+      targetIterations,
+      snapshotTests,
+    );
     return [...models].map(([model, items]) => ({
       key: JSON.stringify([targetRun._id, model]),
       run: targetRun,
@@ -204,7 +217,7 @@ export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
   const labels = targetKeyLabels(
     targets
       .map((target) => target.targetKey)
-      .filter((key) => key !== "Client default"),
+      .filter((key) => key !== CLIENT_DEFAULT_TARGET),
   );
   for (const target of targets) {
     target.model = labels.get(target.targetKey) ?? target.model;

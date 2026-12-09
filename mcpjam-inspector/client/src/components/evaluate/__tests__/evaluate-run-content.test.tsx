@@ -263,6 +263,56 @@ afterEach(() => {
 });
 
 describe("EvaluateRunContent", () => {
+  it("keeps outcomes and live activity separate for case models in one run", () => {
+    const failed = {
+      ...ITERATIONS[0],
+      suiteRunId: RUN._id,
+      resultSource: "reported" as const,
+      targetKey: "claude-haiku",
+    };
+    const passed = {
+      ...ITERATIONS[1],
+      suiteRunId: RUN._id,
+      resultSource: "reported" as const,
+      targetKey: "claude-sonnet",
+    };
+    renderContent({
+      run: { ...RUN, status: "running", result: "pending" },
+      iterations: [
+        failed,
+        passed,
+        {
+          ...passed,
+          _id: "queued",
+          testCaseId: "case_3",
+          status: "pending",
+          result: "pending",
+        },
+        {
+          ...failed,
+          _id: "running",
+          testCaseId: "case_4",
+          status: "running",
+          result: "pending",
+        },
+      ],
+    });
+
+    const [haiku, sonnet] = screen.getAllByTestId("run-verdict-pairing");
+    expect(within(haiku).getByTitle("claude-haiku")).toBeVisible();
+    expect(
+      within(haiku).getByTestId("run-verdict-pairing-rate"),
+    ).toHaveTextContent("0%");
+    expect(within(haiku).getByText("1 running")).toBeVisible();
+    expect(within(sonnet).getByTitle("claude-sonnet")).toBeVisible();
+    expect(
+      within(sonnet).getByTestId("run-verdict-pairing-rate"),
+    ).toHaveTextContent("100%");
+    expect(
+      within(sonnet).getByText("0 running, 1 queued"),
+    ).toBeVisible();
+  });
+
   it("hides findings and the fallback explanation on the run report", () => {
     detailState.current = {
       ...detailState.current,
