@@ -95,7 +95,7 @@ import { useConformanceRun } from "@/hooks/use-conformance-run";
 import { checkConformanceConnection } from "@/lib/apis/conformance-connection-api";
 import { toast } from "@/lib/toast";
 import { MCP_TASKS_CHECK_IDS, TASKS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
-import { OAUTH_CATALOG } from "../conformance-catalogs";
+import { oauthCatalog } from "../conformance-catalogs";
 import { ConformanceTab } from "../ConformanceTab";
 import { useConformanceRunRequest } from "../conformance-run-request";
 import {
@@ -2099,7 +2099,7 @@ describe("ConformanceTab", () => {
   });
 
   it("runs an unchecked OAuth check but leaves it out of the score", async () => {
-    const left = OAUTH_CATALOG[0]!;
+    const left = oauthCatalog()[0]!;
     const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
     setupSuccessfulRunMocks({
       oauth: createOAuthResult({

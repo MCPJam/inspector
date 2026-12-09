@@ -2,14 +2,18 @@ import {
   planTasksConformance,
   mergeTasksConformanceResults,
   taskGroupFailure,
-  MCP_TASKS_TOOL_CHECK_IDS,
-  MCP_TASKS_CHECK_IDS,
+  visibleMcpTasksCheckIds,
   type MCPTasksRunOptions,
 } from "@mcpjam/sdk/browser";
 import type { ConformanceRunBudget } from "@/lib/apis/mcp-conformance-api";
 import { runTasksConformance } from "@/lib/apis/mcp-conformance-api";
+import { shownTasksToolCheckIds } from "@/shared/conformance-new-checks";
 
-/** Each group gets its own hosted request budget; stale runs stop scheduling work. */
+/**
+ * Each group gets its own hosted request budget; stale runs stop scheduling work.
+ * `options.newChecks` says whether this user runs the checks behind
+ * `conformance-new-checks`. It plans the groups and is not sent to the server.
+ */
 export async function runTaskConformanceGroups(
   serverName: string,
   options: MCPTasksRunOptions,
@@ -19,8 +23,9 @@ export async function runTaskConformanceGroups(
   const started = Date.now();
   if (!isActive()) return undefined;
   const results = [];
-  const selected = options.checkIds ?? MCP_TASKS_CHECK_IDS;
-  const missing = MCP_TASKS_TOOL_CHECK_IDS.filter(
+  const selected =
+    options.checkIds ?? visibleMcpTasksCheckIds(options.newChecks);
+  const missing = shownTasksToolCheckIds(options.newChecks).filter(
     (id) =>
       selected.includes(id) &&
       options.checkOverrides?.[id]?.toolName.trim() === "",
@@ -73,7 +78,7 @@ export async function runTaskConformanceGroups(
   }
   return mergeTasksConformanceResults(
     results,
-    options.checkIds,
+    selected,
     Date.now() - started,
   );
 }
