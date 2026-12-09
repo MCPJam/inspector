@@ -358,18 +358,29 @@ const groupHasMatch = (group: ModelGroup, search: string): boolean =>
  */
 export function OrgKeysDisallowedTriggerLabel({
   model,
+  wrap = false,
 }: {
   model: ModelDefinition;
+  /** Wraps the full notice instead of truncating it, for roomy triggers. */
+  wrap?: boolean;
 }) {
   const notice = orgKeysDisallowedNotice(model);
   return (
     <span
-      className="flex min-w-0 flex-1 items-center gap-1.5"
+      className={cn(
+        "flex min-w-0 flex-1 gap-1.5",
+        wrap ? "items-start" : "items-center",
+      )}
       title={notice}
       data-testid="model-trigger-org-keys-warning"
     >
-      <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />
-      <span className="min-w-0 truncate">{notice}</span>
+      <TriangleAlert
+        className={cn("size-3.5 shrink-0 text-warning", wrap && "mt-0.5")}
+        aria-hidden
+      />
+      <span className={cn("min-w-0", wrap ? "break-words" : "truncate")}>
+        {notice}
+      </span>
     </span>
   );
 }

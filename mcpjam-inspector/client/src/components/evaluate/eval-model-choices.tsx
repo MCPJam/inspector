@@ -309,7 +309,7 @@ export function EvalModelChoices({
                 >
                   {isOrgKeysDisallowedRow(model) ? (
                     <>
-                      <OrgKeysDisallowedTriggerLabel model={model} />
+                      <OrgKeysDisallowedTriggerLabel model={model} wrap />
                       {/* Tells apart two targets of one model. */}
                       {effort ? (
                         <span className="shrink-0 text-muted-foreground">
