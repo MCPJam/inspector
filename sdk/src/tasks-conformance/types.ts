@@ -15,6 +15,11 @@ export const MCP_TASKS_CHECK_CATEGORIES = ["creation", "lifecycle"] as const;
 
 export type MCPTasksCheckCategory = (typeof MCP_TASKS_CHECK_CATEGORIES)[number];
 
+import {
+  NEW_MCP_TASKS_CHECK_IDS,
+  NEW_MCP_TASKS_TOOL_CHECK_IDS,
+} from "../conformance-new-check-ids.js";
+
 export const MCP_TASKS_CHECK_IDS = [
   "tasks-result-type-discipline",
   "tasks-undeclared-creation-refused",
@@ -38,7 +43,13 @@ export const MCP_TASKS_CHECK_IDS = [
   "tasks-undeclared-capability-names-requirements",
 ] as const;
 
-export type MCPTasksCheckId = (typeof MCP_TASKS_CHECK_IDS)[number];
+/**
+ * Every Tasks check id: the main list, plus the checks behind the
+ * `conformance-new-checks` flag ({@link NEW_MCP_TASKS_CHECK_IDS}).
+ */
+export type MCPTasksCheckId =
+  | (typeof MCP_TASKS_CHECK_IDS)[number]
+  | (typeof NEW_MCP_TASKS_CHECK_IDS)[number];
 
 /** Checks whose setup includes a tool call or a task created by one. */
 export const MCP_TASKS_TOOL_CHECK_IDS = [
@@ -54,9 +65,14 @@ export const MCP_TASKS_TOOL_CHECK_IDS = [
   "tasks-ttl-integer-shape",
   "tasks-undeclared-capability-names-requirements",
 ] as const satisfies readonly MCPTasksCheckId[];
-export type MCPTasksToolCheckId = (typeof MCP_TASKS_TOOL_CHECK_IDS)[number];
+export type MCPTasksToolCheckId =
+  | (typeof MCP_TASKS_TOOL_CHECK_IDS)[number]
+  | (typeof NEW_MCP_TASKS_TOOL_CHECK_IDS)[number];
 export function isTasksToolCheck(id: string): id is MCPTasksToolCheckId {
-  return MCP_TASKS_TOOL_CHECK_IDS.some((check) => check === id);
+  return (
+    MCP_TASKS_TOOL_CHECK_IDS.some((check) => check === id) ||
+    NEW_MCP_TASKS_TOOL_CHECK_IDS.some((check) => check === id)
+  );
 }
 export function taskCheckUsesInput(id: string): boolean {
   return [
@@ -77,6 +93,8 @@ export type MCPTasksCheckOverrides = Partial<
 >;
 export interface MCPTasksRunOptions {
   protocolVersion?: import("../mcp-client-manager/mcp-protocol-version.js").McpProtocolVersion;
+  /** Whether the checks behind the `conformance-new-checks` flag may run. */
+  newChecks?: boolean;
   checkIds?: MCPTasksCheckId[];
   readinessIds?: MCPTasksReadinessId[];
   toolName?: string;
@@ -228,6 +246,12 @@ export type MCPTasksConformanceConfig = MCPServerConfig & {
    */
   __suppressTelemetry?: boolean;
   /**
+   * @internal set by a host that resolved the `conformance-new-checks` flag
+   * (the CLI, the Inspector). Absent means off: the checks in
+   * `conformance-new-check-ids.ts` are left out and refused by id.
+   */
+  __newChecks?: boolean;
+  /**
    * Run only these checks. A renamed id
    * ({@link RENAMED_MCP_TASKS_CHECK_IDS}) runs the check under its new name. A
    * removed id ({@link REMOVED_MCP_TASKS_CHECK_IDS}) is dropped: nothing runs
@@ -275,6 +299,8 @@ export interface NormalizedMCPTasksConformanceConfig {
   target: string;
   timeout: number;
   pollTimeoutMs: number;
+  /** See {@link MCPTasksConformanceConfig.__newChecks}. */
+  newChecks?: boolean;
   checkIds?: MCPTasksCheckId[];
   /** @see {@link MCPTasksConformanceConfig.readinessIds} */
   readinessIds?: MCPTasksReadinessId[];

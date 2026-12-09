@@ -2,10 +2,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Hono } from "hono";
 
 const {
+  runAppsConformanceMock,
   runProtocolConformanceMock,
   runTasksConformanceMock,
   startOAuthConformanceMock,
 } = vi.hoisted(() => ({
+  runAppsConformanceMock: vi.fn(),
   runProtocolConformanceMock: vi.fn(),
   runTasksConformanceMock: vi.fn(),
   startOAuthConformanceMock: vi.fn(),
@@ -13,6 +15,7 @@ const {
 
 vi.mock("../../shared/conformance", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shared/conformance")>()),
+  runAppsConformance: runAppsConformanceMock,
   runProtocolConformance: runProtocolConformanceMock,
   runTasksConformance: runTasksConformanceMock,
   startOAuthConformance: startOAuthConformanceMock,
@@ -343,5 +346,48 @@ describe("POST /api/mcp/conformance/tasks task tool", () => {
     const res = await postTasks({ toolName: "long-job", ...body });
     expect(res.status).toBe(400);
     expect(runTasksConformanceMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/mcp/conformance/apps UI tool", () => {
+  const postApps = (body: Record<string, unknown>) =>
+    createTestApp().request("/api/mcp/conformance/apps", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ serverId: "test-server", ...body }),
+    });
+
+  beforeEach(() => {
+    runAppsConformanceMock.mockReset();
+    runAppsConformanceMock.mockResolvedValue({
+      result: { passed: true, checks: [] },
+    });
+  });
+
+  it("passes the named UI tool to the run as its tool call", async () => {
+    const res = await postApps({
+      uiToolResultProbe: { toolName: "show_chart", arguments: { range: "week" } },
+    });
+
+    expect(res.status).toBe(200);
+    expect(runAppsConformanceMock.mock.calls[0]?.[0]?.fixtures).toEqual({
+      toolCalls: [{ toolName: "show_chart", arguments: { range: "week" } }],
+    });
+  });
+
+  it("names no tool call when no UI tool is named", async () => {
+    const res = await postApps({});
+
+    expect(res.status).toBe(200);
+    expect(runAppsConformanceMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "fixtures",
+    );
+  });
+
+  it("rejects a UI tool pick with a blank name", async () => {
+    const res = await postApps({ uiToolResultProbe: { toolName: " " } });
+
+    expect(res.status).toBe(400);
+    expect(runAppsConformanceMock).not.toHaveBeenCalled();
   });
 });
