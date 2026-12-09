@@ -330,6 +330,9 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-input-request-key-not-reused": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
   "tasks-input-request-key-one-request": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
   "tasks-input-request-keys-unique": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
+  "tasks-input-requests-complete": {
+    modern: `${TASKS_EXTENSION_SPEC}#response`,
+  },
   "tasks-ttl-integer-shape": {
     // The integer types are stated by the schema's `Task`.
     legacy: `${LEGACY_SPEC}/schema#task`,

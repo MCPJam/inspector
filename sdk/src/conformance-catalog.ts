@@ -538,6 +538,11 @@ export const TASKS_CHECK_CATALOG = {
     title: "Input Request Keys Are Unique",
     description:
       "Each key in a task's inputRequests is used for one request over the task's lifetime. It never holds a different request, and it never comes back after its answer is delivered.",
+  }
+  "tasks-input-requests-complete": {
+    title: "Input Requests Listed While Waiting For Input",
+    description:
+      "A task that is waiting for input lists the requests it is waiting on. An input_required task with no inputRequests, or an empty one, fails.",
   },
   "tasks-ttl-integer-shape": {
     title: "TTL And Poll Interval Are Integers",
