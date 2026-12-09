@@ -23,6 +23,7 @@ import {
 import type { TaskCheckContext } from "./check-context.js";
 import { blockedByDetails, blockedByMessage } from "../conformance-blocked.js";
 import { partialUpdateKeepsUnanswered } from "./partial-update-check.js";
+import { listenCarriesNoProgressOrLog } from "./listen-stream-check.js";
 export async function runMutationChecks(context: TaskCheckContext) {
   const {
     operations,
@@ -41,6 +42,9 @@ export async function runMutationChecks(context: TaskCheckContext) {
   } = context;
   if (selected.has("tasks-partial-update-keeps-unanswered"))
     checks.push(partialUpdateKeepsUnanswered(context));
+  // First, while the task this group made is still running.
+  if (selected.has("tasks-listen-no-progress-or-log"))
+    checks.push(await listenCarriesNoProgressOrLog(context));
   if (selected.has("tasks-invalid-task-id-rejected")) {
     const stepStartedAt = Date.now();
     if (wire === "legacy") {

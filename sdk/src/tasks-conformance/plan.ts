@@ -79,6 +79,7 @@ function kind(id: MCPTasksCheckId): string {
   if (id === "tasks-update-ack-shape") return "update";
   if (id === "tasks-cancel-ack-shape") return "cancel";
   if (id === "tasks-partial-update-keeps-unanswered") return "partial-update";
+  if (id === "tasks-listen-no-progress-or-log") return "listen";
   if (
     id === "tasks-undeclared-capability-rejected" ||
     id === "tasks-undeclared-capability-names-requirements"

@@ -32,4 +32,5 @@ export const TASKS_CHECK_FEATURES = {
     "tasks.ext.missing-capability-error",
   ],
   "tasks-partial-update-keeps-unanswered": ["tasks.ext.update"],
+  "tasks-listen-no-progress-or-log": ["tasks.ext.notifications"],
 } as const satisfies TasksCheckFeatureMap;

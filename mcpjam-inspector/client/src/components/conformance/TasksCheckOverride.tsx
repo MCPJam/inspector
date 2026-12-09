@@ -53,6 +53,8 @@ const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
     "Calls the tool without declaring Tasks support.",
   "tasks-partial-update-keeps-unanswered":
     "Choose a task that asks for two or more inputs at once, then answer only one of them below.",
+  "tasks-listen-no-progress-or-log":
+    "Choose a tool that creates a task. The check listens for that task's notifications while it runs.",
 };
 interface SettingsProps {
   tools: ProbeTools;

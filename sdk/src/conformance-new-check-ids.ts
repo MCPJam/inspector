@@ -29,6 +29,7 @@ export const NEW_MCP_TASKS_CHECK_IDS = [
   "tasks-get-status-valid",
   "tasks-input-requests-complete",
   "tasks-partial-update-keeps-unanswered",
+  "tasks-listen-no-progress-or-log",
 ] as const satisfies readonly string[];
 
 /**
@@ -43,6 +44,7 @@ export const NEW_MCP_TASKS_TOOL_CHECK_IDS = [
   "tasks-get-status-valid",
   "tasks-input-requests-complete",
   "tasks-partial-update-keeps-unanswered",
+  "tasks-listen-no-progress-or-log",
 ] as const satisfies readonly (typeof NEW_MCP_TASKS_CHECK_IDS)[number][];
 
 /** Apps suite. */
