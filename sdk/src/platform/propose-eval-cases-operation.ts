@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   assembleRunCase,
+  failedOnEveryClient,
   GOAL_CASE_NOTES,
   isFrozenReady,
   MAX_PASS_TRIES,
@@ -87,7 +88,7 @@ export const proposeEvalCasesOperation: PlatformOperation<ProposeEvalCasesInput,
   title: "Propose eval cases from a swarm run, goal run or sessions",
   description:
     `Turn a settled swarm run, a finished goal run, or up to ${MAX_SESSION_IDS} sessions, into proposed eval cases. Name exactly one of swarmRunId, goalRunId or sessionIds. ` +
-    "A goal's case replays its replayable passing session with the fewest tool calls; its expected output is the goal as the run launched it, then its judge note, and it carries the rubric's forbidden-write checks. " +
+    "A goal's case replays its replayable passing session with the fewest tool calls. With no pass, a goal that failed on every client gets a failing case from its replayable failure with the fewest tool calls. A case's expected output is the goal as the run launched it, then its judge note, and it carries the rubric's forbidden-write checks. " +
     "Returns { nextCursor?, skipped, cases }; each case's `case` saves unchanged with create_eval_cases or create_eval_suite. " +
     "Eval judges are advisory for now, so a case with only an expected output passes whenever its run finishes. " +
     `A page ends after ${DEFAULT_GOALS_PER_PAGE} goals (limit), 25 seconds or 20,000 characters; pass nextCursor back as cursor for the rest. ` +
@@ -254,19 +255,42 @@ async function proposeCases(
       };
     }
     const passes = orderPasses(finished.filter((session) => session.verdict?.verdict === "passed"));
+    if (passes.length > 0) return firstReplayable(passes, runContext, "no_replayable_pass");
+    if (!failedOnEveryClient(run, finished)) {
+      return {
+        skip: {
+          ...about,
+          reason: "not_failed_on_every_client",
+          message:
+            "A client of this goal run has no finished session, or one with no pass or fail, so the goal didn't fail on every client. Regrade the swarm run with request_swarm_run_judge, then propose its cases again.",
+        },
+      };
+    }
+    return firstReplayable(orderPasses(finished), runContext, "no_usable_failure");
+  }
+
+  /** The first of a goal's sessions that replays, after at most five tries. */
+  async function firstReplayable(
+    rows: PlatformGoalRunSession[],
+    runContext: GoalRunContext,
+    reason: "no_replayable_pass" | "no_usable_failure"
+  ): Promise<ProposedOutcome> {
     let first: ProposedRunSkip | undefined;
-    for (const row of passes.slice(0, MAX_PASS_TRIES)) {
+    for (const row of rows.slice(0, MAX_PASS_TRIES)) {
       const outcome = await propose(row.id, { context: runContext, row });
       if ("case" in outcome) return outcome;
       first ??= outcome.skip;
     }
+    const lead =
+      reason === "no_replayable_pass"
+        ? "No passing session could be replayed."
+        : "No failing session could be replayed.";
     return {
       skip: {
-        ...about,
-        reason: "no_replayable_pass",
-        message: first
-          ? `No passing session could be replayed. ${first.message}`
-          : "No session passed this goal, so there is no passing case to propose.",
+        goalId: runContext.run.goalId,
+        goalRunId: runContext.run.id,
+        reason,
+        message: first ? `${lead} ${first.message}` : lead,
       },
     };
   }
