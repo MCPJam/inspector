@@ -376,9 +376,8 @@ function buildSkippedStepResult(
   return { ...result, skipReason };
 }
 
-// The single row an authorization-optional run reports: the probe IS
-// `request_without_token`, and it is the only thing actually observed — not a
-// manufactured list of every flow step that "would have" run.
+// The probe records that authorization is optional; S091 separately records
+// why there is no authorization response to check.
 function buildAuthNotRequiredStep(
   protocolVersion: string,
   detail: string,
@@ -1332,8 +1331,11 @@ export class OAuthConformanceTest {
 
     if (this.config.oauthConformanceChecks) {
       const grade = gradeAuthorizationResponseCode({
-        applicable:
-          !notApplicableReason && this.config.auth.mode !== "client_credentials",
+        notApplicableMessage: notApplicableReason
+          ? "The server did not require sign-in, so there was no authorization callback."
+          : this.config.auth.mode === "client_credentials"
+            ? "Client credentials do not use an authorization callback."
+            : undefined,
         codeParameterCount: callbackCodeParameterCount,
         earlierStepFailed: steps.some((step) => step.status === "failed"),
       });

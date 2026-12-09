@@ -51,6 +51,9 @@ describe("S091: one code in the OAuth authorization response", () => {
       if (response === "no-redirect") {
         expect(checks[0]?.error?.message).toBe("An earlier step failed, so this check did not run. Fix that step and run again.");
       }
+      if (response === "plain") {
+        expect(checks[0]?.error?.message).toBe("The server did not require sign-in, so there was no authorization callback.");
+      }
       const report = toConformanceReport(result);
       expect(report.groups[0]?.cases.find((entry) => entry.id === checkId)).toMatchObject({
         status,

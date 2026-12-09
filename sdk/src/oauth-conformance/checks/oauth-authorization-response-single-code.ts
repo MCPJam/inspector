@@ -9,12 +9,16 @@ export const AUTHORIZATION_RESPONSE_SINGLE_CODE =
   "oauth_authorization_response_single_code";
 
 export function gradeAuthorizationResponseCode(input: {
-  applicable: boolean;
+  notApplicableMessage?: string;
   codeParameterCount?: number;
   earlierStepFailed?: boolean;
 }): Pick<StepResult, "status" | "skipReason" | "error"> {
-  if (!input.applicable) {
-    return { status: "skipped", skipReason: "not-applicable" };
+  if (input.notApplicableMessage) {
+    return {
+      status: "skipped",
+      skipReason: "not-applicable",
+      error: { message: input.notApplicableMessage },
+    };
   }
   if (input.codeParameterCount === undefined) {
     return {
