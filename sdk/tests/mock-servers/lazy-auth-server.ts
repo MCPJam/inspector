@@ -183,6 +183,12 @@ export interface LazyAuthServerOptions {
    */
   rotateRefreshTokens?: boolean;
   /**
+   * `true` makes a refresh revoke the access tokens the client already
+   * holds, as an authorization server that keeps one live access token per
+   * grant. Defaults to `false`: earlier access tokens live until they expire.
+   */
+  revokeAccessTokensOnRefresh?: boolean;
+  /**
    * A scope every request with a token needs, `initialize` included, as a
    * server that checks the scope on every request. A valid token without it
    * gets `insufficientScopeStatus` at connect. Unset by default.
@@ -588,6 +594,8 @@ export async function startLazyAuthServer(
   const insufficientScopeStatus = options.insufficientScopeStatus ?? 403;
   const issueRefreshTokens = options.issueRefreshTokens ?? true;
   const rotateRefreshTokens = options.rotateRefreshTokens ?? true;
+  const revokeAccessTokensOnRefresh =
+    options.revokeAccessTokensOnRefresh ?? false;
   const audienceBoundTokens = options.audienceBoundTokens;
   const endpointPath = transport === "sse" ? "/sse" : "/mcp";
   const authEnabled = mode !== "none";
@@ -1591,6 +1599,11 @@ export async function startLazyAuthServer(
         return;
       }
       grant = { clientId, scopes, resource: previous.resource };
+      if (revokeAccessTokensOnRefresh) {
+        for (const [token, issued] of accessTokens) {
+          if (issued.clientId === clientId) accessTokens.delete(token);
+        }
+      }
       if (!rotateRefreshTokens) {
         // No rotation: the same refresh token comes back and stays valid,
         // still for the whole original grant.

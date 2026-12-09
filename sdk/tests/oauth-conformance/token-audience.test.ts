@@ -165,6 +165,26 @@ const refreshes = (server: LazyAuthServer) =>
 const mcpCalls = (server: LazyAuthServer) =>
   server.requests.filter((r) => r.path === "/mcp" && r.method === "POST");
 
+/** The status of a `tools/list` sent to the server with `token`. */
+async function listToolsStatus(
+  server: LazyAuthServer,
+  token: string | undefined,
+  fetchFn: typeof fetch = fetch
+): Promise<number> {
+  const response = await fetchFn(server.url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": "2025-11-25",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  await response.text();
+  return response.status;
+}
+
 async function check(
   options: Partial<LazyAuthServerOptions>,
   version: Version,
@@ -374,6 +394,26 @@ describe("runTokenAudienceCheck", () => {
       expect(outcome.restoredTokens).toBeUndefined();
     });
   });
+
+  // An authorization server that keeps one live access token per grant
+  // revokes the run's token on the check's first refresh.
+  it.each(["enforced", "unchecked"] as const)(
+    "restores a working access token when a refresh revokes the earlier one (%s)",
+    async (audienceBoundTokens) => {
+      const { server, state, outcome } = await check(
+        { audienceBoundTokens, revokeAccessTokensOnRefresh: true },
+        "2025-11-25"
+      );
+      expect(outcome.status).toBe(
+        audienceBoundTokens === "enforced" ? "passed" : "failed"
+      );
+      // Sign-in's token is gone: a run that kept it would end signed out.
+      expect(await listToolsStatus(server, state.accessToken)).toBe(401);
+      expect(
+        await listToolsStatus(server, outcome.restoredTokens?.accessToken)
+      ).toBe(200);
+    }
+  );
 
   it("not applicable on 2025-03-26, which has no such rule", async () => {
     const { server, outcome, mcp } = await check(
@@ -701,6 +741,39 @@ describe("OAuthConformanceTest with the token audience check", () => {
         readTokenAudience(result.credentials?.accessToken ?? "")
       ).not.toContain(FOREIGN_RESOURCE);
     });
+
+    it.each(GRADED)(
+      "a full run ends with a working access token when a refresh revokes the earlier one (%s)",
+      async (version) => {
+        const { server, fetchFn } = await startHttps({
+          audienceBoundTokens: "enforced",
+          revokeAccessTokensOnRefresh: true,
+        });
+        const { result, step } = await run(server, version, { fetchFn });
+        expect(step).toMatchObject({ status: "passed" });
+        expect(
+          await listToolsStatus(
+            server,
+            result.credentials?.accessToken,
+            fetchFn
+          )
+        ).toBe(200);
+        // The checks after this one ran with a live token, as they do against
+        // a server that revokes nothing.
+        const baseline = await startHttps({ audienceBoundTokens: "enforced" });
+        const expected = await run(baseline.server, version, {
+          fetchFn: baseline.fetchFn,
+        });
+        const statuses = (steps: typeof result.steps) =>
+          steps.map(({ step, status, skipReason }) => ({
+            step,
+            status,
+            skipReason,
+          }));
+        expect(statuses(result.steps)).toEqual(statuses(expected.result.steps));
+        expect(result.outcome).toBe(expected.result.outcome);
+      }
+    );
 
     it.each(GRADED)("F1 in a full run (%s)", async (version) => {
       const { server, fetchFn } = await startHttps({

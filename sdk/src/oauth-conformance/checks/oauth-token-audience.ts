@@ -21,10 +21,13 @@ import type { RefreshedTokens } from "./oauth-refresh-rotation.js";
 
 // ── Tokens issued for another server are rejected ─────────────────────
 //
-// "MCP servers MUST validate that tokens presented to them were specifically
-// issued for their use" (basic/authorization, Token Handling: 2025-06-18 and
-// 2025-11-25; basic/authorization/security-considerations in 2026-07-28; the
-// same words in each). 2025-03-26 has no such rule.
+// "MCP servers MUST validate that access tokens were issued specifically for
+// them as the intended audience" (basic/authorization, Token Handling) and
+// "MUST validate that tokens presented to them were specifically issued for
+// their use" (Token Audience Binding and Validation: in basic/authorization
+// in 2025-06-18 and 2025-11-25, in
+// basic/authorization/security-considerations in 2026-07-28). The same words
+// in each of the three. 2025-03-26 has no such rule.
 //
 // The check refreshes the run's token with `resource` set to another server
 // (RFC 8707), so the new access token is issued for that server. The other

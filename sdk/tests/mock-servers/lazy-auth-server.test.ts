@@ -677,6 +677,38 @@ describe("conformance QA options", () => {
     expect(again.body.refresh_token).toBe(first);
   });
 
+  it("revokeAccessTokensOnRefresh: a refresh revokes the client's earlier access token", async () => {
+    const server = await start({
+      mode: "http401",
+      autoApprove: true,
+      revokeAccessTokensOnRefresh: true,
+    });
+    const { clientId, body } = await signInAutoApproved(server, "orders:read");
+    const first = body.access_token as string;
+    expect((await callTool(server, "get_my_orders", {}, first)).status).toBe(
+      200
+    );
+    const refreshed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: body.refresh_token as string,
+      client_id: clientId,
+    });
+    expect(refreshed.status).toBe(200);
+    expect((await callTool(server, "get_my_orders", {}, first)).status).toBe(
+      401
+    );
+    expect(
+      (
+        await callTool(
+          server,
+          "get_my_orders",
+          {},
+          refreshed.body.access_token as string
+        )
+      ).status
+    ).toBe(200);
+  });
+
   it("scopeOnEveryRequest: a valid token without the scope is refused at initialize", async () => {
     const server = await start({
       mode: "http401",
