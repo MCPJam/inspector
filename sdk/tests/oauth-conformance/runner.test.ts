@@ -1,5 +1,6 @@
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { deriveOAuthRunOutcome } from "../../src/oauth-conformance/runner.js";
+import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../../src/oauth/client-identity.js";
 import { MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION } from "../../src/oauth/state-machines/shared/initialize.js";
@@ -481,7 +482,7 @@ describe("OAuthConformanceTest", () => {
       return jsonResponse({ error: "unexpected" }, 404);
     }) as typeof fetch;
 
-    const test = new OAuthConformanceTest({
+    const config = {
       serverUrl,
       protocolVersion: "2025-06-18",
       registrationStrategy: "dcr",
@@ -491,7 +492,9 @@ describe("OAuthConformanceTest", () => {
         clientSecret: "unused-client-secret",
       },
       fetchFn,
-    }, negotiation === "legacy" ? {} : { resolveAuthenticatedVersion });
+    } satisfies OAuthConformanceConfig;
+    const dependencies = negotiation === "legacy" ? {} : { resolveAuthenticatedVersion };
+    const test = new OAuthConformanceTest(config, dependencies);
 
     const result = await test.run();
 
@@ -541,6 +544,19 @@ describe("OAuthConformanceTest", () => {
             },
           },
         },
+      });
+    }
+    if (negotiation === "legacy") {
+      const checked = await new OAuthConformanceTest(
+        { ...config, oauthConformanceChecks: true },
+        dependencies,
+      ).run();
+      expect(checked.steps.find(
+        (step) => step.step === "oauth_authorization_response_single_code",
+      )).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+        error: { message: "Client credentials do not use an authorization callback." },
       });
     }
   });

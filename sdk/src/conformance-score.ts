@@ -45,7 +45,6 @@ import {
 import { isMissingInputCheck } from "./conformance-input.js";
 import {
   partitionByStamp,
-  PENDING_OAUTH_CHECK_IDS,
   type ConformanceProfileStamp,
 } from "./conformance-profile.js";
 import type { MCPConformanceResult } from "./mcp-conformance/types.js";
@@ -394,12 +393,6 @@ export function scorableOAuthIds(ids: readonly string[] | undefined): string[] {
   );
 }
 
-export function pendingOAuthCheckIds(
-  ids: readonly string[] | undefined
-): Set<string> {
-  return new Set([...PENDING_OAUTH_CHECK_IDS, ...scorableOAuthIds(ids)]);
-}
-
 /**
  * OAuth is the outlier twice over.
  *
@@ -427,7 +420,10 @@ export function scoreFromOAuthResult(
     unscoredCheckIds?: readonly string[];
   }
 ): ConformanceScore {
-  const unscored = pendingOAuthCheckIds(options?.unscoredCheckIds);
+  const unscored = new Set(scorableOAuthIds(options?.unscoredCheckIds));
+  for (const step of result.steps) {
+    if (step.pending) unscored.add(step.step);
+  }
   if (result.outcome === "not-applicable") {
     // Unscored steps stay pending here too, so the score and a report that
     // marks them pending count them the same way.

@@ -9,19 +9,25 @@ export const AUTHORIZATION_RESPONSE_SINGLE_STATE =
   "oauth_authorization_response_single_state";
 
 export function gradeAuthorizationResponseState(input: {
-  applicable: boolean;
+  notApplicableMessage?: string;
   stateParameterCount?: number;
+  earlierStepFailed?: boolean;
 }): Pick<StepResult, "status" | "skipReason" | "error"> {
-  if (!input.applicable) {
-    return { status: "skipped", skipReason: "not-applicable" };
+  if (input.notApplicableMessage) {
+    return {
+      status: "skipped",
+      skipReason: "not-applicable",
+      error: { message: input.notApplicableMessage },
+    };
   }
   if (input.stateParameterCount === undefined) {
     return {
       status: "skipped",
       skipReason: "could-not-run",
       error: {
-        message:
-          "The callback query was not available to check for repeated state parameters.",
+        message: input.earlierStepFailed
+          ? "An earlier step failed, so this check did not run. Fix that step and run again."
+          : "The client could not see the callback URL to check for repeated state parameters.",
       },
     };
   }
@@ -32,6 +38,13 @@ export function gradeAuthorizationResponseState(input: {
         message:
           "The authorization response included the state parameter more than once.",
       },
+    };
+  }
+  if (input.stateParameterCount === 0) {
+    return {
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: "The callback carried no state to check" },
     };
   }
   return { status: "passed" };

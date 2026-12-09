@@ -23,7 +23,6 @@ const ALLOWED_HOSTS = new Set([
   "modelcontextprotocol.io",
   "github.com",
   "www.rfc-editor.org",
-  "datatracker.ietf.org",
 ]);
 
 describe("conformance check sources", () => {
@@ -53,7 +52,7 @@ describe("conformance check sources", () => {
   it("links only to https pages on the spec's own hosts", () => {
     for (const source of Object.values(CONFORMANCE_CHECK_SOURCES)) {
       if (!source) continue;
-      for (const url of Object.values(source)) {
+      for (const url of [source.legacy, source.modern]) {
         if (url === undefined) continue;
         const parsed = new URL(url);
         expect(parsed.protocol).toBe("https:");
@@ -76,23 +75,18 @@ describe("conformance check sources", () => {
 
 describe("conformanceCheckSourceUrl", () => {
   it.each([
-    ["2025-03-26", 12],
-    ["2025-06-18", 13],
-    ["2025-11-25", 13],
-    ["2026-07-28", 13],
-  ])(
-    "links the OAuth state check to the draft cited by MCP %s",
-    (version, draft) => {
-      expect(
-        conformanceCheckSourceUrl(
-          "oauth_authorization_response_single_state",
-          version
-        )
-      ).toBe(
-        `https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-${draft}#section-3.1`
+    "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28",
+  ])("links the OAuth code and state checks to RFC 6749 for MCP %s", (version) => {
+    for (const checkId of [
+      "oauth_authorization_response_single_code",
+      "oauth_authorization_response_single_state",
+    ]) {
+      expect(conformanceCheckSourceUrl(checkId, version)).toBe(
+        "https://www.rfc-editor.org/rfc/rfc6749#section-3.1",
       );
     }
-  );
+  });
+
   it.each(["prompt-embedded-resource-uri-valid", "prompt-embedded-resource-text-or-blob"])(
     "links %s to embedded resources on every rubric revision",
     (checkId) => {

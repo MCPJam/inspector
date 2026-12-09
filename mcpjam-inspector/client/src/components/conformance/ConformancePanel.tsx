@@ -764,7 +764,7 @@ export function ConformanceContent({
                           <OAuthStepRow
                             key={`${runVersion}-${step.step}`}
                             step={step}
-                            pending={oauthUnscored.includes(step.step)}
+                            pending={step.pending || oauthUnscored.includes(step.step)}
                           />
                         ))}
                       </div>

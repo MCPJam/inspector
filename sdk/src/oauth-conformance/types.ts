@@ -33,6 +33,7 @@ export type OAuthConformanceCheckId =
   | "oauth_invalid_token"
   | "oauth_invalid_redirect"
   | "oauth_token_format"
+  | "oauth_authorization_response_single_code"
   | "oauth_authorization_response_single_state"
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
@@ -120,6 +121,11 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     teachableMoments: [
       "Token responses should include a usable bearer token, token type, and expiration metadata.",
     ],
+  },
+  oauth_authorization_response_single_code: {
+    title: "OAuth Check: One Authorization Code",
+    summary: "Check that the OAuth callback does not repeat the code parameter.",
+    teachableMoments: [],
   },
   oauth_authorization_response_single_state: {
     title: "OAuth Check: One State Parameter",
@@ -311,6 +317,8 @@ export type OAuthRunOutcome =
   | "not-applicable";
 
 export interface StepResult {
+  /** This run recorded the finding without counting it toward the verdict. */
+  pending?: true;
   intrusiveness?: "active" | "passive";
   step: ConformanceStepId;
   title: string;

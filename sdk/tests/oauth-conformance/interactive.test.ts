@@ -69,6 +69,28 @@ describe("interactive authorization session", () => {
     }
   });
 
+  it("records repeated code parameters from the loopback callback", async () => {
+    const session = await createInteractiveAuthorizationSession();
+    const recordCallbackCodeCount = vi.fn();
+
+    try {
+      await session.authorize({
+        authorizationUrl: "https://auth.example.com/authorize",
+        expectedState: "expected-state",
+        timeoutMs: 2_000,
+        recordCallbackCodeCount,
+        openUrl: async () => {
+          await fetch(
+            `${session.redirectUrl}?code=test-code&state=expected-state&code=test-code`,
+          );
+        },
+      });
+      expect(recordCallbackCodeCount).toHaveBeenCalledExactlyOnceWith(2);
+    } finally {
+      await session.stop();
+    }
+  });
+
   it("records repeated state parameters from the loopback callback", async () => {
     const session = await createInteractiveAuthorizationSession();
     const recordCallbackStateCount = vi.fn();

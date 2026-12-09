@@ -43,6 +43,10 @@ import {
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
 import {
+  AUTHORIZATION_RESPONSE_SINGLE_CODE,
+  gradeAuthorizationResponseCode,
+} from "./checks/oauth-authorization-response-single-code.js";
+import {
   AUTHORIZATION_RESPONSE_SINGLE_STATE,
   gradeAuthorizationResponseState,
 } from "./checks/oauth-authorization-response-single-state.js";
@@ -376,9 +380,8 @@ function buildSkippedStepResult(
   return { ...result, skipReason };
 }
 
-// The single row an authorization-optional run reports: the probe IS
-// `request_without_token`, and it is the only thing actually observed — not a
-// manufactured list of every flow step that "would have" run.
+// The probe records that authorization is optional; S091 separately records
+// why there is no authorization response to check.
 function buildAuthNotRequiredStep(
   protocolVersion: string,
   detail: string,
@@ -421,7 +424,7 @@ export function deriveOAuthRunOutcome(input: {
   }
   const verdict = decideConformanceOutcome(
     input.steps
-      .filter((step) => !PENDING_OAUTH_CHECK_IDS.has(step.step))
+      .filter((step) => !step.pending)
       .map((step) => ({
         id: step.step,
         status: step.status,
@@ -454,7 +457,7 @@ function buildSummary(
       (step) =>
         step.status === "skipped" &&
         step.skipReason === "could-not-run" &&
-        !PENDING_OAUTH_CHECK_IDS.has(step.step),
+        !step.pending,
     );
     return `OAuth conformance incomplete for ${config.serverUrl}: ${unrun.length} applicable step(s) could not run (${unrun
       .map((step) => step.step)
@@ -462,8 +465,7 @@ function buildSummary(
   }
 
   const firstFailure = steps.find(
-    (step) =>
-      step.status === "failed" && !PENDING_OAUTH_CHECK_IDS.has(step.step),
+    (step) => step.status === "failed" && !step.pending,
   );
   if (!firstFailure) {
     return `OAuth conformance failed for ${config.serverUrl}`;
@@ -547,6 +549,7 @@ export class OAuthConformanceTest {
     let redirectUrl: string | undefined;
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
+    let callbackCodeParameterCount: number | undefined;
     let callbackStateParameterCount: number | undefined;
     /** Set when the probe was challenged with a non-401 (a 403 + Bearer). */
     let nonCompliantChallengeStatus = false;
@@ -903,6 +906,9 @@ export class OAuthConformanceTest {
           const stepStartedAt = Date.now();
 
           try {
+            const recordCallbackCodeCount = (count: number) => {
+              callbackCodeParameterCount = count;
+            };
             const recordCallbackStateCount = (count: number) => {
               callbackStateParameterCount = count;
             };
@@ -911,6 +917,7 @@ export class OAuthConformanceTest {
                 ? await interactiveSession!.authorize({
                     authorizationUrl: state.authorizationUrl,
                     expectedState: state.state,
+                    recordCallbackCodeCount,
                     recordCallbackStateCount,
                     timeoutMs: this.config.stepTimeout,
                     openUrl: this.config.auth.openUrl,
@@ -923,6 +930,7 @@ export class OAuthConformanceTest {
                     authorizationUrl: state.authorizationUrl,
                     redirectUrl,
                     expectedState: state.state,
+                    recordCallbackCodeCount,
                     recordCallbackStateCount,
                     request: trackedRequest,
                   });
@@ -1332,22 +1340,38 @@ export class OAuthConformanceTest {
     }
 
     if (this.config.oauthConformanceChecks) {
-      const grade = gradeAuthorizationResponseState({
-        applicable:
-          !notApplicableReason && this.config.auth.mode !== "client_credentials",
-        stateParameterCount: callbackStateParameterCount,
-      });
-      steps.push({
-        ...buildStepResult(
-          AUTHORIZATION_RESPONSE_SINGLE_STATE,
-          grade.status,
-          0,
-          [],
-          [],
-          grade.error,
-        ),
-        ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
-      });
+      // S091 and S092 read the same callback, so they share why it is missing.
+      const callbackNotApplicable = notApplicableReason
+        ? "The server did not require sign-in, so there was no authorization callback."
+        : this.config.auth.mode === "client_credentials"
+          ? "Client credentials do not use an authorization callback."
+          : undefined;
+      const earlierStepFailed = steps.some((step) => step.status === "failed");
+      const callbackGrades = [
+        {
+          step: AUTHORIZATION_RESPONSE_SINGLE_CODE,
+          grade: gradeAuthorizationResponseCode({
+            notApplicableMessage: callbackNotApplicable,
+            codeParameterCount: callbackCodeParameterCount,
+            earlierStepFailed,
+          }),
+        },
+        {
+          step: AUTHORIZATION_RESPONSE_SINGLE_STATE,
+          grade: gradeAuthorizationResponseState({
+            notApplicableMessage: callbackNotApplicable,
+            stateParameterCount: callbackStateParameterCount,
+            earlierStepFailed,
+          }),
+        },
+      ] as const;
+      for (const { step, grade } of callbackGrades) {
+        steps.push({
+          ...buildStepResult(step, grade.status, 0, [], [], grade.error),
+          ...(PENDING_OAUTH_CHECK_IDS.has(step) ? { pending: true } : {}),
+          ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
+        });
+      }
     }
 
     // The checks above run only when every step of the flow passed. The

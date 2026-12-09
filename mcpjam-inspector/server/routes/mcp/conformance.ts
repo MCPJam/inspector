@@ -433,6 +433,8 @@ conformance.post("/oauth/start", async (c) => {
 const oauthAuthorizeSchema = z.object({
   sessionId: z.string().min(1),
   code: z.string().min(1),
+  codeParameterCount: z.number().int().nonnegative().optional(),
+  stateParameterCount: z.number().int().nonnegative().optional(),
   state: z.string().optional(),
   iss: z.string().optional(),
 });

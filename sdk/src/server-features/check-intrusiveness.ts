@@ -243,6 +243,7 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_invalid_token: "side-effecting",
   oauth_invalid_redirect: "side-effecting",
   oauth_token_format: "side-effecting",
+  oauth_authorization_response_single_code: "side-effecting",
   oauth_authorization_response_single_state: "side-effecting",
   oauth_unauthenticated_challenge: "read-only",
   oauth_resource_metadata_challenge: "read-only",

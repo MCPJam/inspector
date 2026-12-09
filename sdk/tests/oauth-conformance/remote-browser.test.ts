@@ -66,23 +66,27 @@ describe("createRemoteBrowserAuthorizationController", () => {
       redirectUrl: "https://inspector.example/oauth/callback",
     });
     const session = await controller.createSession();
+    const recordCallbackCodeCount = vi.fn();
 
     const authorizePromise = session.authorize({
       authorizationUrl: "https://auth.example/authorize",
       expectedState: "abc",
       timeoutMs: 5_000,
+      recordCallbackCodeCount,
     });
 
     controller.deliverCode({
       code: "c",
       state: "abc",
       iss: "https://auth.example",
+      codeParameterCount: 2,
     });
 
     await expect(authorizePromise).resolves.toEqual({
       code: "c",
       iss: "https://auth.example",
     });
+    expect(recordCallbackCodeCount).toHaveBeenCalledWith(2);
   });
 
   it("propagates fail() to a pending authorize", async () => {
@@ -136,5 +140,45 @@ describe("createRemoteBrowserAuthorizationController", () => {
     expect(() =>
       createRemoteBrowserAuthorizationController({ redirectUrl: "" }),
     ).toThrow(/redirectUrl is required/);
+  });
+});
+
+describe("createRemoteBrowserAuthorizationController state count (S092)", () => {
+  it("records the callback's state count from deliverCode", async () => {
+    const controller = createRemoteBrowserAuthorizationController({
+      redirectUrl: "https://inspector.example/oauth/callback",
+    });
+    const session = await controller.createSession();
+    const recordCallbackStateCount = vi.fn();
+
+    const authorizePromise = session.authorize({
+      authorizationUrl: "https://auth.example/authorize",
+      expectedState: "abc",
+      timeoutMs: 5_000,
+      recordCallbackStateCount,
+    });
+    controller.deliverCode({ code: "c", state: "abc", stateParameterCount: 2 });
+
+    await expect(authorizePromise).resolves.toEqual({ code: "c" });
+    expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);
+  });
+
+  it("records the state count even when the state value is wrong", async () => {
+    const controller = createRemoteBrowserAuthorizationController({
+      redirectUrl: "https://inspector.example/oauth/callback",
+    });
+    const session = await controller.createSession();
+    const recordCallbackStateCount = vi.fn();
+
+    const authorizePromise = session.authorize({
+      authorizationUrl: "https://auth.example/authorize",
+      expectedState: "abc",
+      timeoutMs: 5_000,
+      recordCallbackStateCount,
+    });
+    controller.deliverCode({ code: "c", state: "other", stateParameterCount: 2 });
+
+    await expect(authorizePromise).rejects.toThrow(/state mismatch/i);
+    expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);
   });
 });

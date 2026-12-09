@@ -65,6 +65,7 @@ describe("S092: at most one state in the OAuth authorization response", () => {
       }).run();
       const checks = result.steps.filter((step) => step.step === checkId);
       expect(checks).toHaveLength(1);
+      expect(checks[0]?.pending).toBe(true);
       expect(checks[0]?.status).toBe(status);
       expect(checks[0]?.skipReason).toBe(skipReason);
       if (
@@ -77,7 +78,7 @@ describe("S092: at most one state in the OAuth authorization response", () => {
       }
       if (response === "no-redirect") {
         expect(checks[0]?.error?.message).toBe(
-          "The callback query was not available to check for repeated state parameters.",
+          "An earlier step failed, so this check did not run. Fix that step and run again.",
         );
       }
       const report = toConformanceReport(result);
@@ -87,7 +88,12 @@ describe("S092: at most one state in the OAuth authorization response", () => {
         status,
         pending: true,
       });
-      expect(report.score?.pending).toBe(1);
+      // Every unscored OAuth row in the run counts as pending (S091 and S092
+      // both read the callback).
+      expect(report.score?.pending).toBe(
+        result.steps.filter((step) => step.pending).length,
+      );
+      expect(report.score?.pending).toBeGreaterThanOrEqual(1);
       expect(wire[0]).toMatchObject({
         path: "/mcp",
         method: "POST",

@@ -985,6 +985,7 @@ export {
   unscoredCheckIds,
   CONFORMANCE_CHECKER_VERSION,
   CONFORMANCE_PROFILE_IDS,
+  PENDING_OAUTH_CHECK_IDS,
 } from "./conformance-profile.js";
 export type {
   ConformanceProfile,

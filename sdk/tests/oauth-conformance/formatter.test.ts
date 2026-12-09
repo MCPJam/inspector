@@ -143,21 +143,22 @@ function createHtmlFailureResult(
 
 describe("OAuth conformance human formatter", () => {
   it.each([true, false])(
-    "separates the unscored S092 failure from the verdict when passed is %s",
+    "separates the unscored S091 failure from the verdict when passed is %s",
     (passed) => {
       const result = createPassingResult({ passed });
       result.steps.push({
-        step: "oauth_authorization_response_single_state",
-        title: "OAuth Check: One State Parameter",
+        step: "oauth_authorization_response_single_code",
+        pending: true,
+        title: "OAuth Check: One Authorization Code",
         summary:
-          "Check that the OAuth callback does not repeat the state parameter.",
+          "Check that the OAuth callback does not repeat the code parameter.",
         status: "failed",
         durationMs: 0,
         logs: [],
         httpAttempts: [],
         error: {
           message:
-            "The authorization response included the state parameter more than once.",
+            "The authorization response included the code parameter more than once.",
         },
       });
       if (!passed) {
@@ -176,19 +177,21 @@ describe("OAuth conformance human formatter", () => {
       const [verdict, unscored] = output.split("\nUnscored failures\n");
 
       expect(verdict).toContain(
+        `Steps: 1 passed step, ${passed ? "0 failed steps" : "1 failed step"}, 0 skipped steps`,
+      );
+
+      expect(verdict).toContain(
         `OAuth conformance: ${passed ? "PASSED" : "FAILED"}`,
       );
-      expect(verdict).not.toContain("oauth_authorization_response_single_state");
+      expect(verdict).not.toContain("oauth_authorization_response_single_code");
       if (passed) {
         expect(verdict).not.toContain("\nFailure\n");
       } else {
         expect(verdict).toContain("\nFailure\nStep: verify_list_tools");
       }
+      expect(unscored).toContain("Step: oauth_authorization_response_single_code");
       expect(unscored).toContain(
-        "Step: oauth_authorization_response_single_state",
-      );
-      expect(unscored).toContain(
-        "Error: The authorization response included the state parameter more than once.",
+        "Error: The authorization response included the code parameter more than once.",
       );
     },
   );
@@ -409,20 +412,21 @@ describe("OAuth conformance suite human formatter", () => {
     expect(output).not.toContain("suite: FAILED");
   });
 
-  it("shows the unscored S092 failure without marking the flow failed", () => {
+  it("shows the unscored S091 failure without marking the flow failed", () => {
     const flow = createPassingResult();
     flow.steps.push({
-      step: "oauth_authorization_response_single_state",
-      title: "OAuth Check: One State Parameter",
+      step: "oauth_authorization_response_single_code",
+      pending: true,
+      title: "OAuth Check: One Authorization Code",
       summary:
-        "Check that the OAuth callback does not repeat the state parameter.",
+        "Check that the OAuth callback does not repeat the code parameter.",
       status: "failed",
       durationMs: 0,
       logs: [],
       httpAttempts: [],
       error: {
         message:
-          "The authorization response included the state parameter more than once.",
+          "The authorization response included the code parameter more than once.",
       },
     });
     const output = formatOAuthConformanceSuiteHuman({
@@ -440,9 +444,9 @@ describe("OAuth conformance suite human formatter", () => {
     expect(output).toContain("OAuth conformance suite: PASSED");
     expect(output).toContain("PASS flow-duplicate");
     expect(output).toContain("Unscored failures\n\n[flow-duplicate]");
-    expect(output).toContain("Step: oauth_authorization_response_single_state");
+    expect(output).toContain("Step: oauth_authorization_response_single_code");
     expect(output).toContain(
-      "Error: The authorization response included the state parameter more than once.",
+      "Error: The authorization response included the code parameter more than once.",
     );
     expect(output).not.toContain("Failure details");
     expect(output).not.toContain("[flow-clean]");
