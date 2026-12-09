@@ -779,6 +779,33 @@ describe("POST /mock-servers/:mockId/refresh", () => {
     expect(stale.status).toBe(409);
   });
 
+  it("names an auth.tools key the live listing no longer has", async () => {
+    const auth = {
+      ask: "when-needed",
+      scopes: [{ name: "orders:read", description: "See your orders" }],
+      tools: { search: "public", gone: ["orders:read"] },
+    };
+    queries["mockServers:getMock"] = () =>
+      stored(
+        { auth },
+        {
+          discovery: LISTING([
+            search,
+            { name: "gone", inputSchema: { type: "object" } },
+          ]),
+        },
+      );
+    const body = await json(
+      request("POST", path, { body: { expectedVersion: 2 } }),
+    );
+    expect(body).toMatchObject({
+      brokenTotal: 1,
+      brokenOverrides: [
+        { path: "auth.tools.gone", tool: "gone", code: "target_missing" },
+      ],
+    });
+  });
+
   it("needs a real server to read", async () => {
     queries["mockServers:getMock"] = () => stored({}, { baseServerId: null });
     expect((await request("POST", path, { body: { expectedVersion: 2 } })).status).toBe(400);
@@ -834,5 +861,77 @@ describe("the shared surface fixture", () => {
       body: { expectedVersion: 2, family: "tools", name: "tool_001", path: ["description"], value: "Second." },
     });
     expect(await json(response)).toEqual(fixture.patched);
+  });
+});
+
+describe("the auth section", () => {
+  const AUTH = {
+    ask: "when-needed",
+    scopes: [{ name: "orders:read", description: "See your orders" }],
+    tools: { search: "public" },
+    faults: ["no-tool-schemes"],
+  };
+  const path = `${MOCKS}/${MOCK}/versions`;
+  const sentDefinition = () => JSON.parse(calls(mocks.mutation, "mockServers:saveMockVersion")[0].definitionJson);
+  beforeEach(() => {
+    queries["mockServers:getMock"] = () => stored({ tools: { search: { description: "Find things." } }, auth: AUTH });
+  });
+
+  it("keeps the stored auth when a whole definition leaves it out, and says so", async () => {
+    const definition = { tools: { search: { description: "Find." } } };
+    const body = await json(request("POST", path, { body: { definition, expectedVersion: 2 } }));
+    expect(sentDefinition()).toEqual({ ...definition, auth: AUTH });
+    expect(body.warnings).toEqual([expect.objectContaining({ code: "auth_kept", path: "auth" })]);
+  });
+
+  it('removes auth only when the definition says "auth": null', async () => {
+    const body = await json(request("POST", path, { body: { definition: { instructions: "Hi.", auth: null }, expectedVersion: 2 } }));
+    expect(sentDefinition()).toEqual({ instructions: "Hi." });
+    expect(body).not.toHaveProperty("warnings");
+  });
+
+  it("patches one sign-in path, so faults turn off without sending the section", async () => {
+    const response = await request("PATCH", `${MOCKS}/${MOCK}`, { body: { expectedVersion: 2, path: ["auth", "faults"], value: [] } });
+    expect(response.status).toBe(201);
+    expect(sentDefinition().auth).toEqual({ ...AUTH, faults: [] });
+  });
+
+  it("checks auth.tools against the saved listing, and says when it cannot read it", async () => {
+    const definition = { auth: { ...AUTH, tools: { search: "public", lookup: ["orders:read"] } } };
+    queries["mockServers:getMock"] = () => stored({}, { discovery: LISTING([SEARCH]) });
+    const refused = await request("POST", path, { body: { definition, expectedVersion: 2 } });
+    expect(refused.status).toBe(400);
+    expect((await json(refused)).message).toContain("auth.tools.lookup");
+    queries["mockServers:getMock"] = () => stored({}, { discovery: null, hasDiscovery: true });
+    const accepted = await json(request("POST", path, { body: { definition, expectedVersion: 2 } }));
+    expect(accepted.warnings).toEqual([
+      expect.objectContaining({ code: "unchecked", path: "auth.tools.search" }),
+      expect.objectContaining({ code: "unchecked", path: "auth.tools.lookup" }),
+    ]);
+  });
+
+  it("leaves auth.tools unchecked on create when the base's listing is too large to save", async () => {
+    real.tools = [{ ...SEARCH, description: "x".repeat(300 * 1024) }];
+    const definition = {
+      auth: { ...AUTH, tools: { search: "public", lookup: ["orders:read"] } },
+    };
+    const response = await request("POST", MOCKS, {
+      body: { name: "m", serverId: BASE, definition },
+    });
+    expect(response.status).toBe(201);
+    expect(
+      calls(mocks.mutation, "mockServers:createMock")[0],
+    ).not.toHaveProperty("discoveryJson");
+    expect((await json(response)).warnings).toEqual([
+      expect.objectContaining({ code: "unchecked", path: "auth.tools.search" }),
+      expect.objectContaining({ code: "unchecked", path: "auth.tools.lookup" }),
+    ]);
+  });
+
+  it("refuses a create from nothing whose auth names a tool it does not have", async () => {
+    const response = await request("POST", MOCKS, { body: { name: "m", definition: { auth: AUTH } } });
+    expect(response.status).toBe(400);
+    expect((await json(response)).message).toContain("auth.tools.search");
+    expect(mocks.mutation).not.toHaveBeenCalled();
   });
 });

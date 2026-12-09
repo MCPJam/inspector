@@ -1,3 +1,4 @@
+import { checkMockAuth } from "./auth/validate-auth.js";
 import { readDefinition } from "./definition-caps.js";
 import type { MockCapIssueCode } from "./definition-caps.js";
 import { MAX_SAVED_CASES, MOCK_CAPABILITY_KEYS } from "./definition-types.js";
@@ -15,7 +16,9 @@ export type MockIssueCode =
   | "uncallable_input"
   | "invalid_schema"
   /** A field the stored shape has room for that is out of scope (model answers). */
-  | "unsupported";
+  | "unsupported"
+  /** In `warnings` only: accepted without a check that needed what the caller could not read. */
+  | "unchecked";
 
 export interface MockIssue {
   code: MockIssueCode;
@@ -24,8 +27,18 @@ export interface MockIssue {
 }
 
 export type MockValidationResult =
-  | { ok: true; definition: MockDefinition }
+  | { ok: true; definition: MockDefinition; warnings?: MockIssue[] }
   | { ok: false; issues: MockIssue[] };
+
+export interface MockValidationOptions {
+  /**
+   * The tool names of the version's saved listing of the real server, `[]`
+   * for a mock with none. Leave it out when the caller cannot read the
+   * listing: `auth.tools` keys the definition does not name are then
+   * accepted, each with an `unchecked` warning.
+   */
+  listedTools?: readonly string[];
+}
 
 const TOP_FIELDS = [
   "serverInfo",
@@ -38,6 +51,7 @@ const TOP_FIELDS = [
   "resources",
   "resourceTemplates",
   "completions",
+  "auth",
 ];
 const MAX_PAGE_SIZE = 1000;
 const TOOL_FIELDS = [
@@ -521,8 +535,12 @@ class Check {
  * leaves a real tool uncallable. Call `findUncallableInputs` with the real
  * server's listing for that.
  */
-export function validateMockDefinition(raw: unknown): MockValidationResult {
+export function validateMockDefinition(
+  raw: unknown,
+  options: MockValidationOptions = {}
+): MockValidationResult {
   const c = new Check();
+  const warnings: MockIssue[] = [];
   // Caps first, so a hostile value is refused before anything reads it at
   // length. Everything below reads the copy, never the input.
   const { issues: capIssues, copy } = readDefinition(raw, true);
@@ -564,9 +582,19 @@ export function validateMockDefinition(raw: unknown): MockValidationResult {
     checkCompletions(input, (code, path, message) =>
       c.add(code, path, message)
     );
+    if ("auth" in input) {
+      const context = { definitionTools: input.tools, ...options };
+      const note = (issue: MockIssue) => warnings.push(issue);
+      checkMockAuth(input.auth, { ...context, note }, (i) =>
+        c.add(i.code, i.path, i.message)
+      );
+    }
   }
   if (c.issues.length > 0) return { ok: false, issues: c.issues };
   // The checks above establish every field's type, so this is the one place the
   // unknown value becomes a `MockDefinition`.
-  return { ok: true, definition: input as MockDefinition };
+  const definition = input as MockDefinition;
+  return warnings.length > 0
+    ? { ok: true, definition, warnings }
+    : { ok: true, definition };
 }

@@ -218,7 +218,7 @@ export function registerMocksCommands(cloud: Command): void {
         )
         .requiredOption("--mock <id-or-name>", "Mock server ID or name")
         .requiredOption("--expected-version <n>", "The head version you read (see `mocks get`)")
-        .option("--family <family>", `With --name, the entry's kind: ${FAMILIES.join(", ")}. Leave both out for a server-wide setting`)
+        .option("--family <family>", `With --name, the entry's kind: ${FAMILIES.join(", ")}. Leave both out for a server-wide setting, such as auth.faults`)
         .option("--name <name>", "The entry to change, exactly as a client sees it")
         .option("--path <path>", 'The path inside the entry, dotted ("description") or a JSON list of keys')
         .option("--value <json>", "The new value, as JSON")

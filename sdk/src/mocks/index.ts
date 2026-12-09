@@ -8,6 +8,11 @@ export {
 export type { MockCapIssue, MockCapIssueCode } from "./definition-caps.js";
 export * from "./definition-types.js";
 export * from "./validate-definition.js";
+export type * from "./auth/types.js";
+export * from "./auth/faults.js";
+export * from "./auth/read-auth.js";
+export * from "./auth/metadata.js";
+export * from "./auth/challenge.js";
 export * from "./output-schema.js";
 export * from "./record-store.js";
 export { MOCK_SEED_MAX_RECORDS } from "./validate-state.js";

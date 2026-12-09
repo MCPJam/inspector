@@ -7,8 +7,10 @@
  * Prompts, resources (skills and MCP Apps among them) and templates are
  * validated and served, and so are a saved case's `steps` (what it sends and
  * asks while it runs) and `task`. Answers from a model are out of scope:
- * `answer.from` is `"real"` or `"saved"`.
+ * `answer.from` is `"real"` or `"saved"`. `auth` makes the mock ask for
+ * sign-in (see `auth/types.ts`).
  */
+import type { MockAuth } from "./auth/types.js";
 
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -362,6 +364,8 @@ export interface MockDefinition {
   resourceTemplates?: Record<string, MockResourceTemplate>;
   /** The suggestions `completion/complete` gives for prompt and template arguments. */
   completions?: MockCompletions;
+  /** How the mock asks for sign-in. Left out, it asks for none. */
+  auth?: MockAuth;
 }
 
 /**

@@ -12,10 +12,11 @@ import {
   findInvalidSchemas,
   findUncallableInputs,
   validateMockDefinition,
+  type MockBindingIssue,
   type MockDefinition,
   type MockIssue,
 } from "@mcpjam/sdk/mocks";
-import type { PlatformMockCounts } from "@mcpjam/sdk/platform";
+import type { PlatformMockCounts, PlatformMockSaved } from "@mcpjam/sdk/platform";
 import { MOCK_SERVERS_FLAG } from "../../../shared/mock-address.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { convexErrorData, translateConvexWriteError } from "./convex-errors.js";
@@ -61,18 +62,46 @@ function invalidDefinition(issues: MockIssue[]): WebRouteError {
   );
 }
 
+type MockWarning = NonNullable<PlatformMockSaved["warnings"]>[number];
+
 /**
  * The definition as the SDK validates it, or a 400 naming what to fix. Create,
  * save and patch all pass through here, so a saved result that breaks its
  * tool's output schema (or a schema that does not compile) is refused at
- * every one of them.
+ * every one of them. `listedTools` are the saved listing's tool names, which
+ * `auth.tools` may name; undefined when the caller cannot read the listing,
+ * and then each name it could not check comes back in `warnings`.
  */
-export function validatedDefinition(input: unknown): MockDefinition {
-  const checked = validateMockDefinition(input);
+export function validatedDefinition(
+  input: unknown,
+  listedTools?: readonly string[],
+): { definition: MockDefinition; warnings: MockWarning[] } {
+  const checked = validateMockDefinition(input, { listedTools });
   if (!checked.ok) throw invalidDefinition(checked.issues);
   const outputIssues = checkSavedOutputs(checked.definition);
   if (outputIssues.length > 0) throw invalidDefinition(outputIssues);
-  return checked.definition;
+  return { definition: checked.definition, warnings: checked.warnings ?? [] };
+}
+
+/** The saved listing's tool names: none for a mock without a real server, undefined when this caller cannot read it. */
+export function listedToolNames(baseServerId: string | null, listingJson: string | undefined): string[] | undefined {
+  return baseServerId ? savedTools(listingJson)?.map((tool) => tool.name) : [];
+}
+
+/**
+ * The save rule for `auth` in a whole definition: left out, the stored section
+ * is kept with a warning, so a client that does not know `auth` cannot turn
+ * sign-in off by accident; `"auth": null` removes it.
+ */
+export function keepStoredAuth(input: Obj, storedJson: string | undefined): { definition: Obj; warnings: MockWarning[] } {
+  if (input.auth === null) {
+    const { auth: _removed, ...rest } = input;
+    return { definition: rest, warnings: [] };
+  }
+  const stored = "auth" in input || !storedJson ? undefined : (JSON.parse(storedJson) as Obj).auth;
+  if (stored === undefined) return { definition: input, warnings: [] };
+  const message = 'The definition has no "auth" section, so the stored sign-in settings were kept. Send "auth": null to remove them.';
+  return { definition: { ...input, auth: stored }, warnings: [{ code: "auth_kept", path: "auth", message }] };
 }
 
 /**
@@ -97,6 +126,28 @@ export function assertCallable(definition: MockDefinition, tools: Tool[] | undef
     ...(tools ? checkSavedOutputs(definition, tools) : []),
   ];
   if (issues.length > 0) throw invalidDefinition(issues);
+}
+
+/**
+ * The `auth.tools` keys a refreshed listing would leave behind: each names a
+ * tool the definition does not and the live listing no longer has. Saved with
+ * that listing, the next save refuses them, so a refresh preview names them.
+ */
+export function staleAuthTools(
+  definition: MockDefinition,
+  tools: Tool[],
+): MockBindingIssue[] {
+  const live = new Set(tools.map((tool) => tool.name));
+  const own = definition.tools ?? {};
+  return Object.keys(definition.auth?.tools ?? {})
+    .filter((name) => !Object.hasOwn(own, name) && !live.has(name))
+    .map((name) => ({
+      path: `auth.tools.${name}`,
+      tool: name,
+      realTool: name,
+      code: "target_missing" as const,
+      message: `auth.tools names "${name}", which the real server no longer lists. Remove auth.tools.${name}, or add "${name}" to the definition's tools.`,
+    }));
 }
 
 /** The tools of a saved listing (the text B1 stores with a version), or undefined when there is none. */
