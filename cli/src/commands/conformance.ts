@@ -267,7 +267,7 @@ export function addProtocolToolOptions(command: Command): Command {
     )
     .option(
       "--progress-tool <name>",
-      "Name of a tool that reports progress while it works and is safe to call. Lets the progress values check run. Nothing is called without this.",
+      "Name of a tool that reports progress while it works and is safe to call. Lets the progress checks run. Nothing is called without this.",
     )
     .option(
       "--progress-args <json>",

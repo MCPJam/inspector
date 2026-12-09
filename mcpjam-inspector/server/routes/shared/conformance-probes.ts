@@ -81,6 +81,7 @@ export const conformanceProbeFields = {
   /** S500's tool; absent ⇒ the SDK falls back to `inputRequiredProbe`. */
   inputRequestKeysProbe: conformanceProbeSchema.optional(),
   toolCallProbe: conformanceProbeSchema.optional(),
+  absentParamHeaderProbe: conformanceProbeSchema.optional(),
   progressProbe: conformanceProbeSchema.optional(),
 };
 
@@ -106,6 +107,7 @@ export type ConformanceProbes = Pick<
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "serverRequestsProbe"
+  | "absentParamHeaderProbe"
   | "progressProbe"
   | "inputRequestKeysProbe"
   | "promptOverrides"

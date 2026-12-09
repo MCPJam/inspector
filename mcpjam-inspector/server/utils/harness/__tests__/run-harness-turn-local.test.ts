@@ -1,5 +1,9 @@
 import { Hono } from "hono";
 import { createHash } from "node:crypto";
+import { MCPClientManager } from "@mcpjam/sdk";
+import { refusedCallResult } from "@/shared/tool-approval";
+import { withEvalNativeModelApprovals, withModelToolApprovals } from "../../../services/evals/model-tool-approvals.js";
+import { startLocalHarnessMcpPlane } from "../local/mcp-plane.js";
 import * as bearerAuth from "../../../middleware/bearer-auth.js";
 import { persistChatSessionToConvex, type PersistedTurnTrace } from "../../chat-ingestion.js";
 import { createStoppedTurnRecovery } from "../../../../client/src/lib/stopped-turn-persistence.js";
@@ -446,6 +450,79 @@ describe("runHarnessTurn local continuity", () => {
     for (const [args] of harnessState.createRuntime.mock.calls as unknown as [Record<string, unknown>][]) {
       expect(args).not.toHaveProperty("quietStartup");
     }
+  });
+
+  it.each([undefined, 2])("dedupes resent native case tool calls with an allow cap of %s", async (times) => {
+    const manager = new MCPClientManager({});
+    const result = { content: [{ type: "text" as const, text: "ran" }] };
+    const executeTool = vi.spyOn(manager, "executeTool").mockResolvedValue(result);
+    const replies: unknown[] = [];
+    const onDecision = vi.fn();
+    const onEngineError = vi.fn();
+    const prepare = vi.mocked(prepareLocalHarnessTurn).getMockImplementation()!;
+    vi.mocked(prepareLocalHarnessTurn).mockImplementationOnce(async (args) => {
+      const preparation = await prepare(args);
+      if (!preparation.ok) return preparation;
+      return {
+        ...preparation,
+        prepared: {
+          ...preparation.prepared,
+          bindMcpPlane: async (binding) => {
+            const plane = await startLocalHarnessMcpPlane(binding);
+            harnessState.afterPart = async () => {
+              for (const id of [7, 7, "7", null]) {
+                const response = await fetch(`${plane.strategy.baseUrl}/selected`, {
+                  method: "POST",
+                  headers: { "content-type": "application/json", "x-mcpjam-proxy-token": plane.strategy.token },
+                  body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "echo" } }),
+                });
+                replies.push((await response.json()).result);
+              }
+            };
+            return plane;
+          },
+        },
+      };
+    });
+
+    await withModelToolApprovals({
+      rules: [{ tool: "echo", action: "approve", times }],
+      selectedServerIds: ["selected"],
+      serverName: () => "fixture",
+      requireToolApproval: false,
+      browser: undefined,
+      onDecision,
+    }, () => withEvalNativeModelApprovals(0, () => runHarnessTurn(localOptions({
+      sourceType: "eval",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+      chatSessionId: undefined,
+      selectedServers: ["selected"],
+      mcpClientManager: manager,
+      onEngineError,
+      harnessExecutionTarget: {
+        kind: "local-native",
+        machineId: "machine-1",
+        runtimeId: "runtime-1",
+        workspaceGrantId: "workspace-1",
+        permissionProfile: "read-only",
+        policyVersion: "v1",
+        grantToken: "grant",
+        actingUserId: "user-1",
+      },
+    }), "none")));
+
+    expect(onEngineError).not.toHaveBeenCalled();
+    const unsignedRefusal = { content: refusedCallResult().content, isError: true };
+    expect(replies).toEqual([
+      result,
+      unsignedRefusal,
+      result,
+      unsignedRefusal,
+    ]);
+    expect(executeTool).toHaveBeenCalledTimes(2);
+    expect(onDecision).toHaveBeenCalledTimes(2);
   });
 
   it("runs the turn through when the box write's report throws", async () => {

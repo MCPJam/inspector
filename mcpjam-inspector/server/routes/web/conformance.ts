@@ -428,6 +428,7 @@ conformanceWeb.post("/protocol", async (c) =>
           serverRequestsProbe: parsed.serverRequestsProbe,
           inputRequestKeysProbe: parsed.inputRequestKeysProbe,
           toolCallProbe: parsed.toolCallProbe,
+          absentParamHeaderProbe: parsed.absentParamHeaderProbe,
           progressProbe: parsed.progressProbe,
           checkTimeout: HOSTED_CHECK_TIMEOUT_MS,
         }),

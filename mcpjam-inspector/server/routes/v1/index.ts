@@ -16,6 +16,7 @@ import { guestRateLimitMiddleware } from "../../middleware/guest-rate-limit.js";
 import { passthroughRateLimitMiddleware } from "../../middleware/passthrough-rate-limit.js";
 import { mcpEgressRateLimitMiddleware } from "../../middleware/mcp-egress-rate-limit.js";
 import { mcpOperationRateLimit } from "../../middleware/mcp-operation-rate-limit.js";
+import { provisionSignedInAccount } from "../../middleware/provision-signed-in-account.js";
 import { refuseWhileDraining } from "../../services/lifecycle/admission.js";
 // The guest allowlist lives in its own module so `requireVerifiedAuth` can
 // ask the same question without importing this router (a cycle).
@@ -153,6 +154,11 @@ v1.use("*", async (c, next) => {
   }
   return next();
 });
+
+// Someone who signs in through the hosted MCP server or the CLI never opens the
+// web app, which is what creates an MCPJam account. Create it before any route
+// resolves them, once per user per replica. Never refuses a request.
+v1.use("*", provisionSignedInAccount);
 
 // MJ-012, per server: the same budget `/api/web` puts on its tools, resources
 // and prompts routes, keyed on (verified principal, `:serverId`, family) and
