@@ -1,4 +1,5 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import https from "node:https";
 import { once } from "node:events";
 
 export interface FakeMcpRequestRecord {
@@ -24,6 +25,7 @@ export interface FakeMcpServer {
 }
 
 export interface FakeOAuthMcpServerOptions {
+  tls?: { cert: string; key: string };
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
    * is interpolated into `error_description` verbatim, which is how a real
@@ -43,6 +45,10 @@ export interface FakeOAuthMcpServerOptions {
    * `code_challenge_methods_supported` at all is expressed.
    */
   authorizationServerMetadata?: Record<string, unknown>;
+  authorizationServerMetadataResponse?: {
+    status?: number;
+    oidcStatus?: number;
+  };
   /** Same merge semantics, for the protected-resource metadata document. */
   protectedResourceMetadata?: Record<string, unknown>;
   /**
@@ -193,11 +199,16 @@ export async function startFakeOAuthMcpServer(
   // Issue time of every code not yet redeemed.
   const issuedCodes = new Map<string, number>();
   let codesIssued = 0;
+  const scheme = options.tls ? "https" : "http";
+  const createServer = (handler: http.RequestListener) =>
+    options.tls
+      ? https.createServer(options.tls, handler)
+      : http.createServer(handler);
 
-  const server = http.createServer(
+  const server = createServer(
     async (request: IncomingMessage, response: ServerResponse) => {
       const host = request.headers.host;
-      const origin = `http://${host}`;
+      const origin = `${scheme}://${host}`;
       const url = new URL(request.url ?? "/", origin);
       const rawBody = await readRequestBody(request);
       const parsedBody = parseBody(rawBody, request.headers["content-type"]);
@@ -265,9 +276,18 @@ export async function startFakeOAuthMcpServer(
         url.pathname === "/.well-known/oauth-authorization-server" ||
         url.pathname === "/.well-known/openid-configuration"
       ) {
+        const metadataResponse = options.authorizationServerMetadataResponse;
+        const status =
+          (url.pathname === "/.well-known/openid-configuration"
+            ? metadataResponse?.oidcStatus
+            : undefined) ?? metadataResponse?.status ?? 200;
+        if (status >= 300) {
+          sendJson(response, status, { error: "metadata_unavailable" });
+          return;
+        }
         sendJson(
           response,
-          200,
+          status,
           applyMetadataOverrides(
             {
               issuer: origin,
@@ -391,7 +411,7 @@ export async function startFakeOAuthMcpServer(
     throw new Error("Fake OAuth MCP server did not receive a TCP address");
   }
 
-  const origin = `http://127.0.0.1:${address.port}`;
+  const origin = `${scheme}://127.0.0.1:${address.port}`;
   return {
     origin,
     serverUrl: `${origin}/mcp`,

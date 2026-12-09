@@ -41,6 +41,7 @@ import {
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import { gradeAuthorizationServerMetadataStatus } from "./checks/oauth-as-metadata-status.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
@@ -532,6 +533,7 @@ export class OAuthConformanceTest {
     let versionVerificationGap: string | undefined;
     let interactiveSession: InteractiveAuthorizationSession | undefined;
     let activeCollector: RunCollector | undefined;
+    let metadataAttempts: HttpHistoryEntry[] = [];
     let redirectUrl: string | undefined;
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
@@ -1020,6 +1022,9 @@ export class OAuthConformanceTest {
         const durationMs = Date.now() - stepStartedAt;
         const logs = (state.infoLogs ?? []).slice(beforeLogs);
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
+        if (startStep === "request_authorization_server_metadata") {
+          metadataAttempts = activeCollector.attempts;
+        }
         activeCollector = undefined;
 
         if (state.currentStep === startStep) {
@@ -1360,6 +1365,16 @@ export class OAuthConformanceTest {
           "could-not-run",
           "An earlier step failed, so this check did not run. Fix that step and run again.",
         ),
+      );
+    }
+
+    if (this.config.oauthConformanceChecks) {
+      gradeAuthorizationServerMetadataStatus(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts,
       );
     }
 
