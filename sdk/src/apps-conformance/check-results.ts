@@ -67,6 +67,13 @@ export const APPS_CHECK_METADATA: Record<
     description:
       "UI resource metadata uses valid csp, permissions, domain, and prefersBorder shapes.",
   },
+  "ui-tool-result-content-present": {
+    id: "ui-tool-result-content-present",
+    category: "tools",
+    title: "UI Tool Result Has Content",
+    description:
+      "A tool that shows a UI still returns at least one content item in its result.",
+  },
 };
 
 export function errorMessage(error: unknown): string {

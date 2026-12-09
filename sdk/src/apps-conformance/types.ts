@@ -105,8 +105,27 @@ export type MCPAppsConformanceConfig = MCPServerConfig & {
    * `conformance-new-check-ids.ts` are left out and refused by id.
    */
   __newChecks?: boolean;
-  checkIds?: (typeof MCP_APPS_SELECTABLE_CHECK_IDS)[number][];
+  checkIds?: (
+    | (typeof MCP_APPS_SELECTABLE_CHECK_IDS)[number]
+    | (typeof NEW_MCP_APPS_CHECK_IDS)[number]
+  )[];
+  /**
+   * Tools the operator says are safe to call. A check that needs a real
+   * `tools/call` result calls them; without this no tool is ever called.
+   */
+  fixtures?: MCPAppsConformanceFixtures;
 };
+
+/** @see {@link MCPAppsConformanceConfig.fixtures} */
+export interface MCPAppsConformanceFixtures {
+  /** `tools/call` targets the operator declares safe to execute. */
+  toolCalls?: MCPAppsToolCallFixture[];
+}
+
+export interface MCPAppsToolCallFixture {
+  toolName: string;
+  arguments?: Record<string, unknown>;
+}
 
 export type MCPAppsConformanceSuiteDefaults = Partial<
   Omit<MCPAppsConformanceConfig, keyof MCPServerConfig>
@@ -126,6 +145,8 @@ export interface NormalizedMCPAppsConformanceConfig {
   /** See `MCPAppsConformanceConfig.__newChecks`. */
   newChecks?: boolean;
   checkIds?: MCPAppsCheckId[];
+  /** Always present, so a check reads `fixtures.toolCalls` directly. */
+  fixtures: Required<MCPAppsConformanceFixtures>;
 }
 
 export interface MCPAppsResourceReadOutcome {

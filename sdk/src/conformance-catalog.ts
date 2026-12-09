@@ -425,6 +425,11 @@ export const APPS_CHECK_CATALOG = {
     description:
       "UI resource metadata uses valid csp, permissions, domain, and prefersBorder shapes.",
   },
+  "ui-tool-result-content-present": {
+    title: "UI Tool Result Has Content",
+    description:
+      "A tool that shows a UI still returns at least one content item in its result.",
+  },
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckInfo>;
 
 /** Tasks suite. Keys follow `MCP_TASKS_CHECK_IDS` order. */

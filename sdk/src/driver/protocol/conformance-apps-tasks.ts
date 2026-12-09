@@ -99,10 +99,15 @@ export const tasksConformanceConfig = withServer(
  */
 type ServerKeys = keyof StdioServerConfig | keyof HttpServerConfig;
 type JsOnly = "signal" | "__suppressTelemetry" | "__newChecks";
+/**
+ * `fixtures` is used only by a check behind the `conformance-new-checks`
+ * flag, so the driver does not carry it until that check leaves the flag.
+ */
+type AppsJsOnly = JsOnly | "fixtures";
 type _AppsOwnKeys = Expect<
   Equal<
     Exclude<keyof MCPAppsConformanceConfig, ServerKeys>,
-    keyof typeof appsOptions | JsOnly
+    keyof typeof appsOptions | AppsJsOnly
   >
 >;
 type _TasksOwnKeys = Expect<
@@ -118,7 +123,7 @@ type _AppsDefaultKeys = Expect<
   KeysCovered<
     z.infer<typeof appsRunOptions>,
     MCPAppsConformanceSuiteDefaults,
-    JsOnly
+    AppsJsOnly
   >
 >;
 

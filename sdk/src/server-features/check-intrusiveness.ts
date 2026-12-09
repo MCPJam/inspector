@@ -182,6 +182,8 @@ export const APPS_CHECK_INTRUSIVENESS = {
   "ui-resource-mime-type-valid": "passive",
   "ui-resource-contents-valid": "passive",
   "ui-resource-meta-valid": "passive",
+  // Calls the tool the user picked.
+  "ui-tool-result-content-present": "side-effecting",
 } as const satisfies Record<MCPAppsCheckId, DirectoryIntrusiveness>;
 
 /** Tasks suite. Every check that calls a tool or creates a task is side-effecting by type. */

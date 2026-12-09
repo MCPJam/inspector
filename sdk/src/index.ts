@@ -1613,6 +1613,7 @@ export type {
   MCPAppsCheckResult,
   MCPAppsCheckStatus,
   MCPAppsConformanceConfig,
+  MCPAppsConformanceFixtures,
   MCPAppsConformanceResult,
   MCPAppsConformanceSuiteConfig,
   MCPAppsConformanceSuiteDefaults,
@@ -1621,6 +1622,7 @@ export type {
   MCPAppsReadinessId,
   MCPAppsReadinessWarning,
   MCPAppsResourceReadOutcome,
+  MCPAppsToolCallFixture,
 } from "./apps-conformance/index.js";
 export {
   MCP_APPS_CHECK_CATEGORIES,
