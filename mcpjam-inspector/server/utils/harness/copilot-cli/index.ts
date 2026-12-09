@@ -14,8 +14,9 @@ export function createCopilotCli(settings: {
   auth: Readonly<Record<string, string>>;
   /** MCPJam proxy or forwarder endpoints the CLI's own MCP client dials. */
   nativeMcpServers?: HarnessMcpJson["mcpServers"];
-  /** The servers are forwarded, so each call carries the correlation id. */
+  /** Proxy receipts or forwarded results need the runtime's tool call id. */
   correlateNativeMcp?: boolean;
+  caseApprovalTools?: Record<string, readonly string[]>;
 }) {
   return createRetainedBridgeHarness(settings, {
     id: harnessId,

@@ -1539,6 +1539,13 @@ export interface MCPOAuthOptions {
    * check rejects those servers here too. Off = strict exact issuer match.
    */
   allowPathScopedIssuer?: boolean;
+  /**
+   * Request every scope discovery finds in `scopes_supported` (the protected
+   * resource's, else the authorization server's), in place of a challenge's
+   * scope or `scopes`. Set only for a mock's sign-in, which must cover every
+   * scope the mock declares.
+   */
+  requestEverySupportedScope?: boolean;
   onTraceUpdate?: (trace: OAuthTrace) => void;
   /**
    * Called with the authorization request's `state` right before the browser
@@ -2882,6 +2889,9 @@ export async function initiateOAuth(
       },
       clientIdMetadataUrl: DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL,
       customScopes: requestedScope,
+      ...(options.requestEverySupportedScope
+        ? { emulation: { scopeRequest: { mode: "all-supported" } } }
+        : {}),
       customHeaders: options.customHeaders,
       // SEP-2350 step-up: honor a caller-supplied (same-origin validated)
       // protected-resource-metadata URL from the challenge instead of deriving

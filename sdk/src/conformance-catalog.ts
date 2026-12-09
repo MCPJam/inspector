@@ -43,6 +43,21 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Ping",
     description: "Server responds to ping requests.",
   },
+  "meta-key-prefix-format": {
+    title: "Metadata Key Prefix Format",
+    description:
+      "The server uses dot-separated labels followed by a slash for each _meta key prefix.",
+  },
+  "meta-key-prefix-label-edges": {
+    title: "Metadata Prefix Labels",
+    description:
+      "In each _meta key, every part of the prefix separated by dots starts with a letter and ends with a letter or digit.",
+  },
+  "meta-key-prefix-label-chars": {
+    title: "Metadata Prefix Label Characters",
+    description:
+      "Between the first and last characters of each label in a _meta key prefix, the server uses only letters, digits and hyphens.",
+  },
   "logging-set-level": {
     title: "Logging Set Level",
     description: "Server accepts logging/setLevel requests.",
@@ -65,6 +80,15 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Capabilities Consistent",
     description:
       "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
+  },
+  "messages-utf8-encoded": {
+    title: "UTF-8 Message Encoding",
+    description: "The server sends every JSON-RPC message in UTF-8.",
+  },
+  "meta-key-name-edges": {
+    title: "Metadata Key Names",
+    description:
+      "The server starts and ends each nonempty name in a _meta key with a letter (A–Z or a–z) or a digit (0–9).",
   },
   "tools-list": {
     title: "Tools List",
@@ -134,6 +158,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Error Response Echoes Request ID",
     description:
       "Server's error response to a readable request carries that request's id, not null or another value.",
+  },
+  "late-cancellation-tolerated": {
+    title: "Late Cancellation Tolerated",
+    description:
+      "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
   },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
@@ -242,6 +271,26 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-not-expected-when-absent": {
+    title: "No Mcp-Param Header for Absent Arguments",
+    description:
+      "The server does not reject a tool call for omitting an Mcp-Param header when its argument is omitted or null.",
+  },
+  "progress-values-increase": {
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
+  },
+  "progress-token-from-active-request": {
+    title: "Progress Token From Active Request",
+    description:
+      "Every progress notification uses a progress token that an open request gave.",
+  },
+  "progress-only-while-in-progress": {
+    title: "Progress Only While In Progress",
+    description:
+      "Progress notifications for a tool call stop once the server answers it.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
@@ -266,6 +315,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Input Requests Known Kinds",
     description:
       "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
+  },
+  "modern-server-requests-use-mrtr": {
+    title: "Server Asks For Input Inside Its Answer",
+    description:
+      "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
+  "modern-input-request-keys-unique": {
+    title: "Input Request Keys Are Unique",
+    description:
+      "When a tool needs input, each question in the server's input_required answer has its own key, never one used twice.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",

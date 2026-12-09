@@ -1,6 +1,7 @@
 import { useCursorModels } from "./use-cursor-models";
 import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { isClaudeWebModelId } from "@/shared/claude-web-models";
+import { harnessModelSupport, harnessPinnedVersion } from "@/shared/harness-model-support";
 import { usePlaygroundLocalElicitationStream } from "./use-playground-local-elicitation";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
@@ -962,9 +963,10 @@ export interface UseChatSessionReturn {
    * `availableModels` — notably during the first renders after a load, when
    * an org-managed provider config is still in flight. `selectedModel` is a
    * derived fallback in that window; callers must not write it back to
-   * storage. See BACK2-628.
+   * storage. A verified OpenCode default can also resolve the model.
    */
   isSelectedModelResolved: boolean;
+  isUsingOpenCodeDefault: boolean;
   selectedModelIds: string[];
   setSelectedModelIds: (modelIds: string[]) => void;
   multiModelEnabled: boolean;
@@ -2376,6 +2378,10 @@ export function useChatSession(
   const [configuredSystemPrompt, setSystemPrompt] = useState(executionConfig?.systemPrompt ?? "");
   const systemPrompt = resolveSystemPrompt(configuredSystemPrompt, defaultSystemPrompt);
   const [temperatureOverride, setTemperatureOverride] = useState<number | undefined>(undefined);
+  const [openCodeDefaultTemperature, setOpenCodeDefaultTemperature] = useState<{
+    target: string;
+    value: number;
+  }>();
   /**
    * The scenario whose transcript this surface may resume across a refresh, or
    * null for every other surface.
@@ -3545,22 +3551,43 @@ export function useChatSession(
     [availableModels],
   );
   const environmentModel = hostedEnvironmentId ? options.inheritedEnvironmentModel : undefined;
+  const harnessFallback = useMemo(
+    () => harnessId ? harnessDefaultModel(
+      availableModels,
+      { harnessId, runtimeVersion: harnessRuntimeVersion },
+      preferredModelId,
+    ) : undefined,
+    [availableModels, harnessId, harnessRuntimeVersion, preferredModelId],
+  );
+  const useOpenCodeDefault = useMemo(() => {
+    if (harnessId !== "opencode" || pickedTarget === hostedTargetKeyValue ||
+        !harnessFallback || !isMCPJamProvidedModelMenuItem(harnessFallback)) return false;
+    const sharedId = savedLeadSelection?.modelId ?? selectedModelId;
+    if (!sharedId || (savedLeadSelection && savedLeadSelection.source !== "hosted") ||
+        (!savedLeadSelection && !availableModels.some((row) =>
+          row.id === sharedId && isMCPJamProvidedModelMenuItem(row)))) return false;
+    const target = { harnessId, runtimeVersion: harnessRuntimeVersion ?? harnessPinnedVersion(harnessId) };
+    return harnessModelSupport({ ...target, modelId: sharedId }).status !== "supported" &&
+      harnessModelSupport({ ...target, modelId: String(harnessFallback.id) }).status === "supported";
+  }, [availableModels, harnessFallback, harnessId, harnessRuntimeVersion, hostedTargetKeyValue,
+    pickedTarget, savedLeadSelection, selectedModelId]);
   // The lead preference is shared across Playground clients. If the new
   // harness refuses that hosted model, use its ordinary fallback only when
   // it can keep the turn on MCPJam's key. Explicit selections stay pinned.
   const sharedLead = useMemo(() => {
+    if (useOpenCodeDefault) return undefined;
     if (savedLeadSelection?.source !== "hosted" || !harnessId ||
         pickedTarget === hostedTargetKeyValue) return savedLeadSelection;
     const target = { harnessId, runtimeVersion: harnessRuntimeVersion };
     if (!harnessChoiceRefusalReason(savedLeadSelection, target, "chat")) return savedLeadSelection;
-    const fallback = harnessDefaultModel(availableModels, target, preferredModelId);
-    return fallback && !fallback.disabled && isMCPJamProvidedModelMenuItem(fallback)
+    return harnessFallback && !harnessFallback.disabled && isMCPJamProvidedModelMenuItem(harnessFallback)
       ? undefined : savedLeadSelection;
   }, [savedLeadSelection, harnessId, harnessRuntimeVersion, pickedTarget,
-    hostedTargetKeyValue, availableModels, preferredModelId]);
+    hostedTargetKeyValue, harnessFallback, useOpenCodeDefault]);
   const savedSelection = (restoredChoice?.target === hostedTargetKeyValue
     ? restoredChoice.selection : undefined) ?? pickedModelSelection ?? environmentModel?.modelSelection ??
     (!initialModelId && !environmentModel ? sharedLead : undefined);
+  const isUsingOpenCodeDefault = useOpenCodeDefault && !savedSelection && !initialModelId && !environmentModel;
   const selectedModel = useMemo<ModelDefinition>(() => {
     if (savedSelection) {
       const candidates = initialModelId
@@ -3575,13 +3602,7 @@ export function useChatSession(
         createLockedInitialModel(environmentModel.modelId);
     }
     const fallback =
-      (harnessId
-        ? harnessDefaultModel(
-            availableModels,
-            { harnessId, runtimeVersion: harnessRuntimeVersion },
-            preferredModelId,
-          )
-        : undefined) ??
+      harnessFallback ??
       // A harness host lists the rows it can't run, disabled; none is a
       // default.
       getDefaultModel(
@@ -3634,24 +3655,29 @@ export function useChatSession(
         createLockedInitialModel(initialModelId)
       );
     }
-    if (environmentModel || !selectedModelId) return fallback;
+    if (environmentModel || !selectedModelId || useOpenCodeDefault) return fallback;
     return resolveSelectableModel(selectedModelId) ?? fallback;
   }, [
     availableModels,
+    harnessFallback,
     harnessId,
-    harnessRuntimeVersion,
     initialModelId,
     leadProviderHint,
-    preferredModelId,
     pinnedModelProvider,
     requireOrgKeys,
     selectableModels,
     selectedModelId,
+    useOpenCodeDefault,
     savedSelection,
     environmentModel,
     hostedOrgModelConfig,
   ]);
-  const temperature = temperatureOverride ??
+  const defaultTemperatureEdit = !hostedScenarioId && isUsingOpenCodeDefault &&
+    openCodeDefaultTemperature?.target === hostedTargetKeyValue
+    ? openCodeDefaultTemperature.value
+    : undefined;
+  const requestTemperature = defaultTemperatureEdit ?? temperatureOverride;
+  const temperature = requestTemperature ??
     (savedSelection?.source !== "legacy" ? savedSelection?.settings?.temperature : undefined) ?? initialTemperature;
 
   // Reasoning effort, per model. The state holds only what this hook session
@@ -3718,13 +3744,17 @@ export function useChatSession(
     [effortKey, hostedTargetKeyValue, setPickedTarget, initialModelId, selectedModel, hostedOrgModelConfig],
   );
   const setTemperature = useCallback((value: number, userInitiated = false) => {
-    setTemperatureOverride(value);
+    if (userInitiated && isUsingOpenCodeDefault) {
+      setOpenCodeDefaultTemperature({ target: hostedTargetKeyValue, value });
+    } else {
+      setTemperatureOverride(value);
+      if (userInitiated) setPickedTarget(hostedTargetKeyValue);
+    }
     if (userInitiated) {
-      setPickedTarget(hostedTargetKeyValue);
       setEffortByModel((prev) => ({ ...prev, [effortKey]: undefined }));
       saveRememberedReasoningEffort(effortKey, undefined);
     }
-  }, [effortKey, hostedTargetKeyValue, setPickedTarget]);
+  }, [effortKey, hostedTargetKeyValue, isUsingOpenCodeDefault, setPickedTarget]);
   const setReasoningEffortForModel = useCallback(
     (model: ModelDefinition, effort: ModelReasoningEffort | undefined) => {
       const key = reasoningEffortMemoryKey(model);
@@ -3766,6 +3796,7 @@ export function useChatSession(
     // placeholder, and its default must not be written back as a choice.
     if (hostedOrgModelConfig?.pending) return false;
     if (savedSelection) return !selectedModel.disabled;
+    if (useOpenCodeDefault) return isUsingOpenCodeDefault;
     // Nothing to offer at all: the placeholder is not a choice either.
     if (selectedModel === NO_ORG_MODEL_PLACEHOLDER) return false;
     if (!selectedModelId) return true;
@@ -3783,6 +3814,8 @@ export function useChatSession(
     selectedModel,
     selectedModelId,
     savedSelection,
+    isUsingOpenCodeDefault,
+    useOpenCodeDefault,
   ]);
 
   // Whether the organization's AI key policy leaves this chat no model to
@@ -3926,20 +3959,20 @@ export function useChatSession(
   // remains a deployment decision below, independent of this request shape.
   const shouldUseOrgAwareChatApi = isHostedTransport;
   const requestChoice = useMemo(() => chatRequestSelection({
-    intent: effectiveSelectionIntent,
+    intent: defaultTemperatureEdit === undefined ? effectiveSelectionIntent : "picked",
     selection: savedSelection,
     model: selectedModel,
     orgConfig: hostedOrgModelConfig,
     allowLocal: !HOSTED_MODE,
     harnessId,
-    temperature: temperatureOverride,
+    temperature: requestTemperature,
     effortLevels: reasoningEffortOptions(selectedModel,
       reasoningEffortRouteForRow(selectedModel, hostedOrgModelConfig), reasoningEffortHarness),
     effort: fixedReasoningEffort !== undefined ? fixedReasoningEffort :
       effortKey in effortByModel ? effortByModel[effortKey] ?? null : undefined,
-  }), [effectiveSelectionIntent, savedSelection, selectedModel, hostedOrgModelConfig, harnessId,
+  }), [defaultTemperatureEdit, effectiveSelectionIntent, savedSelection, selectedModel, hostedOrgModelConfig, harnessId,
     shouldUseOrgAwareChatApi, fixedReasoningEffort, effortKey, effortByModel,
-    temperatureOverride, reasoningEffortHarness]);
+    requestTemperature, reasoningEffortHarness]);
   const requestChoiceRef = useRef(requestChoice);
   requestChoiceRef.current = requestChoice;
   const requestEffort = requestChoice.kind === "picked" && requestChoice.selection.source !== "legacy"
@@ -5215,6 +5248,9 @@ export function useChatSession(
               scopeStepUpResume: {
                 continuationId: claimed.event.continuationId,
                 toolCallId: claimed.event.toolCallId,
+                ...(claimed.event.kind === "auth_required"
+                  ? { serverId: claimed.event.serverId }
+                  : {}),
               },
             }),
       },
@@ -7548,6 +7584,7 @@ export function useChatSession(
     selectedModel,
     setSelectedModel,
     isSelectedModelResolved,
+    isUsingOpenCodeDefault,
     selectedModelIds,
     setSelectedModelIds,
     multiModelEnabled,

@@ -5,6 +5,9 @@ import type {
   HarnessV1PromptTurnOptions,
 } from "@ai-sdk/harness";
 import {
+  caseApprovalBlockedResult,
+  type ClientDenial,
+  RECORDED_APPROVAL_DENIAL,
   PERSONA_APPROVAL_DENIAL,
   SYNTHETIC_SESSION_APPROVAL_DENIAL,
   personaDeniedCallResult,
@@ -27,23 +30,26 @@ export interface NativeRequestCall {
  *  its result is reported as MCPJam's refusal, never a person's. */
 export type NativeRequestDecision =
   | { kind: "approve" }
-  | { kind: "deny"; reason: string; unanswered?: true }
+  | { kind: "deny"; reason: string; unanswered?: true; authored?: true }
   | { kind: "ask" };
 
 type Answer = Exclude<NativeRequestDecision, { kind: "ask" }>;
 type ApprovalRequest = { approvalId: string; toolCallId: string };
+export type OnClientDenial = (toolCallId: string, decision: ClientDenial, reason?: string) => void;
 
 /** The runtime words a refused call's result as the user's rejection; the
  *  turn reports what happened instead. */
-function reportUnansweredRefusal<P extends { type: string }>(
+function reportNativeDenial<P extends { type: string }>(
   part: P,
-  refusals: ReadonlyMap<string, string>,
+  refusals: ReadonlyMap<string, Extract<Answer, { kind: "deny" }>>,
 ): P {
   if (part.type !== "tool-result") return part;
-  const reason = refusals.get((part as { toolCallId?: string }).toolCallId ?? "");
-  return reason === undefined
+  const answer = refusals.get((part as { toolCallId?: string }).toolCallId ?? "");
+  return answer === undefined
     ? part
-    : { ...part, result: refusedCallResult(reason), isError: true };
+    : answer.authored
+      ? { ...part, result: caseApprovalBlockedResult("denied"), isError: false }
+      : { ...part, result: refusedCallResult(answer.reason), isError: true };
 }
 
 /**
@@ -60,6 +66,7 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
   settings: {
     pendingApprovalIds?: ReadonlySet<string>;
     onAnswer?: (approvalId: string, answer: Answer) => void;
+    onClientDenial?: OnClientDenial;
   } = {},
 ): T {
   const pendingApprovalIds = settings.pendingApprovalIds ?? new Set<string>();
@@ -85,7 +92,7 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
             ) => {
               const seen = new Set<string>();
               const toolCalls = new Map<string, NativeRequestCall>();
-              const refusals = new Map<string, string>();
+              const refusals = new Map<string, Extract<Answer, { kind: "deny" }>>();
               const queued: Array<{ request: ApprovalRequest; answer: Answer | Promise<Answer> }> = [];
               let control: HarnessV1PromptControl | undefined;
               let pending = Promise.resolve();
@@ -105,8 +112,10 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
                     throw new Error(
                       "Runtime cannot answer its native approval request",
                     );
-                  if (answer.kind === "deny" && answer.unanswered)
-                    refusals.set(toolCallId, answer.reason);
+                  if (answer.kind === "deny" && (answer.unanswered || answer.authored)) {
+                    refusals.set(toolCallId, answer);
+                    settings.onClientDenial?.(toolCallId, answer.authored ? "denied" : "refused", answer.reason);
+                  }
                   await control.submitToolApproval({
                     approvalId,
                     approved: answer.kind === "approve",
@@ -128,7 +137,7 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
                   });
                 }
                 if (part.type !== "tool-approval-request") {
-                  options.emit(reportUnansweredRefusal(part, refusals));
+                  options.emit(reportNativeDenial(part, refusals));
                   return;
                 }
                 if (seen.has(part.approvalId)) return;
@@ -172,6 +181,16 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
 
 export const APPROVE_NATIVE_REQUEST: Answer = { kind: "approve" };
 
+export const DENIED_BY_CASE: Answer = {
+  kind: "deny",
+  reason: RECORDED_APPROVAL_DENIAL,
+  authored: true,
+};
+
+export function nativeCaseApprovalAnswer(answer: "approved" | "denied" | "refused"): Answer {
+  return answer === "approved" ? APPROVE_NATIVE_REQUEST : answer === "denied" ? DENIED_BY_CASE : DENY_UNANSWERED;
+}
+
 /** MCPJam's answer when nobody can answer: the engine's own denial, so the
  *  model reads the same refusal whichever engine ran the turn. */
 export const DENY_UNANSWERED: Answer = {
@@ -197,6 +216,7 @@ export function withAnsweredNativeRequests<T extends HarnessV1>(
   answer: Answer,
   settings: {
     onAnswer?: (approvalId: string) => void;
+    onClientDenial?: OnClientDenial;
     pendingApprovalIds?: ReadonlySet<string>;
     /** Sees the call's input too: some runtimes name the server only there. */
     covers?: (toolName: string | undefined, input: unknown) => boolean;
@@ -210,6 +230,7 @@ export function withAnsweredNativeRequests<T extends HarnessV1>(
     {
       pendingApprovalIds: settings.pendingApprovalIds,
       onAnswer: (approvalId) => settings.onAnswer?.(approvalId),
+      onClientDenial: settings.onClientDenial,
     },
   );
 }
@@ -223,6 +244,7 @@ export function withAnsweredNativeRequests<T extends HarnessV1>(
 export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
   tools: T,
   authorize?: (name: string, input: unknown, options: ToolExecutionOptions<unknown>) => Promise<boolean | "denied">,
+  onClientDenial?: OnClientDenial,
 ): T {
   const out: Record<string, unknown> = { ...tools };
   for (const [name, tool] of Object.entries(tools)) {
@@ -241,9 +263,9 @@ export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
           options.abortSignal?.throwIfAborted();
           return execute(input, options);
         }
-        return answer === "denied"
-          ? personaDeniedCallResult()
-          : refusedCallResult();
+        if (answer === "denied") return personaDeniedCallResult();
+        onClientDenial?.(options.toolCallId, "refused");
+        return refusedCallResult();
       },
     };
   }

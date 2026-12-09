@@ -484,6 +484,7 @@ export function SwarmRunDetail({
               testId="swarm-run-detail-share"
               target={{
                 projectId,
+                resourceType: "swarm run",
                 resourceName: heading,
                 path: buildSwarmPath(view.swarmRunId, {
                   tab: sessionParam ? (live ? "run" : "findings") : tab,

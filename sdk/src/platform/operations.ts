@@ -160,6 +160,11 @@ import {
   resetMockRunOperation,
 } from "./mock-run-operations.js";
 import {
+  endMockSignInOperation,
+  expireMockSignInOperation,
+  listMockSignInsOperation,
+} from "./mock-sign-in-operations.js";
+import {
   addSessionNoteOperation,
   getReviewQueueOperation,
   listReviewFindingsOperation,
@@ -19655,6 +19660,9 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
+  endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   // Session review: read what an eval run did, write notes and findings.

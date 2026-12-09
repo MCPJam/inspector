@@ -182,7 +182,50 @@ function idEchoMismatchOf(
   return { sent, echoed };
 }
 
+/** March 2025 also allows a batch of messages. */
+function isRpcPayload(value: unknown): boolean {
+  return Array.isArray(value)
+    ? value.some((item) => asRecord(item)?.jsonrpc === "2.0")
+    : asRecord(value)?.jsonrpc === "2.0";
+}
+
 export class WireObservationRecorder {
+  // A live stream updates the same flag as more chunks arrive.
+  private readonly encodings = new Map<{ invalid: boolean }, string>();
+
+  get invalidUtf8On(): string | undefined {
+    for (const [utf8, method] of this.encodings) {
+      if (utf8.invalid) return method;
+    }
+    return undefined;
+  }
+
+  private sawEncodedMessage = false;
+
+  get hasUtf8Reply(): boolean {
+    return this.sawEncodedMessage;
+  }
+
+  // A JSON-RPC error is still a message, even on HTTP 401. An HTML login
+  // page is not. Live streams can gain frames after the headers arrive.
+  recordEncoding(
+    method: string,
+    response: {
+      utf8?: { invalid: boolean };
+      json?: unknown;
+      sse?: readonly RawSseEvent[];
+      status: number;
+    }
+  ): void {
+    const { utf8, json, sse, status } = response;
+    if (!utf8) return;
+    const isMessage = isRpcPayload(json) || sse?.some((event) => isRpcPayload(event.json));
+    if (isMessage) this.sawEncodedMessage = true;
+    if (isMessage || (status >= 200 && status < 300 && sse)) {
+      this.encodings.set(utf8, method);
+    }
+  }
+
   private readonly entries: ObservedWireMessage[] = [];
   private readonly streams: SseStreamOrigin[] = [];
   private readonly liveStreams = new WeakMap<
@@ -208,6 +251,7 @@ export class WireObservationRecorder {
     const request = asRecord(exchange.request.json);
     const requestMethod =
       typeof request?.method === "string" ? request.method : undefined;
+    this.recordEncoding(requestMethod ?? exchange.request.method, exchange.response);
     this.recordResponseHeaders(requestMethod ?? exchange.request.method, exchange.response.headers);
     const requestId = request?.id as ObservedRequestId;
     const sseStream: SseStreamOrigin | undefined =
@@ -228,6 +272,13 @@ export class WireObservationRecorder {
   /** A frame read off an SSE answer after its exchange was recorded. */
   recordSseFrame(exchange: RawExchange, frame: RawSseEvent): void {
     const live = this.liveStreams.get(exchange);
+    if (exchange.response.utf8 && isRpcPayload(frame.json)) {
+      this.sawEncodedMessage = true;
+      this.encodings.set(
+        exchange.response.utf8,
+        live?.sseStream.requestMethod ?? exchange.request.method
+      );
+    }
     if (!live || frame.json === undefined) return;
     this.recordMessages(exchange, [frame.json], live.sseStream, live.origin);
   }

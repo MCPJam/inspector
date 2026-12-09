@@ -50,6 +50,18 @@ describe("runProtocolConformance tool-call probe", () => {
     });
   });
 
+  it("sends the progress check's tool as its own probe, not as a fixture", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      progressProbe: { toolName: "count-up", arguments: { steps: 3 } },
+    });
+    expect(configs[0]).toMatchObject({
+      progressProbe: { toolName: "count-up", arguments: { steps: 3 } },
+    });
+    expect(configs[0]).not.toHaveProperty("fixtures");
+  });
+
   it("sends no fixtures when no tool is named", async () => {
     configs.length = 0;
     await runProtocolConformance(BASE);
