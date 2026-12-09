@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_OAUTH_TEST_PROFILE } from "@/lib/oauth/profile";
 import type { ServerWithName } from "../app-types";
-import { mockSignInTarget } from "../mock-sign-in";
+import { mockSignInAgainTarget, mockSignInTarget } from "../mock-sign-in";
 
 const HOSTED = "https://app.mcpjam.com/api/web/mock-mcp/mock1";
 const server = (url: string): ServerWithName => ({
@@ -53,6 +53,35 @@ describe("mockSignInTarget", () => {
       mockSignInTarget(server("https://mock.mcpjam.invalid/mock1"), {
         oauthServerUrl: HOSTED,
       }),
+    ).toBeUndefined();
+  });
+});
+
+describe("mockSignInAgainTarget", () => {
+  it("signs in again at the mock's hosted address on this app, with no saved scopes", () => {
+    expect(
+      mockSignInAgainTarget(
+        server("https://mock.mcpjam.invalid/mock1"),
+        "https://app.mcpjam.com/",
+      ),
+    ).toMatchObject({
+      useOAuth: true,
+      oauthFlowProfile: undefined,
+      config: { url: HOSTED },
+    });
+    // Rows read from the backend carry the address as a URL.
+    const fromBackend = server("https://mock.mcpjam.invalid/mock1");
+    Object.assign(fromBackend.config, {
+      url: new URL("https://mock.mcpjam.invalid/mock1"),
+    });
+    expect(
+      mockSignInAgainTarget(fromBackend, "https://app.mcpjam.com")?.config,
+    ).toMatchObject({ url: HOSTED });
+    expect(
+      mockSignInAgainTarget(
+        server("https://real.example/mcp"),
+        "https://app.mcpjam.com",
+      ),
     ).toBeUndefined();
   });
 });
