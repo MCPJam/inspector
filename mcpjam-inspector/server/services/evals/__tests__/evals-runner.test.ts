@@ -5298,12 +5298,13 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       });
     });
 
-    it.each<[string, boolean]>([
-      ["Pinned result", true],
-      ["Wrong result", false],
+    it.each([
+      { needle: "Pinned result", advisory: false, passed: true },
+      { needle: "Wrong result", advisory: false, passed: false },
+      { needle: "Pinned result", advisory: true, passed: false },
     ])(
-      "streams a pinned case with a tool-result assertion for %s",
-      async (needle, passed) => {
+      "streams a pinned case with a tool-result assertion for $needle (advisory: $advisory)",
+      async ({ needle, advisory, passed }) => {
         finalizePassedStub.useReal = true;
         const emitted: Array<Record<string, unknown>> = [];
         const result = await streamTestCase({
@@ -5333,6 +5334,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
                   type: "toolResultContains",
                   toolName: "search-products",
                   needle,
+                  ...(advisory ? { role: "advisory" } : {}),
                 },
               },
             ],
@@ -5347,7 +5349,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
             expect.objectContaining({
               type: "step_status",
               stepId: "assert-result",
-              status: passed ? "ok" : "fail",
+              status: passed || advisory ? "ok" : "fail",
             }),
             expect.objectContaining({
               type: "tool_result",

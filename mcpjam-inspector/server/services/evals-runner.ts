@@ -257,6 +257,7 @@ import {
   type PredicateResult,
   type ToolErrorRecord,
 } from "@/shared/eval-matching";
+import { checkRole } from "@mcpjam/sdk/predicates";
 import {
   META_TOOL_NAMES,
   resolveActiveToolNames,
@@ -283,6 +284,7 @@ import {
   isAssertStep,
   isPinnedOnly,
   isPinnedTurn,
+  isWidgetAssertion,
   turnsNeedModel,
   resolveCasePromptTurns,
   resolvePromptTurnsWithLegacyProbe,
@@ -1707,6 +1709,14 @@ export function resolveSteps(test: EvalTestCase): TestStep[] {
   }
   const turns = resolvePromptTurnsWithLegacyProbe(test);
   return promptTurnsToSteps(turns);
+}
+
+function isRequiredAssertStep(step: TestStep): boolean {
+  return (
+    isAssertStep(step) &&
+    (isWidgetAssertion(step.assertion) ||
+      checkRole(step.assertion) !== "advisory")
+  );
 }
 
 /**
@@ -5637,13 +5647,13 @@ const runLocalIteration = async ({
   // Maps account-routed calls back to the server's tools. Declared out here
   // because the catch below records a failed turn's calls too.
   let accountRouting: AccountRouting | undefined;
-  // The legacy default covers unchecked pinned cases. An authored assertion
-  // can check the tool result without requiring a widget. Frozen prompt cases
-  // keep their original grading even though replay turns are pinned.
+  // A required assertion replaces the legacy render check. Advisory assertions
+  // cannot decide the verdict. Frozen prompt cases keep their original grading
+  // even though replay turns are pinned.
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
     : !test.frozenRun?.hasPromptSteps &&
-        !resolvedSteps.some(isAssertStep) &&
+        !resolvedSteps.some(isRequiredAssertStep) &&
         isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
@@ -8262,7 +8272,7 @@ const runHostedIterationWithBrowser = async (
   );
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : !resolvedSteps.some(isAssertStep) &&
+    : !resolvedSteps.some(isRequiredAssertStep) &&
         isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
