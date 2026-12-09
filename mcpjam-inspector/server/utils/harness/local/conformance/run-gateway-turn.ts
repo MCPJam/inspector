@@ -68,6 +68,13 @@ import {
   startHelper,
   stopHelpers,
 } from "./process-checks.js";
+import {
+  errorMessageOf,
+  failedRunExitCode,
+  firstTurnStartFailure,
+  HarnessStartFailure,
+  rethrowAsStartFailure,
+} from "./start-failure.js";
 
 const HARNESS_ID = process.argv[2] ?? "";
 const runtime = localRuntimeOf(HARNESS_ID);
@@ -122,7 +129,7 @@ async function runTurn(label: string, agent: HarnessAgent, session: HarnessAgent
     parts[part.type] = (parts[part.type] ?? 0) + 1;
     if (part.type === "text-delta") text += part.text;
     if (part.type === "tool-call") tools.push(part.toolName);
-    if (part.type === "error") errors.push(part.error instanceof Error ? part.error.message : String(part.error));
+    if (part.type === "error") errors.push(errorMessageOf(part.error));
   }
   mark(`turn_${label}`);
   say(`${label}: parts=${JSON.stringify(parts)} tools=${JSON.stringify(tools)} text=${JSON.stringify(text.slice(0, 200))}`);
@@ -268,12 +275,16 @@ async function main() {
     tools: hostTools,
   } as ConstructorParameters<typeof HarnessAgent>[0]);
   const agent = agentFor(provider, "allow-reads");
-  let session = await agent.createSession({ sessionId });
+  let session = await agent.createSession({ sessionId }).catch(rethrowAsStartFailure);
   mark("session_ready");
 
   const failures: string[] = [];
   const turns: Record<string, TurnResult> = {};
   turns.text = await runTurn("text", agent, session, "HELLO");
+  // A harness that never came up ran no scenario, so no assertion below
+  // could pass or fail. CI runs such a leg once more (`start-failure.ts`).
+  const notStarted = firstTurnStartFailure(turns.text);
+  if (notStarted !== undefined) throw new HarnessStartFailure(notStarted);
   turns.probe = await runTurn("host-tool", agent, session, "MCPPROBE");
   if (probeCalls < 1) failures.push("the host tool never ran");
   if (!turns.probe.text.includes("PROBE_OK:conformance")) failures.push("the host tool's result did not come back through the model");
@@ -390,5 +401,6 @@ main().catch(async (error: unknown) => {
   report(`FAILED: ${error instanceof Error ? error.stack : String(error)}`);
   report(`marks: ${JSON.stringify(marks)}`);
   for (const outcome of cleanup) if (outcome.status === "rejected") report(`cleanup failed: ${String(outcome.reason)}`);
-  process.exit(1);
+  // A failed cleanup is a failure of its own, so that run is never retried.
+  process.exit(cleanup.some((outcome) => outcome.status === "rejected") ? 1 : failedRunExitCode(error));
 });

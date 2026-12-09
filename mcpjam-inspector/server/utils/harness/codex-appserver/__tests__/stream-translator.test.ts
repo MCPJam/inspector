@@ -272,6 +272,54 @@ describe("codex app-server stream translation", () => {
     expect(finish?.finishReason?.raw).toBe("interrupted");
   });
 
+  it.each([
+    ["resume", 1],
+    ["fork", 2],
+  ])("excludes replayed usage on %s", (_operation, previousRequests) => {
+    const parts: BridgeEvent[] = [];
+    const translator = createStreamTranslator({
+      emit: (part) => parts.push(part),
+      emitWarning: () => {},
+      emitError: () => {},
+      relayServerName: RELAY_MCP_SERVER_NAME,
+    });
+    const last = { inputTokens: 1200, outputTokens: 96, totalTokens: 1296 };
+    const usage = (turnId: string, requests: number) => ({
+      method: "thread/tokenUsage/updated",
+      params: {
+        turnId,
+        tokenUsage: {
+          last,
+          total: {
+            inputTokens: 1200 * requests,
+            outputTokens: 96 * requests,
+            totalTokens: 1296 * requests,
+          },
+        },
+      },
+    });
+
+    translator.handleNotification(usage("previous-turn", previousRequests));
+    translator.handleNotification({
+      method: "turn/started",
+      params: { turn: { id: "current-turn" } },
+    });
+    translator.handleNotification({
+      method: "item/started",
+      params: { item: { id: "a", type: "agentMessage" } },
+    });
+    translator.handleNotification(usage("current-turn", previousRequests + 1));
+    translator.finishTurn({ status: "completed" });
+
+    const steps = parts.filter((part) => part.type === "finish-step");
+    const finish = parts.find((part) => part.type === "finish");
+    const counts = { inputTokens: { total: 1200 }, outputTokens: { total: 96 } };
+    expect({
+      steps: steps.map((step) => step.usage),
+      total: finish?.totalUsage,
+    }).toMatchObject({ steps: [counts], total: counts });
+  });
+
   it("emits raw passthrough for every notification when enabled", () => {
     const parts: BridgeEvent[] = [];
     const translator = createStreamTranslator({

@@ -101,6 +101,7 @@ export function createStreamTranslator(input: {
   const steps = input.stepTracker ?? createStepTracker();
 
   const items = new Map<string, ItemState>();
+  let activeTurnId: string | undefined;
   let usageAtTurnStart: TokenUsageBreakdown | undefined;
   let latestTotal: TokenUsageBreakdown | undefined;
   let stepUsage: TokenUsageBreakdown | undefined;
@@ -503,14 +504,21 @@ export function createStreamTranslator(input: {
         return;
       }
 
+      case "turn/started": {
+        const turn = params.turn as { id?: string } | undefined;
+        activeTurnId = turn?.id;
+        return;
+      }
+
       case "thread/tokenUsage/updated": {
+        // Resume and fork replay the previous turn's last request usage.
+        if (!activeTurnId || params.turnId !== activeTurnId) return;
         const usage = params.tokenUsage as ThreadTokenUsage | undefined;
         if (!usage) return;
         sawUsage = true;
         if (usage.total) {
-          // The FIRST total seen in a turn is the baseline. On a resumed thread
-          // it already includes previous turns, which is exactly why the turn's
-          // usage is a delta rather than the total itself.
+          // The first live total includes the current request and any history.
+          // Subtract that request to recover the cumulative baseline.
           if (usageAtTurnStart === undefined) {
             usageAtTurnStart = subtractLast(usage.total, usage.last);
           }

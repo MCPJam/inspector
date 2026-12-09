@@ -1540,6 +1540,7 @@ export function PlaygroundMain({
     selectedModel,
     setSelectedModel,
     isSelectedModelResolved,
+    isUsingOpenCodeDefault,
     selectedModelIds,
     setSelectedModelIds,
     multiModelEnabled,
@@ -2350,12 +2351,13 @@ export function PlaygroundMain({
   }, [multiModelAvailableModels, selectedModel, selectedModelIds]);
   // v2 line-up: saved selections, one card per `comparisonKey` (two cards of
   // one model at Low and High are two cards), each with its own effort.
+  const canSyncModelPreference = isSelectedModelResolved && !isUsingOpenCodeDefault;
   const { selections: compareSelections, setSelections: setCompareSelections } =
     useCompareSelections({
       availableModels,
       orgConfig: hostedOrgModelConfig,
       v1ModelIds: selectedModelIds,
-      ready: isSelectedModelResolved !== false,
+      ready: canSyncModelPreference,
     });
   const compareEffortHarness = (previewedHost?.config?.agentLoop ?? previewedHost?.config?.harness);
   const compareCards = useMemo<CompareCard[] | null>(() => {
@@ -3304,7 +3306,7 @@ export function PlaygroundMain({
     // `availableModels` — the window where an org-managed provider config is
     // still in flight — `selectedModel` is only a derived fallback, and
     // writing it destroys the user's own-provider pick. See BACK2-628.
-    if (!isSelectedModelResolved) {
+    if (!canSyncModelPreference) {
       return;
     }
     // A host whose config has not arrived may be a harness client whose model
@@ -3342,7 +3344,7 @@ export function PlaygroundMain({
     }
   }, [
     canEnableMultiModel,
-    isSelectedModelResolved,
+    canSyncModelPreference,
     multiModelEnabled,
     previewedHostConfigUnresolved,
     resolvedSelectedModels,

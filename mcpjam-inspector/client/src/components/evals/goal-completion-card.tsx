@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
@@ -6,16 +6,22 @@ import { cn } from "@/lib/utils";
 import { readCustomJudgeRetryRefusal } from "./custom-judge-retry-refusal";
 import type { ModelDefinition } from "@/shared/types";
 import type { EvalIteration, EvalJudgeConfig, EvalSuiteRun } from "./types";
-import type { GoalCompletionRequestArgs } from "./use-goal-completion";
+import {
+  useGoalCompletion,
+  type GoalCompletionRequestArgs,
+} from "./use-goal-completion";
 import {
   ScoreBadge,
   caseKeyForGroup,
   deterministicCasePassed,
   formatScore,
+  goalJudgeIsRequired,
+  goalJudgeNeedsOrgModel,
   judgeDisagreesWithVerdict,
 } from "./goal-completion-presentation";
 import { groupRunIterationsByTestCase } from "./run-case-groups";
 import { JudgeModelPicker } from "./judge-model-picker";
+import { useSelectedRun } from "./use-selected-run";
 import { findModelForStoredChoice } from "@/components/chat-v2/shared/model-selection";
 import { judgeModelOptions } from "@/components/chat-v2/shared/available-models";
 import { judgeModelPatch } from "./judges-section";
@@ -37,7 +43,8 @@ import {
 
 export interface GoalCompletionCardProps {
   run: EvalSuiteRun;
-  iterations: EvalIteration[];
+  iterations: readonly EvalIteration[];
+  label?: string;
   goalCompletion: EvalSuiteRun["goalCompletion"] | null;
   availableModels: ModelDefinition[];
   pending: boolean;
@@ -45,6 +52,7 @@ export interface GoalCompletionCardProps {
   failedGeneration: boolean;
   error: string | null;
   onRun: (args: GoalCompletionRequestArgs, force?: boolean) => void;
+  onEditJudge?: () => void;
   /**
    * Current suite-level judge config (live, not snapshotted on the run).
    * When the suite has the judge enabled NOW, the card lets the user re-run
@@ -72,9 +80,53 @@ export interface GoalCompletionCardProps {
   onAddProvider: (() => void) | null;
 }
 
+export function SavedRunJudgeRecovery(
+  props: Pick<
+    GoalCompletionCardProps,
+    | "run"
+    | "iterations"
+    | "label"
+    | "availableModels"
+    | "currentSuiteJudgeConfig"
+    | "onEditJudge"
+    | "requireOrgKeys"
+    | "onManageOrgProviders"
+    | "onAddProvider"
+  >,
+) {
+  const [recovering, setRecovering] = useState(false);
+  const live = useSelectedRun(props.run.suiteId, props.run._id);
+  const run = live.run ?? props.run;
+  const needsOrgModel = goalJudgeNeedsOrgModel(run);
+  const request = useGoalCompletion(recovering || needsOrgModel ? run : null);
+  if (
+    request.unavailable ||
+    live.isUnavailable ||
+    (!recovering && !needsOrgModel)
+  ) {
+    return null;
+  }
+  return (
+    <GoalCompletionCard
+      {...props}
+      run={run}
+      goalCompletion={request.result ?? null}
+      pending={request.pending}
+      requested={request.requested}
+      failedGeneration={request.failedGeneration}
+      error={request.error}
+      onRun={(args, force) => {
+        setRecovering(true);
+        request.requestGoalCompletion(args, force);
+      }}
+    />
+  );
+}
+
 export function GoalCompletionCard({
   run,
   iterations,
+  label,
   goalCompletion,
   availableModels,
   pending,
@@ -82,12 +134,14 @@ export function GoalCompletionCard({
   failedGeneration,
   error,
   onRun,
+  onEditJudge,
   currentSuiteJudgeConfig,
   embedded = false,
   requireOrgKeys = false,
   onManageOrgProviders,
   onAddProvider,
 }: GoalCompletionCardProps) {
+  const judgeModelId = useId();
   const completedRun = run.status === "completed";
   const hasUnfinishedCustomJudges = iterations.some((iteration) =>
     readCustomJudgeRetryRefusal(iteration.metadata),
@@ -219,19 +273,22 @@ export function GoalCompletionCard({
       !judgeOptions?.current ||
       judgeOptions.currentIneligible ||
       judgeOptions.current.disabled === true);
+  const needsOrgModel = goalJudgeNeedsOrgModel(run);
+  const requiresNewRun = needsOrgModel && goalJudgeIsRequired(run);
 
   const handleRun = (force: boolean) => {
-    // Only send a runOverride when the user's model selection DIFFERS from the
-    // suite config. Threshold is no longer adjustable from this card — it
-    // always inherits the suite default.
-    // ...or when the judge's selection (its effort) differs from the suite's.
+    // A saved refusal needs an explicit replacement selection even when it
+    // matches the suite default. Threshold always inherits the suite default.
     const modelDiffers =
       Boolean(selectedModelId) && selectedModelId !== suiteModel;
     const selectionDiffers =
       (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
       (suiteSelection ? selectionConfigKey(suiteSelection) : "");
+    const replacingRefusedJudge =
+      needsOrgModel && selectedSelection?.source === "org";
     const runOverride =
-      modelDiffers || (saveSelections && selectionDiffers)
+      modelDiffers ||
+      (saveSelections && (selectionDiffers || replacingRefusedJudge))
         ? {
             judgeModel: selectedModelId,
             ...(saveSelections && selectedSelection
@@ -314,12 +371,18 @@ export function GoalCompletionCard({
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-sm font-medium text-foreground">
             {embedded ? "Goal judge" : "LLM as Judge"}
+            {label ? ` · ${label}` : null}
           </span>
           <span className="truncate text-xs text-muted-foreground">
             {headerSubtitle}
           </span>
         </div>
-        {hasUnfinishedCustomJudges || error || failedGeneration ? (
+        {requiresNewRun && onEditJudge ? (
+          <Button type="button" variant="ghost" size="sm" onClick={onEditJudge}>
+            Open suite settings
+          </Button>
+        ) : !requiresNewRun &&
+          (hasUnfinishedCustomJudges || error || failedGeneration) ? (
           <Button
             type="button"
             variant="ghost"
@@ -338,7 +401,7 @@ export function GoalCompletionCard({
         ) : null}
       </header>
 
-      {isJudgeConfigured ? (
+      {requiresNewRun ? null : isJudgeConfigured ? (
         <>
           {/* Controls: judge model + threshold + run. Only shown when the
               suite has goal completion enabled — otherwise we render the
@@ -346,14 +409,14 @@ export function GoalCompletionCard({
               trigger a no-op grading that still spends an LLM call. */}
           <div className="flex flex-wrap items-end gap-3 border-t border-border/50 px-3 py-3">
             <div className="flex min-w-[12rem] flex-1 flex-col gap-1">
-              <Label htmlFor="goal-judge-model" className="text-xs">
+              <Label htmlFor={judgeModelId} className="text-xs">
                 Judge model
               </Label>
               {/* Judge-eligible hosted models, plus the managed default and
                   the current value (shown, but not offered again when it is
                   not eligible). */}
               <JudgeModelPicker
-                id="goal-judge-model"
+                id={judgeModelId}
                 className="w-full"
                 value={selectedModelId}
                 selection={selectedSelection}
@@ -452,7 +515,8 @@ export function GoalCompletionCard({
       {/* Skip the bottom body band entirely in the quiet "disabled, no
           prior result" state — the CTA above is the whole story, no need
           for an empty bordered strip below it. */}
-      {!isJudgeConfigured &&
+      {!requiresNewRun &&
+      !isJudgeConfigured &&
       !goalCompletion &&
       !inFlight &&
       !error &&
@@ -469,13 +533,27 @@ export function GoalCompletionCard({
                 ? `Processed ${run.goalCompletionProgress.completed} of ${run.goalCompletionProgress.total} iterations…`
                 : "Grading recorded traces…"}
             </div>
+          ) : requiresNewRun ? (
+            <div className="px-3 py-4 text-sm text-muted-foreground">
+              {onEditJudge
+                ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
+                : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
+            </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
+          ) : isJudgeConfigured && needsOrgModel && requireOrgKeys ? (
+            <div className="px-3 py-4 text-sm text-muted-foreground">
+              {judgeUnset
+                ? "Grading needs an organization judge model. Choose one above to grade this run."
+                : "The previous judge could not run. Grade this run with the selected model."}
+            </div>
           ) : failedGeneration &&
             cases.length === 0 &&
             ungraded.length === 0 ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
-              We could not finish grading. Retry the ungraded iterations.
+              {isJudgeConfigured && judgeUnset
+                ? "Choose an organization judge model above to grade this run."
+                : "We could not finish grading. Retry the ungraded iterations."}
             </div>
           ) : !goalCompletion ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
@@ -484,8 +562,8 @@ export function GoalCompletionCard({
             </div>
           ) : cases.length === 0 && ungraded.length === 0 ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
-              This run wasn&apos;t graded — no completed cases were available to
-              judge. Re-run the judge to grade against the current suite config.
+              This run had no completed cases to judge. Re-run the judge to
+              grade against the current suite config.
             </div>
           ) : (
             <>
@@ -548,8 +626,8 @@ export function GoalCompletionCard({
               )}
               <p className="px-3 py-2 text-[11px] text-muted-foreground/70">
                 Judged by {goalCompletion.modelUsed} · pass when score ≥{" "}
-                {goalCompletion.threshold}. Advisory only — never changes the
-                run&apos;s pass/fail.
+                {goalCompletion.threshold}. Advisory only. This grade never
+                changes the run&apos;s pass/fail.
               </p>
             </>
           )}
