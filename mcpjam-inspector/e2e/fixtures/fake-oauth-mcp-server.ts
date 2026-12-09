@@ -73,6 +73,13 @@ export interface FakeOAuthMcpServerOptions {
    * Omitted by default, matching servers that don't send it.
    */
   authorizationResponseIss?: boolean;
+  /**
+   * `"no-redirect"`: `/authorize` answers 200 with a sign-in page and never
+   * redirects to the callback, so sign-in cannot finish.
+   *
+   * Omitted by default: `/authorize` redirects to the callback.
+   */
+  authorizeFailure?: "no-redirect";
   https?: Pick<ServerOptions, "cert" | "key">;
   /**
    * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
@@ -336,6 +343,12 @@ export async function startFakeOAuthMcpServer(
         const state = url.searchParams.get("state");
         if (!redirectUri) {
           sendJson(response, 400, { error: "missing_redirect_uri" });
+          return;
+        }
+
+        if (options.authorizeFailure === "no-redirect") {
+          response.writeHead(200, { "Content-Type": "text/html" });
+          response.end("<html>Sign in</html>");
           return;
         }
 
