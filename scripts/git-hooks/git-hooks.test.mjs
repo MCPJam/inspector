@@ -265,10 +265,28 @@ describe("merging main while origin/main lags behind it", () => {
   });
 
   it("pushes the merged branch without charging it for main", () => {
-    // A merge git commits itself skips pre-commit, so this checks pre-push
-    // alone.
+    // Committed as GitHub's "Update branch" commits it. A merge git commits
+    // itself skips pre-commit, so this checks pre-push alone.
     git("checkout", "-q", "-b", "pushed", work);
-    git("merge", "-q", "--no-ff", "--no-edit", "upstream");
+    execFileSync(
+      "git",
+      [
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "Merge branch 'main' into pushed",
+        "upstream",
+      ],
+      {
+        cwd: repo,
+        env: {
+          ...process.env,
+          GIT_COMMITTER_NAME: "GitHub",
+          GIT_COMMITTER_EMAIL: "noreply@github.com",
+        },
+      },
+    );
     const result = push(repo, head());
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stderr, /fatal/);
@@ -280,5 +298,25 @@ describe("merging main while origin/main lags behind it", () => {
     const result = push(repo, head());
     assert.equal(result.status, 1);
     assert.match(result.stderr, /sdk\/src\/c\.ts`: as-any \+1/);
+  });
+
+  it("charges a local merge that only looks like it brought in main", () => {
+    // A feature branch built on origin/main contains it, as main would.
+    git("checkout", "-q", "-b", "feature", "origin/main");
+    writeFileSync(join(repo, "sdk/src/f.ts"), "export const f = g as any;\n");
+    git("add", ".");
+    git("commit", "-qm", "feature cast", "--no-verify");
+    git("checkout", "-q", "-b", "lookalike", work);
+    git(
+      "merge",
+      "-q",
+      "--no-ff",
+      "-m",
+      "Merge branch 'main' into lookalike",
+      "feature",
+    );
+    const result = push(repo, head());
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /sdk\/src\/f\.ts`: as-any \+1/);
   });
 });

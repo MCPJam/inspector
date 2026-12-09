@@ -63,10 +63,31 @@ export function stagedBases() {
 }
 
 /**
- * origin/main, unless `ref` merged in a commit that already contains it.
- * Where origin/main stops moving, as in a security-advisory fork, the main
- * the branch last merged is the newest main there is; comparing with the
- * stale ref would charge the branch with everything main did since.
+ * A merge made by GitHub's "Update branch" button. Matching the committer
+ * as well as the message keeps an ordinary local merge of a feature branch
+ * from passing as one.
+ */
+function isUpdateBranchMerge(merge) {
+  const [committer, subject] = git([
+    "log",
+    "-1",
+    "--format=%ce%n%s",
+    merge,
+  ]).split("\n");
+  return (
+    committer === "noreply@github.com" &&
+    subject.startsWith("Merge branch 'main' into ")
+  );
+}
+
+/**
+ * origin/main, unless `ref` took a newer main through GitHub's "Update
+ * branch". Where origin/main stops moving, as in a security-advisory fork,
+ * that merge brings the newest main there is; comparing with the stale ref
+ * would charge the branch with everything main did since. Any other merge
+ * that contains origin/main may bring a feature branch built on it, whose
+ * changes must still count. A merged commit reachable from origin/main
+ * needs no case of its own: the origin/main fallback already covers it.
  */
 function mainFor(ref) {
   const merges = git([
@@ -77,6 +98,7 @@ function mainFor(ref) {
   ]).split("\n");
   // Newest first, so the latest main the branch merged wins.
   for (const merge of merges.filter(Boolean)) {
+    if (!isUpdateBranchMerge(merge)) continue;
     const merged = `${merge}^2`;
     const contains = spawnSync("git", [
       "merge-base",
