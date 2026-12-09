@@ -218,9 +218,9 @@ export async function runTokenAudienceCheck(
     );
   }
   if (
-    !audience.some((value) => value === FOREIGN_RESOURCE) ||
-    (ownResource !== undefined &&
-      audience.some((value) => value === ownResource))
+    audience.length === 0 ||
+    !audience.every((value) => value === FOREIGN_RESOURCE) ||
+    ownResource === FOREIGN_RESOURCE
   ) {
     return result(
       "skipped",

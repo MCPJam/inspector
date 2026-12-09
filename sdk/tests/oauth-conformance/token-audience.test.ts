@@ -282,6 +282,27 @@ describe("runTokenAudienceCheck", () => {
     expect(mcp).toHaveLength(0);
   });
 
+  it.each([
+    { aud: [FOREIGN_RESOURCE, "https://another-resource.invalid/mcp"] },
+    { aud: [] },
+  ])("not applicable without an exclusive foreign audience ($aud)", async (claims) => {
+    const request = vi.fn<TrackedRequestFn>(async () => ({
+      status: 200,
+      statusText: "",
+      headers: {},
+      body: {
+        access_token: `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.`,
+      },
+      ok: true,
+    }));
+    const { outcome } = await check({}, "2025-11-25", request);
+    expect(outcome).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("not applicable on 2025-03-26, which has no such rule", async () => {
     const { server, outcome, mcp } = await check(
       { audienceBoundTokens: "unchecked" },
