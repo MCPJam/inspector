@@ -2098,9 +2098,17 @@ describe("ConformanceTab", () => {
     expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
   });
 
-  it("runs an unchecked OAuth check but leaves it out of the score", async () => {
+  // S091's check is in the main list, so the new-checks flag does not change it.
+  it.each([
+    ["off", false],
+    ["on", true],
+  ])("runs an unchecked OAuth check but leaves it out of the score, with the new-checks flag %s", async (_label, newChecks) => {
+    if (newChecks) enabledFlags.add("conformance-new-checks");
     const left = oauthCatalog()[0]!;
     const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
+    const pending = oauthCatalog().find((entry) =>
+      entry.id === "oauth_authorization_response_single_code"
+    )!;
     setupSuccessfulRunMocks({
       oauth: createOAuthResult({
         passed: false,
@@ -2135,6 +2143,15 @@ describe("ConformanceTab", () => {
             logs: [],
             httpAttempts: [],
           },
+          {
+            step: "oauth_authorization_response_single_code",
+            title: pending.title,
+            summary: "…",
+            status: "failed",
+            durationMs: 1,
+            logs: [],
+            httpAttempts: [],
+          },
         ],
       }),
     });
@@ -2150,6 +2167,10 @@ describe("ConformanceTab", () => {
     );
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     await continueSetup();
+    const scorableCount = oauthCatalog().filter((entry) => !entry.alwaysUnscored).length;
+    expect(screen.getByRole("button", {
+      name: new RegExp(`^OAuth.*${scorableCount}/${scorableCount} checks selected$`),
+    })).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: /^OAuth.*checks selected$/ }),
     );
@@ -2160,6 +2181,7 @@ describe("ConformanceTab", () => {
     expect(
       screen.queryByRole("checkbox", { name: `Run ${httpsTitle}` }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: `Run ${pending.title}` })).toBeNull();
     fireEvent.click(
       screen.getByRole("checkbox", { name: `Run ${left.title}` }),
     );
@@ -2184,6 +2206,8 @@ describe("ConformanceTab", () => {
     expect(screen.getByText("metadata URL must use HTTPS")).toHaveClass(
       "text-muted-foreground",
     );
+    const pendingRow = screen.getByText(pending.title).closest("button")!;
+    expect(within(pendingRow).getByText("unscored")).toBeInTheDocument();
     const row = screen.getByText(left.title).closest("button")!;
     expect(within(row).getByText("unscored")).toBeInTheDocument();
     // Its failure is reported, not counted: grey, not red. It shows once open.
@@ -5770,6 +5794,103 @@ describe("ConformanceTab", () => {
     const header = suiteHeader("protocol");
     expect(within(header).getByText("UNSCORED")).toBeDefined();
     expect(within(header).queryByText("INCOMPLETE")).toBeNull();
+  });
+
+  it.each([
+    [
+      "a 401",
+      { authorizationRequired: true, statusCode: 401 },
+      "Incomplete. 1 check could not run because sign-in failed. Reconnect the server and run again.",
+    ],
+    [
+      "a timeout",
+      { timedOut: true, timeoutMs: 30000 },
+      "Incomplete. 1 check could not run because the server did not answer in time. 1 more could not run.",
+    ],
+  ])(
+    "reads a run of only unscored checks as incomplete when %s stopped one",
+    async (_cause, details, verdict) => {
+      const unscored = (id: string, more: object) => ({
+        id,
+        category: "protocol" as const,
+        title: id,
+        description: "Unscored check.",
+        durationMs: 0,
+        ...more,
+      });
+      const stopped = { status: "skipped", skipReason: "could-not-run" };
+      setupSuccessfulRunMocks({
+        protocol: createProtocolResult({
+          passed: false,
+          outcome: "incomplete",
+          checks: [
+            unscored("wire-schema-valid", { status: "passed" }),
+            unscored("unscored-stopped", { ...stopped, details }),
+            ...("timedOut" in details
+              ? [unscored("unscored-unrun", stopped)]
+              : []),
+          ] as MCPConformanceResult["checks"],
+          profile: {
+            profileId: "mcp-protocol",
+            profileVersion: "1",
+            manifestDigest: "digest",
+            checkerVersion: "1",
+            pendingCheckIds: [
+              "wire-schema-valid",
+              "unscored-stopped",
+              "unscored-unrun",
+            ],
+          },
+        }),
+      });
+
+      render(<ConformanceTab server={createHttpServer()} />);
+      await runToCompletion();
+
+      expect(screen.getByText(verdict)).toBeDefined();
+      expect(screen.queryByText(/^Finished\./)).toBeNull();
+      const header = suiteHeader("protocol");
+      expect(within(header).getByText("INCOMPLETE")).toBeDefined();
+      expect(within(header).queryByText("UNSCORED")).toBeNull();
+    },
+  );
+
+  it("reads a run of only unscored checks as finished when each passed or failed", async () => {
+    const unscored = (id: string, status: "passed" | "failed") => ({
+      id,
+      category: "protocol" as const,
+      title: id,
+      description: "Unscored check.",
+      status,
+      durationMs: 1,
+    });
+    setupSuccessfulRunMocks({
+      protocol: createProtocolResult({
+        passed: false,
+        outcome: "incomplete",
+        checks: [
+          unscored("wire-schema-valid", "passed"),
+          unscored("unscored-failed", "failed"),
+        ] as MCPConformanceResult["checks"],
+        profile: {
+          profileId: "mcp-protocol",
+          profileVersion: "1",
+          manifestDigest: "digest",
+          checkerVersion: "1",
+          pendingCheckIds: ["wire-schema-valid", "unscored-failed"],
+        },
+      }),
+    });
+
+    render(<ConformanceTab server={createHttpServer()} />);
+    await runToCompletion();
+
+    expect(
+      screen.getByText(
+        "Finished. No check in this run is scored.",
+      ),
+    ).toBeDefined();
+    expect(within(suiteHeader("protocol")).getByText("UNSCORED")).toBeDefined();
   });
 
   it("badges an incomplete tasks run distinctly from a passing one", async () => {
