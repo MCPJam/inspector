@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { publishEvaluatorsFirst } from "./publish-evaluators-first.mjs";
+import { DEPENDENCIES_FIRST, publishDependenciesFirst, publishFirst } from "./publish-dependencies-first.mjs";
 const missing = {
   status: 1,
   stdout: JSON.stringify({ error: { code: "E404" } }),
@@ -9,7 +9,8 @@ const noSleep = () => {};
 test("publishes dependency only after an explicit missing-version response", () => {
   const calls = [];
   assert.equal(
-    publishEvaluatorsFirst(
+    publishFirst(
+      "@mcpjam/evaluators",
       "0.1.0",
       (args) => {
         calls.push(args);
@@ -33,7 +34,8 @@ test("waits for the registry to serve a just-published version", () => {
   const calls = [];
   const slept = [];
   assert.equal(
-    publishEvaluatorsFirst(
+    publishFirst(
+      "@mcpjam/evaluators",
       "0.1.0",
       (args) => {
         calls.push(args);
@@ -50,7 +52,7 @@ test("waits for the registry to serve a just-published version", () => {
   assert.deepEqual(slept, [7, 7]);
   assert.throws(
     () =>
-      publishEvaluatorsFirst(
+      publishFirst("@mcpjam/evaluators",
         "0.1.0",
         (args) => (args[0] === "publish" ? { status: 0, stdout: "" } : missing),
         noSleep,
@@ -62,7 +64,7 @@ test("waits for the registry to serve a just-published version", () => {
 test("reruns skip a version already published", () => {
   let calls = 0;
   assert.equal(
-    publishEvaluatorsFirst("0.1.0", () => {
+    publishFirst("@mcpjam/evaluators", "0.1.0", () => {
       calls++;
       return { status: 0, stdout: '"0.1.0"' };
     }),
@@ -73,7 +75,7 @@ test("reruns skip a version already published", () => {
 test("registry and publish errors stop the dependent release", () => {
   assert.throws(
     () =>
-      publishEvaluatorsFirst("0.1.0", () => ({
+      publishFirst("@mcpjam/evaluators", "0.1.0", () => ({
         status: 1,
         stdout: JSON.stringify({ error: { code: "E503" } }),
       })),
@@ -82,11 +84,47 @@ test("registry and publish errors stop the dependent release", () => {
   let calls = 0;
   assert.throws(
     () =>
-      publishEvaluatorsFirst(
+      publishFirst("@mcpjam/evaluators",
         "0.1.0",
         () => (++calls === 1 ? missing : { status: 1, stdout: "" }),
         noSleep
       ),
     /publication failed/
   );
+});
+
+test("publishes the evaluators, then the SDK, before changeset publishes what needs them", () => {
+  assert.deepEqual(
+    DEPENDENCIES_FIRST.map(({ name }) => name),
+    ["@mcpjam/evaluators", "@mcpjam/sdk"],
+  );
+  const order = [];
+  const result = publishDependenciesFirst(
+    (dir) => ({ evaluators: "0.4.0", sdk: "12.4.0" })[dir],
+    (name, version) => {
+      order.push(`${name}@${version}`);
+      return name === "@mcpjam/sdk" ? "published" : "already-published";
+    },
+  );
+  assert.deepEqual(order, ["@mcpjam/evaluators@0.4.0", "@mcpjam/sdk@12.4.0"]);
+  assert.deepEqual(result, [
+    ["@mcpjam/evaluators", "already-published"],
+    ["@mcpjam/sdk", "published"],
+  ]);
+});
+
+test("stops before the SDK when the evaluators fail to publish", () => {
+  const order = [];
+  assert.throws(
+    () =>
+      publishDependenciesFirst(
+        () => "1.0.0",
+        (name) => {
+          order.push(name);
+          throw new Error(`${name} publication failed; dependent publication must stop`);
+        },
+      ),
+    /@mcpjam\/evaluators publication failed/,
+  );
+  assert.deepEqual(order, ["@mcpjam/evaluators"]);
 });

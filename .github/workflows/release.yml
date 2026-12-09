@@ -899,8 +899,8 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: Verify evaluator publication ordering
-        run: node --test .github/scripts/publish-evaluators-first.test.mjs .github/scripts/sdk-sourcemaps.test.mjs
+      - name: Verify dependency publication ordering
+        run: node --test .github/scripts/publish-dependencies-first.test.mjs .github/scripts/sdk-sourcemaps.test.mjs
 
       - name: Build evaluators
         run: npm run build -w @mcpjam/evaluators
@@ -1114,9 +1114,12 @@ jobs:
               || fail "mcpjam-inspector/dist/client is missing — publishing now would ship an inspector with no UI."
           fi
 
-      - name: Publish evaluator dependency first
-        if: fromJSON(needs.preflight.outputs.publish_evaluators)
-        run: node .github/scripts/publish-evaluators-first.mjs
+      # Changesets publishes concurrently, so the CLI and the Inspector could
+      # reach npm before the SDK they need. The evaluators, then the SDK, go
+      # first, each only once npm serves the one before.
+      - name: Publish the evaluators and the SDK first
+        if: fromJSON(needs.preflight.outputs.publish_evaluators) || fromJSON(needs.preflight.outputs.publish_sdk)
+        run: node .github/scripts/publish-dependencies-first.mjs
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
