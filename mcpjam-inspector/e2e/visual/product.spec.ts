@@ -42,14 +42,15 @@ async function showChat(page: Page) {
 async function showFailure(page: Page) {
   await page.getByRole("button", { name: /Inspect Unknown city/ }).click();
   await page.getByRole("button", { name: "Open iteration 2 details" }).click();
+  const drawer = page.getByRole("dialog", {
+    name: "Iteration #2 of Weather reliability",
+  });
+  await expect(drawer).toBeVisible();
   await expect(
-    page.getByRole("dialog", { name: "#2 Weather reliability" }),
+    drawer.getByRole("heading", { name: "User value failed" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "User value failed" }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Failed because an assertion on the result did not hold."),
+    drawer.getByText("Failed because an assertion on the result did not hold."),
   ).toBeVisible();
 }
 
