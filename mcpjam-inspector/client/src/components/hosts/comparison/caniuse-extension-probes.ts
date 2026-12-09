@@ -1,7 +1,8 @@
-import type {
-  ExtensionKey,
-  ExtensionProbeResult,
-  ExtensionSupportLevel,
+import {
+  proberRunUrl,
+  type ExtensionKey,
+  type ExtensionProbeResult,
+  type ExtensionSupportLevel,
 } from "@mcpjam/sdk/host-compat";
 import type {
   HostConfigDtoWithCatalogFacts,
@@ -57,23 +58,36 @@ export function extensionFieldId(extension: ExtensionKey): string {
   return `extensions.${extension}`;
 }
 
+/** How far ahead of this clock a run's `testedAt` may be and still count. */
+export const PROBE_CLOCK_SKEW_MS = 10 * 60 * 1000;
+
+/** The run time, or null when it is unparseable or later than now allows. */
+function probeTestedAt(result: ExtensionProbeResult, now: number): number | null {
+  const testedAt = Date.parse(result.testedAt);
+  return Number.isFinite(testedAt) && testedAt <= now + PROBE_CLOCK_SKEW_MS
+    ? testedAt
+    : null;
+}
+
 /**
  * The client's probe result for one extension, or `undefined` when no run is
- * on file. Should a catalog carry two for one extension, the newest wins.
+ * on file. Should a catalog carry two for one extension, the newest wins. A
+ * result dated in the future is ignored, so a bad clock can't pin a row.
  */
 export function readExtensionProbe(
   cfg: HostConfigDtoV2,
   extension: ExtensionKey,
+  now = Date.now(),
 ): ExtensionProbeResult | undefined {
   const results = (cfg as HostConfigDtoWithCatalogFacts).extensionProbeResults;
-  let latest: ExtensionProbeResult | undefined;
+  let latest: { result: ExtensionProbeResult; testedAt: number } | undefined;
   for (const result of results ?? []) {
     if (result.extension !== extension) continue;
-    if (!latest || Date.parse(result.testedAt) > Date.parse(latest.testedAt)) {
-      latest = result;
-    }
+    const testedAt = probeTestedAt(result, now);
+    if (testedAt === null) continue;
+    if (!latest || testedAt > latest.testedAt) latest = { result, testedAt };
   }
-  return latest;
+  return latest?.result;
 }
 
 export const CANIUSE_EXTENSION_ROWS: ReadonlyArray<{
@@ -157,13 +171,13 @@ export function extensionProbeEvidence(
   now = Date.now(),
 ): ExtensionProbeEvidence | null {
   if (!result || result.level === "untested") return null;
-  const testedAt = Date.parse(result.testedAt);
-  const runLive = Number.isFinite(testedAt) && now - testedAt < PROBE_RUN_TTL_MS;
+  const testedAt = probeTestedAt(result, now);
+  const runLive = testedAt !== null && now - testedAt < PROBE_RUN_TTL_MS;
   return {
     level: extensionSupportLevel(result),
     clientVersion: result.client?.version || null,
-    testedOn: formatVerifiedAt(Number.isFinite(testedAt) ? testedAt : undefined),
-    runUrl: runLive ? result.runUrl : null,
+    testedOn: formatVerifiedAt(testedAt ?? undefined),
+    runUrl: runLive ? proberRunUrl(result.runUrl) : null,
     notes: extensionProbeNotes(result),
   };
 }

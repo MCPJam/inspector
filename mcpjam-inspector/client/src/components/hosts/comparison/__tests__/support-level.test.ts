@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
+import { CANIUSE_EXTENSION_FIELDS } from "../caniuse-extension-probes";
 import {
+  HOST_CONFIG_FIELDS,
   hostConfigField,
   type HostConfigFieldDef,
 } from "@/lib/host-config-field-schema";
@@ -298,6 +300,29 @@ describe("fieldMatchesQuery / computeVisibleFieldIds", () => {
     expect(narrowed.has("temperature")).toBe(true);
     expect(narrowed.has("modelId")).toBe(false);
     expect(narrowed.size).toBeLessThan(all.size);
+  });
+
+  it.each([
+    ["Events", "extensions.events", "eventsDeliveryModes"],
+    ["Skills over MCP", "extensions.skills", "capabilities.skillsExtension"],
+  ])("shows only the %s row for its exact label", (label, id, overlapping) => {
+    const fields = [...HOST_CONFIG_FIELDS, ...CANIUSE_EXTENSION_FIELDS];
+    const visible = computeVisibleFieldIds({
+      fields,
+      configs: [makeConfig()],
+      divergingOnly: false,
+      supportFilter: "all",
+      searchQuery: label,
+    });
+    expect([...visible]).toEqual([id]);
+    const loose = computeVisibleFieldIds({
+      fields,
+      configs: [makeConfig()],
+      divergingOnly: false,
+      supportFilter: "all",
+      searchQuery: label.slice(0, -1),
+    });
+    expect(loose.has(overlapping)).toBe(true);
   });
 });
 

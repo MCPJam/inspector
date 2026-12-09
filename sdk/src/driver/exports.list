@@ -2835,6 +2835,7 @@ host-compat:MCP_APPS_MISTRAL	not-applicable undocumented
 host-compat:MCP_APPS_NO_CLAIMS	app-internal
 host-compat:MCP_APPS_SLACK	not-applicable undocumented
 host-compat:MCP_APPS_VSCODE	app-internal
+host-compat:PROBER_RUN_HOSTS	app-internal
 host-compat:SUPPORTED_CATALOG_SCHEMA_VERSION	app-internal
 host-compat:buildHostProfilesFromCatalog	app-internal
 host-compat:buildMarketHostProfiles	app-internal
@@ -2856,6 +2857,7 @@ host-compat:hostConfigFieldsToImageSupport	not-applicable undocumented
 host-compat:hydrateHostCompatCatalog	app-internal
 host-compat:imageSupportToHostConfigFields	not-applicable undocumented
 host-compat:mcpAppsCapabilitiesSchema	app-internal
+host-compat:proberRunUrl	app-internal
 host-compat:scanWidgetMeta	python
 host-compat:scanWidgetPermissionNames	app-internal
 host-compat:scanWidgetSource	python

@@ -4,6 +4,7 @@ import {
   getCatalogHost,
   getCatalogTemplate,
   hostCompatCatalogEnvelopeSchema,
+  proberRunUrl,
   type ExtensionProbeResult,
   type HostCompatCatalog,
 } from "../src/host-compat/index";
@@ -31,7 +32,7 @@ const partialSkills: ExtensionProbeResult = {
   deviations: ["Loads skills through resources/read instead of skills/get."],
   betaFlag: null,
   testedAt: "2026-12-08T12:00:00.000Z",
-  runUrl: "https://prober.mcpjam.com/runs/abc",
+  runUrl: "https://prober.ignaciojimenezrocabado.workers.dev/runs/abc",
 };
 
 function withProbe(results: unknown[]): HostCompatCatalog {
@@ -54,22 +55,45 @@ describe("catalog extensionProbeResults", () => {
     }
   });
 
-  it("fails the whole parse on an unknown level rather than guessing one", () => {
+  function claudeResults(results: unknown[]) {
     const parsed = hostCompatCatalogEnvelopeSchema.safeParse(
-      envelopeFor(withProbe([{ ...partialSkills, level: "mostly" }]))
+      envelopeFor(withProbe(results))
     );
-    expect(parsed.success).toBe(false);
+    expect(parsed.success).toBe(true);
+    return parsed.success
+      ? parsed.data.catalog.hostsById.claude.extensionProbeResults
+      : undefined;
+  }
+
+  it("reads an unknown level as untested rather than guessing one", () => {
+    expect(claudeResults([{ ...partialSkills, level: "mostly" }])).toEqual([
+      { ...partialSkills, level: "untested" },
+    ]);
   });
 
   it.each([
+    ["an unknown extension", { extension: "mcp-quantum" }],
     ["a partial result with no deviation", { deviations: [" "] }],
     ["a beta result with no flag name", { level: "beta", deviations: [], betaFlag: "" }],
     ["a result with an unparseable test date", { testedAt: "bad-date" }],
-  ])("fails the parse on %s", (_label, override) => {
-    const parsed = hostCompatCatalogEnvelopeSchema.safeParse(
-      envelopeFor(withProbe([{ ...partialSkills, ...override }]))
-    );
-    expect(parsed.success).toBe(false);
+  ])("drops %s and keeps the rest of the catalog", (_label, override) => {
+    const tasks = { ...partialSkills, extension: "tasks", level: "supported", deviations: [] };
+    expect(claudeResults([{ ...partialSkills, ...override }, tasks])).toEqual([tasks]);
+  });
+
+  it.each([
+    ["plain http", "http://prober.ignaciojimenezrocabado.workers.dev/runs/abc"],
+    ["another host", "https://evil.example/runs/abc"],
+    ["a lookalike host", "https://prober.ignaciojimenezrocabado.workers.dev.evil.example/runs/abc"],
+    ["a script URL", "javascript:alert(1)"],
+    ["a non-run path", "https://prober.ignaciojimenezrocabado.workers.dev/admin"],
+    ["credentials", "https://user@prober.ignaciojimenezrocabado.workers.dev/runs/abc"],
+    ["a non-string", 42],
+  ])("keeps the row but drops a run link with %s", (_label, runUrl) => {
+    expect(proberRunUrl(runUrl)).toBeNull();
+    expect(claudeResults([{ ...partialSkills, runUrl }])).toEqual([
+      { ...partialSkills, runUrl: null },
+    ]);
   });
 
   it("accepts a beta result that names its flag", () => {
