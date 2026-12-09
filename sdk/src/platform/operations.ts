@@ -166,6 +166,11 @@ import {
   resetMockRunOperation,
 } from "./mock-run-operations.js";
 import {
+  endMockSignInOperation,
+  expireMockSignInOperation,
+  listMockSignInsOperation,
+} from "./mock-sign-in-operations.js";
+import {
   addSessionNoteOperation,
   getReviewQueueOperation,
   listReviewFindingsOperation,
@@ -16029,7 +16034,19 @@ const generationGroundingInput = z.object({
   journeyCount: z.number().int().min(1).max(5).optional(),
 });
 
+/**
+ * On by default for the operations, so the CLI, the hosted MCP server and the
+ * public agent ask for it; the deprecated `generate_journeys` does not.
+ */
+const searchDocsInput = z
+  .boolean()
+  .optional()
+  .describe(
+    "Search the product's public docs and ground the drafts in them (default true). Drafts then list their source pages, and the response says which evidence was used. Pass false to draft from the tool list only, which is faster."
+  );
+
 const generatePersonasInput = generationGroundingInput.extend({
+  searchDocs: searchDocsInput,
   personaCount: z
     .number()
     .int()
@@ -16057,7 +16074,7 @@ export const generatePersonasOperation: PlatformOperation<
   name: "generate_personas",
   title: "Draft MCPJam personas with a model",
   description:
-    "Draft candidate personas grounded in what the project's servers actually do. Nothing is saved; create_persona saves a draft. Runs a model. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
+    "Draft candidate personas grounded in what the project's servers actually do. Nothing is saved; create_persona saves a draft. A goal draft may carry sources (the docs pages it is based on, each a url) and possibleGap; create_goal accepts both, and the saved goal keeps them. Runs a model. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -16088,6 +16105,7 @@ export const generatePersonasOperation: PlatformOperation<
         ...(input.existingPersonas?.length
           ? { existingPersonas: input.existingPersonas }
           : {}),
+        searchDocs: input.searchDocs !== false,
       },
       { signal }
     );
@@ -16108,6 +16126,7 @@ const generateJourneysInput = generationGroundingInput.extend({
 });
 
 const generateGoalsInput = generationGroundingInput.extend({
+  searchDocs: searchDocsInput,
   persona: z
     .object({
       name: z.string().min(1),
@@ -16142,7 +16161,7 @@ export const generateGoalsOperation: PlatformOperation<
   name: "generate_goals",
   title: "Draft MCPJam goals with a model",
   description:
-    "Draft candidate goals for a persona, grounded in the project's servers. Nothing is saved; create_goal saves a draft. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
+    "Draft candidate goals for a persona, grounded in the project's servers. Nothing is saved; create_goal saves a draft. A draft may carry sources (the docs pages it is based on, each a url) and possibleGap; create_goal accepts both, and the saved goal keeps them. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -16172,6 +16191,7 @@ export const generateGoalsOperation: PlatformOperation<
           : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(goalDraftCount !== undefined ? { goalCount: goalDraftCount } : {}),
+        searchDocs: input.searchDocs !== false,
       },
       { signal }
     );
@@ -19691,6 +19711,9 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
+  endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   // Session review: read what an eval run did, write notes and findings.

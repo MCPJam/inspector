@@ -20,6 +20,10 @@ import { noPermalink } from "./permalinks.js";
 import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
 import type { PlatformClimb, PlatformClimbRead } from "./climb-types.js";
+import {
+  assertClimbRoundSignIn,
+  withClimbSignInLink,
+} from "./climb-round-sign-in.js";
 
 const text = z.string().trim().min(1);
 const project = text.optional().describe(PROJECT_SELECTOR_DESCRIPTION);
@@ -41,7 +45,15 @@ const startInput = z.object({
       "What the climb watches besides the pass rate and goal completion, which it always watches (goal completion when the run has it). Add findings, tokens or tool calls here."
     ),
 });
-const getInput = z.object({ project, climb });
+const getInput = z.object({
+  project,
+  climb,
+  mock: text
+    .optional()
+    .describe(
+      "A mock of the climb's server (name or ID) whose sign-in to show. Defaults to the latest round's mock."
+    ),
+});
 const listInput = z.object({ project });
 const stopInput = z.object({ project, climb });
 const submitInput = z.object({
@@ -102,14 +114,26 @@ export const getClimbOperation: PlatformOperation<GetClimbInput, GetClimbResult>
   name: "get_climb",
   title: "Get a climb",
   description:
-    "Read a climb: its server, its targets, the baseline run's numbers for each target, which run is best so far, and its rounds in order. Each round says what changed, the mock version it ran, the target it aimed at, whether its run is still going, and once settled each target's move (better, worse, same or not compared), the verdict (kept, reverted or not decided) and the reasons. A round's verdict is set by a rule when its run ends, and a member can overrule it.",
+    "Read a climb: its server, its targets, the baseline run's numbers for each target, which run is best so far, and its rounds in order. Each round says what changed, the mock version it ran, the target it aimed at, whether its run is still going, and once settled each target's move (better, worse, same or not compared), the verdict (kept, reverted or not decided) and the reasons. A round's verdict is set by a rule when its run ends, and a member can overrule it. `mock` shows the named mock, or else the latest round's: its sign-in when it asks for one (how it asks, the faults that are on, whether it differs from the baseline round's version) and your own sign-in, which rounds run as.",
   readOnly: true,
   permalink: noLink,
   inputSchema: getInput,
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
+    const mock = input.mock
+      ? await resolveSavedServer(
+          context.client,
+          project,
+          input.mock,
+          context.signal
+        )
+      : undefined;
     const read = await context.client.getClimb(
-      { projectId: project.id, climbId: input.climb },
+      {
+        projectId: project.id,
+        climbId: input.climb,
+        ...(mock ? { mockId: mock.id } : {}),
+      },
       { signal: context.signal }
     );
     return { ...read, project: toSelectedProjectInfo(project) };
@@ -277,7 +301,7 @@ export function createSubmitClimbRoundOperation(
     name: "submit_climb_round",
     title: "Submit a climb round",
     description:
-      "Run one round of a climb. Reruns the climb's eval suite the way the baseline run ran, with the climb's server replaced by the mock you name, then registers the round with the new run. It returns at once with the round number and the run's ID; the run takes as long as the suite does, and get_climb shows the verdict once the backend has compared it. THIS STARTS AN EVAL RUN and consumes credits or provider keys. A change round needs `aim`, the key of the target the change should move; a `baseline` round runs the mock unchanged to measure noise. Refused for a stopped climb, for a change round before a baseline round has settled, and while another round is running.",
+      "Run one round of a climb. Reruns the climb's eval suite the way the baseline run ran, with the climb's server replaced by the mock you name, then registers the round with the new run. It returns at once with the round number and the run's ID; the run takes as long as the suite does, and get_climb shows the verdict once the backend has compared it. THIS STARTS AN EVAL RUN and consumes credits or provider keys. A change round needs `aim`, the key of the target the change should move; a `baseline` round runs the mock unchanged to measure noise. Refused for a stopped climb, for a change round before a baseline round has settled, while another round is running, and while the mock has a fault on or asks for sign-in differently from the baseline round's version. When the run is refused because your sign-in to the mock is missing or can't be used, the error's `signInUrl` opens the climb page where the person signs in: give it to them, wait, then submit again.",
     readOnly: false,
     risk: "spend",
     permalink: noLink,
@@ -290,7 +314,10 @@ export function createSubmitClimbRoundOperation(
       }
       const { project } = await resolveProjectOrThrow(context, input.project);
       const mock = await resolveSavedServer(client, project, input.mock, signal);
-      const read = await client.getClimb({ projectId: project.id, climbId: input.climb }, { signal });
+      const read = await client.getClimb(
+        { projectId: project.id, climbId: input.climb, mockId: mock.id },
+        { signal }
+      );
       const { climb } = read;
       if (climb.state === "stopped") {
         throw operationInputError("This climb is stopped. Start a new climb to run more rounds.");
@@ -330,6 +357,8 @@ export function createSubmitClimbRoundOperation(
           `The mock is at version ${version}, and a round runs the mock as it is now. Submit without a version to run version ${version}, or save version ${input.version}'s definition as the mock's next version first.`
         );
       }
+      // Faults and a changed sign-in are refused at registration, after the run has spent.
+      assertClimbRoundSignIn(read, mock);
       const knobs = await baselineKnobs(context, project.id, climb.suiteId, climb.baselineRunId);
       const accounts = baselineRunAccounts(baseline, executed.filter((id) => id !== climb.serverId));
 
@@ -343,10 +372,24 @@ export function createSubmitClimbRoundOperation(
         }
         target = { servers };
       }
-      const started = await runEvalSuite.execute(
-        { project: project.id, suite: climb.suiteId, ...knobs, ...(accounts ? { accounts } : {}), ...target },
-        context
-      );
+      const started = await runEvalSuite
+        .execute(
+          {
+            project: project.id,
+            suite: climb.suiteId,
+            ...knobs,
+            ...(accounts ? { accounts } : {}),
+            ...target,
+          },
+          context
+        )
+        .catch((error: unknown) => {
+          throw withClimbSignInLink(error, {
+            projectId: project.id,
+            climbId: climb.id,
+            mockId: mock.id,
+          });
+        });
       const runId = started.runId;
       if (!runId) {
         throw operationInputError("The suite's run did not start, so no round was registered. Try again.");

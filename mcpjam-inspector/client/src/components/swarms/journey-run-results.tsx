@@ -526,14 +526,8 @@ export function SwarmLiveStreamPane({
       ...(finalized.requestPayloadsPending
         ? { requestPayloadsPending: true }
         : {}),
-      // Spans and their clock, on the same terms as the artifacts above: the
-      // live swarm stream emits no `trace_snapshot`, so `fallbackTrace` never
-      // carries spans and the Trace tab stayed EMPTY for any session still held
-      // in the stream buffer — the BB-153 re-anchoring simply never reached
-      // this pane in that window. Overlaid, not merged, and only when the
-      // persisted side actually has them, so a live turn that hasn't persisted
-      // yet keeps whatever the stream is showing rather than flickering to
-      // nothing (cubic).
+      // Live refusal spans label the chat before persistence. Prefer the full
+      // recorded spans and their clock together once they are available.
       ...(finalized.spans?.length
         ? {
             spans: finalized.spans,
@@ -808,9 +802,7 @@ export function SwarmLiveStreamPane({
             // Read off the trace being DISPLAYED, not off `persisted`, so the
             // clock always describes the spans actually on screen. The merge
             // above carries the persisted anchor in with the persisted spans,
-            // as one unit — which is the only way the two can't disagree. A
-            // stream showing its own spans (none today) would get `null` and
-            // relative offsets, not the persisted session's clock.
+            // as one unit. Live refusal spans have only relative offsets.
             traceStartedAtMs={displayTrace.traceStartedAtMs ?? null}
             traceEndedAtMs={displayTrace.traceEndedAtMs ?? null}
           />

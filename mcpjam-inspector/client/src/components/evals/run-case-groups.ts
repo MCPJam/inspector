@@ -71,7 +71,7 @@ function groupKeyForIteration(iteration: EvalIteration): string {
 }
 
 export function groupRunIterationsByTestCase(
-  iterations: EvalIteration[],
+  iterations: readonly EvalIteration[],
   sortBy: "model" | "test" | "result" = "test",
 ): RunCaseGroup[] {
   const map = new Map<string, RunCaseGroup>();
