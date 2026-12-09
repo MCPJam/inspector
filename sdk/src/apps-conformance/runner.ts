@@ -13,7 +13,6 @@ import {
 import type { MCPResource } from "../mcp-client-manager/index.js";
 import { withEphemeralClient } from "../operations.js";
 import {
-  MCP_APPS_CHECK_IDS,
   MCP_APPS_CHECK_CATEGORIES,
   type MCPAppsCheckId,
   type MCPAppsCheckResult,
@@ -36,12 +35,16 @@ import {
   type MCPListedTool,
 } from "./grading.js";
 
+import { visibleMcpAppsCheckIds } from "../conformance-new-checks.js";
+
 export { APPS_CHECK_METADATA } from "./check-results.js";
 
 function buildCheckSelection(
   config: NormalizedMCPAppsConformanceConfig,
 ): Set<MCPAppsCheckId> {
-  return new Set(config.checkIds ?? MCP_APPS_CHECK_IDS);
+  return new Set(
+    config.checkIds ?? visibleMcpAppsCheckIds(config.newChecks),
+  );
 }
 
 function summarizeChecks(checks: MCPAppsCheckResult[]) {
@@ -231,7 +234,7 @@ export class MCPAppsConformanceTest {
             resources,
             resourcesError,
             readOutcomes,
-            checkIds: this.config.checkIds,
+            checkIds: [...buildCheckSelection(this.config)],
             credentials: credentialsFromServerConfig(this.config.serverConfig),
           });
 

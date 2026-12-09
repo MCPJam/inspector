@@ -977,6 +977,26 @@ export type {
 // The frozen scored-check manifest a score is computed over, plus the identity
 // stamp that says which questions a given number came from. Pure data, so it
 // ships from the browser entry alongside the score itself.
+// Checks behind the `conformance-new-checks` flag: the lists, the flag key and
+// the helpers a host uses to hide them.
+export {
+  CONFORMANCE_NEW_CHECKS_FLAG,
+  NEW_CONFORMANCE_CHECK_IDS,
+  NEW_MCP_APPS_CHECK_IDS,
+  NEW_MCP_CHECK_IDS,
+  NEW_MCP_TASKS_CHECK_IDS,
+  NEW_MCP_TASKS_TOOL_CHECK_IDS,
+  NEW_OAUTH_CHECK_IDS,
+  isNewCheckId,
+  isVisibleCheckId,
+  visibleCheckIds,
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
+  withoutHiddenCheckIds,
+} from "./conformance-new-checks.js";
+export type { ConformanceNewCheckSuite } from "./conformance-new-checks.js";
+
 export {
   buildConformanceProfileStamp,
   conformanceProfile,
