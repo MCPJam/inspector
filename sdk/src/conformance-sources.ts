@@ -309,6 +309,9 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-undeclared-capability-names-requirements": {
     modern: `${TASKS_EXTENSION_SPEC}#protocol-errors`,
   },
+  "tasks-partial-update-keeps-unanswered": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-polling`,
+  },
 } as const satisfies Record<MCPTasksCheckId, ConformanceCheckSource>;
 
 /**

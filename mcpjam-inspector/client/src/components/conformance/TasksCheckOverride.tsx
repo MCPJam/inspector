@@ -39,6 +39,8 @@ const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
     "Choose a task that stays running long enough to receive cancellation.",
   "tasks-undeclared-creation-refused":
     "Calls the tool without declaring Tasks support.",
+  "tasks-partial-update-keeps-unanswered":
+    "Choose a task that asks for two or more inputs at once, then answer only one of them below.",
 };
 interface SettingsProps {
   tools: ProbeTools;

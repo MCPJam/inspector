@@ -25,4 +25,5 @@ export const TASKS_CHECK_FEATURES = {
   "tasks-undeclared-capability-names-requirements": [
     "tasks.ext.missing-capability-error",
   ],
+  "tasks-partial-update-keeps-unanswered": ["tasks.ext.update"],
 } as const satisfies TasksCheckFeatureMap;

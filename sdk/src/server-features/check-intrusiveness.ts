@@ -199,6 +199,7 @@ export const TASKS_CHECK_INTRUSIVENESS = {
   "tasks-update-ack-shape": "side-effecting",
   "tasks-ttl-integer-shape": "side-effecting",
   "tasks-undeclared-capability-names-requirements": "side-effecting",
+  "tasks-partial-update-keeps-unanswered": "side-effecting",
 } as const satisfies TasksIntrusiveness;
 
 /** Events suite. Every webhook check is side-effecting by type. */

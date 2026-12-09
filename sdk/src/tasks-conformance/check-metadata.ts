@@ -87,4 +87,11 @@ export const CHECK_METADATA: Record<
     description:
       "A -32021 rejection carries error.data.requiredCapabilities naming the capability the client failed to declare.",
   },
+  "tasks-partial-update-keeps-unanswered": {
+    id: "tasks-partial-update-keeps-unanswered",
+    category: "lifecycle",
+    title: "Partial Answer Keeps Unanswered Requests",
+    description:
+      "After a client answers only some of a task's input requests, the task still lists the unanswered ones in inputRequests while it waits for them.",
+  },
 };

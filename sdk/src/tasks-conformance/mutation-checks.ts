@@ -22,6 +22,7 @@ import {
 } from "./evidence.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { blockedByDetails, blockedByMessage } from "../conformance-blocked.js";
+import { partialUpdateKeepsUnanswered } from "./partial-update-check.js";
 export async function runMutationChecks(context: TaskCheckContext) {
   const {
     operations,
@@ -38,6 +39,8 @@ export async function runMutationChecks(context: TaskCheckContext) {
     readiness,
     passedAdvice,
   } = context;
+  if (selected.has("tasks-partial-update-keeps-unanswered"))
+    checks.push(partialUpdateKeepsUnanswered(context));
   if (selected.has("tasks-invalid-task-id-rejected")) {
     const stepStartedAt = Date.now();
     if (wire === "legacy") {

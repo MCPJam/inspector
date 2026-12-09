@@ -78,6 +78,7 @@ function kind(id: MCPTasksCheckId): string {
   if (id === "tasks-undeclared-creation-refused") return "undeclared-creation";
   if (id === "tasks-update-ack-shape") return "update";
   if (id === "tasks-cancel-ack-shape") return "cancel";
+  if (id === "tasks-partial-update-keeps-unanswered") return "partial-update";
   if (
     id === "tasks-undeclared-capability-rejected" ||
     id === "tasks-undeclared-capability-names-requirements"
@@ -111,7 +112,7 @@ export function planTasksConformance(
       : {};
     const flow = kind(id);
     const answers =
-      (flow === "observation" || flow === "update") &&
+      ["observation", "update", "partial-update"].includes(flow) &&
       setup.inputResponses &&
       Object.keys(setup.inputResponses).length > 0
         ? setup.inputResponses
