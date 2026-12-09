@@ -47,9 +47,9 @@ const getToolErrorsInput = z.object({
 export type GetToolErrorsInput = z.infer<typeof getToolErrorsInput>;
 export type GetToolErrorsResult = {
   project: SelectedProjectInfo;
-  toolErrors: PlatformToolErrors;
   /** Which sessions the groups and counts cover. */
   pageNote: string;
+  toolErrors: PlatformToolErrors;
 };
 
 /**
@@ -118,10 +118,13 @@ export const getToolErrorsOperation: PlatformOperation<
       },
       { signal }
     );
+    // A text-only host sees the JSON cut at MODEL_TEXT_CAP from the end, so
+    // the note, coverage and nextCursor go ahead of the groups to survive it.
+    const { groups, ...pageFacts } = toolErrors;
     return {
       project: toSelectedProjectInfo(project),
-      toolErrors,
       pageNote: toolErrorsPageNote(toolErrors),
+      toolErrors: { ...pageFacts, groups },
     };
   },
 };

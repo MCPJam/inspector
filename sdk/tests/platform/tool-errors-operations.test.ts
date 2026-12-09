@@ -6,6 +6,10 @@ import {
   type PlatformToolErrorGroup,
   type PlatformToolErrors,
 } from "../../src/platform/index.js";
+import {
+  MODEL_TEXT_CAP,
+  toolSuccess,
+} from "../../src/internal/mcp-surface.js";
 
 const PROJECT = {
   id: "project-1",
@@ -106,6 +110,22 @@ describe("get_tool_errors", () => {
     expect(result.pageNote).toBe(
       "These groups and counts cover the 2 sessions this page read of the run's 4. Pass nextCursor as cursor to read the next page, then add the counts of groups with the same client (id, model and harness), server, tool, stoppedAt and cause. The sums are exact unless a page you add has groupsOmitted above 0; then they are lower bounds."
     );
+  });
+
+  it("keeps the note and cursor in a text result cut at the model's cap", async () => {
+    const groups = Array.from({ length: 200 }, (_, i) =>
+      group({ tool: `list_records_${i}`, calls: 200 - i })
+    );
+    const { client } = recordingClient(page(groups, {}, "c2"));
+    const result = await getToolErrorsOperation.execute(
+      { swarmRun: "sr_1" },
+      { client }
+    );
+    const text = toolSuccess(result).content[0]!.text;
+    expect(text.length).toBeGreaterThan(MODEL_TEXT_CAP);
+    expect(text).toContain(result.pageNote);
+    expect(text).toContain('"nextCursor": "c2"');
+    expect(Object.keys(result.toolErrors).at(-1)).toBe("groups");
   });
 
   it("says when a page left groups out, so sums across pages are lower bounds", async () => {
