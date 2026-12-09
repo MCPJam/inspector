@@ -730,6 +730,14 @@ describe("run results matrix", () => {
       />,
     );
     expect(screen.getAllByRole("columnheader")).toHaveLength(3);
+    const cursorHeader = within(
+      screen.getByRole("columnheader", { name: /Cursor gpt/ }),
+    );
+    expect(cursorHeader.getByTitle("gpt")).toHaveAttribute(
+      "data-slot",
+      "badge",
+    );
+    expect(cursorHeader.getByText("gpt")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
     await user.type(
       screen.getByRole("textbox", { name: "Find a test case" }),

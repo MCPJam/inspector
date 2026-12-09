@@ -45,6 +45,7 @@ import {
 } from "./run-results-matrix-model";
 import { cellStatus, type CellStatus } from "./run-queue-model";
 import { CellResults } from "./run-results-cell";
+import { RunModelBadge } from "./run-model-badge";
 import { RunReviewQueue, type RunCaseLinkProps } from "./run-review-queue";
 import { CaseIterations } from "./run-result-pages/case-iterations";
 import { IterationHeaderFacts } from "./run-result-pages/iteration-header-facts";
@@ -446,9 +447,7 @@ export function RunResultsMatrix({
                     />
                     {target.client}
                   </div>
-                  <div className="mt-1 break-words text-xs text-muted-foreground">
-                    {target.model}
-                  </div>
+                  <RunModelBadge className="mt-1" model={target.model} />
                   <div className="mt-3 flex items-baseline gap-1">
                     <span className="text-lg font-semibold tabular-nums">
                       {target.counts.passed}/{target.iterations.length}

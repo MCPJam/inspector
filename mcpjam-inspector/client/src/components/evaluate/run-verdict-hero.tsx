@@ -10,13 +10,11 @@ import {
   ArrowUpRight,
   CircleAlert,
   CircleCheck,
-  Cpu,
   Lightbulb,
   TriangleAlert,
   Wrench,
 } from "lucide-react";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
-import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import {
@@ -28,6 +26,7 @@ import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preference
 import "./run-verdict-hero.css";
 
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
+import { RunModelBadge } from "./run-model-badge";
 import {
   formatHeroCount,
   type HeroPairingPass,
@@ -136,14 +135,7 @@ function PairingPassList({
                     {pairing.client}
                     {pairing.clientVersion ? ` v${pairing.clientVersion}` : ""}
                   </span>
-                  <Badge
-                    variant="outline"
-                    className="mt-0.5 max-w-full bg-card text-card-foreground [&>svg]:shrink-0"
-                    title={pairing.model}
-                  >
-                    <Cpu aria-hidden />
-                    <span className="truncate">{pairing.model}</span>
-                  </Badge>
+                  <RunModelBadge className="mt-0.5" model={pairing.model} />
                 </span>
               </div>
 
