@@ -148,6 +148,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   "modern-missing-version-header-rejected": "side-effecting",
+  // Sends tools/list with a required _meta field left out (S235).
+  "modern-missing-client-capabilities-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",
   // Calls the tool the user names for it.
   "modern-undeclared-capability-error": "side-effecting",

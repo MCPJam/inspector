@@ -122,6 +122,7 @@ import {
   withoutCustomHeader,
 } from "./param-header-missing.js";
 import { runParamHeaderNotExpectedWhenAbsentCheck } from "./param-header-not-expected-when-absent.js";
+import { runMissingClientCapabilitiesCheck } from "./missing-client-capabilities.js";
 import {
   gradeProgressValues,
   noProgressProbeResult,
@@ -390,6 +391,13 @@ const MODERN_CHECK_METADATA = {
     title: "Missing MCP-Protocol-Version Header Rejected",
     description:
       "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
+  },
+  "modern-missing-client-capabilities-rejected": {
+    id: "modern-missing-client-capabilities-rejected",
+    category: "protocol",
+    title: "Missing Client Capabilities Rejected",
+    description:
+      "A request with no client capabilities in its _meta is refused with the Invalid params error (-32602).",
   },
   "modern-header-names-case-insensitive": {
     id: "modern-header-names-case-insensitive",
@@ -3904,6 +3912,8 @@ async function runModernCheck(
       return await couldNotRunOnTimeout(MODERN_CHECK_METADATA[id], ctx.config, () =>
         runMissingVersionHeaderCheck(ctx, state)
       );
+    case "modern-missing-client-capabilities-rejected":
+      return await runMissingClientCapabilitiesCheck(MODERN_CHECK_METADATA[id], ctx);
     case "modern-header-names-case-insensitive":
       return await runHeaderCaseInsensitivityCheck(ctx);
     case "modern-unsupported-version-error":
