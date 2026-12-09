@@ -35,7 +35,7 @@ import { jsonSchema, tool, type ToolSet } from "ai";
 import { markUserServerHop } from "./route-error-report.js";
 import { createTurnToolLister } from "./plugin-server-isolation.js";
 import { withinToolListingBudget } from "./within-budget.js";
-import { mcpToolOptionsFor } from "./mcp-tool-options.js";
+import { mcpToolOptionsFor, type McpToolOptionsInput } from "./mcp-tool-options.js";
 import { forwardToolLogs } from "../services/chat-turn/tool-notifications.js";
 import {
   MCPClientManager,
@@ -725,6 +725,7 @@ export interface PrepareChatV2Options {
    * before the model sees the catalog.
    */
   toolDescriptionOverrides?: Readonly<Record<string, string>>;
+  toolCallTimeoutForServer?: McpToolOptionsInput["toolCallTimeoutForServer"];
   /**
    * Upper bound, in ms, on connecting to the selected servers and listing
    * their tools. On expiry the turn fails with a `MCP server "<name>" timed
@@ -1331,6 +1332,7 @@ export async function prepareChatV2(
     serverNames,
     toolCallCancellation,
     toolDescriptionOverrides,
+    toolCallTimeoutForServer,
     toolListingTimeoutMs,
   } = options;
 
@@ -1369,6 +1371,7 @@ export async function prepareChatV2(
     tasks,
     toolCallCancellation,
     toolDescriptionOverrides,
+    toolCallTimeoutForServer,
   });
 
   // 1. Get MCP + skill tools

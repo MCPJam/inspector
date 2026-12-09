@@ -61,7 +61,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 63 checks of v2026-12-08.3", () => {
+  it("scores exactly the 65 checks of v2026-12-08.5", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -82,9 +82,13 @@ describe("conformance profile manifest", () => {
     // v2026-12-08.1 the Audit-7 metadata key name check.
     // v2026-12-08.2 the S500 input request keys are unique check.
     // v2026-12-08.3 the S123 Mcp-Param header mismatch check.
-    expect(PROFILE.version).toBe("2026-12-08.3");
-    expect(PROFILE.scored).toHaveLength(63);
+    // v2026-12-08.4 the S120 Base64 Mcp-Param header check.
+    // v2026-12-08.5 the S048 missing MCP-Protocol-Version header check.
+    expect(PROFILE.version).toBe("2026-12-08.5");
+    expect(PROFILE.scored).toHaveLength(65);
     expect(PROFILE.scored).toContain("modern-param-header-mismatch");
+    expect(PROFILE.scored).toContain("modern-param-header-base64-decoded");
+    expect(PROFILE.scored).toContain("modern-missing-version-header-rejected");
     expect(PROFILE.scored).toContain("progress-values-increase");
     expect(PROFILE.scored).toContain("meta-key-prefix-format");
     expect(PROFILE.scored).toContain("meta-key-prefix-label-edges");
@@ -128,6 +132,7 @@ describe("conformance profile manifest", () => {
       "late-cancellation-tolerated",
       "messages-utf8-encoded",
       "meta-key-prefix-label-chars",
+      "modern-no-requests-on-listen-stream",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
       "modern-server-requests-use-mrtr",

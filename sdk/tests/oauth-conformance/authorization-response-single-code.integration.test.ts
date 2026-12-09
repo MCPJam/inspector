@@ -59,11 +59,13 @@ describe("S091: one code in the OAuth authorization response", () => {
         status,
         pending: true,
       });
-      // S091's stamped row, plus audit-106, which is always unscored.
+      // S091's stamped row, plus audit-106, plus S573 when it grades.
       expect(report.score?.pending).toBe(
         result.steps.filter(
           (step) =>
-            step.pending || step.step === "oauth_token_validated_before_processing",
+            step.pending ||
+            step.step === "oauth_token_validated_before_processing" ||
+            (step.step === "oauth_as_endpoints_https" && step.status !== "skipped"),
         ).length,
       );
       expect(wire[0]).toMatchObject({ path: "/mcp", method: "POST", authorization: null });

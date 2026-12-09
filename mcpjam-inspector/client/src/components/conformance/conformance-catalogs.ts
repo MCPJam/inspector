@@ -106,19 +106,24 @@ export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
     : TASKS_CATALOG.filter((entry) => entry.id !== TASK_ANSWERS_CHECK);
 }
 
-// Only the post-flow checks have static identities. The authorization flow
+// Only the conformance checks have static identities. The authorization flow
 // steps themselves depend on the server's registration strategy and protocol
 // version, so they are discovered during the run rather than listed here.
-export const OAUTH_CATALOG: CatalogEntry[] = (
+export const OAUTH_CATALOG = (
   Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
 ).map((id) => ({
   id,
   title: CONFORMANCE_CHECK_METADATA[id].title,
   description: CONFORMANCE_CHECK_METADATA[id].summary,
+  alwaysUnscored: CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
 }));
 
-export const SCORABLE_OAUTH_CATALOG = OAUTH_CATALOG.filter(
-  (entry) => !PENDING_OAUTH_CHECK_IDS.has(entry.id),
+// Unscored either way: marked on the check, or on the SDK's pending list.
+export const OAUTH_SCORABLE_CATALOG = OAUTH_CATALOG.filter(
+  (entry) => !entry.alwaysUnscored && !PENDING_OAUTH_CHECK_IDS.has(entry.id),
+);
+export const OAUTH_UNSCORED_CATALOG = OAUTH_CATALOG.filter(
+  (entry) => entry.alwaysUnscored || PENDING_OAUTH_CHECK_IDS.has(entry.id),
 );
 
 /** A saved run does not record its pin, so its protocol list is the "auto" one. */

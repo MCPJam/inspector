@@ -17,6 +17,7 @@ import {
   RENAMED_MCP_TASKS_CHECK_IDS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   runConformance,
   runOAuthLogin,
   type ConformanceSuiteKind,
@@ -123,7 +124,10 @@ const CHECK_ID_SUITES: ReadonlyArray<
 const ADVICE_ID_SUITES: ReadonlyArray<
   readonly [ConformanceSuiteKind, readonly string[]]
 > = [
-  ["protocol", MCP_READINESS_IDS],
+  [
+    "protocol",
+    [...MCP_READINESS_IDS, ...Object.keys(RETIRED_MCP_READINESS_IDS)],
+  ],
   ["tasks", MCP_TASKS_READINESS_IDS],
   ["oauth", MCP_OAUTH_READINESS_IDS],
 ];

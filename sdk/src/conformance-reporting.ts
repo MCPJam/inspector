@@ -4,6 +4,7 @@ import type {
 } from "./conformance-outcome.js";
 import {
   describeConformanceScore,
+  isAlwaysUnscoredOAuthStep,
   pooledConformanceScore,
   scoreFromAppsResult,
   scoreFromOAuthResult,
@@ -339,13 +340,18 @@ function reportCaseFromOAuthStep(
   unscoredIds?: ReadonlySet<string>
 ): ConformanceReportCase {
   const output = summarizeHttpAttempts(step);
+  const pending =
+    step.pending ||
+    (isAlwaysUnscoredOAuthStep(step.step)
+      ? step.status !== "skipped"
+      : unscoredIds?.has(step.step));
   return {
     id: step.step,
     title: step.title || step.step,
     category: "oauth",
     status: step.status,
     ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-    ...(step.pending || unscoredIds?.has(step.step) ? { pending: true } : {}),
+    ...(pending ? { pending: true } : {}),
     durationMs: step.durationMs,
     description: step.summary,
     ...(step.error?.message ? { error: step.error.message } : {}),
@@ -726,9 +732,12 @@ function createOAuthReport(
   result: OAuthConformanceResult | OAuthConformanceSuiteResult,
   options?: OAuthReportOptions
 ): ConformanceReport {
-  const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds);
-  // The caller's own picks only: a pending row (S091) and audit-106 are
-  // already out of the runner's verdict, so they are not caller exclusions.
+  const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds).filter(
+    (id) => !isAlwaysUnscoredOAuthStep(id)
+  );
+  // The caller's own picks only: a stamped row (S091), an always-unscored id
+  // and audit-106 are already out of the runner's verdict, so they are not
+  // caller exclusions.
   const callerIds = new Set(unscoredCheckIds);
   const hasCallerExclusions = (flow: OAuthConformanceResult) =>
     flow.steps.some((step) => !step.pending && callerIds.has(step.step));

@@ -95,7 +95,7 @@ import { useConformanceRun } from "@/hooks/use-conformance-run";
 import { checkConformanceConnection } from "@/lib/apis/conformance-connection-api";
 import { toast } from "@/lib/toast";
 import { MCP_TASKS_CHECK_IDS, TASKS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
-import { OAUTH_CATALOG } from "../conformance-catalogs";
+import { OAUTH_CATALOG, OAUTH_SCORABLE_CATALOG } from "../conformance-catalogs";
 import { ConformanceTab } from "../ConformanceTab";
 import { useConformanceRunRequest } from "../conformance-run-request";
 import {
@@ -2103,6 +2103,7 @@ describe("ConformanceTab", () => {
     const pending = OAUTH_CATALOG.find((entry) =>
       entry.id === "oauth_authorization_response_single_code"
     )!;
+    const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
     setupSuccessfulRunMocks({
       oauth: createOAuthResult({
         passed: false,
@@ -2117,6 +2118,16 @@ describe("ConformanceTab", () => {
             logs: [],
             httpAttempts: [],
             error: { message: "profile shape is wrong" },
+          },
+          {
+            step: "oauth_as_endpoints_https",
+            title: httpsTitle,
+            summary: "…",
+            status: "failed",
+            durationMs: 1,
+            logs: [],
+            httpAttempts: [],
+            error: { message: "metadata URL must use HTTPS" },
           },
           {
             step: "oauth_token_format",
@@ -2152,7 +2163,7 @@ describe("ConformanceTab", () => {
     );
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     await continueSetup();
-    const scorableCount = OAUTH_CATALOG.length - 1;
+    const scorableCount = OAUTH_SCORABLE_CATALOG.length;
     expect(screen.getByRole("button", {
       name: new RegExp(`^OAuth.*${scorableCount}/${scorableCount} checks selected$`),
     })).toBeInTheDocument();
@@ -2160,6 +2171,13 @@ describe("ConformanceTab", () => {
       screen.getByRole("button", { name: /^OAuth.*checks selected$/ }),
     );
     expect(screen.queryByRole("checkbox", { name: `Run ${pending.title}` })).toBeNull();
+    expect(screen.getByText(httpsTitle)).toBeVisible();
+    expect(
+      screen.getByText("Runs with OAuth without counting toward the score."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("checkbox", { name: `Run ${httpsTitle}` }),
+    ).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("checkbox", { name: `Run ${left.title}` }),
     );
@@ -2180,6 +2198,12 @@ describe("ConformanceTab", () => {
     fireEvent.click(suiteHeader("oauth"));
     const pendingRow = screen.getByText(pending.title).closest("button")!;
     expect(within(pendingRow).getByText("unscored")).toBeInTheDocument();
+    const httpsRow = screen.getByText(httpsTitle).closest("button")!;
+    expect(within(httpsRow).getByText("unscored")).toBeInTheDocument();
+    fireEvent.click(httpsRow);
+    expect(screen.getByText("metadata URL must use HTTPS")).toHaveClass(
+      "text-muted-foreground",
+    );
     const row = screen.getByText(left.title).closest("button")!;
     expect(within(row).getByText("unscored")).toBeInTheDocument();
     // Its failure is reported, not counted: grey, not red. It shows once open.

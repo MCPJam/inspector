@@ -367,6 +367,7 @@
 .:RENAMED_MCP_TASKS_CHECK_IDS	app-internal
 .:RESOLVED_EXECUTION_BUDGET_FIELDS	not-applicable undocumented
 .:RETIRED_MCP_CHECK_IDS	app-internal
+.:RETIRED_MCP_READINESS_IDS	app-internal
 .:RETRYABLE_NODE_ERROR_CODES	not-applicable undocumented
 .:RUNTIME_EVENT_DELIVERY_MODES	not-applicable undocumented
 .:SAML2_TOKEN_TYPE	not-applicable undocumented
@@ -1539,6 +1540,7 @@ browser:REMOVED_MCP_TASKS_CHECK_CATEGORIES	not-applicable JavaScript runtime ent
 browser:REMOVED_MCP_TASKS_CHECK_IDS	not-applicable JavaScript runtime entry point
 browser:RENAMED_MCP_TASKS_CHECK_IDS	not-applicable JavaScript runtime entry point
 browser:RESOURCE_METADATA_NOT_IMPLEMENTED	not-applicable JavaScript runtime entry point
+browser:RETIRED_MCP_READINESS_IDS	not-applicable JavaScript runtime entry point
 browser:RETRYABLE_NODE_ERROR_CODES	not-applicable JavaScript runtime entry point
 browser:RUNTIME_EVENT_DELIVERY_MODES	not-applicable JavaScript runtime entry point
 browser:SAML2_TOKEN_TYPE	not-applicable JavaScript runtime entry point
@@ -2820,6 +2822,8 @@ events:usableDeliveryModes	not-applicable undocumented
 events:validateEventPayload	app-internal
 events:verificationEnvelopeSchema	not-applicable undocumented
 events:verifyWebhookDelivery	not-applicable undocumented
+host-compat:EXTENSION_KEYS	app-internal
+host-compat:EXTENSION_SUPPORT_LEVELS	app-internal
 host-compat:HostCompatBridge	python
 host-compat:MCP_APPS_CHATGPT	app-internal
 host-compat:MCP_APPS_CLAUDE	app-internal
@@ -2841,6 +2845,7 @@ host-compat:detectHostCompatBridgeFromMeta	python
 host-compat:evaluateAllHosts	python
 host-compat:evaluateHostCompat	python
 host-compat:evaluateMarketHosts	app-internal
+host-compat:extensionProbeResultSchema	app-internal
 host-compat:fetchHostCompatCatalog	app-internal
 host-compat:getCatalogHost	app-internal
 host-compat:getCatalogHosts	app-internal

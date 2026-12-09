@@ -25,7 +25,7 @@ describe("caniuse adoption", () => {
         config.id === "preset:claude" ? NOT_SUPPORTED : undefined,
     };
     const result = capabilityCoverage(field, [subjects["preset:claude"], subjects["preset:cursor"]]);
-    expect(result.rows.map(({ status }) => status)).toEqual(["unsupported", "unknown"]);
+    expect(result.rows.map(({ status }) => status)).toEqual(["unsupported", "untested"]);
     expect(result).toMatchObject({ full: 0, published: 1, probed: 2, score: 0 });
   });
 
