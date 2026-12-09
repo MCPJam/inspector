@@ -46,7 +46,7 @@ function startsAuthUnguarded(source: string): boolean {
     .filter((name) => /^\w+$/.test(name));
   code = code.replace(GUARDED_DESTRUCTURE, "");
   for (const name of guarded) {
-    code = code.replace(new RegExp(`(?<![.\\w])${name}\\s*\\(`, "g"), "");
+    code = code.replace(new RegExp(`(?<![.\\w])${name}\\b`, "g"), "");
   }
   return AUTH_START.test(code);
 }
@@ -103,6 +103,7 @@ describe("WorkOS sign-in guard ratchet (PLB-506)", () => {
       'import { createClient } from "@workos-inc/authkit-js";\nlocation.assign(await client.getSignInUrl());',
       'const { createClient } = await import("@workos-inc/authkit-js");\nawait (await createClient(id)).signIn();',
       'import { useAuth } from "@workos-inc/authkit-react";\nconst { signUp } = useInspectorAuth();\nconst { signIn } = useAuth();\nsignIn();',
+      'import { useAuth } from "@workos-inc/authkit-react";\nconst { signIn } = useInspectorAuth();\nconst auth = useAuth();\nauth.signIn();',
     ]) {
       expect(startsAuthUnguarded(sample), sample).toBe(true);
     }
@@ -111,6 +112,7 @@ describe("WorkOS sign-in guard ratchet (PLB-506)", () => {
       'import { useInspectorAuth } from "@/hooks/use-inspector-auth";\nconst { signIn } = useInspectorAuth();',
       "// authkit-js mints the verifier when the app calls signIn()",
       'import { useAuth } from "@workos-inc/authkit-react";\nconst { user } = useAuth();\nfunction useStartSignUp() {\n  const { signUp } = useInspectorAuth();\n  // Both writes must land before signUp() navigates away.\n  signUp(options);\n}',
+      'import { useAuth } from "@workos-inc/authkit-react";\nconst { user } = useAuth();\nconst { signIn } = useInspectorAuth();\nconst onClick = useCallback(() => signIn(), [signIn]);',
     ]) {
       expect(startsAuthUnguarded(sample), sample).toBe(false);
     }
