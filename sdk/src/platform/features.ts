@@ -228,6 +228,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   open_mock_run: "mock-servers",
   reset_mock_run: "mock-servers",
   close_mock_run: "mock-servers",
+  expire_mock_sign_in: "mock-servers",
   get_mock_forwarding_policy: "mock-servers",
   set_mock_forwarding_policy: "mock-servers",
   // Session review and climbs.

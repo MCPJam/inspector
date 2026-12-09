@@ -152,6 +152,7 @@ import {
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   getReviewQueueOperation,
@@ -344,6 +345,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   // SESSION REVIEW. Notes and findings are proposals a member decides on in the app.

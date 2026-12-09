@@ -107,5 +107,11 @@
     "runId": "run-1",
     "projectId": "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "closed": true
+  },
+  "signInExpired": {
+    "projectId": "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "mockId": "mockxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "signInId": "signin-1",
+    "expired": true
   }
 }

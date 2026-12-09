@@ -170,6 +170,7 @@ import {
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   getReviewQueueOperation,
@@ -1825,6 +1826,8 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: openMockRunOperation, tier: "direct" },
   { operation: resetMockRunOperation, tier: "direct" },
   { operation: closeMockRunOperation, tier: "direct" },
+  // Ends only an access token of the caller's own sign-in; the next call refreshes it.
+  { operation: expireMockSignInOperation, tier: "direct" },
   { operation: getMockForwardingPolicyOperation, tier: "direct" },
   {
     // Decides whether every mock in a workspace may call its real server: who

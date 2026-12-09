@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   closeMockRunOperation,
   createMockServerOperation,
+  expireMockSignInOperation,
   getMockServerOperation,
   openMockRunOperation,
   patchMockServerOperation,
@@ -128,6 +129,17 @@ describe("test runs", () => {
       ["POST", `/${mock}/runs`, { version: 2 }],
       ["POST", `/${mock}/runs/run-1/reset`, { expectedEpoch: 1 }],
       ["POST", `/${mock}/runs/run-1/close`, {}],
+    ]);
+  });
+});
+
+describe("sign-ins", () => {
+  it("expire_mock_sign_in matches the shared fixture and sends the caller's own sign-in route", async () => {
+    const requests = stubApi(() => Response.json(fixture.signInExpired));
+    const expired = await call(expireMockSignInOperation, { mock: "markets (mock)" });
+    expect(withoutProject(expired.structuredContent!)).toEqual(fixture.signInExpired);
+    expect(requests.map((r) => [r.method, r.path.replace(ROOT, ""), r.body])).toEqual([
+      ["POST", `/${mock}/sign-ins/mine/expire`, {}],
     ]);
   });
 });

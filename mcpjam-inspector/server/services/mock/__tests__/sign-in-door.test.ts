@@ -195,3 +195,61 @@ describe("opening the real server", () => {
     expect((await openWith())?.connectionIds).toBeUndefined();
   });
 });
+
+describe("MCPJam's own dialer with a stored sign-in", () => {
+  const inProcess = (token: string, workosUserId?: string): MockDoor => ({
+    kind: "in-process",
+    grant: token,
+    signIn: true,
+    bearerToken: `own-${workosUserId ?? "dialer"}`,
+    caller: {
+      authMethod: "authkit_jwt",
+      ...(workosUserId && { workosUserId }),
+    },
+    projectId: "proj1",
+    profile: { timeoutMs: 5_000 },
+  });
+  const call = async (mockDoor: MockDoor) => {
+    const response = await serveMock(
+      new Request("https://app.test/api/web/mock-mcp/mock1", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lookup_ticket", arguments: { id: "456" } } }),
+      }),
+      "mock1",
+      mockDoor,
+      {
+        resolveToken,
+        open,
+        check: async () => ({ allowed: true }),
+        taskStore: ({ bearer }) => {
+          void bearer().then((value) => storeBearers.push(value));
+          return taskStore;
+        },
+      },
+    );
+    return { status: response.status, text: await response.text() };
+  };
+
+  it("sends the token to the token door only and serves the person with the dialer's own bearer", async () => {
+    const answered = await call(inProcess("token-ann-1", "ann"));
+    expect(answered.status).toBe(200);
+    expect(answered.text).toContain('\\"status\\":\\"open\\"');
+    expect(storeBearers).toEqual(["own-ann"]);
+  });
+
+  it("refuses a token that names someone other than the dialer", async () => {
+    const answered = await call(inProcess("token-bob", "ann"));
+    expect(answered.status).toBe(403);
+    expect(JSON.parse(answered.text).error.data.mockCode).toBe("mock_forbidden");
+    expect(opened).toEqual([]);
+  });
+
+  it("refuses a dialer with no user id", async () => {
+    const answered = await call(inProcess("token-ann-1"));
+    expect(answered.status).toBe(403);
+    expect(JSON.parse(answered.text).error.data.mockCode).toBe("mock_forbidden");
+    expect(opened).toEqual([]);
+    expect(storeBearers).toEqual([]);
+  });
+});

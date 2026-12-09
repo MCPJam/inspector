@@ -3439,6 +3439,7 @@ platform:duplicateHostOperation	not-applicable undocumented
 platform:ensureAdhocEnvironmentOperation	app-internal
 platform:evalIterationRef	not-applicable undocumented
 platform:expandComposeModelChoices	app-internal
+platform:expireMockSignInOperation	app-internal
 platform:exportDirectorySubmissionOperation	app-internal
 platform:exportDirectorySubmissionTestCasesOperation	app-internal
 platform:exportServerOperation	not-applicable undocumented
