@@ -23,6 +23,7 @@ export const TASKS_CHECK_FEATURES = {
   "tasks-update-ack-shape": ["tasks.ext.update"],
   "tasks-input-request-key-not-reused": ["tasks.ext.update"],
   "tasks-input-request-key-one-request": ["tasks.ext.update"],
+  "tasks-input-request-keys-unique": ["tasks.ext.update"],
   "tasks-ttl-integer-shape": ["tasks.core.get", "tasks.ext.polling"],
   "tasks-undeclared-capability-names-requirements": [
     "tasks.ext.missing-capability-error",

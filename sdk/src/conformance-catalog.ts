@@ -489,6 +489,11 @@ export const TASKS_CHECK_CATALOG = {
     description:
       "While a task waits for input, each key in inputRequests holds the same request on every tasks/get. The server does not use one key for two different requests.",
   },
+  "tasks-input-request-keys-unique": {
+    title: "Input Request Keys Are Unique",
+    description:
+      "Each key in a task's inputRequests is used for one request over the task's lifetime. It never holds a different request, and it never comes back after its answer is delivered.",
+  },
   "tasks-ttl-integer-shape": {
     title: "TTL And Poll Interval Are Integers",
     description:

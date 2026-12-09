@@ -87,6 +87,13 @@ export const CHECK_METADATA: Record<
     description:
       "While a task waits for input, each key in inputRequests holds the same request on every tasks/get. The server does not use one key for two different requests.",
   },
+  "tasks-input-request-keys-unique": {
+    id: "tasks-input-request-keys-unique",
+    category: "lifecycle",
+    title: "Input Request Keys Are Unique",
+    description:
+      "Each key in a task's inputRequests is used for one request over the task's lifetime. It never holds a different request, and it never comes back after its answer is delivered.",
+  },
   "tasks-ttl-integer-shape": {
     id: "tasks-ttl-integer-shape",
     category: "lifecycle",

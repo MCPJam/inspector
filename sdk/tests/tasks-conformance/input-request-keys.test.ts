@@ -33,7 +33,8 @@ import {
 const ONE_REQUEST: MCPTasksCheckId = "tasks-input-request-key-one-request";
 const NOT_REUSED: MCPTasksCheckId = "tasks-input-request-key-not-reused";
 /** Every input key check: the rows they share run once for each. */
-const INPUT_KEY_CHECKS = [ONE_REQUEST, NOT_REUSED];
+const UNIQUE: MCPTasksCheckId = "tasks-input-request-keys-unique";
+const INPUT_KEY_CHECKS = [ONE_REQUEST, NOT_REUSED, UNIQUE];
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -386,5 +387,63 @@ describe("tasks-input-request-key-not-reused", () => {
       checkOverrides: { [NOT_REUSED]: { toolName: TASK_TOOL_NAME, inputResponses: ANSWER } },
     });
     expect(grade(picked.get(NOT_REUSED))).toBe("failed");
+  });
+});
+
+describe("tasks-input-request-keys-unique", () => {
+  const answers = { inputResponses: ANSWER };
+  const result = async (phases: TaskPhase[], overrides: Record<string, unknown> = answers, options?: ExtensionTasksFixtureOptions) =>
+    (await run(phases, [UNIQUE], overrides, options)).get(UNIQUE);
+
+  it("P1: passes when the task asks once, the key never comes back and the task completes", async () => {
+    const entry = await result(defaultTaskPhases());
+    expect([grade(entry), entry?.error?.message]).toEqual(["passed", undefined]);
+    expect(entry?.details).toMatchObject({ answered: ["name"] });
+  });
+
+  it("F1: fails when the task asks a new question under the answered key", async () => {
+    const entry = await result(reusesKey(OTHER));
+    expect(grade(entry)).toBe("failed");
+    expect(entry?.error?.message).toContain('key "name" came back in inputRequests after its answer was delivered');
+    expect(entry?.details).toMatchObject({ reused: { key: "name" } });
+  });
+
+  it("F2: fails when a later read shows another request under the key, with or without answers", async () => {
+    for (const overrides of [{}, answers]) {
+      const entry = await result(swapsRequest(), overrides);
+      expect(grade(entry)).toBe("failed");
+      expect(entry?.error?.message).toContain('key "name" held two different requests');
+      expect(entry?.error?.message).toContain("before any answer was sent");
+      expect(entry?.details).toMatchObject({ swapped: { key: "name", laterRequest: OTHER.name } });
+    }
+  });
+
+  it("names a new request right after the answer once, as a reused key", async () => {
+    const [waiting, , again, done] = reusesKey(OTHER);
+    const entry = await result([waiting!, again!, done!]);
+    expect(grade(entry)).toBe("failed");
+    expect(entry?.error?.message).toContain("held a new request after its answer was delivered");
+    expect(entry?.error?.message).not.toContain("Also,");
+  });
+
+  it("W2: could not run when the server refuses the answer", async () => {
+    const entry = await result(defaultTaskPhases(), answers, { rejectUpdateWithInvalidParams: true });
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.error?.message).toContain("no answer was delivered");
+  });
+
+  it("could not run with no answers when nothing wrong was seen", async () => {
+    const entry = await result(defaultTaskPhases(), {});
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.details).toMatchObject({ missingInput: "tasksProbe" });
+  });
+
+  it("gives the same grades as the two checks it joins, from one task", async () => {
+    const ids = [UNIQUE, NOT_REUSED, ONE_REQUEST];
+    const grades = async (phases: TaskPhase[]) =>
+      Object.fromEntries([...(await run(phases, ids, answers))].map(([id, entry]) => [id, grade(entry)]));
+    expect(await grades(defaultTaskPhases())).toEqual({ [UNIQUE]: "passed", [NOT_REUSED]: "passed", [ONE_REQUEST]: "passed" });
+    expect(await grades(reusesKey(FIRST))).toEqual({ [UNIQUE]: "failed", [NOT_REUSED]: "failed", [ONE_REQUEST]: "passed" });
+    expect(await grades(swapsRequest())).toEqual({ [UNIQUE]: "failed", [NOT_REUSED]: "passed", [ONE_REQUEST]: "failed" });
   });
 });

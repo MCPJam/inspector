@@ -41,6 +41,9 @@ export const INPUT_KEY_ONE_REQUEST_ID =
 export const INPUT_KEY_NOT_REUSED_ID =
   "tasks-input-request-key-not-reused" satisfies MCPTasksCheckId;
 
+export const INPUT_KEYS_UNIQUE_ID =
+  "tasks-input-request-keys-unique" satisfies MCPTasksCheckId;
+
 export type InputKeyEvent =
   /** A `tasks/get` answer: the task's status and the requests it showed. */
   | { kind: "read"; status: unknown; requests: Record<string, unknown> }
@@ -390,9 +393,56 @@ function notReusedResult(
   );
 }
 
+/**
+ * The rule the other two spell out: a key is used once, for one request. It
+ * fails where either of them fails, and passes only where the answered key
+ * was followed to the end of the task.
+ */
+function uniqueResult(
+  context: TaskCheckContext,
+  observation: InputKeyObservation,
+  startedAt: number
+): MCPTasksCheckResult {
+  const id = INPUT_KEYS_UNIQUE_ID;
+  const { swapped, reused } = observation.findings;
+  if (context.wire === "extension" && (swapped || reused)) {
+    // A new request right after the answer is one event the two rules both
+    // name; say it once.
+    const problems = [
+      ...(swapped && !(reused && swapped.afterAnswer)
+        ? [swappedMessage(swapped)]
+        : []),
+      ...(reused ? [reusedMessage(reused)] : []),
+    ];
+    return failed(id, Date.now() - startedAt, problems.join(". Also, "), {
+      ...(swapped
+        ? {
+            swapped: {
+              key: swapped.key,
+              firstRequest: swapped.firstRequest,
+              laterRequest: swapped.laterRequest,
+            },
+          }
+        : {}),
+      ...(reused
+        ? { reused: { key: reused.key, request: reused.request } }
+        : {}),
+    });
+  }
+  return (
+    withoutInputRequests(id, context, observation) ??
+    answerNotFollowed(id, context, observation) ??
+    passed(id, Date.now() - startedAt, {
+      answered: observation.findings.deliveredKeys,
+      reads: observation.findings.reads,
+    })
+  );
+}
+
 const INPUT_KEY_CHECKS = {
   [INPUT_KEY_ONE_REQUEST_ID]: oneRequestResult,
   [INPUT_KEY_NOT_REUSED_ID]: notReusedResult,
+  [INPUT_KEYS_UNIQUE_ID]: uniqueResult,
 } satisfies Partial<Record<MCPTasksCheckId, typeof oneRequestResult>>;
 const INPUT_KEY_CHECK_IDS = Object.keys(INPUT_KEY_CHECKS) as Array<
   keyof typeof INPUT_KEY_CHECKS
