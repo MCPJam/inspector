@@ -29,6 +29,8 @@ function nonHttpsEndpoints(
         (name.endsWith("_endpoint") ||
           name === "jwks_uri" ||
           name === "check_session_iframe") &&
+        typeof value === "string" &&
+        value.trim().length > 0 &&
         !isHttps(value)
     )
     .map(([name]) => prefix + name);

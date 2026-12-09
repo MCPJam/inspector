@@ -65,6 +65,22 @@ describe("S573: authorization server endpoints use HTTPS", () => {
     expectDiscoveryBeforeRegistration(server);
   });
 
+  it("ignores absent and non-string endpoint values", async () => {
+    const certificate = mintTestCertificate();
+    const server = await startFakeOAuthMcpServer({
+      https: certificate,
+      authorizationServerMetadata: {
+        revocation_endpoint: null,
+        jwks_uri: "",
+        check_session_iframe: " ",
+        mtls_endpoint_aliases: { token_endpoint: 42 },
+      },
+    });
+
+    const { step } = await runCheck(server, trustingFetch(certificate));
+    expect(step?.status).toBe("passed");
+  });
+
   it("F1: fails when the authorization server advertises HTTP URLs", async () => {
     const certificate = mintTestCertificate();
     const authorizationServer = await startFakeOAuthMcpServer();
