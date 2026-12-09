@@ -32,11 +32,12 @@ import {
   type CatalogEntry,
 } from "./ConformanceCheckRows";
 import {
-  APPS_CATALOG,
-  OAUTH_CATALOG,
-  OAUTH_UNSCORED_CATALOG,
+  appsCatalog,
+  oauthCatalog,
+  oauthUnscoredCatalog,
   protocolCatalog,
   shownTasksCatalog,
+  useNewChecksEnabled,
   useTasksUpdateCheckEnabled,
 } from "./conformance-catalogs";
 import {
@@ -58,6 +59,7 @@ import {
 import { ConformanceRunHeader } from "./ConformanceRunHeader";
 import { conformanceCiTarget } from "@/components/ci-cd/conformance-run-in-ci";
 import { useConformanceRunCompleted } from "./use-conformance-run-completed";
+import { isHiddenCheckId, withoutHiddenChecks } from "@/shared/conformance-new-checks";
 import {
   ConformanceRunButton,
   ConformanceRunRequestContext,
@@ -316,9 +318,10 @@ export function ConformanceContent({
 
   useConformanceRunCompleted(isRunning, pooledScore);
 
+  const newChecks = useNewChecksEnabled();
   const protocolChecks = useMemo(
-    () => protocolCatalog(snapshot.resolvedProtocolVersion ?? versionPin),
-    [snapshot.resolvedProtocolVersion, versionPin],
+    () => protocolCatalog(snapshot.resolvedProtocolVersion ?? versionPin, newChecks),
+    [snapshot.resolvedProtocolVersion, versionPin, newChecks],
   );
   const protocolPendingIds = pendingIdSet(protocol.result);
   const versionRefusal = liveConformanceVersionRefusal(
@@ -674,7 +677,7 @@ export function ConformanceContent({
                   >
                     {protocol.result ? (
                       <div>
-                        {protocol.result.checks.map((check) => (
+                        {withoutHiddenChecks(protocol.result.checks, newChecks).map((check) => (
                           <CheckRow
                             key={`${runVersion}-${check.id}`}
                             check={check}
@@ -691,12 +694,12 @@ export function ConformanceContent({
                     description={SUITE_COPY.apps.description}
                     state={apps}
                     score={appsScore}
-                    catalog={APPS_CATALOG}
+                    catalog={appsCatalog(newChecks)}
                     hasResult={Boolean(apps.result)}
                   >
                     {apps.result ? (
                       <div>
-                        {apps.result.checks.map((check) => (
+                        {withoutHiddenChecks(apps.result.checks, newChecks).map((check) => (
                           <CheckRow
                             key={`${runVersion}-${check.id}`}
                             check={check}
@@ -712,7 +715,7 @@ export function ConformanceContent({
                     description={SUITE_COPY.tasks.description}
                     state={tasks}
                     score={tasksScore}
-                    catalog={shownTasksCatalog(tasksUpdateCheck)}
+                    catalog={shownTasksCatalog(tasksUpdateCheck, newChecks)}
                     hasResult={Boolean(tasks.result)}
                   >
                     {tasks.result ? (
@@ -720,7 +723,7 @@ export function ConformanceContent({
                         <UncheckedAdvice
                           unchecked={tasks.result.uncheckedAdvice}
                         />
-                        {tasks.result.checks.map((check) => (
+                        {withoutHiddenChecks(tasks.result.checks, newChecks).map((check) => (
                           <CheckRow
                             key={`${runVersion}-${check.id}`}
                             check={check}
@@ -737,7 +740,7 @@ export function ConformanceContent({
                     description={SUITE_COPY.oauth.description}
                     state={oauth}
                     score={oauthScore}
-                    catalog={OAUTH_CATALOG}
+                    catalog={oauthCatalog(newChecks)}
                     catalogNote="The authorization flow steps are recorded as the run proceeds."
                     hasResult={
                       Boolean(oauth.result) || Boolean(oauth.waitingForAuth)
@@ -761,13 +764,13 @@ export function ConformanceContent({
                       </div>
                     ) : oauth.result ? (
                       <div>
-                        {oauth.result.steps.map((step) => (
+                        {oauth.result.steps.filter((step) => !isHiddenCheckId(step.step, newChecks)).map((step) => (
                           <OAuthStepRow
                             key={`${runVersion}-${step.step}`}
                             step={step}
                             pending={
                               oauthUnscored.includes(step.step) ||
-                              OAUTH_UNSCORED_CATALOG.some(
+                              oauthUnscoredCatalog(true).some(
                                 ({ id }) => id === step.step,
                               )
                             }
