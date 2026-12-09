@@ -47,6 +47,14 @@ export interface FakeOAuthMcpServerOptions {
    * `code_challenge_methods_supported` at all is expressed.
    */
   authorizationServerMetadata?: Record<string, unknown>;
+  /**
+   * `"openid-only"` serves the authorization-server metadata only at
+   * `/.well-known/openid-configuration` (OpenID Connect Discovery), and
+   * answers 404 at `/.well-known/oauth-authorization-server` (RFC 8414).
+   *
+   * Omitted by default: both well-known paths serve the document.
+   */
+  authorizationServerMetadataPath?: "openid-only";
   /** Same merge semantics, for the protected-resource metadata document. */
   protectedResourceMetadata?: Record<string, unknown>;
   /**
@@ -287,7 +295,8 @@ export async function startFakeOAuthMcpServer(
       }
 
       if (
-        url.pathname === "/.well-known/oauth-authorization-server" ||
+        (url.pathname === "/.well-known/oauth-authorization-server" &&
+          options.authorizationServerMetadataPath !== "openid-only") ||
         url.pathname === "/.well-known/openid-configuration"
       ) {
         if (options.omitAuthorizationServerMetadata) {

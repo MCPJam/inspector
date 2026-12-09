@@ -11,13 +11,19 @@ import {
 } from "../../src/mcp-client-manager/mcp-protocol-version.js";
 import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
 
-/** audit-106 (#8941) is always unscored, so its row adds one pending. */
-function auditPending(result: { steps: Array<{ step: string }> }): number {
-  return result.steps.some(
-    ({ step }) => step === "oauth_token_validated_before_processing",
-  )
-    ? 1
-    : 0;
+/**
+ * Pending rows other than S573's: audit-106 (#8941) whenever it has a row, and
+ * S103 (`oauth_as_metadata_issuer_match`) when it graded, since a skipped
+ * always-unscored row is left out of the score.
+ */
+function auditPending(result: {
+  steps: Array<{ step: string; status: string }>;
+}): number {
+  return result.steps.filter(
+    ({ step, status }) =>
+      step === "oauth_token_validated_before_processing" ||
+      (step === "oauth_as_metadata_issuer_match" && status !== "skipped"),
+  ).length;
 }
 
 

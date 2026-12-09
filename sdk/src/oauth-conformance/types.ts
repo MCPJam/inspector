@@ -22,6 +22,8 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 // (the interactive debugger state machine never enters these states).
 
 export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
+/** S103. Its metadata entry is `alwaysUnscored` until a profile scores it. */
+export const OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID = "oauth_as_metadata_issuer_match";
 
 export type OAuthConformanceCheckId =
   | "verify_profile_shape"
@@ -40,6 +42,7 @@ export type OAuthConformanceCheckId =
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
   | "oauth_as_endpoints_https"
+  | typeof OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
   | "oauth_refresh_token_rotation";
@@ -155,6 +158,15 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
     teachableMoments: [
       "Serve authorization server metadata and all advertised authorization server endpoints over HTTPS.",
+    ],
+  },
+  [OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID]: {
+    title: "Authorization Server Metadata Issuer Match",
+    alwaysUnscored: true,
+    summary:
+      "Check that the issuer in the authorization server's RFC 8414 metadata is exactly the issuer the metadata URL was built from.",
+    teachableMoments: [
+      "RFC 8414 §3.3 requires the metadata issuer to be identical to the issuer identifier used to build the well-known URL, compared as exact strings. A trailing slash or a different host is a mismatch, and clients must not use that metadata.",
     ],
   },
   oauth_stale_session_rejection: {

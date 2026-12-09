@@ -350,6 +350,10 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
   },
+  oauth_as_metadata_issuer_match: {
+    legacy: "https://www.rfc-editor.org/rfc/rfc8414#section-3.3",
+    modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#authorization-server-metadata-discovery`,
+  },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
   },
