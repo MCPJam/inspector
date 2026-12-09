@@ -101,6 +101,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Reads the answer to that same request: on legacy it opens the same session.
   "error-response-echoes-request-id": "side-effecting",
   "late-cancellation-tolerated": "side-effecting",
+  "protocol-version-header-invalid-rejected": "side-effecting",
   // Sends an untrusted Origin and may open a control session.
   "localhost-host-rebinding-rejected": "side-effecting",
   // The raw transport family opens its own sessions and concurrent streams

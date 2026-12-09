@@ -137,6 +137,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "protocol-invalid-method-error": ["legacy", "modern"],
   "error-response-echoes-request-id": ["legacy", "modern"],
   "late-cancellation-tolerated": ["legacy"],
+  // The 2025 rule: HTTP 400 for a bad version header. 2026-07-28 states it
+  // with its own error code (`modern-unsupported-version-error`).
+  "protocol-version-header-invalid-rejected": ["legacy"],
   "modern-client-handshake": ["modern"],
   "modern-server-discover": ["modern"],
   "modern-declared-list-answered": ["modern"],
@@ -190,6 +193,8 @@ export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
   Record<MCPCheckId, McpProtocolVersion>
 > = {
   "modern-tool-output-schema-conformant": "2025-06-18",
+  // 2025-03-26 has no MCP-Protocol-Version header.
+  "protocol-version-header-invalid-rejected": "2025-06-18",
   "meta-key-prefix-label-chars": "2025-06-18",
   "resource-custom-uri-scheme-rfc3986": "2025-06-18",
   "meta-key-prefix-format": "2025-06-18",

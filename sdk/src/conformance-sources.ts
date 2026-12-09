@@ -107,6 +107,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "late-cancellation-tolerated": {
     legacy: `${LEGACY_SPEC}/basic/utilities/cancellation#timing-considerations`,
   },
+  "protocol-version-header-invalid-rejected": {
+    legacy: `${LEGACY_TRANSPORTS}#protocol-version-header`,
+  },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,
