@@ -216,6 +216,7 @@ import {
   launchSwarmRunOperation,
   stopSwarmRunOperation,
   resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
   getSwarmOverviewOperation,
@@ -260,6 +261,7 @@ import {
 } from "@mcpjam/sdk/platform";
 import {
   describeSwarmRunLaunch,
+  describeSwarmRunJudge,
   describeSwarmRunResume,
   describeSwarmRunStop,
   swarmRunTarget,
@@ -2651,6 +2653,20 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       confirmSeverity: "spend",
       target: swarmRunTarget,
     },
+  },
+  {
+    operation: requestSwarmRunJudgeOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunJudge,
+      buttonLabel: "Grade them",
+      kind: "generate",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
+    },
+    promptNotes: [
+      "- `request_swarm_run_judge` returns a pending receipt, not grades. Follow progress with `get_swarm_run`, whose grading counts are final once `settled` is true, and send the user to the swarm run page for each session's grade. It grades only sessions without a verdict: one still queued or running is not graded twice, but one whose grade failed is queued again, and billed again, if asked again.",
+    ],
   },
   {
     operation: generatePersonasOperation,

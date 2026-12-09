@@ -75,6 +75,7 @@ import type {
 } from "./browser-agent-contract.js";
 import type { PlatformBrowserToolPolicy } from "./browser-policy.js";
 import type { PlatformSwarmOverviewSwarmRun } from "./swarm-run-read-types.js";
+import type { PlatformSessionGoalScore } from "./swarm-run-judge-types.js";
 import type { ExecutionRecord } from "../host-config/execution-record.js";
 import type {
   ModelReasoningEffort,
@@ -4423,7 +4424,7 @@ export interface PlatformGoalRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
   messageCount: number;
   /**
    * Tool results the session stored, from every server and from the client's
@@ -4637,7 +4638,7 @@ export interface PlatformJourneyRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
   messageCount: number;
   /**
    * Tool results the session stored, from every server and from the client's
