@@ -50,6 +50,7 @@ import { negotiationTelemetryLogger } from "./utils/negotiation-telemetry";
 // Security imports
 import { generateSessionToken, validateToken } from "./services/session-token";
 import { inspectorCommandBus } from "./services/inspector-command-bus";
+import { initElicitationCallback } from "./routes/mcp/elicitation.js";
 import { isAllowedHost, mayServeGuestBootstrap } from "./utils/localhost-check";
 import { getActiveTunnelDomains } from "./services/tunnel-registry";
 import {
@@ -254,6 +255,7 @@ import "./types/hono"; // Type extensions
 import { initXAAIdpKeyPair, setXaaIdpLogger } from "@mcpjam/sdk";
 import { buildHealthMeta } from "./utils/health-payload.js";
 import { createWebReconnectRoutes } from "./services/web-clients/recovery/reconnect-route.js";
+import { mountMockAuthEndpoints } from "./routes/web/mock-auth.js";
 
 // Utility function to extract MCP server config from environment variables
 function getMCPConfigFromEnv() {
@@ -485,6 +487,10 @@ const mcpClientManager = new MCPClientManager(
     negotiationOutcomeLogger: negotiationTelemetryLogger("local-inspector"),
   },
 );
+// Mirror of the call in server/app.ts::createHonoApp. A 2025-era `initialize`
+// declares `elicitation` only when a handler is registered at connect time, so
+// this cannot wait for the first `/api/mcp/elicitation/*` request.
+initElicitationCallback(mcpClientManager);
 // Local App documents answer their own `localhost` subdomains before any
 // other middleware or route sees the request.
 mountLocalSandboxViewHost(app);
@@ -492,6 +498,9 @@ mountLocalSandboxViewHost(app);
 // stops after `initialize` when the app's own headers ride along, so this
 // answers before the global middleware too.
 mountInspectorWebConnectors(app);
+// A mock's sign-in endpoints and discovery documents, ahead of request logging
+// and the origin check: their bodies carry codes and tokens. Mirror in server/app.ts.
+mountMockAuthEndpoints(app);
 
 // Middleware to inject client manager into context
 app.use("*", async (c, next) => {

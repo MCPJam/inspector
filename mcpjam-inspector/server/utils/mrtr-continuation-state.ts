@@ -30,6 +30,7 @@ import {
 } from "../config.js";
 import { logger } from "./logger.js";
 import { backendFailureText } from "./backend-failure-text.js";
+import { bearerAt, type BearerSource } from "./run-bearer.js";
 import type {
   MrtrElicitationResponse,
   MrtrOperationMethod,
@@ -116,6 +117,28 @@ export type ContinuationCallError = {
 
 type Ok<T> = { ok: true } & T;
 export type ContinuationCallResult<T> = Ok<T> | ContinuationCallError;
+
+/**
+ * A store call that resolves its bearer when it runs. A bearer that can't be
+ * resolved (an exchanged token ran out and no new one could be minted)
+ * answers as a failed store call, so callers keep their own failure handling:
+ * a resume leg that already went out still ends on its post-wire path.
+ */
+export function withBearerSource<A extends unknown[], R>(
+  source: BearerSource,
+  call: (bearer: string, ...args: A) => Promise<R>,
+): (...args: A) => Promise<R | ContinuationCallError> {
+  return async (...args) => {
+    let bearer: string;
+    try {
+      bearer = await bearerAt(source);
+    } catch (error) {
+      logger.warn("[mrtr-continuation] bearer unavailable", { error });
+      return { ok: false, status: 502, error: "bearer_unavailable" };
+    }
+    return call(bearer, ...args);
+  };
+}
 
 // ── HTTP plumbing (mirrors harness-session-state.postSessionState) ────────────
 
@@ -265,6 +288,12 @@ interface EncodedResumeState {
   /** Codec version; lets a later change migrate old blobs deterministically. */
   v: 1;
   state: MrtrOperationState;
+  /**
+   * Epoch ms the operation paused for this round, so the resumed call's span
+   * can carry the wait. Absent in blobs written before it was recorded and in
+   * the plugin host's, which keep no span.
+   */
+  suspendedAt?: number;
 }
 
 /**
@@ -276,8 +305,13 @@ interface EncodedResumeState {
 export function encodeResumeState(
   state: MrtrOperationState,
   maxBytes: number = MRTR_RESUME_STATE_MAX_BYTES,
+  suspendedAt?: number,
 ): string {
-  const envelope: EncodedResumeState = { v: 1, state };
+  const envelope: EncodedResumeState = {
+    v: 1,
+    state,
+    ...(suspendedAt !== undefined ? { suspendedAt } : {}),
+  };
   const encoded = JSON.stringify(envelope);
   const bytes = Buffer.byteLength(encoded, "utf8");
   if (bytes > maxBytes) {
@@ -314,6 +348,10 @@ export function decodeResumeState(
     throw new MrtrResumeStateDecodeError(
       "resumeState envelope is missing or has an unknown version",
     );
+  }
+  const { suspendedAt } = parsed as EncodedResumeState;
+  if (suspendedAt !== undefined && !Number.isSafeInteger(suspendedAt)) {
+    throw new MrtrResumeStateDecodeError("resumeState has an invalid pause time");
   }
   const state = (parsed as EncodedResumeState).state as
     | MrtrOperationState
@@ -487,6 +525,7 @@ export async function resuspendContinuation(
     round: number;
     resumeState: string;
     privateResumeState?: true;
+    pendingInputRequests?: Array<{ key: string; mode: "form"; message: string; requestedSchema: unknown }>;
     ttlMs?: number;
   },
   signal?: AbortSignal,
@@ -523,6 +562,7 @@ export async function finalizeContinuation(
     expectedStateVersion: number;
     status: "completed" | "failed";
     terminalReason?: string;
+    apiInputResultJson?: string;
   },
   signal?: AbortSignal,
 ): Promise<
@@ -587,4 +627,18 @@ export async function scrubContinuation(
     ok: true,
     ...(typeof p.reason === "string" ? { reason: p.reason } : {}),
   };
+}
+
+/**
+ * When the operation in a blob {@link decodeResumeState} accepted paused, or
+ * undefined when the blob does not say.
+ */
+export function resumeStateSuspendedAt(blob: string): number | undefined {
+  try {
+    const { suspendedAt } = JSON.parse(blob) as Partial<EncodedResumeState>;
+    return Number.isSafeInteger(suspendedAt) ? suspendedAt : undefined;
+  } catch {
+    // Decoded once already; a blob that no longer parses has no time.
+    return undefined;
+  }
 }

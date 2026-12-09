@@ -1,6 +1,8 @@
 import userEvent from "@testing-library/user-event";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { AppRouteReactContext } from "@/lib/app-route-context";
+import { copyToClipboard } from "@/lib/clipboard";
 import type {
   EvalSuite,
   EvalSuiteOverviewEntry,
@@ -10,6 +12,12 @@ import type {
 vi.mock("@/stores/preferences/preferences-provider", () => ({
   usePreferencesStore: () => "light",
 }));
+
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  HOSTED_MODE: true,
+}));
+vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
 
 vi.mock("@/lib/scenario-client-style", () => ({
   resolveHostLogoByDisplayName: () => "logo.png",
@@ -72,6 +80,55 @@ const entry = (
 });
 
 describe("SuitesOverview", () => {
+  it("copies the clicked suite's project link without opening the row", async () => {
+    const user = userEvent.setup();
+    const projectId = "projectsource1234";
+    const onSelectSuite = vi.fn();
+    vi.mocked(copyToClipboard).mockResolvedValue(true);
+
+    render(
+      <AppRouteReactContext.Provider
+        value={{
+          activeProject: { sharedProjectId: projectId, name: "Commerce" },
+          isAuthenticated: true,
+          workOsUser: { id: "user" },
+        }}
+      >
+        <SuitesOverview
+          projectId={projectId}
+          overview={[
+            entry(),
+            entry({ suite: suite({ _id: "refund-suite", name: "Refunds" }) }),
+            entry({
+              suite: suite({
+                _id: "local-suite",
+                projectId: "local",
+                name: "Local suite",
+              }),
+            }),
+          ]}
+          onSelectSuite={onSelectSuite}
+          onDelete={vi.fn()}
+          {...idleActions}
+        />
+      </AppRouteReactContext.Provider>,
+    );
+
+    expect(screen.queryByRole("button", { name: "Share Local suite" })).toBeNull();
+    const share = screen.getByRole("button", { name: "Share Refunds" });
+    await user.click(share);
+    const popover = screen.getByRole("dialog", { name: "Share eval suite" });
+    expect(within(popover).getByText("Refunds")).toBeVisible();
+    await user.click(within(popover).getByRole("button", { name: "Copy link" }));
+    expect(copyToClipboard).toHaveBeenCalledWith(
+      `${window.location.origin}/p/${projectId}/evaluate/suite/refund-suite`,
+    );
+    expect(onSelectSuite).not.toHaveBeenCalled();
+
+    await user.keyboard("{Escape}");
+    expect(share).toHaveFocus();
+  });
+
   it("shows and filters inherited client models while keeping explicit model overrides", async () => {
     const user = userEvent.setup();
     render(

@@ -117,6 +117,7 @@ export async function prepareNativeForwarding(args: {
   writer: ChunkWriter;
   delivery?: "native" | "bridge";
   profiles?: Record<string, HarnessConnectionProfile>;
+  toolCallTimeoutForServer?: (serverId: string) => number;
   correlationKey?: string;
   tasks?: ToolTaskSeamOptions;
   /** The chat lane whose session envelopes replace per-turn contexts. */
@@ -174,6 +175,7 @@ export async function prepareNativeForwarding(args: {
         policies: args.policies,
         bearer: args.authHeader,
         ...(args.delivery === "bridge" ? { profiles: args.profiles } : {}),
+        toolCallTimeoutForServer: args.toolCallTimeoutForServer,
         ...(args.correlationKey ? { correlationKey: args.correlationKey } : {}),
       })
     : undefined;
@@ -212,6 +214,7 @@ export async function prepareNativeForwarding(args: {
         policy: forwardingToolPolicy(args.policies?.[serverId]),
         expiresAtMs: args.expiresAt,
         profile: args.profiles?.[serverId],
+        toolCallTimeoutMs: args.toolCallTimeoutForServer?.(serverId),
       }),
     };
   }

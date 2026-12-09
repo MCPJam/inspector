@@ -1,4 +1,5 @@
 import { API_ENDPOINTS } from "@/components/evals/constants";
+import { readMockRunSignInRefusal } from "@/shared/mock-sign-in-refusal";
 import type { TestStep } from "@/shared/steps";
 import { isHostedMode, runByMode } from "@/lib/apis/mode-client";
 import { attachToolMetadata } from "@/lib/apis/tool-metadata";
@@ -134,7 +135,7 @@ type RunEvalsRequest = EvalRequestWithServers & {
   mode?: "frozen";
 };
 
-type RunTestCaseRequest = EvalRequestWithServers & {
+export type RunTestCaseRequest = EvalRequestWithServers & {
   testCaseId: string;
   runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   /**
@@ -150,6 +151,12 @@ type RunTestCaseRequest = EvalRequestWithServers & {
   provider?: string;
   compareRunId?: string;
   skipLastMessageRunUpdate?: boolean;
+  retryTarget?: {
+    hostId: string;
+    modelId: string;
+    venue: "hosted" | "local";
+    revision?: number;
+  };
   modelApiKeys?: Record<string, string>;
   convexAuthToken?: string | null;
   testCaseOverrides?: {
@@ -416,6 +423,9 @@ async function postEvalRequest<TResponse>(
     if (typeof details?.rule === "string") {
       (error as Error & { rule?: string }).rule = details.rule;
     }
+    // A mock whose sign-in the person must fix, so the sheet can offer Sign in.
+    const mockSignIn = readMockRunSignInRefusal(details);
+    if (mockSignIn) Object.assign(error, { mockSignIn });
     throw error;
   }
 

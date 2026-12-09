@@ -15,6 +15,7 @@ import { useQuery } from "convex/react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { DetailPageHeader } from "@/components/shared/detail-page-header";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
@@ -30,7 +31,6 @@ import {
   serializeSelectionParam,
   type SelectionRef,
 } from "@/hooks/scenario-usage-filters";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
 import {
   StopSwarmRunButton,
   useStopSwarmRun,
@@ -67,6 +67,7 @@ import {
 } from "@/components/swarms/swarm-run-detail-model";
 import { describeSwarmIdentity, SwarmRunMetadata } from "./swarm-run-header";
 import { SwarmLaunchNotice } from "./swarm-launch-notice";
+import { SwarmMcpTrafficNotice } from "./swarm-mcp-traffic-notice";
 import { useResumeSwarmLaunch } from "./use-resume-swarm-launch";
 import { SwarmRunWindowNotice } from "./swarm-run-window-notice";
 import { useSwarmRunDetail } from "./use-swarm-run-detail";
@@ -221,20 +222,6 @@ export function SwarmRunDetail({
     [navigate, selParam, swarmId],
   );
 
-  const handleShare = useCallback(async () => {
-    const url = `${getShareableAppOrigin()}${buildSwarmPath(swarmId, {
-      tab,
-      session: sessionParam ?? undefined,
-      sel: selParam ?? undefined,
-    })}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Link copied");
-    } catch {
-      toast.error("Could not copy link");
-    }
-  }, [selParam, sessionParam, swarmId, tab]);
-
   const handleOpenSession = useCallback(
     (sessionId: string, criterionId?: string) => {
       navigate(
@@ -312,7 +299,7 @@ export function SwarmRunDetail({
       toast.success(
         goals === 1
           ? "New swarm run started"
-          : `New swarm run started — ${goals} goals`,
+          : `New swarm run started: ${goals} goals`,
         nextSwarmId
           ? {
               action: {
@@ -468,12 +455,13 @@ export function SwarmRunDetail({
                 </span>
               )}
             </div>
-            {(title || targets.length > 0) && (
+            {(title || targets.length > 0 || view.launch?.mcpTraffic) && (
               <SwarmRunMetadata
                 name={title}
                 targets={targets}
                 environments={showEnvironment ? waveEnvironmentNames(targets) : []}
                 hostStyleByName={hostStyleByName}
+                mcpTraffic={view.launch?.mcpTraffic}
               />
             )}
           </div>
@@ -492,16 +480,19 @@ export function SwarmRunDetail({
                 Back to the run
               </Button>
             ) : null}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="rounded-lg"
-              onClick={() => void handleShare()}
-              data-testid="swarm-run-detail-share"
-            >
-              Share
-            </Button>
+            <ProjectLinkShareButton
+              testId="swarm-run-detail-share"
+              target={{
+                projectId,
+                resourceType: "swarm run",
+                resourceName: heading,
+                path: buildSwarmPath(view.swarmRunId, {
+                  tab: sessionParam ? (live ? "run" : "findings") : tab,
+                  sel: selParam ?? undefined,
+                  finding: findingParam ?? undefined,
+                }),
+              }}
+            />
             <Button
               type="button"
               size="sm"
@@ -539,7 +530,7 @@ export function SwarmRunDetail({
             {live.total > 0 ? (
               <span className="text-muted-foreground">
                 {" "}
-                — {live.done} of {live.total} sessions
+                {live.done} of {live.total} sessions
               </span>
             ) : null}
           </span>
@@ -591,6 +582,14 @@ export function SwarmRunDetail({
         resumeError={resume.error}
         className="mx-3 mt-4 sm:mx-8"
       />
+      {view.launch?.mcpTrafficServers?.length ? (
+        <div className="mx-3 mt-4 empty:hidden sm:mx-8">
+          <SwarmMcpTrafficNotice
+            servers={view.launch.mcpTrafficServers}
+            active={view.state === "launching" || view.state === "running"}
+          />
+        </div>
+      ) : null}
 
       {/* What the viewer followed in on. Without this, clicking a finding
           handed over a transcript with the claim removed — the evidence, minus
@@ -608,9 +607,10 @@ export function SwarmRunDetail({
               followedFinding.criterionId}
           </span>
           <span className="text-muted-foreground">
-            — failed in {followedFinding.failCount} of{" "}
+            {followedFinding.failCount} of{" "}
             {followedFinding.sessionsGraded} graded{" "}
-            {followedFinding.sessionsGraded === 1 ? "session" : "sessions"}
+            {followedFinding.sessionsGraded === 1 ? "session" : "sessions"} did
+            not meet this criterion.
           </span>
         </div>
       ) : null}
@@ -698,6 +698,7 @@ export function SwarmRunDetail({
             personaRefId={sessionsPersonaFilter}
             onPersonaRefIdChange={setSessionsPersonaFilter}
             initialThreadId={sessionParam}
+            swarmRunId={view.swarmRunId}
             runLabels={runLabels}
             goalLabels={goalLabels}
             journeyRunIds={runIds}

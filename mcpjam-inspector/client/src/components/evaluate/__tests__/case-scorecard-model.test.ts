@@ -605,7 +605,7 @@ describe("buildCaseScorecard — the route question", () => {
       steps: [prompt("p1", "hi"), assert("a1", { type: "noToolErrors" } as Predicate)],
     });
     expect(card.route.route?.kind).toBe("checks");
-    expect(card.route.label).toBe("Any route — graded by the evaluators below");
+    expect(card.route.label).toBe("No specific route required");
     expect(card.route.role).toBe("advisory");
     expect(card.unsetBlockReason).toBeNull();
   });

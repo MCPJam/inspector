@@ -24,6 +24,8 @@ export interface FakeMcpServer {
 }
 
 export interface FakeOAuthMcpServerOptions {
+  acceptAnyBearerToken?: boolean;
+  protocolVersion?: string;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
    * is interpolated into `error_description` verbatim, which is how a real
@@ -69,6 +71,11 @@ export interface FakeOAuthMcpServerOptions {
    * Omitted by default, matching servers that don't send it.
    */
   authorizationResponseIss?: boolean;
+  /**
+   * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
+   * Omitted by default: the challenge names only `resource_metadata`.
+   */
+  challengeScope?: string;
 }
 
 /** Shallow merge where an explicit `null` removes the key. */
@@ -98,23 +105,26 @@ const REFRESH_TOKEN = FAKE_OAUTH_REFRESH_TOKEN;
 const CLIENT_ID = FAKE_OAUTH_CLIENT_ID;
 const AUTH_CODE = FAKE_OAUTH_AUTH_CODE;
 
-function createInitializeResult(parsedBody: unknown, serverName: string) {
+function createMcpResult(
+  parsedBody: unknown,
+  serverName: string,
+  protocolVersion = "2025-11-25",
+) {
+  const request =
+    typeof parsedBody === "object" && parsedBody
+      ? (parsedBody as { id?: unknown; method?: unknown })
+      : { id: 1 };
   return {
     jsonrpc: "2.0",
-    id:
-      typeof parsedBody === "object" && parsedBody
-        ? (parsedBody as { id?: unknown }).id
-        : 1,
-    result: {
-      protocolVersion: "2025-11-25",
-      capabilities: {
-        tools: {},
-      },
-      serverInfo: {
-        name: serverName,
-        version: "0.0.0",
-      },
-    },
+    id: request.id,
+    result:
+      protocolVersion === "2026-07-28" && request.method === "tools/list"
+        ? { tools: [] }
+        : {
+            protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: serverName, version: "0.0.0" },
+          },
   };
 }
 
@@ -223,7 +233,11 @@ export async function startFakeOAuthMcpServer(
       }
 
       if (url.pathname === "/mcp") {
-        if (request.headers.authorization !== `Bearer ${ACCESS_TOKEN}`) {
+        const authorization = request.headers.authorization;
+        if (
+          authorization !== `Bearer ${ACCESS_TOKEN}` &&
+          !(options.acceptAnyBearerToken && /^Bearer +\S+$/i.test(authorization ?? ""))
+        ) {
           sendJson(
             response,
             401,
@@ -231,7 +245,11 @@ export async function startFakeOAuthMcpServer(
               error: "missing_token",
             },
             {
-              "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+              "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"${
+                options.challengeScope
+                  ? `, scope="${options.challengeScope}"`
+                  : ""
+              }`,
             }
           );
           return;
@@ -240,7 +258,7 @@ export async function startFakeOAuthMcpServer(
         sendJson(
           response,
           200,
-          createInitializeResult(parsedBody, "fake-oauth-mcp")
+          createMcpResult(parsedBody, "fake-oauth-mcp", options.protocolVersion)
         );
         return;
       }
@@ -403,7 +421,9 @@ export async function startFakeOAuthMcpServer(
   };
 }
 
-export async function startFakePlainMcpServer(): Promise<FakeMcpServer> {
+export async function startFakePlainMcpServer(
+  protocolVersion?: string,
+): Promise<FakeMcpServer> {
   const requests: FakeMcpServer["requests"] = [];
 
   const server = http.createServer(
@@ -438,7 +458,7 @@ export async function startFakePlainMcpServer(): Promise<FakeMcpServer> {
         sendJson(
           response,
           200,
-          createInitializeResult(parsedBody, "fake-plain-mcp")
+          createMcpResult(parsedBody, "fake-plain-mcp", protocolVersion)
         );
         return;
       }

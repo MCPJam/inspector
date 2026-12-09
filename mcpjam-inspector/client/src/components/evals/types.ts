@@ -15,7 +15,10 @@ import type {
   EvalTraceBlobV1,
   EvalTraceBrowserInteractionStepView,
 } from "@/shared/eval-trace";
-import type { EvalStreamToolCall } from "@/shared/eval-stream-events";
+import type {
+  EvalStreamToolCall,
+  QuickRunExecutionSummary,
+} from "@/shared/eval-stream-events";
 import type {
   EvalMatchOptions,
   Predicate,
@@ -604,6 +607,7 @@ export type EvalIteration = {
   projectId?: string;
   testCaseSnapshot?: {
     caseKey?: string;
+    judgeConfigOverride?: EvalJudgeConfigOverride;
     title: string;
     query: string;
     provider: string;
@@ -648,6 +652,9 @@ export type EvalIteration = {
     probeConfig?: import("@/shared/probe-config").ProbeConfig;
   };
   suiteRunId?: string;
+  environmentRef?: { environmentId: string; revision: number };
+  quickRunEnvironment?: { hostId: string; effectiveModelId: string };
+  executionVenue?: "hosted" | "local";
   /**
    * `comparisonKey` of the selection this iteration ran with: the bare model
    * id for a default selection. Absent on older backends — read it through
@@ -663,6 +670,8 @@ export type EvalIteration = {
   startedAt?: number;
   iterationNumber: number;
   updatedAt: number;
+  /** When execution ended; read it through `iterationFinishedAt`. */
+  finishedAt?: number;
   blob?: string;
   /**
    * PR-4 R6: present on iterations whose transcript was written via the
@@ -776,13 +785,17 @@ export type CompareRunRecord = {
     | "cancelled"
     | "timed_out"
     | "setup_failed"
-    | "skipped";
+    | "skipped"
+    | "unavailable";
   /**
    * When `status === "running"` and there is no iteration yet, true if this run
    * replaces a prior completed/failed attempt (user hit Retry or re-ran compare).
    */
   isRetrying?: boolean;
   iteration: EvalIteration | null;
+  quickRunExecutionSummary?: QuickRunExecutionSummary;
+  quickRunCompareRunId?: string;
+  quickRunCompareAnchorIterationId?: string | null;
   error?: string | null;
   startedAt: number | null;
   completedAt: number | null;
@@ -1099,6 +1112,12 @@ export type EvalSuiteRun = {
     grading?: import("./code-grading/code-grading-values").SuiteGrading;
     codeEvaluators?: import("@mcpjam/sdk/contract").CodeEvaluatorInput[];
     /**
+     * The budgets this run froze at launch. Carried by the selected run's
+     * full snapshot (`getTestSuiteRun`), not by list rows; absent on runs
+     * launched before budgets were frozen.
+     */
+    executionBudgets?: import("@mcpjam/sdk/contract").ResolvedExecutionBudgets;
+    /**
      * This run is the REWRITE arm of a description experiment. The catalog
      * snapshot stays the original; this marker is the only record of the
      * rewrite the model actually saw.
@@ -1377,6 +1396,9 @@ export type EvalSuiteRun = {
     skipped: number;
   };
   goalCompletionStatus?: "pending" | "completed" | "failed";
+  goalCompletionErrorCode?: string;
+  goalCompletionStageFanout?: "pending" | "completed" | "failed";
+  metadataAttributionStageFanout?: "pending" | "completed" | "failed";
   goalCompletion?: {
     summary: string;
     generatedAt: number;
@@ -1713,6 +1735,8 @@ export type EvalSuiteRunListItem = Pick<
   | "runInsightsStatus"
   | "serverQualityStatus"
   | "goalCompletionStatus"
+  | "goalCompletionStageFanout"
+  | "metadataAttributionStageFanout"
 > & {
   configSnapshot: Pick<
     EvalSuiteRun["configSnapshot"],

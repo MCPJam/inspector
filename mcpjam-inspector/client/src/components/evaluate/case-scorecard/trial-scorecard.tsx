@@ -216,6 +216,7 @@ export function TrialScorecard({
   trace,
   liveStepStatusById,
   judgeSlot,
+  awaitingJudge = false,
   scoresSection,
   judgeHidden: judgeHiddenRequested = false,
   isRunning = false,
@@ -241,6 +242,7 @@ export function TrialScorecard({
   trace?: StageFloorTrace | null;
   liveStepStatusById?: Map<string, EvalStepStatus>;
   judgeSlot?: ReactNode;
+  awaitingJudge?: boolean;
   scoresSection?: ReactNode | null;
   /**
    * True while a reviewer is labelling this trial and has not revealed the
@@ -281,6 +283,7 @@ export function TrialScorecard({
           steps,
           chain,
           judgeCase,
+          awaitingJudge,
           envelope,
           liveStepStatusById,
           trace,
@@ -315,6 +318,7 @@ export function TrialScorecard({
     steps,
     chain,
     judgeCase,
+    awaitingJudge,
     envelope,
     liveStepStatusById,
     trace,
@@ -372,11 +376,20 @@ export function TrialScorecard({
    * The state word each section heading shows, read from the same chain the
    * run page draws its cards from: one source, so the two cannot disagree.
    */
+  const userValue = chainRows.get("userValue");
+  const waitingForUserValue =
+    awaitingJudge &&
+    userValue?.state === "notMeasured" &&
+    (userValue.reason === "noEvidenceCaptured" ||
+      userValue.reason === "judgePending");
   const stageState = (stage: UserValueStage) => {
     const row = chainRows.get(stage);
     if (!row || stage === maskedStage) return undefined;
     return {
-      label: STAGE_STATE_LABELS[row.state],
+      label:
+        waitingForUserValue && stage === "userValue"
+          ? "Judging…"
+          : STAGE_STATE_LABELS[row.state],
       tone:
         row.state === "failed"
           ? ("failed" as const)
@@ -603,6 +616,7 @@ export function TrialScorecard({
             cells={buildStageRailCells({
               stages: sectionStages,
               rows: chainRows,
+              waitingForUserValue,
               maskedStage,
             })}
             selected={selectedStage}

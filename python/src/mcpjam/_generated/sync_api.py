@@ -5,60 +5,195 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal
 
+from ..conformance import ConformanceReport as AsyncConformanceReport
+from ..conformance import ConformanceResult as AsyncConformanceResult
 from .._api import EvalExecutionContext as AsyncEvalExecutionContext
 from ..reporting import EvalRunReporter as AsyncEvalRunReporter
 from .._api import EvalSuite as AsyncEvalSuite
 from .._api import EvalTest as AsyncEvalTest
+from ..events import EventsConformanceReceiver as AsyncEventsConformanceReceiver
+from ..events import EventsCoordinator as AsyncEventsCoordinator
+from ..events import EventsPushPort as AsyncEventsPushPort
+from ..events import EventsPushRuntime as AsyncEventsPushRuntime
+from ..events import EventsPushStream as AsyncEventsPushStream
 from .._api import HostExecutor as AsyncHostExecutor
 from .._api import HostRunner as AsyncHostRunner
+from ..conformance import MCPAppsConformanceSuite as AsyncMCPAppsConformanceSuite
+from ..conformance import MCPAppsConformanceTest as AsyncMCPAppsConformanceTest
 from .._api import MCPClientManager as AsyncMCPClientManager
+from ..conformance import MCPConformanceSuite as AsyncMCPConformanceSuite
+from ..conformance import MCPConformanceTest as AsyncMCPConformanceTest
+from ..conformance import MCPTasksConformanceTest as AsyncMCPTasksConformanceTest
+from ..events import MemoryEventInbox as AsyncMemoryEventInbox
+from ..conformance import OAuthConformanceSuite as AsyncOAuthConformanceSuite
+from ..conformance import OAuthConformanceTest as AsyncOAuthConformanceTest
 from .._api import PromptResult as AsyncPromptResult
+from ..suite_files import StructuredRunReport as AsyncStructuredRunReport
 from .._api import ToolList as AsyncToolList
 from .._api import ServerConfig
 from .._generated.protocol import (
+    CompletionSafeRedirectInput,
+    ConnectionFacts,
     CustomProviderInput,
+    DirectoryToolEvidence,
+    EmulatedOAuthPreflightConfig,
     EvalMatchOptions,
     EvalResultInput,
     EvalRunReporterAddFromPromptOverrides,
     EvalRunReporterInput,
     EvalRunReporterRecordFromPromptOverrides,
+    EvalSuiteClientOptions,
     EvalSuiteConfig,
     EvalSuiteRunOptions,
     EvalTestConfig,
     EvalTestRunOptions,
     EvalToolCall,
+    EvalTraceInput,
+    EvaluateAllHostsOptions,
     EvaluateToolCallsOptions,
+    EventBinding,
+    EventStepInput,
+    EventsConformanceConfig,
+    EventsConformanceReceiverOptions,
+    EventsCoordinatorOptions,
+    EventsPollParams,
+    EventsPushRuntimeOptions,
+    EventsRequestOptions,
+    EventsSubscribeParams,
+    EventsUnsubscribeParams,
+    FinalizeEvalPassedParams,
+    GatherMuseReadinessEvidenceOptions,
+    HostCompatProfile,
+    HostCompatToolsInput,
     HostRunnerConfig,
     HostRunnerOptions,
     LatencyBreakdown,
+    MCPAppsConformanceSuiteConfig,
     MCPClientManagerGetPromptParams,
     MCPClientManagerListPromptsParams,
     MCPClientManagerListResourcesParams,
+    MCPClientManagerListServerEventsParams,
     MCPClientManagerOptions,
     MCPClientManagerReadResourceParams,
+    MCPConformanceConfig,
+    MCPConformanceSuiteConfig,
+    MemoryInboxOptions,
+    MuseClassificationRow,
+    MuseReadinessInput,
+    OAuthConformanceConfig,
+    OAuthConformanceSuiteConfig,
+    OAuthProfile,
+    OAuthReportOptions,
     PromptOptions,
     PromptResultData,
+    PromptResultToEvalResultOptions,
+    PushStreamCallbacks,
+    RegistrationResponse,
     ReportEvalResultsInput,
     RequestOptions,
+    RunConformanceConfig,
+    RunSuiteFileOptions,
     RunToEvalResultsOptions,
+    ServerRequirements,
+    SubscriptionRecord,
     SuiteRunToEvalResultsOptions,
     SupportedReasoningEffortsInput,
     TokenUsage,
     ToolCall,
     UploadEvalArtifactInput,
+    WidgetUsage,
+    functionsApplySubscriptionPatchOutcome,
 )
+from ..host_compat import HostCompatBridge
+from .._generated.protocol import all_gating_evaluators_passed as _async_all_gating_evaluators_passed
+from .._generated.protocol import apply_subscription_patch as _async_apply_subscription_patch
+from .._generated.protocol import build_muse_classification_sheet as _async_build_muse_classification_sheet
+from .._generated.protocol import compute_binding_key as _async_compute_binding_key
 from .._generated.protocol import create_custom_provider as _async_create_custom_provider
+from ..events import create_manager_push_port as _async_create_manager_push_port
+from .._generated.protocol import derive_oauth_emulation as _async_derive_oauth_emulation
+from .._generated.protocol import derive_server_requirements as _async_derive_server_requirements
+from ..host_compat import detect_host_compat_bridge_from_meta as _async_detect_host_compat_bridge_from_meta
+from ..host_compat import evaluate_all_hosts as _async_evaluate_all_hosts
+from .._generated.protocol import evaluate_host_compat as _async_evaluate_host_compat
 from .._generated.protocol import evaluate_tool_calls as _async_evaluate_tool_calls
+from .._generated.protocol import finalize_passed_for_eval as _async_finalize_passed_for_eval
+from .._generated.protocol import format_muse_classification_sheet as _async_format_muse_classification_sheet
+from .._generated.protocol import gather_muse_readiness_evidence as _async_gather_muse_readiness_evidence
+from .._generated.protocol import grade_muse_readiness as _async_grade_muse_readiness
+from .._generated.protocol import is_invalid_redirect_uri_rejection as _async_is_invalid_redirect_uri_rejection
+from .._generated.protocol import is_muse_readiness_result as _async_is_muse_readiness_result
 from .._generated.protocol import parse_llm_string as _async_parse_llm_string
+from .._generated.protocol import plan_completion_safe_redirects as _async_plan_completion_safe_redirects
 from .._generated.protocol import reasoning_effort_provider_options as _async_reasoning_effort_provider_options
 from .._generated.protocol import release_mcpjam_model_leases as _async_release_mcpjam_model_leases
 from .._generated.protocol import report_eval_results as _async_report_eval_results
 from .._generated.protocol import report_eval_results_safely as _async_report_eval_results_safely
 from .._generated.protocol import resolve_match_options as _async_resolve_match_options
+from ..conformance import run_conformance as _async_run_conformance
+from .._generated.protocol import run_emulated_oauth_preflight as _async_run_emulated_oauth_preflight
+from ..events import run_event_step as _async_run_event_step
+from .._generated.protocol import run_events_conformance as _async_run_events_conformance
+from ..suite_files import run_suite_file as _async_run_suite_file
+from .._generated.protocol import scan_widget_meta as _async_scan_widget_meta
+from .._generated.protocol import scan_widget_source as _async_scan_widget_source
+from ..events import start_events_conformance_receiver as _async_start_events_conformance_receiver
 from .._generated.protocol import supported_reasoning_efforts as _async_supported_reasoning_efforts
+from .._generated.protocol import (
+    trace_indicates_tool_execution_failure as _async_trace_indicates_tool_execution_failure,
+)
+from .._generated.protocol import (
+    trace_message_part_indicates_tool_failure as _async_trace_message_part_indicates_tool_failure,
+)
 from ..reporting import upload_eval_artifact as _async_upload_eval_artifact
 from .._runtime.remote import default_driver_sync
-from .._sync import SyncObject
+from .._sync import SyncObject, unwrap, wrap
+
+
+class ConformanceReport(SyncObject[AsyncConformanceReport]):
+    """A suite's report. ``data`` holds it; ``report["passed"]`` reads it."""
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return self._mcpjam_async.data
+
+    def __getitem__(self, key: str) -> Any:
+        return self._mcpjam_async.__getitem__(key)
+
+    def __iter__(self) -> Iterator[str]:
+        return self._mcpjam_async.__iter__()
+
+    def __len__(self) -> int:
+        return self._mcpjam_async.__len__()
+
+    def render_json(self) -> Any:
+        """Calls ``ConformanceReport.renderJson`` on the driver."""
+        return self._run(self._mcpjam_async.render_json())
+
+    def render_junit_xml(self) -> Any:
+        """Calls ``ConformanceReport.renderJunitXml`` on the driver."""
+        return self._run(self._mcpjam_async.render_junit_xml())
+
+
+class ConformanceResult(SyncObject[AsyncConformanceResult]):
+    """A run's result. ``data`` holds it; ``result["passed"]`` reads it."""
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return self._mcpjam_async.data
+
+    def __getitem__(self, key: str) -> Any:
+        return self._mcpjam_async.__getitem__(key)
+
+    def __iter__(self) -> Iterator[str]:
+        return self._mcpjam_async.__iter__()
+
+    def __len__(self) -> int:
+        return self._mcpjam_async.__len__()
+
+    def to_report(self, options: OAuthReportOptions | Mapping[str, Any] | None = None) -> ConformanceReport:
+        """``toConformanceReport`` for this result."""
+        return ConformanceReport._wrap(self._run(self._mcpjam_async.to_report(options)), self._driver)
 
 
 class EvalExecutionContext(SyncObject[AsyncEvalExecutionContext]):
@@ -146,7 +281,11 @@ class EvalRunReporter(SyncObject[AsyncEvalRunReporter]):
 
 
 class EvalSuite(SyncObject[AsyncEvalSuite]):
-    """A group of eval cases that runs as one MCPJam run. Mirrors ``EvalSuite``."""
+    """A group of eval cases that runs as one MCPJam run. Mirrors ``EvalSuite``.
+
+    ``add`` is synchronous, as in TypeScript, so a test module can build a
+    suite at import time. The driver learns of added cases before the suite's
+    next driver call."""
 
     def __init__(self, config: EvalSuiteConfig | Mapping[str, Any] | None = None) -> None:
         driver = default_driver_sync()
@@ -156,9 +295,10 @@ class EvalSuite(SyncObject[AsyncEvalSuite]):
         """Calls ``EvalSuite.accuracy`` on the driver."""
         return self._run(self._mcpjam_async.accuracy())
 
-    def add(self, test: SyncObject[Any]) -> Any:
-        """Calls ``EvalSuite.add`` on the driver."""
-        return self._run(self._mcpjam_async.add(self._remote(test)))
+    def add(self, test: SyncObject[Any]) -> None:
+        """Adds a case. Raises, as TypeScript does, on a duplicate name or id
+        or while the suite runs."""
+        return self._mcpjam_async.add(self._remote(test))
 
     def average_token_use(self) -> Any:
         """Calls ``EvalSuite.averageTokenUse`` on the driver."""
@@ -194,6 +334,14 @@ class EvalSuite(SyncObject[AsyncEvalSuite]):
     def run(self, executor: SyncObject[Any], options: EvalSuiteRunOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``EvalSuite.run`` on the driver."""
         return self._run(self._mcpjam_async.run(self._remote(executor), options))
+
+    def run_with_client(
+        self,
+        client: EvalSuiteClientOptions | Mapping[str, Any],
+        options: EvalSuiteRunOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``EvalSuite.runWithClient`` on the driver."""
+        return self._run(self._mcpjam_async.run_with_client(client, options))
 
     def size(self) -> int:
         return self._mcpjam_async.size()
@@ -255,6 +403,10 @@ class EvalTest(SyncObject[AsyncEvalTest]):
         return self._run(self._mcpjam_async.get_successful_iterations())
 
     @property
+    def id(self) -> str:
+        return self._mcpjam_async.id
+
+    @property
     def name(self) -> str:
         return self._mcpjam_async.name
 
@@ -279,6 +431,94 @@ class EvalTest(SyncObject[AsyncEvalTest]):
         return self._run(self._mcpjam_async.unexpected_tool_call_rate())
 
 
+class EventsConformanceReceiver(SyncObject[AsyncEventsConformanceReceiver]):
+    """The webhook receiver an events conformance run delivers to. ``close()`` it after."""
+
+    @property
+    def insecure(self) -> bool:
+        return self._mcpjam_async.insecure
+
+    @property
+    def origin(self) -> str:
+        return self._mcpjam_async.origin
+
+    def close(self) -> Any:
+        """Calls ``EventsConformanceReceiver.close`` on the driver."""
+        return self._run(self._mcpjam_async.close())
+
+    def observations(self) -> Any:
+        """Calls ``EventsConformanceReceiver.observations`` on the driver."""
+        return self._run(self._mcpjam_async.observations())
+
+    def redirect(self, slot_id: str) -> Any:
+        """Calls ``EventsConformanceReceiver.redirect`` on the driver."""
+        return self._run(self._mcpjam_async.redirect(slot_id))
+
+    def redirect_hits(self) -> Any:
+        """Calls ``EventsConformanceReceiver.redirectHits`` on the driver."""
+        return self._run(self._mcpjam_async.redirect_hits())
+
+    def refuse_challenge(self, slot_id: str) -> Any:
+        """Calls ``EventsConformanceReceiver.refuseChallenge`` on the driver."""
+        return self._run(self._mcpjam_async.refuse_challenge(slot_id))
+
+
+class EventsCoordinator(SyncObject[AsyncEventsCoordinator]):
+    """Performs one subscription lifecycle transition per ``step``."""
+
+    def __init__(self, options: EventsCoordinatorOptions | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncEventsCoordinator(options, driver=driver), driver)
+
+    def step(self, record: SubscriptionRecord | Mapping[str, Any]) -> Any:
+        """Calls ``EventsCoordinator.step`` on the driver."""
+        return self._run(self._mcpjam_async.step(record))
+
+
+class EventsPushPort(SyncObject[AsyncEventsPushPort]):
+    """An ``events/stream`` connection over a manager, from ``create_manager_push_port``."""
+
+
+class EventsPushRuntime(SyncObject[AsyncEventsPushRuntime]):
+    """Holds ``events/stream`` requests open, demuxes them and reconnects."""
+
+    def __init__(self, options: EventsPushRuntimeOptions | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncEventsPushRuntime(options, driver=driver), driver)
+
+    def close(self) -> Any:
+        """Calls ``EventsPushRuntime.close`` on the driver."""
+        return self._run(self._mcpjam_async.close())
+
+    def open_stream_count(self) -> Any:
+        """Calls ``EventsPushRuntime.openStreamCount`` on the driver."""
+        return self._run(self._mcpjam_async.open_stream_count())
+
+    def start(
+        self,
+        record: SubscriptionRecord | Mapping[str, Any],
+        callbacks: PushStreamCallbacks | Mapping[str, Any] | None = None,
+    ) -> EventsPushStream:
+        """Opens a stream for ``record``; ``callbacks`` may have ``on_cursor``, ``on_state`` and ``on_open``."""
+        return EventsPushStream._wrap(self._run(self._mcpjam_async.start(record, callbacks)), self._driver)
+
+
+class EventsPushStream(SyncObject[AsyncEventsPushStream]):
+    """One held ``events/stream`` request. ``stop()`` ends it."""
+
+    def cursor(self) -> Any:
+        """Calls ``EventsPushStream.cursor`` on the driver."""
+        return self._run(self._mcpjam_async.cursor())
+
+    def request_id(self) -> Any:
+        """Calls ``EventsPushStream.requestId`` on the driver."""
+        return self._run(self._mcpjam_async.request_id())
+
+    def stop(self) -> Any:
+        """Calls ``EventsPushStream.stop`` on the driver."""
+        return self._run(self._mcpjam_async.stop())
+
+
 class HostExecutor(SyncObject[AsyncHostExecutor]):
     """The executor an ``EvalTest`` passes to ``execute``."""
 
@@ -298,6 +538,10 @@ class HostRunner(SyncObject[AsyncHostRunner]):
         """Calls ``HostRunner.getReasoningEffort`` on the driver."""
         return self._run(self._mcpjam_async.get_reasoning_effort())
 
+    def get_server_replay_configs(self) -> Any:
+        """Calls ``HostRunner.getServerReplayConfigs`` on the driver."""
+        return self._run(self._mcpjam_async.get_server_replay_configs())
+
     def run(self, message: str, options: PromptOptions | Mapping[str, Any] | None = None) -> PromptResult:
         """Calls ``HostExecutor.run`` on the driver."""
         return PromptResult._wrap(self._run(self._mcpjam_async.run(message, options)), self._driver)
@@ -305,6 +549,32 @@ class HostRunner(SyncObject[AsyncHostRunner]):
     def with_options(self, options: HostRunnerOptions | Mapping[str, Any]) -> HostRunner:
         """A new runner with ``options`` replacing this one's; this one is unchanged."""
         return HostRunner._wrap(self._run(self._mcpjam_async.with_options(options)), self._driver)
+
+
+class MCPAppsConformanceSuite(SyncObject[AsyncMCPAppsConformanceSuite]):
+    """Several Apps runs against one ``target`` server. Mirrors ``MCPAppsConformanceSuite``."""
+
+    def __init__(self, config: MCPAppsConformanceSuiteConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPAppsConformanceSuite(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPAppsConformanceSuite.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class MCPAppsConformanceTest(SyncObject[AsyncMCPAppsConformanceTest]):
+    """Checks an MCP App server's UI tools and resources. Mirrors ``MCPAppsConformanceTest``.
+
+    ``config`` is a server config, either transport, plus ``check_ids``."""
+
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPAppsConformanceTest(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPAppsConformanceTest.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
 
 
 class MCPClientManager(SyncObject[AsyncMCPClientManager]):
@@ -335,6 +605,10 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
         """Calls ``MCPClientManager.disconnectServer`` on the driver."""
         return self._run(self._mcpjam_async.disconnect_server(server_id))
 
+    def ensure_events_support(self, server_id: str) -> Any:
+        """Calls ``MCPClientManager.ensureEventsSupport`` on the driver."""
+        return self._run(self._mcpjam_async.ensure_events_support(server_id))
+
     def execute_tool(
         self,
         server_id: str,
@@ -353,6 +627,10 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
     ) -> Any:
         """Calls ``MCPClientManager.getPrompt`` on the driver."""
         return self._run(self._mcpjam_async.get_prompt(server_id, params, options))
+
+    def get_server_replay_configs(self) -> Any:
+        """Calls ``MCPClientManager.getServerReplayConfigs`` on the driver."""
+        return self._run(self._mcpjam_async.get_server_replay_configs())
 
     def get_tools(self, server_ids: list[str] | None = None) -> ToolList:
         """Calls ``MCPClientManager.getTools`` on the driver."""
@@ -376,6 +654,15 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
         """Calls ``MCPClientManager.listResources`` on the driver."""
         return self._run(self._mcpjam_async.list_resources(server_id, params, options))
 
+    def list_server_events(
+        self,
+        server_id: str,
+        params: MCPClientManagerListServerEventsParams | Mapping[str, Any] | None = None,
+        options: EventsRequestOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``MCPClientManager.listServerEvents`` on the driver."""
+        return self._run(self._mcpjam_async.list_server_events(server_id, params, options))
+
     def list_servers(self) -> Any:
         """Calls ``MCPClientManager.listServers`` on the driver."""
         return self._run(self._mcpjam_async.list_servers())
@@ -387,6 +674,15 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
     def ping_server(self, server_id: str, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.pingServer`` on the driver."""
         return self._run(self._mcpjam_async.ping_server(server_id, options))
+
+    def poll_server_events(
+        self,
+        server_id: str,
+        params: EventsPollParams | Mapping[str, Any],
+        options: EventsRequestOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``MCPClientManager.pollServerEvents`` on the driver."""
+        return self._run(self._mcpjam_async.poll_server_events(server_id, params, options))
 
     def read_resource(
         self,
@@ -408,6 +704,101 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
         return self._run(
             self._mcpjam_async.set_mrtr_input_collector(server_id, collect, select_form_schema, extension_claims)
         )
+
+    def subscribe_server_events(
+        self,
+        server_id: str,
+        params: EventsSubscribeParams | Mapping[str, Any],
+        options: EventsRequestOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``MCPClientManager.subscribeServerEvents`` on the driver."""
+        return self._run(self._mcpjam_async.subscribe_server_events(server_id, params, options))
+
+    def unsubscribe_server_events(
+        self,
+        server_id: str,
+        params: EventsUnsubscribeParams | Mapping[str, Any],
+        options: EventsRequestOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``MCPClientManager.unsubscribeServerEvents`` on the driver."""
+        return self._run(self._mcpjam_async.unsubscribe_server_events(server_id, params, options))
+
+
+class MCPConformanceSuite(SyncObject[AsyncMCPConformanceSuite]):
+    """Several protocol runs against one server. Mirrors ``MCPConformanceSuite``."""
+
+    def __init__(self, config: MCPConformanceSuiteConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPConformanceSuite(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPConformanceSuite.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class MCPConformanceTest(SyncObject[AsyncMCPConformanceTest]):
+    """Checks an MCP server against the protocol. Mirrors ``MCPConformanceTest``."""
+
+    def __init__(self, config: MCPConformanceConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPConformanceTest(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPConformanceTest.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class MCPTasksConformanceTest(SyncObject[AsyncMCPTasksConformanceTest]):
+    """Checks a server's task support: create, poll, cancel. Mirrors ``MCPTasksConformanceTest``.
+
+    ``config`` is a server config, either transport, plus the Tasks options
+    (``tool_name``, ``check_ids``, ``poll_timeout_ms`` and the rest)."""
+
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPTasksConformanceTest(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPTasksConformanceTest.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class MemoryEventInbox(SyncObject[AsyncMemoryEventInbox]):
+    """An in-memory inbox the coordinator and push runtime append events to."""
+
+    def __init__(self, options: MemoryInboxOptions | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMemoryEventInbox(options, driver=driver), driver)
+
+    def read(self, after: int | None = None, limit: int | None = None) -> Any:
+        """Calls ``MemoryEventInbox.read`` on the driver."""
+        return self._run(self._mcpjam_async.read(after, limit))
+
+
+class OAuthConformanceSuite(SyncObject[AsyncOAuthConformanceSuite]):
+    """Several OAuth flows against one server. Mirrors ``OAuthConformanceSuite``."""
+
+    def __init__(self, config: OAuthConformanceSuiteConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncOAuthConformanceSuite(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``OAuthConformanceSuite.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class OAuthConformanceTest(SyncObject[AsyncOAuthConformanceTest]):
+    """Runs one OAuth flow against an MCP server. Mirrors ``OAuthConformanceTest``.
+
+    ``on_progress`` and an interactive ``auth``'s ``open_url`` are callbacks."""
+
+    def __init__(self, config: OAuthConformanceConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncOAuthConformanceTest(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``OAuthConformanceTest.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
 
 
 class PromptResult(SyncObject[AsyncPromptResult]):
@@ -501,7 +892,7 @@ class PromptResult(SyncObject[AsyncPromptResult]):
     def output_tokens(self) -> int:
         return self._mcpjam_async.output_tokens()
 
-    def to_eval_result(self, options: dict[str, Any] | None = None) -> Any:
+    def to_eval_result(self, options: PromptResultToEvalResultOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``PromptResult.toEvalResult`` on the driver."""
         return self._run(self._mcpjam_async.to_eval_result(options))
 
@@ -510,6 +901,30 @@ class PromptResult(SyncObject[AsyncPromptResult]):
 
     def total_tokens(self) -> int:
         return self._mcpjam_async.total_tokens()
+
+
+class StructuredRunReport(SyncObject[AsyncStructuredRunReport]):
+    """A suite-file run's report. ``data`` holds it as the engine validated it."""
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return self._mcpjam_async.data
+
+    def format_local_summary(self) -> Any:
+        """Calls ``StructuredRunReport.formatLocalSummary`` on the driver."""
+        return self._run(self._mcpjam_async.format_local_summary())
+
+    def render_html(self) -> Any:
+        """Calls ``StructuredRunReport.renderHtml`` on the driver."""
+        return self._run(self._mcpjam_async.render_html())
+
+    def render_json(self) -> Any:
+        """Calls ``StructuredRunReport.renderJson`` on the driver."""
+        return self._run(self._mcpjam_async.render_json())
+
+    def render_junit_xml(self) -> Any:
+        """Calls ``StructuredRunReport.renderJunitXml`` on the driver."""
+        return self._run(self._mcpjam_async.render_junit_xml())
 
 
 class ToolList(SyncObject[AsyncToolList]):
@@ -529,9 +944,75 @@ class ToolList(SyncObject[AsyncToolList]):
         return self._mcpjam_async.names()
 
 
+def all_gating_evaluators_passed(results: list[dict[str, Any]], config: dict[str, Any]) -> Any:
+    """Calls ``functions.allGatingEvaluatorsPassed`` on the driver."""
+    return default_driver_sync().block_on(_async_all_gating_evaluators_passed(results, config))
+
+
+def apply_subscription_patch(
+    record: SubscriptionRecord | Mapping[str, Any], outcome: functionsApplySubscriptionPatchOutcome | Mapping[str, Any]
+) -> Any:
+    """Calls ``functions.applySubscriptionPatch`` on the driver."""
+    return default_driver_sync().block_on(_async_apply_subscription_patch(record, outcome))
+
+
+def build_muse_classification_sheet(
+    tools: Sequence[DirectoryToolEvidence | Mapping[str, Any]],
+    declared: dict[str, Literal["read", "write", "sensitive-write"]] | None = None,
+) -> Any:
+    """Calls ``functions.buildMuseClassificationSheet`` on the driver."""
+    return default_driver_sync().block_on(_async_build_muse_classification_sheet(tools, declared))
+
+
+def compute_binding_key(binding: EventBinding | Mapping[str, Any]) -> Any:
+    """Calls ``functions.computeBindingKey`` on the driver."""
+    return default_driver_sync().block_on(_async_compute_binding_key(binding))
+
+
 def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.createCustomProvider`` on the driver."""
     return default_driver_sync().block_on(_async_create_custom_provider(config))
+
+
+def create_manager_push_port(manager: SyncObject[Any], server_id: str) -> EventsPushPort:
+    """The push port over ``manager``'s connection to ``server_id``."""
+    driver = default_driver_sync()
+    return wrap(EventsPushPort, driver.block_on(_async_create_manager_push_port(unwrap(manager), server_id)), driver)
+
+
+def derive_oauth_emulation(profile: OAuthProfile | Mapping[str, Any]) -> Any:
+    """Calls ``functions.deriveOAuthEmulation`` on the driver."""
+    return default_driver_sync().block_on(_async_derive_oauth_emulation(profile))
+
+
+def derive_server_requirements(
+    tools_data: HostCompatToolsInput | None | Mapping[str, Any] | None = None,
+    widget_usage: WidgetUsage | Mapping[str, Any] | None = None,
+    connection_facts: ConnectionFacts | Mapping[str, Any] | None = None,
+) -> Any:
+    """Calls ``functions.deriveServerRequirements`` on the driver."""
+    return default_driver_sync().block_on(_async_derive_server_requirements(tools_data, widget_usage, connection_facts))
+
+
+def detect_host_compat_bridge_from_meta(tool_meta: Mapping[str, Any] | None = None) -> HostCompatBridge | None:
+    """The bridge a tool's ``_meta`` declares, or ``None`` for a tool without a widget."""
+    return default_driver_sync().block_on(_async_detect_host_compat_bridge_from_meta(tool_meta))
+
+
+def evaluate_all_hosts(
+    tools_data: HostCompatToolsInput | Mapping[str, Any] | None,
+    profiles: Sequence[HostCompatProfile | Mapping[str, Any]],
+    options: EvaluateAllHostsOptions | Mapping[str, Any] | None = None,
+) -> Any:
+    """Requirements and one report per profile, in the order of ``profiles``."""
+    return default_driver_sync().block_on(_async_evaluate_all_hosts(tools_data, profiles, options))
+
+
+def evaluate_host_compat(
+    requirements: ServerRequirements | Mapping[str, Any], profile: HostCompatProfile | Mapping[str, Any]
+) -> Any:
+    """Calls ``functions.evaluateHostCompat`` on the driver."""
+    return default_driver_sync().block_on(_async_evaluate_host_compat(requirements, profile))
 
 
 def evaluate_tool_calls(
@@ -543,9 +1024,44 @@ def evaluate_tool_calls(
     return default_driver_sync().block_on(_async_evaluate_tool_calls(expected, actual, options))
 
 
+def finalize_passed_for_eval(params: FinalizeEvalPassedParams | Mapping[str, Any]) -> Any:
+    """Calls ``functions.finalizePassedForEval`` on the driver."""
+    return default_driver_sync().block_on(_async_finalize_passed_for_eval(params))
+
+
+def format_muse_classification_sheet(rows: Sequence[MuseClassificationRow | Mapping[str, Any]]) -> Any:
+    """Calls ``functions.formatMuseClassificationSheet`` on the driver."""
+    return default_driver_sync().block_on(_async_format_muse_classification_sheet(rows))
+
+
+def gather_muse_readiness_evidence(options: GatherMuseReadinessEvidenceOptions | Mapping[str, Any]) -> Any:
+    """Calls ``functions.gatherMuseReadinessEvidence`` on the driver."""
+    return default_driver_sync().block_on(_async_gather_muse_readiness_evidence(options))
+
+
+def grade_muse_readiness(input: MuseReadinessInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.gradeMuseReadiness`` on the driver."""
+    return default_driver_sync().block_on(_async_grade_muse_readiness(input))
+
+
+def is_invalid_redirect_uri_rejection(response: RegistrationResponse | Mapping[str, Any]) -> Any:
+    """Calls ``functions.isInvalidRedirectUriRejection`` on the driver."""
+    return default_driver_sync().block_on(_async_is_invalid_redirect_uri_rejection(response))
+
+
+def is_muse_readiness_result(value: Any) -> Any:
+    """Calls ``functions.isMuseReadinessResult`` on the driver."""
+    return default_driver_sync().block_on(_async_is_muse_readiness_result(value))
+
+
 def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
     """Calls ``functions.parseLLMString`` on the driver."""
     return default_driver_sync().block_on(_async_parse_llm_string(llm_string, custom_provider_names))
+
+
+def plan_completion_safe_redirects(input: CompletionSafeRedirectInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.planCompletionSafeRedirects`` on the driver."""
+    return default_driver_sync().block_on(_async_plan_completion_safe_redirects(input))
 
 
 def reasoning_effort_provider_options(
@@ -579,9 +1095,68 @@ def resolve_match_options(
     return default_driver_sync().block_on(_async_resolve_match_options(suite, test_case, run_override))
 
 
+def run_conformance(config: RunConformanceConfig | Mapping[str, Any]) -> dict[str, Any]:
+    """Runs the requested suites and pools their reports. ``result["reports"]``
+    maps each suite to its ``ConformanceReport``."""
+    return default_driver_sync().block_on(_async_run_conformance(config))
+
+
+def run_emulated_oauth_preflight(config: EmulatedOAuthPreflightConfig | Mapping[str, Any]) -> Any:
+    """Calls ``functions.runEmulatedOAuthPreflight`` on the driver."""
+    return default_driver_sync().block_on(_async_run_emulated_oauth_preflight(config))
+
+
+def run_event_step(executor: SyncObject[Any], step: EventStepInput | Mapping[str, Any]) -> PromptResult:
+    """Runs an event through ``executor``, with the event in an untrusted data block."""
+    driver = default_driver_sync()
+    return wrap(PromptResult, driver.block_on(_async_run_event_step(unwrap(executor), step)), driver)
+
+
+def run_events_conformance(config: EventsConformanceConfig | Mapping[str, Any]) -> Any:
+    """Calls ``functions.runEventsConformance`` on the driver."""
+    return default_driver_sync().block_on(_async_run_events_conformance(config))
+
+
+def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> dict[str, Any]:
+    """Runs a suite file's cases locally and decides them with the v2 verdict policy.
+
+    For MCPJam-hosted inference, pass ``inference={"resolve_mcpjam": fn}``: ``fn``
+    returns ``{"base_url", "project_id", "get_auth"}``, where ``get_auth`` returns
+    the current API key and is called for every model lease."""
+    return default_driver_sync().block_on(_async_run_suite_file(source_text, options))
+
+
+def scan_widget_meta(meta: Any | None = None) -> Any:
+    """Calls ``functions.scanWidgetMeta`` on the driver."""
+    return default_driver_sync().block_on(_async_scan_widget_meta(meta))
+
+
+def scan_widget_source(source: str) -> Any:
+    """Calls ``functions.scanWidgetSource`` on the driver."""
+    return default_driver_sync().block_on(_async_scan_widget_source(source))
+
+
+def start_events_conformance_receiver(
+    options: EventsConformanceReceiverOptions | Mapping[str, Any] | None = None,
+) -> EventsConformanceReceiver:
+    """Starts the receiver; pass ``tls`` or ``public_origin`` for https, which a passing run needs."""
+    driver = default_driver_sync()
+    return wrap(EventsConformanceReceiver, driver.block_on(_async_start_events_conformance_receiver(options)), driver)
+
+
 def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.supportedReasoningEfforts`` on the driver."""
     return default_driver_sync().block_on(_async_supported_reasoning_efforts(input))
+
+
+def trace_indicates_tool_execution_failure(trace: EvalTraceInput | None = None) -> Any:
+    """Calls ``functions.traceIndicatesToolExecutionFailure`` on the driver."""
+    return default_driver_sync().block_on(_async_trace_indicates_tool_execution_failure(trace))
+
+
+def trace_message_part_indicates_tool_failure(part: Any) -> Any:
+    """Calls ``functions.traceMessagePartIndicatesToolFailure`` on the driver."""
+    return default_driver_sync().block_on(_async_trace_message_part_indicates_tool_failure(part))
 
 
 def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> Any:
@@ -593,23 +1168,66 @@ def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> 
 
 
 __all__ = [
+    "ConformanceReport",
+    "ConformanceResult",
     "EvalExecutionContext",
     "EvalRunReporter",
     "EvalSuite",
     "EvalTest",
+    "EventsConformanceReceiver",
+    "EventsCoordinator",
+    "EventsPushPort",
+    "EventsPushRuntime",
+    "EventsPushStream",
     "HostExecutor",
     "HostRunner",
+    "MCPAppsConformanceSuite",
+    "MCPAppsConformanceTest",
     "MCPClientManager",
+    "MCPConformanceSuite",
+    "MCPConformanceTest",
+    "MCPTasksConformanceTest",
+    "MemoryEventInbox",
+    "OAuthConformanceSuite",
+    "OAuthConformanceTest",
     "PromptResult",
+    "StructuredRunReport",
     "ToolList",
+    "all_gating_evaluators_passed",
+    "apply_subscription_patch",
+    "build_muse_classification_sheet",
+    "compute_binding_key",
     "create_custom_provider",
+    "create_manager_push_port",
+    "derive_oauth_emulation",
+    "derive_server_requirements",
+    "detect_host_compat_bridge_from_meta",
+    "evaluate_all_hosts",
+    "evaluate_host_compat",
     "evaluate_tool_calls",
+    "finalize_passed_for_eval",
+    "format_muse_classification_sheet",
+    "gather_muse_readiness_evidence",
+    "grade_muse_readiness",
+    "is_invalid_redirect_uri_rejection",
+    "is_muse_readiness_result",
     "parse_llm_string",
+    "plan_completion_safe_redirects",
     "reasoning_effort_provider_options",
     "release_mcpjam_model_leases",
     "report_eval_results",
     "report_eval_results_safely",
     "resolve_match_options",
+    "run_conformance",
+    "run_emulated_oauth_preflight",
+    "run_event_step",
+    "run_events_conformance",
+    "run_suite_file",
+    "scan_widget_meta",
+    "scan_widget_source",
+    "start_events_conformance_receiver",
     "supported_reasoning_efforts",
+    "trace_indicates_tool_execution_failure",
+    "trace_message_part_indicates_tool_failure",
     "upload_eval_artifact",
 ]
