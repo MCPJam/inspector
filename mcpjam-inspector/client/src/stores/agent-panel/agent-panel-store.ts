@@ -30,6 +30,11 @@ export interface AgentPanelState {
   toggle: () => void;
   setWidth: (next: number) => void;
   setActiveSession: (id: string | null, projectId: string | null) => void;
+  /**
+   * Hide a session pointer that belongs to another project in this tab only.
+   * The persisted pointer is left alone because another tab may own it.
+   */
+  dropForeignSession: () => void;
 }
 
 interface PersistedShape {
@@ -178,6 +183,10 @@ export const useAgentPanelStore = create<AgentPanelState>((set, get) => ({
       activeSessionProjectId: nextProjectId,
     });
   },
+  dropForeignSession: () => {
+    if (get().activeSessionId === null) return;
+    set({ activeSessionId: null, activeSessionProjectId: null });
+  },
 }));
 
 if (isWindowAvailable()) {
@@ -195,19 +204,25 @@ if (isWindowAvailable()) {
         useAgentPanelStore.setState({ width: next.width });
       return;
     }
+    // A tab on another project must not replace this tab's open chat.
+    const keepSession =
+      current.activeSessionId !== null &&
+      next.activeSessionProjectId !== null &&
+      next.activeSessionProjectId !== current.activeSessionProjectId;
+    const session = keepSession ? current : next;
     if (
       current.isOpen === next.isOpen &&
       current.width === next.width &&
-      current.activeSessionId === next.activeSessionId &&
-      current.activeSessionProjectId === next.activeSessionProjectId
+      current.activeSessionId === session.activeSessionId &&
+      current.activeSessionProjectId === session.activeSessionProjectId
     ) {
       return;
     }
     useAgentPanelStore.setState({
       isOpen: next.isOpen,
       width: next.width,
-      activeSessionId: next.activeSessionId,
-      activeSessionProjectId: next.activeSessionProjectId,
+      activeSessionId: session.activeSessionId,
+      activeSessionProjectId: session.activeSessionProjectId,
     });
   });
 
