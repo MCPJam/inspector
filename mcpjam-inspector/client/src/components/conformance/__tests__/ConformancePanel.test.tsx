@@ -5739,6 +5739,39 @@ describe("ConformanceTab", () => {
     expect(screen.getByText("pong missing")).toHaveClass("text-red-600");
   });
 
+  it("badges a suite whose only finished check is unscored as unscored, not incomplete", async () => {
+    setupSuccessfulRunMocks({
+      protocol: createProtocolResult({
+        passed: false,
+        outcome: "incomplete",
+        checks: [
+          {
+            id: "wire-schema-valid",
+            category: "protocol",
+            title: "Wire schema is valid",
+            description: "Schema check.",
+            status: "passed",
+            durationMs: 1,
+          },
+        ],
+        profile: {
+          profileId: "mcp-protocol",
+          profileVersion: "1",
+          manifestDigest: "digest",
+          checkerVersion: "1",
+          pendingCheckIds: ["wire-schema-valid"],
+        },
+      }),
+    });
+
+    render(<ConformanceTab server={createHttpServer()} />);
+    await runToCompletion();
+
+    const header = suiteHeader("protocol");
+    expect(within(header).getByText("UNSCORED")).toBeDefined();
+    expect(within(header).queryByText("INCOMPLETE")).toBeNull();
+  });
+
   it("badges an incomplete tasks run distinctly from a passing one", async () => {
     setupSuccessfulRunMocks();
     mockRunTasks.mockResolvedValue({
@@ -5968,9 +6001,13 @@ describe("ConformanceTab blocked sign-in window", () => {
       sharedCapabilityProbe: undefined,
       expectedCapabilityProbe: undefined,
     },
-  ])(
-    "moves Tasks overrides left in browser storage to the server and respects $scenario when Settings saves",
-    async ({ sharedCapabilityProbe, expectedCapabilityProbe }) => {
+  ].flatMap((row) => [
+    { ...row, flag: "without the new checks flag keeps", newChecks: false },
+    { ...row, flag: "with the new checks flag moves", newChecks: true },
+  ]))(
+    "$flag Tasks overrides in browser storage and respects $scenario when Settings saves",
+    async ({ sharedCapabilityProbe, expectedCapabilityProbe, newChecks }) => {
+      if (newChecks) enabledFlags.add("conformance-new-checks");
       setupSuccessfulRunMocks();
       const alpha = createHttpServer({ name: "alpha" });
       const local = {
@@ -6037,10 +6074,13 @@ describe("ConformanceTab blocked sign-in window", () => {
       fireEvent.click(await screen.findByRole("checkbox", { name: "Run OAuth" }));
       await waitFor(() => expect(save).toHaveBeenCalled());
       const savedInputs = save.mock.calls.at(-1)?.[2];
-      expect(savedInputs).toHaveProperty(
-        "tasksOverrides",
-        local.tasksOverrides,
-      );
+      // Off: the picks stay on this browser and the save leaves the key out.
+      if (newChecks)
+        expect(savedInputs).toHaveProperty(
+          "tasksOverrides",
+          local.tasksOverrides,
+        );
+      else expect(savedInputs).not.toHaveProperty("tasksOverrides");
       if (expectedCapabilityProbe) {
         expect(savedInputs).toHaveProperty(
           "loggingCapabilityProbe",
@@ -6055,6 +6095,7 @@ describe("ConformanceTab blocked sign-in window", () => {
         ),
       ).toEqual({
         tasksProbe: local.tasksProbe,
+        ...(newChecks ? {} : { tasksOverrides: local.tasksOverrides }),
         ...(expectedCapabilityProbe
           ? { loggingCapabilityProbe: expectedCapabilityProbe }
           : {}),
@@ -6062,7 +6103,8 @@ describe("ConformanceTab blocked sign-in window", () => {
     },
   );
 
-  it("runs with the Tasks picks saved with the server after a reload, over ones left in browser storage", async () => {
+  it("with the new checks flag, runs with the Tasks picks saved with the server after a reload, over ones left in browser storage", async () => {
+    enabledFlags.add("conformance-new-checks");
     setupSuccessfulRunMocks();
     const alpha = createHttpServer({ name: "alpha" });
     // What an older build left behind on this browser.
