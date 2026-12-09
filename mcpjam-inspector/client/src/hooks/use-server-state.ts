@@ -1867,6 +1867,12 @@ export function useServerState({
     ],
   );
 
+  // Last wire version the re-validation effect saw per connected server.
+  // Declared here so the unpinned fallback can record what it negotiated.
+  const lastAppliedProtocolVersionRef = useRef<
+    Map<string, McpProtocolVersion | undefined>
+  >(new Map());
+
   const guardedReconnectServer = useCallback(
     async (
       serverName: string,
@@ -1905,6 +1911,14 @@ export function useServerState({
           },
         );
         const storedServer = appStateServersRef.current[serverName];
+        const defaultsWithoutPin = (pin: McpProtocolVersion) =>
+          buildResolverConnectionDefaults(
+            configWithDefaults,
+            activeMcpProfile,
+            resolved.serverId,
+            serverName,
+            { ...storedServer, unsupportedHostProtocolPin: pin },
+          );
         // A superseded op must neither retry unpinned nor record the refusal:
         // the marker would outlive the pin edit that superseded it.
         const negotiated =
@@ -1912,14 +1926,7 @@ export function useServerState({
             ? await reconnectPastUnsupportedHostPin(result, {
                 hostPin: activeMcpProfile?.mcpProtocolVersion,
                 pinnedVersion: effectiveProtocolVersion,
-                defaultsWithoutPin: (pin) =>
-                  buildResolverConnectionDefaults(
-                    configWithDefaults,
-                    activeMcpProfile,
-                    resolved.serverId,
-                    serverName,
-                    { ...storedServer, unsupportedHostProtocolPin: pin },
-                  ),
+                defaultsWithoutPin,
                 reconnect: (defaults) =>
                   reconnectServer(resolved.serverId, configWithDefaults, {
                     projectId: resolved.projectId,
@@ -1932,6 +1939,13 @@ export function useServerState({
         if (negotiated) {
           if (isCurrent?.() ?? true) {
             const { pin } = negotiated;
+            // The marker changes the server entry, so the re-validation effect
+            // re-resolves without the refused pin. Record the version this
+            // connection negotiated, or the effect re-tests a recovered server.
+            lastAppliedProtocolVersionRef.current.set(
+              serverName,
+              defaultsWithoutPin(pin)?.mcpProtocolVersion,
+            );
             dispatch({
               type: "PROTOCOL_PIN_UNSUPPORTED",
               name: serverName,
@@ -2976,9 +2990,6 @@ export function useServerState({
   // - Drop entries for servers no longer in "connected" status so a manual
   //   reconnect re-seeds against the live pin rather than against whatever
   //   was last seen.
-  const lastAppliedProtocolVersionRef = useRef<
-    Map<string, McpProtocolVersion | undefined>
-  >(new Map());
   const lastRevalidatedHostIdRef = useRef<string | undefined>(undefined);
   const lastRevalidatedHostPinRef = useRef<McpProtocolVersion | undefined>(
     undefined,

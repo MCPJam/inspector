@@ -175,6 +175,7 @@ type RevalidationProps = {
   profile: Profile;
   hostConfig: any;
   hostId?: string;
+  appState?: AppState;
 };
 
 function renderRevalidationHook(
@@ -182,7 +183,7 @@ function renderRevalidationHook(
   initial: RevalidationProps,
   appState: AppState = buildConnectedAppState()
 ) {
-  const state = { ...initial };
+  const state = { ...initial, appState };
   const logger = {
     info: vi.fn(),
     warn: vi.fn(),
@@ -191,7 +192,7 @@ function renderRevalidationHook(
   };
   const hook = renderHook(() =>
     useServerState({
-      appState,
+      appState: state.appState,
       dispatch,
       isLoading: false,
       isAuthenticated: false,
@@ -199,8 +200,8 @@ function renderRevalidationHook(
       isAuthLoading: false,
       isLoadingProjects: false,
       useLocalFallback: true,
-      effectiveProjects: appState.projects,
-      effectiveActiveProjectId: appState.activeProjectId,
+      effectiveProjects: state.appState.projects,
+      effectiveActiveProjectId: state.appState.activeProjectId,
       activeProjectServersFlat: undefined,
       activeMcpProfile: state.profile as any,
       activeHostConfig: state.hostConfig,
@@ -214,6 +215,7 @@ function renderRevalidationHook(
       state.profile = next.profile;
       state.hostConfig = next.hostConfig;
       state.hostId = next.hostId;
+      state.appState = next.appState ?? state.appState;
       hook.rerender();
     },
   };
@@ -498,6 +500,47 @@ describe("useServerState mcpProtocolVersion re-validation", () => {
     expect(dispatch).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "CONNECT_FAILURE" }),
     );
+  });
+
+  it("does not re-test a server after the unpinned fallback recovers it", async () => {
+    reconnectServerMock
+      .mockResolvedValueOnce({ success: false, error: PIN_REFUSAL })
+      .mockResolvedValue({ success: true, initInfo: null });
+
+    const dispatch = vi.fn();
+    const opencode = {
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-opencode" },
+      hostId: "host-opencode",
+    };
+    const codexCli = {
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli" },
+      hostId: "host-codex-cli",
+    };
+    const { rerender } = renderRevalidationHook(dispatch, opencode);
+    await flushAsyncWork(5);
+
+    rerender(codexCli);
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_SUCCESS",
+          name: "demo-server",
+        }),
+      );
+    });
+
+    // Apply the refusal marker the way the reducer would.
+    const marked = buildConnectedAppState();
+    marked.servers["demo-server"] = {
+      ...marked.servers["demo-server"],
+      unsupportedHostProtocolPin: "2025-06-18",
+    };
+    rerender({ ...codexCli, appState: marked });
+    await flushAsyncWork(10);
+
+    expect(reconnectServerMock).toHaveBeenCalledTimes(2);
   });
 
   it("still fails when the same client is re-pinned to a version the server does not offer", async () => {
