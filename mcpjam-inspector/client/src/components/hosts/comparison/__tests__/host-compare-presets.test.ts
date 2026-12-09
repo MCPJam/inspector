@@ -32,6 +32,7 @@ describe("host-compare-presets", () => {
     expect(coverage.rows).toContainEqual({
       subject: subjects[`${PRESET_HOST_ID_PREFIX}claude-code`],
       status: "partial",
+      evidence: null,
     });
     expect(getCapabilityCaveats(capability.field, config)).toEqual([
       "Beta in interactive terminal sessions on v2.1.331 and later with supported models.",
