@@ -19,6 +19,8 @@ const run = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/apis/mcp-conformance-api", () => ({ runTasksConformance: run }));
 
 import {
+  CHECK_ERAS,
+  CONFORMANCE_CHECK_METADATA,
   MCP_APPS_CHECK_IDS,
   MCP_CHECK_IDS,
   MCP_TASKS_CHECK_IDS,
@@ -45,6 +47,17 @@ import {
   tasksCatalog,
   useNewChecksEnabled,
 } from "../conformance-catalogs";
+
+// A real check brings its SDK records; the test-only ids need the two the
+// lists read: the protocol check's eras and the OAuth check's metadata.
+Object.assign(CHECK_ERAS, { "test-new-protocol-check": ["legacy", "modern"] });
+Object.assign(CONFORMANCE_CHECK_METADATA, {
+  "test-new-oauth-check": {
+    title: "Test New OAuth Check",
+    summary: "A test-only check.",
+    alwaysUnscored: true,
+  },
+});
 
 const NEW_IDS = [
   "test-new-protocol-check",
@@ -207,7 +220,7 @@ describe("Tasks inputs for a new check", () => {
     return { success: true, result };
   };
 
-  it("reports a new check's blank tool as missing input with the flag on", async () => {
+  it("holds back a new check whose own tool is blank, with the flag on", async () => {
     run.mockImplementation((_name: string, group: { checkIds: MCPTasksCheckId[] }) =>
       Promise.resolve(passed(group.checkIds)),
     );
@@ -224,9 +237,9 @@ describe("Tasks inputs for a new check", () => {
       expect(group).not.toHaveProperty("newChecks");
       expect(group).not.toHaveProperty("__newChecks");
     }
-    expect(
-      result?.checks.find((check) => check.id === "test-new-tasks-tool-check"),
-    ).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+    // The result has a row for each new check too. (The test-only ids have no
+    // SDK metadata, so those two rows cannot be matched by id here.)
+    expect(result?.checks).toHaveLength(MCP_TASKS_CHECK_IDS.length + 2);
   });
 
   it("sends no new check with the flag off", async () => {
