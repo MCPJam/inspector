@@ -216,9 +216,26 @@ describe("ModelSelector", () => {
   beforeEach(() => {
     useModelPickerIntentStore.setState({
       openProvidersTabNonce: 0,
+      openModelPickerNonce: 0,
       providersTabResponderCount: 0,
     });
     localStorage.clear();
+  });
+
+  it("opens in place on the choose-another-model intent and keeps the model", async () => {
+    // "Choose another model" on a chat too long for its model: the user picks
+    // the replacement, so the picker opens without switching anything.
+    render(<ProviderIntentControlledModelSelector />);
+    const before = screen.getByTestId("current-model-id").textContent ?? "";
+
+    act(() => {
+      useModelPickerIntentStore.getState().requestOpenModelPicker();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("Search models")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("current-model-id")).toHaveTextContent(before);
   });
 
   it("registers as a providers-tab responder only while opted in", () => {
@@ -1321,8 +1338,9 @@ describe("ModelSelector — organization requires its own keys", () => {
 
     const trigger = screen.getByTestId("model-selector-trigger");
     expect(trigger).toHaveAccessibleName(
-      "Claude Haiku 4.5 isn't allowed here. Choose an organization model.",
+      "Choose an organization model",
     );
+    expect(trigger).not.toHaveTextContent("Claude Haiku 4.5");
     expect(
       screen.getByTestId("model-selector-trigger-org-keys-warning"),
     ).toBeInTheDocument();
@@ -1364,6 +1382,39 @@ describe("ModelSelector — organization requires its own keys", () => {
     expect(
       screen.queryByTestId("model-selector-org-keys-empty"),
     ).not.toBeInTheDocument();
+  });
+
+  it("hides the saved hosted model name in both compare picker states", async () => {
+    const user = userEvent.setup();
+    const otherOrgModel = {
+      ...orgModel,
+      id: "claude-opus-4-5",
+      name: "Claude Opus 4.5",
+    };
+    render(
+      <ModelSelector
+        harnessScope="not-client-run"
+        currentModel={savedHosted}
+        availableModels={[savedHosted, orgModel, otherOrgModel]}
+        onModelChange={vi.fn()}
+        requireOrgKeys
+        enableMultiModel
+        multiModelEnabled
+        selectedModels={[savedHosted, orgModel]}
+        onSelectedModelsChange={vi.fn()}
+        onMultiModelEnabledChange={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByTestId("model-selector-trigger");
+    expect(trigger).toHaveTextContent("Choose an organization model");
+    expect(trigger).not.toHaveTextContent(savedHosted.name);
+
+    await user.click(trigger);
+    expect(
+      screen.getByRole("button", { name: "Choose an organization model" }),
+    ).toBeVisible();
+    expect(screen.queryByText(savedHosted.name)).not.toBeInTheDocument();
   });
 
   it("shows an allowed organization model on the trigger as usual", () => {

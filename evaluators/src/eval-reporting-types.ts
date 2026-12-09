@@ -12,6 +12,84 @@ export type EvalTraceSpanCategory =
   | "discovery";
 export type EvalTraceSpanStatus = "ok" | "error";
 
+/**
+ * How MCPJam's own client made one MCP call, and why it failed, on that call's
+ * span. Declared once for this repo; the backend's copy is
+ * `convex/lib/mcpCallSpanFields.ts`, and a mirror pin keeps the names equal.
+ * A field for MCP calls is added here, one member, and nowhere else.
+ */
+/** The access-token refreshes one tool call waited on. */
+export type AuthRefreshSpanField = {
+  /** Refreshes the call waited on, 1 or more. */
+  count: number;
+  /** Their total time in ms: the wait for the token, not the call sent again. */
+  ms: number;
+  /** At least one refresh produced no token. Never written `false`. */
+  failed?: true;
+};
+
+/**
+ * A tool call that stopped to wait for the user and finished in a later
+ * request, which is its own trace. Both spans carry the reason and share the
+ * tool call id.
+ */
+export type PauseSpanField = {
+  reason: "approval" | "question" | "sign_in" | "scope_step_up";
+  /** This span ended by stopping to wait. Not a failure. */
+  paused?: true;
+  /** This span ran after the wait. */
+  resumed?: true;
+  /** Ms from the pause to this run's start, 0 to 3,600,000; only with `resumed`. */
+  waitMs?: number;
+};
+
+export type McpCallSpanFields = {
+  /** The failure cause: a JSON-RPC code, an HTTP status or a named value. */
+  errorType?: string;
+  /** Who produced the failure signal, not who is at fault. */
+  errorSource?: "server" | "tool" | "client" | "transport";
+  mcpProtocolVersion?: string;
+  /** `http` covers Streamable HTTP and the SSE fallback. */
+  mcpTransport?: "stdio" | "http";
+  /** Host of the dialed URL; never its path, query or credentials. */
+  serverAddress?: string;
+  serverPort?: number;
+  /** First 16 hex of SHA-256 of the session id; the id itself is never stored. */
+  mcpSessionHash?: string;
+  mcpServerName?: string;
+  mcpServerVersion?: string;
+  authChallenge?: { kind: "http_401" | "http_403_insufficient_scope" | "tool_result_meta"; status?: 401 | 403 };
+  /**
+   * The W3C `traceparent` MCPJam's own engine sent on this `tools/call`,
+   * naming this span's exported ids. Only MCPJam's engines set it.
+   */
+  traceparent?: string;
+  /**
+   * Ms a server's question waited on a person during this call. Absent when
+   * no question was charged to it, which is not a wait of zero.
+   */
+  userWaitMs?: number;
+  /** `tools/call` requests sent for this call; 0 when it failed before sending. */
+  mcpRequestCount?: number;
+  /** First 16 hex of SHA-256 of the task id; the id itself is never stored. */
+  taskIdHash?: string;
+  /** The task's status when the span ended, from the Tasks extension's list. */
+  taskStatus?:
+    | "working"
+    | "input_required"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "expired";
+  /**
+   * The token refreshes this call waited on. Absent does not mean no refresh
+   * happened: some are never tied to a call (the backend's conventions doc).
+   */
+  authRefresh?: AuthRefreshSpanField;
+  /** The wait for the user this call stopped for, or ran after. */
+  pause?: PauseSpanField;
+};
+
 export type EvalTraceSpanInput = {
   id: string;
   parentId?: string;
@@ -60,7 +138,7 @@ export type EvalTraceSpanInput = {
   wireCorroborated?: boolean;
   evidenceRequestId?: string;
   evidenceStatus?: "complete" | "incomplete";
-};
+} & McpCallSpanFields;
 
 export type EvalTraceInput =
   | string

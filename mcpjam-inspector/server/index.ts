@@ -1,4 +1,6 @@
+import { reportToolProgress } from "./services/chat-turn/tool-notifications.js";
 import { startPluginFormFileJanitor } from "./services/plugin-host/form-file-grants.js";
+import { flushMockOutcomes } from "./services/mock/call-outcomes.js";
 import { writeInspectorRuntime } from "./services/inspector-runtime.js";
 import { localServerCheckQueue } from "./utils/local-server-check-queue.js";
 import { registerBrowserController } from "./services/browserd/local/security-policy.js";
@@ -48,6 +50,7 @@ import { negotiationTelemetryLogger } from "./utils/negotiation-telemetry";
 // Security imports
 import { generateSessionToken, validateToken } from "./services/session-token";
 import { inspectorCommandBus } from "./services/inspector-command-bus";
+import { initElicitationCallback } from "./routes/mcp/elicitation.js";
 import { isAllowedHost, mayServeGuestBootstrap } from "./utils/localhost-check";
 import { getActiveTunnelDomains } from "./services/tunnel-registry";
 import {
@@ -72,7 +75,7 @@ import {
   startRevokedSessionCache,
   stopRevokedSessionCache,
 } from "./services/revoked-session-cache.js";
-import { inAppBrowserMiddleware } from "./middleware/in-app-browser";
+import { vanityDomainLandingMiddleware } from "./middleware/vanity-domain-landing";
 import { startLocalBrowserRenderingSetupInBackground } from "./utils/browser-rendering-setup";
 import { startLocalHarnessJanitor } from "./utils/harness/local/scratch-janitor.js";
 import { startLocalHarnessRuntimeMaintenance } from "./utils/harness/local/runtime-install.js";
@@ -207,7 +210,6 @@ import {
   createComputerBrowserFramesWsHandler,
   shutdownBrowserFrameSockets,
 } from "./routes/web/computer-browser-frames.js";
-import { logGradingEngineModeOnce } from "./services/evals/grading-mode.js";
 import { logGuestAuthorityOnce } from "./utils/guest-authority.js";
 import v1Routes from "./routes/v1/index";
 import slackLinkRoutes from "./routes/slack-link/index";
@@ -238,7 +240,6 @@ import {
   ALLOWED_HOSTS,
   CANIUSE_LANDING_HOSTS,
   LOCAL_HARNESS_ENABLED,
-  SCORE_LANDING_HOSTS,
 } from "./config";
 import {
   DEFAULT_DOCUMENT_TITLE_TAG,
@@ -254,6 +255,7 @@ import "./types/hono"; // Type extensions
 import { initXAAIdpKeyPair, setXaaIdpLogger } from "@mcpjam/sdk";
 import { buildHealthMeta } from "./utils/health-payload.js";
 import { createWebReconnectRoutes } from "./services/web-clients/recovery/reconnect-route.js";
+import { mountMockAuthEndpoints } from "./routes/web/mock-auth.js";
 
 // Utility function to extract MCP server config from environment variables
 function getMCPConfigFromEnv() {
@@ -349,9 +351,6 @@ try {
 const loadedEnv = loadInspectorEnv(__dirname);
 warnOnConvexDevMisconfiguration(loadedEnv);
 void startPluginFormFileJanitor(!HOSTED_MODE);
-// One line, after the env is loaded: which grading-engine mode this process
-// could reach. Mirror of the call in server/app.ts.
-logGradingEngineModeOnce();
 logGuestAuthorityOnce(appLogger);
 
 // Immediately after the env load and before anything that can throw: the init
@@ -407,6 +406,7 @@ const app = new Hono().onError((err, c) => {
     source: "app.onError",
     hop: "mcpjam_internal",
     context: { path: scrubCredentialUrl(c.req.path), method: c.req.method },
+    requestSignal: c.req.raw.signal,
   });
 
   // Hono runs `onError` INSIDE `next()`, so `requestLogContextMiddleware` never
@@ -482,10 +482,16 @@ const mcpClientManager = new MCPClientManager(
     // (see server/utils/cache-events.ts). Routes opt in per-request via
     // `withCacheEventCapture`; this callback is a no-op outside that scope.
     cacheEventLogger,
+    // The running chat tool call's card shows the progress its server sends.
+    progressHandler: (event) => void reportToolProgress(event),
     // Auto-negotiation outcome telemetry (always-on negotiation).
     negotiationOutcomeLogger: negotiationTelemetryLogger("local-inspector"),
   },
 );
+// Mirror of the call in server/app.ts::createHonoApp. A 2025-era `initialize`
+// declares `elicitation` only when a handler is registered at connect time, so
+// this cannot wait for the first `/api/mcp/elicitation/*` request.
+initElicitationCallback(mcpClientManager);
 // Local App documents answer their own `localhost` subdomains before any
 // other middleware or route sees the request.
 mountLocalSandboxViewHost(app);
@@ -493,6 +499,9 @@ mountLocalSandboxViewHost(app);
 // stops after `initialize` when the app's own headers ride along, so this
 // answers before the global middleware too.
 mountInspectorWebConnectors(app);
+// A mock's sign-in endpoints and discovery documents, ahead of request logging
+// and the origin check: their bodies carry codes and tokens. Mirror in server/app.ts.
+mountMockAuthEndpoints(app);
 
 // Middleware to inject client manager into context
 app.use("*", async (c, next) => {
@@ -842,27 +851,7 @@ if (process.env.NODE_ENV === "production") {
   // Serve static assets (JS, CSS, images) - no token injection needed
   app.use("/assets/*", serveStatic({ root: clientRoot }));
 
-  // In-app browser redirect (before SPA fallback)
-  app.use("/*", inAppBrowserMiddleware);
-
-  // Vanity-domain landing: caniuse.dev (the "Can I use" host-compare showcase)
-  // points at this same service, so send its root straight to the chrome-less
-  // comparison page (no sidebar/nav, NUX-bypassed). Deep links pass through
-  // untouched. Host-gated so app.mcpjam.com and every other domain keep their
-  // normal home.
-  app.use("/*", async (c, next) => {
-    const host = (c.req.header("Host") ?? "").toLowerCase().split(":")[0];
-    if (CANIUSE_LANDING_HOSTS.has(host) && c.req.path === "/") {
-      return c.redirect("/embed/host-compare", 302);
-    }
-    // score.mcpjam.com rides the same service: its root lands on the
-    // conformance-score runner. `/results/<token>` deep links fall through so
-    // a shared result opens directly.
-    if (SCORE_LANDING_HOSTS.has(host) && c.req.path === "/") {
-      return c.redirect("/embed/score", 302);
-    }
-    return next();
-  });
+  app.use("/*", vanityDomainLandingMiddleware);
 
   // Serve all static files from client root (images, svgs, etc.)
   // This handles files like /mcp_jam_light.png, /favicon.ico, etc.
@@ -1006,8 +995,7 @@ if (process.env.NODE_ENV === "production") {
     }
   });
 } else {
-  // Development mode - in-app browser redirect + API
-  app.use("/*", inAppBrowserMiddleware);
+  // Development mode - API only
   app.get("/", (c) => {
     return c.json({
       message: "MCPJam API Server",
@@ -1174,7 +1162,7 @@ async function shutdown() {
     // is the backstop). Billing/funnel events must not die in the queue.
     // Hosted observed server features still inside their flush interval go
     // out alongside, bounded the same way.
-    await Promise.all([shutdownAnalytics(), flushPendingHostedObservations()]);
+    await Promise.all([shutdownAnalytics(), flushPendingHostedObservations(), flushMockOutcomes()]);
     await appLogger.flush();
     clearTimeout(forceExitTimer);
     process.exit(0);

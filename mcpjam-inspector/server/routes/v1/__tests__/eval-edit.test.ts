@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isOpaqueId } from "@mcpjam/sdk/contract";
+import { loadEvalSuiteFile, platformCaseFromSuiteFileCase } from "@mcpjam/sdk";
+import {
+  inputAnswerResolverFor,
+  withToolCallScope,
+} from "../../../services/evals/input-answers.js";
 import { MAX_CASES_PER_BATCH } from "../../shared/eval-case-batch.js";
 import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.js";
 import { Hono } from "hono";
@@ -175,6 +180,18 @@ function defaultQueryImpl(name: string) {
   if (name === "testSuites:getTestCase") return Promise.resolve(CASE_DOC);
   if (name === "hosts:listHosts") return Promise.resolve([]);
   return Promise.resolve(null);
+}
+
+/**
+ * Answer the authoring status read with `job` and every other read as usual,
+ * so the commit route's suite read gets a suite, not the job.
+ */
+function serveAuthoringJob(job: Record<string, unknown>) {
+  convexQueryMock.mockImplementation((name: string) =>
+    name === "evalAuthoringState:status"
+      ? Promise.resolve(job)
+      : defaultQueryImpl(name),
+  );
 }
 
 /**
@@ -1783,6 +1800,190 @@ describe("v1 eval-edit routes", () => {
     });
   });
 
+  describe("a case's approval rules", () => {
+    const CASES = "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases";
+    const CASE_URL = `${CASES}/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx`;
+    const RULES = [
+      { server: "flights", tool: "book_flight", arguments: { city: "Lima" }, action: "approve", times: 1 },
+      { tool: "cancel_booking", action: "deny" },
+    ];
+    const PROMPT = [{ id: "s1", kind: "prompt", prompt: "hi" }];
+
+    it("POST stores the rules with the case, GET reads them back, and a bad rule is refused", async () => {
+      const res = await request("POST", CASES, { title: "books", steps: PROMPT, toolApprovals: RULES });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs().toolApprovals).toEqual(RULES);
+
+      convexQueryMock.mockImplementation((name: string) =>
+        name === "testSuites:getTestCase"
+          ? Promise.resolve({ ...CASE_DOC, toolApprovals: RULES })
+          : defaultQueryImpl(name),
+      );
+      const read = (await (await request("GET", CASE_URL)).json()) as any;
+      expect(read.toolApprovals).toEqual(RULES);
+
+      const refused = await request("POST", CASES, {
+        title: "books",
+        steps: PROMPT,
+        toolApprovals: [{ tool: "book_flight", action: "approve", times: 0 }],
+      });
+      expect(refused.status).toBe(400);
+    });
+  });
+
+  describe("a case's replies to a server's question", () => {
+    const CASES = "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases";
+    const CASE_URL = `${CASES}/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx`;
+    const REPLIES = [
+      { message: "name", action: "accept", content: { name: "Ada" } },
+      { action: "decline" },
+    ];
+    const PROMPT = [{ id: "s1", kind: "prompt", prompt: "hi" }];
+
+    it("POST stores the replies with the case, and GET reads them back", async () => {
+      const res = await request("POST", CASES, {
+        title: "asks",
+        steps: PROMPT,
+        inputAnswers: REPLIES,
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs().inputAnswers).toEqual(REPLIES);
+
+      convexQueryMock.mockImplementation((name: string) =>
+        name === "testSuites:getTestCase"
+          ? Promise.resolve({ ...CASE_DOC, inputAnswers: REPLIES })
+          : defaultQueryImpl(name),
+      );
+      const read = (await (await request("GET", CASE_URL)).json()) as any;
+      expect(read.inputAnswers).toEqual(REPLIES);
+    });
+
+    it("POST /cases/batch carries each case's replies", async () => {
+      const res = await request("POST", `${CASES}/batch`, {
+        cases: [{ title: "asks", steps: PROMPT, inputAnswers: REPLIES }],
+      });
+      expect(res.status).toBe(201);
+      const batch = convexMutationMock.mock.calls.find(
+        (c) => c[0] === "testSuites:createTestCases",
+      )![1];
+      expect(batch.cases[0].inputAnswers).toEqual(REPLIES);
+    });
+
+    it("a suite file's replies are stored by the route and answer the question the runner meets", async () => {
+      const loaded = loadEvalSuiteFile(`schemaVersion: "1"
+mode: agentWorkflow
+reportingMode: standard
+suite:
+  id: s_files
+  name: Files
+target:
+  servers:
+    - name: files
+defaults:
+  model: anthropic/claude-sonnet-4-6
+  repetitions: 1
+  passThreshold: 1
+  validity: {}
+cases:
+  - id: c_cleanup
+    title: Cleans up
+    steps:
+      - id: s1
+        kind: prompt
+        prompt: Clean up /tmp.
+    inputAnswers:
+      - server: files
+        tool: cleanup
+        message: Delete
+        action: accept
+        content:
+          sure: true
+`);
+      expect(loaded.ok).toBe(true);
+      if (!loaded.ok) return;
+      const fromFile = platformCaseFromSuiteFileCase(
+        loaded.resolved.enabledCases[0]!,
+      );
+      expect(fromFile.inputAnswers).toHaveLength(1);
+
+      // What the sync sends for the case.
+      const res = await request("POST", CASES, {
+        id: fromFile.id,
+        title: fromFile.title,
+        steps: fromFile.steps,
+        inputAnswers: fromFile.inputAnswers,
+      });
+      expect(res.status).toBe(201);
+      const stored = authoredCaseArgs().inputAnswers;
+
+      // The runner reads the stored row's replies before it connects.
+      const resolver = await inputAnswerResolverFor(
+        {
+          query: async () => ({ _id: CASE_DOC._id, inputAnswers: stored }),
+        } as never,
+        { testCaseId: CASE_DOC._id },
+      );
+      expect(resolver).toBeDefined();
+      if (!resolver) throw new Error("Saved input resolver was not created.");
+      resolver.useServerNames({ srv1: "files" });
+      const reply = await withToolCallScope({ tool: "cleanup" }, () =>
+        resolver.elicitationCallback({
+          requestId: "r",
+          message: "Delete /tmp?",
+          schema: {},
+          serverId: "srv1",
+        }),
+      );
+      expect(reply).toEqual({ action: "accept", content: { sure: true } });
+    });
+
+    it("PATCH replaces them, and null clears them", async () => {
+      expect(
+        (await request("PATCH", CASE_URL, { inputAnswers: REPLIES })).status,
+      ).toBe(200);
+      expect(updateArgs().inputAnswers).toEqual(REPLIES);
+      convexMutationMock.mockClear();
+      expect(
+        (await request("PATCH", CASE_URL, { inputAnswers: null })).status,
+      ).toBe(200);
+      expect(updateArgs().inputAnswers).toBeNull();
+    });
+
+    it("PATCH without them leaves the stored replies alone", async () => {
+      await request("PATCH", CASE_URL, { title: "renamed" });
+      expect(updateArgs()).not.toHaveProperty("inputAnswers");
+    });
+
+    it("POST ignores null, which has nothing to clear, rather than sending it to the create", async () => {
+      const res = await request("POST", CASES, {
+        title: "asks",
+        steps: PROMPT,
+        inputAnswers: null,
+      });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs()).not.toHaveProperty("inputAnswers");
+    });
+
+    it.each([
+      ["a content with a decline", [{ action: "decline", content: { a: "b" } }]],
+      ["an action that is none", [{ action: "maybe" }]],
+      ["a field the contract does not have", [{ action: "accept", note: "x" }]],
+    ])("POST refuses %s", async (_label, inputAnswers) => {
+      const res = await request("POST", CASES, {
+        title: "asks",
+        steps: PROMPT,
+        inputAnswers,
+      });
+      expect(res.status).toBe(400);
+    });
+
+    it("takes them under the canonical vocabulary as well", async () => {
+      const res = await requestV2("PATCH", CASE_URL, { inputAnswers: REPLIES });
+      expect(res.status).toBe(200);
+      expect(updateArgs().inputAnswers).toEqual(REPLIES);
+    });
+  });
+
   it("PATCH case preserves null as the instruction to clear its scenario", async () => {
     const res = await request(
       "PATCH",
@@ -2546,29 +2747,65 @@ describe("v1 eval-edit routes", () => {
     }
   });
 
-  it.each(["failed", "cancelled", "pending", "completed"])("returns %s authoring jobs without missing-collection crashes", async (status) => {
-    convexQueryMock.mockImplementation((name: string) => name === "evalAuthoringState:status"
-      ? Promise.resolve({ jobId: "job", projectId: "p1", suiteId: "s1", source: "generation", status, error: "Stopped" }) : defaultQueryImpl(name));
-    const response = await request("POST", "/api/v1/projects/p1/eval-suites/s1/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit", {});
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ status, error: "Stopped" });
-    expect(convexMutationMock).not.toHaveBeenCalled();
-  });
-  it.each(["GET", "POST"])("returns 404 for absent authoring jobs on %s", async (method) => {
-    convexQueryMock.mockResolvedValue(null);
-    const response = await request(method, `/api/v1/projects/p1/eval-suites/s1/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa${method === "POST" ? "/commit" : ""}`, method === "POST" ? {} : undefined);
-    expect(response.status).toBe(404);
-  });
+  it.each(["failed", "cancelled", "pending", "completed"])(
+    "returns %s authoring jobs without missing-collection crashes",
+    async (status) => {
+      convexQueryMock.mockImplementation((name: string) =>
+        name === "evalAuthoringState:status"
+          ? Promise.resolve({
+              jobId: "job",
+              projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              source: "generation",
+              status,
+              error: "Stopped",
+            })
+          : defaultQueryImpl(name),
+      );
+      const response = await request(
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
+        {},
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ status, error: "Stopped" });
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["GET", "POST"])(
+    "returns 404 for absent authoring jobs on %s",
+    async (method) => {
+      convexQueryMock.mockResolvedValue(null);
+      const response = await request(
+        method,
+        `/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa${method === "POST" ? "/commit" : ""}`,
+        method === "POST" ? {} : undefined,
+      );
+      expect(response.status).toBe(404);
+    },
+  );
   it("omits unavailable case reads from receipts and counts", async () => {
     convexQueryMock.mockImplementation((name: string, args: any) => {
-      if (name === "evalAuthoringState:status") return Promise.resolve({ jobId: "job", projectId: "p1", suiteId: "s1", source: "generation", status: "completed", committedCaseIds: ["valid", "missing", "unreadable"] });
+      if (name === "evalAuthoringState:status")
+        return Promise.resolve({
+          jobId: "job",
+          projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          source: "generation",
+          status: "completed",
+          committedCaseIds: ["valid", "missing", "unreadable"],
+        });
       if (name === "testSuites:getTestCase") {
         if (args.testCaseId === "unreadable") return Promise.reject(new Error("Not accessible"));
         return Promise.resolve(args.testCaseId === "valid" ? CASE_DOC : null);
       }
       return defaultQueryImpl(name);
     });
-    const response = await request("POST", "/api/v1/projects/p1/eval-suites/s1/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit", {});
+    const response = await request(
+      "POST",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
+      {},
+    );
     expect(response.status).toBe(200);
     const result = await response.json();
     expect(result.created).toHaveLength(1);
@@ -2576,16 +2813,52 @@ describe("v1 eval-edit routes", () => {
   });
 
   it("keeps review skips and normalizes batch failure messages", async () => {
-    const draft = { version: 1, draftId: "draft", revision: 0, case: { title: "Save failed", steps: [{ id: "p", kind: "prompt", prompt: "Find a document" }], expectedOutput: "Document found" }, issues: [], additions: [], review: "required" };
-    convexQueryMock.mockResolvedValue({ jobId: "job", projectId: "p1", suiteId: "s1", source: "generation", status: "completed", drafts: [
-      { ...draft, draftId: "review", case: { ...draft.case, title: "Needs review" }, issues: [{ code: "unknown_tool", message: "Tool nope is missing or ambiguous.", blocking: false, origin: "validation" }] }, draft,
-    ] });
+    const draft = {
+      version: 1,
+      draftId: "draft",
+      revision: 0,
+      case: {
+        title: "Save failed",
+        steps: [{ id: "p", kind: "prompt", prompt: "Find a document" }],
+        expectedOutput: "Document found",
+      },
+      issues: [],
+      additions: [],
+      review: "required",
+    };
+    serveAuthoringJob({
+      jobId: "job",
+      projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+      source: "generation",
+      status: "completed",
+      drafts: [
+        {
+          ...draft,
+          draftId: "review",
+          case: { ...draft.case, title: "Needs review" },
+          issues: [
+            {
+              code: "unknown_tool",
+              message: "Tool nope is missing or ambiguous.",
+              blocking: false,
+              origin: "validation",
+            },
+          ],
+        },
+        draft,
+      ],
+    });
     convexMutationMock.mockImplementation((name: string) => {
       if (name === "evalAuthoringState:prepareCommit") return Promise.resolve({ title: "Save failed" });
       if (name === "testSuites:createTestCases") return Promise.resolve({ caseUpsert: { committed: [], failed: [{ index: 0, code: "DUPLICATE", message: "Already exists" }] } });
       return Promise.resolve(null);
     });
-    const response = await request("POST", "/api/v1/projects/p1/eval-suites/s1/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit", {});
+    const response = await request(
+      "POST",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
+      {},
+    );
     expect(response.status).toBe(200);
     // The skip NAMES the doubt. "Review this draft in the suite" told a CLI
     // caller that something was wrong without saying what.
@@ -2895,8 +3168,8 @@ describe("v1 eval-edit routes", () => {
         name === "evalAuthoringState:status"
           ? Promise.resolve({
               jobId: "job",
-              projectId: "p1",
-              suiteId: "s1",
+              projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
               source,
               status: "completed",
               drafts: [],
@@ -2905,7 +3178,7 @@ describe("v1 eval-edit routes", () => {
       );
       const response = await request(
         "POST",
-        "/api/v1/projects/p1/eval-suites/s1/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
         {},
       );
       expect(response.status).toBe(expected);
@@ -2940,48 +3213,51 @@ describe("v1 eval-edit routes", () => {
       additions: [],
       review: "required",
     };
-    convexQueryMock.mockResolvedValue({
+    serveAuthoringJob({
       jobId: "job77",
-      projectId: "p1",
-      suiteId: "s1",
+      projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
       source: "import",
       status: "completed",
       drafts: [draft],
     });
     const response = await request(
       "POST",
-      "/api/v1/projects/p1/eval-suites/s1/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
       {},
     );
     expect(response.status).toBe(200);
     const result = await response.json();
     expect(result.skipped).toHaveLength(1);
-    expect(result.reviewUrl).toContain("/evaluate/suite/s1");
+    expect(result.reviewUrl).toContain(
+      "/evaluate/suite/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+    );
     expect(result.reviewUrl).toContain("importJob=job77");
   });
 
   it("omits the review link when every case landed", async () => {
-    convexQueryMock.mockResolvedValue({
+    serveAuthoringJob({
       jobId: "job77",
-      projectId: "p1",
-      suiteId: "s1",
+      projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
       source: "import",
       status: "completed",
       drafts: [],
     });
     const response = await request(
       "POST",
-      "/api/v1/projects/p1/eval-suites/s1/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
       {},
     );
+    expect(response.status).toBe(200);
     expect(await response.json()).not.toHaveProperty("reviewUrl");
   });
 
   it("carries a commit-time duplicate policy into the case writer", async () => {
-    convexQueryMock.mockResolvedValue({
+    serveAuthoringJob({
       jobId: "job",
-      projectId: "p1",
-      suiteId: "s1",
+      projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
       source: "import",
       status: "completed",
       drafts: [
@@ -3011,7 +3287,7 @@ describe("v1 eval-edit routes", () => {
     });
     const response = await request(
       "POST",
-      "/api/v1/projects/p1/eval-suites/s1/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit",
       { duplicatePolicy: "warn", overrideReason: "Re-importing a fixed case" },
     );
     expect(response.status).toBe(200);
@@ -4689,10 +4965,13 @@ describe("v1 eval-edit routes", () => {
 /**
  * The CI-owned suite lock, as an API caller experiences it.
  *
- * The platform decides — there is no route-level ownership check, deliberately:
- * a second copy of the rule here is a copy that can disagree with the one that
- * actually guards the write. What these routes owe the caller is (a) a way to
- * write AS the file, and (b) a refusal they can act on instead of a 500.
+ * The platform decides: Convex guards every write. What these routes owe the
+ * caller is (a) a way to write AS the file, and (b) a refusal they can act on
+ * instead of a 500. Since PLB-238 they also refuse the predictable case UP
+ * FRONT — a CI-owned suite with no marker, or an SDK-created one with any — so
+ * an API caller editing one in a loop no longer reopens Sentry CONVEX-2AT with
+ * refusals that are working as designed. The mutation is never called for
+ * those.
  *
  * 409, not 403. The caller's ROLE is fine and no amount of privilege changes
  * the answer; what changes it is editing the source of truth or taking a copy.
@@ -4737,12 +5016,14 @@ describe("v1 eval-edit — CI-owned suites", () => {
       "PATCH",
       "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
       { name: "renamed" },
+      true,
     ],
     [
       "PATCH schedule",
       "PATCH",
       "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/schedule",
       { enabled: true, intervalMinutes: 60 },
+      true,
     ],
     [
       "POST case",
@@ -4752,18 +5033,51 @@ describe("v1 eval-edit — CI-owned suites", () => {
         title: "added",
         steps: [{ id: "s1", kind: "prompt", prompt: "hi" }],
       },
+      true,
     ],
     [
       "PATCH case",
       "PATCH",
       "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
       { title: "renamed" },
+      true,
+    ],
+    [
+      "POST case batch",
+      "POST",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases/batch",
+      {
+        cases: [
+          {
+            title: "added",
+            steps: [{ id: "s1", kind: "prompt", prompt: "hi" }],
+          },
+        ],
+      },
+      true,
+    ],
+    [
+      "POST environment",
+      "POST",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/environments",
+      { environmentId: "js7abc0def1ghj2klm3nop4qrs5tuv6w" },
+      false,
+    ],
+    [
+      "DELETE case",
+      "DELETE",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      undefined,
+      true,
     ],
   ] as const)(
     "refuses %s without the marker, as a 409 naming the remedy",
-    async (_label, method, path, body) => {
-      const res = await request(method, path, { ...body });
+    async (_label, method, path, body, takesMarker) => {
+      const res = await request(method, path, body ? { ...body } : undefined);
       expect(res.status).toBe(409);
+      // Refused by the route, not by Convex: the mutation was never sent, so
+      // the refusal is not an uncaught backend error for Sentry to count.
+      expect(convexMutationMock).not.toHaveBeenCalled();
       const json = (await res.json()) as {
         code?: string;
         message?: string;
@@ -4774,8 +5088,13 @@ describe("v1 eval-edit — CI-owned suites", () => {
       // The platform's own copy survives the trip — it names the two remedies
       // an app user has.
       expect(json.message).toMatch(/duplicate/i);
-      // …and the hint names the third one, which only an API caller has.
-      expect(json.details?.hint).toContain("declaredSuiteId");
+      // …and the hint names the third one, which only a suite-file sync has,
+      // on the routes that take the marker and nowhere else.
+      if (takesMarker) {
+        expect(json.details?.hint).toContain("declaredSuiteId");
+      } else {
+        expect(json.details).not.toHaveProperty("hint");
+      }
     },
   );
 
@@ -4923,17 +5242,22 @@ describe("v1 eval-edit — CI-owned suites", () => {
   it("sends NO fileSync at all when the caller did not name an id", async () => {
     // An older platform rejects an unknown mutation argument outright, so
     // `fileSync: undefined` would break every ordinary suite edit against a
-    // deployment that predates the lock.
+    // deployment that predates the lock. An ORDINARY edit is one on a
+    // UI-owned suite — a CI-owned one no longer reaches the mutation at all.
+    convexQueryMock.mockImplementation((name: string) =>
+      defaultQueryImpl(name),
+    );
     convexMutationMock.mockImplementation((name: string, args?: any) =>
       defaultMutationImpl(name, args),
     );
-    await request(
+    const res = await request(
       "PATCH",
       "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
       {
         name: "renamed",
       },
     );
+    expect(res.status).toBe(200);
     const call = convexMutationMock.mock.calls.find(
       ([name]: [string]) => name === "testSuites:updateTestSuite",
     );
@@ -4954,6 +5278,422 @@ describe("v1 eval-edit — CI-owned suites", () => {
     // write the caller had no way to know would be refused.
     expect(body.managedBy).toBe("ci");
   });
+
+  it("refuses an SDK-ingested suite up front too — the lock's second clause", async () => {
+    // No declared id to name, so no marker can ever authorize this write; it
+    // is refused before the mutation like the file-owned case above, with
+    // copy that sends the caller to the SDK rather than to a suite file.
+    convexQueryMock.mockImplementation((name: string) => {
+      if (name === "testSuites:getTestSuite")
+        return Promise.resolve({ ...SUITE_DOC, source: "sdk" });
+      return defaultQueryImpl(name);
+    });
+    const res = await request(
+      "PATCH",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      { title: "renamed" },
+    );
+    expect(res.status).toBe(409);
+    const json = (await res.json()) as {
+      message?: string;
+      details?: { reason?: string };
+    };
+    expect(json.details?.reason).toBe("CI_OWNED_SUITE_READ_ONLY");
+    expect(json.message).toMatch(/created by the MCPJam SDK/);
+    expect(json.details).not.toHaveProperty("hint");
+    expect(convexMutationMock).not.toHaveBeenCalled();
+  });
+
+  // Authoring routes take no marker, so a CI-owned suite is refused before
+  // the servers are connected and before the backend is asked to start a job.
+  it.each([
+    ["cases/generate", { mode: "normal" }],
+    ["cases/import", { content: "# Case 1\nSearch for coffee." }],
+  ] as const)(
+    "refuses %s before connecting to the suite's servers",
+    async (route, body) => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      try {
+        const res = await request(
+          "POST",
+          `/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/${route}`,
+          { ...body },
+        );
+        expect(res.status).toBe(409);
+        const json = (await res.json()) as { details?: { reason?: string } };
+        expect(json.details?.reason).toBe("CI_OWNED_SUITE_READ_ONLY");
+        expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(convexMutationMock).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    },
+  );
+
+  // Defense in depth: today the backend refuses CI-owned suites at job start,
+  // so no such job reaches commit. An SDK-ingested suite stands in for one
+  // that a future change lets through (a file-owned job fails the status read).
+  describe("authoring commit", () => {
+    const COMMIT_PATH =
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit";
+    const draft = {
+      version: 1,
+      draftId: "draft",
+      revision: 0,
+      case: {
+        title: "Find a document",
+        steps: [{ id: "p", kind: "prompt", prompt: "Find a document" }],
+        expectedOutput: "Document found",
+      },
+      issues: [],
+      additions: [],
+    };
+    function jobIn(projectId: string) {
+      return {
+        jobId: "job",
+        projectId,
+        suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+        source: "generation",
+        status: "completed",
+        drafts: [draft],
+      };
+    }
+    function serveJob(job: Record<string, unknown>) {
+      convexQueryMock.mockImplementation((name: string) => {
+        if (name === "evalAuthoringState:status") return Promise.resolve(job);
+        if (name === "testSuites:getTestSuite")
+          return Promise.resolve({ ...SUITE_DOC, source: "sdk" });
+        return defaultQueryImpl(name);
+      });
+    }
+
+    it("refuses a CI-owned suite before accepting or saving drafts", async () => {
+      serveJob(jobIn("proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+      const res = await request("POST", COMMIT_PATH, {});
+      expect(res.status).toBe(409);
+      const json = (await res.json()) as { details?: { reason?: string } };
+      expect(json.details?.reason).toBe("CI_OWNED_SUITE_READ_ONLY");
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    });
+
+    it("answers 404 for another project's job before reading the suite", async () => {
+      serveJob(jobIn("proj2xxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+      const res = await request("POST", COMMIT_PATH, {});
+      expect(res.status).toBe(404);
+      expect(convexQueryMock).not.toHaveBeenCalledWith(
+        "testSuites:getTestSuite",
+        expect.anything(),
+      );
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    });
+  });
+
+  const SUITE_PATH =
+    "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx";
+  const CASE_PATH = `${SUITE_PATH}/cases/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx`;
+
+  // A blank query value used to hide the body's marker (`??` keeps "").
+  it.each([
+    ["empty", ""],
+    ["blank", "%20"],
+  ])(
+    "uses the body marker when the query marker is %s",
+    async (_label, query) => {
+      const res = await request(
+        "PATCH",
+        `${CASE_PATH}?declaredSuiteId=${query}`,
+        {
+          title: "renamed",
+          declaredSuiteId: "s_from_file",
+        },
+      );
+      expect(res.status).toBeLessThan(300);
+      const call = convexMutationMock.mock.calls.find(
+        ([name]: [string]) => name === "testSuites:updateTestCase",
+      );
+      expect(call?.[1]).toMatchObject({
+        fileSync: { declaredSuiteId: "s_from_file" },
+      });
+    },
+  );
+
+  // PLB-238: refused even though the platform would have written nothing.
+  it("refuses a PATCH that would write nothing", async () => {
+    const res = await request("PATCH", SUITE_PATH, {
+      expectedRevisionNumber: 0,
+    });
+    expect(res.status).toBe(409);
+    expect(convexMutationMock).not.toHaveBeenCalled();
+  });
+
+  /** Every route that takes the marker, with the mutation it ends in. */
+  const MARKER_WRITES = [
+    [
+      "PATCH suite",
+      "PATCH",
+      SUITE_PATH,
+      { name: "renamed" },
+      "testSuites:updateTestSuite",
+    ],
+    [
+      "PATCH schedule",
+      "PATCH",
+      `${SUITE_PATH}/schedule`,
+      { enabled: true, intervalMinutes: 60 },
+      "testSuites:setSuiteSchedule",
+    ],
+    [
+      "POST case",
+      "POST",
+      `${SUITE_PATH}/cases`,
+      { title: "added", steps: [{ id: "s1", kind: "prompt", prompt: "hi" }] },
+      "testSuites:createTestCases",
+    ],
+    [
+      "POST case batch",
+      "POST",
+      `${SUITE_PATH}/cases/batch`,
+      {
+        cases: [
+          {
+            title: "added",
+            steps: [{ id: "s1", kind: "prompt", prompt: "hi" }],
+          },
+        ],
+      },
+      "testSuites:createTestCases",
+    ],
+    [
+      "PATCH case",
+      "PATCH",
+      CASE_PATH,
+      { title: "renamed" },
+      "testSuites:updateTestCase",
+    ],
+    [
+      "DELETE case",
+      "DELETE",
+      CASE_PATH,
+      undefined,
+      "testSuites:deleteTestCase",
+    ],
+  ] as const;
+
+  // A wrong id is the backend's call: the route stands aside, the marker
+  // reaches the mutation unchanged, and the platform's refusal is the 409.
+  it.each(MARKER_WRITES)(
+    "sends a wrong marker on %s, and maps the platform's refusal to the 409",
+    async (_label, method, path, body, mutation) => {
+      const res = await request(
+        method,
+        `${path}?declaredSuiteId=s_other`,
+        body ? { ...body } : undefined,
+      );
+      expect(res.status).toBe(409);
+      const json = (await res.json()) as { details?: { reason?: string } };
+      expect(json.details?.reason).toBe("CI_OWNED_SUITE_READ_ONLY");
+      const call = convexMutationMock.mock.calls.find(
+        ([name]: [string]) => name === mutation,
+      );
+      expect(call?.[1]).toMatchObject({
+        fileSync: { declaredSuiteId: "s_other" },
+      });
+    },
+  );
+
+  // An SDK-created suite has no file, so the backend refuses every marker. The
+  // route refuses it first, and does not suggest sending one.
+  it.each(MARKER_WRITES)(
+    "refuses any marker on %s for an SDK-created suite, before the mutation",
+    async (_label, method, path, body) => {
+      convexQueryMock.mockImplementation((name: string) => {
+        if (name === "testSuites:getTestSuite")
+          return Promise.resolve({ ...SUITE_DOC, source: "sdk" });
+        return defaultQueryImpl(name);
+      });
+      const res = await request(
+        method,
+        `${path}?declaredSuiteId=s_from_file`,
+        body ? { ...body } : undefined,
+      );
+      expect(res.status).toBe(409);
+      const json = (await res.json()) as {
+        message?: string;
+        details?: { reason?: string; hint?: string };
+      };
+      expect(json.details?.reason).toBe("CI_OWNED_SUITE_READ_ONLY");
+      expect(json.message).toMatch(/created by the MCPJam SDK/);
+      expect(json.details).not.toHaveProperty("hint");
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    },
+  );
+
+  // The file sync's path through the policy-field check: a v2 suite accepts
+  // `passThreshold`, and the marker carries the edit past the pre-check.
+  it("lets a file sync set passThreshold on its own suite", async () => {
+    convexQueryMock.mockImplementation((name: string) => {
+      if (name === "testSuites:getTestSuite")
+        return Promise.resolve({ ...CI_SUITE, verdictPolicyVersion: 2 });
+      return defaultQueryImpl(name);
+    });
+    const res = await request(
+      "PATCH",
+      `${CASE_PATH}?declaredSuiteId=s_from_file`,
+      { passThreshold: 0.5 },
+    );
+    expect(res.status).toBe(200);
+    const call = convexMutationMock.mock.calls.find(
+      ([name]: [string]) => name === "testSuites:updateTestCase",
+    );
+    expect(call?.[1]).toMatchObject({
+      fileSync: { declaredSuiteId: "s_from_file" },
+    });
+  });
+
+  // Deleting is not a locked action, so the route leaves it to the platform,
+  // which allows it on a CI-owned suite.
+  it("deletes a CI-owned suite without a marker", async () => {
+    convexMutationMock.mockImplementation((name: string, args?: any) =>
+      defaultMutationImpl(name, args),
+    );
+    const res = await request("DELETE", SUITE_PATH);
+    expect(res.status).toBe(200);
+    expect(
+      convexMutationMock.mock.calls.find(
+        ([name]: [string]) => name === "testSuites:deleteTestSuite",
+      )?.[1],
+    ).not.toHaveProperty("fileSync");
+  });
+
+  it("refuses POST environments even with the suite's own marker", async () => {
+    const res = await request(
+      "POST",
+      `${SUITE_PATH}/environments?declaredSuiteId=s_from_file`,
+      { environmentId: "js7abc0def1ghj2klm3nop4qrs5tuv6w" },
+    );
+    expect(res.status).toBe(409);
+    expect(convexMutationMock).not.toHaveBeenCalled();
+  });
+
+  // Scope before ownership: a suite from another project is "not found", not
+  // "read-only", so the 409 cannot confirm that the id exists.
+  it.each([
+    ["PATCH", "", { name: "renamed" }],
+    ["PATCH", "/schedule", { enabled: true, intervalMinutes: 60 }],
+    [
+      "POST",
+      "/cases",
+      { title: "added", steps: [{ id: "s1", kind: "prompt", prompt: "hi" }] },
+    ],
+    ["PATCH", "/cases/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx", { title: "renamed" }],
+    [
+      "POST",
+      "/cases/batch",
+      {
+        cases: [
+          {
+            title: "added",
+            steps: [{ id: "s1", kind: "prompt", prompt: "hi" }],
+          },
+        ],
+      },
+    ],
+    [
+      "POST",
+      "/environments",
+      { environmentId: "js7abc0def1ghj2klm3nop4qrs5tuv6w" },
+    ],
+    ["DELETE", "/cases/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx", undefined],
+    ["POST", "/cases/generate", { mode: "normal" }],
+    ["POST", "/cases/import", { content: "# Case 1\nSearch for coffee." }],
+    ["POST", "/authoring/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/commit", {}],
+  ] as const)(
+    "answers 404 on %s %s for a CI-owned suite in another project",
+    async (method, route, body) => {
+      const otherProject = "proj2xxxxxxxxxxxxxxxxxxxxxxxxxxx";
+      convexQueryMock.mockImplementation((name: string) => {
+        if (name === "testSuites:getTestSuite")
+          return Promise.resolve({ ...CI_SUITE, projectId: otherProject });
+        if (name === "testSuites:getTestCase")
+          return Promise.resolve({ ...CASE_DOC, projectId: otherProject });
+        if (name === "evalAuthoringState:status")
+          return Promise.resolve({
+            jobId: "job",
+            projectId: otherProject,
+            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+            source: "generation",
+            status: "completed",
+          });
+        return defaultQueryImpl(name);
+      });
+      const res = await request(
+        method,
+        `${SUITE_PATH}${route}`,
+        body ? { ...body } : undefined,
+      );
+      expect(res.status).toBe(404);
+      expect(convexMutationMock).not.toHaveBeenCalled();
+      expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still maps a refusal that reaches Convex to the same 409", async () => {
+    // The route's copy of the predicate said "writable" (a plain UI suite)
+    // but the platform refused anyway — a new locked action, or a predicate
+    // this copy lags behind. The backend stays the guard, and its refusal
+    // must land as the same 409 status and reason, not a 500.
+    convexQueryMock.mockImplementation((name: string) =>
+      defaultQueryImpl(name),
+    );
+    convexMutationMock.mockImplementation(() => {
+      throw ciOwnedRefusal();
+    });
+    const res = await request(
+      "PATCH",
+      "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+      { name: "renamed" },
+    );
+    expect(res.status).toBe(409);
+    const json = (await res.json()) as {
+      code?: string;
+      message?: string;
+      details?: { reason?: string; hint?: string };
+    };
+    expect(json.code).toBe("CONFLICT");
+    expect(json.details?.reason).toBe("CI_OWNED_SUITE_READ_ONLY");
+    expect(json.message).toMatch(/duplicate/i);
+    // No file-sync hint: this path cannot tell whether a marker could work.
+    expect(json.details).not.toHaveProperty("hint");
+    expect(convexMutationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards the platform's SDK-suite copy without a hint", async () => {
+    convexQueryMock.mockImplementation((name: string) =>
+      defaultQueryImpl(name),
+    );
+    convexMutationMock.mockImplementation(() => {
+      throw Object.assign(new Error("ci owned"), {
+        data: {
+          code: "CI_OWNED_SUITE_READ_ONLY",
+          action: "suite.edit",
+          message:
+            "This suite was created by the MCPJam SDK and has no suite file " +
+            "to declare. Report changes through the SDK, or duplicate the " +
+            "suite to get an editable copy.",
+        },
+      });
+    });
+    const res = await request("PATCH", SUITE_PATH, { name: "renamed" });
+    expect(res.status).toBe(409);
+    const json = (await res.json()) as {
+      message?: string;
+      details?: { reason?: string };
+    };
+    expect(json.details?.reason).toBe("CI_OWNED_SUITE_READ_ONLY");
+    expect(json.message).toMatch(/created by the MCPJam SDK/);
+    expect(json.details).not.toHaveProperty("hint");
+  });
 });
 
 // =============================================================================
@@ -4970,6 +5710,21 @@ describe("v1 eval-edit — CI-owned suites", () => {
 describe("eval vocabulary negotiation", () => {
   const SUITE_PATH =
     "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx";
+
+  // Its own setup: this block used to inherit whatever mocks the previous
+  // describe's last test left behind.
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.CONVEX_URL = "https://convex.example.com";
+    process.env.CONVEX_HTTP_URL = "https://convex-http.example.com";
+    validateGuestTokenMock.mockResolvedValue({ valid: false });
+    convexQueryMock.mockImplementation((name: string) =>
+      defaultQueryImpl(name),
+    );
+    convexMutationMock.mockImplementation((name: string, args?: any) =>
+      defaultMutationImpl(name, args),
+    );
+  });
 
   const updateArgs = () =>
     convexMutationMock.mock.calls.find(

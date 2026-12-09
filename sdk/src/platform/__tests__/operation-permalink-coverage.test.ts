@@ -55,6 +55,8 @@ const ROUTE_DEBT_ALLOWLIST: Readonly<Record<string, string>> = {
   get_swarm: "swarms/definitions/:swarmId",
   create_swarm: "swarms/definitions/:swarmId",
   update_swarm: "swarms/definitions/:swarmId",
+  // A mock's sign-ins: shown only on a climb's page, which a mock does not name.
+  list_mock_sign_ins: "servers/:mockId/sign-ins",
   // Cloud Skills: the /skills surface selects a skill as component state.
   list_project_skills: "skills/:skillId",
   get_project_skill: "skills/:skillId",
@@ -79,6 +81,11 @@ const ROUTE_DEBT_ALLOWLIST: Readonly<Record<string, string>> = {
     "organizations/:organizationId/observability/:destinationId",
   list_trace_destination_backfills:
     "organizations/:organizationId/observability/:destinationId",
+  // Export destinations have no page in the app yet.
+  list_export_destinations:
+    "organizations/:organizationId/export-destinations/:destinationId",
+  get_export_destination:
+    "organizations/:organizationId/export-destinations/:destinationId",
 };
 
 const VALID_REASONS: ReadonlySet<PlatformNoPermalinkReason> = new Set([

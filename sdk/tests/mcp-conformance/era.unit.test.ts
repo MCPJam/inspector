@@ -25,14 +25,18 @@ import { runTransportChecks } from "../../src/mcp-conformance/checks/transport.j
 
 const SERVER_URL = "http://127.0.0.1:9/mcp";
 
-function jsonRpcErrorResponse(): Response {
+/**
+ * `-32601` for the unknown method. 200 is what a 2025 server sends; a
+ * 2026-07-28 server MUST send it on 404.
+ */
+function jsonRpcErrorResponse(status = 200): Response {
   return new Response(
     JSON.stringify({
       jsonrpc: "2.0",
       id: 99,
       error: { code: -32601, message: "Method not found" },
     }),
-    { status: 200, headers: { "content-type": "application/json" } }
+    { status, headers: { "content-type": "application/json" } }
   );
 }
 
@@ -102,26 +106,49 @@ describe("CHECK_ERAS map", () => {
       "server-initialize",
       "ping",
       "logging-set-level",
+      "late-cancellation-tolerated",
       "server-sse-polling-session",
       "server-sse-streams-functional",
       "notification-post-accepted",
       "get-stream-or-405",
       "session-id-visible-ascii",
-      "localhost-host-rebinding-rejected",
-      "localhost-host-valid-accepted",
     ];
     const bothEras: MCPCheckId[] = [
+      "meta-key-prefix-format",
+      "meta-key-prefix-label-chars",
       "capabilities-consistent",
+      "messages-utf8-encoded",
+      "meta-key-prefix-label-edges",
+      "meta-key-name-edges",
+      "logging-capability-declared",
+      // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
+      "localhost-host-rebinding-rejected",
       "post-response-content-type",
       "tools-list",
       "tools-input-schemas-valid",
       "prompts-list",
+      "prompt-embedded-resource-uri-valid",
+      "prompt-embedded-resource-text-or-blob",
+      "prompt-embedded-resource-mime-type",
+      "prompt-image-data-base64",
+      "prompt-audio-data-base64",
+      "prompt-image-mime-type-valid",
+      "prompt-audio-mime-type-valid",
       "resources-list",
+      "resource-uri-valid",
+      "resource-custom-uri-scheme-rfc3986",
       "completion-complete",
+      "completions-capability-declared",
       "protocol-invalid-method-error",
+      "error-response-echoes-request-id",
+      "progress-values-increase",
+      "progress-token-from-active-request",
+      "progress-only-while-in-progress",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
       "wire-schema-valid",
+      // Named `modern-`, but its MUST is in 2025-06-18 and 2025-11-25 too.
+      "modern-tool-output-schema-conformant",
     ];
     // Modern-only ids are USUALLY prefixed `modern-`; the SEP-2243 declaration
     // check is not, because it belongs to the tools family and reads as one of
@@ -131,7 +158,9 @@ describe("CHECK_ERAS map", () => {
       "tools-x-mcp-header-declarations-valid",
     ];
     const modernOnly = [
-      ...MCP_CHECK_IDS.filter((id) => id.startsWith("modern-")),
+      ...MCP_CHECK_IDS.filter(
+        (id) => id.startsWith("modern-") && !bothEras.includes(id)
+      ),
       ...modernOnlyExplicit,
     ];
 
@@ -179,9 +208,14 @@ describe("modern checks on a legacy run", () => {
     }) as unknown as typeof fetch;
 
     const config = normalize({ fetchFn });
+    // The output-schema check is left out: it runs on the 2025 revisions.
+    // The handshake and declared-list checks are client-backed, not raw.
     const modernIds = MCP_CHECK_IDS.filter(
       (id): id is MCPCheckId =>
-        id.startsWith("modern-") && id !== "modern-client-handshake"
+        id.startsWith("modern-") &&
+        id !== "modern-client-handshake" &&
+        id !== "modern-declared-list-answered" &&
+        CHECK_ERAS[id].length === 1
     );
     const results = await runModernChecks(
       { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
@@ -196,7 +230,7 @@ describe("modern checks on a legacy run", () => {
     }
   });
 
-  it("the three subscription checks skip — never fail — when nothing is subscribable", async () => {
+  it("the subscription checks skip — never fail — when nothing is subscribable", async () => {
     const methods: string[] = [];
     const fetchFn = (async (_url: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { method: string };
@@ -223,7 +257,7 @@ describe("modern checks on a legacy run", () => {
       new Set<MCPCheckId>([
         "modern-subscription-ack-precedes-notifications",
         "modern-subscription-filter-and-tagging",
-        "modern-subscription-graceful-close",
+        "modern-no-requests-on-listen-stream",
       ])
     );
 
@@ -297,7 +331,7 @@ describe("runProtocolChecks — era-aware invalid-method probe", () => {
     const calls: Array<RequestInit | undefined> = [];
     const fetchFn = (async (_url: unknown, init?: RequestInit) => {
       calls.push(init);
-      return jsonRpcErrorResponse();
+      return jsonRpcErrorResponse(404);
     }) as unknown as typeof fetch;
 
     const config = normalize({ fetchFn, protocolVersion: "2026-07-28" });
@@ -434,21 +468,19 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
     expect(requests).toEqual(["POST"]);
   });
 
-  it("localhost security checks skip before any socket is opened", async () => {
+  it("reports a connection error on the modern Origin probe as could not run", async () => {
+    // SERVER_URL is a closed local port, so the probe is refused at once.
     const config = normalize({ protocolVersion: "2026-07-28" });
-    const selected = new Set<MCPCheckId>([
-      "localhost-host-rebinding-rejected",
-      "localhost-host-valid-accepted",
-    ]);
     const results = await runSecurityChecks(
       { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
-      selected
+      new Set<MCPCheckId>(["localhost-host-rebinding-rejected"])
     );
 
-    expect(results).toHaveLength(2);
-    for (const result of results) {
-      expect(result.status).toBe("skipped");
-      expect(result.error?.message).toMatch(/Not applicable to the modern era/);
-    }
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { probeError: expect.stringContaining("ECONNREFUSED") },
+    });
   });
 });

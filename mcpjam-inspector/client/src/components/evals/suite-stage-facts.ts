@@ -265,7 +265,7 @@ function connectionServerLines(
     const auth = server.useXaa
       ? "Cross-App Access"
       : server.useOAuth
-        ? "OAuth — Bearer added at run time"
+        ? "OAuth (bearer token added at run time)"
         : server.hasBearerToken
           ? "Stored bearer token"
           : "None";
@@ -285,12 +285,12 @@ function connectionServerLines(
         names.length > 0
           ? names.join(", ")
           : server.hasHeaders
-            ? "Stored headers — names on the server page"
+            ? "Stored headers (see names on the server page)"
             : "None",
       tone: names.length > 0 || server.hasHeaders ? "set" : "empty",
       ...(overrideNames.length > 0 && isHosted
         ? {
-            note: `This client overrides ${overrideNames.join(", ")} — not applied to eval runs`,
+            note: `This client overrides ${overrideNames.join(", ")}. These overrides do not apply to eval runs`,
           }
         : {}),
     });
@@ -318,7 +318,7 @@ function connectionServerLines(
       tone: "set",
       ...(typeof stored === "number" && stored !== effective.ms
         ? {
-            note: `This server sets ${formatTimeoutMs(stored)} — eval runs use the client's value`,
+            note: `This server sets ${formatTimeoutMs(stored)}. Eval runs use the client's value`,
           }
         : {}),
     });
@@ -397,8 +397,8 @@ function discoveryHostLines(input: StageFactsTargetInput): StageFactLine[] {
       id: "progressiveDiscovery",
       label: "Progressive discovery",
       value: policy.progressiveDiscoveryEnabled
-        ? "On — search_mcp_tools / load_mcp_tools"
-        : "Off — full tool list each turn",
+        ? "On: search_mcp_tools / load_mcp_tools"
+        : "Off: full tool list each turn",
       tone: "set",
     },
     {
@@ -451,7 +451,7 @@ export function buildSuiteStageFacts(
     const unavailable = {
       state: "unavailable" as const,
       message:
-        "This client no longer exists — pick another under Where it runs",
+        "This client no longer exists. Pick another under Clients and models.",
       link: hostLink,
     };
     return { connection: unavailable, discovery: unavailable };

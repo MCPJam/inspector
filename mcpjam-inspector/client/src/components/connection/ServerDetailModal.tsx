@@ -1,4 +1,3 @@
-import { useSettingsLaunchObservation } from "@/lib/use-extension-launch-health";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { SettingsDialogPresentationProvider, useSettingsDialogPresentation } from "../host-workspace/settings-dialog-presentation";
 import { ServerSettingsPanel } from "../host-workspace/ServerSettingsPanel";
@@ -45,6 +44,7 @@ export type { ServerDetailTab } from "./hooks/use-server-detail-controller";
 interface ServerDetailModalProps extends ServerDetailControllerOptions {
   /** A project server; see {@link PluginServerDetailModalProps} for a plugin's. */
   plugin?: undefined;
+  trigger?: HTMLElement | null;
   /** Project default XAA test identity — shown as override placeholders. */
   projectXaaDefaultIdentity?: { subject: string; email: string } | null;
 }
@@ -101,12 +101,6 @@ function PluginServerDetailModal({
   const settings = useServerSettingsAvailability(
     isOpen ? extensionSettingsScope : null,
     plugin.serverId
-  );
-  const settingsLaunch = useSettingsLaunchObservation(
-    JSON.stringify([extensionSettingsScope, plugin.serverId]),
-    extensionLaunchProfile ?? "chatgpt",
-    isOpen && !!extensionSettingsScope,
-    settings.failed,
   );
   return (
     <Dialog
@@ -199,7 +193,6 @@ function PluginServerDetailModal({
                     serverId={plugin.serverId}
                     serverName={plugin.serverName}
                     launchProfile={extensionLaunchProfile}
-                    launchObservation={settingsLaunch}
                   />
                 )}
               </div>
@@ -213,6 +206,7 @@ function PluginServerDetailModal({
 
 function ProjectServerDetailModal({
   onClose,
+  trigger,
   projectXaaDefaultIdentity = null,
   ...options
 }: ServerDetailModalProps) {
@@ -254,7 +248,13 @@ function ProjectServerDetailModal({
         // keeps the dialog off both screen edges below 640px.
         className="notranslate sm:max-w-2xl max-h-[85vh] flex flex-col outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0"
         onOpenAutoFocus={(event) => {
-          event.preventDefault();
+          if (!trigger) event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (trigger?.isConnected) {
+            event.preventDefault();
+            trigger.focus();
+          }
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
@@ -368,9 +368,17 @@ function ProjectServerDetailModal({
                 </TabsContent>
               )}
 
-              <TabsContent value="tools-metadata" className={overlayTabClass}>
-                <div className="pl-1 pr-6">
-                  <ServerToolsTabBody controller={controller} />
+              <TabsContent
+                value="tools-metadata"
+                className="mt-0 flex-none absolute inset-0 overflow-hidden bg-background"
+              >
+                <div
+                  className="h-full min-h-0 max-h-[60vh] overflow-hidden pl-1 pr-6 max-[639px]:overflow-y-auto"
+                >
+                  <ServerToolsTabBody
+                    controller={controller}
+                    presentation="table-inspector"
+                  />
                 </div>
               </TabsContent>
 

@@ -6,9 +6,8 @@ import {
 } from "@/lib/host-config-field-schema";
 import type { HostListItem } from "@/hooks/useClients";
 import { getSupportLevel, isSupportField } from "./support-level";
+import { CANIUSE_EXTENSION_ROWS } from "./caniuse-extension-probes";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
-
-export const CANIUSE_LAST_VERIFIED_DATE = "2026-08-14";
 
 export const PUBLIC_CAN_I_USE_INLINE_PRESET_IDS = [
   // Ranked order for the caniuse chip row. Grouped by vendor — the two
@@ -62,8 +61,11 @@ export interface CaniuseCapability {
   field: HostConfigFieldDef;
 }
 
-/** A public capability page can say "not yet measured" without treating it as a failure. */
-export type CaniuseSupportLevel = SupportLevel | "unknown";
+/**
+ * A public capability page's level. `untested` lets it say "not yet measured"
+ * without treating it as a failure; it is the same level the chips use.
+ */
+export type CaniuseSupportLevel = SupportLevel;
 
 function toKebab(input: string): string {
   return input
@@ -180,11 +182,21 @@ export function clientCompareFieldsWithData(
   );
 }
 
-export const CANIUSE_CAPABILITIES: ReadonlyArray<CaniuseCapability> =
-  PUBLIC_CAN_I_USE_FIELDS.map((field) => ({
+/**
+ * The MCP extension rows (Tasks, Skills over MCP, Events, Client Credentials).
+ * Always listed, even before any client is probed: an untested row is the
+ * point of the page until the probes run, and every cell says so.
+ */
+export const CANIUSE_EXTENSIONS: ReadonlyArray<CaniuseCapability> =
+  CANIUSE_EXTENSION_ROWS;
+
+export const CANIUSE_CAPABILITIES: ReadonlyArray<CaniuseCapability> = [
+  ...PUBLIC_CAN_I_USE_FIELDS.map((field) => ({
     slug: slugForField(field),
     field,
-  }));
+  })),
+  ...CANIUSE_EXTENSIONS,
+];
 
 const capabilitiesBySlug = new Map<string, CaniuseCapability>();
 const capabilitiesByFieldId = new Map<string, CaniuseCapability>();
@@ -261,15 +273,13 @@ export function getCaniuseSupportLevel(
       field.id === "eventsDeliveryModes" ||
       // A catalog row reads `undefined` for an app or image value its probe
       // did not measure (see `untestedCatalogAppValue`), rather than the
-      // client style's default. The CSP subtype rows keep their own reading.
-      (field.id.startsWith("appsCap.") &&
-        !field.id.startsWith("appsCap.cspConnectDomains.") &&
-        !field.id.startsWith("appsCap.cspResourceDomains.")) ||
+      // client style's default. Missing resolved CSP subtypes are untested too.
+      field.id.startsWith("appsCap.") ||
       field.id.startsWith("modelVisibleMcpToolResults.") ||
       field.id.startsWith("mcpToolResultImageRendering")) &&
     field.read(config) === undefined
   ) {
-    return "unknown";
+    return "untested";
   }
   const level = getSupportLevel(field, config);
   if (level !== null) return level;
@@ -278,7 +288,7 @@ export function getCaniuseSupportLevel(
   if (field.kind.kind === "boolean" && field.read(config) === undefined) {
     return "neutral";
   }
-  return "unknown";
+  return "untested";
 }
 
 // Rows that describe a sandboxing choice rather than a feature a client can
@@ -303,7 +313,9 @@ export function getCaniuseSupportLabel(
     case "neutral":
     case "unsupported":
       return "Not supported";
-    case "unknown":
+    case "beta":
+      return "Beta";
+    case "untested":
       return "Not yet tested";
   }
 }

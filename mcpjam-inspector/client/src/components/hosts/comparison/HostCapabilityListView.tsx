@@ -36,6 +36,7 @@ interface HostCapabilityListViewProps {
 const GROUPS: ReadonlyArray<{ level: SupportLevel; title: string }> = [
   { level: "supported", title: "Supported" },
   { level: "partial", title: "Partial" },
+  { level: "beta", title: "Behind a flag" },
   { level: "neutral", title: "Off / absent" },
 ];
 
@@ -133,6 +134,8 @@ function HostListColumn({
       partial: [],
       neutral: [],
       unsupported: [],
+      beta: [],
+      untested: [],
     };
     for (const f of fields) {
       const level = getSupportLevel(f, subject.config);

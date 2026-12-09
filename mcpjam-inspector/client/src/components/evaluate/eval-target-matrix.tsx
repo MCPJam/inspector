@@ -16,12 +16,14 @@ import {
   emptyModelSelection,
   modelSelectionForHost,
   type ModelSelection,
+  type ModelTarget,
 } from "@/components/environment-composer/environment-stack";
 import { modelTargetLabel } from "@/lib/environment-label";
 
 import type { HostListItem } from "@/hooks/useClients";
 import { clientDisplayName } from "@/lib/client-display-name";
-import { EvalModelChoices } from "./eval-model-choices";
+import { EvalModelChoices, type EvalModelEdit } from "./eval-model-choices";
+import type { ModelDefinition } from "@/shared/types";
 
 type TargetMatrixHost = Pick<
   HostListItem,
@@ -121,6 +123,9 @@ export function EvalTargetMatrix({
   hosts,
   modelSelection,
   modelSelectionsByHost,
+  inheritedModels,
+  inheritedOverrides,
+  unreadableClients,
   availableModels,
   maxTargets,
   projectId,
@@ -138,6 +143,9 @@ export function EvalTargetMatrix({
   hosts: readonly TargetMatrixHost[];
   modelSelection: ModelSelection | undefined;
   modelSelectionsByHost?: Record<string, ModelSelection>;
+  inheritedModels?: Record<string, ModelDefinition | null>;
+  inheritedOverrides?: Record<string, ModelTarget | undefined>;
+  unreadableClients?: readonly string[];
   availableModels: readonly TargetMatrixModel[];
   singleClient?: boolean;
   /** Custom models cell. `harness` is the row client's harness target, for
@@ -153,7 +161,11 @@ export function EvalTargetMatrix({
   hideHeading?: boolean;
   modelsEditable: boolean;
   onHostsChange: (hostIds: string[]) => void;
-  onModelSelectionChange: (hostId: string, selection: ModelSelection) => void;
+  onModelSelectionChange: (
+    hostId: string,
+    selection: ModelSelection,
+    edit?: EvalModelEdit,
+  ) => void;
   onRemoveClient: (hostId: string) => void;
 }) {
   const reduceMotion = useReducedMotion();
@@ -199,7 +211,7 @@ export function EvalTargetMatrix({
       {!hideHeading && (
         <div className="space-y-1">
           <h2 id="where-it-runs-heading" className="text-sm font-medium">
-            Where it runs{" "}
+            Clients and models{" "}
             <span className="ml-1 text-destructive" aria-hidden="true">
               *
             </span>
@@ -283,11 +295,14 @@ export function EvalTargetMatrix({
                       },
                       row.hostId,
                     )}
-                    onChange={(selection) =>
-                      onModelSelectionChange(row.hostId, selection)
+                    onChange={(selection, edit) =>
+                      onModelSelectionChange(row.hostId, selection, edit)
                     }
                     disabled={disabled}
                     testId={`create-suite-model-${row.hostId}`}
+                    inheritedModel={inheritedModels?.[row.hostId]}
+                    inheritedOverride={Boolean(inheritedOverrides?.[row.hostId])}
+                    inheritedUnavailable={unreadableClients?.includes(row.hostId)}
                     defaultModelId={
                       hosts.find((host) => host.hostId === row.hostId)?.modelId
                     }
@@ -397,16 +412,22 @@ function EvalModelPicker({
   disabled,
   testId,
   defaultModelId,
+  inheritedModel,
+  inheritedOverride,
+  inheritedUnavailable,
   harness,
 }: {
   harness?: HarnessModelTarget | null;
   projectId: string;
   value: ModelSelection;
-  onChange: (value: ModelSelection) => void;
+  onChange: (value: ModelSelection, edit?: EvalModelEdit) => void;
   disabled: boolean;
   inModal?: boolean;
   testId: string;
   defaultModelId?: string;
+  inheritedModel?: ModelDefinition | null;
+  inheritedOverride?: boolean;
+  inheritedUnavailable?: boolean;
 }) {
   const {
     availableModels,
@@ -423,6 +444,9 @@ function EvalModelPicker({
         disabled,
         testId,
         defaultModelId,
+        inheritedModel,
+        inheritedOverride,
+        inheritedUnavailable,
         availableModels,
         harnessTargets: [harness],
         requireOrgKeys,

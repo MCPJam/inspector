@@ -103,6 +103,317 @@
     }
   ],
   "paths": {
+    "/chat-sessions/turns/{turnId}/inputs": {
+      "get": {
+        "operationId": "getChatTurnInputs",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Read API turn inputs",
+        "description": "Read the current form round and its requested schemas using the project API key that started the turn. Use the turn ID returned by the opted-in chat message, not the chat session ID. Form input is available for a saved hosted Codex client using the MCPJam-managed relay and an MCP 2026-07-28 server that requests form input.",
+        "parameters": [
+          {
+            "name": "turnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The operation is resuming or has reached a terminal state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnInputState"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The turn has a pending form or a saved result awaiting delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnInputState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The turn has no form checkpoint available to this key. A different key from the same owner also receives 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "operationId": "respondToChatTurnInput",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Respond to an API turn input",
+        "description": "Use the initiating project API key. Send the current round and an answer object for every form key returned by the read operation. An invalid answer leaves the form pending so you can correct it. After acceptance, repeat the same round, response key, and answers when retrying the response. If the MCP server requests another round, read that round before answering. An indeterminate outcome means the operation may have run. Verify its outcome before attempting a new turn.",
+        "parameters": [
+          {
+            "name": "turnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatTurnInputResponse"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The completed turn or the current form state, including expiry and indeterminate outcomes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatTurn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatTurnInputState"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The next form, a delivery still pending, or a subsequent tool approval.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatTurnInputState"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatTurnApprovalState"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "The turn has no form checkpoint available to this key. A different key from the same owner also receives 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The saved form rejected the answers (`details.reason: FORM_RESPONSE_INVALID`), the round or idempotent retry conflicts, or the continuation is unavailable. Read the inputs for the current state, then correct an invalid answer and resubmit the same round.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/FeatureNotSupported"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/ServerUnreachable"
+          },
+          "504": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        }
+      }
+    },
+    "/chat-sessions/turns/{turnId}/approvals": {
+      "get": {
+        "operationId": "getChatTurnApprovals",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Read API turn approvals",
+        "description": "Read the current state and sanitized arguments using the initiating project API key.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turnId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The approval state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnApprovalState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`details.reason` is one of `TURN_IN_PROGRESS` (another turn holds this session's lease; retry after `details.retryAfterMs`), `CONTINUATION_NOT_ALLOWED`, or `SESSION_VERSION_CONFLICT`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "operationId": "respondToChatTurnApproval",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Respond to an API turn approval",
+        "description": "Use the initiating project API key. A duplicate response returns the recorded state. A conflicting answer receives HTTP 409.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turnId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatTurnApprovalDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The current approval state or completed turn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatTurnApprovalState"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatTurn"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The turn is waiting for decisions or for supported form input, or is continuing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/ChatTurnApprovalState" },
+                    { "$ref": "#/components/schemas/ChatTurnInputState" }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`details.reason` is one of `TURN_IN_PROGRESS` (another turn holds this session's lease; retry after `details.retryAfterMs`), `CONTINUATION_NOT_ALLOWED`, or `SESSION_VERSION_CONFLICT`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
       "/projects/{projectId}/eval-ingest/pay-iteration": {
         "post": {
           "operationId": "payEvalIteration",
@@ -1407,7 +1718,7 @@
         "operationId": "createEvalRun",
         "tags": ["Eval runs"],
         "summary": "Create an eval run (async)",
-        "description": "Creates a suite run from an existing `suiteId` (rerun) and/or inline `tests`, then **detaches execution and responds `202` immediately** with the `runId`. Validation and quota errors surface on this request; poll `GET /eval-runs/{runId}` for progress. The run appears live in the hosted UI Runs tab, tagged `source: \"api\"`.\n\nA bare `suiteId` with no inline tests reruns the suite as configured. Per-organization concurrency is capped (default 2 concurrent runs); exceeding it returns `429` with `details.reason: \"CONCURRENT_RUN_LIMIT\"`.\n\nFor a suite with attached project environments, pass `environmentId` to choose which one the run uses; the `202` echoes the resolved `environment` triple, and `GET /eval-runs/{runId}` reports the same triple for the life of the run.\n\nTo make the run readable as something more specific than `API` in the Runs table, send `x-mcpjam-launcher` (and `x-mcpjam-ci` from a CI job). Both are labels: `source` is stamped `api` either way.",
+        "description": "Creates a suite run from an existing `suiteId` (rerun) and/or inline `tests`, then **detaches execution and responds `202` immediately** with the `runId`. Validation and quota errors surface on this request; poll `GET /eval-runs/{runId}` for progress. The run appears live in the hosted UI Runs tab, tagged `source: \"api\"`.\n\nA bare `suiteId` with no inline tests reruns the suite as configured. Per-organization concurrency is capped (default 2 concurrent runs); exceeding it returns `429` with `details.reason: \"CONCURRENT_RUN_LIMIT\"`.\n\nIf the suite is CI-owned (see `EvalSuiteDetail.managedBy`), these launches return `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"` before any server connects, even when they would leave the suite unchanged:\n\n- Inline `tests` without `suiteRerun: true`, in a project environment or not.\n- `refreshSnapshot` outside a project environment, on a rerun too.\n\nOther launches save nothing to the suite and run as usual. This route takes no `declaredSuiteId`, so the suite-file exception does not apply: a launch from the suite file is refused the same way if it is one of these.\n\nFor a suite with attached project environments, pass `environmentId` to choose which one the run uses; the `202` echoes the resolved `environment` triple, and `GET /eval-runs/{runId}` reports the same triple for the life of the run.\n\nTo make the run readable as something more specific than `API` in the Runs table, send `x-mcpjam-launcher` (and `x-mcpjam-ci` from a CI job). Both are labels: `source` is stamped `api` either way.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -1500,6 +1811,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -2563,7 +2877,7 @@
         },
         "tags": ["Eval runs"],
         "summary": "Enable, repoint, or disable a suite's schedule",
-        "description": "A schedule fires exactly ONE run per interval, so an environment-based suite must pin exactly one of its attached environments. Omitting `environmentId` on a single-environment suite means that environment; omitting it on a multi-environment suite is a VALIDATION_ERROR. Disabling preserves the existing pin. Responds with the full updated suite.",
+        "description": "A schedule fires exactly ONE run per interval, so an environment-based suite must pin exactly one of its attached environments. Omitting `environmentId` on a single-environment suite means that environment; omitting it on a multi-environment suite is a VALIDATION_ERROR. Disabling preserves the existing pin. Responds with the full updated suite.\n\nOn a CI-owned suite (see `EvalSuiteDetail.managedBy`), this returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. The exception is a suite-file sync that sends the suite's own declared id as `declaredSuiteId`. Any other id gets the same `409`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -3537,7 +3851,7 @@
         "operationId": "attachEvalSuiteEnvironment",
         "tags": ["Eval suites"],
         "summary": "Attach one environment to a suite (atomic append)",
-        "description": "APPEND one project environment to the suite's attachments, if it is not already there.\n\nDistinct from `PATCH /eval-suites/{suiteId}` with `environmentIds`, which REPLACES the whole list. Use this route to add one environment without detaching an environment that another caller attached at the same time.\n\nIdempotent: attaching an already-attached environment reports `attached: false` and changes nothing, which is what lets a retried launch converge instead of erroring. Subject to the same cap, membership and schedule-pin rules as the replace door: growing a single-environment suite to two is exactly the edit that strands an enabled unpinned schedule.",
+        "description": "APPEND one project environment to the suite's attachments, if it is not already there.\n\nDistinct from `PATCH /eval-suites/{suiteId}` with `environmentIds`, which REPLACES the whole list. Use this route to add one environment without detaching an environment that another caller attached at the same time.\n\nIdempotent: attaching an already-attached environment reports `attached: false` and changes nothing, which is what lets a retried launch converge instead of erroring. Subject to the same cap, membership and schedule-pin rules as `PATCH` with `environmentIds`: growing a single-environment suite to two is exactly the edit that strands an enabled unpinned schedule.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`, even for an environment it already has. This route takes no `declaredSuiteId`. To change a CI-owned suite's environments from its suite file, send the full list as `environmentIds` to `PATCH /eval-suites/{suiteId}` with `declaredSuiteId`. That call replaces the list instead of appending to it.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -3584,6 +3898,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -3966,7 +4283,7 @@
         },
         "tags": ["Eval runs"],
         "summary": "Update an eval suite's settings",
-        "description": "Partial update: omitted fields are left as they are. `environmentIds` is tri-state: a non-empty array sets/replaces, `null` clears (reverting the suite to legacy config), and `[]` is rejected rather than silently treated as a clear. Responds with the full updated suite.",
+        "description": "Partial update: omitted fields are left as they are. `environmentIds` is tri-state: a non-empty array sets/replaces, `null` clears (reverting the suite to legacy config), and `[]` is rejected rather than silently treated as a clear. Responds with the full updated suite.\n\nOn a CI-owned suite (see `EvalSuiteDetail.managedBy`), this returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`, even when the request would change nothing. The exception is a suite-file sync that sends the suite's own declared id as `declaredSuiteId`. Any other id gets the same `409`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -4032,7 +4349,7 @@
         "operationId": "deleteEvalSuite",
         "tags": ["Eval runs"],
         "summary": "Delete an eval suite",
-        "description": "Deletes the suite and its cases. Past runs are not deleted.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) can be deleted too. The next suite-file sync or SDK report creates it again.",
+        "description": "Deletes the suite and its cases. Past runs are not deleted.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) can be deleted too, so `declaredSuiteId` is accepted here but changes nothing. The next suite-file sync or SDK report creates the suite again.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -4140,7 +4457,7 @@
         },
         "tags": ["Eval runs"],
         "summary": "Create an eval case",
-        "description": "Adds one case to the suite. Both `title` and a non-empty `steps` array are required: `steps` is optional on the shared case shape so PATCH can be partial, but a case persisted without executable steps could never run. When `models` is omitted the suite's configured model is used.",
+        "description": "Adds one case to the suite. Both `title` and a non-empty `steps` array are required: `steps` is optional on the shared case shape so PATCH can be partial, but a case saved without executable steps could never run. When `models` is omitted the suite's configured model is used.\n\nOn a CI-owned suite (see `EvalSuiteDetail.managedBy`), this returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. The exception is a suite-file sync that sends the suite's own declared id as `declaredSuiteId`. Any other id gets the same `409`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -4232,7 +4549,7 @@
         },
         "tags": ["Eval runs"],
         "summary": "Create several eval cases",
-        "description": "Adds up to 100 cases to the suite in one call: the bulk form of the single create, and the way to import a suite or convert a repo's test files without a round trip per case. Every entry needs a `title` and a non-empty `steps` array. Cases are validated together and reported individually: a `failed` entry does not roll back its committed siblings, so the response is `201` even when some entries were refused. Read `failed` rather than branching on the status alone. Send an `Idempotency-Key` header to make a retry land on the same rows.",
+        "description": "Adds up to 100 cases to the suite in one call: the bulk form of the single create, and the way to import a suite or convert a repo's test files without a round trip per case. Every entry needs a `title` and a non-empty `steps` array. Cases are validated together and reported individually: a `failed` entry does not roll back its committed siblings, so the response is `201` even when some entries were refused. Read `failed` rather than branching on the status alone. Send an `Idempotency-Key` header to make a retry land on the same rows.\n\nOn a CI-owned suite (see `EvalSuiteDetail.managedBy`), this returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. The exception is a suite-file sync that sends the suite's own declared id as `declaredSuiteId`. Any other id gets the same `409`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -4337,6 +4654,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimited"
           },
@@ -4357,7 +4677,7 @@
         },
         "tags": ["Eval runs"],
         "summary": "Generate eval cases from the suite's tools",
-        "description": "Discovers the suite's server tools over a live MCP connection, generates cases against them, and persists them: the only edit route that connects to a server. Synchronous: connect, generate, persist, disconnect, respond.\n\nThe authoring model is on MCPJam: **no customer credits are consumed.** The call still counts against the organization's daily generation quota, and against MCPJam's own daily budget for generation, so it can be refused with `429 RATE_LIMITED` and a `Retry-After`. `details.canTopUp` is `false`: wait until `Retry-After` rather than topping up or retrying in a loop.\n\nAn environment-based suite generates against that environment's closed server set, so the cases match the tools its runs will actually see.\n\nPass `x-mcpjam-idempotency-key` to make a retry safe: drafts are recorded BEFORE any case is persisted, so a replay reuses them instead of taking a second slice of the daily quota, and each case is persisted under a derived per-item key so the loop is resumable.",
+        "description": "Discovers the suite's server tools over a live MCP connection, generates cases against them, and saves them to the suite. Synchronous: connect, generate, save, disconnect, respond.\n\nThe authoring model is on MCPJam: **no customer credits are consumed.** The call still counts against the organization's daily generation quota, and against MCPJam's own daily budget for generation, so it can be refused with `429 RATE_LIMITED` and a `Retry-After`. `details.canTopUp` is `false`: wait until `Retry-After` rather than topping up or retrying in a loop.\n\nAn environment-based suite generates against that environment's closed server set, so the cases match the tools its runs will actually see.\n\nPass `x-mcpjam-idempotency-key` to make a retry safe: drafts are recorded BEFORE any case is saved, so a replay reuses them instead of taking a second slice of the daily quota, and each case is saved under a derived per-item key so the loop is resumable.\n\nOn a CI-owned suite (see `EvalSuiteDetail.managedBy`), this returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"` before connecting to any server. This route takes no `declaredSuiteId`, so a suite file cannot use it either.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -4437,7 +4757,7 @@
         "operationId": "importEvalCases",
         "tags": ["Eval runs"],
         "summary": "Author eval cases from a document",
-        "description": "The sibling of `cases/generate`: generation invents cases from the suite's tools, import reads them out of something a person already wrote: a test plan, a spreadsheet of scenarios, a JSON export. MCPJam's own model turns the document into full cases (ordered steps, tool calls, assertions), so the caller does not have to guess the case shape. No format is declared: the model reads the document's shape itself, so Markdown, JSON, CSV and plain notes all work.\n\n**Spends the organization's credits**, unlike generation, which is on MCPJam. Pass an idempotency key so a retry replays the same job instead of authoring (and billing) the document twice.\n\nLike `cases/generate`, this discovers the suite's tools over a live MCP connection first, so the authored cases are grounded in tools the suite can actually call.\n\nAnswers `200` when the job finishes inside the wait window and `202` with a `jobId` when it does not. Poll the job, then commit it. A case the commit could not write comes back under `skipped`, with a `reviewUrl` that opens the app on exactly those drafts.",
+        "description": "The sibling of `cases/generate`: generation invents cases from the suite's tools, import reads them out of something a person already wrote: a test plan, a spreadsheet of scenarios, a JSON export. MCPJam's own model turns the document into full cases (ordered steps, tool calls, assertions), so the caller does not have to guess the case shape. No format is declared: the model reads the document's shape itself, so Markdown, JSON, CSV and plain notes all work.\n\n**Spends the organization's credits**, unlike generation, which is on MCPJam. Pass an idempotency key so a retry replays the same job instead of authoring (and billing) the document twice.\n\nLike `cases/generate`, this discovers the suite's tools over a live MCP connection first, so the authored cases are grounded in tools the suite can actually call.\n\nAnswers `200` when the job finishes inside the wait window and `202` with a `jobId` when it does not. Poll the job, then commit it. A case the commit could not write comes back under `skipped`, with a `reviewUrl` that opens the app on exactly those drafts.\n\nOn a CI-owned suite (see `EvalSuiteDetail.managedBy`), this returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"` before connecting to any server or spending credits. This route takes no `declaredSuiteId`, so a suite file cannot use it either.",
         "parameters": [
           {
             "$ref": "#/components/parameters/projectId"
@@ -4579,7 +4899,7 @@
         "operationId": "commitEvalAuthoringJob",
         "tags": ["Eval runs"],
         "summary": "Write a finished authoring job's cases into the suite",
-        "description": "Writes the job's drafts into the suite. A draft carrying unresolved blocking issues or proposed additions is **skipped** rather than written, and comes back under `skipped` with a `reviewUrl` for finishing it in the app.\n\nA job whose `source` is `markdown` (the in-app upload) is not committable here and answers `404`: those drafts exist so a person decides on them, and an API commit would decide on their behalf.",
+        "description": "Writes the job's drafts into the suite. A draft carrying unresolved blocking issues or proposed additions is **skipped** rather than written, and comes back under `skipped` with a `reviewUrl` for finishing it in the app.\n\nA job whose `source` is `markdown` (the in-app upload) is not committable here and answers `404`: those drafts exist so a person decides on them, and an API commit would decide on their behalf.\n\nOn a CI-owned suite (see `EvalSuiteDetail.managedBy`), this writes nothing: a suite created by SDK ingest returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`, and a job on a suite with a suite file answers `404`, like a missing job. Such a suite normally has no job to commit: `cases/generate` and `cases/import` refuse it with that `409` before a job starts.",
         "parameters": [
           {
             "$ref": "#/components/parameters/projectId"
@@ -4721,7 +5041,7 @@
         },
         "tags": ["Eval runs"],
         "summary": "Update an eval case",
-        "description": "Partial update: omitted fields are left as they are. Supplying `steps` REPLACES the case's definition rather than merging into it. `matchOptions` and `checks` accept `null` to clear the case-level override and fall back to the suite's.",
+        "description": "Partial update: omitted fields are left as they are. Supplying `steps` REPLACES the case's definition rather than merging into it. `matchOptions` and `checks` accept `null` to clear the case-level override and fall back to the suite's.\n\nOn a CI-owned suite (see `EvalSuiteDetail.managedBy`), this returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. The exception is a suite-file sync that sends the suite's own declared id as `declaredSuiteId`. Any other id gets the same `409`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -4796,7 +5116,7 @@
         "operationId": "deleteEvalCase",
         "tags": ["Eval runs"],
         "summary": "Delete an eval case",
-        "description": "Removes the case from the suite. Past runs that executed it are not affected.\n\nA case in a CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses this with `409`; send the suite file's `suite.id` as `declaredSuiteId` to delete as the file.",
+        "description": "Removes the case from the suite. Past runs that executed it are not affected.\n\nOn a CI-owned suite (see `EvalSuiteDetail.managedBy`), this returns `409` with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. The exception is a suite-file sync that sends the suite's own declared id as `declaredSuiteId`. Any other id gets the same `409`.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -7057,7 +7377,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Comma-separated source filter."
+            "description": "Comma-separated source types to export: `direct` (Playground), `scenario`, `eval`, `event` (background trigger runs) and `swarm`. Without it the export holds `direct`, `scenario`, `eval` and `event`; `swarm` is exported only when named, since one swarm run is many sessions. Until background trigger runs export under their own source type, a server-side rollout, they still match `direct` and not `event`. Under `x-mcpjam-api-vocabulary: 2`, `scenario` may also be named `study`. An unknown value is refused with a 400."
           },
           {
             "name": "includeContent",
@@ -8919,6 +9239,360 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/swarm-runs/{swarmRunId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        },
+        {
+          "$ref": "#/components/parameters/swarmRunId"
+        }
+      ],
+      "get": {
+        "operationId": "getSwarmRun",
+        "tags": ["Swarm runs"],
+        "summary": "Get a swarm run",
+        "description": "One swarm run: the goal runs launched together, with its state, session and grading counts for each goal run and in total, and the launch that started it.\n\nGrading continues after the sessions end, so `state` can be final while counts still change. Read `settled`: it is true only once the launch has finished and no goal run is waiting for grading.\n\n`sessions.errored` counts sessions whose execution broke. Sessions graded as failing are `grading.failedTrials`, a separate number.\n\n`include=launchFailures` adds `launchFailures`: why sessions never ran. It reads every attempt of every goal run, so leave it off when polling.",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "`launchFailures` adds why sessions never ran. Off by default.",
+            "schema": {
+              "type": "string",
+              "enum": ["launchFailures"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The swarm run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwarmRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/swarm-runs/{swarmRunId}/sessions": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        },
+        {
+          "$ref": "#/components/parameters/swarmRunId"
+        }
+      ],
+      "get": {
+        "operationId": "listSwarmRunSessions",
+        "tags": ["Swarm runs"],
+        "summary": "List a swarm run's sessions",
+        "description": "The sessions of every goal run in the swarm run, goal run by goal run and oldest first. Summaries, not transcripts: read a transcript through the chat-session routes using `id`.\n\nPages fill across goal runs, and `nextCursor` is present while sessions remain. Sessions can be added until the swarm run is `settled`; once it is, the pages return every session exactly once.\n\nA cursor this swarm run did not issue answers 400 with `details.code: \"INVALID_CURSOR\"`. Page again without one.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum sessions to return, 1-200. Defaults to 50.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from a previous response's `nextCursor`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwarmRunSessionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/swarm-runs": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        }
+      ],
+      "post": {
+        "operationId": "launchSwarmRun",
+        "tags": [
+          "Swarm runs"
+        ],
+        "summary": "Launch a swarm run",
+        "description": "Launches, as one new swarm run, the goals of a swarm run again (`swarmRun`), of a swarm's latest swarm run (`swarm`), or an explicit list (`goals`).\n\nAnswers **202** once the first goal's run has started; the rest start in the background. Follow them with `GET /projects/{projectId}/swarm-runs/{swarmRunId}`.\n\n**SPENDS.** Each goal fans out into `targets × iterations` sessions, so a launch runs goals × targets × iterations sessions on your organization's account. `POST /projects/{projectId}/swarm-runs/plan` with the same body returns that count, and anything that would refuse the launch, with nothing launched.\n\nA plan problem (an archived goal, a model the organization no longer allows, iterations out of range) answers 400 with every problem in `details.problems`. A refusal that comes after the launch was recorded carries the launch in `details.launch`.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Send one.** The same key answers with the same launch rather than starting a second, and resumes it once it was stopped or interrupted. It wins over `idempotencyKey` in the body. The same key with a different request answers 409.\n\nWith no key at all, every call starts a new swarm run.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "What to launch: exactly one of `swarmRun`, `swarm` or `goals`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwarmRunLaunchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The launch is under way: its first goal started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwarmRunLaunched"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/swarm-runs/plan": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        }
+      ],
+      "post": {
+        "operationId": "planSwarmRun",
+        "tags": [
+          "Swarm runs"
+        ],
+        "summary": "Plan a swarm run",
+        "description": "What `POST /projects/{projectId}/swarm-runs` would launch for the same body, worked out with nothing written: each goal with its targets, iterations and session count, the session total, every problem that would refuse the launch, and how the sessions would be funded.\n\nAn empty `problems` list means the launch can start. Planning spends nothing.",
+        "requestBody": {
+          "required": true,
+          "description": "The launch request, without `idempotencyKey`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwarmRunPlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwarmRunPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/swarm-runs/{swarmRunId}/stop": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        },
+        {
+          "$ref": "#/components/parameters/swarmRunId"
+        }
+      ],
+      "post": {
+        "operationId": "stopSwarmRun",
+        "tags": [
+          "Swarm runs"
+        ],
+        "summary": "Stop a swarm run",
+        "description": "Stops the swarm run's launch, so it starts no more goals, then every goal run still running, settling their in-flight and pending sessions. Results already collected are kept.\n\nEach goal run that was running comes back in `runs`: `stopped`, `finished` (it ended on its own first) or `failed`, with `error`. A goal that was starting at that moment can still start; read the swarm run and stop it again to stop that one too. A swarm run with nothing left running answers with an empty `runs`.",
+        "responses": {
+          "200": {
+            "description": "What the stop reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwarmRunStopped"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/swarm-runs/{swarmRunId}/resume": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        },
+        {
+          "$ref": "#/components/parameters/swarmRunId"
+        }
+      ],
+      "post": {
+        "operationId": "resumeSwarmRun",
+        "tags": [
+          "Swarm runs"
+        ],
+        "summary": "Resume a swarm run",
+        "description": "Starts the goals a stopped or interrupted launch did not start, with the iterations, environments and run keys they were given, so no goal starts twice. Answers **202** once the first of them started.\n\n**SPENDS**, as a launch does. Only the person who started the launch can resume it. A launch that is still launching, or has finished, comes back unchanged.",
+        "responses": {
+          "202": {
+            "description": "The launch, resumed or as it stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwarmRunLaunched"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -11549,6 +12223,19 @@
           }
         },
         "responses": {
+          "202": {
+            "description": "An opted-in turn is waiting for a tool approval or form input, or is continuing. Use the initiating project API key to respond to the pending state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/ChatTurnApprovalState" },
+                    { "$ref": "#/components/schemas/ChatTurnInputState" }
+                  ]
+                }
+              }
+            }
+          },
           "200": {
             "description": "The turn ran. `persisted.outcome` reports whether the transcript landed: a turn that ran but failed to persist still spent, so this is a 200 with an honest `persisted` block rather than an error.",
             "content": {
@@ -11747,6 +12434,16 @@
               "type": "boolean",
               "default": true
             }
+          },
+          {
+            "name": "includeAppRecording",
+            "in": "query",
+            "required": false,
+            "description": "Include the session's recorded MCP App targets and persona action counts when available.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -11780,6 +12477,150 @@
           },
           "502": {
             "$ref": "#/components/responses/ServerUnreachable"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/session-exports": {
+      "post": {
+        "operationId": "requestSessionExport",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Request a session export",
+        "description": "Ask for one file of full, uncut transcripts: every session of a finished swarm run, every session of a finished eval run, or up to 500 listed sessions. Name exactly one. The export builds in the background and is private to you.\n\n**A small run is one call**: pass `waitSeconds` (up to 25) and the route waits for the export. It answers **202** while the export is still running (read it with `GET /projects/{projectId}/session-exports/{exportId}`) and **200** once it is ready or failed.\n\nA ready export lists its `parts`: download each `url` in `index` order and concatenate them into one JSON Lines file. Each line is one session, with its messages as OpenTelemetry GenAI messages plus a `toolCalls` index. Tool results are kept whole, with `isError` as a field of the result.\n\nAsking again for the same selection returns your earlier export while it is current, with `reused: true`.\n\nRefusals:\n- `404` when the project, the run or a listed session is not found. For listed sessions, `details.sessionIds` names the ids.\n- `409` with `details.reason: \"run_not_finished\"` while the run is still going. Request the export once it finishes.\n- `429` with `Retry-After` when too many exports are building in the project or you asked too often.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/projectId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The export is ready or failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExportRequested"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The export is still running. Read it again to wait for it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExportRequested"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/session-exports/{exportId}": {
+      "get": {
+        "operationId": "getSessionExport",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Get a session export",
+        "description": "Read a session export. Pass `waitSeconds` (up to 25) to wait for a running export. Answers **202** while it is running and **200** once it is ready or failed.\n\nEvery read of a ready export mints fresh `parts` links. A link works without credentials for 60 to 120 minutes, so share it only as you would the transcripts, and read the export again for new links. `skipped` says which sessions were left out and why.\n\nExports are private to the person who requested them and are deleted 24 hours after they finish. After that, and for anyone else, this answers 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/projectId"
+          },
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "description": "The `exportId` the request returned.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waitSeconds",
+            "in": "query",
+            "required": false,
+            "description": "Seconds to wait for a running export to finish before answering, from 0 to 25. The route reads the export about once a second.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 25,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export is ready or failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExport"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The export is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         }
       }
@@ -12712,7 +13553,7 @@
         "name": "declaredSuiteId",
         "in": "query",
         "required": false,
-        "description": "The suite file's own `suite.id`, when this request is that file syncing itself. A CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`; naming the suite's own declared id is how the file writing itself is allowed through. Naming any other id refuses exactly as loudly as naming none, so it is not a capability. Omit it for an ordinary edit.\n\nA QUERY PARAMETER on every route that takes it, never a body field. An older deployment rejects an unknown body field with `400` but ignores an unknown query parameter.",
+        "description": "The suite file's own `suite.id`, when this request is that file syncing itself. A CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`; naming the suite's own declared id is how the file writing itself is allowed through. Naming any other id gets the same `409` as naming none, so it is not a capability. Omit it for an ordinary edit.\n\nSend it as a query parameter. Some routes also accept it as a body field, but an older deployment rejects an unknown body field with `400` and ignores an unknown query parameter.",
         "schema": {
           "type": "string",
           "maxLength": 128
@@ -12984,6 +13825,220 @@
       }
     },
     "schemas": {
+      "ChatTurnInputResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "round",
+          "responseKey",
+          "responses"
+        ],
+        "properties": {
+          "round": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "responseKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Stable key for retries of an accepted answer in this round."
+          },
+          "responses": {
+            "type": "object",
+            "description": "An answer object for each key in the pending forms. Each object must match its requested schema.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "ChatTurnInputState": {
+        "type": "object",
+        "required": [
+          "turnId",
+          "status"
+        ],
+        "description": "Pending form details are present while the turn is ready for answers. A form state can also contain only the turn ID and status, such as while delivering the saved result or after terminal settlement.",
+        "properties": {
+          "turnId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "resuming",
+              "completed",
+              "failed",
+              "cancelled",
+              "expired",
+              "indeterminate"
+            ]
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostConfigId": {
+            "type": "string"
+          },
+          "continuationId": {
+            "type": "string"
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "Expiry time in Unix milliseconds."
+          },
+          "toolCallId": {
+            "type": "string"
+          },
+          "toolName": {
+            "type": "string"
+          },
+          "responseSubmitted": {
+            "type": "boolean"
+          },
+          "forms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "message",
+                "requestedSchema"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "requestedSchema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "ChatTurnApprovalDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "approvalId",
+          "argumentsDigest",
+          "responseKey",
+          "decision"
+        ],
+        "properties": {
+          "approvalId": {
+            "type": "string"
+          },
+          "argumentsDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "responseKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ]
+          }
+        }
+      },
+      "ChatTurnApprovalState": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "turnId",
+          "sessionId",
+          "status",
+          "expiresAt",
+          "calls"
+        ],
+        "properties": {
+          "projectId": { "type": "string" },
+          "turnId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "paused",
+              "active",
+              "completed",
+              "failed",
+              "unknown",
+              "expired"
+            ]
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "Expiry time in Unix milliseconds."
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "approvalId",
+                "toolCallId",
+                "toolName",
+                "argumentsDigest",
+                "argumentsPreview",
+                "decision"
+              ],
+              "properties": {
+                "approvalId": {
+                  "type": "string"
+                },
+                "toolCallId": {
+                  "type": "string"
+                },
+                "toolName": {
+                  "type": "string"
+                },
+                "argumentsDigest": {
+                  "type": "string"
+                },
+                "argumentsPreview": {
+                  "type": "string"
+                },
+                "decision": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "allow",
+                    "deny",
+                    null
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "required": ["code", "message"],
@@ -14300,6 +15355,26 @@
               }
             }
           },
+          "inputAnswers": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalInputAnswer"
+            },
+            "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. False only when the case turned it off."
+          },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
+          },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
@@ -14324,7 +15399,7 @@
       "EvalCaseCreateRequestV2": {
         "type": "object",
         "required": ["title", "steps"],
-        "description": "Create one case. `title` and a non-empty `steps` array are both required: a case persisted without executable steps could never run. Vocabulary 2 (`x-mcpjam-eval-vocabulary: 2`): `legacyIterations`/`runs` is the floor, `iterations`/`repetitions` the exact count, `assertions`/`checks`/`predicates` the rules; two spellings of one field is a `400`. A canonical client projects a GET into this body rather than echoing both spellings back.",
+        "description": "Create one case. `title` and a non-empty `steps` array are both required: a case saved without executable steps could never run. Vocabulary 2 (`x-mcpjam-eval-vocabulary: 2`): `legacyIterations`/`runs` is the floor, `iterations`/`repetitions` the exact count, `assertions`/`checks`/`predicates` the rules; two spellings of one field is a `400`. A canonical client projects a GET into this body rather than echoing both spellings back.",
         "properties": {
           "judge": {
             "type": "object",
@@ -14340,7 +15415,7 @@
           "declaredSuiteId": {
             "type": "string",
             "maxLength": 128,
-            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id refuses exactly as loudly as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
+            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id gets the same `409` as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
           },
           "title": {
             "type": "string",
@@ -14490,6 +15565,26 @@
             },
             "deprecated": true
           },
+          "inputAnswers": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalInputAnswer"
+            },
+            "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. Defaults to true; set false when the agent may recover from a tool error."
+          },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
+          },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
@@ -14551,7 +15646,7 @@
           "declaredSuiteId": {
             "type": "string",
             "maxLength": 128,
-            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id refuses exactly as loudly as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
+            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id gets the same `409` as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
           },
           "title": {
             "type": "string",
@@ -14699,6 +15794,26 @@
             },
             "deprecated": true
           },
+          "inputAnswers": {
+            "type": ["array", "null"],
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalInputAnswer"
+            },
+            "description": "Replaces the case's replies. Omitted leaves them unchanged; `null` clears them."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. Omitted leaves it unchanged."
+          },
+          "toolApprovals": {
+            "type": ["array", "null"],
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "Replaces the case's approval rules. Omitted leaves them unchanged; `null` clears them."
+          },
           "import": {
             "oneOf": [
               {
@@ -14755,7 +15870,7 @@
           "declaredSuiteId": {
             "type": "string",
             "maxLength": 128,
-            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id refuses exactly as loudly as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
+            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id gets the same `409` as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
           },
           "cases": {
             "type": "array",
@@ -14841,7 +15956,7 @@
           },
           "managedBy": {
             "type": "string",
-            "description": "Where this suite's configuration lives. `ci` means it is owned by a committed suite file or by MCPJam SDK ingest, and the platform REFUSES configuration writes to it (name, settings, environments, schedule, models, skills, execution config and cases) from this API and from the app alike, with `409 CONFLICT` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`.\n\nRunning, replaying, comparing and DELETING are unaffected. Deleting a suite is not editing one, and it is the only cleanup an SDK-created suite has. To change a CI-owned suite, either edit its file and send that file's `suite.id` as `declaredSuiteId` on the write, or duplicate the suite for an editable copy.\n\n`declaredId` alone is not this answer: a suite created by SDK ingest is CI-owned and has no declared id.",
+            "description": "Where this suite's configuration lives. `ci` means it is owned by a committed suite file or by MCPJam SDK ingest, and the platform REFUSES configuration writes to it (name, settings, environments, schedule, models, skills, execution config and cases) from this API and from the app alike, with `409 CONFLICT` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`.\n\nA run launch with inline `tests` or a snapshot refresh can get the same `409` (see `POST /eval-runs`). Running the suite as it is, replaying, comparing and deleting the whole suite are unaffected. Deleting a suite is not editing one, and it is the only cleanup an SDK-created suite has.\n\nTo change a CI-owned suite, edit its suite file and run it again: the sync sends the file's `suite.id` as `declaredSuiteId` on the routes that take that parameter. A suite created by SDK ingest has no file, so it changes only through the SDK's reports. Either kind can be duplicated in the MCPJam app for an editable copy.\n\nDo not infer CI ownership from `declaredId`: a suite created by SDK ingest is CI-owned and has none.",
             "enum": ["ci", "app"]
           },
           "name": {
@@ -14947,7 +16062,7 @@
           "declaredSuiteId": {
             "type": "string",
             "maxLength": 128,
-            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id refuses exactly as loudly as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
+            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id gets the same `409` as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
           },
           "name": {
             "type": "string",
@@ -15337,6 +16452,26 @@
               }
             }
           },
+          "inputAnswers": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalInputAnswer"
+            },
+            "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. False only when the case turned it off."
+          },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
+          },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
@@ -15403,6 +16538,106 @@
           },
           "extractorVersion": { "type": "string", "minLength": 1, "maxLength": 100 }
         }
+      },
+      "EvalInputAnswer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "server": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The server's name, as the suite names it. Exact."
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "The tool whose call asked. Exact. A question on a revision before 2026-07-28 carries no tool, so it fits only a reply that does not list one."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Text the question's message contains, case-sensitive."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "decline",
+              "cancel"
+            ]
+          },
+          "content": {
+            "type": "object",
+            "description": "The form's values, only with `accept`. At most 4000 characters as JSON.",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "description": "One reply to a question a server asks mid-run (a mock's step, or a real server that elicits). A field left out matches anything; a reply that lists none answers anything."
+      },
+      "EvalToolApproval": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tool",
+          "action"
+        ],
+        "properties": {
+          "server": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The server's name, as the suite names it. Exact. Left out, any server."
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "The tool the model called. Exact."
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Arguments the call must include, compared as a partial deep match. At most 4000 characters as JSON."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "deny"
+            ]
+          },
+          "times": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How many calls this rule decides in one iteration. Once they are used up, a later call goes to the next rule that fits; a call that no rule with calls left fits is denied. Left out, the rule decides every call that fits."
+          }
+        },
+        "description": "One rule for a tool call that needs approval. A field left out matches anything."
       },
       "EvalCaseImportClaim": {
         "type": "object",
@@ -15533,7 +16768,7 @@
           "title",
           "steps"
         ],
-        "description": "Create one case. `title` and a non-empty `steps` array are both required: a case persisted without executable steps could never run.",
+        "description": "Create one case. `title` and a non-empty `steps` array are both required: a case saved without executable steps could never run.",
         "properties": {
           "judge": {
             "type": "object",
@@ -15549,7 +16784,7 @@
           "declaredSuiteId": {
             "type": "string",
             "maxLength": 128,
-            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id refuses exactly as loudly as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
+            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id gets the same `409` as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
           },
           "title": {
             "type": "string",
@@ -15665,6 +16900,26 @@
               }
             }
           },
+          "inputAnswers": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalInputAnswer"
+            },
+            "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. Defaults to true; set false when the agent may recover from a tool error."
+          },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
+          },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
@@ -15700,7 +16955,7 @@
           "declaredSuiteId": {
             "type": "string",
             "maxLength": 128,
-            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id refuses exactly as loudly as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
+            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id gets the same `409` as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
           },
           "cases": {
             "type": "array",
@@ -15827,7 +17082,7 @@
       },
       "EvalCaseGenerateRequest": {
         "type": "object",
-        "description": "AI-generate cases from the suite's server tools and persist them. The authoring model is on MCPJam: no customer credits are consumed; it counts against the organization's daily generation quota.",
+        "description": "AI-generate cases from the suite's server tools and save them to the suite. The authoring model is on MCPJam: no customer credits are consumed; it counts against the organization's daily generation quota.",
         "properties": {
           "mode": {
             "type": "string",
@@ -16151,6 +17406,12 @@
         "type": "object",
         "description": "Partial update. Every field is optional; omitted fields are left as they are. `steps` REPLACES the definition rather than merging into it.",
         "properties": {
+          "accounts": {
+            "type": ["array", "null"],
+            "minItems": 1,
+            "maxItems": 32,
+            "items": { "$ref": "#/components/schemas/EvalAccountSelection" }
+          },
           "judge": {
             "type": "object",
             "additionalProperties": false,
@@ -16165,7 +17426,7 @@
           "declaredSuiteId": {
             "type": "string",
             "maxLength": 128,
-            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id refuses exactly as loudly as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
+            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id gets the same `409` as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
           },
           "title": {
             "type": "string",
@@ -16285,6 +17546,26 @@
                 }
               }
             }
+          },
+          "inputAnswers": {
+            "type": ["array", "null"],
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalInputAnswer"
+            },
+            "description": "Replaces the case's replies. Omitted leaves them unchanged; `null` clears them."
+          },
+          "failOnToolError": {
+            "type": "boolean",
+            "description": "Whether a tool call that returns an error fails the case. Omitted leaves it unchanged."
+          },
+          "toolApprovals": {
+            "type": ["array", "null"],
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "Replaces the case's approval rules. Omitted leaves them unchanged; `null` clears them."
           },
           "import": {
             "oneOf": [
@@ -16862,6 +18143,17 @@
             "description": "Tool-call arguments (`kind: toolCall`).",
             "additionalProperties": true
           },
+          "approval": {
+            "type": "string",
+            "enum": ["approve", "deny"],
+            "description": "Saved client decision for a tool call. A denial records the decision without sending the call."
+          },
+          "expectedQuestions": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Require this many form questions from the tool, answered in saved reply order."
+          },
           "action": {
             "type": "object",
             "description": "Widget action (`kind: interact`).",
@@ -17184,6 +18476,20 @@
                   "items": {
                     "$ref": "#/components/schemas/EvalTestStep"
                   }
+                },
+                "inputAnswers": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": { "$ref": "#/components/schemas/EvalInputAnswer" }
+                },
+                "failOnToolError": {
+                  "type": "boolean",
+                  "description": "Whether a tool call that returns an error fails the case. Defaults to true. Wins over `advancedConfig.failOnToolError`."
+                },
+                "toolApprovals": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": { "$ref": "#/components/schemas/EvalToolApproval" }
                 },
                 "runs": {
                   "type": "integer",
@@ -17963,7 +19269,7 @@
           },
           "managedBy": {
             "type": "string",
-            "description": "Where this suite's configuration lives. `ci` means it is owned by a committed suite file or by MCPJam SDK ingest, and the platform REFUSES configuration writes to it (name, settings, environments, schedule, models, skills, execution config and cases) from this API and from the app alike, with `409 CONFLICT` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`.\n\nRunning, replaying, comparing and DELETING are unaffected. Deleting a suite is not editing one, and it is the only cleanup an SDK-created suite has. To change a CI-owned suite, either edit its file and send that file's `suite.id` as `declaredSuiteId` on the write, or duplicate the suite for an editable copy.\n\n`declaredId` alone is not this answer: a suite created by SDK ingest is CI-owned and has no declared id.",
+            "description": "Where this suite's configuration lives. `ci` means it is owned by a committed suite file or by MCPJam SDK ingest, and the platform REFUSES configuration writes to it (name, settings, environments, schedule, models, skills, execution config and cases) from this API and from the app alike, with `409 CONFLICT` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`.\n\nA run launch with inline `tests` or a snapshot refresh can get the same `409` (see `POST /eval-runs`). Running the suite as it is, replaying, comparing and deleting the whole suite are unaffected. Deleting a suite is not editing one, and it is the only cleanup an SDK-created suite has.\n\nTo change a CI-owned suite, edit its suite file and run it again: the sync sends the file's `suite.id` as `declaredSuiteId` on the routes that take that parameter. A suite created by SDK ingest has no file, so it changes only through the SDK's reports. Either kind can be duplicated in the MCPJam app for an editable copy.\n\nDo not infer CI ownership from `declaredId`: a suite created by SDK ingest is CI-owned and has none.",
             "enum": ["ci", "app"]
           },
           "name": {
@@ -18071,6 +19377,12 @@
           {
             "required": ["suiteName", "tests", "serverIds"],
             "properties": {
+          "accounts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": { "$ref": "#/components/schemas/EvalAccountSelection" }
+          },
               "tests": {
                 "minItems": 1
               }
@@ -18245,7 +19557,7 @@
           },
           "refreshSnapshot": {
             "type": "boolean",
-            "description": "**PERSISTS A SUITE MUTATION.** Re-derives and stores the suite's host-config snapshot from this request's server list, so future runs of the suite use it too. Without it a rerun leaves the snapshot frozen, which is what stops newly connected servers from silently contaminating an existing suite. Single-target launches only: it is not accepted on `POST /eval-run-groups`, where last-writer-wins on a frozen snapshot is never what a fan-out means."
+            "description": "**Saves a change to the suite.** Updates the suite's stored server configuration from this request's server list, so later runs of the suite use it too. It does nothing on a project-environment launch, whose servers come from the environment. Without it, a rerun keeps the stored configuration, so servers you connect later don't change an existing suite. Single-suite launches only: `POST /eval-run-groups` doesn't accept it, because several runs would overwrite the same stored configuration."
           },
           "runGroupId": {
             "type": "string",
@@ -18260,6 +19572,11 @@
             "type": "string",
             "pattern": "^[a-f0-9]{64}$",
             "description": "SHA-256 hex of the suite-file bytes that launched this run. Lowercase, 64 characters. Set by `eval run --file`; a UI or API launch that did not come from a file omits it."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["live", "frozen"],
+            "description": "How the run executes its cases, stored on the run. `live` (the default) sends each prompt to the model. `frozen` replays the tool calls each prompt recorded instead, with no model: checks on the model's reply or its choice of tools are skipped, and a case with an agent step or with nothing recorded is refused."
           },
           "importApprovals": {
             "type": "array",
@@ -18322,6 +19639,12 @@
         "required": ["suiteId", "targets"],
         "description": "Launch one run per target under a single server-minted group id.\n\n`targets` fan out along ONE axis: every entry is an `environmentId`, or every entry is a `namedHostId`. A mixed list returns `400` with `details.reason: \"HETEROGENEOUS_TARGETS\"`: mixing them would have to answer whether a host runs inside an environment or beside it, and every answer to that is a cross product nobody asked for. Duplicates are deduplicated by id, preserving order.\n\nThe knobs below apply UNIFORMLY to every run in the group. `serverIds` and `refreshSnapshot` are deliberately absent: an environment supplies its own closed server set, a host derives one from its config, and last-writer-wins on a frozen suite snapshot is never what a fan-out means. Inline `tests` are absent for the same reason: a group runs a persisted suite.",
         "properties": {
+          "accounts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": { "$ref": "#/components/schemas/EvalAccountSelection" }
+          },
           "suiteId": {
             "type": "string",
             "description": "The suite every target runs."
@@ -18412,6 +19735,11 @@
           "ephemeralEnvironment": {
             "type": "boolean",
             "description": "When true, each environment target may be a project-scoped, non-archived environment that is NOT attached to the suite. The launch never mutates the suite. Absent / false keeps the membership check. Probe `GET /environments/capabilities` (`ephemeralEnvironmentLaunch`) before sending: older servers reject the unknown field."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["live", "frozen"],
+            "description": "Every target runs in this mode. Same values as `POST /eval-runs`."
           },
           "importApprovals": {
             "type": "array",
@@ -20236,6 +21564,7 @@
                   "hosted",
                   "org",
                   "local",
+                  "account",
                   "legacy"
                 ]
               },
@@ -20956,6 +22285,11 @@
           "setupFailed": { "type": "integer", "minimum": 0 },
           "timedOut": { "type": "integer", "minimum": 0 },
           "executionFailed": { "type": "integer", "minimum": 0 },
+          "leftRecording": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Failed after the run met a server question or tool approval its recording had no reply or rule for: the journey changed, so update the recording. Absent on rows written before this key."
+          },
           "evaluatorError": { "type": "integer", "minimum": 0 },
           "chainMissing": { "type": "integer", "minimum": 0 },
           "chainUnverified": { "type": "integer", "minimum": 0 },
@@ -22198,7 +23532,7 @@
           "declaredSuiteId": {
             "type": "string",
             "maxLength": 128,
-            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id refuses exactly as loudly as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
+            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id gets the same `409` as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
           },
           "enabled": {
             "type": "boolean"
@@ -22221,10 +23555,16 @@
         "description": "Partial update of a suite's settings. Omitted fields are left as they are.",
         "additionalProperties": false,
         "properties": {
+          "accounts": {
+            "type": ["array", "null"],
+            "minItems": 1,
+            "maxItems": 32,
+            "items": { "$ref": "#/components/schemas/EvalAccountSelection" }
+          },
           "declaredSuiteId": {
             "type": "string",
             "maxLength": 128,
-            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id refuses exactly as loudly as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
+            "description": "The suite file's own `suite.id`, when THIS request is a suite-file sync.\n\nA CI-owned suite (see `EvalSuiteDetail.managedBy`) refuses configuration writes with `409` and `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`. Naming the suite's own declared id is how the file writing itself is allowed through: the platform permits the write only when the id matches, so naming any other id gets the same `409` as naming none. Omit it for ordinary edits.\n\nPREFER THE `declaredSuiteId` QUERY PARAMETER on this route. This body field still works here, but these request bodies are strict on every Inspector that predates the CI-owned lock, so a body field is a `400` against an older deployment while an unknown query parameter is simply ignored. The MCPJam SDK and CLI send the query parameter."
           },
           "name": {
             "type": "string",
@@ -23281,12 +24621,12 @@
           },
           "source": {
             "type": "string",
-            "enum": ["hosted", "org", "local"],
-            "description": "Whose credentials pay for and serve the call."
+            "enum": ["hosted", "org", "local", "account"],
+            "description": "Whose credentials pay for and serve the call. `account` is the client runtime's own account (a Cursor key, a signed-in claude.ai): it has no `connectionRef` and its `fallback.provider` is `none`."
           },
           "connectionRef": {
             "type": "object",
-            "description": "Required for `org` (`kind: orgProvider`) and `local` (`kind: localProvider`), absent for `hosted`.",
+            "description": "Required for `org` (`kind: orgProvider`) and `local` (`kind: localProvider`), absent for `hosted` and `account`.",
             "required": ["kind"],
             "additionalProperties": false,
             "properties": {
@@ -24052,11 +25392,31 @@
           }
         }
       },
+      "EvalAccountSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["serverId", "accountId"],
+        "properties": {
+          "serverId": { "type": "string" },
+          "accountId": { "type": "string" }
+        }
+      },
       "EvalRunAccount": {
         "type": "object",
         "description": "One account an eval run used on one server, as it was when the run started. Holds no token.",
         "required": ["serverId", "name", "kind"],
         "properties": {
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["testCaseId", "source"],
+              "properties": {
+                "testCaseId": { "type": "string" },
+                "source": { "type": "string", "enum": ["case", "run", "suite", "default"] }
+              }
+            }
+          },
           "serverId": {
             "type": "string",
             "description": "The saved server, as `GET /projects/{projectId}/servers` lists it."
@@ -24828,6 +26188,22 @@
           "updatedAt"
         ],
         "properties": {
+          "judgeNote": {
+            "type": "string",
+            "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming. Present when set."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalSource"
+            },
+            "maxItems": 10,
+            "description": "Where the goal came from, up to 10. Present when set."
+          },
+          "possibleGap": {
+            "type": "boolean",
+            "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it. Present when set."
+          },
           "id": {
             "type": "string"
           },
@@ -24880,6 +26256,48 @@
           "updatedAt": {
             "type": "number",
             "description": "Epoch milliseconds."
+          }
+        }
+      },
+      "GoalSource": {
+        "type": "object",
+        "description": "A page a goal came from.",
+        "required": ["url"],
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "An http or https link, at most 2048 characters after trimming. The scheme may be in any letter case. Surrounding whitespace is trimmed before both checks, and the trimmed link is stored."
+          },
+          "title": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "1–200 characters after trimming. Surrounding whitespace is trimmed, and the trimmed title is stored."
+          }
+        }
+      },
+      "FrozenGoal": {
+        "type": "object",
+        "description": "A goal as a run launched it. Runs launched before the lineage fields existed return `goal` alone.",
+        "required": ["goal"],
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "judgeNote": {
+            "type": "string",
+            "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalSource"
+            },
+            "maxItems": 10
+          },
+          "possibleGap": {
+            "type": "boolean",
+            "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it."
           }
         }
       },
@@ -24982,6 +26400,23 @@
         "required": ["goal", "personaId", "iterations", "maxTurns"],
         "additionalProperties": false,
         "properties": {
+          "judgeNote": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming. A longer note is refused, not cut."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalSource"
+            },
+            "maxItems": 10,
+            "description": "Where the goal came from, up to 10."
+          },
+          "possibleGap": {
+            "type": "boolean",
+            "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it."
+          },
           "name": {
             "type": "string",
             "maxLength": 200
@@ -25043,6 +26478,44 @@
         "additionalProperties": false,
         "minProperties": 1,
         "properties": {
+          "judgeNote": {
+            "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming. `null` clears the note.",
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "description": "Where the goal came from, up to 10. `null` clears them.",
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GoalSource"
+                },
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "possibleGap": {
+            "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it. `null` clears it.",
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": "string",
             "maxLength": 200
@@ -25767,6 +27240,14 @@
           "createdAt"
         ],
         "properties": {
+          "frozenGoal": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FrozenGoal"
+              }
+            ],
+            "description": "The goal as this run launched it; a later edit to the goal does not change it. Present on the DETAIL response only."
+          },
           "cancelRequested": {
             "type": "boolean",
             "description": "A durable Stop request exists, including while status is still running. Optional for older servers."
@@ -26583,6 +28064,13 @@
               "$ref": "#/components/schemas/SwarmOverviewRun"
             }
           },
+          "swarmRuns": {
+            "type": "array",
+            "description": "The same runs grouped by swarm run, each with its state. Absent from deployments that predate the grouping.",
+            "items": {
+              "$ref": "#/components/schemas/SwarmOverviewSwarmRun"
+            }
+          },
           "runsConsidered": {
             "type": "integer",
             "description": "How many runs the roll-up scanned. Bounded: this is not \"all runs ever\"."
@@ -26722,6 +28210,975 @@
           "force": {
             "type": "boolean",
             "description": "Regenerate over a swarm run that already has insights. OFF by default because it takes a SECOND slice of your organization's shared daily insight quota (no credits either way), and the common cause of a repeated request is a caller that did not poll."
+          }
+        }
+      },
+      "SwarmRun": {
+        "type": "object",
+        "description": "One swarm run: the goal runs launched together under one `swarmRunId`. Read `settled` before treating any count as final.",
+        "required": [
+          "swarmRunId",
+          "swarmId",
+          "swarmName",
+          "createdAt",
+          "state",
+          "settled",
+          "totals",
+          "runs",
+          "launch"
+        ],
+        "properties": {
+          "swarmRunId": {
+            "type": "string"
+          },
+          "swarmId": {
+            "type": ["string", "null"],
+            "description": "The swarm the goals were launched from, when one is known."
+          },
+          "swarmName": {
+            "type": ["string", "null"]
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "Epoch milliseconds."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "launching",
+              "running",
+              "stopping",
+              "stopped",
+              "issues",
+              "complete"
+            ],
+            "description": "The state the swarm run page shows. `launching`, `running` and `stopping` are not final."
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "True once the state is final, the launch is no longer launching and no goal run is waiting for grading. Until then counts can still change."
+          },
+          "totals": {
+            "$ref": "#/components/schemas/SwarmRunTotals"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunGoalRun"
+            }
+          },
+          "launch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwarmRunLaunch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The launch that started the swarm run. `null` for a swarm run that was not started as one launch."
+          },
+          "launchFailures": {
+            "type": "array",
+            "description": "Only the goal runs with sessions that never ran. Present only with `include=launchFailures`.",
+            "items": {
+              "$ref": "#/components/schemas/RunLaunchFailures"
+            }
+          }
+        }
+      },
+      "SwarmRunTotals": {
+        "type": "object",
+        "required": ["runs", "sessions", "grading", "goalScore"],
+        "properties": {
+          "runs": {
+            "type": "integer"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/SwarmRunSessionCounts"
+          },
+          "grading": {
+            "$ref": "#/components/schemas/SwarmRunGradingCounts"
+          },
+          "goalScore": {
+            "$ref": "#/components/schemas/SwarmRunGoalScoreCounts"
+          }
+        }
+      },
+      "SwarmRunSessionCounts": {
+        "type": "object",
+        "description": "How the sessions ran, summed from each goal run's stored summary.",
+        "required": ["total", "succeeded", "errored", "rateLimited", "pending"],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "succeeded": {
+            "type": "integer"
+          },
+          "errored": {
+            "type": "integer",
+            "description": "Sessions whose execution broke. A session graded as failing is counted in grading, not here."
+          },
+          "rateLimited": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          }
+        }
+      },
+      "SwarmRunGradingCounts": {
+        "type": "object",
+        "description": "How the sessions were graded, summed over the goal runs.",
+        "required": [
+          "pendingSessions",
+          "passedTrials",
+          "failedTrials",
+          "runsDecided",
+          "runsPending",
+          "runsNotEstablished",
+          "runsIntegrityFailed"
+        ],
+        "properties": {
+          "pendingSessions": {
+            "type": "integer",
+            "description": "Sessions still waiting for a grade."
+          },
+          "passedTrials": {
+            "type": "integer"
+          },
+          "failedTrials": {
+            "type": "integer"
+          },
+          "runsDecided": {
+            "type": "integer"
+          },
+          "runsPending": {
+            "type": "integer"
+          },
+          "runsNotEstablished": {
+            "type": "integer"
+          },
+          "runsIntegrityFailed": {
+            "type": "integer"
+          }
+        }
+      },
+      "SwarmRunGoalScoreCounts": {
+        "type": "object",
+        "description": "The advisory goal judge's counts.",
+        "required": ["graded", "passed", "failed", "pending"],
+        "properties": {
+          "graded": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          }
+        }
+      },
+      "SwarmRunGoalRunGrading": {
+        "type": "object",
+        "description": "One goal run's grading. The counts are present once grading has them.",
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "decided",
+              "notEstablished",
+              "integrityFailed",
+              "none"
+            ]
+          },
+          "pendingSessions": {
+            "type": "integer"
+          },
+          "passedTrials": {
+            "type": "integer"
+          },
+          "failedTrials": {
+            "type": "integer"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        }
+      },
+      "SwarmRunGoalRun": {
+        "type": "object",
+        "description": "One goal run in the swarm run.",
+        "required": [
+          "runId",
+          "goalId",
+          "goalName",
+          "status",
+          "cancelRequested",
+          "cleanupPending",
+          "iterations",
+          "environmentIds",
+          "createdAt",
+          "sessions",
+          "grading",
+          "goalScore"
+        ],
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "goalId": {
+            "type": "string"
+          },
+          "goalName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "The goal run's status, as the goal run read reports it."
+          },
+          "cancelRequested": {
+            "type": "boolean"
+          },
+          "cleanupPending": {
+            "type": "boolean"
+          },
+          "iterations": {
+            "type": "integer",
+            "description": "Sessions per target."
+          },
+          "environmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "Epoch milliseconds."
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/SwarmRunSessionCounts"
+          },
+          "grading": {
+            "$ref": "#/components/schemas/SwarmRunGoalRunGrading"
+          },
+          "goalScore": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwarmRunGoalScoreCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SwarmRunLaunchError": {
+        "type": "object",
+        "description": "Why a launch, or one goal of it, stopped.",
+        "required": ["message"],
+        "properties": {
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status the start answered, when it had one."
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "SwarmRunLaunchGoal": {
+        "type": "object",
+        "description": "One goal of the launch, and how far it got.",
+        "required": ["goalId", "launchKey", "status"],
+        "properties": {
+          "goalId": {
+            "type": "string"
+          },
+          "iterations": {
+            "type": "integer",
+            "description": "Sessions per target, when the launch set it for this goal."
+          },
+          "environmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expectedSponsored": {
+            "type": "integer"
+          },
+          "launchKey": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "starting", "started", "failed", "not_started"]
+          },
+          "runId": {
+            "type": "string",
+            "description": "The goal run, once it started."
+          },
+          "deduped": {
+            "type": "boolean",
+            "description": "True when a retried launch found the goal run already started."
+          },
+          "error": {
+            "$ref": "#/components/schemas/SwarmRunLaunchError"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the goal did not start, for `not_started`."
+          }
+        }
+      },
+      "SwarmMcpTrafficInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional MCP request settings for Swarm launches with Streamable HTTP servers and without vendor web clients.",
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "Request starts per minute, shared by all goals using the same MCP server account in this launch."
+          },
+          "backoff": {
+            "type": "boolean",
+            "description": "Pause new requests after HTTP 429 or HTTP 503 with a valid Retry-After. Defaults to true when a request rate is supplied and false otherwise."
+          }
+        }
+      },
+      "SwarmMcpTraffic": {
+        "type": "object",
+        "description": "The effective MCP request settings for this launch.",
+        "required": ["backoff"],
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "backoff": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SwarmMcpTrafficServer": {
+        "type": "object",
+        "description": "An MCP server that returned a cooldown or payment refusal during the launch.",
+        "required": ["serverId", "serverName", "resumeAt", "paymentRequired"],
+        "properties": {
+          "serverId": { "type": "string" },
+          "serverName": { "type": "string" },
+          "resumeAt": {
+            "type": "number",
+            "description": "Cooldown deadline in epoch milliseconds. Zero means no cooldown was recorded."
+          },
+          "paymentRequired": {
+            "type": "boolean",
+            "description": "Whether this MCP server returned HTTP 402 during the launch."
+          }
+        }
+      },
+      "SwarmRunLaunch": {
+        "type": "object",
+        "description": "The launch that started a swarm run, goal by goal.",
+        "required": [
+          "swarmRunId",
+          "swarmId",
+          "sourceSwarmRunId",
+          "state",
+          "createdAt",
+          "goals"
+        ],
+        "properties": {
+          "swarmRunId": {
+            "type": "string"
+          },
+          "swarmId": {
+            "type": ["string", "null"]
+          },
+          "sourceSwarmRunId": {
+            "type": ["string", "null"],
+            "description": "The swarm run this one ran again, if any."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "launching",
+              "launched",
+              "partial",
+              "stopped",
+              "interrupted",
+              "failed"
+            ]
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "Epoch milliseconds."
+          },
+          "finishedAt": {
+            "type": "number",
+            "description": "Epoch milliseconds."
+          },
+          "stopReason": {
+            "$ref": "#/components/schemas/SwarmRunLaunchError"
+          },
+          "retryAfterAt": {
+            "type": "number",
+            "description": "Epoch milliseconds."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTraffic"
+          },
+          "mcpTrafficServers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmMcpTrafficServer"
+            }
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunLaunchGoal"
+            }
+          }
+        }
+      },
+      "RunLaunchFailureReason": {
+        "type": "object",
+        "required": ["errorCode", "errorMessage", "count"],
+        "properties": {
+          "errorCode": {
+            "type": ["string", "null"]
+          },
+          "errorMessage": {
+            "type": ["string", "null"]
+          },
+          "count": {
+            "type": "integer",
+            "description": "Sessions that never ran for this reason."
+          }
+        }
+      },
+      "RunLaunchFailures": {
+        "type": "object",
+        "description": "Why some of one goal run's sessions never ran.",
+        "required": ["runId", "sessionsNotRun", "sessionsTotal", "reasons"],
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "sessionsNotRun": {
+            "type": "integer",
+            "description": "Sessions whose attempt ended without recording a single message."
+          },
+          "sessionsTotal": {
+            "type": "integer",
+            "description": "Every attempt the run planned."
+          },
+          "sessionsUnread": {
+            "type": "integer",
+            "description": "Attempts left unclassified because the read's budget ran out first. Not counted in `sessionsNotRun`."
+          },
+          "reasons": {
+            "type": "array",
+            "description": "Most common first, at most three.",
+            "items": {
+              "$ref": "#/components/schemas/RunLaunchFailureReason"
+            }
+          }
+        }
+      },
+      "SwarmRunSession": {
+        "description": "A goal run session that always names its goal run.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GoalRunSession"
+          },
+          {
+            "type": "object",
+            "required": ["goalId", "runId", "outcome"]
+          }
+        ]
+      },
+      "SwarmRunSessionPage": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunSession"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "description": "Present only when another page exists."
+          }
+        }
+      },
+      "SwarmRunGoalInput": {
+        "type": "object",
+        "description": "One goal of an explicit launch list.",
+        "additionalProperties": false,
+        "required": [
+          "goalId"
+        ],
+        "properties": {
+          "goalId": {
+            "type": "string"
+          },
+          "iterations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Sessions per target for this goal."
+          },
+          "environmentIds": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            },
+            "description": "Environments this goal runs against."
+          }
+        }
+      },
+      "SwarmRunPlanRequest": {
+        "type": "object",
+        "description": "What a launch would start: exactly one of `swarmRun`, `swarm` or `goals`.",
+        "additionalProperties": false,
+        "properties": {
+          "swarmRun": {
+            "type": "string",
+            "description": "Launch this swarm run's goals again: its `swarmRunId`."
+          },
+          "swarm": {
+            "type": "string",
+            "description": "Launch this swarm's goals: those of its latest swarm run, or its goals if it has never run."
+          },
+          "goals": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Launch exactly these goals. With `swarm`, they launch for that swarm. Not with `swarmRun` or `goalIds`.",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunGoalInput"
+            }
+          },
+          "goalIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Launch only these goals of the swarm run or swarm.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "iterations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Sessions per target for every goal that sets none of its own."
+          },
+          "environmentIds": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            },
+            "description": "Environments every goal that sets none of its own runs against, instead of its own targets."
+          },
+          "expectedSponsored": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many conversations you expect to be sponsored (paid from MCPJam's allowance instead of your organization's credits). The launch answers 409 with `details.code: \"swarm_funding_changed\"`, starting nothing, when fewer would be."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTrafficInput"
+          }
+        }
+      },
+      "SwarmRunLaunchRequest": {
+        "type": "object",
+        "description": "What to launch: exactly one of `swarmRun`, `swarm` or `goals`.",
+        "additionalProperties": false,
+        "properties": {
+          "swarmRun": {
+            "type": "string",
+            "description": "Launch this swarm run's goals again: its `swarmRunId`."
+          },
+          "swarm": {
+            "type": "string",
+            "description": "Launch this swarm's goals: those of its latest swarm run, or its goals if it has never run."
+          },
+          "goals": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Launch exactly these goals. With `swarm`, they launch for that swarm. Not with `swarmRun` or `goalIds`.",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunGoalInput"
+            }
+          },
+          "goalIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Launch only these goals of the swarm run or swarm.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "iterations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Sessions per target for every goal that sets none of its own."
+          },
+          "environmentIds": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            },
+            "description": "Environments every goal that sets none of its own runs against, instead of its own targets."
+          },
+          "expectedSponsored": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many conversations you expect to be sponsored (paid from MCPJam's allowance instead of your organization's credits). The launch answers 409 with `details.code: \"swarm_funding_changed\"`, starting nothing, when fewer would be."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTrafficInput"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The `Idempotency-Key` header, in the body. The header wins when both are sent."
+          }
+        }
+      },
+      "SwarmRunFunding": {
+        "type": "object",
+        "description": "How the launch's sessions are funded, when the preview could say.",
+        "required": [
+          "supported",
+          "sponsored",
+          "credits"
+        ],
+        "properties": {
+          "supported": {
+            "type": "boolean",
+            "description": "False when sponsorship does not apply: every session uses credits."
+          },
+          "sponsored": {
+            "type": "integer"
+          },
+          "credits": {
+            "type": "integer"
+          }
+        }
+      },
+      "SwarmRunLaunchedGoal": {
+        "type": "object",
+        "required": [
+          "goalId",
+          "name",
+          "sessionCount"
+        ],
+        "properties": {
+          "goalId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sessionCount": {
+            "type": "integer"
+          }
+        }
+      },
+      "SwarmRunLaunchedPlan": {
+        "type": "object",
+        "description": "What the launch planned.",
+        "required": [
+          "sessionTotal",
+          "goals"
+        ],
+        "properties": {
+          "sessionTotal": {
+            "type": "integer"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunLaunchedGoal"
+            }
+          }
+        }
+      },
+      "SwarmRunLaunched": {
+        "type": "object",
+        "description": "A launch under way, or answered from its record.",
+        "required": [
+          "swarmRunId",
+          "launch"
+        ],
+        "properties": {
+          "swarmRunId": {
+            "type": "string"
+          },
+          "launch": {
+            "$ref": "#/components/schemas/SwarmRunLaunch"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/SwarmRunLaunchedPlan",
+            "description": "What was planned. Absent on a replay or a resume, which plan nothing."
+          },
+          "funding": {
+            "$ref": "#/components/schemas/SwarmRunFunding"
+          }
+        }
+      },
+      "SwarmRunPlanProblem": {
+        "type": "object",
+        "description": "Why a planned launch cannot start.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "goalId": {
+            "type": "string",
+            "description": "The goal it is about, when it is about one."
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "not_in_set",
+              "archived",
+              "not_found",
+              "environment",
+              "model_policy",
+              "mcp_traffic",
+              "bounds",
+              "empty"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What failed and what to do."
+          }
+        }
+      },
+      "SwarmRunPlannedGoal": {
+        "type": "object",
+        "required": [
+          "goalId",
+          "originalGoalId",
+          "sourceRunId",
+          "name",
+          "iterations",
+          "environmentIds",
+          "targetCount",
+          "sessionCount"
+        ],
+        "properties": {
+          "goalId": {
+            "type": "string",
+            "description": "What launches: a repaired copy of the goal when one replaced it."
+          },
+          "originalGoalId": {
+            "type": "string"
+          },
+          "sourceRunId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The goal's run in the swarm run launched again, if any."
+          },
+          "name": {
+            "type": "string"
+          },
+          "iterations": {
+            "type": "integer"
+          },
+          "environmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "targetCount": {
+            "type": "integer",
+            "description": "Environments, else the goal's clients."
+          },
+          "sessionCount": {
+            "type": "integer",
+            "description": "`targetCount × iterations`."
+          }
+        }
+      },
+      "SwarmRunPlan": {
+        "type": "object",
+        "description": "What a launch would start, worked out with nothing written.",
+        "required": [
+          "swarmId",
+          "sourceSwarmRunId",
+          "goals",
+          "problems",
+          "sessionTotal"
+        ],
+        "properties": {
+          "swarmId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceSwarmRunId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunPlannedGoal"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "description": "Empty when the launch can start.",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunPlanProblem"
+            }
+          },
+          "sessionTotal": {
+            "type": "integer"
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTraffic"
+          },
+          "funding": {
+            "$ref": "#/components/schemas/SwarmRunFunding"
+          }
+        }
+      },
+      "SwarmRunStoppedRun": {
+        "type": "object",
+        "description": "One goal run the stop reached.",
+        "required": [
+          "runId",
+          "goalId",
+          "outcome"
+        ],
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "goalId": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "stopped",
+              "finished",
+              "failed"
+            ],
+            "description": "`stopped`: this call stopped it. `finished`: it ended on its own first. `failed`: the stop was refused; `error` says why."
+          },
+          "cleanupPending": {
+            "type": "boolean",
+            "description": "A stopped run whose sessions are still being settled."
+          },
+          "error": {
+            "$ref": "#/components/schemas/SwarmRunLaunchError"
+          }
+        }
+      },
+      "SwarmRunStopped": {
+        "type": "object",
+        "description": "What a stop reached: the launch, and the goal runs that were still running.",
+        "required": [
+          "swarmRunId",
+          "launch",
+          "runs"
+        ],
+        "properties": {
+          "swarmRunId": {
+            "type": "string"
+          },
+          "launch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwarmRunLaunch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The launch after the stop. `null` for a swarm run that was not started as one launch."
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunStoppedRun"
+            }
+          }
+        }
+      },
+      "SwarmOverviewSwarmRun": {
+        "type": "object",
+        "description": "One swarm run in the overview, with the state the swarm run page shows.",
+        "required": ["swarmRunId", "state", "settled", "runIds", "createdAt"],
+        "properties": {
+          "swarmRunId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "launching",
+              "running",
+              "stopping",
+              "stopped",
+              "issues",
+              "complete"
+            ]
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "True once the state is final, the launch has finished and no goal run is waiting for grading."
+          },
+          "runIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "Epoch milliseconds."
           }
         }
       },
@@ -28591,6 +31048,13 @@
         ],
         "additionalProperties": false,
         "properties": {
+          "interactionMode": {
+            "type": "string",
+            "enum": [
+              "durable"
+            ],
+            "description": "Pause for tool approvals or supported form input. Requires a project API key and a supported saved client on a public HTTPS Inspector with a matching backend session-grant origin. Claude Code and GitHub Copilot CLI support approvals for configured MCP endpoints. Hosted Codex supports approvals and form input for tools executed by MCPJam. OpenCode supports approvals for tools executed by MCPJam. Forms require an MCP 2026-07-28 server that requests form-mode input. Read and answer pending forms at /chat-sessions/turns/{turnId}/inputs with the key that initiated the turn."
+          },
           "idempotencyKey": {
             "type": "string",
             "minLength": 1,
@@ -28688,6 +31152,26 @@
           }
         }
       },
+      "TruncatedField": {
+        "type": "object",
+        "description": "One place a bounded payload holds less than the original.",
+        "required": ["path", "reason"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "JSONPath-like, starting at a field of the object that carries the list: `content[0].text`, `output.structuredContent.items`, `input[\"a b\"]`."
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["length", "items", "depth"],
+            "description": "`length`: a string was shortened, and ends in `…[+N chars]`. `items`: an array kept its first items and ends in an `…[+N items]` item (or, for a payload whose keys alone are over the limit, an object kept its first entries). `depth`: nesting, or a circular reference, became a marker string."
+          },
+          "originalLength": {
+            "type": "integer",
+            "description": "The string's length, or the item count, before the cut. Absent for `depth`."
+          }
+        }
+      },
       "ChatTurnToolCall": {
         "type": "object",
         "required": ["toolCallId", "toolName", "input", "status"],
@@ -28713,7 +31197,14 @@
           },
           "truncated": {
             "type": "boolean",
-            "description": "The payload was clipped. Always announced: a silently shortened result an agent believes is complete sends it debugging the wrong thing."
+            "description": "Part of `input` or `output` was shortened. Shortened values keep their JSON type, so `output.isError` still parses: a long string ends in `…[+N chars]` and a long array ends in an `…[+N items]` item. Always announced: a silently shortened result an agent believes is complete sends it debugging the wrong thing."
+          },
+          "truncatedFields": {
+            "type": "array",
+            "description": "Each cut, with its path under `input` or `output`. Present when `truncated` is.",
+            "items": {
+              "$ref": "#/components/schemas/TruncatedField"
+            }
           }
         }
       },
@@ -29021,7 +31512,15 @@
             "description": "Scrubbed and bounded message content."
           },
           "truncated": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Part of `content` was shortened. Shortened content keeps its JSON type: a long string ends in `…[+N chars]` and a long array ends in an `…[+N items]` item."
+          },
+          "truncatedFields": {
+            "type": "array",
+            "description": "Each cut, with its path under `content`. Present when `truncated` is.",
+            "items": {
+              "$ref": "#/components/schemas/TruncatedField"
+            }
           }
         }
       },
@@ -29222,6 +31721,62 @@
             "items": {
               "$ref": "#/components/schemas/BrowserScreenshot"
             }
+          },
+          "event": {
+            "$ref": "#/components/schemas/ChatSessionTraceEvent"
+          }
+        }
+      },
+      "ChatSessionTraceEvent": {
+        "type": "object",
+        "description": "The MCP event that started the turn. Present only on turns an event started: a background trigger run, or a Playground event turn.",
+        "required": [
+          "name",
+          "receivedAt",
+          "origin"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The event's name."
+          },
+          "eventId": {
+            "type": "string",
+            "description": "The server's id for the event."
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "When the server says the event occurred, exactly as it sent it."
+          },
+          "receivedAt": {
+            "type": "integer",
+            "description": "When MCPJam received the event, in epoch milliseconds like the turn's `startedAt`."
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "poll",
+              "push",
+              "webhook"
+            ],
+            "description": "The subscription's delivery mode. Absent when it is not known."
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "server",
+              "simulation",
+              "replay"
+            ],
+            "description": "`server` when the MCP server sent the event, `simulation` for a test event. `replay` is reserved."
+          },
+          "subscriptionId": {
+            "type": "string",
+            "description": "MCPJam's id for the event subscription."
+          },
+          "triggerId": {
+            "type": "string",
+            "description": "The background trigger that ran the turn. Present only on background trigger runs."
           }
         }
       },
@@ -29236,6 +31791,13 @@
         ],
         "properties": {
           "projectId": { "type": ["string", "null"] },
+          "recordedAppOpening": { "$ref": "#/components/schemas/RecordedAppOpening" },
+          "appRecording": { "$ref": "#/components/schemas/RecordedAppTrace" },
+          "clientActions": {
+            "type": "array",
+            "description": "Ordered client action receipts. Returned with includeAppRecording when present.",
+            "items": { "$ref": "#/components/schemas/ClientActionReceipt" }
+          },
           "sessionId": {
             "type": "string"
           },
@@ -29267,6 +31829,400 @@
           "chatSessionId": {
             "type": "string"
           }
+        }
+      },
+      "SessionExportRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Name exactly one of `swarmRunId`, `evalRunId` or `sessionIds`.",
+        "oneOf": [
+          {
+            "required": [
+              "swarmRunId"
+            ]
+          },
+          {
+            "required": [
+              "evalRunId"
+            ]
+          },
+          {
+            "required": [
+              "sessionIds"
+            ]
+          }
+        ],
+        "properties": {
+          "swarmRunId": {
+            "type": "string",
+            "description": "Export every session of this finished swarm run."
+          },
+          "evalRunId": {
+            "type": "string",
+            "description": "Export every session of this finished eval run."
+          },
+          "sessionIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "string"
+            },
+            "description": "Export these sessions."
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 25,
+            "default": 0,
+            "description": "Seconds to wait for a running export to finish before answering, from 0 to 25. The route reads the export about once a second."
+          }
+        }
+      },
+      "SessionExportSelection": {
+        "description": "What the export holds, as the request named it.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "swarmRunId"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "swarmRun"
+                ]
+              },
+              "swarmRunId": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "evalRunId"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "evalRun"
+                ]
+              },
+              "evalRunId": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "sessionIds"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sessions"
+                ]
+              },
+              "sessionIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SessionExportSkip": {
+        "type": "object",
+        "description": "A session the export left out, and why.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "iterationId": {
+            "type": "string",
+            "description": "Set instead of `sessionId` for an eval iteration that has no session."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "transcript_unavailable",
+              "no_session",
+              "session_too_large"
+            ]
+          }
+        }
+      },
+      "SessionExportPart": {
+        "type": "object",
+        "description": "One JSON Lines file. A session never spans two parts.",
+        "required": [
+          "index",
+          "url",
+          "bytes",
+          "sessionCount",
+          "expiresAt"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "Position from 0. Concatenate parts in this order."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Signed link that works without credentials until `expiresAt`. Null when this part cannot be served."
+          },
+          "bytes": {
+            "type": "integer",
+            "description": "The part's size, to check against what you downloaded."
+          },
+          "sessionCount": {
+            "type": "integer"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "When the link stops working, in epoch milliseconds."
+          }
+        }
+      },
+      "SessionExportError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionExport": {
+        "type": "object",
+        "required": [
+          "exportId",
+          "status",
+          "selection",
+          "sessionCount",
+          "exportedCount",
+          "skippedCount",
+          "skipped",
+          "totalBytes",
+          "error",
+          "createdAt",
+          "readyAt",
+          "expiresAt"
+        ],
+        "properties": {
+          "exportId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "ready",
+              "failed"
+            ],
+            "description": "Read again while `running`. A `ready` export carries `parts`."
+          },
+          "selection": {
+            "$ref": "#/components/schemas/SessionExportSelection"
+          },
+          "sessionCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Sessions selected. Null until a run's sessions are counted."
+          },
+          "exportedCount": {
+            "type": "integer"
+          },
+          "skippedCount": {
+            "type": "integer",
+            "description": "Every skipped session. `skipped` lists the first 500."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionExportSkip"
+            }
+          },
+          "totalBytes": {
+            "type": "integer"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionExportPart"
+            },
+            "description": "Present only when `status` is `ready`."
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionExportError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a failed export failed. Null otherwise."
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "readyAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "When the export is deleted, in epoch milliseconds. Null while it builds."
+          }
+        }
+      },
+      "SessionExportRequested": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionExport"
+          },
+          {
+            "type": "object",
+            "required": [
+              "reused"
+            ],
+            "properties": {
+              "reused": {
+                "type": "boolean",
+                "description": "True when this is your earlier export of the same selection."
+              }
+            }
+          }
+        ]
+      },
+      "ClientActionReceipt": {
+        "type": "object",
+        "required": ["id", "order", "actor", "surface", "kind", "outcome", "elapsedMs", "startedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "order": { "type": "integer", "minimum": 0 },
+          "actor": { "type": "string", "enum": ["persona", "model", "scripted"] },
+          "surface": { "type": "string", "enum": ["client"] },
+          "kind": { "type": "string", "enum": ["question", "approval"] },
+          "outcome": {
+            "type": "string",
+            "enum": ["accepted", "declined", "cancelled", "approved", "denied", "expired", "invalid", "unavailable", "unsupported"]
+          },
+          "elapsedMs": { "type": "number", "minimum": 0 },
+          "startedAt": { "type": "number", "minimum": 0 },
+          "serverId": { "type": "string", "maxLength": 256 },
+          "toolName": { "type": "string", "maxLength": 256 },
+          "invocationId": { "type": "string", "maxLength": 256 }
+        },
+        "additionalProperties": false
+      },
+      "RecordedAppOpening": {
+        "type": "object",
+        "description": "The call that opened the recorded app, read from the session transcript before protocol keys are removed. Returned with includeAppRecording when the opening call is identified.",
+        "required": ["promptIndex", "toolCallIds"],
+        "properties": {
+          "promptIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The user prompt, counted from zero, whose turn made the opening call."
+          },
+          "toolCallIds": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "Every tool call in that prompt's turn, in order, so a caller can tell whether other model actions surround the opening call.",
+            "items": { "type": "string" }
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The opening call's arguments with sensitive values redacted. Absent when they are too large or too deeply nested to return."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecordedAppTrace": {
+        "type": "object",
+        "required": ["apps", "actions", "summary", "truncated"],
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["toolCallId", "toolName"],
+              "properties": {
+                "toolCallId": { "type": "string" },
+                "toolName": { "type": "string" },
+                "serverId": { "type": "string" }
+              }
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["toolCallId", "stepIndex", "promptIndex", "elapsedMs", "ts", "action", "requiresModelFollowUp"],
+              "properties": {
+                "toolCallId": { "type": "string" },
+                "stepIndex": { "type": "integer", "minimum": 0 },
+                "promptIndex": { "type": "integer", "minimum": 0 },
+                "elapsedMs": { "type": "number", "minimum": 0 },
+                "ts": { "type": "number" },
+                "action": { "type": "string" },
+                "actor": { "type": "string", "enum": ["persona", "model", "scripted"] },
+                "ok": { "type": "boolean" },
+                "target": {
+                  "type": "object",
+                  "required": ["role", "name"],
+                  "properties": {
+                    "role": { "type": "string" },
+                    "name": { "type": "string" },
+                    "scope": { "type": "string", "enum": ["host"] }
+                  }
+                },
+                "requiresModelFollowUp": { "type": "boolean" }
+              }
+            }
+          },
+          "summary": {
+            "type": "object",
+            "required": ["attempted", "succeeded", "elapsedMs"],
+            "properties": {
+              "attempted": { "type": "integer", "minimum": 0 },
+              "succeeded": { "type": "integer", "minimum": 0 },
+              "elapsedMs": { "type": "number", "minimum": 0 }
+            }
+          },
+          "truncated": { "type": "boolean" }
         }
       },
       "WidgetSnapshotElement": {
@@ -31622,6 +34578,7 @@
                     "noRepeatedIdenticalCall",
                     "toolInputMatches",
                     "noToolErrors",
+                    "serverAsked",
                     "toolLatencyUnder",
                     "toolResultContains",
                     "toolResultMatches",
@@ -31638,7 +34595,8 @@
                     "widgetRendered",
                     "widgetRenderLatencyUnder",
                     "widgetNoConsoleErrors",
-                    "noEndingQuestion"
+                    "noEndingQuestion",
+                    "approvalDecided"
                   ]
                 },
                 "role": {
@@ -31910,6 +34868,11 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "additionalProperties": false
@@ -31986,6 +34949,11 @@
                             "maximum": 9007199254740991
                           },
                           "evaluatorError": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -32068,6 +35036,11 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "additionalProperties": false
@@ -32144,6 +35117,11 @@
                             "maximum": 9007199254740991
                           },
                           "evaluatorError": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -32305,6 +35283,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
                             }
                           },
                           "additionalProperties": false
@@ -32381,6 +35364,11 @@
                               "maximum": 9007199254740991
                             },
                             "evaluatorError": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
@@ -32463,6 +35451,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
                             }
                           },
                           "additionalProperties": false
@@ -32539,6 +35532,11 @@
                               "maximum": 9007199254740991
                             },
                             "evaluatorError": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
@@ -32621,6 +35619,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
                             }
                           },
                           "additionalProperties": false
@@ -32697,6 +35700,11 @@
                               "maximum": 9007199254740991
                             },
                             "evaluatorError": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
@@ -33046,13 +36054,14 @@
             "nullable": true,
             "type": "string",
             "enum": [
+              "approvalUnanswered",
               "outputTruncated",
               "hallucinatedTool",
               "toolErrored",
               "noToolCalled",
               "turnCapReached"
             ],
-            "description": "`outputTruncated`, `hallucinatedTool`, `toolErrored`, `noToolCalled`, `turnCapReached`"
+            "description": "`approvalUnanswered`, `outputTruncated`, `hallucinatedTool`, `toolErrored`, `noToolCalled`, `turnCapReached`"
           }
         },
         "required": [
@@ -33604,7 +36613,7 @@
         }
       },
       "Conflict": {
-        "description": "The resource is not in a state that accepts this write: a stale `expectedRevision`, a duplicate name, or an environment that cannot currently be launched. The request was well-formed; re-read the resource and retry.",
+        "description": "The resource is not in a state that accepts this write: a stale `expectedRevision`, a duplicate name, an environment that cannot currently be launched, or a CI-owned eval suite. The request was well-formed. For the first three, re-read the resource and retry. A CI-owned suite (see `EvalSuiteDetail.managedBy`) answers with `details.reason: \"CI_OWNED_SUITE_READ_ONLY\"`, and retrying does not change that. Change the suite where it is defined (its suite file, or the SDK's reports for a suite the SDK created), or duplicate it in the MCPJam app to get an editable copy. Only operations that list a `declaredSuiteId` parameter accept a write from the suite file itself.",
         "content": {
           "application/json": {
             "schema": {

@@ -4,6 +4,7 @@
 import {
   APPS_CHECK_CATALOG,
   CHECK_ERAS,
+  checkRunsOnVersion,
   CONFORMANCE_CHECK_METADATA,
   MCP_APPS_CHECK_IDS,
   MCP_CHECK_IDS,
@@ -20,7 +21,7 @@ import {
   TASKS_READINESS_CATALOG,
   type OAuthConformanceCheckId,
 } from "@mcpjam/sdk/browser";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { TASK_ANSWERS_CHECK } from "@/shared/conformance-settings";
 import type { ProtocolVersionPin } from "@/hooks/use-conformance-run";
 import type { CatalogEntry } from "./ConformanceCheckRows";
@@ -33,10 +34,9 @@ import type { CatalogEntry } from "./ConformanceCheckRows";
  */
 export function protocolCatalog(pin: ProtocolVersionPin): CatalogEntry[] {
   const pinnedEra = pin === "auto" ? undefined : PROTOCOL_VERSION_ERAS[pin];
-  return MCP_CHECK_IDS.filter((id) => {
-    const eras = CHECK_ERAS[id] as readonly string[];
-    return pinnedEra === undefined || eras.includes(pinnedEra);
-  }).map((id) => {
+  return MCP_CHECK_IDS.filter(
+    (id) => pin === "auto" || checkRunsOnVersion(id, pin),
+  ).map((id) => {
     const eras = CHECK_ERAS[id] as readonly string[];
     return {
       id,
@@ -105,16 +105,24 @@ export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
     : TASKS_CATALOG.filter((entry) => entry.id !== TASK_ANSWERS_CHECK);
 }
 
-// Only the post-flow checks have static identities. The authorization flow
+// Only the conformance checks have static identities. The authorization flow
 // steps themselves depend on the server's registration strategy and protocol
 // version, so they are discovered during the run rather than listed here.
-export const OAUTH_CATALOG: CatalogEntry[] = (
+export const OAUTH_CATALOG = (
   Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
 ).map((id) => ({
   id,
   title: CONFORMANCE_CHECK_METADATA[id].title,
   description: CONFORMANCE_CHECK_METADATA[id].summary,
+  alwaysUnscored: CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
 }));
+
+export const OAUTH_SCORABLE_CATALOG = OAUTH_CATALOG.filter(
+  (entry) => !entry.alwaysUnscored,
+);
+export const OAUTH_UNSCORED_CATALOG = OAUTH_CATALOG.filter(
+  (entry) => entry.alwaysUnscored,
+);
 
 /** A saved run does not record its pin, so its protocol list is the "auto" one. */
 export function suiteCatalog(suiteKind: string): CatalogEntry[] {

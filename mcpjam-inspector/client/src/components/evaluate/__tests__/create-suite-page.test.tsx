@@ -36,6 +36,7 @@ const {
 // The harness × model picker locks read each host's config; these tests mock
 // convex/react without that query, so the reads answer "not known yet".
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));
@@ -172,6 +173,24 @@ describe("CreateSuitePage", () => {
       createdIds: ["env-1"],
       reusedIds: [],
     });
+  });
+
+  it("explains how to continue when a saved case draft cannot reopen", () => {
+    render(
+      <CreateSuitePage
+        onCancel={onCancel}
+        onSubmit={onSubmit}
+        projectId="proj-1"
+        recoveringCaseDraft
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Couldn't reopen this case draft. Create a suite to generate new cases.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("create-suite-continue")).toBeInTheDocument();
   });
 
   it("blocks in the same vocabulary the field invites", async () => {

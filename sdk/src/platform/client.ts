@@ -1,6 +1,14 @@
+import type {
+  ChatApprovalDecision,
+  ChatMessageInput,
+  ChatTurnInputResponse,
+  PlatformChatApprovalState,
+  PlatformChatTurnInputState,
+} from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
-import { DirectoryReviewerAttemptClient } from "./directory-reviewer-attempt-client.js";
+import { ExportDestinationClient } from "./export-destination-client.js";
+import type { PlatformFeatureReport } from "./features.js";
 import type {
   PlatformWidgetSessionTarget,
   PlatformWidgetSessionCreateBody,
@@ -27,18 +35,20 @@ import type {
   PlatformSessionBrowserResults,
 } from "./types.js";
 import type {
-  PlatformSessionBrowserInput,
   PlatformSessionBrowserOperation,
   PlatformSessionBrowserOpened,
   PlatformBrowserToolPolicy,
 } from "./types.js";
 import type {
-  ModelReasoningEffort,
   ModelSelection,
 } from "../host-config/model-selection.js";
 import { PlatformApiError } from "./errors.js";
 import { asciiJson, clientDeclarationHeaders } from "./client-declaration.js";
 import { readSdkVersion } from "../sdk-version.js";
+import type {
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+} from "./goal-lineage.js";
 import type {
   PlatformScenarioSummary,
   PlatformScenarioDetail,
@@ -61,7 +71,6 @@ import type {
   PlatformChatSessionDetail,
   PlatformChatSessionTrace,
   PlatformChatTurn,
-  PlatformToolMode,
   PlatformWidgetRender,
   PlatformDoctorReport,
   PlatformEvalIteration,
@@ -591,6 +600,12 @@ function withFileSyncMarker(body: Record<string, unknown>): {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/**
+ * The least a generation request that searches the product's docs waits:
+ * the search adds time before the first model call, and a client that gives
+ * up does not stop the calls it started. Longer client timeouts still win.
+ */
+const DOCS_SEARCH_GENERATION_TIMEOUT_MS = 200_000;
 
 type QueryParams = Record<string, string | number | undefined>;
 
@@ -600,6 +615,12 @@ type QueryParams = Record<string, string | number | undefined>;
  */
 function pageQuery(params: { cursor?: string; limit?: number }): QueryParams {
   return { cursor: params.cursor, limit: params.limit };
+}
+
+function docsSearchWait(searchDocs: boolean | undefined) {
+  return searchDocs === true
+    ? { minTimeoutMs: DOCS_SEARCH_GENERATION_TIMEOUT_MS }
+    : {};
 }
 
 type RequestOptions = {
@@ -721,7 +742,7 @@ function isBrowserPage(): boolean {
   return scope.window !== undefined && scope.document !== undefined;
 }
 
-export class PlatformApiClient extends DirectoryReviewerAttemptClient {
+export class PlatformApiClient extends ExportDestinationClient {
   private readonly baseUrl: string;
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
@@ -877,6 +898,15 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
     options?: RequestOptions
   ): Promise<PlatformPage<PlatformOrganization>> {
     return this.request("GET", "/organizations", {}, options);
+  }
+
+  /**
+   * The gated features on for the caller, per organization. Surfaces read it
+   * to hide what the caller can't use; the backend still refuses each call
+   * on its own. See `featureAvailabilityFromReport`.
+   */
+  getMyFeatures(options?: RequestOptions): Promise<PlatformFeatureReport> {
+    return this.request("GET", "/me/features", {}, options);
   }
 
   listProjects(
@@ -1331,29 +1361,39 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
   ): Promise<PlatformSessionBrowserOpened> {
     return this.request("POST", "/chat-sessions/browser", { body }, options);
   }
-  sendChatMessage(
-    params: {
-      idempotencyKey: string;
-      message: string;
-      browser?: PlatformSessionBrowserInput;
-      projectId?: string;
-      sessionId?: string;
-      modelId?: string;
-      hostId?: string;
-      environmentId?: string;
-      serverIds?: string[];
-      systemPrompt?: string;
-      temperature?: number;
-      /** First turn only; pinned to the session. Excludes `temperature`. */
-      reasoningEffort?: ModelReasoningEffort;
-      maxSteps?: number;
-      toolMode?: PlatformToolMode;
-      allowedServerIds?: string[];
-      allowedTools?: string[];
-      maxToolCalls?: number;
-    },
+  getChatTurnApprovals(turnId: string, options?: RequestOptions): Promise<PlatformChatApprovalState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, {}, options);
+  }
+
+  respondToChatTurnApproval(
+    turnId: string,
+    decision: ChatApprovalDecision,
     options?: RequestOptions
-  ): Promise<PlatformChatTurn> {
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, { body: decision }, options);
+  }
+
+  getChatTurnInputs(turnId: string, options?: RequestOptions): Promise<PlatformChatTurnInputState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, {}, options);
+  }
+
+  respondToChatTurnInput(
+    turnId: string,
+    input: ChatTurnInputResponse,
+    options?: RequestOptions,
+  ): Promise<PlatformChatTurn | PlatformChatTurnInputState | PlatformChatApprovalState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, { body: input }, options);
+  }
+
+  sendChatMessage(
+    params: ChatMessageInput & { interactionMode: "durable" },
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState>;
+  sendChatMessage(params: ChatMessageInput, options?: RequestOptions): Promise<PlatformChatTurn>;
+  sendChatMessage(
+    params: ChatMessageInput & { interactionMode?: "durable" },
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
     // Built field by field rather than forwarded wholesale. The route's body
     // schema is STRICT, so any extra key a caller happens to carry on its own
     // params object would turn a valid request into a 400 — and forwarding an
@@ -1364,6 +1404,7 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       "/chat-sessions/messages",
       {
         body: {
+          ...(params.interactionMode ? { interactionMode: params.interactionMode } : {}),
           idempotencyKey: params.idempotencyKey,
           message: params.message,
           ...(params.browser !== undefined ? { browser: params.browser } : {}),
@@ -1456,6 +1497,8 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       afterPromptIndex?: number;
       limit?: number;
       includeSpans?: boolean;
+      includeAppRecording?: boolean;
+      openingToolCallId?: string;
     },
     options?: RequestOptions
   ): Promise<PlatformChatSessionTrace> {
@@ -1468,6 +1511,8 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
           turnId: params.turnId,
           afterPromptIndex: params.afterPromptIndex,
           limit: params.limit,
+          includeAppRecording: params.includeAppRecording === true ? "true" : undefined,
+          openingToolCallId: params.openingToolCallId,
           // Serialized explicitly: the query builder takes string|number, and
           // `false` is the value that MATTERS here (it selects the cheap
           // summary), so it must not be dropped as falsy.
@@ -3981,7 +4026,12 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
    */
   callServerTool(
     params: ServerScope & {
-      body: { toolName: string; parameters?: Record<string, unknown> };
+      body: {
+        toolName: string;
+        parameters?: Record<string, unknown>;
+        /** Makes a write to a mock's records safe to retry; sent as `_meta["mcpjam.com/operationKey"]`. */
+        operationKey?: string;
+      };
     },
     options?: RequestOptions
   ): Promise<Record<string, unknown>> {
@@ -4348,7 +4398,7 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       hostIds?: string[];
       /** Omitted: the managed defaults. */
       judge?: PlatformGoalJudgeWrite;
-    },
+    } & PlatformGoalLineage,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, ...body } = params;
@@ -4382,7 +4432,7 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       setupWrites?: boolean;
       /** Fields named are changed; `null` clears the judge to the defaults. */
       judge?: PlatformGoalJudgeWrite | null;
-    },
+    } & PlatformGoalLineageUpdate,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, goalId, ...body } = params;
@@ -4429,6 +4479,8 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       environmentId?: string;
       goalCount?: number;
       description?: string;
+      /** Search the product's public docs first; waits at least 200 s. */
+      searchDocs?: boolean;
     },
     options?: RequestOptions
   ): Promise<PlatformGenerationDrafts> {
@@ -4436,7 +4488,7 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/goals/generate`,
-      { body },
+      { body, ...docsSearchWait(params.searchDocs) },
       options
     );
   }
@@ -4986,7 +5038,9 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       endpointUrl: string;
       headers?: Record<string, string>;
       resourceAttributes?: Record<string, string>;
-      sourceTypes?: Array<"eval" | "scenario" | "study" | "swarm" | "direct">;
+      sourceTypes?: Array<
+        "eval" | "scenario" | "study" | "swarm" | "direct" | "event"
+      >;
       includeContent?: boolean;
       projectIds?: string[];
       compression?: "gzip" | "none";
@@ -5025,7 +5079,9 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       endpointUrl?: string;
       headers?: Record<string, string>;
       resourceAttributes?: Record<string, string>;
-      sourceTypes?: Array<"eval" | "scenario" | "study" | "swarm" | "direct">;
+      sourceTypes?: Array<
+        "eval" | "scenario" | "study" | "swarm" | "direct" | "event"
+      >;
       includeContent?: boolean;
       projectIds?: string[];
       allProjects?: boolean;
@@ -5377,6 +5433,8 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       personaCount?: number;
       description?: string;
       existingPersonas?: Array<{ name: string; role: string }>;
+      /** Search the product's public docs first; waits at least 200 s. */
+      searchDocs?: boolean;
     },
     options?: RequestOptions
   ): Promise<PlatformGenerationDrafts> {
@@ -5384,7 +5442,7 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/personas/generate`,
-      { body },
+      { body, ...docsSearchWait(params.searchDocs) },
       options
     );
   }
@@ -6639,9 +6697,12 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       declareLaunch?: boolean;
       /** Told a successful answer's status, for a route where it is the answer. */
       onStatus?: (status: number) => void;
+      /** Wait at least this long for THIS request, whatever the client default. */
+      minTimeoutMs?: number;
     },
     options?: RequestOptions
   ): Promise<T> {
+    const timeoutMs = Math.max(this.timeoutMs, init.minTimeoutMs ?? 0);
     const url = resolvePlatformRequestUrl(`${this.baseUrl}${path}`);
     for (const [name, value] of Object.entries(init.query ?? {})) {
       if (value !== undefined) {
@@ -6710,9 +6771,9 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
     const timeoutHandle = setTimeout(
       () =>
         controller.abort(
-          new Error(`Request timed out after ${this.timeoutMs}ms`)
+          new Error(`Request timed out after ${timeoutMs}ms`)
         ),
-      this.timeoutMs
+      timeoutMs
     );
 
     // BOTH THE FETCH AND THE BODY READ ARE INSIDE THIS `try`, and that is the
@@ -6741,7 +6802,7 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
         const aborted = controller.signal.aborted;
         throw new PlatformApiError(
           aborted
-            ? `Request to ${path} timed out after ${this.timeoutMs}ms`
+            ? `Request to ${path} timed out after ${timeoutMs}ms`
             : `Failed to reach the MCPJam API at ${url.origin}: ${errorMessage(
                 error
               )}`,
@@ -6760,7 +6821,7 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
         if (externalSignal?.aborted) throw error;
         if (controller.signal.aborted) {
           throw new PlatformApiError(
-            `Request to ${path} timed out after ${this.timeoutMs}ms`,
+            `Request to ${path} timed out after ${timeoutMs}ms`,
             "TIMEOUT",
             { status: 0, endpoint: path, cause: error }
           );

@@ -3,6 +3,8 @@ import {
   SuiteRunReview,
   type SuiteRunReviewProps,
 } from "../evaluate/suite-run-review";
+import { useCompareRunRequestOwnership } from "./use-compare-run-request-ownership";
+import { quickCompareRetryTarget } from "./quick-compare-retry-target";
 import { useSelectedRun } from "./use-selected-run";
 import type { EvalSuiteRunListItem } from "./types";
 import { useServerActionsOptional } from "@/state/server-actions-context";
@@ -12,10 +14,12 @@ import {
   useEvalToolMetadata,
 } from "@/lib/mcpjam-agent/eval-tool-metadata";
 import { DEFAULTS, EVAL_DESTRUCTIVE_BUTTON_CLASS } from "./constants";
+import { CaseAccountPicker } from "./shared-account-pickers";
 import {
   advancedConfigForUpdate,
   buildCaseSavePayload,
   buildDraftTestCase,
+  caseAccountsChanged,
   normalizeAdvancedConfig,
   useCaseSaveMutations,
   type CaseSaveForm,
@@ -114,6 +118,7 @@ import {
   type MultiModelCardSummary,
 } from "@/components/chat-v2/model-compare-card-header";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
+import { useCurrentLocationState } from "@/lib/app-navigation";
 import {
   CASE_SAVE_FAILURE_MESSAGE,
   refuseCaseSave,
@@ -237,6 +242,16 @@ import {
   quickRunKey,
   quickRunModelValue,
 } from "./compare-playground-helpers";
+import {
+  applyQuickRunExecutionSummary,
+  readQuickRunCompareState,
+  summarizeQuickRunExecution,
+} from "./quick-run-summary";
+import {
+  quickRunSummaryHistoryKey,
+  resolveQuickRunNavigationCueForRoute,
+  resolveQuickRunNavigationRecords,
+} from "./quick-run-summary-reconciliation";
 import { modelTarget } from "@/lib/model-target";
 import { modelTargetLabel } from "@/lib/environment-label";
 import type {
@@ -265,7 +280,10 @@ import {
   mergeStreamingTrace,
 } from "./eval-stream-reducer";
 import { hasReplayArtifacts } from "./browser-step-replay";
-import type { EvalStepStatus } from "@/shared/eval-stream-events";
+import {
+  QUICK_RUN_INCOMPLETE_MESSAGE,
+  type EvalStepStatus,
+} from "@/shared/eval-stream-events";
 import { TraceViewer } from "./trace-viewer";
 import { useEvalTraceToolContext } from "./use-eval-trace-tool-context";
 import { useEvalTraceBlob } from "./use-eval-trace-blob";
@@ -306,6 +324,7 @@ import {
   caseHasOwnAssertion,
   initialToolsChoice,
   isToolCalledWithAssert,
+  modelFreeAssertionBlockReason,
   readSimpleCase,
   readStepChecks,
   writeSimpleCase,
@@ -339,6 +358,7 @@ import { TrialScorecard } from "../evaluate/case-scorecard/trial-scorecard";
 import type { ToolCatalogStatus } from "../evaluate/case-scorecard/route-row";
 import { IterationReportScorecard } from "../evaluate/case-scorecard/iteration-report-subscriber";
 import { authoredForTrial } from "../evaluate/case-scorecard/trial-authored";
+import { agentStepGap } from "../evaluate/case-steps/agent-step-model";
 
 type TestTemplate = CaseSaveForm;
 
@@ -460,6 +480,7 @@ interface TestTemplateEditorProps {
   onDraftSaved?: (newTestCaseId: string) => void;
   /** Open suite overview / settings from the simple-case read-only chips. */
   onOpenSuiteSettings?: () => void;
+  onEditJudge?: () => void;
   checksPage?: boolean;
   onOpenCaseChecks?: () => void;
   onCloseCaseChecks?: () => void;
@@ -643,6 +664,7 @@ function isToolCallStepIncomplete(step: ToolCallStep): boolean {
  * `assertValidWidgetAssertion`.
  */
 function getWidgetStepGap(step: TestStep): string | null {
+  if (step.kind === "agent") return agentStepGap(step);
   if (isInteractStep(step)) return getInteractStepGap(step);
   if (
     isAssertStep(step) &&
@@ -965,6 +987,13 @@ function CaseEditorTabs({
   );
 }
 
+type ComparePreparationGroupReservation = {
+  identity: string;
+  compareRunId: string;
+  reservationTokens: Set<string>;
+  aliases: Set<string>;
+};
+
 export function TestTemplateEditor({
   readOnly = false,
   suiteId,
@@ -995,9 +1024,11 @@ export function TestTemplateEditor({
   projectServers,
   onDraftSaved,
   onOpenSuiteSettings,
+  onEditJudge,
   checksPage = false,
   onOpenCaseChecks,
 }: TestTemplateEditorProps) {
+  const currentLocationState = useCurrentLocationState();
   // Resolves the WorkOS token for signed-in users and the guest bearer for
   // guests (project-owning guests included). See use-convex-access-token.
   const getAccessToken = useConvexAccessToken();
@@ -1087,9 +1118,19 @@ export function TestTemplateEditor({
   }, [liveStatusRecord]);
   const [routeCompareAnchorIterationId, setRouteCompareAnchorIterationId] =
     useState<string | null>(openCompareIterationId);
+  const previousOpenCompareIterationIdRef = useRef(openCompareIterationId);
+  const routeQuickRunState = useMemo(
+    () =>
+      readQuickRunCompareState(
+        currentLocationState,
+        routeCompareAnchorIterationId,
+      ),
+    [currentLocationState, routeCompareAnchorIterationId],
+  );
   const [activeCompareRunId, setActiveCompareRunId] = useState<string | null>(
     null,
   );
+  const activeCompareRunIdRef = useRef(activeCompareRunId);
   const [runColumnTabByModel, setRunColumnTabByModel] = useState<
     Record<string, RunColumnTab>
   >({});
@@ -1099,7 +1140,6 @@ export function TestTemplateEditor({
   const [mobileVisibleModelValue, setMobileVisibleModelValue] = useState<
     string | null
   >(null);
-  const [isRunningCompare, setIsRunningCompare] = useState(false);
   /**
    * Transient per-run iteration count (1-10). Applies to the next Run
    * triggered from this editor; does NOT mutate the persisted
@@ -1140,9 +1180,8 @@ export function TestTemplateEditor({
     string | null
   >(null);
   // A past iteration selected from the Runs tab to replay in the Preview pane.
-  const [replayIteration, setReplayIteration] = useState<EvalIteration | null>(
-    null,
-  );
+  const [selectedReplayIteration, setReplayIteration] =
+    useState<EvalIteration | null>(null);
   // What a click inside a live widget does: "record" appends an interaction step;
   // "assert" captures the clicked element's locator and opens the assert chooser
   // instead. The ref mirror lets the stable `handleRecorderStep` callback read
@@ -1169,20 +1208,64 @@ export function TestTemplateEditor({
     setCaptureMode("record");
     setLiveRecordMode(true);
   }, [recordingEnabled]);
-  /** Concurrent compare `handleRunCompare` calls; used only for global `isRunningCompare`. */
-  const compareHandlesInFlightRef = useRef(0);
-  /**
-   * Per-model generation counter so completions from an older run for the same model
-   * do not overwrite state after a newer retry was started (allows parallel runs on
-   * different models).
-   */
-  const compareRequestGenByModelRef = useRef<Record<string, number>>({});
-  /** Per-model AbortControllers for cancelling superseded streaming runs. */
-  const compareAbortControllersRef = useRef<Record<string, AbortController>>(
-    {},
+  const {
+    begin: beginCompareRunRequest,
+    clearStopped: clearStoppedCompareRequest,
+    createController: createCompareRunController,
+    finish: finishCompareRunRequest,
+    invalidate: invalidateCompareRunRequests,
+    isCurrent: isCurrentCompareRunRequest,
+    ownedController: getOwnedCompareRunController,
+    stop: stopCompareRunRequest,
+    wasStopped: wasCompareRequestStopped,
+  } = useCompareRunRequestOwnership();
+  const compareLifecycleGenerationRef = useRef(0);
+  const comparePreparationLocksRef = useRef(new Map<string, string>());
+  const comparePreparationGroupReservationsRef = useRef(
+    new Map<string, ComparePreparationGroupReservation>(),
   );
-  /** True when the user clicked Stop for the current batch (suppresses failure toasts). */
-  const compareRunUserStoppedRef = useRef(false);
+  const comparePreparationGroupAliasesRef = useRef(
+    new Map<string, ComparePreparationGroupReservation>(),
+  );
+  const trackedCompareCompletionsRef = useRef(new Set<string>());
+  const routeAnchorTransition =
+    openCompareIterationId != null &&
+    previousOpenCompareIterationIdRef.current !== openCompareIterationId;
+  const isDisplayedCompareRecord = useCallback(
+    (record: CompareRunRecord) => {
+      return (
+        !routeAnchorTransition &&
+        selectedModelValues.includes(record.modelValue) &&
+        record.quickRunCompareRunId != null &&
+        (activeCompareRunId != null
+          ? record.quickRunCompareRunId === activeCompareRunId
+          : routeCompareAnchorIterationId == null ||
+            record.quickRunCompareAnchorIterationId ===
+              routeCompareAnchorIterationId)
+      );
+    },
+    [
+      activeCompareRunId,
+      routeAnchorTransition,
+      routeCompareAnchorIterationId,
+      selectedModelValues,
+    ],
+  );
+  const canStopCompareRow = useCallback(
+    (record: CompareRunRecord) => {
+      const { quickRunCompareRunId, modelValue, attemptId } = record;
+      return Boolean(
+        record.status === "running" &&
+        quickRunCompareRunId &&
+        attemptId &&
+        isDisplayedCompareRecord(record) &&
+          getOwnedCompareRunController(quickRunCompareRunId, modelValue, attemptId),
+      );
+    },
+    [getOwnedCompareRunController, isDisplayedCompareRecord],
+  );
+  const isRunningCompare =
+    Object.values(compareRunRecords).some(canStopCompareRow);
   const initializedSelectionCaseRef = useRef<string | null>(null);
   // The route-anchor iteration id we've already opened as a replay. Guards the
   // deep-link effect so it opens the snapshot once per anchor — without it,
@@ -1260,6 +1343,14 @@ export function TestTemplateEditor({
       .filter((iteration) => iteration.testCaseId === selectedTestCaseId)
       .slice(0, 200);
   }, [suiteIterations, selectedTestCaseId]);
+  const replayIteration = useMemo(() => {
+    if (!selectedReplayIteration) return null;
+    return (
+      recentIterations.find(
+        (iteration) => iteration._id === selectedReplayIteration._id,
+      ) ?? selectedReplayIteration
+    );
+  }, [recentIterations, selectedReplayIteration]);
 
   const tracedRunId = [
     replayIteration,
@@ -1308,9 +1399,8 @@ export function TestTemplateEditor({
     launchReview?.disabledReason ?? evalRunsDisabledReasonProp;
 
   /**
-   * Suite-level hostConfig (v2). The same query SuiteExecutionConfigEditor
-   * uses — single source of truth for model / system / temperature /
-   * hostContext / capabilities / style at the suite level.
+   * Suite-level hostConfig (v2) is the source of truth for model / system /
+   * temperature / hostContext / capabilities / style at the suite level.
    */
   const suiteHostConfigDto = useQuery(
     "hostConfigsV2:getSuiteConfig" as any,
@@ -1321,7 +1411,7 @@ export function TestTemplateEditor({
    * Editable shape derived from the suite DTO. When the suite has no v2 row
    * yet, seed from the legacy `suite.defaultConfig.{modelId,systemPrompt,
    * temperature}` mirror so the header isn't blank on suites that pre-date
-   * the v2 schema. Mirrors `SuiteExecutionConfigEditor` line 97-107.
+   * the v2 schema.
    */
   const hostConfigBaseline = useMemo<HostConfigInputV2 | null>(() => {
     if (suiteHostConfigDto === undefined) return null; // still loading
@@ -1345,6 +1435,7 @@ export function TestTemplateEditor({
   useEffect(() => {
     setCompareRunRecords({});
     setActiveCompareRunId(null);
+    activeCompareRunIdRef.current = null;
     setRunColumnTabByModel({});
     setMobileVisibleModelValue(null);
     initializedSelectionCaseRef.current = null;
@@ -1356,8 +1447,18 @@ export function TestTemplateEditor({
   }, [selectedTestCaseId]);
 
   useEffect(() => {
+    const anchorChanged =
+      previousOpenCompareIterationIdRef.current !== openCompareIterationId;
+    previousOpenCompareIterationIdRef.current = openCompareIterationId;
+    if (anchorChanged && openCompareIterationId != null) {
+      compareLifecycleGenerationRef.current += 1;
+      invalidateCompareRunRequests();
+      setCompareRunRecords({});
+      setActiveCompareRunId(null);
+      activeCompareRunIdRef.current = null;
+    }
     setRouteCompareAnchorIterationId(openCompareIterationId);
-  }, [openCompareIterationId, selectedTestCaseId]);
+  }, [invalidateCompareRunRequests, openCompareIterationId, selectedTestCaseId]);
 
   // Deep link from the results matrix: a cell carries a (case, run) iteration
   // id via the `iteration` route param. When it isn't the legacy compare path
@@ -2018,6 +2119,7 @@ export function TestTemplateEditor({
   const simpleToolsBlock =
     workspaceToolsQuestion === "unset" ? UNSET_TOOLS_BLOCK_REASON : null;
 
+  const accountOverridesChanged = caseAccountsChanged(editForm, currentTestCase);
   const hasUnsavedChanges = useMemo(() => {
     if (!editForm || !currentTestCase) return false;
 
@@ -2078,6 +2180,7 @@ export function TestTemplateEditor({
 
     return (
       editForm.title !== currentTestCase.title ||
+      accountOverridesChanged ||
       editForm.runs !== currentTestCase.runs ||
       normalizedScenario !== normalizedCurrentScenario ||
       normalizedSteps !== normalizedCurrentSteps ||
@@ -2094,6 +2197,7 @@ export function TestTemplateEditor({
     currentAdvancedConfig,
     currentSteps,
     currentTestCase,
+    accountOverridesChanged,
     useWorkspace,
     workspaceIsNegative,
   ]);
@@ -2146,6 +2250,15 @@ export function TestTemplateEditor({
     [chainCoverageInput, chainSuggestions.output.suggestions],
   );
 
+  const arePromptTurnsValid = useMemo(() => {
+    if (!editForm) return true;
+    return validateSteps(editForm.steps);
+  }, [editForm]);
+  const assertionBlockReason =
+    useWorkspace && editForm && arePromptTurnsValid
+      ? modelFreeAssertionBlockReason(editForm)
+      : null;
+
   /** Save the current draft before launching a judged, case-scoped run. */
   const [runTestPending, setRunTestPending] = useState(false);
   /**
@@ -2170,6 +2283,10 @@ export function TestTemplateEditor({
       }
       if (launch && evalRunsDisabledReason)
         throw new Error(evalRunsDisabledReason);
+      if (assertionBlockReason) {
+        if (launch) throw new Error(assertionBlockReason);
+        return;
+      }
       setRunTestPending(true);
       try {
         // A submitted setup sheet saved its draft before closing. A direct run
@@ -2193,6 +2310,7 @@ export function TestTemplateEditor({
     [
       onRunCase,
       evalRunsDisabledReason,
+      assertionBlockReason,
       currentTestCase?._id,
       isDraft,
       hasInvalidFieldDraft,
@@ -2201,11 +2319,6 @@ export function TestTemplateEditor({
       editForm?.judgeConfigOverride?.goalCompletion?.enabled,
     ],
   );
-
-  const arePromptTurnsValid = useMemo(() => {
-    if (!editForm) return true;
-    return validateSteps(editForm.steps);
-  }, [editForm]);
 
   // A case whose every step is a model-free tool call needs no model — hide the
   // model picker and drop the "select a model" run gate for it.
@@ -2238,6 +2351,7 @@ export function TestTemplateEditor({
     );
   }, [useWorkspace, editForm]);
 
+  const caseSaveBlock = simpleToolsBlock ?? assertionBlockReason;
   const savePrimaryDisabled =
     hasInvalidFieldDraft ||
     !arePromptTurnsValid ||
@@ -2245,7 +2359,7 @@ export function TestTemplateEditor({
     !areStepChecksValid ||
     isRunningCompare ||
     isSavingDraft ||
-    Boolean(simpleToolsBlock);
+    Boolean(caseSaveBlock);
 
   const saveDisabledTooltip = useMemo(() => {
     if (hasInvalidFieldDraft)
@@ -2256,8 +2370,8 @@ export function TestTemplateEditor({
     if (isRunningCompare) {
       return "Wait for the current run to finish before saving.";
     }
-    if (simpleToolsBlock) {
-      return simpleToolsBlock;
+    if (caseSaveBlock) {
+      return caseSaveBlock;
     }
     if (!arePromptTurnsValid && editForm) {
       return getStepsBlockReason(editForm.steps);
@@ -2273,7 +2387,7 @@ export function TestTemplateEditor({
     arePromptTurnsValid,
     arePredicatesValid,
     editForm,
-    simpleToolsBlock,
+    caseSaveBlock,
   ]);
 
   // Pre-run credit estimate for the editor's Run / Run compare button. Priced
@@ -2589,6 +2703,7 @@ export function TestTemplateEditor({
             promptIndex: turnIndex,
             toolName: event.toolName,
             locator: step.target,
+            elementText: event.elementText,
           });
         }
         return;
@@ -2665,13 +2780,14 @@ export function TestTemplateEditor({
   // First Save of a prompt draft: insert into Convex (instead of updating a
   // record that does not exist yet), then hand the new id to the parent so it
   // can swap the `draft:<kind>` route for the real one.
-  const handleCreateFromDraft = async () => {
-    if (!editForm || isSavingDraft) return;
+  const handleCreateFromDraft = async (quiet = false): Promise<boolean> => {
+    if (!editForm || isSavingDraft) return false;
     if (hasInvalidFieldDraft) {
       toast.error("Complete the highlighted fields before saving.");
       return false;
     }
 
+    if (assertionBlockReason) return false;
     if (simpleToolsBlock) {
       setSimpleValidationAttempted(true);
       toast.error(simpleToolsBlock);
@@ -2696,6 +2812,7 @@ export function TestTemplateEditor({
         // validates. It lands in `declaredCaseId`; the row's storage `caseKey`
         // stays the platform's own random `ui_*` value and is untouched.
         caseId: mintCaseId(),
+        requireUniqueTitle: true,
         ...savePayload,
       });
       track("eval_test_case_created", {
@@ -2705,7 +2822,7 @@ export function TestTemplateEditor({
         num_models: currentTestCase?.models?.length ?? 0,
         num_steps: editForm.steps?.length ?? 0,
       });
-      toast.success("Test case created");
+      if (!quiet) toast.success("Test case created");
       if (simpleCaseEditorEnabled && projectId) {
         promoteEvalDraftChat(
           {
@@ -2718,10 +2835,13 @@ export function TestTemplateEditor({
         );
       }
       onDraftSaved?.(newTestCaseId);
+      return true;
     } catch (error) {
       console.error("Failed to create test case:", error);
-      toast.error(getBillingErrorMessage(error, "Failed to create test case"));
-      throw error;
+      return refuseCaseSave(
+        getBillingErrorMessage(error, "Failed to create test case"),
+        quiet,
+      );
     } finally {
       setIsSavingDraft(false);
     }
@@ -2743,12 +2863,10 @@ export function TestTemplateEditor({
         quiet,
       );
     if (readOnly) return false;
-    if (isDraft) {
-      await handleCreateFromDraft();
-      return true;
-    }
+    if (isDraft) return handleCreateFromDraft(quiet);
     if (!editForm || !currentTestCase) return false;
 
+    if (assertionBlockReason) return false;
     if (simpleToolsBlock) {
       setSimpleValidationAttempted(true);
       return refuseInvalidCaseSave(simpleToolsBlock, quiet);
@@ -2767,6 +2885,7 @@ export function TestTemplateEditor({
       await updateTestCaseMutation({
         testCaseId: currentTestCase._id,
         ...savePayload,
+        ...(accountOverridesChanged ? { accounts: editForm.accounts } : {}),
         // Pass `null` (not undefined) so the mutation knows to clear a
         // previously-persisted case-level override when the user resets it.
         matchOptions: savePayload.matchOptions ?? null,
@@ -3100,6 +3219,8 @@ export function TestTemplateEditor({
     });
   }, [routeCompareAnchorModelValue]);
 
+  const quickRunHistoryKey = quickRunSummaryHistoryKey(compareRunRecords);
+
   useEffect(() => {
     if (
       !currentTestCase ||
@@ -3118,16 +3239,22 @@ export function TestTemplateEditor({
         testCase: currentTestCase,
         existingRecords: current,
         preferredIteration: routeCompareAnchorIteration ?? null,
+        quickRunCompareAnchorIterationId: routeCompareAnchorIterationId,
+        activeQuickRunCompareRunId: activeCompareRunId,
+        quickRunExecutionSummaries: routeQuickRunState?.executions,
         entryValue: caseEntryValue,
       }),
     );
   }, [
     caseEntryValue,
     currentTestCase,
+    activeCompareRunId,
     compareLabelByValue,
     recentIterations,
+    quickRunHistoryKey,
     routeCompareAnchorIteration,
     routeCompareAnchorIterationId,
+    routeQuickRunState,
     selectedModelValues,
   ]);
 
@@ -3136,20 +3263,64 @@ export function TestTemplateEditor({
       return;
     }
 
-    setActiveCompareRunId((current) => {
-      if (current) {
-        return current;
-      }
-      if (routeCompareAnchorIterationId) {
-        return routeCompareAnchorRunId;
-      }
-      return latestHistoricalCompareRunId;
-    });
+    const nextActiveCompareRunId =
+      activeCompareRunId ??
+      (routeCompareAnchorIterationId
+        ? routeCompareAnchorRunId
+        : latestHistoricalCompareRunId);
+    activeCompareRunIdRef.current = nextActiveCompareRunId ?? null;
+    if (activeCompareRunId == null) {
+      setActiveCompareRunId(nextActiveCompareRunId);
+    }
+
+    for (const record of Object.values(compareRunRecords)) {
+      const summary = record.quickRunExecutionSummary;
+      const compareRunId = record.quickRunCompareRunId;
+      if (!summary || !compareRunId) continue;
+
+      const aggregate = summarizeQuickRunExecution(summary);
+      if (!aggregate.settled) continue;
+
+      const completionKey = `${suiteId}:${currentTestCase._id}:${compareRunId}:${record.modelValue}:${record.attemptId ?? "legacy"}`;
+      if (trackedCompareCompletionsRef.current.has(completionKey)) continue;
+      trackedCompareCompletionsRef.current.add(completionKey);
+
+      const singleIteration = summary.iterations?.length === 1
+        ? summary.iterations[0]
+        : undefined;
+      const singleIterationId = singleIteration?.iterationId;
+      const hasSingleIterationRecord =
+        summary.total === 1 &&
+        typeof singleIterationId === "string" &&
+        singleIterationId === record.iteration?._id;
+      const durationMs = hasSingleIterationRecord
+        ? record.metrics.durationMs
+        : null;
+
+      track("compare_model_completed", {
+        location: "test_template_editor",
+        suite_id: suiteId,
+        test_case_id: currentTestCase._id,
+        compare_run_id: compareRunId,
+        model: record.modelValue,
+        result: aggregate.analyticsResult,
+        ...(typeof durationMs === "number" ? { duration_ms: durationMs } : {}),
+        ...(hasSingleIterationRecord
+          ? {
+              tool_call_count: record.metrics.toolCallCount,
+              mismatch_count: record.metrics.mismatchCount,
+            }
+          : {}),
+      });
+    }
   }, [
+    compareRunRecords,
     currentTestCase?._id,
+    activeCompareRunId,
     latestHistoricalCompareRunId,
     routeCompareAnchorIterationId,
     routeCompareAnchorRunId,
+    suiteId,
   ]);
 
   useEffect(() => {
@@ -3190,9 +3361,10 @@ export function TestTemplateEditor({
   // single-model flow streams into the right-pane Preview instead (see run
   // start). Kept for the compare path + route deep-links.
   const openRunView = useCallback(
-    (source: "run_compare" | "config_toggle") => {
+    (source: "run_compare" | "config_toggle", keepSavedLink: boolean) => {
       setEditorMode("run");
-      onSelectTab?.("runs");
+      // Navigating to the Runs tab drops the saved iteration from the URL.
+      if (!keepSavedLink) onSelectTab?.("runs");
       setMobileVisibleModelValue((current) =>
         current && selectedModelValues.includes(current)
           ? current
@@ -3209,18 +3381,50 @@ export function TestTemplateEditor({
     [currentTestCase?._id, onSelectTab, selectedModelValues, suiteId],
   );
 
+  const stopCompareRow = useCallback(
+    (record: CompareRunRecord) => {
+      const { quickRunCompareRunId, modelValue, attemptId } = record;
+      if (quickRunCompareRunId && attemptId && canStopCompareRow(record)) {
+        stopCompareRunRequest(quickRunCompareRunId, modelValue, attemptId);
+      }
+    },
+    [canStopCompareRow, stopCompareRunRequest],
+  );
   const handleStopCompare = useCallback(() => {
-    compareRunUserStoppedRef.current = true;
-    for (const controller of Object.values(
-      compareAbortControllersRef.current,
-    )) {
-      controller.abort();
+    Object.values(compareRunRecords).forEach(stopCompareRow);
+  }, [compareRunRecords, stopCompareRow]);
+
+  const retryTargetForRow = (record: CompareRunRecord) => {
+    const iteration = record.iteration;
+    const namedHostId = suiteRuns.find(
+      (run) => run._id === iteration?.suiteRunId,
+    )?.namedHostId;
+    return quickCompareRetryTarget(iteration, namedHostId);
+  };
+  const retryTargetBlockReason = (
+    target: ReturnType<typeof retryTargetForRow>,
+  ) => {
+    if (!target) {
+      return "Couldn't identify this result's original client, model, and venue. Start a new run.";
     }
-  }, []);
+    const hostAttachments: EvalSuite["hostAttachments"] = suite?.hostAttachments;
+    if (
+      "namedHostId" in target &&
+      !hostAttachments?.some(
+        (attachment) => attachment.namedHostId === target.namedHostId,
+      )
+    ) {
+      return "Couldn't load the original client. Reattach it or start a new run.";
+    }
+    return null;
+  };
+  const retryDisabledReasonForRow = (record: CompareRunRecord) =>
+    retryTargetBlockReason(retryTargetForRow(record)) ??
+    retryOutOfCreditsReason(record.modelValue);
 
   const handleRunCompare = async (options?: {
     modelValues?: string[];
-    sessionMode?: "new" | "reuse";
+    retry?: CompareRunRecord;
   }) => {
     if (readOnly) return;
     // A draft has no Convex id to attach iterations to — Run is disabled in the
@@ -3232,9 +3436,35 @@ export function TestTemplateEditor({
       return;
     }
 
-    const runModelValues = (options?.modelValues ?? selectedModelValues).filter(
-      Boolean,
-    );
+    const retry = options?.retry;
+    const target = retry ? retryTargetForRow(retry) : null;
+    if (retry) {
+      const reason = retryTargetBlockReason(target);
+      if (reason) {
+        toast.error(reason);
+        return;
+      }
+    }
+    const retryTarget = target
+      ? {
+          hostId: target.hostId,
+          modelId: target.modelId,
+          venue: target.venue,
+          revision: target.revision,
+        }
+      : undefined;
+    const retryEnvironmentId =
+      target && "environmentId" in target ? target.environmentId : null;
+    const legacyRetry = target && "namedHostId" in target ? target : null;
+    const runs = retry
+      ? 1
+      : useWorkspace
+        ? (editForm.runs ?? DEFAULTS.RUNS_PER_TEST)
+        : iterationOverride;
+    const runModelValues = (retry
+      ? [retry.modelValue]
+      : (options?.modelValues ?? selectedModelValues)
+    ).filter(Boolean);
     if (hasInvalidFieldDraft) { toast.error("Complete the highlighted fields before running."); return; }
 
     if (runModelValues.length === 0) {
@@ -3259,12 +3489,124 @@ export function TestTemplateEditor({
     // Legacy suites only: an environment suite's servers are its
     // environment's, resolved server-side — its legacy server list and the
     // browser's connections play no part.
-    const suiteServers = isEnvironmentSuite
+    const hostPlan = legacyRetry
+      ? getSelectedSuiteHostRunPlan(suite, legacyRetry.namedHostId)
+      : quickRunHostPlan;
+    const usesEnvironment = target
+      ? retryEnvironmentId != null
+      : isEnvironmentSuite;
+    const suiteServers = usesEnvironment
       ? []
-      : normalizeSuiteServerRefs(quickRunSuiteServers);
-    if (!isEnvironmentSuite) {
+      : normalizeSuiteServerRefs(hostPlan.serverIds);
+    const displayedGroupKey = routeCompareAnchorIterationId
+      ? routeCompareAnchorRunId
+        ? `compare:${routeCompareAnchorRunId}`
+        : `anchor:${routeCompareAnchorIterationId}`
+      : `compare:${activeCompareRunId ?? latestHistoricalCompareRunId ?? "new"}`;
+    const compareLifecycleGeneration = compareLifecycleGenerationRef.current;
+    const activeCompareRunIdAtLaunch = activeCompareRunIdRef.current;
+    const reservationIdentity =
+      comparePreparationGroupAliasesRef.current.get(displayedGroupKey)?.identity ??
+      displayedGroupKey;
+    const preparationScopes = [...new Set(runModelValues)].map((modelValue) =>
+      JSON.stringify([reservationIdentity, modelValue]),
+    );
+    if (
+      preparationScopes.some((scope) =>
+        comparePreparationLocksRef.current.has(scope),
+      )
+    ) {
+      return;
+    }
+    const reservationToken = crypto.randomUUID();
+    const reusableCompareRunId = retry
+      ? (retry.quickRunCompareRunId ?? routeCompareAnchorRunId ??
+        activeCompareRunId ?? latestHistoricalCompareRunId)
+      : null;
+    const startsNewCompareSession = reusableCompareRunId == null;
+    const existingGroupReservation =
+      comparePreparationGroupReservationsRef.current.get(reservationIdentity);
+    const compareRunId =
+      reusableCompareRunId ??
+      existingGroupReservation?.compareRunId ??
+      createCompareSessionId();
+    const compareAnchorIterationId = startsNewCompareSession
+      ? null
+      : routeCompareAnchorIterationId;
+    const groupReservation =
+      existingGroupReservation?.compareRunId === compareRunId
+        ? existingGroupReservation
+        : startsNewCompareSession
+          ? {
+              identity: reservationIdentity,
+              compareRunId,
+              reservationTokens: new Set<string>(),
+              aliases: new Set<string>(),
+            }
+          : null;
+    const ownsCompareGroupDisplay = () => {
+      const activeCompareRunId = activeCompareRunIdRef.current;
+      return (
+        compareLifecycleGenerationRef.current === compareLifecycleGeneration &&
+        (activeCompareRunId === compareRunId ||
+          activeCompareRunId === activeCompareRunIdAtLaunch)
+      );
+    };
+    const notifyPreparationError = (message: string) => {
+      if (ownsCompareGroupDisplay()) toast.error(message);
+    };
+    for (const scope of preparationScopes) {
+      comparePreparationLocksRef.current.set(scope, reservationToken);
+    }
+    if (groupReservation) {
+      groupReservation.aliases.add(displayedGroupKey);
+      comparePreparationGroupAliasesRef.current.set(
+        displayedGroupKey,
+        groupReservation,
+      );
+      groupReservation.reservationTokens.add(reservationToken);
+      comparePreparationGroupReservationsRef.current.set(
+        reservationIdentity,
+        groupReservation,
+      );
+    }
+    let preparationReleased = false;
+    const releasePreparation = () => {
+      if (preparationReleased) return;
+      preparationReleased = true;
+      for (const scope of preparationScopes) {
+        if (comparePreparationLocksRef.current.get(scope) === reservationToken) {
+          comparePreparationLocksRef.current.delete(scope);
+        }
+      }
+      if (
+        groupReservation?.reservationTokens.delete(reservationToken) &&
+        groupReservation.reservationTokens.size === 0
+      ) {
+        if (
+          comparePreparationGroupReservationsRef.current.get(
+            reservationIdentity,
+          ) === groupReservation
+        ) {
+          comparePreparationGroupReservationsRef.current.delete(
+            reservationIdentity,
+          );
+        }
+        for (const alias of groupReservation.aliases) {
+          if (
+            comparePreparationGroupAliasesRef.current.get(alias) ===
+            groupReservation
+          ) {
+            comparePreparationGroupAliasesRef.current.delete(alias);
+          }
+        }
+      }
+    };
+
+    if (!usesEnvironment) {
       if (suiteServers.length === 0) {
         toast.error("No MCP servers are configured for this suite.");
+        releasePreparation();
         return;
       }
       const disconnectedSuiteServers = suiteServers.filter(
@@ -3272,15 +3614,21 @@ export function TestTemplateEditor({
       );
       if (disconnectedSuiteServers.length > 0) {
         if (ensureServersReady != null) {
-          const readiness = await ensureServersReady(suiteServers);
+          const readiness = await ensureServersReady(suiteServers).catch(
+            (error) => {
+              releasePreparation();
+              throw error;
+            },
+          );
           if (hasUnavailableServers(readiness)) {
-            toast.error(
+            notifyPreparationError(
               formatEnsureServersReadyError(
                 readiness,
                 "run this test case",
                 projectServers,
               ),
             );
+            releasePreparation();
             return;
           }
         } else {
@@ -3290,6 +3638,7 @@ export function TestTemplateEditor({
               kind: "test-case",
             }),
           );
+          releasePreparation();
           return;
         }
       }
@@ -3299,21 +3648,26 @@ export function TestTemplateEditor({
     // suite's own for that client, model and group, or a lossless backend
     // derivation — and all of them are resolved before any of them runs.
     let environmentIds: Map<string, string> | null = null;
-    if (isEnvironmentSuite) {
-      if (isDirectGuest || !projectId) {
-        toast.error("Sign in to run this suite's environments.");
-        return;
-      }
+    if (usesEnvironment && (isDirectGuest || !projectId)) {
+      toast.error("Sign in to run this suite's environments.");
+      releasePreparation();
+      return;
+    }
+    if (retry && retryEnvironmentId) {
+      environmentIds = new Map([[retry.modelValue, retryEnvironmentId]]);
+    } else if (usesEnvironment && projectId) {
       if (!attachedEnvironments) {
         toast.error(
           "This suite's environments are still loading. Try again shortly.",
         );
+        releasePreparation();
         return;
       }
       const clientId =
         quickRunHostSelection ?? quickRunClientIds(attachedEnvironments)[0];
       if (!clientId) {
         toast.error("Pick a client to run this case.");
+        releasePreparation();
         return;
       }
       try {
@@ -3341,31 +3695,42 @@ export function TestTemplateEditor({
           }),
         });
       } catch (error) {
-        toast.error(
+        notifyPreparationError(
           error instanceof Error
             ? error.message
             : "Couldn't prepare this suite's environments.",
         );
+        releasePreparation();
         return;
       }
+    }
+    if (environmentIds && projectId) {
       // The local run route executes on this inspector's connection pool and
       // connects nothing itself, so connect the environments' servers first,
       // as a legacy quick run does above. Hosted routes connect them.
-      if (!isHostedMode() && ensureServersReady != null) {
+      if (
+        retryTarget?.venue !== "hosted" &&
+        !isHostedMode() &&
+        ensureServersReady != null
+      ) {
         const blocked = await ensureLocalEnvironmentServers({
           convex,
           projectId,
           environmentIds: environmentIds.values(),
           ensureServersReady,
+        }).catch((error) => {
+          releasePreparation();
+          throw error;
         });
         if (blocked) {
-          toast.error(
+          notifyPreparationError(
             formatEnsureServersReadyError(
               blocked,
               "run this test case",
               projectServers,
             ),
           );
+          releasePreparation();
           return;
         }
       }
@@ -3373,32 +3738,48 @@ export function TestTemplateEditor({
 
     const savePayload = buildSavePayload(editForm);
     const comparePreviewTrace = buildComparePreviewTrace(savePayload.steps);
-    compareRunUserStoppedRef.current = false;
-    const reusableCompareRunId =
-      options?.sessionMode === "reuse"
-        ? (activeCompareRunId ?? latestHistoricalCompareRunId)
-        : null;
-    const compareRunId = reusableCompareRunId ?? createCompareSessionId();
-    const startsNewCompareSession = reusableCompareRunId == null;
+    const publishCompareRunGroup = () => {
+      if (!ownsCompareGroupDisplay()) return false;
+      if (activeCompareRunIdRef.current !== compareRunId) {
+        if (startsNewCompareSession) {
+          setRouteCompareAnchorIterationId(null);
+          if (
+            groupReservation?.compareRunId === compareRunId &&
+            comparePreparationGroupReservationsRef.current.get(
+              reservationIdentity,
+            ) === groupReservation
+          ) {
+            const publishedGroupKey = `compare:${compareRunId}`;
+            groupReservation.aliases.add(publishedGroupKey);
+            comparePreparationGroupAliasesRef.current.set(
+              publishedGroupKey,
+              groupReservation,
+            );
+          }
+        }
+        activeCompareRunIdRef.current = compareRunId;
+        setActiveCompareRunId(compareRunId);
+      }
+      return true;
+    };
 
-    if (startsNewCompareSession) {
+    if (startsNewCompareSession && !retry) {
       try {
         await persistCompareRunDraft(savePayload, [
           ...new Set(selectedModelValues.map(quickRunModelValue)),
         ]);
       } catch (error) {
         console.error("Failed to save test case before compare run:", error);
-        toast.error(
+        notifyPreparationError(
           getBillingErrorMessage(
             error,
             "Failed to save test case before running",
           ),
         );
+        releasePreparation();
         return;
       }
-      setRouteCompareAnchorIterationId(null);
     }
-    setActiveCompareRunId(compareRunId);
 
     let preparedRuns: Array<{
       modelValue: string;
@@ -3432,9 +3813,7 @@ export function TestTemplateEditor({
           isNegativeTest: savePayload.isNegativeTest,
           // The workspace owns the count (saved with the case, edited in the
           // Next run sheet); only the old page has the per-run override.
-          runs: useWorkspace
-            ? (editForm.runs ?? DEFAULTS.RUNS_PER_TEST)
-            : iterationOverride,
+          runs,
           expectedOutput: savePayload.expectedOutput,
           steps: savePayload.steps,
           advancedConfig,
@@ -3469,9 +3848,11 @@ export function TestTemplateEditor({
                 },
               },
               testCase: currentTestCase,
-              selectedModel: caseRunModelValue(quickRunModelValue(modelValue)),
+              selectedModel:
+                legacyRetry?.modelId ??
+                caseRunModelValue(quickRunModelValue(modelValue)),
               getAccessToken,
-              namedHostId: quickRunHostPlan.namedHostId,
+              namedHostId: hostPlan.namedHostId,
               testCaseOverrides,
             });
 
@@ -3505,9 +3886,47 @@ export function TestTemplateEditor({
         error: preparedResult.reason,
       });
     }
+    const attemptIdByModel = new Map(
+      preparedRuns.map(({ modelValue }) => [modelValue, createAttemptId()]),
+    );
+
+    const createPreparationFailureRecord = (
+      failure: (typeof preparationFailures)[number],
+    ): CompareRunRecord => ({
+      ...buildCompareRunRecord({
+        modelValue: failure.modelValue,
+        modelLabel: failure.modelLabel,
+        iteration: null,
+        error: getBillingErrorMessage(
+          failure.error,
+          "Failed to prepare compare run",
+        ),
+        startedAt: null,
+        completedAt: Date.now(),
+      }),
+      quickRunCompareRunId: compareRunId,
+      quickRunCompareAnchorIterationId: compareAnchorIterationId,
+    });
 
     if (preparedRuns.length === 0) {
-      toast.error(
+      setCompareRunRecords((previous) => {
+        if (!ownsCompareGroupDisplay()) return previous;
+        const allowed = new Set(selectedModelValues);
+        const next: Record<string, CompareRunRecord> = {};
+        for (const key of Object.keys(previous)) {
+          if (allowed.has(key)) {
+            next[key] = previous[key];
+          }
+        }
+        for (const failure of preparationFailures) {
+          next[failure.modelValue] = createPreparationFailureRecord(failure);
+        }
+        return next;
+      });
+      const published = publishCompareRunGroup();
+      releasePreparation();
+      if (!published) return;
+      notifyPreparationError(
         getBillingErrorMessage(
           preparationFailures[0]?.error,
           "Failed to prepare compare run",
@@ -3517,16 +3936,32 @@ export function TestTemplateEditor({
     }
 
     const totalRequestedModels = runModelValues.length;
-    const modelRequestGen: Record<string, number> = {};
+    const requestOwnershipByModel: Record<
+      string,
+      { requestKey: string; generation: number }
+    > = {};
     for (const { modelValue } of preparedRuns) {
-      const nextGen =
-        (compareRequestGenByModelRef.current[modelValue] ?? 0) + 1;
-      compareRequestGenByModelRef.current[modelValue] = nextGen;
-      modelRequestGen[modelValue] = nextGen;
+      requestOwnershipByModel[modelValue] = beginCompareRunRequest(
+        compareRunId,
+        modelValue,
+      );
     }
+    const isCurrentDisplayAttempt = (
+      previous: Record<string, CompareRunRecord>,
+      modelValue: string,
+    ) => {
+      const existing = previous[modelValue];
+      const attemptId = attemptIdByModel.get(modelValue);
+      return (
+        compareLifecycleGenerationRef.current === compareLifecycleGeneration &&
+        activeCompareRunIdRef.current === compareRunId &&
+        attemptId != null &&
+        existing?.quickRunCompareRunId === compareRunId &&
+        existing.quickRunCompareAnchorIterationId === compareAnchorIterationId &&
+        existing.attemptId === attemptId
+      );
+    };
 
-    compareHandlesInFlightRef.current += 1;
-    setIsRunningCompare(true);
     const previewExpectedToolCalls = deriveExpectedToolCalls(savePayload.steps);
     // Step-aligned cases (a widget interact, or a DOM widget assertion) open on
     // the Steps replay — the 1:1 mirror of the authored steps. Pure prompt+grade
@@ -3544,13 +3979,20 @@ export function TestTemplateEditor({
           )
         ? "steps"
         : "chat";
-    setRunColumnTabByModel((previous) => ({
-      ...previous,
-      ...Object.fromEntries(
-        runModelValues.map((modelValue) => [modelValue, defaultRunColumnTab]),
-      ),
-    }));
+    setRunColumnTabByModel((previous) => {
+      if (!ownsCompareGroupDisplay()) return previous;
+      return {
+        ...previous,
+        ...Object.fromEntries(
+          runModelValues.map((modelValue) => [
+            modelValue,
+            defaultRunColumnTab,
+          ]),
+        ),
+      };
+    });
     setCompareRunRecords((previous) => {
+      if (!ownsCompareGroupDisplay()) return previous;
       const allowed = new Set(selectedModelValues);
       const next: Record<string, CompareRunRecord> = {};
       for (const key of Object.keys(previous)) {
@@ -3571,10 +4013,8 @@ export function TestTemplateEditor({
         matchOptions: savePayload.matchOptions,
         expectedOutput: savePayload.expectedOutput,
         isNegativeTest: savePayload.isNegativeTest,
-        runs: useWorkspace
-          ? (editForm.runs ?? DEFAULTS.RUNS_PER_TEST)
-          : iterationOverride,
-        namedHostId: quickRunHostPlan.namedHostId,
+        runs,
+        namedHostId: hostPlan.namedHostId,
       };
       for (const { modelValue, modelLabel } of preparedRuns) {
         const prior = previous[modelValue];
@@ -3591,40 +4031,42 @@ export function TestTemplateEditor({
             startedAt,
           }),
           status: "running",
+          quickRunCompareRunId: compareRunId,
+          quickRunCompareAnchorIterationId: compareAnchorIterationId,
           isRetrying,
           startedAt,
           completedAt: null,
           error: null,
           previewTrace: comparePreviewTrace,
           previewExpectedToolCalls,
-          attemptId: createAttemptId(),
+          attemptId: attemptIdByModel.get(modelValue),
           launchSnapshot: { ...launchSnapshot, modelValue },
         };
       }
-      for (const { modelValue, modelLabel, error } of preparationFailures) {
-        next[modelValue] = buildCompareRunRecord({
-          modelValue,
-          modelLabel,
-          iteration: null,
-          error: getBillingErrorMessage(error, "Failed to prepare compare run"),
-          startedAt: null,
-          completedAt: Date.now(),
-        });
+      for (const failure of preparationFailures) {
+        next[failure.modelValue] = createPreparationFailureRecord(failure);
       }
       return next;
     });
-    setReplayIteration(null);
-    setInspectIterationId(null);
-    setMissingAppEvidenceStepId(null);
-    if (selectedModelValues.length > 1) {
-      // Multi-model compare keeps the dedicated side-by-side grid view.
-      openRunView("run_compare");
-    } else {
-      // Single-model: stream the run into the right-pane Preview instead of
-      // switching views. Pin this run's model and surface the live conversation.
-      setLastRunModelValue(selectedModelValues[0] ?? null);
-      setShowSpecOverride(false);
-      setPreviewTab("preview");
+    const published = publishCompareRunGroup();
+    releasePreparation();
+    if (published) {
+      setReplayIteration(null);
+      setInspectIterationId(null);
+      setMissingAppEvidenceStepId(null);
+      if (selectedModelValues.length > 1) {
+        // Multi-model compare keeps the dedicated side-by-side grid view.
+        openRunView(
+          "run_compare",
+          openCompareFromRoute && compareAnchorIterationId != null,
+        );
+      } else {
+        // Single-model: stream the run into the right-pane Preview instead of
+        // switching views. Pin this run's model and surface the live conversation.
+        setLastRunModelValue(selectedModelValues[0] ?? null);
+        setShowSpecOverride(false);
+        setPreviewTab("preview");
+      }
     }
 
     track("compare_run_started", {
@@ -3636,17 +4078,16 @@ export function TestTemplateEditor({
       models: runModelValues,
     });
 
-    // Abort any previous streaming runs for models we're about to re-run
-    for (const { modelValue } of preparedRuns) {
-      compareAbortControllersRef.current[modelValue]?.abort();
-    }
-
     try {
       const completedRecords = await Promise.all(
         preparedRuns.map(async ({ modelValue, modelLabel, request }) => {
-          const myGen = modelRequestGen[modelValue];
-          const abortController = new AbortController();
-          compareAbortControllersRef.current[modelValue] = abortController;
+          const { requestKey, generation: myGen } =
+            requestOwnershipByModel[modelValue]!;
+          const abortController = createCompareRunController(
+            requestKey,
+            myGen,
+            attemptIdByModel.get(modelValue)!,
+          );
 
           try {
             await streamEvalTestCase(
@@ -3654,10 +4095,10 @@ export function TestTemplateEditor({
                 ...request.request,
                 compareRunId,
                 skipLastMessageRunUpdate: true,
+                retryTarget,
               },
               (event) => {
-                if (compareRequestGenByModelRef.current[modelValue] !== myGen)
-                  return;
+                if (!isCurrentCompareRunRequest(requestKey, myGen)) return;
 
                 if (event.type === "complete") {
                   const record = buildCompareRunRecord({
@@ -3666,67 +4107,64 @@ export function TestTemplateEditor({
                     iteration: (event.iteration as EvalIteration) ?? null,
                     completedAt: Date.now(),
                   });
-                  // Defensive safety net for the server's read-after-write race
-                  // (the server now polls the finalized row before emitting, but
-                  // if the iteration is STILL missing while an `iterationId` IS
-                  // present, the run genuinely completed — only the row read
-                  // raced). buildCompareRunRecord maps a null iteration to
-                  // status "idle" / result null, which the tally below treats as
-                  // a loss → false "Compare run failed for all selected models".
-                  // Mark it completed instead, keeping the streamed preview.
-                  const finalRecord: CompareRunRecord =
-                    event.iteration == null && event.iterationId != null
-                      ? { ...record, status: "completed" }
-                      : record;
-                  setCompareRunRecords((previous) => ({
-                    ...previous,
-                    [modelValue]: {
-                      ...finalRecord,
-                      streamingTrace: previous[modelValue]?.streamingTrace,
-                      streamingDraftMessages:
-                        previous[modelValue]?.streamingDraftMessages,
-                      streamingActualToolCalls:
-                        previous[modelValue]?.streamingActualToolCalls,
-                      streamingMetrics: previous[modelValue]?.streamingMetrics,
-                      streamingStepStatus:
-                        previous[modelValue]?.streamingStepStatus,
-                      // Carried across the gap before the persisted blob loads,
-                      // so the Replay filmstrip doesn't blink out at completion.
-                      streamingLiveBrowserSteps:
-                        previous[modelValue]?.streamingLiveBrowserSteps,
-                      streamingLiveBrowserFrameSequence:
-                        previous[modelValue]?.streamingLiveBrowserFrameSequence,
-                    },
-                  }));
-
-                  track("compare_model_completed", {
-                    location: "test_template_editor",
-                    suite_id: suiteId,
-                    test_case_id: currentTestCase._id,
-                    compare_run_id: compareRunId,
-                    model: modelValue,
-                    result: record.result ?? "unknown",
-                    duration_ms: record.metrics.durationMs ?? null,
-                    tool_call_count: record.metrics.toolCallCount,
-                    mismatch_count: record.metrics.mismatchCount,
+                  const completionRecord = applyQuickRunExecutionSummary(
+                    record,
+                    event.executionSummary,
+                  );
+                  setCompareRunRecords((previous) => {
+                    if (!isCurrentDisplayAttempt(previous, modelValue)) {
+                      return previous;
+                    }
+                    const existing = previous[modelValue]!;
+                    return {
+                      ...previous,
+                      [modelValue]: {
+                        ...completionRecord,
+                        quickRunCompareRunId: compareRunId,
+                        quickRunCompareAnchorIterationId:
+                          compareAnchorIterationId,
+                        attemptId: attemptIdByModel.get(modelValue),
+                        streamingTrace: existing.streamingTrace,
+                        streamingDraftMessages:
+                          existing.streamingDraftMessages,
+                        streamingActualToolCalls:
+                          existing.streamingActualToolCalls,
+                        streamingMetrics: existing.streamingMetrics,
+                        streamingStepStatus: existing.streamingStepStatus,
+                        // Carried across the gap before the persisted blob loads,
+                        // so the Replay filmstrip doesn't blink out at completion.
+                        streamingLiveBrowserSteps:
+                          existing.streamingLiveBrowserSteps,
+                        streamingLiveBrowserFrameSequence:
+                          existing.streamingLiveBrowserFrameSequence,
+                      },
+                    };
                   });
                   return;
                 }
 
                 if (event.type === "error") {
                   setCompareRunRecords((previous) => {
+                    if (!isCurrentDisplayAttempt(previous, modelValue)) {
+                      return previous;
+                    }
                     const existing = previous[modelValue];
                     const failedRecord: CompareRunRecord = {
                       ...buildCompareRunRecord({
                         modelValue,
                         modelLabel,
                         iteration: null,
-                        error: event.message,
+                        error: QUICK_RUN_INCOMPLETE_MESSAGE,
                         startedAt: existing?.startedAt ?? Date.now(),
                         completedAt: Date.now(),
                       }),
                       status: "failed",
-                      error: event.message,
+                      error: QUICK_RUN_INCOMPLETE_MESSAGE,
+                      quickRunCompareRunId: compareRunId,
+                      quickRunCompareAnchorIterationId:
+                        compareAnchorIterationId,
+                      attemptId:
+                        existing?.attemptId ?? attemptIdByModel.get(modelValue),
                       streamingTrace: existing?.streamingTrace,
                       streamingDraftMessages: existing?.streamingDraftMessages,
                       streamingActualToolCalls:
@@ -3750,6 +4188,9 @@ export function TestTemplateEditor({
 
                 // Reduce stream event into progressive state
                 setCompareRunRecords((previous) => {
+                  if (!isCurrentDisplayAttempt(previous, modelValue)) {
+                    return previous;
+                  }
                   const existing = previous[modelValue];
                   if (!existing) return previous;
                   const streamState = reduceEvalStreamEvent(
@@ -3819,7 +4260,8 @@ export function TestTemplateEditor({
                   // old controller. If that old abort rejects later, it must not
                   // overwrite the newer running/completed row as cancelled.
                   if (
-                    compareRequestGenByModelRef.current[modelValue] !== myGen
+                    !isCurrentDisplayAttempt(previous, modelValue) ||
+                    !isCurrentCompareRunRequest(requestKey, myGen)
                   ) {
                     resolve(
                       existing ??
@@ -3850,6 +4292,9 @@ export function TestTemplateEditor({
                     0;
                   const cancelledRecord: CompareRunRecord = {
                     ...base,
+                    quickRunCompareRunId: compareRunId,
+                    quickRunCompareAnchorIterationId:
+                      compareAnchorIterationId,
                     streamingTrace: existing?.streamingTrace,
                     streamingDraftMessages: existing?.streamingDraftMessages,
                     streamingActualToolCalls:
@@ -3868,6 +4313,8 @@ export function TestTemplateEditor({
                       toolCallCount,
                       tokensUsed,
                     },
+                    attemptId:
+                      existing?.attemptId ?? attemptIdByModel.get(modelValue),
                   };
                   resolve(cancelledRecord);
                   return { ...previous, [modelValue]: cancelledRecord };
@@ -3888,13 +4335,17 @@ export function TestTemplateEditor({
               }),
               status: "failed",
               error: message,
+              quickRunCompareRunId: compareRunId,
+              quickRunCompareAnchorIterationId: compareAnchorIterationId,
+              attemptId: attemptIdByModel.get(modelValue),
             };
 
-            if (compareRequestGenByModelRef.current[modelValue] === myGen) {
-              setCompareRunRecords((previous) => ({
-                ...previous,
-                [modelValue]: failedRecord,
-              }));
+            if (isCurrentCompareRunRequest(requestKey, myGen)) {
+              setCompareRunRecords((previous) =>
+                isCurrentDisplayAttempt(previous, modelValue)
+                  ? { ...previous, [modelValue]: failedRecord }
+                  : previous,
+              );
             }
 
             track("compare_model_completed", {
@@ -3908,19 +4359,42 @@ export function TestTemplateEditor({
             });
 
             return failedRecord;
+          } finally {
+            finishCompareRunRequest(requestKey, myGen, abortController);
           }
         }),
       );
 
-      // A run counts as successful when it produced an iteration OR completed
-      // cleanly without one (the read-after-write guard above). Genuine
-      // failures carry status "failed"/"cancelled" and never match, so they
-      // still drive the partial / "failed for all" toasts.
-      const successfulCount = completedRecords.filter(
-        (record) => record.iteration != null || record.status === "completed",
-      ).length;
-      if (compareRunUserStoppedRef.current) {
-        toast.message("Compare run stopped.");
+      const wasUserStopped = preparedRuns.some(({ modelValue }) => {
+        const { requestKey, generation } =
+          requestOwnershipByModel[modelValue]!;
+        return wasCompareRequestStopped(requestKey, generation);
+      });
+      if (
+        compareLifecycleGenerationRef.current !== compareLifecycleGeneration ||
+        activeCompareRunIdRef.current !== compareRunId ||
+        preparedRuns.some(({ modelValue }) => {
+          const { requestKey, generation } =
+            requestOwnershipByModel[modelValue]!;
+          return !isCurrentCompareRunRequest(requestKey, generation);
+        })
+      ) {
+        return;
+      }
+
+      const successfulCount = completedRecords.filter((record) => record.status === "completed").length;
+      const runningCount = completedRecords.filter((record) => record.status === "running").length;
+      if (wasUserStopped) {
+        toast.message(
+          retry
+            ? "Stopped the retry for this result. Start a new run from the test list."
+            : "Compare run stopped.",
+        );
+      } else if (runningCount > 0) {
+        const failedCount = totalRequestedModels - successfulCount - runningCount;
+        const message = `${successfulCount} completed, ${runningCount} in progress, ${failedCount} failed.`;
+        if (failedCount) toast.error(message);
+        else toast.message(message);
       } else if (successfulCount === totalRequestedModels) {
         toast.success("Run finished.");
       } else if (successfulCount > 0) {
@@ -3933,9 +4407,10 @@ export function TestTemplateEditor({
         toast.error("Compare run failed for all selected models.");
       }
     } finally {
-      compareHandlesInFlightRef.current -= 1;
-      if (compareHandlesInFlightRef.current === 0) {
-        setIsRunningCompare(false);
+      for (const { modelValue } of preparedRuns) {
+        const { requestKey, generation } =
+          requestOwnershipByModel[modelValue]!;
+        clearStoppedCompareRequest(requestKey, generation);
       }
     }
   };
@@ -4259,9 +4734,38 @@ export function TestTemplateEditor({
       ) ?? null)
     : null;
 
-  const latestAvailableResult = latestAvailableIteration
-    ? computeIterationResult(latestAvailableIteration)
-    : null;
+  const routeQuickRunRecords = resolveQuickRunNavigationRecords({
+    executions: routeQuickRunState?.executions,
+    compareRunRecords,
+    routeCompareAnchorIterationId,
+    routeCompareAnchorModelValue,
+    resolveIterationModelValue: (iterationId) => {
+      const iteration = [routeCompareAnchorIteration, ...recentIterations].find(
+        (candidate) => candidate?._id === iterationId,
+      );
+      return iteration
+        ? resolveIterationModelValue(iteration, currentTestCase, caseEntryValue)
+        : undefined;
+    },
+  });
+  const activeQuickRunRecords = activeCompareRunId
+    ? Object.values(compareRunRecords).filter(
+        (record) =>
+          record.quickRunCompareRunId === activeCompareRunId,
+      )
+    : [];
+  const quickRunNavigationCue = resolveQuickRunNavigationCueForRoute({
+    isRoute: openCompareFromRoute,
+    hasRouteState: routeQuickRunState != null,
+    activeRecords: activeQuickRunRecords,
+    routeRecords: routeQuickRunRecords,
+  });
+  const latestAvailableResult = quickRunNavigationCue
+    ?? (latestAvailableIteration
+      ? computeIterationResult(latestAvailableIteration)
+      : null);
+  const hasLatestRunCue =
+    quickRunNavigationCue != null || latestAvailableIteration != null;
   /** Visual + a11y cue on View results / Open last run (replaces header status chip). */
   const latestRunNavCue =
     latestAvailableResult === "failed"
@@ -4285,13 +4789,20 @@ export function TestTemplateEditor({
               ariaResults: "View results, last run stopped",
               ariaOpen: "Open last run stopped",
             }
-          : {
+          : latestAvailableResult === "neutral"
+            ? {
+                dotClass: undefined,
+                buttonTextClass: "text-muted-foreground",
+                ariaResults: "View results, no single outcome",
+                ariaOpen: "Open last run, no single outcome",
+              }
+            : {
               dotClass:
                 "size-1.5 shrink-0 rounded-full bg-warning/50 animate-pulse motion-reduce:animate-none",
               buttonTextClass: "text-warning",
               ariaResults: "View results, run in progress",
               ariaOpen: "Open last run, in progress",
-            };
+              };
   // Render checks are no longer a separate editor — a case whose turns are all
   // pinned renders here like any other, just with the model-only UI hidden
   // (see `casePinnedOnly` below).
@@ -4398,6 +4909,7 @@ export function TestTemplateEditor({
           onAsk={evalAgent.open}
           onSave={() => void handleSave()}
           saveDisabled={savePrimaryDisabled}
+          assertionBlockReason={assertionBlockReason}
           stepsForm={
             stepsEditorEnabled ? (
               <DescribeCaseSteps
@@ -4497,12 +5009,22 @@ export function TestTemplateEditor({
                     </h2>
                   </button>
                 )}
+                {suite && editForm && !isDraft && !checksPage ? (
+                  <CaseAccountPicker
+                    suite={suite}
+                    projectId={projectId}
+                    selections={editForm.accounts ?? currentTestCase?.accounts}
+                    disabled={readOnly}
+                    onChange={(accounts) => setEditForm((current) => current ? { ...current, accounts } : current)}
+                    className="-ml-1.5 mt-1 space-y-1"
+                  />
+                ) : null}
                 {(currentTestCase as { lastSdkWriteAt?: number })
                   ?.lastSdkWriteAt != null ? (
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {readOnly
                       ? "Managed in code. Update this test in your repository."
-                      : "Synced from CI — the next CI report may overwrite manual edits."}
+                      : "Synced from CI. Edit the test in your repository to keep changes."}
                   </p>
                 ) : null}
                 {/*
@@ -4653,7 +5175,7 @@ export function TestTemplateEditor({
                         environments: projectEnvironmentViews,
                         hostNamesById,
                       })}
-                      cases={[currentTestCase]}
+                      cases={[editForm?.accounts === undefined ? currentTestCase : { ...currentTestCase, accounts: editForm.accounts }]}
                       caseTitle={editForm?.title || currentTestCase.title}
                       initialIterations={
                         editForm?.runs ?? DEFAULTS.RUNS_PER_TEST
@@ -4886,7 +5408,7 @@ export function TestTemplateEditor({
                       </TooltipTrigger>
                       <TooltipContent variant="muted" side="top" sideOffset={6}>
                         {liveRecordMode
-                          ? "Live record mode — click widgets to interact (no grading)"
+                          ? "Live recording without grading. Click widgets to interact."
                           : "Record: open a live playground to click widgets"}
                       </TooltipContent>
                     </Tooltip>
@@ -5228,6 +5750,7 @@ export function TestTemplateEditor({
                       evalValidationBorderClass={evalValidationBorderClass}
                       autoFocusPrompt={draftKind === "record"}
                       validationAttempted={simpleValidationAttempted}
+                      assertionBlockReason={assertionBlockReason}
                       recording={liveRecordMode}
                       recordEntryPrimary={draftKind === "record"}
                       onStartRecording={
@@ -5548,9 +6071,7 @@ export function TestTemplateEditor({
                       <RunColumn
                         record={workspaceLiveRecord}
                         testCase={currentTestCase}
-                        retryDisabledReason={retryOutOfCreditsReason(
-                          workspaceLiveRecord.modelValue,
-                        )}
+                        retryDisabledReason={retryDisabledReasonForRow(workspaceLiveRecord)}
                         authoredSteps={editForm?.steps ?? currentSteps}
                         trialChainSlot={trialChainSlotFor(
                           workspaceLiveRecord.iteration ?? null,
@@ -5573,12 +6094,10 @@ export function TestTemplateEditor({
                             tab,
                           )
                         }
-                        onRetry={() =>
-                          void handleRunCompare({
-                            modelValues: [workspaceLiveRecord.modelValue],
-                            sessionMode: "reuse",
-                          })
-                        }
+                        onRetry={() => void handleRunCompare({ retry: workspaceLiveRecord })}
+                        onStop={canStopCompareRow(workspaceLiveRecord)
+                          ? () => stopCompareRow(workspaceLiveRecord)
+                          : undefined}
                         baselineHostStyle={hostConfigBaseline?.hostStyle}
                         syncedStepId={syncedStepId}
                         onSyncStep={setSyncedStepId}
@@ -5678,6 +6197,7 @@ export function TestTemplateEditor({
                                       editForm?.judgeConfigOverride
                                         ?.goalCompletion?.enabled === false
                                     }
+                                    onOpenSuiteSettings={onEditJudge}
                                     hidden={Boolean(
                                       ctx.reviewActive && ctx.judgeHidden,
                                     )}
@@ -5755,8 +6275,7 @@ export function TestTemplateEditor({
                       </div>
                     ) : (
                       <div className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">
-                        Start typing a prompt — the conversation will build
-                        here.
+                        Start typing a prompt to build the conversation here.
                       </div>
                     )}
                   </>
@@ -5853,9 +6372,7 @@ export function TestTemplateEditor({
                 onTabChange={setPreviewTab}
                 runsCount={recentIterations.length}
                 runsDotClass={
-                  latestAvailableIteration
-                    ? latestRunNavCue.dotClass
-                    : undefined
+                  hasLatestRunCue ? latestRunNavCue.dotClass : undefined
                 }
                 previewSlot={
                   replayIteration && !showSpecOverride ? (
@@ -5924,9 +6441,7 @@ export function TestTemplateEditor({
                         <RunColumn
                           record={previewRecord}
                           testCase={currentTestCase}
-                          retryDisabledReason={retryOutOfCreditsReason(
-                            previewRecord.modelValue,
-                          )}
+                          retryDisabledReason={retryDisabledReasonForRow(previewRecord)}
                           authoredSteps={editForm?.steps ?? currentSteps}
                           trialChainSlot={trialChainSlotFor(
                             previewRecord.iteration ?? null,
@@ -5947,12 +6462,10 @@ export function TestTemplateEditor({
                               tab,
                             )
                           }
-                          onRetry={() =>
-                            void handleRunCompare({
-                              modelValues: [previewRecord.modelValue],
-                              sessionMode: "reuse",
-                            })
-                          }
+                          onRetry={() => void handleRunCompare({ retry: previewRecord })}
+                          onStop={canStopCompareRow(previewRecord)
+                            ? () => stopCompareRow(previewRecord)
+                            : undefined}
                           baselineHostStyle={hostConfigBaseline?.hostStyle}
                           syncedStepId={syncedStepId}
                           onSyncStep={setSyncedStepId}
@@ -5995,7 +6508,7 @@ export function TestTemplateEditor({
                     </div>
                   ) : (
                     <div className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">
-                      Start typing a prompt — the conversation will build here.
+                      Start typing a prompt to build the conversation here.
                     </div>
                   )
                 }
@@ -6113,14 +6626,10 @@ export function TestTemplateEditor({
                   }
                 }}
                 runsDotClass={
-                  latestAvailableIteration
-                    ? latestRunNavCue.dotClass
-                    : undefined
+                  hasLatestRunCue ? latestRunNavCue.dotClass : undefined
                 }
                 runsAriaLabel={
-                  latestAvailableIteration
-                    ? latestRunNavCue.ariaResults
-                    : "Runs"
+                  hasLatestRunCue ? latestRunNavCue.ariaResults : "Runs"
                 }
               />
             </div>
@@ -6189,9 +6698,7 @@ export function TestTemplateEditor({
                       <RunColumn
                         record={record}
                         testCase={currentTestCase}
-                        retryDisabledReason={retryOutOfCreditsReason(
-                          record.modelValue,
-                        )}
+                        retryDisabledReason={retryDisabledReasonForRow(record)}
                         authoredSteps={editForm?.steps ?? currentSteps}
                         serverNames={connectedServerList}
                         projectId={projectId}
@@ -6205,12 +6712,10 @@ export function TestTemplateEditor({
                         onTabChange={(tab) =>
                           handleRunColumnTabChange(record.modelValue, tab)
                         }
-                        onRetry={() =>
-                          void handleRunCompare({
-                            modelValues: [record.modelValue],
-                            sessionMode: "reuse",
-                          })
-                        }
+                        onRetry={() => void handleRunCompare({ retry: record })}
+                        onStop={canStopCompareRow(record)
+                          ? () => stopCompareRow(record)
+                          : undefined}
                         baselineHostStyle={hostConfigBaseline?.hostStyle}
                         syncedStepId={syncedStepId}
                         onSyncStep={setSyncedStepId}
@@ -6273,6 +6778,7 @@ function RunColumn({
   activeTab,
   onTabChange,
   onRetry,
+  onStop,
   retryDisabledReason = null,
   baselineHostStyle,
   syncedStepId,
@@ -6300,7 +6806,8 @@ function RunColumn({
   activeTab: RunColumnTab;
   onTabChange: (tab: RunColumnTab) => void;
   onRetry: () => void;
-  /** Why Retry is off: its model is out of credits. */
+  onStop?: () => void;
+  /** Why this result cannot be retried. */
   retryDisabledReason?: string | null;
   /** Left↔right Steps sync (shared with the editor's step list). */
   syncedStepId?: string | null;
@@ -6329,6 +6836,7 @@ function RunColumn({
   scorecardSlot?: ReactNode;
 }) {
   const themeMode = usePreferencesStore((state) => state.themeMode);
+  const themePreset = usePreferencesStore((state) => state.themePreset);
   const globalPreferenceHostStyle = usePreferencesStore(
     (state) => state.hostStyle,
   );
@@ -6579,16 +7087,23 @@ function RunColumn({
     if (r.status === "running") return "running";
     if (r.status === "cancelled" || r.result === "cancelled")
       return "cancelled";
-    if (r.status === "failed" || r.result === "failed") return "error";
+    if (
+      r.status === "failed" ||
+      r.status === "timed_out" ||
+      r.status === "setup_failed" ||
+      r.status === "unavailable" ||
+      r.status === "skipped" ||
+      r.result === "failed"
+    ) return "error";
     if (r.iteration != null || r.status === "completed") return "ready";
     return "idle";
   };
 
   const runColumnResult: "passed" | "failed" | null =
-    record.result === "passed"
-      ? "passed"
-      : record.result === "failed" || record.status === "failed"
-        ? "failed"
+    record.result === "failed" || record.status === "failed"
+      ? "failed"
+      : record.result === "passed"
+        ? "passed"
         : null;
   // Live (streaming) chat trace used as the Chat surface's fallback before the
   // persisted blob is available.
@@ -6742,11 +7257,23 @@ function RunColumn({
           </p>
         </div>
       </div>
-    ) : record.status === "failed" && !record.iteration ? (
+    ) : (record.status === "failed" ||
+        record.status === "timed_out" ||
+        record.status === "setup_failed" ||
+        record.status === "unavailable" ||
+        record.status === "skipped") &&
+      !record.iteration ? (
       <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-destructive/30 bg-destructive/5 px-6 py-10">
         <div className="max-w-sm text-center">
           <div className="text-sm font-medium text-destructive">
-            {record.modelLabel} failed
+            {record.modelLabel}{" "}
+            {record.status === "failed"
+              ? "failed"
+              : record.status === "timed_out"
+                ? "timed out"
+                : record.status === "setup_failed"
+                  ? "setup failed"
+                  : record.status}
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
             {record.error || "No run data is available for this model."}
@@ -6800,7 +7327,7 @@ function RunColumn({
           showComparisonChrome={false}
           compactCompareHeader={false}
           result={runColumnResult}
-          hideStatus={Boolean(scorecardSlot)}
+          hideStatus={Boolean(scorecardSlot) && !record.quickRunExecutionSummary}
           showToolsTab={showToolsTab}
           showScorecardTab={Boolean(scorecardSlot)}
           scorecardActive={effectiveActiveTab === "scorecard"}
@@ -6815,35 +7342,37 @@ function RunColumn({
           actionsSlot={
             <>
               {/* Continue in Chat is temporarily hidden while guest playground testing is in progress. */}
-              <DisabledReasonTooltip
-                reason={retryDisabledReason}
-                variant="muted"
-              >
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 shrink-0 px-2 text-[11px]"
-                  onClick={onRetry}
-                  disabled={
-                    retryDisabledReason !== null ||
-                    (record.status === "running" &&
-                      record.iteration == null &&
-                      !hasStreamingTrace)
-                  }
+              {record.status === "running" ? (
+                onStop && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 shrink-0 px-2 text-[11px]"
+                    onClick={onStop}
+                  >
+                    <Square className="mr-1 h-3 w-3" />
+                    Stop
+                  </Button>
+                )
+              ) : (
+                <DisabledReasonTooltip
+                  reason={retryDisabledReason}
+                  variant="muted"
                 >
-                  <RotateCw
-                    className={cn(
-                      "mr-1 h-3 w-3",
-                      record.status === "running" &&
-                        record.iteration == null &&
-                        !hasStreamingTrace &&
-                        "animate-spin",
-                    )}
-                  />
-                  Retry
-                </Button>
-              </DisabledReasonTooltip>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 shrink-0 px-2 text-[11px]"
+                    onClick={onRetry}
+                    disabled={retryDisabledReason !== null}
+                  >
+                    <RotateCw className="mr-1 h-3 w-3" />
+                    Retry
+                  </Button>
+                </DisabledReasonTooltip>
+              )}
             </>
           }
         />
@@ -6851,6 +7380,14 @@ function RunColumn({
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 pb-3 pt-1.5">
         {trialChainSlot}
+        {record.error ? (
+          <div
+            role="alert"
+            className="mb-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+          >
+            {record.error}
+          </div>
+        ) : null}
         {showScorecard ? (
           <div className="min-h-0 flex-1 overflow-y-auto">{scorecardSlot}</div>
         ) : shouldRenderChatShell ? (
@@ -6862,6 +7399,7 @@ function RunColumn({
                   themeMode === "dark" && "dark",
                 )}
                 data-host-style={hostStyle}
+                data-theme-preset={themePreset}
                 style={shellStyle}
               >
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-3">

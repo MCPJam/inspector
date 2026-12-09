@@ -3,7 +3,6 @@ import {
   CANIUSE_CAPABILITIES,
   PUBLIC_CAN_I_USE_INLINE_PRESET_IDS,
   sortCaniusePresetHosts,
-  CANIUSE_LAST_VERIFIED_DATE,
   CLIENT_COMPARE_FIELDS,
   PUBLIC_CAN_I_USE_FIELDS,
   buildCaniuseCapabilityPath,
@@ -82,8 +81,8 @@ describe("caniuse capability catalog", () => {
         hostConfigField("toolResult.structuredContent"),
         config
       )
-    ).toBe("unknown");
-    expect(getCaniuseSupportLabel("unknown")).toBe("Not yet tested");
+    ).toBe("untested");
+    expect(getCaniuseSupportLabel("untested")).toBe("Not yet tested");
   });
 
   it("reads a value a catalog row left out as not yet tested", () => {
@@ -107,7 +106,7 @@ describe("caniuse capability catalog", () => {
       "mcpToolResultImageRendering.directContent.image",
     ]) {
       expect(getCaniuseSupportLevel(hostConfigField(id), catalogRow), id).toBe(
-        "unknown"
+        "untested"
       );
     }
   });
@@ -137,7 +136,7 @@ describe("caniuse capability catalog", () => {
         ...emptyHostConfigInputV2(),
         hostStyle: "chatgpt",
       } as never),
-    ).toBe("unknown");
+    ).toBe("untested");
   });
 
   it("publishes pagination as a yes/no row, unknown until probed", () => {
@@ -161,7 +160,7 @@ describe("caniuse capability catalog", () => {
     // A host nobody probed must never be published as failing.
     expect(
       getCaniuseSupportLevel(field, emptyHostConfigInputV2() as never)
-    ).toBe("unknown");
+    ).toBe("untested");
   });
 
   it("publishes the same-origin app iframe as a yes/no row, unknown until probed", () => {
@@ -186,12 +185,12 @@ describe("caniuse capability catalog", () => {
     // A host nobody probed must never be published as one or the other.
     expect(
       getCaniuseSupportLevel(field, emptyHostConfigInputV2() as never)
-    ).toBe("unknown");
+    ).toBe("untested");
 
     // An opaque origin is a sandboxing choice, not a missing feature.
     expect(getCaniuseSupportLabel("supported", field.id)).toBe("Yes");
     expect(getCaniuseSupportLabel("neutral", field.id)).toBe("No");
-    expect(getCaniuseSupportLabel("unknown", field.id)).toBe("Not yet tested");
+    expect(getCaniuseSupportLabel("untested", field.id)).toBe("Not yet tested");
     // Other rows keep their labels.
     expect(getCaniuseSupportLabel("neutral")).toBe("Not supported");
   });
@@ -228,9 +227,6 @@ describe("caniuse capability catalog", () => {
     );
   });
 
-  it("uses a static latest verification date for v1", () => {
-    expect(CANIUSE_LAST_VERIFIED_DATE).toBe("2026-08-14");
-  });
 });
 
 describe("unmeasured rows stay off the public surface", () => {
@@ -285,9 +281,9 @@ describe("unmeasured rows stay off the public surface", () => {
     // supported" — publishing a claim about a host nobody probed.
     const config = subjectWith()["preset:claude"]!.config;
     for (const field of [legacyField, modernField]) {
-      expect(getCaniuseSupportLevel(field, config)).toBe("unknown");
+      expect(getCaniuseSupportLevel(field, config)).toBe("untested");
     }
-    expect(getCaniuseSupportLabel("unknown")).toBe("Not yet tested");
+    expect(getCaniuseSupportLabel("untested")).toBe("Not yet tested");
   });
 });
 
@@ -330,7 +326,7 @@ describe("mid-session sign-in rows", () => {
       ).toBe("unsupported");
       // Absent is a real default for the emulator, but not a fact about a
       // host nobody measured.
-      expect(getCaniuseSupportLevel(field, withProfile({}))).toBe("unknown");
+      expect(getCaniuseSupportLevel(field, withProfile({}))).toBe("untested");
     }
   });
 });

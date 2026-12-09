@@ -21,6 +21,9 @@
   --popover-foreground: oklch(0.2671 0.0196 98.939);
   --primary: oklch(0.6832 0.1382 38.744);
   --primary-foreground: oklch(1 0 0);
+  /* Filled brand actions with reading-size white labels. */
+  --primary-strong: oklch(0.55 0.1382 38.744);
+  --primary-strong-foreground: oklch(1 0 0);
   --secondary: oklch(0.9245 0.0138 92.9892);
   --secondary-foreground: oklch(0.4334 0.0177 98.6048);
   --muted: oklch(0.9341 0.0153 90.239);
@@ -97,6 +100,21 @@
   --run-origin-cli-bg: oklch(0.65 0.11 195 / 0.1);
   --run-origin-agent-border: oklch(0.62 0.21 330 / 0.5);
   --run-origin-agent-bg: oklch(0.62 0.21 330 / 0.1);
+  /* Account avatar tokens: six tints, one picked per account from its id,
+     so an account keeps its color on every screen. Role-based; used only
+     by the eval account avatar. Each background carries its own alpha. */
+  --account-avatar-1-bg: oklch(0.65 0.15 255 / 0.16);
+  --account-avatar-1-fg: oklch(0.45 0.15 255);
+  --account-avatar-2-bg: oklch(0.65 0.15 295 / 0.16);
+  --account-avatar-2-fg: oklch(0.45 0.15 295);
+  --account-avatar-3-bg: oklch(0.65 0.15 160 / 0.16);
+  --account-avatar-3-fg: oklch(0.45 0.15 160);
+  --account-avatar-4-bg: oklch(0.65 0.15 75 / 0.16);
+  --account-avatar-4-fg: oklch(0.45 0.15 75);
+  --account-avatar-5-bg: oklch(0.65 0.15 15 / 0.16);
+  --account-avatar-5-fg: oklch(0.45 0.15 15);
+  --account-avatar-6-bg: oklch(0.65 0.15 210 / 0.16);
+  --account-avatar-6-fg: oklch(0.45 0.15 210);
   /* Overlay color */
   --overlay: oklch(0 0 0 / 0.5);
   --font-sans:
@@ -206,6 +224,8 @@
   --popover-foreground: oklch(0.9211 0.004 106.4781);
   --primary: oklch(0.6724 0.1308 38.7559);
   --primary-foreground: oklch(1 0 0);
+  --primary-strong: oklch(0.55 0.1308 38.7559);
+  --primary-strong-foreground: oklch(1 0 0);
   --secondary: oklch(0.9818 0.0054 95.0986);
   --secondary-foreground: oklch(0.3085 0.0035 106.6039);
   --muted: oklch(0.2213 0.0038 106.707);
@@ -264,6 +284,18 @@
   --run-origin-cli-bg: oklch(0.78 0.1 195 / 0.15);
   --run-origin-agent-border: oklch(0.74 0.18 330 / 0.5);
   --run-origin-agent-bg: oklch(0.74 0.18 330 / 0.15);
+  --account-avatar-1-bg: oklch(0.7 0.13 255 / 0.22);
+  --account-avatar-1-fg: oklch(0.84 0.1 255);
+  --account-avatar-2-bg: oklch(0.7 0.13 295 / 0.22);
+  --account-avatar-2-fg: oklch(0.84 0.1 295);
+  --account-avatar-3-bg: oklch(0.7 0.13 160 / 0.22);
+  --account-avatar-3-fg: oklch(0.84 0.1 160);
+  --account-avatar-4-bg: oklch(0.7 0.13 75 / 0.22);
+  --account-avatar-4-fg: oklch(0.84 0.1 75);
+  --account-avatar-5-bg: oklch(0.7 0.13 15 / 0.22);
+  --account-avatar-5-fg: oklch(0.84 0.1 15);
+  --account-avatar-6-bg: oklch(0.7 0.13 210 / 0.22);
+  --account-avatar-6-fg: oklch(0.84 0.1 210);
   /* Overlay color */
   --overlay: oklch(0 0 0 / 0.5);
   --font-sans:
@@ -303,4 +335,132 @@
      shadow is its head. A tenth of the panel's weight — it separates a sheet
      from the chrome behind it, it does not lift a pane off the app. */
   --shadow-chrome-tab: 0 -2px 6px hsl(0 0% 0% / 0.07);
+}
+
+/* Bare .dark lets a scoped dark surface keep the preset; listing the
+   longer selectors keeps the specificity above .app-theme-scope.dark. */
+:is(.dark:root, .app-theme-scope.dark, .dark):is(
+    [data-theme-preset="graphite"],
+    [data-theme-preset="high-contrast"],
+    [data-theme-preset="warm-ash"],
+    [data-theme-preset="midnight"],
+    [data-theme-preset="moss"]
+  ) {
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --primary-foreground: #21130f;
+  --secondary: var(--popover);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --divider: var(--border);
+  --chrome-control: var(--popover);
+  --chrome-control-border: var(--border);
+  --chrome-hover: var(--accent);
+  --chrome-control-hover: var(--accent);
+  --chrome-button: var(--background);
+  --chrome-button-hover: var(--popover);
+  --sidebar-accent-foreground: var(--sidebar-foreground);
+  --sidebar-border: var(--border);
+  --code-bg: var(--muted);
+  --code-text: var(--foreground);
+}
+
+.dark:root[data-theme-preset="graphite"],
+.app-theme-scope.dark[data-theme-preset="graphite"],
+.dark[data-theme-preset="graphite"] {
+  --background: #24272d;
+  --foreground: #f7f7f8;
+  --popover: #2f3239;
+  --muted: #181a1e;
+  --muted-foreground: #c5c8cf;
+  --accent: #383d46;
+  --border: #454953;
+  --input: #626875;
+  --sidebar: #0f1114;
+  --sidebar-foreground: #e7e9ed;
+  --sidebar-accent: #262930;
+}
+
+.dark:root[data-theme-preset="high-contrast"],
+.app-theme-scope.dark[data-theme-preset="high-contrast"],
+.dark[data-theme-preset="high-contrast"] {
+  --background: #1c1c1c;
+  --foreground: #ffffff;
+  --popover: #232323;
+  --muted: #151515;
+  --muted-foreground: #dedede;
+  --accent: #363636;
+  --border: #777777;
+  --input: #929292;
+  --ring: #ffd293;
+  --primary: oklch(0.7669 0.1422 38.819);
+  --primary-foreground: #24130e;
+  --primary-strong: var(--primary);
+  --primary-strong-foreground: var(--primary-foreground);
+  --sidebar: #050505;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-ring: var(--ring);
+  --json-null: var(--muted-foreground);
+  --json-punctuation: var(--muted-foreground);
+  --code-comment: var(--muted-foreground);
+  --code-punctuation: var(--muted-foreground);
+  --chart-1: #ff916d;
+  --chart-2: #c2a7ff;
+  --chart-3: #79dbb4;
+  --chart-4: #94cfff;
+  --chart-5: #ffd293;
+}
+
+.dark:root[data-theme-preset="warm-ash"],
+.app-theme-scope.dark[data-theme-preset="warm-ash"],
+.dark[data-theme-preset="warm-ash"] {
+  --background: #22211f;
+  --foreground: #fff7ea;
+  --popover: #302d29;
+  --muted: #191815;
+  --muted-foreground: #d1c6b6;
+  --accent: #443d33;
+  --border: #63584b;
+  --input: #84766a;
+  --sidebar: #3b3731;
+  --sidebar-foreground: #faefdf;
+  --sidebar-accent: #504a40;
+}
+
+.dark:root[data-theme-preset="midnight"],
+.app-theme-scope.dark[data-theme-preset="midnight"],
+.dark[data-theme-preset="midnight"] {
+  --background: #1e2738;
+  --foreground: #edf4ff;
+  --popover: #28344a;
+  --muted: #151c2b;
+  --muted-foreground: #c6d5e9;
+  --accent: #344461;
+  --border: #505e77;
+  --input: #74839f;
+  --ring: #a9c8ff;
+  --sidebar: #0b111e;
+  --sidebar-foreground: #e4edfc;
+  --sidebar-accent: #233552;
+  --sidebar-ring: var(--ring);
+}
+
+.dark:root[data-theme-preset="moss"],
+.app-theme-scope.dark[data-theme-preset="moss"],
+.dark[data-theme-preset="moss"] {
+  --background: #1e2520;
+  --foreground: #f0f7ec;
+  --popover: #2a342d;
+  --muted: #181f1a;
+  --muted-foreground: #c9d5c6;
+  --accent: #36453a;
+  --border: #56685a;
+  --input: #758d7b;
+  --ring: #bddda9;
+  --sidebar: #2e3a30;
+  --sidebar-foreground: #edf5e9;
+  --sidebar-accent: #425547;
+  --sidebar-ring: var(--ring);
 }

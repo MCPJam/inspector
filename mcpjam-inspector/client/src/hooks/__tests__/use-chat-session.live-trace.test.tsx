@@ -172,6 +172,71 @@ describe("useChatSession live trace state", () => {
     mockState.convexAuth.isLoading = false;
   });
 
+  it("keeps the run after a sign-in in the live trace, for Raw (KES-1101)", async () => {
+    const { result } = renderHook(() =>
+      useChatSession({ selectedServers: ["server-1"] }),
+    );
+    await waitFor(() => {
+      expect(result.current.isSessionBootstrapComplete).toBe(true);
+      expect(mockState.chatOnData).not.toBeNull();
+    });
+    const tool = (id: string, pause: Record<string, unknown>) => ({
+      id,
+      name: "get_my_orders",
+      category: "tool",
+      startMs: 10,
+      endMs: 20,
+      promptIndex: 0,
+      stepIndex: 0,
+      toolCallId: "call_1",
+      status: "ok",
+      pause,
+    });
+
+    act(() => {
+      mockState.chatOnData?.(
+        tracePart({
+          type: "turn_start",
+          turnId: "turn-1",
+          promptIndex: 0,
+          startedAtMs: 1000,
+        }),
+      );
+      mockState.chatOnData?.(
+        tracePart({
+          type: "trace_snapshot",
+          turnId: "turn-1",
+          promptIndex: 0,
+          snapshot: {
+            traceVersion: 1,
+            promptIndex: 0,
+            messages: [{ role: "user", content: "show my orders" }],
+            spans: [
+              {
+                id: "turn-1-step-0",
+                name: "Step 1",
+                category: "step",
+                startMs: 0,
+                endMs: 100,
+                promptIndex: 0,
+                stepIndex: 0,
+                status: "ok",
+              },
+              tool("after-sign-in", { reason: "sign_in", resumed: true }),
+              tool("approved", { reason: "approval", resumed: true }),
+            ],
+          },
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(
+        result.current.liveTraceEnvelope?.spans?.map((span) => span.id),
+      ).toEqual(["turn-1-step-0", "after-sign-in", "approved"]);
+    });
+  });
+
   it("accumulates streamed snapshots into a rebased trace envelope", async () => {
     const { result } = renderHook(() =>
       useChatSession({
@@ -628,6 +693,50 @@ describe("useChatSession live trace state", () => {
       expect(result.current.requestPayloadHistory).toEqual([]);
       expect(result.current.hasTraceSnapshot).toBe(false);
       expect(result.current.hasLiveTimelineContent).toBe(false);
+    });
+  });
+
+  it("puts the event a live turn_start carries on the envelope, and none for a typed turn", async () => {
+    const { result } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+      }),
+    );
+    await waitFor(() => {
+      expect(result.current.isSessionBootstrapComplete).toBe(true);
+      expect(mockState.chatOnData).not.toBeNull();
+    });
+    const event = {
+      name: "demo.ping",
+      receivedAt: 4_900,
+      delivery: "push" as const,
+      origin: "server" as const,
+    };
+
+    act(() => {
+      mockState.chatOnData?.(
+        tracePart({
+          type: "turn_start",
+          turnId: "typed",
+          promptIndex: 0,
+          startedAtMs: 1_000,
+        }),
+      );
+      mockState.chatOnData?.(
+        tracePart({
+          type: "turn_start",
+          turnId: "evented",
+          promptIndex: 1,
+          startedAtMs: 5_000,
+          event,
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(result.current.liveTraceEnvelope?.turnEvents).toEqual([
+        { promptIndex: 1, turnStartedAtMs: 5_000, event },
+      ]);
     });
   });
 

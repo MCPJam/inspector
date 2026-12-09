@@ -3,12 +3,19 @@ import type {
   EvalRunDecisionDiagnostic,
 } from "@mcpjam/sdk/contract";
 import { Button } from "@mcpjam/design-system/button";
-import { hostSnapshotFromStyle } from "@/lib/host-snapshot";
+import { runHostSnapshot } from "@/lib/host-snapshot";
 import type { IterationTab } from "@/lib/eval-route-types";
 import { runClientIdentity } from "../../evals/helpers";
-import { computeIterationResult } from "../../evals/pass-criteria";
 import type { EvalIteration, EvalSuiteRun } from "../../evals/types";
+import {
+  awaitingJudgeEvidence,
+  CaseJudgeAnswer,
+  caseJudgeAnswerState,
+} from "../case-scorecard/case-judge-answer";
+import { resolveIterationJudge } from "../../evals/goal-completion-presentation";
 import { IterationDetails } from "../../evals/iteration-details";
+import { setupScriptFailures } from "../../evals/code-grading/script-failures";
+import { SetupFailedIteration } from "../../evals/code-grading/script-failure-cards";
 import type { TraceDetailPlacement } from "../../evals/use-trace-detail-direction";
 import { RunAccountsProvider } from "../../evals/run-accounts-context";
 import { useSelectedRun } from "../../evals/use-selected-run";
@@ -17,7 +24,7 @@ import { authoredForTrial } from "../case-scorecard/trial-authored";
 import type { RunResultsMatrixData } from "../run-results-matrix-model";
 import type { TrialChainDisplay } from "../case-scorecard/trial-chain-state";
 import { readRunExecutionEngine } from "../description-experiment-model";
-import { outcomeLabel } from "./outcome";
+import { iterationOutcome, outcomeLabel } from "./outcome";
 import { modeForTab, tabForMode } from "./iteration-tab";
 
 /**
@@ -27,29 +34,51 @@ import { modeForTab, tabForMode } from "./iteration-tab";
 export function IterationReport({
   iteration,
   target,
+  fullIterationPage = false,
   diagnostic,
   chain,
   chainDisplay = "settled",
   onRetryChain,
   onEditEvaluator,
+  onEditScripts,
+  onEditJudge,
   traceDetailPlacement,
   tab,
   onTabChange,
 }: {
   iteration: EvalIteration;
   target: RunResultsMatrixData["targets"][number];
+  fullIterationPage?: boolean;
   diagnostic?: EvalRunDecisionDiagnostic;
   chain?: EvalRunDecisionChain;
   /** The chain read's state, so a failed read shows its retry, not a blank. */
   chainDisplay?: TrialChainDisplay;
   onRetryChain?: () => void;
   onEditEvaluator?: () => void;
+  /** Opens suite settings from a failed setup or cleanup script's card. */
+  onEditScripts?: () => void;
+  onEditJudge?: () => void;
   traceDetailPlacement?: TraceDetailPlacement;
   tab?: IterationTab;
   onTabChange?: (tab: IterationTab) => void;
 }) {
-  const result = computeIterationResult(iteration);
-  const fullRun = useSelectedRun(target.run.suiteId, target.run._id).run;
+  const result = iterationOutcome(iteration);
+  const {
+    run: fullRun,
+    isLoading,
+    isUnavailable,
+  } = useSelectedRun(target.run.suiteId, target.run._id);
+  const judgeCase = resolveIterationJudge(iteration, fullRun ? [fullRun] : []);
+  // The agent never ran: no transcript or scorecard to tab between.
+  const setupFailures = setupScriptFailures(iteration, fullRun);
+  if (setupFailures.length > 0) {
+    return (
+      <SetupFailedIteration
+        failures={setupFailures}
+        onEditScripts={onEditScripts}
+      />
+    );
+  }
   const authored = authoredForTrial({
     trial: { kind: "persisted", iteration, source: "route" },
     draft: { steps: [], toolsChoice: "unset" },
@@ -60,17 +89,33 @@ export function IterationReport({
     forceSnapshot: true,
   }).authored;
   const decisionChain = diagnostic?.chain ?? chain;
+  const skippedForCase =
+    authored.judgeConfigOverride?.goalCompletion?.enabled === false;
+  const awaitingJudge = awaitingJudgeEvidence({
+    answer: caseJudgeAnswerState({
+      run: fullRun ?? null,
+      iteration,
+      isQuickRun: false,
+      skippedForCase,
+    }),
+    run: fullRun,
+  });
 
   return (
     // The trace below names the account each tool call ran on.
     <RunAccountsProvider
       accounts={target.run.accountsAtRun ?? fullRun?.accountsAtRun}
+      testCaseId={iteration.testCaseId}
     >
       <div className="flex min-h-0 flex-1 flex-col">
         <IterationDetails
-          hostSnapshot={hostSnapshotFromStyle(
-            runClientIdentity(target.run).hostStyle,
-          )}
+          hostSnapshot={runHostSnapshot({
+            hostStyle: runClientIdentity(target.run).hostStyle,
+            modelIds: [
+              target.run.client?.modelId,
+              iteration.testCaseSnapshot?.model,
+            ],
+          })}
           iteration={iteration}
           testCase={null}
           layoutMode="full"
@@ -84,12 +129,34 @@ export function IterationReport({
           activeTab={onTabChange ? (modeForTab(tab) ?? "scorecard") : undefined}
           onTabChange={onTabChange && ((mode) => onTabChange(tabForMode(mode)))}
           trialVerdictWord={outcomeLabel(result)}
+          onEditScripts={onEditScripts}
+          codeEvaluators={fullRun?.configSnapshot?.codeEvaluators}
+          traceTabAppearance={fullIterationPage ? "result" : "segment"}
           scorecard={{
             render: (context) => (
               <>
                 <IterationReportScorecard
+                  presentation={fullIterationPage ? "inspector" : "legacy"}
                   authored={authored}
                   iteration={iteration}
+                  judgeCase={judgeCase}
+                  awaitingJudge={awaitingJudge}
+                  judgeSlot={
+                    isLoading ? (
+                      "Loading judge…"
+                    ) : isUnavailable ? (
+                      "Judge unavailable"
+                    ) : (
+                      <CaseJudgeAnswer
+                        run={fullRun}
+                        iteration={iteration}
+                        isQuickRun={false}
+                        skippedForCase={skippedForCase}
+                        hidden={context.reviewActive && context.judgeHidden}
+                        onOpenSuiteSettings={onEditJudge}
+                      />
+                    )
+                  }
                   steps={authored.steps}
                   chain={decisionChain}
                   chainDisplay={diagnostic?.chain ? "settled" : chainDisplay}

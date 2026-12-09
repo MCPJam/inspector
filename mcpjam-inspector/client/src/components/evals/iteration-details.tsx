@@ -1,8 +1,13 @@
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import { describeEvalIterationError } from "@/lib/eval-iteration-error";
-import { ErrorCard } from "@/components/ui/error-card";
+import { IterationErrorCards } from "./code-grading/script-failure-cards";
+import { IterationRecordingSummary } from "./iteration-recording-summary";
+import { parseCodeEvaluatorLogs } from "./code-grading/code-evaluator-score-logs";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import { useAction, useQuery } from "convex/react";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
+import { hostedCustomJudgeScorerIds } from "@/components/evaluate/case-scorecard/custom-judge-iteration-rows";
+import { useEvaluatorLibraryEnabled } from "./evaluator-library/evaluator-library-flag";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EvalIteration, EvalCase } from "./types";
 import {
@@ -46,9 +51,13 @@ import {
 } from "@/lib/client-config-v2";
 import {
   TraceViewModeTabs,
+  type TraceViewModeTabsAppearance,
   type TraceViewMode,
 } from "./trace-view-mode-tabs";
-import { PreviewHeaderSlot } from "./preview/preview-header-slot";
+import {
+  PreviewHeaderSlot,
+  usePreviewHeaderHoisted,
+} from "./preview/preview-header-slot";
 import { BrowserArtifactsView } from "./browser-artifacts-view";
 import {
   MessageSquare,
@@ -74,6 +83,7 @@ import { formatConvexBlobLoadError } from "@/lib/convex-action-error";
 import { Alert, AlertDescription, AlertTitle } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import {
+  countModelSteps,
   isModelFree,
   normalizeSteps,
   promptTurnsToSteps,
@@ -273,6 +283,9 @@ export function IterationDetails({
   activeTab,
   onTabChange,
   executionEngine,
+  onEditScripts,
+  codeEvaluators,
+  traceTabAppearance = "segment",
 }: {
   iteration: EvalIteration;
   /** undefined preserves ambient styling for existing chat callers. */
@@ -337,7 +350,13 @@ export function IterationDetails({
   onTabChange?: (mode: IterationReportMode) => void;
   /** The run's engine, when the host has the run; `harness:<id>` lists unmatched calls. */
   executionEngine?: string;
+  /** Opens suite settings from a failed setup or cleanup script's card. */
+  onEditScripts?: () => void;
+  /** The run's frozen code evaluators, when the host has the run: logs name each file. */
+  codeEvaluators?: ReadonlyArray<{ id: string; fileName: string }>;
+  traceTabAppearance?: Exclude<TraceViewModeTabsAppearance, "default">;
 }) {
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   // The Scores list prints the same judge number the review panel hides.
   // Own the flag here so hiding starts on first paint (before the panel's
   // read lands) and so a trial switch cannot leave the previous trial's
@@ -352,10 +371,13 @@ export function IterationDetails({
     "testSuites:getTestIterationBlob" as any,
   ) as unknown as (args: { iterationId: string }) => Promise<any>;
 
+  // A hosted run keeps its session ID stable while writing the transcript.
+  // Refresh the trace when the iteration reaches its terminal status.
   const traceIdentity = JSON.stringify([
     iteration._id,
     iteration.blob,
     iteration.chatSessionId,
+    iteration.status,
   ]);
   const [loadedBlob, setLoadedBlob] = useState<{
     identity: string;
@@ -412,7 +434,15 @@ export function IterationDetails({
   const [ownTraceMode, setOwnTraceMode] = useState<IterationReportMode>(
     scorecard ? "scorecard" : "chat",
   );
+  const traceModeSelectionRef = useRef({
+    iterationId: iteration._id,
+    manuallySelected: false,
+  });
   const setPreviewTraceMode = (mode: IterationReportMode) => {
+    traceModeSelectionRef.current = {
+      iterationId: iteration._id,
+      manuallySelected: true,
+    };
     setOwnTraceMode(mode);
     onTabChange?.(mode);
   };
@@ -431,9 +461,6 @@ export function IterationDetails({
   }, [iteration.testCaseSnapshot]);
   const hasSteps = snapshotSteps.length > 0;
 
-  // Source-aware trace identity. New iterations carry `chatSessionId`
-  // (unified path); legacy iterations carry `blob`. The hook gates on
-  // either being present and re-runs when either changes.
   const traceSourceKey = iteration.blob ?? iteration.chatSessionId;
 
   useEffect(() => {
@@ -520,9 +547,17 @@ export function IterationDetails({
     : "chat";
   useEffect(() => {
     if (layoutMode !== "full") return;
+    if (traceModeSelectionRef.current.iterationId !== iteration._id) {
+      traceModeSelectionRef.current = {
+        iterationId: iteration._id,
+        manuallySelected: false,
+      };
+    }
     setToolCallsSectionOpen(iteration.result !== "passed");
     if (activeTab) return;
-    setOwnTraceMode(defaultTraceMode);
+    if (!traceModeSelectionRef.current.manuallySelected) {
+      setOwnTraceMode(defaultTraceMode);
+    }
   }, [layoutMode, iteration._id, iteration.result, snapshotSteps]);
 
   useEffect(() => {
@@ -609,16 +644,9 @@ export function IterationDetails({
     [iteration, testCase],
   );
 
-  const estimatedDurationMs = useMemo(
-    () =>
-      Math.max(
-        iteration.updatedAt - (iteration.startedAt ?? iteration.createdAt),
-        0,
-      ),
-    [iteration.updatedAt, iteration.startedAt, iteration.createdAt],
-  );
   const traceStartedAtMs = iteration.startedAt ?? iteration.createdAt;
-  const traceEndedAtMs = iteration.updatedAt;
+  const traceEndedAtMs = iterationFinishedAt(iteration);
+  const estimatedDurationMs = Math.max(traceEndedAtMs - traceStartedAtMs, 0);
 
   // Aggregate expected tools across turns for display (snapshot wins over draft case).
   const expectedToolCalls = resolveDisplayExpectedToolCalls(
@@ -776,6 +804,7 @@ export function IterationDetails({
     : tabShown[activeTab]
       ? activeTab
       : defaultTraceMode;
+  const traceTabsHoisted = usePreviewHeaderHoisted();
   const previewTraceToolbar =
     layoutMode === "full" &&
     (scorecard || (hasTrace && !loading && !error)) ? (
@@ -799,8 +828,14 @@ export function IterationDetails({
           showScorecardTab={Boolean(scorecard)}
           scorecardActive={previewTraceMode === "scorecard"}
           onSelectScorecard={() => setPreviewTraceMode("scorecard")}
-          appearance="segment"
-          className="w-full"
+          appearance={traceTabAppearance}
+          className={cn(
+            "w-full",
+            !traceTabsHoisted && "rounded-none border-x-0",
+            !traceTabsHoisted &&
+              previewTraceMode === "timeline" &&
+              "trace-tabs-flush relative z-10",
+          )}
         />
       </PreviewHeaderSlot>
     ) : null;
@@ -824,13 +859,18 @@ export function IterationDetails({
           actualToolCalls,
           extractToolErrors(blob ?? undefined),
         ),
-        { isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest },
+        {
+          argumentMatching:
+            iteration.testCaseSnapshot?.matchOptions?.argumentMatching,
+          isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest,
+        },
       ),
     [
       expectedToolCalls,
       actualToolCalls,
       blob,
       iteration.testCaseSnapshot?.isNegativeTest,
+      iteration.testCaseSnapshot?.matchOptions?.argumentMatching,
     ],
   );
 
@@ -1068,6 +1108,10 @@ export function IterationDetails({
       ),
     [snapshotSteps, iteration.metadata, blobEnvelope],
   );
+  const persistedStepResults =
+    (iteration.metadata as StepReplayMetadata | undefined)?.stepResults;
+  const hasPersistedStepResults =
+    Array.isArray(persistedStepResults) && persistedStepResults.length > 0;
 
   const predicatesSection =
     gateRows && gateRows.length > 0 ? (
@@ -1087,7 +1131,12 @@ export function IterationDetails({
   // render evidence the score rows do not, and an SDK run that predates
   // scoring has predicates and no scores at all.
   const scoresSection = (() => {
-    const scores = parseIterationScores(iteration.metadata);
+    const hidden = evaluatorLibraryEnabled
+      ? null
+      : hostedCustomJudgeScorerIds(iteration.metadata);
+    const scores = parseIterationScores(iteration.metadata)?.filter(
+      ({ scorerId }) => !hidden?.has(scorerId),
+    );
     const integrity = parseScoreIntegrity(iteration.metadata);
     // Rendered when there are scores OR when the backend flagged a downgrade.
     // An integrity-invalid iteration whose rows were ALL quarantined has
@@ -1103,6 +1152,10 @@ export function IterationDetails({
           evaluationConfig={parseEvaluationConfig(iteration.metadata)}
           integrity={integrity}
           hideJudgeRows={reviewActive && judgeHidden}
+          codeEvaluatorLogs={parseCodeEvaluatorLogs(
+            iteration.metadata,
+            codeEvaluators,
+          )}
         />
       </div>
     );
@@ -1159,6 +1212,8 @@ export function IterationDetails({
         "flex flex-col",
         layoutMode === "full" && "min-h-0 flex-1",
         layoutMode === "full" ? "gap-1" : "gap-1.5",
+        // Directly under the tabs, the tab strip's bottom border is the trace's top divider.
+        "[.trace-tabs-flush+&]:-mt-[13px]",
       )}
       data-testid="iteration-trace-section"
     >
@@ -1218,8 +1273,10 @@ export function IterationDetails({
                   : undefined
               }
               steps={snapshotSteps}
+              evaluateIterationEvidence
               stepPresentation={scorecard ? "scorecard" : "legacy"}
-              stepResults={scorecard ? stepReplayRows : undefined}
+              stepResults={stepReplayRows}
+              stepResultsAuthoritative={hasPersistedStepResults}
               verdictWord={scorecard ? trialVerdictWord : undefined}
               stepStatusById={
                 stepStatusById.size > 0 ? stepStatusById : undefined
@@ -1229,6 +1286,18 @@ export function IterationDetails({
               iterationResult={iteration.result}
               expectedToolCalls={expectedToolCalls}
               actualToolCalls={actualToolCalls}
+              toolCallComparisonOptions={
+                // The flat call list cannot reliably separate model turns
+                // from each other or from a pinned setup call.
+                countModelSteps(snapshotSteps) > 1 ||
+                snapshotSteps.some(({ kind }) => kind === "toolCall") ||
+                iteration.testCaseSnapshot?.probeConfig
+                  ? null
+                  : {
+                      ...iteration.testCaseSnapshot?.matchOptions,
+                      isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest,
+                    }
+              }
               iterationCost={iterationCostContext(iteration, executionEngine)}
             />
         )}
@@ -1282,7 +1351,17 @@ export function IterationDetails({
           )}
         </div>
       ) : null}
-      {iterationError && <ErrorCard key={iteration._id} error={iterationError} />}
+      <IterationErrorCards
+        key={iteration._id}
+        iteration={iteration}
+        fallback={iterationError}
+        onEditScripts={onEditScripts}
+      />
+      <IterationRecordingSummary
+        iteration={iteration}
+        steps={snapshotSteps}
+        className={layoutMode === "full" ? "shrink-0 px-3" : undefined}
+      />
 
       {!hasTrace && !scorecard && !isProbe && (
         <TranscriptEmptyState {...(iteration.status === "running" || iteration.status === "pending"

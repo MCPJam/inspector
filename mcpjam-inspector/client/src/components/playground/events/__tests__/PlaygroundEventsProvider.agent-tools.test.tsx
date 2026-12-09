@@ -15,13 +15,18 @@ const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
   feed: vi.fn(),
   watermark: vi.fn(),
-  servers: { flights: { connectionStatus: "connected" } },
+  servers: {
+    flights: {
+      connectionStatus: "connected",
+      config: { url: new URL("https://flights.example.com/mcp") },
+    },
+  },
 }));
 vi.mock("@/hooks/useEventsEnabled", () => ({
   useEventsEnabledState: () => true,
 }));
 vi.mock("convex/react", () => ({
-  useQuery: () => undefined,
+  useQueries: () => ({}),
   useMutation: () => vi.fn(),
 }));
 vi.mock("@/components/ui-playground/hooks/use-playground-state", () => ({
@@ -46,7 +51,7 @@ vi.mock("@/components/events/use-events-feed", () => ({
 vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: () => false }));
 vi.mock("@/lib/events-traffic", () => ({ logEventsFeedEntries: vi.fn() }));
 vi.mock("@/lib/apis/mcp-events-api", () => ({
-  EVENT_SUBSCRIPTIONS_API: { list: "list", create: "create" },
+  EVENT_SUBSCRIPTIONS_API: { access: "access", list: "list", create: "create" },
   createLocalEventSubscription: (...args: unknown[]) => mocks.create(...args),
   fetchLocalEventsFeed: (...args: unknown[]) => mocks.watermark(...args),
   loadEventsCatalog: (...args: unknown[]) => mocks.catalog(...args),
@@ -157,13 +162,13 @@ describe("the agent's subscription is Connect event's subscription", () => {
       );
     });
     expect(result.isError).toBeUndefined();
-    // The exact request Connect event sends for the built-in client, poll first.
+    // The exact request Connect event sends for the built-in client, push first.
     expect(mocks.create).toHaveBeenCalledWith({
       projectId: "project",
       serverId: "flights",
       eventName: "flight.status_changed",
       arguments: trip,
-      mode: "poll",
+      mode: "push",
       host: null,
     });
     expect(runtime?.bindings).toHaveLength(1);
@@ -239,7 +244,7 @@ describe("the agent's subscription is Connect event's subscription", () => {
       prompt: "Watch trip 2 instead.",
     });
     expect(mocks.create).toHaveBeenLastCalledWith(
-      expect.objectContaining({ arguments: newTrip, mode: "poll" }),
+      expect.objectContaining({ arguments: newTrip, mode: "push" }),
     );
     expect(runtime?.bindings).toHaveLength(1);
     expect(runtime?.bindings[0]).toMatchObject({

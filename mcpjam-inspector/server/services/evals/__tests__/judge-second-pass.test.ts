@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { StageAuthoredCase } from "@mcpjam/sdk/contract";
 import {
   LATENCY_BASIS_EVIDENCE_SPAN_UNION,
@@ -44,13 +44,10 @@ import {
 
 // =============================================================================
 // The second pass is the only component that WRITES because of a judge, so the
-// cases below are mostly about what it refuses to write: nothing at `off`,
-// nothing at `shadow`, nothing for an iteration with no verdict, nothing for a
+// cases below are mostly about what it refuses to write: no scores at `off`,
+// no scores at `shadow`, nothing for an iteration with no verdict, nothing for a
 // terminal iteration, and never a lifecycle field.
 // =============================================================================
-
-const ENV_KEY = "MCPJAM_GRADING_ENGINE_MODE";
-const originalEnv = process.env[ENV_KEY];
 
 /**
  * The RAW authored case, as the backend's derivation-input route hands it back
@@ -155,71 +152,86 @@ function ports(over: Partial<JudgeSecondPassPorts> = {}) {
   };
 }
 
-beforeEach(() => {
-  process.env[ENV_KEY] = "dual_write";
-});
-
 afterEach(() => {
-  if (originalEnv === undefined) delete process.env[ENV_KEY];
-  else process.env[ENV_KEY] = originalEnv;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
-describe("no-op modes settle fanout without grading", () => {
-  test("env off: reads job ids and settles without deriving", async () => {
-    process.env[ENV_KEY] = "off";
+describe("stage evidence is independent of score rollout", () => {
+  test.each(["off", "shadow", undefined] as const)(
+    "refreshes stages without writing scores for %s",
+    async (mode) => {
+      vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "enforce");
+      const { value, applied } = ports({
+        fetchRun: vi.fn(async () =>
+          runRow({
+            configSnapshot: mode ? { gradingEngine: { mode } } : {},
+          }),
+        ),
+      });
+      const result = await runJudgeSecondPass("run1", value);
+      expect(result).toMatchObject({
+        mode: mode ?? "off",
+        noop: false,
+        graded: 1,
+      });
+      expect(applied[0]?.body.stageResults).toContainEqual(
+        expect.objectContaining({
+          stage: "userValue",
+          state: "failed",
+          reason: "judgeFailed",
+        }),
+      );
+      for (const field of [
+        "scores",
+        "evaluationConfig",
+        "result",
+        "status",
+        "passed",
+      ]) {
+        expect(applied[0]?.body).not.toHaveProperty(field);
+      }
+      expect(value.markFanout).toHaveBeenCalledWith({
+        runId: "run1",
+        goalCompletionJobId: "job1",
+        outcomes: [{ iterationId: "iter1", outcome: "applied" }],
+      });
+    },
+  );
+
+  test("the process environment cannot lower a stamped mode", async () => {
+    vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "off");
     const { value } = ports();
     const result = await runJudgeSecondPass("run1", value);
-    expect(result).toMatchObject({ noop: true, reason: "mode_off", graded: 0 });
-    expect(value.fetchRun).toHaveBeenCalledWith("run1");
-    expect(value.applyDerivation).not.toHaveBeenCalled();
-    expect(value.markFanout).toHaveBeenCalledWith({
-      runId: "run1",
-      goalCompletionJobId: "job1",
-      outcomes: [],
-      noop: true,
-    });
+    expect(result).toMatchObject({ noop: false, graded: 1 });
+    expect(value.applyDerivation).toHaveBeenCalledTimes(1);
   });
+});
 
-  test("an absent env var behaves as off", async () => {
-    delete process.env[ENV_KEY];
-    const { value } = ports();
-    expect(await runJudgeSecondPass("run1", value)).toMatchObject({
-      noop: true,
-      reason: "mode_off",
-    });
-    expect(value.fetchRun).toHaveBeenCalledWith("run1");
-  });
-
-  test("the run's snapshot says shadow: settle without derivation", async () => {
-    const { value } = ports({
-      fetchRun: vi.fn(async () =>
-        runRow({ configSnapshot: { gradingEngine: { mode: "shadow" } } }),
-      ),
-    });
-    const result = await runJudgeSecondPass("run1", value);
-    expect(result).toMatchObject({ noop: true, reason: "mode_shadow" });
-    expect(value.applyDerivation).not.toHaveBeenCalled();
-    expect(value.markFanout).toHaveBeenCalledWith({
-      runId: "run1",
-      goalCompletionJobId: "job1",
-      outcomes: [],
-      noop: true,
-    });
-  });
-
-  test("the run's snapshot wins over env: env dual_write, suite off", async () => {
-    const { value } = ports({
-      fetchRun: vi.fn(async () =>
-        runRow({ configSnapshot: { gradingEngine: { mode: "off" } } }),
-      ),
-    });
-    expect(await runJudgeSecondPass("run1", value)).toMatchObject({
-      noop: true,
-      reason: "mode_off",
-    });
-    expect(value.applyDerivation).not.toHaveBeenCalled();
-  });
+describe("judge outcomes with score grading off", () => {
+  test.each([
+    ["pass", "scored", "passed", "judgeObserved"],
+    ["fail", "scored", "failed", "judgeFailed"],
+    ["partial", "scored", "failed", "judgePartial"],
+    [undefined, "error", "notMeasured", "evaluatorError"],
+  ])(
+    "%s/%s keeps the evidence verdict",
+    async (verdict, status, state, reason) => {
+      vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "off");
+      const run = runRow({ configSnapshot: {} });
+      run.iterations[0]!.metadata = { judgeVerdict: { status, verdict } };
+      const { value, applied } = ports({ fetchRun: vi.fn(async () => run) });
+      await runJudgeSecondPass("run1", value);
+      expect(applied[0]?.body.stageResults).toContainEqual(
+        expect.objectContaining({
+          stage: "userValue",
+          state,
+          reason,
+        }),
+      );
+      expect(applied[0]?.body).not.toHaveProperty("scores");
+    },
+  );
 });
 
 describe("no-op fanout completion", () => {
@@ -341,6 +353,50 @@ describe("what it declines to grade", () => {
 });
 
 describe("the write it does make", () => {
+  test("projects stored custom grades when the trace is incomplete", async () => {
+    const run = runRow();
+    const iteration = run.iterations[0]!;
+    iteration.traceComplete = false;
+    iteration.metadata = {
+      ...iteration.metadata,
+      customJudgesVerdict: {
+        templateVersion: 1,
+        model: "gpt-x",
+        judges: [{
+          id: "helpful",
+          label: "Helpful",
+          contentDigest: "d-helpful",
+          output: { kind: "score", threshold: 0.7 },
+          status: "scored",
+          value: 0.4,
+          passed: false,
+        }],
+      },
+    };
+    const { value, applied } = ports({ fetchRun: vi.fn(async () => run) });
+
+    expect(await runJudgeSecondPass("run1", value)).toMatchObject({
+      noop: false,
+      outcomes: [{ iterationId: "iter1", outcome: "applied" }],
+    });
+    expect(applied[0]?.body).toMatchObject({
+      goalCompletionJobId: "job1",
+      scores: expect.arrayContaining([
+        expect.objectContaining({ scorerId: "judge:custom:helpful", value: 0.4 }),
+      ]),
+      evaluationConfig: {
+        definitions: expect.arrayContaining([
+          expect.objectContaining({
+            scorerId: "judge:custom:helpful",
+            role: "advisory",
+          }),
+        ]),
+      },
+    });
+    expect(applied[0]?.body).not.toHaveProperty("stageResults");
+    expect(applied[0]?.body).not.toHaveProperty("stageAnalyzerVersion");
+  });
+
   test("posts only allowlisted derivation keys, never status or result", async () => {
     const { value, applied } = ports();
     const result = await runJudgeSecondPass("run1", value);
@@ -1158,7 +1214,6 @@ describe("the second pass keeps its contract with the run and the first pass", (
   test("an off run returns the FULL result shape, not a partial literal", async () => {
     // `JudgeSecondPassResult` requires `metadataAttributionOutcomes`. The
     // off/shadow path built its own literal and omitted it — for most runs.
-    process.env[ENV_KEY] = "dual_write";
     const { value } = ports({
       fetchRun: vi.fn(async () => ({
         ...runRow(),
@@ -1168,9 +1223,11 @@ describe("the second pass keeps its contract with the run and the first pass", (
 
     const result = await runJudgeSecondPass("run1", value);
 
-    expect(result.reason).toBe("mode_off");
+    expect(result.mode).toBe("off");
     expect(result.metadataAttributionOutcomes).toEqual([]);
-    expect(result.outcomes).toEqual([]);
+    expect(result.outcomes).toEqual([
+      { iterationId: "iter1", outcome: "applied" },
+    ]);
   });
 
   test("a stampless legacy row still derives, through stageCase", async () => {
@@ -1194,6 +1251,38 @@ describe("the second pass keeps its contract with the run and the first pass", (
     await runJudgeSecondPass("run1", value);
 
     expect(applied[0]?.body?.stageResults).toBeDefined();
+  });
+
+  test("a case whose only model work is an agent step stays MODEL-DRIVEN", async () => {
+    // Its turns are all pinned, but its agent step needs the model, which the
+    // first pass reads from `steps`. Without them this pass called the case
+    // model-free and dropped the `selection` stage the first pass derived.
+    const pinned = { serverName: "flights", toolName: "list_flights", arguments: {} };
+    const { value, applied } = ports({
+      fetchRun: vi.fn(async () => {
+        const row = runRow();
+        return {
+          ...row,
+          iterations: row.iterations.map((iteration) => ({
+            ...iteration,
+            authoredCase: {
+              promptTurns: [{ id: "t1", prompt: "", expectedToolCalls: [], pinnedToolCall: pinned }],
+              steps: [
+                { id: "c1", kind: "toolCall" as const, ...pinned },
+                { id: "g1", kind: "agent" as const, instruction: "Pick the cheapest flight" },
+              ],
+            },
+          })),
+        };
+      }),
+    });
+
+    await runJudgeSecondPass("run1", value);
+
+    const stages = (applied[0]?.body?.stageResults ?? []) as Array<{ stage?: string; state?: string }>;
+    const selection = stages.find((row) => row.stage === "selection");
+    expect(selection).toBeDefined();
+    expect(selection?.state).not.toBe("notApplicable");
   });
 
   test("a legacy widget_probe with no turns stays MODEL-FREE", async () => {
@@ -1789,6 +1878,34 @@ describe("the second pass declares the tool-call scorers the first pass stored",
       "platform:toolExecution",
       "platform:widgetCheck",
     ]);
+    expect(result.orphans).toEqual([]);
+    expect(result.rowless).toEqual([]);
+  });
+
+  test("keeps the first pass's code evaluator rows joinable (EFTW-90)", async () => {
+    const first = buildHostedScoreContract({
+      codeGrading: {
+        evaluators: [
+          { id: "totals", fileName: "check.py", script: "x", role: "required" },
+          { id: "report", fileName: "report.sh", script: "y", role: "advisory" },
+        ],
+        outcomes: {
+          totals: { kind: "scored", score: 1, output: "", durationMs: 1, exitCode: 0 },
+        },
+      },
+    });
+
+    const result = await judge({
+      evaluationConfig: first.evaluationConfig,
+      scores: first.scores,
+    });
+
+    expect(
+      result.config.definitions
+        .filter((d) => d.scorerId.startsWith("code:"))
+        .map((d) => d.scorerId)
+        .sort(),
+    ).toEqual(["code:report", "code:totals"]);
     expect(result.orphans).toEqual([]);
     expect(result.rowless).toEqual([]);
   });
