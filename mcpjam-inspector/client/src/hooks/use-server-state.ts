@@ -671,6 +671,7 @@ interface UseServerStateParams {
   oauthProjectIds?: ReadonlySet<string>;
   isAuthLoading: boolean;
   isLoadingProjects: boolean;
+  isLoadingProjectServers?: boolean;
   useLocalFallback: boolean;
   activeOrganizationId?: string;
   /**
@@ -944,6 +945,7 @@ export function useServerState({
   oauthProjectIds,
   isAuthLoading,
   isLoadingProjects,
+  isLoadingProjectServers = isLoadingProjects,
   useLocalFallback,
   activeOrganizationId,
   restoreActiveOrganizationId,
@@ -1410,7 +1412,8 @@ export function useServerState({
   // after the return route has selected the saved server's project and loaded
   // its authoritative server rows.
   const applyProjectOAuthFailure = useCallback(() => {
-    if (!projectOAuthFailure || oauthCallbackAttempt || isLoadingProjects) return;
+    if (!projectOAuthFailure || oauthCallbackAttempt || isLoadingProjectServers)
+      return;
     const { context, oauthTrace } = projectOAuthFailure;
     if (failedProjectAccess === "wait") return;
     if (failedProjectAccess !== "allow") {
@@ -1444,7 +1447,7 @@ export function useServerState({
     effectiveActiveProjectId,
     effectiveServers,
     failedProjectAccess,
-    isLoadingProjects,
+    isLoadingProjectServers,
     oauthCallbackAttempt,
     projectOAuthFailure,
   ]);

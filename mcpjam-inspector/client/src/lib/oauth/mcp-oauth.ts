@@ -3286,10 +3286,13 @@ export async function completeHostedOAuthCallback(
                 (
                   resolveTerminalProgressFailure as TerminalProgressFailureResolver
                 )({
-                  message:
-                    context.surface === "scenario"
-                      ? "Sign-in could not finish. Select Authorize again to retry."
-                      : "Sign-in could not finish. Reconnect from the server card to try again.",
+                  message: {
+                    scenario:
+                      "Sign-in could not finish. Select Authorize again to retry.",
+                    project:
+                      "Sign-in could not finish. Reconnect from the server card to try again.",
+                    score: "Sign-in could not finish. Start the scan again.",
+                  }[context.surface],
                   oauthTrace: progress.oauthTrace,
                 });
               }

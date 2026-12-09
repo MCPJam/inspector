@@ -151,6 +151,7 @@ function renderHostedServerState(
   options?: {
     siblingServerFirst?: boolean;
     initialProjectId?: string;
+    projectServersLoading?: { current: boolean };
     localAccountRows?: "unique" | "missing" | "ambiguous";
     projectClientConfig?: {
       version: 1;
@@ -214,6 +215,7 @@ function renderHostedServerState(
       oauthProjectIds: new Set(["ws_1"]),
       isAuthLoading: false,
       isLoadingProjects: false,
+      isLoadingProjectServers: options?.projectServersLoading?.current ?? false,
       useLocalFallback: false,
       effectiveProjects: {
         ws_1: {
@@ -827,9 +829,11 @@ describe("useServerState hosted OAuth callback guards", () => {
       error: "Internal Server Error",
     });
     const dispatch = vi.fn();
+    const projectServersLoading = { current: true };
     const { result, rerender } = renderHostedServerState(dispatch, {
       siblingServerFirst: true,
       initialProjectId: "ws_2",
+      projectServersLoading,
     });
 
     await waitFor(() =>
@@ -840,6 +844,13 @@ describe("useServerState hosted OAuth callback guards", () => {
       expect.objectContaining({ type: "CONNECT_FAILURE" }),
     );
 
+    rerender("ws_1");
+    act(() => result.current.applyProjectOAuthFailure());
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+
+    projectServersLoading.current = false;
     rerender("ws_1");
     act(() => result.current.applyProjectOAuthFailure());
     expect(dispatch).toHaveBeenCalledWith(

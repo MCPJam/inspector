@@ -623,6 +623,7 @@ describe("mcp-oauth hosted callback sessions", () => {
   it.each([
     ["project", "Reconnect from the server card to try again."],
     ["scenario", "Select Authorize again to retry."],
+    ["score", "Start the scan again."],
   ] as const)("stops waiting for %s completion after a terminal progress failure", async (surface, recovery) => {
     vi.useFakeTimers();
     try {
@@ -694,9 +695,9 @@ describe("mcp-oauth hosted callback sessions", () => {
           serverName: "linear",
           serverUrl: "https://mcp.linear.app/mcp",
           sessionId: "hosted-session-1",
-          accessScope: "project_member",
+          accessScope: surface === "project" ? "project_member" : undefined,
           scenarioId: surface === "scenario" ? "scenario-1" : null,
-          returnPath: "#servers",
+          returnPath: surface === "score" ? "/embed/score" : "#servers",
           startedAt: Date.now(),
         },
         "oauth-code",
