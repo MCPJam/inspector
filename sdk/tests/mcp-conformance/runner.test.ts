@@ -122,7 +122,9 @@ describe("MCPConformanceTest", () => {
       expect(
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
-      expect(result.categorySummary.core.passed).toBe(7);
+      // The mock's dashboard tool carries a valid _meta.ui key, and its
+      // replies are UTF-8.
+      expect(result.categorySummary.core.passed).toBe(8);
       // The three era-neutral protocol checks and late cancellation pass on
       // this legacy fixture.
       expect(result.categorySummary.protocol.passed).toBe(4);
