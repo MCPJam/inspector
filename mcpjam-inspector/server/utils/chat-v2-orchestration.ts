@@ -2,10 +2,12 @@ import { WIDGET_TOOL_VERBS } from "../services/widget-tool-verbs.js";
 import { wrapModelToolsets, type ModelToolExecutor } from "./model-tool-executor.js";
 import {
   mergeConnectionToolsets,
+  type ConnectionToolMetadata,
   type ConnectionsByServerId,
   type McpToolConnection,
 } from "@mcpjam/sdk";
-import { getManagerConnections } from "./mcp-connections.js";
+import { getManagerConnections, listBaseServers } from "./mcp-connections.js";
+import { buildServerInstructions } from "../services/environments/turn-instructions.js";
 /**
  * Shared chat-v2 tool preparation and message scrubbing.
  *
@@ -34,6 +36,7 @@ import { markUserServerHop } from "./route-error-report.js";
 import { createTurnToolLister } from "./plugin-server-isolation.js";
 import { withinToolListingBudget } from "./within-budget.js";
 import { mcpToolOptionsFor } from "./mcp-tool-options.js";
+import { forwardToolLogs } from "../services/chat-turn/tool-notifications.js";
 import {
   MCPClientManager,
   describeError,
@@ -69,6 +72,11 @@ import {
   type UiToolAnnotations,
 } from "@/shared/client-fulfilled-tools";
 import { needsApprovalFor } from "@/shared/tool-approval";
+import {
+  buildEventAgentToolDefinitions,
+  eventToolCallNeedsApproval,
+  type EventToolsSnapshot,
+} from "@/shared/event-agent-tools";
 import {
   WIDGET_MODEL_CONTEXT_MAX_CONTENT_BLOCKS,
   WIDGET_MODEL_CONTEXT_MAX_ENTRIES,
@@ -684,6 +692,7 @@ export function buildWidgetInteractionContextSystemPrompt(
 
 export interface PrepareChatV2Options {
   modelToolExecutor?: ModelToolExecutor;
+  resumeTool?: { serverId: string; name: string };
   connectionsByServerId?: ConnectionsByServerId;
   mcpClientManager: InstanceType<typeof MCPClientManager>;
   selectedServers?: string[];
@@ -698,6 +707,12 @@ export interface PrepareChatV2Options {
    * missing label falls back to the server id — uglier, still safe.
    */
   serverLabels?: Record<string, string>;
+  /**
+   * serverId → the display name the route holds, for the headings of the
+   * servers' instructions. Unlike `serverLabels`, it leaves server-skill refs
+   * alone, so a route can name its servers without renaming their skills.
+   */
+  serverNames?: Record<string, string>;
   /**
    * The host's tool-cancellation setting for this turn, resolved server-side
    * from the host config. Passed per turn because the connection's own copy
@@ -739,6 +754,7 @@ export interface PrepareChatV2Options {
    * Cursor template to mirror hosts that don't yet implement visibility.
    */
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   /**
    * MCP tool names this surface refuses to advertise, whichever server offers
    * them. Applied right after the visibility filter, so it only ever removes
@@ -792,6 +808,11 @@ export interface PrepareChatV2Options {
    * two above, these run code on a third-party site.
    */
   pageTools?: PageToolEntry[];
+  /**
+   * MCP Events agent tools (`mcpjam_subscribe_to_event`, …), client-fulfilled:
+   * the Playground runs each call through its "Connect event" path.
+   */
+  eventTools?: EventToolsSnapshot;
   /** Server-side built-in tools (e.g. web_search) with their own execute. */
   builtInTools?: ToolSet;
   /**
@@ -1192,7 +1213,21 @@ export interface PrepareChatV2Result {
   }>;
   toolConnections?: Map<string, McpToolConnection>;
   allTools: ToolSet;
+  replayTools?: ToolSet;
   enhancedSystemPrompt: string;
+  /**
+   * The selected servers' instructions as one section, or `""`. Part of
+   * `enhancedSystemPrompt` on MCPJam's harness; a harness turn adds it to its
+   * instructions only when MCPJam's MCP client serves its tools.
+   */
+  serverInstructions: string;
+  /**
+   * Whether `enhancedSystemPrompt` holds `serverInstructions`. False when a
+   * harness runs the turn, because the harness route adds the section itself.
+   * An engine that runs such a turn on MCPJam's own loop reads only the
+   * prompt, so it adds the section from `serverInstructions`.
+   */
+  serverInstructionsInPrompt: boolean;
   resolvedTemperature: number | undefined;
   scrubMessages: (msgs: ModelMessage[]) => ModelMessage[];
   /**
@@ -1285,6 +1320,7 @@ export async function prepareChatV2(
     appTools,
     uiTools,
     pageTools,
+    eventTools,
     builtInTools,
     pageToolsMayGrow,
     skills,
@@ -1292,6 +1328,7 @@ export async function prepareChatV2(
     harness,
     tasks,
     serverLabels,
+    serverNames,
     toolCallCancellation,
     toolDescriptionOverrides,
     toolListingTimeoutMs,
@@ -1318,6 +1355,8 @@ export async function prepareChatV2(
   const knownSelectedServers = selectedServers
     ?.flatMap((id) => selectedGroups?.[id]?.map((c) => c.key) ?? [id])
     .filter((id) => mcpClientManager.hasServer(id));
+  // What a server sends while its tool runs reaches the call's card.
+  forwardToolLogs(mcpClientManager, knownSelectedServers);
 
   // `undefined` for every default turn, which is what keeps those turns on the
   // pre-existing no-options overload. See `mcpToolOptionsFor`.
@@ -1352,19 +1391,46 @@ export async function prepareChatV2(
   });
   const listByServer = async () =>
     wrapModelToolsets(await lister.byServer(), options.modelToolExecutor);
+  const mergeOptions = {
+    snapshot,
+    onRoute: (id: string, connection: McpToolConnection) => {
+      toolConnections.set(id, connection);
+    },
+  };
   let mcpTools;
+  const replayTools: ToolSet = {};
   try {
-    mcpTools =
-      selectedGroups && Object.keys(selectedGroups).length
-        ? mergeConnectionToolsets(await listByServer(), selectedGroups, {
-            snapshot,
-            onRoute: (id, connection) => {
-              toolConnections.set(id, connection);
-            },
-          })
-        : options.modelToolExecutor
-          ? Object.assign({}, ...Object.values(await listByServer()))
-          : await lister.flat();
+    const byServer =
+      options.resumeTool ||
+      options.modelToolExecutor ||
+      (selectedGroups && Object.keys(selectedGroups).length)
+        ? await listByServer()
+        : undefined;
+    mcpTools = !byServer
+      ? await lister.flat()
+      : selectedGroups && Object.keys(selectedGroups).length
+        ? mergeConnectionToolsets(byServer, selectedGroups, mergeOptions)
+        : Object.assign({}, ...Object.values(byServer));
+    const resume = options.resumeTool;
+    const current = resume && (mcpTools[resume.name] as ConnectionToolMetadata | undefined);
+    if (resume && byServer && current && current._serverId !== resume.serverId) {
+      const group = selectedGroups?.[resume.serverId];
+      const scoped = group
+        ? mergeConnectionToolsets(
+            Object.fromEntries(
+              group
+                .filter(({ key }) => Object.hasOwn(byServer, key))
+                .map(({ key }) => [key, byServer[key]]),
+            ),
+            { [resume.serverId]: group },
+            mergeOptions,
+          )
+        : byServer[resume.serverId];
+      const tool = scoped && Object.hasOwn(scoped, resume.name) && scoped[resume.name];
+      if (tool && (!("_mcpToolName" in tool) || tool._mcpToolName === resume.name)) {
+        replayTools[resume.name] = tool;
+      }
+    }
   } catch (error) {
     // The ONE hop here that leaves MCPJam: a dead or slow user server the turn
     // did not isolate lands here, and without this mark the route's outer catch
@@ -1409,18 +1475,21 @@ export async function prepareChatV2(
   // lack of visibility filtering.
   if (respectToolVisibility !== false) {
     filterAppOnlyTools(mcpTools, mcpClientManager);
+    filterAppOnlyTools(replayTools, mcpClientManager);
   }
   // Host-declined server tools (see `excludeMcpToolNames`). Deletes by name
   // across the flattened set, so a name offered by two selected servers is
   // removed for both rather than leaving whichever one won the flatten.
   if (excludeMcpToolNames?.length) {
-    for (const name of excludeMcpToolNames) {
-      for (const [key, tool] of Object.entries(mcpTools)) {
-        if (
-          key === name ||
-          (tool as { _mcpToolName?: string })._mcpToolName === name
-        )
-          delete mcpTools[key];
+    for (const tools of [mcpTools, replayTools]) {
+      for (const name of excludeMcpToolNames) {
+        for (const [key, tool] of Object.entries(tools)) {
+          if (
+            key === name ||
+            (tool as { _mcpToolName?: string })._mcpToolName === name
+          )
+            delete tools[key];
+        }
       }
     }
   }
@@ -1547,6 +1616,29 @@ export async function prepareChatV2(
     pageTools,
     requireToolApproval === true,
   );
+  // MCP Events agent tools — client-fulfilled under fixed MCPJam names. No
+  // approval floor (ChatGPT shows no approval card), but the tools that change a
+  // watch follow the user's Require tool approval switch. A harness turn
+  // has no browser to fulfil them. On an exact collision the server's own
+  // tool wins, as for `ui_*`.
+  const eventToolEntries: ToolSet = {};
+  for (const definition of eventTools && !harness
+    ? buildEventAgentToolDefinitions(eventTools)
+    : []) {
+    if (Object.prototype.hasOwnProperty.call(mcpTools, definition.name)) {
+      logger.warn(
+        `[chat-v2] MCP server tool '${definition.name}' collides with the MCPJam Events tool of the same name; keeping the server tool`,
+      );
+      continue;
+    }
+    eventToolEntries[definition.name] = toNoExecuteAiSdkTool({
+      ...definition,
+      needsApproval: eventToolCallNeedsApproval(
+        definition.name,
+        requireToolApproval === true,
+      ),
+    });
+  }
   // COPIED, because the page-tool policy below removes entries from it and the
   // caller's object is the resolver's own return value.
   const builtInToolEntries: ToolSet = { ...(builtInTools ?? {}) };
@@ -1592,6 +1684,7 @@ export async function prepareChatV2(
     Object.prototype.hasOwnProperty.call(appToolEntries, name) ||
     Object.prototype.hasOwnProperty.call(uiToolEntries, name) ||
     Object.prototype.hasOwnProperty.call(pageToolEntries, name) ||
+    Object.prototype.hasOwnProperty.call(eventToolEntries, name) ||
     Object.prototype.hasOwnProperty.call(finalSkillTools, name);
   const advertisedPageToolNames: string[] = [];
   for (const name of Object.keys(builtInToolEntries)) {
@@ -1619,6 +1712,7 @@ export async function prepareChatV2(
   for (const name of Object.keys(builtInToolEntries)) {
     // Page tools were resolved above, on the opposite policy.
     if (isWebmcpPageToolName(name)) continue;
+    delete replayTools[name];
     if (Object.prototype.hasOwnProperty.call(mcpTools, name)) {
       logger.warn(
         `[chat-v2] built-in tool '${name}' shadows an MCP tool with the same name; using the built-in`,
@@ -1629,6 +1723,7 @@ export async function prepareChatV2(
       Object.prototype.hasOwnProperty.call(appToolEntries, name) ||
       Object.prototype.hasOwnProperty.call(uiToolEntries, name) ||
       Object.prototype.hasOwnProperty.call(pageToolEntries, name) ||
+      Object.prototype.hasOwnProperty.call(eventToolEntries, name) ||
       Object.prototype.hasOwnProperty.call(finalSkillTools, name)
     ) {
       throw new Error(
@@ -1664,6 +1759,7 @@ export async function prepareChatV2(
     ...appToolEntries,
     ...uiToolEntries,
     ...pageToolEntries,
+    ...eventToolEntries,
     ...finalSkillTools,
     ...builtInToolEntries,
   } as ToolSet);
@@ -1692,9 +1788,12 @@ export async function prepareChatV2(
   // the model has already left — and a model told to SEARCH for the tools of
   // the page it is looking at has been given a puzzle instead of a capability.
   const catalogSource: ToolSet = { ...realTools };
+  // The Events agent tools are exempt for the `ui_*` reason: a small
+  // first-party control surface the model must see to subscribe at all.
   for (const name of [
     ...Object.keys(uiToolEntries),
     ...Object.keys(pageToolEntries),
+    ...Object.keys(eventToolEntries),
     ...advertisedPageToolNames,
   ]) {
     delete catalogSource[name];
@@ -1722,7 +1821,7 @@ export async function prepareChatV2(
     modelContextLength: modelDefinition.contextLength,
     options: harness
       ? { ...(options.progressiveToolDiscovery ?? {}), enabled: false }
-      : options.progressiveToolDiscovery,
+      : { ...options.progressiveToolDiscovery, runUnloadedToolCalls: options.runUnloadedToolCalls },
     envOverride,
   });
 
@@ -1735,6 +1834,7 @@ export async function prepareChatV2(
     : {};
 
   const allTools = { ...realTools, ...metaTools } as ToolSet;
+  for (const name of Object.keys(metaTools)) delete replayTools[name];
   const availableToolNames = Object.keys(allTools);
 
   // 3. Tool names a harness runtime would merge. Claude Code shows `a.b` and
@@ -1782,6 +1882,17 @@ export async function prepareChatV2(
     }
   }
 
+  // The servers' own instructions, read now that the listing above has
+  // connected them. Built for every turn, because a harness turn takes them
+  // from the result when MCPJam's MCP client serves its tools.
+  const serverInstructions = buildServerInstructions({
+    manager: mcpClientManager,
+    serverIds: selectedServers ?? listBaseServers(mcpClientManager),
+    groups: selectedGroups,
+    labels: { ...serverLabels, ...serverNames },
+    unavailable: lister.unavailable().keys(),
+  });
+
   // 3. System prompt concatenation
   //
   // The skills stanza lists every skill the turn can load, the connected
@@ -1791,6 +1902,7 @@ export async function prepareChatV2(
     snapshot.size > 1
       ? "When the account is ambiguous, ask which connected account to use before creating or modifying data."
       : "",
+    harness ? "" : serverInstructions,
     skillsPromptSection,
     buildUiToolsSystemPrompt(effectiveUiTools, { requireToolApproval }),
     buildDeclaredToolsSystemPrompt(
@@ -1855,7 +1967,12 @@ export async function prepareChatV2(
         }
       : {}),
     allTools,
+    ...(Object.keys(replayTools).length
+      ? { replayTools: applyActingServerSkillGate(replayTools) }
+      : {}),
     enhancedSystemPrompt,
+    serverInstructions,
+    serverInstructionsInPrompt: !harness,
     resolvedTemperature,
     scrubMessages,
     progressivePlan,

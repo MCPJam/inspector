@@ -73,6 +73,7 @@ import { isEvalRunTerminalStatus } from "./eval-lifecycle.js";
 import { opaqueIdSchema } from "./identity.js";
 import {
   DECISION_SUMMARY_FALLBACK_NEXT_ACTION,
+  DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION,
   DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION,
   DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION,
   NEXT_ACTION_BY_FAILURE_CATEGORY,
@@ -818,9 +819,13 @@ function assembleDiagnostic(
         }
       : {}),
     evidence: assembleEvidence(input, iteration, chain),
-    nextAction: category
-      ? NEXT_ACTION_BY_FAILURE_CATEGORY[category]
-      : uncategorisedNextAction(chain, iteration.result),
+    // A journey that changed says to update the case before any stage's fix.
+    nextAction:
+      iteration.status === "left_recording"
+        ? DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION
+        : category
+          ? NEXT_ACTION_BY_FAILURE_CATEGORY[category]
+          : uncategorisedNextAction(chain, iteration.result),
   };
 }
 

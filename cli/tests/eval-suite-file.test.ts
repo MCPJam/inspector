@@ -190,6 +190,23 @@ cases:
         prompt: Refund the duplicate charge on invoice 4471.
 `;
 
+/** The same suite with a code evaluator, a setup script and grading settings. */
+const CODE_GRADING_SUITE_FILE = VALID_SUITE_FILE.replace(
+  "  validity: {}\n",
+  `  validity: {}
+  codeEvaluators:
+    - id: totals
+      fileName: check_totals.py
+      script: print(1)
+      role: required
+  scripts:
+    iterationSetup: echo seed
+  grading:
+    files:
+      - /home/user/report.json
+`
+);
+
 /**
  * The same suite, converted from an upstream runner rather than authored here.
  *
@@ -987,6 +1004,84 @@ describe("eval export", () => {
     });
   });
 
+  test("exports code evaluators, scripts and grading settings", async () => {
+    await withTempDir(async () => {
+      const evaluator = {
+        id: "totals",
+        fileName: "check_totals.py",
+        script: "print(1)\n",
+        role: "required",
+      };
+      const run = await runExport(
+        {
+          detail: {
+            settings: {
+              minimumAccuracy: 80,
+              matchOptions: null,
+              checks: [],
+              judge: { enabled: false, model: null },
+              codeEvaluators: [evaluator],
+              scripts: { runCleanup: "echo bye" },
+              grading: null,
+            },
+          },
+        },
+        "--suite",
+        "Billing smoke"
+      );
+      assert.equal(run.exitCode, 0, run.stderr);
+      const reloaded = loadEvalSuiteFile(
+        await readFile(JSON.parse(run.stdout).path, "utf8")
+      );
+      assert.equal(reloaded.ok, true);
+      if (!reloaded.ok) return;
+      assert.deepEqual(reloaded.authored.defaults.codeEvaluators, [evaluator]);
+      assert.deepEqual(reloaded.authored.defaults.scripts, {
+        runCleanup: "echo bye",
+      });
+      assert.equal(reloaded.authored.defaults.grading, undefined);
+    });
+  });
+
+  test("keeps a case's replies to a server's question, so a re-sync does not clear them", async () => {
+    await withTempDir(async () => {
+      const replies = [
+        { message: "name", action: "accept", content: { name: "Ada" } },
+        { action: "decline" },
+      ];
+      const run = await runExport(
+        { cases: [{ inputAnswers: replies }] },
+        "--suite",
+        "Billing smoke"
+      );
+      assert.equal(run.exitCode, 0, run.stderr);
+      const loaded = loadEvalSuiteFile(
+        await readFile(JSON.parse(run.stdout).path, "utf8")
+      );
+      assert.equal(loaded.ok, true);
+      if (!loaded.ok) return;
+      assert.deepEqual(loaded.authored.cases[0].inputAnswers, replies);
+    });
+  });
+
+  test("keeps a case's approval rules, so a re-sync does not clear them", async () => {
+    await withTempDir(async () => {
+      const rules = [{ tool: "cancel_booking", action: "deny" }];
+      const run = await runExport(
+        { cases: [{ toolApprovals: rules }] },
+        "--suite",
+        "Billing smoke"
+      );
+      assert.equal(run.exitCode, 0, run.stderr);
+      const loaded = loadEvalSuiteFile(
+        await readFile(JSON.parse(run.stdout).path, "utf8")
+      );
+      assert.equal(loaded.ok, true);
+      if (!loaded.ok) return;
+      assert.deepEqual(loaded.authored.cases[0].toolApprovals, rules);
+    });
+  });
+
   test("exports execution config, hosts, and one resolved environment", async () => {
     await withTempDir(async () => {
       const run = await runExport(
@@ -1564,6 +1659,30 @@ describe("eval export", () => {
 
 // ── eval run --file ──────────────────────────────────────────────────────────
 
+/** A refusal the fixture answers with, such as the per-key rate limit. */
+type FixtureRefusal = {
+  status: number;
+  code: string;
+  message: string;
+  retryAfter?: string;
+};
+
+function refuse(
+  res: { statusCode: number; setHeader(name: string, value: string): unknown; end(body: string): unknown },
+  refusal: FixtureRefusal
+): void {
+  res.statusCode = refusal.status;
+  if (refusal.retryAfter) res.setHeader("Retry-After", refusal.retryAfter);
+  res.end(JSON.stringify({ code: refusal.code, message: refusal.message }));
+}
+
+const RATE_LIMITED: FixtureRefusal = {
+  status: 429,
+  code: "RATE_LIMITED",
+  message: "API key rate limit exceeded. Slow down and retry.",
+  retryAfter: "1",
+};
+
 function runFileArgv(baseUrl: string, ...args: string[]): string[] {
   return [
     "node",
@@ -1667,6 +1786,8 @@ function validateVerdictPolicyDefaults(value: unknown): string | undefined {
 
 async function startFileRunFixture(options?: {
   existingCases?: Array<{ id: string; declaredId: string; title: string }>;
+  /** What the hosted suite already holds, reported in the sync's answer. */
+  storedSettings?: Record<string, unknown>;
   /**
    * Advertise eval vocabulary 2 from `GET /capabilities`. Omitted, the
    * fixture answers like a deployment that predates the negotiation: no
@@ -1686,8 +1807,8 @@ async function startFileRunFixture(options?: {
    * assert CASE_SYNC_FAILED reports landed writes, not attempted totals.
    */
   failCreateIndexes?: readonly number[];
-  failUpdates?: boolean;
-  failRun?: boolean;
+  failUpdates?: boolean | FixtureRefusal;
+  failRun?: boolean | FixtureRefusal;
 }): Promise<{
   baseUrl: string;
   authHeaders: string[];
@@ -1851,7 +1972,7 @@ async function startFileRunFixture(options?: {
             executionConfig: { model: body.defaultConfig?.modelId ?? "m" },
             hosts,
             environmentIds: [],
-            settings: {},
+            settings: options?.storedSettings ?? {},
             schedule: {},
             createdAt: 1,
             updatedAt: 2,
@@ -1933,6 +2054,10 @@ async function startFileRunFixture(options?: {
       updateBodies.push(raw ? JSON.parse(raw) : {});
       updateQueries.push(Object.fromEntries(url.searchParams));
       if (options?.failUpdates) {
+        if (typeof options.failUpdates === "object") {
+          refuse(res, options.failUpdates);
+          return;
+        }
         res.statusCode = 500;
         res.end(
           JSON.stringify({
@@ -2092,6 +2217,10 @@ async function startFileRunFixture(options?: {
       const body = raw ? JSON.parse(raw) : {};
       runBodies.push(body);
       if (options?.failRun) {
+        if (typeof options.failRun === "object") {
+          refuse(res, options.failRun);
+          return;
+        }
         res.statusCode = 503;
         res.end(
           JSON.stringify({
@@ -2427,6 +2556,88 @@ describe("eval run --file", () => {
     }
   });
 
+  test("code evaluators, scripts and grading settings sync only when the file declares them", async () => {
+    for (const [text, expected] of [
+      [
+        CODE_GRADING_SUITE_FILE,
+        {
+          codeEvaluators: [
+            {
+              id: "totals",
+              fileName: "check_totals.py",
+              script: "print(1)",
+              role: "required",
+            },
+          ],
+          scripts: { iterationSetup: "echo seed" },
+          grading: { files: ["/home/user/report.json"] },
+        },
+      ],
+      // Not even `null`: an Inspector older than this CLI refuses unknown keys.
+      [VALID_SUITE_FILE, {}],
+    ] as const) {
+      const fixture = await startFileRunFixture();
+      try {
+        await withTempDir(async (dir) => {
+          const file = path.join(dir, "suite.yaml");
+          await writeFile(file, text, "utf8");
+          const run = await captureProcessOutput(() =>
+            main(
+              runFileArgv(fixture.baseUrl, "--file", file, "--project", "Alpha"),
+              { telemetry: telemetryDisabled }
+            )
+          );
+          assert.equal(run.result.exitCode, 0, run.stderr);
+          assert.equal(fixture.fromFileBodies.length, 1);
+          const synced = fixture.fromFileBodies[0] as Record<string, unknown>;
+          for (const key of ["codeEvaluators", "scripts", "grading"]) {
+            assert.deepEqual(
+              synced[key],
+              (expected as Record<string, unknown>)[key],
+              key
+            );
+          }
+        });
+      } finally {
+        await fixture.close();
+      }
+    }
+  });
+
+  test("a second sync clears what the file no longer declares, when the Inspector reports it", async () => {
+    const fixture = await startFileRunFixture({
+      storedSettings: {
+        codeEvaluators: [
+          { id: "old", fileName: "old.sh", script: "true", role: "advisory" },
+        ],
+        scripts: null,
+        grading: { network: "web" },
+      },
+    });
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(fixture.baseUrl, "--file", file, "--project", "Alpha"),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        assert.equal(fixture.fromFileBodies.length, 2);
+        const cleared = fixture.fromFileBodies[1] as Record<string, unknown>;
+        assert.equal(cleared.declaredSuiteId, "s_billing");
+        assert.equal(cleared.codeEvaluators, null);
+        assert.equal(cleared.grading, null);
+        // Nothing stored, nothing to clear.
+        assert.equal("scripts" in cleared, false);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("valid file creates one run with the declared ids", async () => {
     const fixture = await startFileRunFixture();
     try {
@@ -2481,6 +2692,35 @@ describe("eval run --file", () => {
         assert.equal(payload.outcome, "started");
         assert.equal(payload.runId, "run-file-1");
         assert.equal(payload.idempotencyKey, launched.idempotencyKey);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("--mode frozen launches the file's run frozen", async () => {
+    const fixture = await startFileRunFixture();
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(
+              fixture.baseUrl,
+              "--file",
+              file,
+              "--project",
+              "Alpha",
+              "--mode",
+              "frozen"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        const launched = fixture.runBodies[0] as Record<string, unknown>;
+        assert.equal(launched.mode, "frozen");
       });
     } finally {
       await fixture.close();
@@ -2734,6 +2974,46 @@ describe("eval run --file", () => {
         assert.equal(payload.error.details.idempotencyKey, key);
         assert.match(payload.error.message, new RegExp(key));
         assert.match(run.stderr, new RegExp(`Eval idempotency key: ${key}`));
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a rate-limited launch keeps its code and when to retry", async () => {
+    const fixture = await startFileRunFixture({ failRun: RATE_LIMITED });
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(fixture.baseUrl, "--file", file, "--project", "Alpha"),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.notEqual(run.result.exitCode, 0);
+        const errorLine = run.stderr
+          .split("\n")
+          .find((line) => line.startsWith("{"));
+        assert.ok(errorLine, run.stderr);
+        const payload = JSON.parse(errorLine) as {
+          error: {
+            code: string;
+            message: string;
+            details: {
+              idempotencyKey: string;
+              refusal?: { retryAfterSeconds?: number };
+            };
+          };
+        };
+        // It used to arrive as INTERNAL_ERROR, which no script can retry on.
+        assert.equal(payload.error.code, "RATE_LIMITED");
+        assert.equal(payload.error.details.refusal?.retryAfterSeconds, 1);
+        const key = (fixture.runBodies[0] as { idempotencyKey: string })
+          .idempotencyKey;
+        assert.equal(payload.error.details.idempotencyKey, key);
+        assert.match(payload.error.message, new RegExp(key));
       });
     } finally {
       await fixture.close();
@@ -3006,6 +3286,56 @@ describe("eval run --file", () => {
         };
         assert.equal(payload.error.details.created, 0);
         assert.equal(payload.error.details.updated, 0);
+        assert.equal(fixture.runBodies.length, 0);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a sync the platform rate-limited is not an invalid suite file", async () => {
+    const fixture = await startFileRunFixture({
+      existingCases: [
+        { id: "row_c_refund", declaredId: "c_refund", title: "Refunds" },
+      ],
+      failUpdates: RATE_LIMITED,
+    });
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(
+              fixture.baseUrl,
+              "--file",
+              file,
+              "--project",
+              "Alpha",
+              "--wait"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        // 4, the setup failure the --wait table names for a rate limit; never
+        // 2, which tells CI the file itself needs fixing.
+        assert.equal(run.result.exitCode, 4, run.stderr);
+        const jsonLine = run.stderr
+          .split("\n")
+          .reverse()
+          .find((line) => line.startsWith("{"));
+        assert.ok(jsonLine, run.stderr);
+        const payload = JSON.parse(jsonLine) as {
+          error: {
+            code: string;
+            message: string;
+            details: { retryable?: boolean; failed: Array<{ rateLimited?: boolean }> };
+          };
+        };
+        assert.equal(payload.error.code, "CASE_SYNC_FAILED");
+        assert.equal(payload.error.details.retryable, true);
+        assert.equal(payload.error.details.failed[0]?.rateLimited, true);
+        assert.match(payload.error.message, /retry in a moment/);
         assert.equal(fixture.runBodies.length, 0);
       });
     } finally {
@@ -3594,6 +3924,75 @@ describe("file-owned case bodies and idempotency", () => {
     assert.equal(updated.checks, null);
     assert.equal(updated.expectedOutput, "");
     assert.equal(updated.intent, null);
+  });
+
+  test("a case's replies to a server's question reach the create body, and an update clears only ones the hosted case had", () => {
+    const replies = [
+      { server: "billing", message: "Delete", action: "accept", content: { sure: true } },
+      { action: "decline" },
+    ];
+    const withReplies = loadEvalSuiteFile(
+      VALID_SUITE_FILE.replace(
+        "        prompt: Refund the duplicate charge on invoice 4471.\n",
+        "        prompt: Refund the duplicate charge on invoice 4471.\n" +
+          "    inputAnswers:\n" +
+          "      - server: billing\n        message: Delete\n        action: accept\n        content:\n          sure: true\n" +
+          "      - action: decline\n"
+      )
+    );
+    assert.equal(withReplies.ok, true);
+    if (!withReplies.ok) return;
+    const testCase = withReplies.resolved.enabledCases[0];
+    assert.deepEqual(testCase.inputAnswers, replies);
+    assert.deepEqual(fileCaseToCreateBody(testCase).inputAnswers, replies);
+    assert.deepEqual(fileCaseToUpdateBody(testCase).inputAnswers, replies);
+
+    const plain = loadEvalSuiteFile(VALID_SUITE_FILE);
+    assert.equal(plain.ok, true);
+    if (!plain.ok) return;
+    const dropped = plain.resolved.enabledCases[0];
+    // Nothing is sent for a case that never had replies: an Inspector that
+    // predates the field refuses an unknown key, which would fail every sync.
+    assert.equal("inputAnswers" in fileCaseToCreateBody(dropped), false);
+    assert.equal("inputAnswers" in fileCaseToUpdateBody(dropped), false);
+    assert.equal(
+      fileCaseToUpdateBody(dropped, undefined, 1, replies).inputAnswers,
+      null
+    );
+  });
+
+  test("a case's approval rules reach the create and update bodies, and an update clears ones the file dropped", () => {
+    const rules = [
+      { server: "billing", tool: "refund", action: "approve", times: 1 },
+      { tool: "cancel_booking", action: "deny" },
+    ];
+    const withRules = loadEvalSuiteFile(
+      VALID_SUITE_FILE.replace(
+        "        prompt: Refund the duplicate charge on invoice 4471.\n",
+        "        prompt: Refund the duplicate charge on invoice 4471.\n" +
+          "    toolApprovals:\n" +
+          "      - server: billing\n        tool: refund\n        action: approve\n        times: 1\n" +
+          "      - tool: cancel_booking\n        action: deny\n"
+      )
+    );
+    assert.equal(withRules.ok, true);
+    if (!withRules.ok) return;
+    const testCase = withRules.resolved.enabledCases[0];
+    assert.deepEqual(testCase.toolApprovals, rules);
+    assert.deepEqual(fileCaseToCreateBody(testCase).toolApprovals, rules);
+    assert.deepEqual(fileCaseToUpdateBody(testCase).toolApprovals, rules);
+
+    const plain = loadEvalSuiteFile(VALID_SUITE_FILE);
+    assert.equal(plain.ok, true);
+    if (!plain.ok) return;
+    const dropped = plain.resolved.enabledCases[0];
+    assert.equal("toolApprovals" in fileCaseToCreateBody(dropped), false);
+    assert.equal("toolApprovals" in fileCaseToUpdateBody(dropped), false);
+    // A hosted case that kept a deny rule loses it with the file's.
+    assert.equal(
+      fileCaseToUpdateBody(dropped, undefined, 1, undefined, rules).toolApprovals,
+      null
+    );
   });
 
   test("under vocabulary 2 the bodies spell the count and the rules canonically", () => {

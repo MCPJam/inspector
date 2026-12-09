@@ -1,4 +1,9 @@
-import type { PersistedRequestPayloadEntry } from "@/shared/live-chat-trace";
+import type {
+  LiveChatTraceTurnSummary,
+  LiveChatTraceTurnEvent,
+  PersistedRequestPayloadEntry,
+} from "@/shared/live-chat-trace";
+import type { HarnessModelRequestAtPrompt } from "@/shared/harness-model-request";
 // Inspector boundary shim over @mcpjam/chat-ui/trace.
 //
 // The Tier-A-compatible trace/replay adaptation LOGIC is single-sourced in the
@@ -17,6 +22,7 @@ import {
   adaptTraceToUiMessages as adaptTraceToUiMessagesImpl,
   buildToolRenderOverridesFromSnapshots as buildToolRenderOverridesFromSnapshotsImpl,
   type AdaptedTraceResult as PackageAdaptedTraceResult,
+  type TraceMessage,
   type TraceSourceMessage,
   type TraceWidgetSnapshot,
 } from "@mcpjam/chat-ui/trace";
@@ -74,6 +80,9 @@ export interface TraceEnvelope {
   videoMeta?: EvalTraceVideoMeta | null;
   traceStartedAtMs?: number;
   traceEndedAtMs?: number;
+  /** The turns an MCP event started, for the timeline's event label and section. */
+  turnEvents?: LiveChatTraceTurnEvent[];
+  turns?: LiveChatTraceTurnSummary[];
   [key: string]: unknown;
 }
 
@@ -87,17 +96,90 @@ export interface AdaptedTraceResult
   toolRenderOverrides: Record<string, ToolRenderOverride>;
 }
 
+export function getHarnessModelRequests(
+  trace: TraceEnvelope | TraceMessage | TraceMessage[] | null,
+): HarnessModelRequestAtPrompt[] {
+  if (!trace || Array.isArray(trace) || !("spans" in trace)) return [];
+  if (!Array.isArray(trace.spans)) return [];
+  return trace.spans.flatMap((span) =>
+    span.harnessFirstRequest === undefined ? [] : [{
+      promptIndex: span.promptIndex ?? 0,
+      ...(span.harnessFirstRequest ? { receipt: span.harnessFirstRequest } : {}),
+    }],
+  );
+}
+
+function getUnambiguousInternalScreenshotToolCallIds(
+  traceSpans: EvalTraceSpan[],
+): Set<string> {
+  const toolCallIdCounts = new Map<string, number>();
+  for (const span of traceSpans) {
+    if (span.category !== "tool" || typeof span.toolCallId !== "string") {
+      continue;
+    }
+    toolCallIdCounts.set(
+      span.toolCallId,
+      (toolCallIdCounts.get(span.toolCallId) ?? 0) + 1,
+    );
+  }
+
+  return new Set<string>(
+    traceSpans.flatMap((span) =>
+      span.category === "tool" &&
+      span.toolName === "computer" &&
+      span.toolOrigin === "builtin" &&
+      !span.serverId &&
+      span.status === "ok" &&
+      typeof span.toolCallId === "string" &&
+      toolCallIdCounts.get(span.toolCallId) === 1
+        ? [span.toolCallId]
+        : [],
+    ),
+  );
+}
+
 export function adaptTraceToUiMessages(params: {
   trace: TraceEnvelope | TraceSourceMessage | TraceSourceMessage[] | null;
   toolsMetadata?: Record<string, Record<string, unknown>>;
   toolServerMap?: ToolServerMap;
   connectedServerIds?: string[];
   toolResultDisplay?: ToolResultDisplay;
+  showClientRefusals?: boolean;
+  hideInternalScreenshotCalls?: boolean;
 }): AdaptedTraceResult {
+  const traceSpans =
+    params.trace &&
+    !Array.isArray(params.trace) &&
+    "spans" in params.trace &&
+    Array.isArray(params.trace.spans)
+      ? params.trace.spans
+      : [];
+  const internalScreenshotToolCallIds = params.hideInternalScreenshotCalls
+    ? getUnambiguousInternalScreenshotToolCallIds(traceSpans)
+    : undefined;
+  const toolResultDisplay = params.toolResultDisplay ?? "sibling-text";
+  const refusedIds = toolResultDisplay === "tool-card" || params.showClientRefusals
+    ? new Set(traceSpans.flatMap((span) =>
+        span.category === "tool" &&
+        (span.clientRefused === true || span.clientDenial === "refused") &&
+        span.toolCallId
+          ? [span.toolCallId]
+          : [],
+      ))
+    : undefined;
   // Only `toolRenderOverrides` needs the placeholder→real widget-type bridge;
   // narrow the cast to that field so the rest of the result keeps compile-time
   // checking against the package shape.
-  const result = adaptTraceToUiMessagesImpl(params);
+  const result = adaptTraceToUiMessagesImpl({
+    trace: params.trace,
+    toolsMetadata: params.toolsMetadata,
+    toolServerMap: params.toolServerMap,
+    connectedServerIds: params.connectedServerIds,
+    toolResultDisplay: refusedIds?.size && toolResultDisplay !== "tool-card"
+      ? (toolCallId) => (refusedIds.has(toolCallId) ? "tool-card" : toolResultDisplay)
+      : toolResultDisplay,
+    internalScreenshotToolCallIds,
+  });
   // Stabilize message React keys across the streaming-trace → persisted-blob
   // swap. The package adapter assigns index-based ids (`trace-<role>-<index>`),
   // but the streaming envelope and the persisted blob reconstruct the message
@@ -128,7 +210,16 @@ export function adaptTraceToUiMessages(params: {
     if (seenIds.has(nextId)) nextId = `${nextId}-${index}`;
     seenIds.add(nextId);
     if (message.id && nextId !== message.id) idRemap.set(message.id, nextId);
-    return nextId === message.id ? message : { ...message, id: nextId };
+    const renderedParts = refusedIds?.size
+      ? message.parts.map((part) =>
+          "toolCallId" in part && refusedIds.has(part.toolCallId)
+            ? { ...part, clientRefused: true }
+            : part,
+        )
+      : message.parts;
+    return nextId === message.id && renderedParts === message.parts
+      ? message
+      : { ...message, id: nextId, parts: renderedParts };
   });
 
   // Re-keying tool messages above also requires remapping the package's

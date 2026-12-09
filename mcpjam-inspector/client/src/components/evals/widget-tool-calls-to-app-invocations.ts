@@ -47,11 +47,10 @@ export function buildAppToolInvocationsFromBrowserSteps(
           // Recorded calls are always complete (no "running").
           status: call.ok ? "success" : "error",
           ...(call.ok ? {} : { errorText: call.error }),
-          // `result` is absent on the error path and on pre-PR1 legacy runs;
+          // `result` is absent when the call threw and on pre-PR1 legacy runs;
           // `AppToolInvocationPart` degrades gracefully when `output` is undefined.
-          ...(call.ok && call.result !== undefined
-            ? { output: call.result }
-            : {}),
+          // A result with `isError: true` keeps it, so the failed card shows it.
+          ...(call.result !== undefined ? { output: call.result } : {}),
           startedAt: step.ts,
           completedAt: step.ts + call.elapsedMs,
         },

@@ -37,12 +37,16 @@
  *    back `-32020 HeaderMismatch`, and the hosted path had no parity with
  *    local MRTR. The seam honors the host's `toolParamHeaderMirroring` knob,
  *    so a session deliberately simulating a non-conforming client stays
- *    non-conforming here too.
+ *    non-conforming here too. When the server still answers `-32020` (the
+ *    cached marks were stale), `mrtrToolParamHeadersAfterMismatch` lists the
+ *    tools again and the leg is resent once, as on the local path.
  */
-import type { ModelMessage, ToolResultPart } from "ai";
+import type { ModelMessage, ToolResultPart, ToolSet } from "ai";
 import type { UIMessageChunk } from "ai";
 import {
   mcpCallToolResultToModelOutputWithLinkedResources,
+  projectToolResultByRule,
+  structuredContentRuleOf,
   type MCPClientManager,
   type McpLinkedResourceReader,
   type InputResponses,
@@ -52,6 +56,7 @@ import {
   resumeInputRequiredOperation,
 } from "@mcpjam/sdk";
 import type { CallToolResult } from "@modelcontextprotocol/client";
+import { AUTH_CHALLENGE_REASON } from "@/shared/auth-challenge";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import {
   HOSTED_MRTR_DATA_PART_TYPE,
@@ -65,6 +70,21 @@ import {
   type ResumeMrtrOutcome,
 } from "./mrtr-hosted-collector.js";
 import { logger } from "./logger.js";
+import type { BearerSource } from "./run-bearer.js";
+
+/**
+ * The pause a resume ends, as its builder read it from the saved state: why
+ * the call stopped and when. The engine's span of the resumed run carries it.
+ * Reported once the saved state is read, so a resume halted before that
+ * reports none.
+ */
+export type ResumedPause = {
+  reason: "question" | "sign_in" | "scope_step_up";
+  /** Epoch ms; absent in state saved before the time was recorded. */
+  pausedAt?: number;
+  /** A question's later rounds send the first run's value again. */
+  traceparent?: string;
+};
 
 /**
  * What the engine should do with a resolved resume. A `toolResultMessage` means
@@ -76,6 +96,8 @@ export type MrtrChatResumeResolution =
       /** The retry completed with a valid result — feed it to the model. */
       kind: "complete";
       toolResultMessage: ModelMessage;
+      /** The tool's own result, so its span can fail when it did. */
+      result?: CallToolResult;
     }
   | {
       /**
@@ -105,6 +127,33 @@ export type MrtrChatResumeResolution =
       reason: string;
     };
 
+/** What the engine lends a resume leg for the run it drives. */
+export type MrtrResumeRun = {
+  /** Wraps tools with the engine's trace wrapper, so a repeat gets a span. */
+  traceTools?: (tools: ToolSet) => ToolSet;
+  /** Told which pause this resume ends. */
+  paused?: (pause: ResumedPause) => void;
+};
+
+/** The tools a repeat runs with: traced by the engine when it lends a wrapper. */
+export function resumeTools(
+  run: MrtrResumeRun | undefined,
+  tools: ToolSet,
+): ToolSet {
+  return run?.traceTools?.(tools) ?? tools;
+}
+
+/** A sign-in or scope pause, from the reason and time its saved state keeps. */
+export function signInPause(
+  reason: string | undefined,
+  pausedAt: number | undefined,
+): ResumedPause {
+  return {
+    reason: reason === AUTH_CHALLENGE_REASON ? "sign_in" : "scope_step_up",
+    ...(pausedAt !== undefined ? { pausedAt } : {}),
+  };
+}
+
 /**
  * The engine-facing resume descriptor threaded through `MCPJamHandlerOptions`.
  * Kept intentionally narrow so the engine stays decoupled from the continuation
@@ -117,6 +166,7 @@ export interface MrtrEngineResume {
   /** Drive one resume leg; `emit` writes transient data parts to the stream. */
   resolve: (
     emit: (chunk: UIMessageChunk) => void,
+    run?: MrtrResumeRun,
   ) => Promise<MrtrChatResumeResolution>;
 }
 
@@ -203,7 +253,7 @@ export function hasUnresolvedToolCall(
 
 export interface ResolveMrtrChatResumeDeps {
   manager: MCPClientManager;
-  bearer: string;
+  bearer: BearerSource;
   serverId: string;
   serverName?: string;
   toolCallId: string;
@@ -213,6 +263,8 @@ export interface ResolveMrtrChatResumeDeps {
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
   /** Writes a transient `data-mrtr-input-required` / `resolved` part to the stream. */
   emit: (chunk: UIMessageChunk) => void;
+  /** Told the pause the leg ends, once it has read the saved state. */
+  onPause?: (pause: ResumedPause) => void;
   // Seams for testing.
   resume?: typeof resumeMrtrContinuationLeg;
   drive?: (
@@ -241,14 +293,23 @@ export async function buildMrtrToolResultMessage(
       readOptions?.abortSignal ? { signal: readOptions.abortSignal } : undefined,
     );
   let output: ToolResultPart["output"];
-  try {
-    const mapped = (await mcpCallToolResultToModelOutputWithLinkedResources(
-      result as any,
-      { modelVisibleMcpToolResults, readResource },
-    )) as ToolResultPart["output"] | undefined;
-    output = mapped ?? ({ type: "json", value: result as unknown } as any);
-  } catch {
-    output = { type: "json", value: result as unknown } as any;
+  const rule = structuredContentRuleOf(modelVisibleMcpToolResults);
+  if (rule) {
+    // The host's client rule, as the live tool path applies it.
+    output = (await projectToolResultByRule(result, rule, {
+      modelVisibleMcpToolResults,
+      readResource,
+    })) as ToolResultPart["output"];
+  } else {
+    try {
+      const mapped = (await mcpCallToolResultToModelOutputWithLinkedResources(
+        result as any,
+        { modelVisibleMcpToolResults, readResource },
+      )) as ToolResultPart["output"] | undefined;
+      output = mapped ?? ({ type: "json", value: result as unknown } as any);
+    } catch {
+      output = { type: "json", value: result as unknown } as any;
+    }
   }
   const providerOptions = mergeMcpToolOriginMetadata(undefined, serverId);
   return {
@@ -288,12 +349,23 @@ function buildErrorToolResultMessage(
   } as unknown as ModelMessage;
 }
 
+/** The `traceparent` the first run sent, which every later round resends. */
+function sentTraceparent(params: Record<string, unknown>): string | undefined {
+  const meta = params._meta;
+  return typeof meta === "object" &&
+    meta !== null &&
+    "traceparent" in meta &&
+    typeof meta.traceparent === "string"
+    ? meta.traceparent
+    : undefined;
+}
+
 /**
  * Drive one hosted-chat MRTR resume leg and shape it for the agent loop.
  *
  * `toolName` is taken from the continuation's original params (server-side),
  * NOT the browser, so the spliced result is labeled with the real tool the
- * server executed.
+ * server executed. The leg the user's answer resumes names its pause.
  */
 export async function resolveMrtrChatResume(
   deps: ResolveMrtrChatResumeDeps,
@@ -327,7 +399,22 @@ export async function resolveMrtrChatResume(
   let completedResult: unknown;
   const drive =
     deps.drive ??
-    (async (state: MrtrOperationState, responses: InputResponses) => {
+    (async (
+      state: MrtrOperationState,
+      responses: InputResponses,
+      paused?: { suspendedAt?: number },
+    ) => {
+      // Only the leg the user's answer resumes: no `paused` on later ones.
+      if (paused) {
+        const traceparent = sentTraceparent(state.originalParams);
+        deps.onPause?.({
+          reason: "question",
+          ...(paused.suspendedAt !== undefined
+            ? { pausedAt: paused.suspendedAt }
+            : {}),
+          ...(traceparent ? { traceparent } : {}),
+        });
+      }
       const raw = state.originalParams?.name;
       toolName = typeof raw === "string" ? raw : undefined;
       // SEP-2243 parity with the local MRTR path. A resume leg goes through
@@ -343,23 +430,41 @@ export async function resolveMrtrChatResume(
       // Built from the LEG's arguments — a server cross-checks each request's
       // headers against that request's body. Best-effort by construction: an
       // unresolvable schema yields no headers and the leg proceeds as before.
+      const args = (state.originalParams as { arguments?: unknown } | undefined)
+        ?.arguments;
       const paramHeaders =
         state.method === "tools/call" && toolName !== undefined
-          ? await deps.manager.mrtrToolParamHeaders(
-              serverId,
-              toolName,
-              (state.originalParams as { arguments?: unknown } | undefined)
-                ?.arguments,
-            )
+          ? await deps.manager.mrtrToolParamHeaders(serverId, toolName, args)
           : {};
-      const leg = await resumeInputRequiredOperation(
-        client,
-        state,
-        responses,
-        Object.keys(paramHeaders).length > 0
-          ? { requestOptions: { headers: paramHeaders } }
-          : undefined,
-      );
+      const resumeWith = (headers: Record<string, string>) =>
+        resumeInputRequiredOperation(
+          client,
+          state,
+          responses,
+          Object.keys(headers).length > 0
+            ? { requestOptions: { headers } }
+            : undefined,
+        );
+      let leg: Awaited<ReturnType<typeof resumeWith>>;
+      try {
+        leg = await resumeWith(paramHeaders);
+      } catch (error) {
+        // A `-32020` means the headers did not match the tool's current
+        // marks. The spec has the client list the tools again and resend with
+        // the right headers; the manager makes the same call here as on the
+        // local MRTR path, and `undefined` means a resend cannot help.
+        const retryHeaders =
+          state.method === "tools/call" && toolName !== undefined
+            ? await deps.manager.mrtrToolParamHeadersAfterMismatch(
+                serverId,
+                toolName,
+                args,
+                { error, headers: paramHeaders },
+              )
+            : undefined;
+        if (retryHeaders === undefined) throw error;
+        leg = await resumeWith(retryHeaders);
+      }
       if (leg.status === "complete") completedResult = leg.result;
       return leg;
     });
@@ -433,6 +538,7 @@ export async function resolveMrtrChatResume(
       }
       return {
         kind: "complete",
+        result,
         toolResultMessage: await buildMrtrToolResultMessage(
           toolCallId,
           resolvedName,

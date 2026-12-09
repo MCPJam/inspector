@@ -67,13 +67,19 @@ import {
   type JoinedScorecardGroup,
   type JoinedScorecardRow,
 } from "./trial-results";
+import { customJudgeIterationRows } from "./custom-judge-iteration-rows";
 import { ScorecardGroupSection } from "./scorecard-group";
 import { StageRail, buildStageRailCells } from "./stage-rail";
 import {
   defaultSelectedTrialStage,
   judgeDecidedStage,
 } from "../stage-trial-model";
-import { TrialScorecardRow } from "./trial-scorecard-row";
+import { EvaluatorScorecardSummary } from "@/components/evals/evaluator-library/evaluator-scorecard-summary";
+import { useEvaluatorLibraryEnabled } from "@/components/evals/evaluator-library/evaluator-library-flag";
+import { isJudgeOutput, TrialScorecardRow } from "./trial-scorecard-row";
+import { TrialScorecardTabs } from "./trial-scorecard-tabs";
+import { TrialScorecardChain } from "./trial-scorecard-chain";
+import { iterationOutcome, outcomeLabel } from "../run-result-pages/outcome";
 import type { TrialChainDisplay } from "./trial-chain-state";
 import { stageFloor, type StageFloorTrace } from "./stage-floor";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
@@ -194,6 +200,7 @@ export function TrialScorecard({
   report,
   authored,
   iteration,
+  presentation = "legacy",
   steps,
   chain,
   judgeCase,
@@ -201,6 +208,7 @@ export function TrialScorecard({
   trace,
   liveStepStatusById,
   judgeSlot,
+  awaitingJudge = false,
   scoresSection,
   judgeHidden: judgeHiddenRequested = false,
   isRunning = false,
@@ -212,6 +220,7 @@ export function TrialScorecard({
   report?: PlatformEvalIterationReport | null;
   authored: CaseScorecardInput;
   iteration: EvalIteration | null;
+  presentation?: "legacy" | "inspector";
   /** The steps the trial ran, which are not always the ones on screen. */
   steps: readonly TestStep[];
   chain?: EvalRunDecisionChain | null;
@@ -225,6 +234,7 @@ export function TrialScorecard({
   trace?: StageFloorTrace | null;
   liveStepStatusById?: Map<string, EvalStepStatus>;
   judgeSlot?: ReactNode;
+  awaitingJudge?: boolean;
   scoresSection?: ReactNode | null;
   /**
    * True while a reviewer is labelling this trial and has not revealed the
@@ -244,6 +254,7 @@ export function TrialScorecard({
   syncedStepId?: string | null;
   onSyncStep?: (stepId: string | null) => void;
 }) {
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   const groups = useMemo(() => {
     const card = buildCaseScorecard(authored);
     // Every stage the verified chain measured gets its runner check, including
@@ -264,12 +275,16 @@ export function TrialScorecard({
           steps,
           chain,
           judgeCase,
+          awaitingJudge,
           envelope,
           liveStepStatusById,
           trace,
         }),
       ),
-      rubricCheckTrialRows(iteration),
+      [
+        ...rubricCheckTrialRows(iteration),
+        ...(evaluatorLibraryEnabled ? customJudgeIterationRows(iteration) : []),
+      ],
     );
     // Keyed on the FIELDS, not the input object: callers build that object in
     // render, so an identity dep would rebuild — and re-digest every criterion
@@ -290,10 +305,12 @@ export function TrialScorecard({
     authored.judgeConfigOverride,
     authored.suiteJudgeConfig,
     authored.suiteJudgeRubric,
+    evaluatorLibraryEnabled,
     iteration,
     steps,
     chain,
     judgeCase,
+    awaitingJudge,
     envelope,
     liveStepStatusById,
     trace,
@@ -351,11 +368,20 @@ export function TrialScorecard({
    * The state word each section heading shows, read from the same chain the
    * run page draws its cards from: one source, so the two cannot disagree.
    */
+  const userValue = chainRows.get("userValue");
+  const waitingForUserValue =
+    awaitingJudge &&
+    userValue?.state === "notMeasured" &&
+    (userValue.reason === "noEvidenceCaptured" ||
+      userValue.reason === "judgePending");
   const stageState = (stage: UserValueStage) => {
     const row = chainRows.get(stage);
     if (!row || stage === maskedStage) return undefined;
     return {
-      label: STAGE_STATE_LABELS[row.state],
+      label:
+        waitingForUserValue && stage === "userValue"
+          ? "Judging…"
+          : STAGE_STATE_LABELS[row.state],
       tone:
         row.state === "failed"
           ? ("failed" as const)
@@ -393,9 +419,11 @@ export function TrialScorecard({
     if (floor) return { text: floor.actual, source: "recorded" };
     // Advisory rubric checks describe the trial; they never explain why a
     // stage failed, so they must not displace the chain's own sentence.
+    // Custom judges are advisory in the same way.
     const explained = rows.some(
       (row) =>
         row.provenance !== "rubricCheck" &&
+        row.provenance !== "customJudge" &&
         (row.result.state === "failed" || row.result.state === "error"),
     );
     if (explained) return null;
@@ -525,41 +553,99 @@ export function TrialScorecard({
     );
   }
 
+  const stageContent = (
+    <section className="space-y-6" aria-label="User value chain">
+      {railed ? (
+        <div className="grid gap-6 sm:grid-cols-[170px_minmax(0,1fr)]">
+          <StageRail
+            cells={buildStageRailCells({
+              stages: sectionStages,
+              rows: chainRows,
+              waitingForUserValue,
+              maskedStage,
+            })}
+            selected={selectedStage}
+            onSelect={setChosenStage}
+          />
+          <div className="min-w-0 space-y-6">
+            {visibleSections.map(renderSection)}
+          </div>
+        </div>
+      ) : (
+        visibleSections.map(renderSection)
+      )}
+    </section>
+  );
+  const summary = (
+    <EvaluatorScorecardSummary
+      questions={authored.suiteJudgeConfig?.rubricChecks?.questions}
+      rows={sections.flatMap((section) =>
+        judgeHidden
+          ? section.rows.filter((row) => !isJudgeOutput(row))
+          : section.rows,
+      )}
+    />
+  );
+  const iterationResult = iteration ? iterationOutcome(iteration) : "unknown";
+  const scoreRows = scoresSection ? (
+    <details
+      className="rounded-md border border-border/50"
+      data-testid="iteration-score-rows"
+    >
+      <summary className="cursor-pointer px-2.5 py-1.5 text-xs text-muted-foreground">
+        Score rows
+      </summary>
+      <div className="border-t border-border/50">{scoresSection}</div>
+    </details>
+  ) : null;
+
+  if (presentation === "inspector") {
+    return (
+      <div className="flex flex-col gap-6 p-4" data-testid="trial-scorecard">
+        <TrialScorecardTabs
+          iterationId={iteration?._id ?? null}
+          entries={sections.flatMap((section) =>
+            section.rows.map((row) => ({
+              key: `${section.stage}:${row.key}`,
+              row,
+            })),
+          )}
+          verdict={{
+            result: iterationResult,
+            label: iteration ? outcomeLabel(iterationResult) : "Unknown",
+          }}
+          librarySummary={summary}
+          chainContent={
+            <TrialScorecardChain
+              notice={chainNotice}
+              stages={sections.map((section) => ({
+                stage: section.stage,
+                label: section.label,
+                question: section.question,
+                state: stageState(section.stage),
+                content: renderSection(section),
+              }))}
+              selectedStage={selectedStage}
+              onSelectStage={setChosenStage}
+            />
+          }
+          stageCount={sections.length}
+          scoresSection={scoresSection}
+          judgeHidden={judgeHidden}
+          judgeSlot={judgeSlot}
+          syncedStepId={syncedStepId}
+          onSyncStep={onSyncStep}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6 p-4" data-testid="trial-scorecard">
       {chainNotice}
-      <section className="space-y-6" aria-label="User value chain">
-        {railed ? (
-          <div className="grid gap-6 sm:grid-cols-[170px_minmax(0,1fr)]">
-            <StageRail
-              cells={buildStageRailCells({
-                stages: sectionStages,
-                rows: chainRows,
-                maskedStage,
-              })}
-              selected={selectedStage}
-              onSelect={setChosenStage}
-            />
-            <div className="min-w-0 space-y-6">
-              {visibleSections.map(renderSection)}
-            </div>
-          </div>
-        ) : (
-          visibleSections.map(renderSection)
-        )}
-      </section>
-
-      {scoresSection ? (
-        <details
-          className="rounded-md border border-border/50"
-          data-testid="iteration-score-rows"
-        >
-          <summary className="cursor-pointer px-2.5 py-1.5 text-xs text-muted-foreground">
-            Score rows
-          </summary>
-          <div className="border-t border-border/50">{scoresSection}</div>
-        </details>
-      ) : null}
+      {summary}
+      {stageContent}
+      {scoreRows}
     </div>
   );
 }

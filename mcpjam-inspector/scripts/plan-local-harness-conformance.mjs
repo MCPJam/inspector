@@ -96,9 +96,13 @@ export function planConformance(input) {
   const record = input.record ?? readRuntimeCompat();
   const facts = input.facts ?? readManifestFacts();
   const packHarnesses = listPackHarnessIds();
-  const selected = new Set(
-    (input.harnesses || packHarnesses.join(",")).split(",").map((id) => id.trim()).filter(Boolean),
-  );
+  const requested = (input.harnesses ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+  for (const id of requested) {
+    if (!packHarnesses.includes(id)) {
+      throw new Error(`Unknown harness ${JSON.stringify(id)}. Choose from ${packHarnesses.join(", ")}.`);
+    }
+  }
+  const selected = new Set(requested.length ? requested : packHarnesses);
   const pullRequest = input.event === "pull_request";
   const version = (harnessId, given) =>
     given && given.length > 0 ? given : pullRequest ? desiredVersion(record, harnessId) : "";

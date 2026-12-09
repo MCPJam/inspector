@@ -31,7 +31,9 @@
  * claims are recorded durably by the backend, so each approval runs its call
  * once across the whole deployment; a claim the backend cannot confirm runs
  * nothing. An approval also stops being honoured at the end of its lifetime,
- * {@link TOOL_APPROVAL_TOKEN_MAX_AGE_MS}.
+ * {@link TOOL_APPROVAL_TOKEN_MAX_AGE_MS}. A call that pauses on a question or
+ * a sign-in and is resumed in a later request is still that one run, so the
+ * resume is not refused as a second use (see `approved-call-resume.ts`).
  *
  * THE KEY. Derived from `TOOL_APPROVAL_SIGNING_SECRET` (a verify-only
  * `TOOL_APPROVAL_SIGNING_SECRET_PREVIOUS` makes rotating it a non-event), and,
@@ -362,6 +364,21 @@ export function mintToolApprovalId(args: {
     args.binding,
   ).toString("base64url");
   return `${TOOL_APPROVAL_TOKEN_PREFIX}.${issuedAt}.${nonce}.${mac}`;
+}
+
+/**
+ * Epoch ms, to the second, a signed approval id was issued: when the server
+ * asked the user to approve. Read without verifying, so use it only to
+ * describe a call already approved; undefined for an id of another shape.
+ */
+export function approvalIssuedAt(approvalId: string): number | undefined {
+  const [prefix, issuedAt, nonce, mac, ...rest] = approvalId.split(".");
+  if (prefix !== TOOL_APPROVAL_TOKEN_PREFIX || !nonce || !mac || rest.length) {
+    return undefined;
+  }
+  if (!issuedAt || !/^[0-9a-z]+$/.test(issuedAt)) return undefined;
+  const ms = parseInt(issuedAt, 36) * 1000;
+  return Number.isSafeInteger(ms) ? ms : undefined;
 }
 
 /** Whether an id has the SHAPE of a signed approval (says nothing about validity). */

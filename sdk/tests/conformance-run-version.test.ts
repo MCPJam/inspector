@@ -17,6 +17,7 @@ vi.mock("../src/oauth-conformance/runner.js", () => ({
         protocolVersion: this.config.protocolVersion,
         registrationStrategy: "dcr",
         serverUrl: this.config.serverUrl,
+        credentials: { accessToken: "issued-suite-token" },
         steps: [],
         summary: "No auth steps",
         durationMs: 0,
@@ -108,7 +109,7 @@ function legacyOnly() {
 const selection = {
   protocol: { checkIds: ["modern-server-discover"] as const, readinessIds: [] },
   apps: { checkIds: ["ui-resources-readable"] as const },
-  tasks: { checkIds: ["tasks-wire-resolvable"] as const, readinessIds: [] },
+  tasks: { checkIds: ["tasks-invalid-task-id-rejected"] as const, readinessIds: [] },
 };
 function options() {
   return {
@@ -290,5 +291,193 @@ describe("one HTTP revision per conformance run", () => {
     expect(oauth).not.toHaveBeenCalled();
     for (const suite of Object.values(report.reports))
       expect(isAuthorizationRequiredCheck(suite.groups[0].cases[0])).toBe(true);
+  });
+});
+
+describe("shared login for CLI runs", () => {
+  const url = "https://fixture.test/mcp";
+  function fixture(requiredToken?: string) {
+    const handler = createFixtureHandler({ apps: true });
+    const calls: Array<{ authorization: string | null; method?: string }> = [];
+    const baseFetch: typeof fetch = async (input, init) => {
+      const req = new Request(input, init);
+      const authorization = req.headers.get("authorization");
+      const method =
+        req.method === "POST" ? (await req.clone().json()).method : undefined;
+      calls.push({ authorization, method });
+      if (requiredToken && authorization !== `Bearer ${requiredToken}`) {
+        return new Response("Authentication required", {
+          status: 401,
+          headers: { "www-authenticate": 'Bearer realm="fixture"' },
+        });
+      }
+      return handler.fetch(req);
+    };
+    return { url, baseFetch, calls };
+  }
+
+  it.each([undefined, "2026-07-28"] as const)("runs OAuth first and shares its token with server pin %s", async (pin) => {
+    const { calls, ...server } = fixture("issued-suite-token");
+    const login = vi.fn();
+    const started: string[] = [];
+    const report = await runConformance({
+      server: { ...server, mcpProtocolVersion: pin },
+      login,
+      suites: ["protocol", "apps", "tasks", "oauth"],
+      oauth: {
+        serverUrl: url,
+        registrationStrategy: "dcr",
+        protocolVersion: "2025-11-25",
+      },
+      ...options(),
+      onProgress: (e) => {
+        if (e.status === "running") started.push(e.suiteKind);
+      },
+    });
+    expect(started[0]).toBe("oauth");
+    expect(oauth).toHaveBeenCalledWith(expect.objectContaining({ protocolVersion: pin ?? "2025-11-25" }));
+    expect(login).not.toHaveBeenCalled();
+    expect(report.protocolVersion).toBe("2026-07-28");
+    expect(report.reports.apps?.outcome).toBe("passed");
+    expect(
+      calls
+        .filter((c) => !!c.method)
+        .every((c) => c.authorization === "Bearer issued-suite-token")
+    ).toBe(true);
+    expect(JSON.stringify(report)).not.toContain("issued-suite-token");
+  });
+
+  it.each([undefined, "2026-07-28"] as const)(
+    "logs in once on a 401 with version %s",
+    async (protocolVersion) => {
+      const { calls, ...server } = fixture("issued-login-token");
+      const login = vi.fn(async () => "issued-login-token");
+      const report = await runConformance({
+        server,
+        protocolVersion,
+        login,
+        ...options(),
+      });
+      expect(login).toHaveBeenCalledTimes(1);
+      expect(oauth).not.toHaveBeenCalled();
+      expect(calls[0].authorization).toBeNull();
+      expect(report.protocolVersion).toBe("2026-07-28");
+      expect(report.reports.oauth).toBeUndefined();
+      expect(report.reports.apps?.outcome).toBe("passed");
+      expect(calls).toContainEqual({
+        method: "resources/read",
+        authorization: "Bearer issued-login-token",
+      });
+      expect(JSON.stringify(report)).not.toContain("issued-login-token");
+    }
+  );
+
+  it.each([undefined, "already-signed-in"])(
+    "uses existing access (token %s) without login",
+    async (accessToken) => {
+      const { calls, ...server } = fixture(accessToken);
+      const login = vi.fn();
+      const report = await runConformance({
+        server: { ...server, accessToken },
+        login,
+        ...options(),
+      });
+      expect(login).not.toHaveBeenCalled();
+      expect(report.reports.apps?.outcome).toBe("passed");
+      expect(calls).toContainEqual({
+        method: "resources/read",
+        authorization: accessToken ? `Bearer ${accessToken}` : null,
+      });
+    }
+  );
+
+  it("uses the fresh grant on every suite request after an explicit credential is rejected", async () => {
+    const { calls, ...server } = fixture("fresh");
+    const login = vi.fn(async () => "fresh");
+    const run = await runConformance({
+      server: {
+        ...server,
+        requestInit: { headers: { Authorization: "Bearer expired" } },
+      },
+      login,
+      ...options(),
+    });
+    expect(login).toHaveBeenCalledTimes(1);
+    const firstFresh = calls.findIndex(
+      (call) => call.authorization === "Bearer fresh"
+    );
+    expect(firstFresh).toBeGreaterThan(0);
+    expect(calls[0].authorization).toBe("Bearer expired");
+    expect(
+      calls
+        .slice(firstFresh)
+        .every((call) => call.authorization === "Bearer fresh")
+    ).toBe(true);
+    expect(run.reports.apps?.outcome).toBe("passed");
+  });
+
+  it("keeps the OAuth token on the resource that issued the challenge", async () => {
+    const { calls, ...server } = fixture("resource-b-token");
+    const login = vi.fn();
+    const report = await runConformance({
+      server,
+      login,
+      suites: ["apps", "oauth"],
+      oauth: {
+        serverUrl: "https://fixture.test/other-resource",
+        registrationStrategy: "dcr",
+        protocolVersion: "2025-11-25",
+      },
+      ...options(),
+    });
+    expect(oauth).toHaveBeenCalledTimes(1);
+    expect(login).not.toHaveBeenCalled();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c.authorization === null)).toBe(true);
+    expect(report.reports.apps?.outcome).toBe("incomplete");
+  });
+
+  it("still runs pinned raw checks when a public server has a broken handshake", async () => {
+    const login = vi.fn();
+    const baseFetch = vi.fn<typeof fetch>(
+      async () => new Response("broken", { status: 500 })
+    );
+    const report = await runConformance({
+      server: { url, baseFetch },
+      login,
+      protocolVersion: "2026-07-28",
+      suites: ["protocol"],
+      protocol: {
+        checkIds: ["modern-removed-methods-not-found"],
+        readinessIds: [],
+      },
+    });
+    expect(login).not.toHaveBeenCalled();
+    // The probe ran and saw the 500: a plain-text 500 carries no JSON-RPC
+    // error, so nothing at the MCP layer was observed to grade.
+    expect(
+      report.reports.protocol?.groups.flatMap((group) => group.cases)
+    ).toContainEqual(
+      expect.objectContaining({
+        id: "modern-removed-methods-not-found",
+        status: "skipped",
+        skipReason: "could-not-run",
+        error: expect.stringContaining("HTTP 500"),
+      })
+    );
+  });
+
+  it("marks protected suites incomplete when login ends without a token", async () => {
+    const { calls, ...server } = fixture("unavailable");
+    const login = vi.fn(async () => undefined);
+    const report = await runConformance({ server, login, ...options() });
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(calls.some((c) => c.method === "resources/read")).toBe(false);
+    for (const suite of ["protocol", "apps", "tasks"] as const) {
+      expect(report.reports[suite]?.score).toMatchObject({
+        outcome: "incomplete",
+        failed: 0,
+      });
+    }
   });
 });

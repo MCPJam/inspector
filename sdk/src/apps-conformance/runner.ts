@@ -1,5 +1,7 @@
 import { readUiResources } from "./resource-reads.js";
+import { RpcTranscript, toolsFromRefusedList } from "./refused-tool-list.js";
 import { withAbortSignalFetch } from "../abort-signal.js";
+import { http1Fetch } from "../http1-fetch.js";
 import { captureConformanceRun } from "../telemetry.js";
 import { isAuthorizationRefusal } from "../conformance-authorization.js";
 import { credentialsFromServerConfig } from "../conformance-login.js";
@@ -68,9 +70,7 @@ function buildConnectionFailureResult(
   startedAt: number,
 ): MCPAppsConformanceResult {
   const selectedCheckIds = buildCheckSelection(config);
-  const failureCheckId = selectedCheckIds.has("ui-tools-present")
-    ? "ui-tools-present"
-    : selectedCheckIds.values().next().value;
+  const failureCheckId = selectedCheckIds.values().next().value;
   const checks: MCPAppsCheckResult[] = [];
   // Refused for credentials: no check reached the server, so none failed.
   const authorizationRefused = isAuthorizationRefusal(error);
@@ -155,13 +155,14 @@ export class MCPAppsConformanceTest {
         ? {
             ...serverConfig,
             baseFetch: withAbortSignalFetch(
-              serverConfig.baseFetch ?? fetch,
+              serverConfig.baseFetch ?? http1Fetch,
               signal
             ),
           }
         : serverConfig;
     const startedAt = Date.now();
     const selectedCheckIds = buildCheckSelection(this.config);
+    const transcript = new RpcTranscript(this.config.serverConfig.rpcLogger);
 
     try {
       return await withEphemeralClient(
@@ -170,6 +171,7 @@ export class MCPAppsConformanceTest {
           signal?.throwIfAborted();
           let tools: MCPListedTool[] = [];
           let resources: MCPResource[] = [];
+          let partialToolList = false;
           let toolsError: unknown;
           let resourcesError: unknown;
 
@@ -180,7 +182,13 @@ export class MCPAppsConformanceTest {
             tools = result.tools ?? [];
           } catch (error) {
             signal?.throwIfAborted();
-            toolsError = error;
+            const refusedTools = toolsFromRefusedList(error, transcript);
+            if (refusedTools) {
+              tools = refusedTools.tools;
+              partialToolList = refusedTools.partial;
+            } else {
+              toolsError = error;
+            }
           }
 
           signal?.throwIfAborted();
@@ -200,6 +208,7 @@ export class MCPAppsConformanceTest {
           let readOutcomes: MCPAppsResourceReadOutcome[] = [];
           if (
             (selectedCheckIds.has("ui-resources-readable") ||
+              selectedCheckIds.has("ui-resource-mime-type-valid") ||
               selectedCheckIds.has("ui-resource-contents-valid") ||
               selectedCheckIds.has("ui-resource-meta-valid")) &&
             plan.uris.length > 0
@@ -217,6 +226,7 @@ export class MCPAppsConformanceTest {
           signal?.throwIfAborted();
           const { checks, readiness, passedAdvice, discovery } = gradeMCPApps({
             tools,
+            partialToolList,
             toolsError,
             resources,
             resourcesError,
@@ -260,7 +270,7 @@ export class MCPAppsConformanceTest {
           clientName: "mcpjam-sdk-apps-conformance",
           timeout: this.config.timeout,
           signal,
-          rpcLogger: this.config.serverConfig.rpcLogger,
+          rpcLogger: transcript.log,
         },
       );
     } catch (error) {

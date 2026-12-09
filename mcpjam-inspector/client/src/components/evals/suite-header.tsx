@@ -1,4 +1,12 @@
 import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@mcpjam/design-system/breadcrumb";
+import {
   useState,
   useCallback,
   useEffect,
@@ -72,12 +80,15 @@ import type { SuiteOverviewView } from "@/lib/eval-route-types";
 
 interface SuiteHeaderProps {
   suite: EvalSuite;
+  suiteShare?: ReactNode;
   viewMode: "overview" | "run-detail" | "test-detail" | "test-edit";
   selectedRunDetails: EvalSuiteRun | null;
   isEditMode: boolean;
   settingsActions?: ReactNode;
   /** Tabbed Suite settings: the tab strip, which also adds the eyebrow and subtitle. */
   settingsTabStrip?: ReactNode;
+  /** Untabbed Suite settings: the breadcrumb's way back to the suite. */
+  onBackToSuite?: () => void;
   onRerun: (
     suite: EvalSuite,
     opts?: {
@@ -161,11 +172,13 @@ interface SuiteHeaderProps {
 export function SuiteHeader(props: SuiteHeaderProps) {
   const {
     suite,
+    suiteShare,
     viewMode,
     selectedRunDetails,
     isEditMode,
     settingsActions,
     settingsTabStrip,
+    onBackToSuite,
     onRerun,
     onReplayRun,
     onCancelRun,
@@ -339,6 +352,27 @@ export function SuiteHeader(props: SuiteHeaderProps) {
             : "mb-1 w-full max-w-5xl px-6 pt-8 mx-auto min-w-0"
         }
       >
+        {!settingsTabStrip && onBackToSuite ? (
+          <Breadcrumb className="mb-1 min-w-0">
+            <BreadcrumbList className="min-w-0 flex-nowrap text-xs">
+              <BreadcrumbItem className="min-w-0">
+                <BreadcrumbLink asChild>
+                  <button
+                    type="button"
+                    className="truncate border-0 bg-transparent p-0"
+                    onClick={onBackToSuite}
+                  >
+                    {suite.name}
+                  </button>
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem>
+                <BreadcrumbPage>Settings</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
+        ) : null}
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0" data-setting-key="name">
             {settingsTabStrip ? <SuiteSettingsEyebrow /> : null}
@@ -692,6 +726,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           // renders nothing — and fetches nothing — when the flag is off.
           return (
             <span className="inline-flex items-center gap-1.5">
+              {suiteShare}
               {runAllControl}
               <SuiteRunCostEstimateHint
                 suiteId={suite._id}

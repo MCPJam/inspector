@@ -1,5 +1,7 @@
+import { rejectedToolCallIds } from "@mcpjam/evaluators/internal/eval-tool-execution";
 import { redactForTelemetry } from "@mcpjam/sdk/browser";
 import { extractToolErrors } from "@/shared/eval-matching";
+import { clientDenialOf } from "@/shared/tool-approval";
 import type { ModelMessage } from "ai";
 import type {
   EvalTraceSpan,
@@ -11,6 +13,25 @@ import {
   collectToolAuthChallenges,
   toolAuthChallengeOf,
 } from "./run-setup-signals.js";
+
+/**
+ * Calls the case's saved client decisions kept from running. MCPJam answered
+ * them, so no error on them is the server's. An engine may keep the call's own
+ * result beside the model's copy, or send the model the result itself.
+ */
+function clientDeniedCallIds(messages: readonly ModelMessage[]): Set<string> {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "tool" || !Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (part.type !== "tool-result") continue;
+      const { result } = part as { result?: unknown };
+      const output = part.output as { value?: unknown } | undefined;
+      if (clientDenialOf(result) ?? clientDenialOf(output?.value)) ids.add(part.toolCallId);
+    }
+  }
+  return ids;
+}
 
 /** Small evidence for the run summary, without downloading trace blobs. */
 export function buildIterationErrorMetadata(input: {
@@ -49,6 +70,8 @@ export function buildIterationErrorMetadata(input: {
       messages: input.messages ?? [],
     }),
   ];
+  const rejected = rejectedToolCallIds(input.messages ?? []);
+  const clientDenied = clientDeniedCallIds(input.messages ?? []);
   for (const error of toolErrors) {
     if (!error || typeof error !== "object") continue;
     const record = error as Record<string, unknown>;
@@ -56,7 +79,9 @@ export function buildIterationErrorMetadata(input: {
     if (
       toolAuthChallengeOf(error) ||
       (typeof record.toolCallId === "string" &&
-        challengedCallIds.has(record.toolCallId))
+        (challengedCallIds.has(record.toolCallId) ||
+          rejected.has(record.toolCallId) ||
+          clientDenied.has(record.toolCallId)))
     )
       continue;
     add(

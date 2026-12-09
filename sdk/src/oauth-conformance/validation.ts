@@ -1,4 +1,5 @@
 import { withAbortSignalFetch } from "../abort-signal.js";
+import { http1Fetch } from "../http1-fetch.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../oauth/client-identity.js";
 import { getSupportedRegistrationStrategies } from "../oauth/state-machines/factory.js";
 import {
@@ -7,6 +8,7 @@ import {
   type OAuthConformanceAuthConfig,
   type OAuthConformanceClientConfig,
   type OAuthConformanceConfig,
+  type OAuthInsufficientScopeProbe,
 } from "./types.js";
 
 function deriveServerName(serverUrl: string): string {
@@ -118,7 +120,7 @@ export function normalizeOAuthConformanceConfig(
     customHeaders: withoutAuthorizationHeader(config.customHeaders),
     redirectUrl: config.redirectUrl,
     signal: config.signal,
-    fetchFn: withAbortSignalFetch(config.fetchFn ?? fetch, config.signal),
+    fetchFn: withAbortSignalFetch(config.fetchFn ?? http1Fetch, config.signal),
     allowPrivateNetwork: config.allowPrivateNetwork ?? false,
     stepTimeout: config.stepTimeout ?? 30_000,
     verification: {
@@ -129,6 +131,13 @@ export function normalizeOAuthConformanceConfig(
       timeout: config.verification?.timeout ?? 30_000,
     },
     oauthConformanceChecks: config.oauthConformanceChecks ?? false,
+    ...(config.insufficientScopeProbe
+      ? {
+          insufficientScopeProbe: normalizeInsufficientScopeProbe(
+            config.insufficientScopeProbe,
+          ),
+        }
+      : {}),
     ...(config.readinessIds !== undefined
       ? { readinessIds: normalizeReadinessIds(config.readinessIds) }
       : {}),
@@ -152,6 +161,19 @@ function withoutAuthorizationHeader(
       ([name]) => name.toLowerCase() !== "authorization"
     )
   );
+}
+
+/** Trim both names; a blank one counts as not set. */
+function normalizeInsufficientScopeProbe(
+  probe: OAuthInsufficientScopeProbe,
+): OAuthInsufficientScopeProbe {
+  const toolName = probe.toolName?.trim();
+  const scope = probe.scope?.trim();
+  return {
+    ...(toolName ? { toolName } : {}),
+    ...(scope ? { scope } : {}),
+    ...(probe.arguments ? { arguments: probe.arguments } : {}),
+  };
 }
 
 /** Unlike check ids elsewhere, an empty list stays empty: no advice at all. */

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import {
   SuiteInsightsCollapsible,
   type InsightGroupScope,

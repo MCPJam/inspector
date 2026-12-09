@@ -1,6 +1,10 @@
+import {
+  registerInputAnswerResolver,
+  registerInputAnswerConnection,
+  type InputAnswerResolver,
+} from "../../services/evals/input-answers.js";
 import type { chatPreparationRequest } from "../../services/chat-turn/resolve-chat-turn.js";
 import { bindWarmApprovalConnection } from "../../utils/harness/warm-approval-binding";
-import { hostedWarmAgentEnabled } from "../../utils/harness/harness-flags";
 import { setManagerResourceSnapshots, setManagerResourceHostConfig, type ManagerResourceSnapshot } from "../../utils/mcp-connections";
 import { taskOwnerScope } from "../../../shared/task-owner.js";
 import {
@@ -57,10 +61,17 @@ import type {
   UnauthorizedRefreshHandler,
   XaaEnterprisePolicy,
 } from "@mcpjam/sdk";
+import { withMrtrCollectorSupport } from "./managed-mrtr-support.js";
 import { HOSTED_MODE, WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { observeConnectionFetch } from "../../services/connection-failure-context.js";
+import { reportToolProgress } from "../../services/chat-turn/tool-notifications.js";
 import { hostedFeatureObserver } from "../../services/server-canvas/observation-recorders.js";
-import { hostedMcpBackpressureFetch } from "../../utils/mcp-backpressure.js";
+import {
+  hostedMcpBackpressureFetch,
+  swarmMcpTrafficByManager,
+  swarmQueueBudgetMs,
+  type SwarmMcpTrafficScope,
+} from "../../utils/mcp-backpressure.js";
 import { hostedMcpBaseFetch } from "../../utils/hosted-mcp-base-fetch.js";
 import {
   deliveredConnection,
@@ -157,13 +168,22 @@ import {
 } from "../../services/xaa-connect-error.js";
 import { getConfidentialCimdProviderForOrg } from "../../services/xaa-confidential-cimd.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
-import { isOrgBoundCredential } from "../../utils/org-bound-credential.js";
+import { exchangedBearerResolver } from "../../utils/exchanged-bearer.js";
+import { getRequestLocal } from "../../middleware/request-local.js";
+import {
+  isOrgBoundCredential,
+  orgBoundActingAs,
+  usableExchangedBearer,
+} from "../../utils/org-bound-credential.js";
+import { carryMockTransport, dialMockOr, type MockAuthorizeEntry, type MockDial } from "../../utils/mock-servers.js";
+import { observeMockAnswered } from "../../services/mock/answer-marks.js";
 import {
   deliveryContractHeaders,
   hostedCredentialDeliveryHeaders,
   requireServiceCredential,
   WORKOS_API_KEY_FEATURE,
 } from "../../services/service-credential.js";
+import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
 
 // ── Zod Schemas ──────────────────────────────────────────────────────
 
@@ -309,6 +329,8 @@ export const toolsExecuteSchema = projectServerSchema
   .extend({
     toolName: z.string().min(1),
     parameters: z.record(z.string(), z.unknown()).default({}),
+    // Makes a retried write to a mock's records apply once (1 to 256 characters).
+    operationKey: z.string().min(1).max(256).optional(),
     taskOptions: taskOptionsSchema.optional(),
     // Extension wire: the client only declares that a task response is
     // acceptable; the server decides whether to create one.
@@ -572,6 +594,8 @@ export type ConvexAuthorizeResponse = {
     authMethod?: "auto" | "oauth" | "xaa" | "bearer" | "none";
     registrationMode?: "auto" | "preregistered" | "cimd" | "dcr";
     xaaClientAuth?: "none" | "private_key_jwt";
+    /** Present for a mock server's id: dial it in process, whatever its address says. */
+    mock?: MockAuthorizeEntry;
   };
   internalLogContext?: InternalLogContext;
 };
@@ -583,6 +607,8 @@ export type ClientSafeAuthorizeResponse = Omit<
 
 type AuthorizedServerConfigHolder = {
   serverConfig: ConvexAuthorizeResponse["serverConfig"];
+  /** For a mock's id, the grant. */
+  oauthAccessToken?: string | null;
 };
 
 export type ConvexBatchAuthorizeFailure = {
@@ -740,6 +766,14 @@ export interface ManagerCallerContext {
   workosUserId?: string;
   /** Convex organization id scope for the delegated exchange. */
   mcpjamOrganizationId?: string;
+  /**
+   * The backend's token for an exchanged `sk_` key,
+   * and when it expires. Sent instead of acting-as while it has 30 s left
+   * (`usableExchangedBearer`). Callers synthesized for harness routes have
+   * none and keep acting-as.
+   */
+  exchangedBearer?: string;
+  exchangedBearerExpiresAt?: number;
   /** Sink for backend-attributed request log context; absent ⇒ no-op. */
   setLogContext?: (partial: Partial<RequestLogContext>) => void;
   /** Read-back of the same log context (authenticatedUserId); absent ⇒ null. */
@@ -752,6 +786,9 @@ export function callerContextFromHono(c: Context): ManagerCallerContext {
     authMethod: c.get("authMethod") as string | undefined,
     workosUserId: c.get("workosUserId") as string | undefined,
     mcpjamOrganizationId: c.get("mcpjamOrganizationId") as string | undefined,
+    exchangedBearer: getRequestLocal(c, "exchangedConvexBearer")?.token,
+    exchangedBearerExpiresAt: getRequestLocal(c, "exchangedConvexBearer")
+      ?.expiresAt,
     setLogContext: (partial) => setRequestLogContext(c, partial),
     getLogContext: () => c.var.requestLogContext,
   };
@@ -772,6 +809,13 @@ export function buildConvexAuthHeaders(
     ...hostedCredentialDeliveryHeaders(HOSTED_MODE),
     ...deliveryContractHeaders(HOSTED_MODE),
   };
+  const exchangedBearer = isOrgBoundCredential(caller.authMethod)
+    ? usableExchangedBearer(caller)
+    : undefined;
+  if (exchangedBearer) {
+    headers["Authorization"] = `Bearer ${exchangedBearer}`;
+    return headers;
+  }
   if (isOrgBoundCredential(caller.authMethod)) {
     const serviceToken = requireServiceCredential(WORKOS_API_KEY_FEATURE);
     // `acting-as` is the WorkOS user id (the user's Convex `externalId`),
@@ -1266,6 +1310,8 @@ export function toHttpConfig(
    * function — is the reachability gate.
    */
   pluginRuntime?: PluginStdioHttpTarget,
+  /** The dialer's own auth context, for a mock's id; see `utils/mock-servers.ts`. */
+  mockDial?: MockDial,
 ): HttpServerConfig {
   if (authResponse.serverConfig.transportType !== "http") {
     if (pluginRuntime) {
@@ -1352,7 +1398,7 @@ export function toHttpConfig(
     headers["Authorization"] = `Bearer ${oauthAccessToken}`;
   }
 
-  return {
+  const config: HttpServerConfig = {
     url: authResponse.serverConfig.url,
     capabilities: clientCapabilities,
     clientCapabilities: clientCapabilities,
@@ -1413,6 +1459,8 @@ export function toHttpConfig(
       ? { toolCallCancellation: initializePins.toolCallCancellation }
       : {}),
   };
+  // A mock's saved address is a placeholder: dial the mock route instead.
+  return dialMockOr(config, authResponse, { timeoutMs, clientCapabilities, initializePins }, mockDial);
 }
 
 export interface AuthorizedManagerResult {
@@ -1583,7 +1631,7 @@ export function callerOAuthTokenUnlessRefused(
 
 export async function createAuthorizedManager(
   caller: ManagerCallerContext,
-  bearerToken: string,
+  bearerToken: RunBearer,
   projectId: string,
   serverIds: string[],
   timeoutMs: number,
@@ -1596,11 +1644,14 @@ export async function createAuthorizedManager(
     pluginComputerRuntime?: boolean;
     multiConnection?: boolean;
     connectionIds?: Record<string, string>;
+    swarmMcpTraffic?: Omit<SwarmMcpTrafficScope, "connectionId">;
     /** Run each listed server with exactly these accounts, refusing otherwise. */
     connectionIdSets?: ConnectionIdSets;
     /** One message for every account-set refusal, for callers with their own copy. */
     accountSetRefusal?: string;
     accessScope?: "project_member" | "chat_v2";
+    /** Resolves the bearer for each 401 refresh instead (`exchangedBearerResolver`). */
+    refreshBearer?: () => Promise<string>;
     /**
      * Declare `io.modelcontextprotocol/skills` on this manager's DEFAULTS.
      *
@@ -1752,11 +1803,24 @@ export async function createAuthorizedManager(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
+    markMrtrUnsupportedWithoutCollector?: boolean;
+    modernClientCapabilitiesForServer?: (
+      serverId: string,
+      collector: MrtrInputCollector,
+      connectionId?: string,
+    ) => Record<string, unknown> | undefined;
     /** Claims and schema selection owned by the collector installed above. */
     mrtrInputOptionsForServer?: (
       serverId: string,
     ) => Parameters<MCPClientManager["setMrtrInputCollector"]>[2];
+    /**
+     * An eval's answers to a server's questions (`services/evals/input-answers`):
+     * registered as the elicitation callback and each server's collector, with
+     * the same pre-connect timing, so the capability is declared at connect.
+     */
+    inputAnswers?: InputAnswerResolver;
     /**
      * The turn's execution scope, forwarded to the computer reservation that
      * hosts a plugin's stdio component (`resolvePluginStdioHttpTarget`). Only
@@ -1788,6 +1852,13 @@ export async function createAuthorizedManager(
      * bench, simulations and other automated runs are MCPJam's own traffic.
      */
     observeFeatures?: boolean;
+    /**
+     * Leave out the card's progress handler. It replaces the SDK client's own
+     * progress dispatch, so a caller's per-call `onprogress` never fires on a
+     * manager that has it; a mock's forward needs that callback to pass a
+     * real tool's progress on.
+     */
+    ownsProgress?: boolean;
   },
 ): Promise<AuthorizedManagerResult> {
   const serverNamesById =
@@ -1831,7 +1902,7 @@ export async function createAuthorizedManager(
         caller.setLogContext?.(partial);
       },
     },
-    bearerToken,
+    bearerNow(bearerToken),
     projectId,
     uniqueServerIds,
     {
@@ -1844,18 +1915,31 @@ export async function createAuthorizedManager(
       accessVersion: options?.accessVersion,
     },
   );
+  // A mock's dialer authorizes it again for a fresh grant.
+  const mockDialFor = (serverId: string): MockDial => ({
+    caller,
+    bearerToken: bearerNow(bearerToken),
+    projectId,
+    xaaIssuer: options?.xaaIssuer,
+    reauthorize: async () =>
+      (await authorizeBatch(caller, bearerNow(bearerToken), projectId, [serverId], {
+        accessScope: options?.accessScope,
+        scenarioId: options?.scenarioId,
+        accessVersion: options?.accessVersion,
+      })).results[serverId],
+  });
   // An uploaded account's token is read again when a refresh can't renew it
   // (`uploaded-account-recovery.ts`).
   const uploadedRecoveries = uploadedAccountRecoveries((id, connectionId) => {
     const connectionIds = { [id]: connectionId };
     return HOSTED_MODE
-      ? authorizeBatch(caller, bearerToken, projectId, [id], {
+      ? authorizeBatch(caller, bearerNow(bearerToken), projectId, [id], {
           connectionIds,
           accessScope: options?.accessScope,
           scenarioId: options?.scenarioId,
           accessVersion: options?.accessVersion,
         })
-      : authorizeBatchLocal(null, bearerToken, projectId, [id], undefined, {
+      : authorizeBatchLocal(null, bearerNow(bearerToken), projectId, [id], undefined, {
           connectionIds,
         });
   });
@@ -2261,7 +2345,7 @@ export async function createAuthorizedManager(
     try {
       recoveredOAuthTokens[recovery.serverId] =
         await refreshHostedOAuthAccessTokenWithLocalFallback(
-          bearerToken,
+          bearerNow(bearerToken),
           projectId,
           recovery.serverId,
           {
@@ -2396,7 +2480,7 @@ export async function createAuthorizedManager(
         // execution lands).
         if (auth.serverConfig.transportType !== "http" && !HOSTED_MODE) {
           const config = await resolveLocalStdioServerConfig(
-            bearerToken,
+            bearerNow(bearerToken),
             projectId,
             serverId,
             {
@@ -2427,15 +2511,7 @@ export async function createAuthorizedManager(
               accessScope: options?.accessScope,
               scenarioId: options?.scenarioId,
               accessVersion: options?.accessVersion,
-              workosApiKeyActingAs:
-                isOrgBoundCredential(caller.authMethod) &&
-                caller.workosUserId &&
-                caller.mcpjamOrganizationId
-                  ? {
-                      workosUserId: caller.workosUserId,
-                      mcpjamOrganizationId: caller.mcpjamOrganizationId,
-                    }
-                  : undefined,
+              workosApiKeyActingAs: orgBoundActingAs(caller),
               onPluginLease: (release) => pluginLeaseReleases.push(release),
             },
           );
@@ -2458,7 +2534,7 @@ export async function createAuthorizedManager(
         ) {
           pluginRuntime =
             (await resolvePluginStdioHttpTarget({
-              bearerToken,
+              bearerToken: bearerNow(bearerToken),
               projectId,
               serverId,
               serverDisplayName: displayServerName,
@@ -2491,7 +2567,7 @@ export async function createAuthorizedManager(
         // whose account is unknown gets no refresh at all.
         const refreshConnectionId =
           options?.connectionIds?.[serverId] ??
-          (HOSTED_MODE
+          (HOSTED_MODE && !options?.swarmMcpTraffic
             ? undefined
             : (auth.oauthCredentialId ?? recoveredCredentialIds[serverId]));
         const onUnauthorized =
@@ -2499,7 +2575,7 @@ export async function createAuthorizedManager(
           (auth.oauthAccessToken || recoveredOAuthTokens[serverId]) &&
           (HOSTED_MODE || refreshConnectionId)
             ? buildHostedOAuthUnauthorizedHandler({
-                bearerToken,
+                bearerToken: options?.refreshBearer ?? bearerToken,
                 projectId,
                 serverId,
                 connectionId: refreshConnectionId,
@@ -2654,8 +2730,13 @@ export async function createAuthorizedManager(
             }
             reMinted = true;
             try {
+              // An exchanged token can have run out since the first mint.
+              const fresh = await options?.refreshBearer?.();
+              const args = fresh
+                ? { ...mintArgs, bearerToken: fresh }
+                : mintArgs;
               return {
-                accessToken: (await mintXaaAccessToken(mintArgs)).accessToken,
+                accessToken: (await mintXaaAccessToken(args)).accessToken,
               };
             } catch (error) {
               throw toXaaConnectFailure(error, xaaFailureTarget);
@@ -2718,7 +2799,7 @@ export async function createAuthorizedManager(
           !hasNonEmptyStringRecord(auth.serverConfig.headers)
             ? await fetchRuntimeServerSecrets({
                 expectedTargetUrl: auth.serverConfig.url,
-                bearerToken,
+                bearerToken: bearerNow(bearerToken),
                 projectId,
                 serverId,
                 accessScope: options?.accessScope,
@@ -2728,15 +2809,7 @@ export async function createAuthorizedManager(
                 // reveal must use the same delegated-identity exchange
                 // as `authorizeBatch` — otherwise Convex would see the
                 // service token without an acting-as user.
-                workosApiKeyActingAs:
-                  isOrgBoundCredential(caller.authMethod) &&
-                  caller.workosUserId &&
-                  caller.mcpjamOrganizationId
-                    ? {
-                        workosUserId: caller.workosUserId,
-                        mcpjamOrganizationId: caller.mcpjamOrganizationId,
-                      }
-                    : undefined,
+                workosApiKeyActingAs: orgBoundActingAs(caller),
               })
             : null;
         if (revealed?.headers && auth.serverConfig.transportType === "http") {
@@ -2800,6 +2873,7 @@ export async function createAuthorizedManager(
             connectOnUnauthorized,
             effectiveInitializePins,
             pluginRuntime,
+            mockDialFor(serverId),
           ),
         ] as const;
       } catch (error) {
@@ -2856,7 +2930,7 @@ export async function createAuthorizedManager(
               headers: requestHeaders,
             },
             onUnauthorized: buildHostedOAuthUnauthorizedHandler({
-              bearerToken,
+              bearerToken: options?.refreshBearer ?? bearerToken,
               projectId,
               serverId,
               connectionId: connection.connectionId,
@@ -2893,6 +2967,10 @@ export async function createAuthorizedManager(
       .flat()
       .map((connection) => [connection.key, connection]),
   );
+  const swarmTraffic = new Map<string, SwarmMcpTrafficScope>();
+  const swarmScope = options?.swarmMcpTraffic;
+  const swarmQueueBudget =
+    swarmScope && swarmQueueBudgetMs(swarmScope.requestsPerMinute);
   const observedConfigs = Object.fromEntries(
     connectionEntries.flatMap(([id, config]) => {
       const connection = connectionsByKey.get(id);
@@ -2900,19 +2978,47 @@ export async function createAuthorizedManager(
       const authorization = batch.results[serverId];
       let baseFetch = config.baseFetch ?? hostedMcpBaseFetch();
       try {
+        if (swarmScope && config.preferSSE) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits require Streamable HTTP. Change the server or clear the request limits.",
+          );
+        }
         if (
           authorization?.ok &&
           authorization.accessLevel === "project_member" &&
           authorization.serverConfig.transportType === "http"
         ) {
+          const connectionId =
+            connection?.connectionId ??
+            options?.connectionIds?.[serverId] ??
+            (swarmScope
+              ? authorization.oauthCredentialId ?? recoveredCredentialIds[serverId]
+              : undefined);
+          if (swarmScope) {
+            swarmTraffic.set(id, { ...swarmScope, connectionId });
+          }
           baseFetch = hostedMcpBackpressureFetch({
             fetch: baseFetch,
             projectId,
             serverId,
             userId: authorizedUserId,
-            connectionId:
-              connection?.connectionId ?? options?.connectionIds?.[serverId],
+            ...(swarmScope
+              ? {
+                  swarmRunId: swarmScope.swarmRunId,
+                  swarmGeneration: swarmScope.swarmGeneration,
+                  queueBudgetMs: swarmQueueBudget,
+                }
+              : {}),
+            connectionId,
           });
+        } else if (swarmScope) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits work only with this project's Streamable HTTP servers. Change the server or clear the request limits.",
+          );
         }
       } catch (error) {
         releasePluginLeases();
@@ -2956,12 +3062,28 @@ export async function createAuthorizedManager(
           credentialHeaderNames: binding.headerNames,
         };
       }
+      // A fallback to legacy SSE would connect with an unpaced GET. Time a
+      // request waits for its turn stays out of the host's own timeout.
+      if (swarmScope && connectionConfig.url !== undefined) {
+        connectionConfig = {
+          ...connectionConfig,
+          preferSSE: false,
+          disableSseFallback: true,
+          ...(swarmQueueBudget ? { admissionWaitMs: swarmQueueBudget } : {}),
+        };
+      }
       return [
         [
           id,
           {
             ...connectionConfig,
-            baseFetch: observeConnectionFetch(withServerCheckSignal(fetchFn)),
+            // A mock dialed at its address marks its calls on a response header.
+            baseFetch: carryMockTransport(
+              config,
+              observeConnectionFetch(
+                observeMockAnswered(withServerCheckSignal(fetchFn)),
+              ),
+            ),
           },
         ],
       ];
@@ -2974,6 +3096,27 @@ export async function createAuthorizedManager(
   }
   for (const serverId of Object.keys(refusedServers)) {
     delete connectionsByServerId[serverId];
+  }
+  const mrtrCollectorsByConnection = new Map<string, MrtrInputCollector>();
+  if (options?.markMrtrUnsupportedWithoutCollector) {
+    for (const [id] of connectionEntries) {
+      const config = observedConfigs[id];
+      if (!config) continue;
+      const serverId = connectionsByKey.get(id)?.serverId ?? id;
+      const collector = options.mrtrInputCollectorForServer
+        ? options.mrtrInputCollectorForServer(serverId, batch.organizationId, id)
+        : options.inputAnswers?.collectorFor(id);
+      if (collector) mrtrCollectorsByConnection.set(id, collector);
+      const modernClientCapabilities = collector
+        && config.supportsMrtr !== false
+        ? options.modernClientCapabilitiesForServer?.(serverId, collector, id)
+        : undefined;
+      observedConfigs[id] = withMrtrCollectorSupport(
+        config,
+        collector,
+        modernClientCapabilities,
+      );
+    }
   }
   const authorizedServerIdentities = Object.fromEntries(
     Object.entries(batch.results).flatMap(([serverId, auth]) => {
@@ -3000,13 +3143,17 @@ export async function createAuthorizedManager(
       ? {
           featureObserver: hostedFeatureObserver(
             projectId,
-            bearerToken,
+            bearerNow(bearerToken),
             () => manager,
             authorizedUserId,
           ),
         }
       : {}),
     httpLogger: options?.httpLogger,
+    // Sends a progress token with each tool call, and hands what comes back to the call's card.
+    ...(options?.ownsProgress
+      ? {}
+      : { progressHandler: (event) => void reportToolProgress(event) }),
     retryPolicy: INSPECTOR_MCP_RETRY_POLICY,
     extensionRequestHandlers: options?.extensionRequestHandlers,
     // THE FIX FOR MJ-001. Every server in this batch carries a URL a caller
@@ -3047,6 +3194,24 @@ export async function createAuthorizedManager(
   // wins that race; registering after an await never does.
   if (options?.elicitationCallback) {
     manager.setElicitationCallback(options.elicitationCallback);
+  } else if (options?.inputAnswers) {
+    manager.setElicitationCallback(options.inputAnswers.elicitationCallback);
+    registerInputAnswerResolver(manager, options.inputAnswers);
+  }
+  if (options?.inputAnswers && !options.mrtrInputCollectorForServer) {
+    const names: Record<string, string> = {};
+    for (const [serverId] of connectionEntries) {
+      const collector = options.markMrtrUnsupportedWithoutCollector
+        ? mrtrCollectorsByConnection.get(serverId)
+        : options.inputAnswers.collectorFor(serverId);
+      if (collector) manager.setMrtrInputCollector(serverId, collector);
+      const baseServerId =
+        Object.entries(connectionsByServerId).find(([, group]) =>
+          group.some((connection) => connection.key === serverId),
+        )?.[0] ?? serverId;
+      names[serverId] = serverNamesById[baseServerId] ?? baseServerId;
+    }
+    options.inputAnswers.useServerNames(names);
   }
   // ALSO synchronous, same microtask-race discipline: register each server's
   // MRTR collector before the constructor's connects run, so `buildCapabilities`
@@ -3057,10 +3222,13 @@ export async function createAuthorizedManager(
         Object.entries(connectionsByServerId).find(([, group]) =>
           group.some((connection) => connection.key === serverId),
         )?.[0] ?? serverId;
-      const collector = options.mrtrInputCollectorForServer(
-        baseServerId,
-        batch.organizationId,
-      );
+      const collector = options.markMrtrUnsupportedWithoutCollector
+        ? mrtrCollectorsByConnection.get(serverId)
+        : options.mrtrInputCollectorForServer(
+            baseServerId,
+            batch.organizationId,
+            serverId,
+          );
       if (collector) {
         manager.setMrtrInputCollector(
           serverId,
@@ -3082,7 +3250,8 @@ export async function createAuthorizedManager(
     setManagerConnections(manager, connectionsByServerId);
   setManagerAuthorizedCredentials(manager, Object.fromEntries(Object.entries(batch.results).flatMap(([serverId, auth]) => auth.ok && auth.oauthCredentialId ? [[serverId, auth.oauthCredentialId]] : [])));
   const resourceSnapshots = new Map<string, ManagerResourceSnapshot>();
-  const bindWarmAccounts = hostedWarmAgentEnabled(batch.organizationId ?? undefined);
+  // Warm reuse needs the organization the backend verified (`admitWarmChatManager`).
+  const bindWarmAccounts = Boolean(batch.organizationId);
   for (const [key, config] of connectionEntries) {
     const connection = connectionsByKey.get(key);
     const serverId = connection?.serverId ?? key;
@@ -3100,7 +3269,17 @@ export async function createAuthorizedManager(
     resourceSnapshots.set(key, {serverUpdatedAt: auth.serverConfig.updatedAt, credentialAuthorizedAt: credentialAuthorizedAt ?? null, credentialId: connection?.connectionId ?? auth.oauthCredentialId ?? undefined, headersReconstructible: !!connection || reconstructibleHeaderServers.has(serverId)});
   }
   setManagerResourceSnapshots(manager, resourceSnapshots);
+  if (swarmScope) {
+    swarmMcpTrafficByManager.set(manager, swarmTraffic);
+  }
   setManagerOrganization(manager, batch.organizationId);
+  registerInputAnswerConnection(manager, async (inputAnswers) => {
+    const connection = await createAuthorizedManager(
+      caller, bearerToken, projectId, serverIds, timeoutMs, oauthTokens, clientCapabilities,
+      { ...options, inputAnswers },
+    );
+    return connection.manager;
+  });
   const ownerScope = taskOwnerScope(projectId, authorizedUserId);
   if (ownerScope)
     setManagerTaskOwnerScope(manager, Object.keys(observedConfigs), ownerScope);
@@ -3359,6 +3538,10 @@ export async function runEphemeralConnection<S extends z.ZodTypeAny, T>(
     connectionIdSetsForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<ConnectionIdSets | undefined>;
+    /** See `createManualHostedConnection`'s option of the same name. */
+    inputAnswersForBody?: (
+      rawBody: Record<string, unknown>,
+    ) => Promise<InputAnswerResolver | undefined>;
     /** See `createAuthorizedManager`'s option of the same name. */
     observeFeatures?: boolean;
   },
@@ -3421,6 +3604,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
     mrtrInputOptionsForServer?: (
       serverId: string,
@@ -3453,6 +3637,10 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     connectionIdSetsForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<ConnectionIdSets | undefined>;
+    /** An eval's replies to a server's questions, loaded before any server is connected. */
+    inputAnswersForBody?: (
+      rawBody: Record<string, unknown>,
+    ) => Promise<InputAnswerResolver | undefined>;
     /** See `createAuthorizedManager`'s option of the same name. */
     tolerateServerRefusals?: boolean;
     /** See `createAuthorizedManager`'s option of the same name. */
@@ -3490,6 +3678,9 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   // either way — `buildConvexAuthHeaders` branches on `authMethod`, not on
   // this value.
   const bearerToken = await getConvexBearerForRequest(c);
+  // The manager can outlive an exchanged token, so its 401 refresh resolves
+  // the bearer again when it runs.
+  const refreshBearer = exchangedBearerResolver(c);
   const body = parseWithSchema(schema, rawBody);
   // Cast for internal plumbing — all web schemas include projectId + serverId(s).
   // The strongly-typed `body` is passed through to `fn` unchanged.
@@ -3506,6 +3697,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   const chosenSets = pinnedSets
     ? undefined
     : await options?.connectionIdSetsForBody?.(rawBody);
+  const inputAnswers = await options?.inputAnswersForBody?.(rawBody);
   const timeoutMs = options?.timeoutMs ?? WEB_CALL_TIMEOUT_MS;
   const accessScope =
     raw.accessScope === "project_member" || raw.accessScope === "chat_v2"
@@ -3632,6 +3824,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
           ? { connectionIdSets: chosenSets }
           : {}),
       accessScope,
+      ...(refreshBearer ? { refreshBearer } : {}),
       scenarioId,
       accessVersion,
       ...(options?.advertiseSkillsExtension
@@ -3653,6 +3846,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
       // the same microtask discipline as `elicitationCallback` so `elicitation`
       // is advertised before the constructor's connects run.
       extensionRequestHandlers: options?.extensionRequestHandlers,
+      ...(inputAnswers ? { inputAnswers } : {}),
       ...(options?.mrtrInputCollectorForServer
         ? { mrtrInputCollectorForServer: options.mrtrInputCollectorForServer }
         : {}),
@@ -3807,6 +4001,10 @@ export async function withEphemeralConnection<S extends z.ZodTypeAny, T>(
     connectionIdSetsForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<ConnectionIdSets | undefined>;
+    /** See `createManualHostedConnection`'s option of the same name. */
+    inputAnswersForBody?: (
+      rawBody: Record<string, unknown>,
+    ) => Promise<InputAnswerResolver | undefined>;
     /**
      * Runs on the raw body after it is read and BEFORE it is parsed or any
      * server is connected. The hook an environment launch uses to resolve its
@@ -3870,6 +4068,7 @@ export async function withEphemeralConnection<S extends z.ZodTypeAny, T>(
         httpLogger: rpcCollector?.httpLogger,
         hostConfigForBody: options?.hostConfigForBody,
         connectionIdSetsForBody: options?.connectionIdSetsForBody,
+        inputAnswersForBody: options?.inputAnswersForBody,
       },
     );
 

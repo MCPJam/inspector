@@ -49,6 +49,7 @@
  * so a duplicate doorbell produces the same rows and the same reports.
  */
 
+import { CODE_SCORER_PREFIX } from "./sandbox-phases/code-score-family.js";
 import type {
   ResolvedScoreDefinition,
   StageEvidence,
@@ -66,7 +67,6 @@ import { buildStageAuthoredCase } from "./stage-inputs.js";
 import {
   isDualWrite,
   resolveFrozenRunGradingMode,
-  resolveGradingEngineMode,
   type GradingEngineMode,
 } from "./grading-mode.js";
 import {
@@ -84,11 +84,13 @@ import {
   buildHostedScoreContract,
   type HostedRubricChecksVerdictLike,
 } from "./score-rows.js";
+import type { HostedCustomJudgesVerdictLike } from "./custom-judge-rows.js";
 import {
   HOSTED_TOOL_ARGUMENTS_SCORER_ID,
   HOSTED_TOOL_MATCH_SCORER_ID,
 } from "./score-definitions.js";
 import { evaluateMultiTurnResults } from "./types.js";
+import { HOSTED_PLATFORM_GATE_SCORER_IDS } from "./platform-gate-rows.js";
 
 /** Iteration statuses that can still receive a derivation. */
 const DERIVABLE_STATUSES = new Set(["completed", "failed"]);
@@ -120,7 +122,7 @@ export type JudgeSecondPassOutcomeEntry = {
 export type JudgeSecondPassResult = {
   runId: string;
   mode: GradingEngineMode;
-  /** `true` when the pass decided to do nothing (mode, no judge, no run). */
+  /** `true` when the pass decided to do nothing (no judge or no run). */
   noop: boolean;
   /** Combined count across both judges — see `outcomes` for goal-completion's own. */
   graded: number;
@@ -131,8 +133,6 @@ export type JudgeSecondPassResult = {
   /** D7's own outcomes. Empty when this run's `metadataAttributionJobId` is unset. */
   metadataAttributionOutcomes: JudgeSecondPassOutcomeEntry[];
   reason?:
-    | "mode_off"
-    | "mode_shadow"
     | "run_not_found"
     | "no_job_id"
     | "no_judge_verdicts"
@@ -307,10 +307,23 @@ function readJudgeVerdict(
 export function readRubricChecksVerdict(
   metadata: Record<string, unknown> | undefined,
 ): HostedRubricChecksVerdictLike | undefined {
-  const verdict = metadata?.rubricChecksVerdict;
-  return typeof verdict === "object" && verdict !== null
-    ? (verdict as HostedRubricChecksVerdictLike)
-    : undefined;
+  return readStoredVerdict(metadata, "rubricChecksVerdict");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * A server-written verdict object off iteration metadata, by key. Every
+ * field stays `unknown`; the row builders validate what they read.
+ */
+function readStoredVerdict(
+  metadata: Record<string, unknown> | undefined,
+  key: string,
+): Record<string, unknown> | undefined {
+  const verdict = metadata?.[key];
+  return isRecord(verdict) ? verdict : undefined;
 }
 
 /**
@@ -513,6 +526,8 @@ export function deriveIterationPayload(args: {
   attributionVerdict: MetadataAttributionVerdictMetadata | undefined;
   /** Goal-completion channel only: its advisory rows ride this job's write. */
   rubricChecksVerdict?: HostedRubricChecksVerdictLike;
+  /** Same channel and rule as `rubricChecksVerdict`. */
+  customJudgesVerdict?: HostedCustomJudgesVerdictLike;
 }): { stage: Record<string, unknown>; scores?: unknown[]; config?: unknown } {
   const { iteration, judgeVerdict, attributionVerdict } = args;
   const metadata = iteration.metadata ?? {};
@@ -541,17 +556,19 @@ export function deriveIterationPayload(args: {
         ...(iteration.authoredCase.promptTurns
           ? { turns: iteration.authoredCase.promptTurns }
           : {}),
-        // THE SAME PREDICATE THE FIRST PASS USED, not a steps-shaped
-        // approximation of it. `turnsNeedModel` reads `caseType` +
-        // `promptTurns`; `isModelFree(steps)` returns false when `steps` is
-        // ABSENT, so a legacy `widget_probe` carrying neither — which
+        // THE SAME PREDICATE THE FIRST PASS USED, with the same inputs, not a
+        // steps-shaped approximation of it. `turnsNeedModel` reads `caseType`
+        // and `promptTurns`, and `steps` for an agent step, which has no turn
+        // but needs the model; `isModelFree(steps)` returns false when `steps`
+        // is ABSENT, so a legacy `widget_probe` carrying neither — which
         // `isPinnedOnly` classifies model-free on turn count alone — would be
         // called model-driven here and gain a `selection` stage the first pass
-        // never derived. This post overwrites `stageResults` wholesale, so
-        // that invented stage would replace the correct chain.
+        // never derived. This post overwrites `stageResults` wholesale, so a
+        // stage either pass invents or drops replaces the correct chain.
         caseNeedsModel: turnsNeedModel({
           caseType: iteration.authoredCase.caseType,
           promptTurns: iteration.authoredCase.promptTurns,
+          steps: iteration.authoredCase.steps,
         }),
       })
     : iteration.stageCase;
@@ -617,7 +634,19 @@ export function deriveIterationPayload(args: {
   // definitions: the stored row orphaned under a new hash, and a definition
   // (the arguments scorer) with no row at all, which reads as an unresolved
   // gate at `enforce`.
-  const storedTools = storedToolScorerDefinitions(metadata.evaluationConfig);
+  const storedTools = storedScorerDefinitions(
+    metadata.evaluationConfig,
+    TOOL_SCORER_IDS,
+  );
+  // The platform rows (tool errors, iteration error, widget checks) are also
+  // first-pass rows this pass cannot regrade: carry their definitions as
+  // stored, for the same reason. None stored means the first pass declared
+  // none, and this pass declares none either.
+  const storedPlatformGates =
+    storedScorerDefinitions(
+      metadata.evaluationConfig,
+      HOSTED_PLATFORM_GATE_SCORER_IDS,
+    ) ?? [];
 
   const { scores, evaluationConfig: builtConfig } = buildHostedScoreContract({
     ...(predicateRows.length
@@ -669,12 +698,23 @@ export function deriveIterationPayload(args: {
     ...(args.rubricChecksVerdict
       ? { rubricChecksVerdict: args.rubricChecksVerdict }
       : {}),
+    ...(args.customJudgesVerdict
+      ? { customJudgesVerdict: args.customJudgesVerdict }
+      : {}),
   });
-  const evaluationConfig = storedTools?.length
-    ? buildEvaluationConfigSnapshot([
-        ...builtConfig.definitions,
-        ...storedTools,
-      ])
+  // EFTW-90: code evaluators ran once, in the first pass's grading box. Their
+  // rows stay as stored, so their definitions are carried the same way.
+  const storedCode =
+    storedScorerDefinitions(metadata.evaluationConfig, (id) =>
+      id.startsWith(CODE_SCORER_PREFIX),
+    ) ?? [];
+  const carried = [
+    ...(storedTools ?? []),
+    ...storedPlatformGates,
+    ...storedCode,
+  ];
+  const evaluationConfig = carried.length
+    ? buildEvaluationConfigSnapshot([...builtConfig.definitions, ...carried])
     : builtConfig;
   return scores.length > 0
     ? { stage, scores, config: evaluationConfig }
@@ -687,40 +727,45 @@ const TOOL_SCORER_IDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The `toolCalls:*` definitions the first pass stored, exactly as stored.
+ * The first pass's stored definitions for `scorerIds`, exactly as stored.
  *
  * `undefined` when there is no stored config to read, or one this build cannot
  * validate: the caller then falls back to declaring the scorer from the
- * authored case. An empty list is an answer — the first pass declared no
- * tool-call scorer — and is honoured as one.
+ * authored case. An empty list is an answer — the first pass declared none of
+ * these scorers — and is honoured as one.
  */
-function storedToolScorerDefinitions(
+function storedScorerDefinitions(
   evaluationConfig: unknown,
+  scorerIds: ReadonlySet<string> | ((scorerId: string) => boolean),
 ): ResolvedScoreDefinition[] | undefined {
+  const wanted =
+    typeof scorerIds === "function" ? scorerIds : (id: string) => scorerIds.has(id);
   const definitions = asRecord(evaluationConfig)?.definitions;
   if (!Array.isArray(definitions)) return undefined;
-  const tools: ResolvedScoreDefinition[] = [];
+  const found: ResolvedScoreDefinition[] = [];
   for (const value of definitions) {
     const scorerId = asRecord(value)?.scorerId;
-    if (typeof scorerId !== "string" || !TOOL_SCORER_IDS.has(scorerId)) {
+    if (typeof scorerId !== "string" || !wanted(scorerId)) {
       continue;
     }
     const parsed = resolvedScoreDefinitionSchema.safeParse(value);
     if (!parsed.success) return undefined;
-    tools.push(parsed.data);
+    found.push(parsed.data);
   }
-  return tools;
+  return found;
 }
 
 /**
- * Whether the FIRST pass declared `toolCalls:match` for this case.
+ * Whether the FIRST pass found expected calls for this case.
  *
- * It declares the scorer when the matcher's expected-call list is non-empty
- * (`hostedScoreDefinitionInputs`), so this asks the same matcher for that list,
- * over the turns the runner resolves. The list does not depend on which calls
+ * It declares `toolCalls:match` and `toolCalls:arguments` when the matcher's
+ * expected-call list is non-empty (`hostedScoreDefinitionInputs`), so this
+ * asks the same matcher for that list, over the turns the runner resolves. The list does not depend on which calls
  * were made, which is why none are passed: pinned turns and negative tests
  * contribute nothing, and every other turn's expectations count, not only the
- * first turn's.
+ * first turn's. A negative or capped case with no expected call declares
+ * `toolCalls:match` alone, from the `isNegativeTest` and `matchOptions` this
+ * pass forwards beside this answer.
  *
  * The raw `expectedToolCalls` this replaced is undefined on a steps-authored
  * case, whose expectations live in its steps. Reading it dropped the definition
@@ -774,14 +819,8 @@ function stageFields(stage: Record<string, unknown>) {
 }
 
 /**
- * Grade one run's iterations, if this run's mode says to.
- *
- * THE MODE CHECK IS NOT THE ROUTE'S ALONE. Both judges' save mutations ring
- * the doorbell on every save without consulting the grading mode, so this
- * function re-resolves the mode from the run's own snapshot and stops when it
- * is not `dual_write`. `shadow` deliberately writes NOTHING here: a shadow row
- * is produced in-process by the first pass, and a second-pass write is by
- * definition a real write.
+ * Refresh stage evidence in every mode. deriveIterationPayload guards score
+ * and configuration writes using the run's frozen grading mode.
  */
 export async function runJudgeSecondPass(
   runId: string,
@@ -800,8 +839,6 @@ export async function runJudgeSecondPass(
     reason,
   });
 
-  const envMode = resolveGradingEngineMode();
-
   let run: JudgeSecondPassRunRow;
   try {
     run = await ports.fetchRun(runId);
@@ -810,22 +847,19 @@ export async function runJudgeSecondPass(
       logger.warn("[evals] judge second pass: backend read route unavailable", {
         runId,
       });
-      return emptyResult(envMode, "backend_unavailable");
+      // The run row is unreadable, so there is no stamp to resolve.
+      return emptyResult("off", "backend_unavailable");
     }
     throw error;
   }
 
-  // Through the SAME translation the first-pass and replay paths use: an absent
-  // stamp is the backend's `off`, not an absent opinion. Resolving it as
-  // "unconstrained" would fall through to this process's env ceiling and run
-  // the REAL-WRITE second pass for a run whose frozen position was `off`,
-  // contaminating the off and legacy cohorts with real score rows.
-  const mode =
-    envMode === "off"
-      ? "off"
-      : resolveFrozenRunGradingMode(
-          run.configSnapshot?.gradingEngine ?? run.gradingEngine,
-        );
+  // Through the SAME translation the first-pass and replay paths use, so all
+  // three read a run's stamp one way: an absent stamp is the backend's `off`.
+  // A run frozen at `off` must never get the REAL-WRITE second pass, which
+  // would put real score rows on a run that never opted in.
+  const mode = resolveFrozenRunGradingMode(
+    run.configSnapshot?.gradingEngine ?? run.gradingEngine,
+  );
   const goalCompletionJobId = run.goalCompletionJobId;
   const metadataAttributionJobId = run.metadataAttributionJobId;
   if (
@@ -858,11 +892,6 @@ export async function runJudgeSecondPass(
       });
     }
   };
-  if (!isDualWrite(mode)) {
-    await settleNoop();
-    return emptyResult(mode, mode === "off" ? "mode_off" : "mode_shadow");
-  }
-
   const derivedAt = Date.now();
   const goalCompletionOutcomes: JudgeSecondPassOutcomeEntry[] = [];
   const metadataAttributionOutcomes: JudgeSecondPassOutcomeEntry[] = [];
@@ -911,15 +940,21 @@ export async function runJudgeSecondPass(
       !goalCompletionFailed
     ) {
       const rubricChecksVerdict = readRubricChecksVerdict(iteration.metadata);
+      const customJudgesVerdict = readStoredVerdict(
+        iteration.metadata,
+        "customJudgesVerdict",
+      );
       const { stage, scores, config } = deriveIterationPayload({
         iteration,
         mode,
         judgeVerdict,
         attributionVerdict: undefined,
         ...(rubricChecksVerdict ? { rubricChecksVerdict } : {}),
+        ...(customJudgesVerdict ? { customJudgesVerdict } : {}),
       });
-      if (Object.keys(stage).length > 0) {
-        const fields = stageFields(stage);
+      const hasStage = Object.keys(stage).length > 0;
+      if (hasStage || scores) {
+        const fields = hasStage ? stageFields(stage) : {};
         try {
           const result = await ports.applyDerivation(iteration.iterationId, {
             goalCompletionJobId,

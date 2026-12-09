@@ -98,7 +98,7 @@ export function ProgressStepper({
   return (
     <ol
       aria-label={ariaLabel}
-      className={cn("flex min-w-0 items-center gap-3", className)}
+      className={cn("flex min-w-0 items-center gap-1.5 sm:gap-3", className)}
       data-testid={testId}
     >
       {steps.map((step, index) => {
@@ -117,10 +117,7 @@ export function ProgressStepper({
           // contract with it.
           <Fragment key={step.id}>
             <li
-              // The marker used to be the flex item itself; the <li> inherits
-              // its sizing so the pills still keep their width and only the
-              // connectors take up the slack.
-              className="flex shrink-0"
+              className="flex sm:shrink-0"
               aria-current={index === active ? "step" : undefined}
             >
               <StepMarker
@@ -135,7 +132,7 @@ export function ProgressStepper({
               <li
                 aria-hidden
                 className={cn(
-                  "h-0.5 min-w-4 grow rounded-full",
+                  "h-0.5 min-w-0 grow rounded-full sm:min-w-4",
                   state === "complete" ? "bg-primary/40" : "bg-border"
                 )}
               />
@@ -181,7 +178,7 @@ function StepMarker({
       </span>
       <span
         className={cn(
-          "shrink-0 truncate text-sm",
+          "text-sm sm:shrink-0 sm:truncate",
           state === "current"
             ? "font-semibold text-primary"
             : state === "complete"
@@ -194,7 +191,7 @@ function StepMarker({
     </>
   );
 
-  const shared = "flex shrink-0 items-center gap-2";
+  const shared = "flex items-center gap-1 sm:shrink-0 sm:gap-2";
 
   if (!canSelect) {
     // A <span>, not a disabled <button>: an upcoming step is not a control the

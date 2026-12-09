@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const SLACK_AGENT_ORG_SETTINGS_FEATURE_FLAG = "slack-agent-org-settings";
 

@@ -192,6 +192,11 @@ export type ScorecardProvenance =
    * shows exactly the questions it was asked.
    */
   | "rubricCheck"
+  /**
+   * One custom judge's grade, read like a rubric check from the iteration's
+   * own score rows (`customJudgeIterationRows`).
+   */
+  | "customJudge"
   | "builtin";
 
 /** How a row finds its result on a trial. See `joinTrialResults`. */
@@ -215,7 +220,7 @@ export type ScorecardJoin =
   | { kind: "predicate"; criterionId: string }
   | {
       kind: "judge";
-      slot: "goalCompletion" | "rubricChecks";
+      slot: "goalCompletion" | "rubricChecks" | "customJudges";
       scorerId: string;
     };
 
@@ -326,6 +331,14 @@ export type ScorecardRow = {
   judge?: JudgeFacts;
   /** Rubric-check rows only: the question's key, and whether it is a criterion. */
   rubricCheck?: { key: string; criterion: boolean };
+  /**
+   * Custom-judge rows: the library evaluator the judge was added from, and
+   * its output format, both read from the saved verdict.
+   */
+  customJudge?: {
+    evaluatorId?: string;
+    outputKind?: "score" | "passfail";
+  };
   /**
    * The EXPECTED line, for a row whose configuration is neither a predicate
    * nor the route question it belongs to. See `expectationOf`.
@@ -454,6 +467,8 @@ const PREDICATE_PURPOSE: Record<PredicateKind, string> = {
   onlyToolsCalled: "Require that nothing else is called",
   firstToolWas: "Require this tool to be reached first",
   responseContains: "Check what the answer says",
+  serverAsked: "Check the server asks this question",
+  approvalDecided: "Check how this tool call was decided",
   responseCloseTo: "Compare the answer to reference text",
   responseMatches: "Check the answer's shape",
   noToolErrors: "Catch tool failures",

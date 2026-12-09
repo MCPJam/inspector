@@ -24,6 +24,13 @@ export interface RecorderStepEvent {
   toolCallId: string;
   /** A ScriptedStep (typed `unknown` here to keep chat-v2 decoupled). */
   step: unknown;
+  /**
+   * For a click, the clicked element's text, whitespace collapsed. Runtime
+   * only: it seeds a "Text visible" check picked by that click, and is never
+   * saved with the step. Sent from inside the app's iframe, so a reader caps
+   * it before use.
+   */
+  elementText?: string;
 }
 
 /** Emitted when the recorder shim installs in a record-capable widget guest. */
@@ -78,6 +85,41 @@ export interface RecorderProps {
   onRecorderReady?: (event: RecorderReadyEvent) => void;
   /** Published per record-capable widget so the host can replay steps against it. */
   onReplayControllerReady?: (event: ReplayControllerEvent) => void;
+  /**
+   * Set by the steps editor's Record: the Playground still saves the person's
+   * clicks and typing on the session, as it does in an ordinary chat, beside
+   * what this recorder does with them.
+   */
+  savePersonSteps?: boolean;
+  /**
+   * True for a step this recorder takes for itself, such as a click picked as
+   * a check, so the Playground doesn't also save it as the person's action.
+   */
+  claimsStep?: (event: RecorderStepEvent) => boolean;
+}
+
+/**
+ * One recorder that hands each event to both: the caller's (`outer`, whose
+ * settings win) and the Playground's own app-step recorder.
+ */
+export function combineRecorders(
+  outer: RecorderProps | undefined,
+  own: RecorderProps | undefined,
+): RecorderProps | undefined {
+  if (!outer || !own) return outer ?? own;
+  return {
+    ...own,
+    ...outer,
+    recordCapable: true,
+    onRecorderStep: (event) => {
+      if (!outer.claimsStep?.(event)) own.onRecorderStep?.(event);
+      outer.onRecorderStep?.(event);
+    },
+    onRecorderReady: (event) => {
+      own.onRecorderReady?.(event);
+      outer.onRecorderReady?.(event);
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

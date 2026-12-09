@@ -24,6 +24,8 @@ export interface FakeMcpServer {
 }
 
 export interface FakeOAuthMcpServerOptions {
+  acceptAnyBearerToken?: boolean;
+  protocolVersion?: string;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
    * is interpolated into `error_description` verbatim, which is how a real
@@ -55,6 +57,25 @@ export interface FakeOAuthMcpServerOptions {
    * any number of times, which tests that post the callback themselves rely on.
    */
   authorizationCodeLifetimeMs?: number;
+  /**
+   * Serve `/authorize` as a page with this `Cross-Origin-Opener-Policy` that
+   * then redirects to the callback, the way Clerk's sign-in page does. Chrome
+   * cuts the popup off from its opener (`window.opener` and `window.name`
+   * both reset) for the rest of the popup's life.
+   *
+   * Omitted by default: `/authorize` answers with a plain 302.
+   */
+  authorizePageCrossOriginOpenerPolicy?: string;
+  /**
+   * Add RFC 9207 `iss` (this server's issuer) to the authorization response.
+   * Omitted by default, matching servers that don't send it.
+   */
+  authorizationResponseIss?: boolean;
+  /**
+   * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
+   * Omitted by default: the challenge names only `resource_metadata`.
+   */
+  challengeScope?: string;
 }
 
 /** Shallow merge where an explicit `null` removes the key. */
@@ -84,23 +105,26 @@ const REFRESH_TOKEN = FAKE_OAUTH_REFRESH_TOKEN;
 const CLIENT_ID = FAKE_OAUTH_CLIENT_ID;
 const AUTH_CODE = FAKE_OAUTH_AUTH_CODE;
 
-function createInitializeResult(parsedBody: unknown, serverName: string) {
+function createMcpResult(
+  parsedBody: unknown,
+  serverName: string,
+  protocolVersion = "2025-11-25",
+) {
+  const request =
+    typeof parsedBody === "object" && parsedBody
+      ? (parsedBody as { id?: unknown; method?: unknown })
+      : { id: 1 };
   return {
     jsonrpc: "2.0",
-    id:
-      typeof parsedBody === "object" && parsedBody
-        ? (parsedBody as { id?: unknown }).id
-        : 1,
-    result: {
-      protocolVersion: "2025-11-25",
-      capabilities: {
-        tools: {},
-      },
-      serverInfo: {
-        name: serverName,
-        version: "0.0.0",
-      },
-    },
+    id: request.id,
+    result:
+      protocolVersion === "2026-07-28" && request.method === "tools/list"
+        ? { tools: [] }
+        : {
+            protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: serverName, version: "0.0.0" },
+          },
   };
 }
 
@@ -132,6 +156,20 @@ function sendRedirect(response: ServerResponse, location: string) {
     "Access-Control-Allow-Origin": "*",
   });
   response.end();
+}
+
+function sendRedirectPage(
+  response: ServerResponse,
+  location: string,
+  crossOriginOpenerPolicy: string,
+) {
+  response.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cross-Origin-Opener-Policy": crossOriginOpenerPolicy,
+  });
+  response.end(
+    `<!doctype html><script>location.replace(${JSON.stringify(location)});</script>`,
+  );
 }
 
 function parseBody(rawBody: string, contentType: string | undefined): unknown {
@@ -195,7 +233,11 @@ export async function startFakeOAuthMcpServer(
       }
 
       if (url.pathname === "/mcp") {
-        if (request.headers.authorization !== `Bearer ${ACCESS_TOKEN}`) {
+        const authorization = request.headers.authorization;
+        if (
+          authorization !== `Bearer ${ACCESS_TOKEN}` &&
+          !(options.acceptAnyBearerToken && /^Bearer +\S+$/i.test(authorization ?? ""))
+        ) {
           sendJson(
             response,
             401,
@@ -203,7 +245,11 @@ export async function startFakeOAuthMcpServer(
               error: "missing_token",
             },
             {
-              "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+              "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"${
+                options.challengeScope
+                  ? `, scope="${options.challengeScope}"`
+                  : ""
+              }`,
             }
           );
           return;
@@ -212,7 +258,7 @@ export async function startFakeOAuthMcpServer(
         sendJson(
           response,
           200,
-          createInitializeResult(parsedBody, "fake-oauth-mcp")
+          createMcpResult(parsedBody, "fake-oauth-mcp", options.protocolVersion)
         );
         return;
       }
@@ -293,6 +339,17 @@ export async function startFakeOAuthMcpServer(
         if (state) {
           callbackUrl.searchParams.set("state", state);
         }
+        if (options.authorizationResponseIss) {
+          callbackUrl.searchParams.set("iss", origin);
+        }
+        if (options.authorizePageCrossOriginOpenerPolicy) {
+          sendRedirectPage(
+            response,
+            callbackUrl.toString(),
+            options.authorizePageCrossOriginOpenerPolicy,
+          );
+          return;
+        }
         sendRedirect(response, callbackUrl.toString());
         return;
       }
@@ -364,7 +421,9 @@ export async function startFakeOAuthMcpServer(
   };
 }
 
-export async function startFakePlainMcpServer(): Promise<FakeMcpServer> {
+export async function startFakePlainMcpServer(
+  protocolVersion?: string,
+): Promise<FakeMcpServer> {
   const requests: FakeMcpServer["requests"] = [];
 
   const server = http.createServer(
@@ -399,7 +458,7 @@ export async function startFakePlainMcpServer(): Promise<FakeMcpServer> {
         sendJson(
           response,
           200,
-          createInitializeResult(parsedBody, "fake-plain-mcp")
+          createMcpResult(parsedBody, "fake-plain-mcp", protocolVersion)
         );
         return;
       }

@@ -177,6 +177,7 @@ describe("a sweep", () => {
     });
     expect(server.sent[1]?.arguments).toEqual({ projectId: "proj_demo" });
     expect(server.sent[3]).toEqual({
+      testCase: plan.cases.find((item) => item.id === "create_project#valid"),
       tool: "create_project",
       arguments: { name: "Readiness scratch" },
       capture: ["project.id"],

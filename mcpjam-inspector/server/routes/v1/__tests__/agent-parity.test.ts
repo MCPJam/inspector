@@ -3,6 +3,8 @@
  * or recorded in `agent-parity/map.ts`. See that file for the rule and for
  * what a name-level check cannot see.
  */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_OPERATIONS } from "@mcpjam/sdk/platform";
@@ -46,6 +48,16 @@ describe("agent parity", () => {
     expect(reachable.size).toBeGreaterThan(150);
     expect(appCalls.has("serverQuality:requestServerQuality")).toBe(true);
     expect(reachable.has("serverQuality:cancelServerQuality")).toBe(true);
+    expect(appCalls.has("md:hidden")).toBe(false);
+  });
+
+  it("keeps the conformance run query but ignores the OAuth scope example", () => {
+    expect(appCalls.get("conformanceRuns:getRun")).toContain(
+      "client/src/components/conformance/ConformanceHistory.tsx",
+    );
+    expect(appCalls.get("orders:write") ?? []).not.toContain(
+      "client/src/components/conformance/InsufficientScopeField.tsx",
+    );
   });
 
   it("accounts for every backend function the app calls", () => {
@@ -64,6 +76,39 @@ describe("agent parity", () => {
 
   it("keeps the backlog sorted, so a diff shows exactly what changed", () => {
     expect(backlog).toEqual([...backlog].sort());
+  });
+});
+
+describe("agent parity scanner", () => {
+  it("ignores JSX placeholder text but keeps calls and function props", () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-parity-"));
+    const path = join(root, "input.tsx");
+    try {
+      writeFileSync(
+        path,
+        `<>
+          <Input placeholder="orders:prompt" />
+          <Input placeholder={("orders:filter")} />
+          <Input placeholder={\`orders:help\`} />
+          <Input placeholder={useQuery("orders:hint")} />
+          <QueryPanel
+            functionName="orders:detail"
+            fallbackFunctionName={"orders:list"}
+            onSave={useMutation("orders:write")}
+          />
+        </>`,
+      );
+      expect(backendNamesIn([path], root, new Set())).toEqual(
+        new Map([
+          ["orders:detail", ["input.tsx"]],
+          ["orders:hint", ["input.tsx"]],
+          ["orders:list", ["input.tsx"]],
+          ["orders:write", ["input.tsx"]],
+        ]),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

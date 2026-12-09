@@ -145,12 +145,16 @@ function toDisplayContext(
         : undefined,
     locale: globals.locale,
     timeZone: globals.timeZone,
-    capabilities: capabilities
-      ? {
-          hover: capabilities.hover,
-          touch: capabilities.touch,
-        }
-      : undefined,
+    // The snapshot shape stores both flags; a host context that sets only one
+    // of them is left out rather than filled in.
+    capabilities:
+      typeof capabilities?.hover === "boolean" &&
+      typeof capabilities.touch === "boolean"
+        ? {
+            hover: capabilities.hover,
+            touch: capabilities.touch,
+          }
+        : undefined,
     safeAreaInsets: safeAreaInsets
       ? {
           top: safeAreaInsets.top,

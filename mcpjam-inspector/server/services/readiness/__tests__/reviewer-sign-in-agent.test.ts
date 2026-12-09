@@ -261,7 +261,7 @@ describe("a page that moves on after the password", () => {
       ).execute({
         stage: "verification",
         reason: "The page asked for a code sent by email.",
-        needsPerson: true,
+        stopReason: "verification-required",
       });
     });
     expect(await run()).toMatchObject({
@@ -355,17 +355,32 @@ describe("a sign-in that does not reach it", () => {
       ).execute({
         stage: "sign-in",
         reason: "The page said the password is incorrect.",
-        needsPerson: false,
+        stopReason: "credentials-rejected",
       });
     });
     const outcome = await run();
     expect(outcome).toMatchObject({
       kind: "stopped",
       stage: "sign-in",
-      needsPerson: false,
+      stopReason: "credentials-rejected",
       evidence: { screenshotStatus: "suppressed" },
     });
     expect(recorded.map((stage) => stage.stage)).toEqual(["connect-link"]);
+  });
+
+  it("cannot report a credential rejection before delivering the password", async () => {
+    const browser = fakeBrowser([shot(`${AUTH}/sign-in`)]);
+    const { run } = agentWith(browser, async (tools) => {
+      await tools.stop_sign_in!.execute(
+        {
+          stage: "sign-in",
+          reason: "Could not sign in.",
+          stopReason: "credentials-rejected",
+        },
+        call,
+      );
+    });
+    expect(await run()).toMatchObject({ kind: "stopped", stopReason: "other" });
   });
 
   it("refuses a second password try, and gives back one the browser never typed", async () => {
@@ -430,7 +445,7 @@ describe("what the agent is told", () => {
     expect(told).toMatch(/Never create an account/);
     const untold = signInInstructions({ ...ATTEMPT, tenant: undefined });
     expect(untold).toMatch(
-      /more than one choice, call stop_sign_in with needsPerson true/,
+      /more than one choice, call stop_sign_in with stopReason other/,
     );
   });
 });

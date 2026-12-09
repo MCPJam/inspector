@@ -541,7 +541,7 @@ describe("Events rollout navigation", () => {
     { sections: navigationSections },
     { sections: getHostedNavigationSections(navigationSections) },
   ])(
-    "shows Events and Triggers only with mcp-events-enabled",
+    "shows Inspect Events only with mcp-events-enabled",
     ({ sections }) => {
       const eventUrls = (flags: Record<string, boolean>) =>
         filterByFeatureFlags(sections, flags)
@@ -551,7 +551,23 @@ describe("Events rollout navigation", () => {
 
       expect(eventUrls({})).toEqual([]);
       expect(eventUrls({ "mcp-events-enabled": false })).toEqual([]);
-      expect(eventUrls({ "mcp-events-enabled": true })).toEqual(["/triggers", "/events"]);
+      expect(eventUrls({ "mcp-events-enabled": true })).toEqual(["/events"]);
     },
   );
+});
+
+describe("Climb nav item", () => {
+  const titlesUnder = (flags: Record<string, boolean>) =>
+    filterByFeatureFlags(navigationSections, flags)
+      .find((section) => section.id === "measure")
+      ?.items.map((item) => item.title);
+
+  it("sits right after Sessions under Measure, only with climbs-enabled", () => {
+    const on = titlesUnder({
+      "unified-sessions-enabled": true,
+      "climbs-enabled": true,
+    });
+    expect(on?.[on.indexOf("Sessions") + 1]).toBe("Climb");
+    expect(titlesUnder({ "climbs-enabled": false })).not.toContain("Climb");
+  });
 });

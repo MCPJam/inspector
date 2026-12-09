@@ -66,5 +66,6 @@ FAIL_PING=1 PORT=3101 npm run start:server
 ```
 
 Reached on `127.0.0.1`, a run also fails `localhost-host-rebinding-rejected`,
-because the server accepts any `Host` header; that check applies only to
-loopback targets.
+because the server accepts any `Origin` header. Reached on a remote URL, the
+same answer is reported as could not run, since a remote server decides which
+origins it allows.

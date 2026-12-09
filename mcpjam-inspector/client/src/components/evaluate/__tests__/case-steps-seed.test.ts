@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { InputAnswer, ToolApproval } from "@mcpjam/sdk/contract";
 import { buildCaseSavePayload } from "@/components/evals/case-save-payload";
 import type { EvalCase } from "@/components/evals/types";
 import type { Predicate } from "@/shared/eval-matching";
@@ -15,7 +16,10 @@ import {
   isCaseStepsDirty,
   seedCaseStepsDraft,
 } from "../case-steps/case-steps-seed";
-import { matchOptionsForKind } from "../simple-case/simple-case-model";
+import {
+  isNegativeCase,
+  matchOptionsForKind,
+} from "../simple-case/simple-case-model";
 
 const steps: TestStep[] = [
   { id: "p1", kind: "prompt", prompt: "List my workspaces" },
@@ -29,6 +33,9 @@ const steps: TestStep[] = [
     },
   },
 ];
+
+const REPLIES: InputAnswer[] = [{ action: "accept", content: { passenger: "Ana" } }];
+const RULES: ToolApproval[] = [{ tool: "book_flight", action: "approve" }];
 
 function makeCase(overrides: Partial<EvalCase> = {}): EvalCase {
   return {
@@ -61,6 +68,13 @@ describe("seedCaseStepsDraft", () => {
     });
   });
 
+  it("keeps the case's replies and approval rules", () => {
+    const draft = seedCaseStepsDraft(
+      makeCase({ inputAnswers: REPLIES, toolApprovals: RULES }),
+    );
+    expect(draft).toMatchObject({ inputAnswers: REPLIES, toolApprovals: RULES });
+  });
+
   it("answers No tools for a stored negative case without tool asserts", () => {
     const draft = seedCaseStepsDraft(
       makeCase({ steps: [steps[0]], isNegativeTest: true }),
@@ -84,6 +98,28 @@ describe("isCaseStepsDirty", () => {
     );
   });
 
+  it("does not treat a saved model-free case as dirty because of a stale no-tools choice", () => {
+    const testCase = makeCase({
+      isNegativeTest: false,
+      steps: [
+        {
+          id: "call",
+          kind: "toolCall",
+          serverName: "stateless",
+          toolName: "echo",
+          arguments: {},
+        },
+        { id: "check", kind: "assert", assertion: { type: "noToolErrors" } },
+      ],
+    });
+    expect(
+      isCaseStepsDirty(
+        { ...seedCaseStepsDraft(testCase), toolsChoice: "noTool" },
+        testCase,
+      ),
+    ).toBe(false);
+  });
+
   it.each([
     ["the title", { title: "Renamed" }],
     ["the trials", { runs: 5 }],
@@ -93,6 +129,13 @@ describe("isCaseStepsDirty", () => {
     const testCase = makeCase();
     const draft = { ...seedCaseStepsDraft(testCase), ...edit };
     expect(isCaseStepsDirty(draft, testCase)).toBe(true);
+  });
+
+  it("is clean after seeding a case with replies and approval rules, and dirty once one is removed", () => {
+    const testCase = makeCase({ inputAnswers: REPLIES, toolApprovals: RULES });
+    const seeded = seedCaseStepsDraft(testCase);
+    expect(isCaseStepsDirty(seeded, testCase)).toBe(false);
+    expect(isCaseStepsDirty({ ...seeded, toolApprovals: [] }, testCase)).toBe(true);
   });
 
   it("is clean for a case with no stored trials", () => {
@@ -176,7 +219,7 @@ const C2: Predicate = { type: "responseContains", needle: "two" };
 const payload = (draft: CaseStepsDraft) =>
   JSON.stringify(
     buildCaseSavePayload(draft, {
-      isNegativeTest: draft.toolsChoice === "noTool",
+      isNegativeTest: isNegativeCase(draft.steps, draft.toolsChoice),
     }),
   );
 
@@ -209,6 +252,8 @@ describe("isCaseStepsDirty against the save", () => {
       { judgeConfigOverride: { goalCompletion: { enabled: false } } },
     ],
     ["toolsChoice", { toolsChoice: "noTool" }],
+    ["inputAnswers", { inputAnswers: REPLIES }],
+    ["toolApprovals", { toolApprovals: RULES }],
   ])("is dirty exactly when the save changes: %s", (_name, edit) => {
     const seeded = seedCaseStepsDraft(stored);
     const next = { ...seeded, ...edit };

@@ -1,0 +1,1129 @@
+{
+  "source": "the validators in sdk/src/validators.ts; predicates are named in both suites",
+  "cases": [
+    {
+      "name": "names: exact order",
+      "input": {
+        "fn": "matchToolCalls",
+        "args": [
+          [
+            "search",
+            "book"
+          ],
+          [
+            "search",
+            "book"
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "names: wrong order",
+      "input": {
+        "fn": "matchToolCalls",
+        "args": [
+          [
+            "book",
+            "search"
+          ],
+          [
+            "search",
+            "book"
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "names: extra call",
+      "input": {
+        "fn": "matchToolCalls",
+        "args": [
+          [
+            "search"
+          ],
+          [
+            "search",
+            "book"
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "names: both empty",
+      "input": {
+        "fn": "matchToolCalls",
+        "args": [
+          [],
+          []
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "subset: present",
+      "input": {
+        "fn": "matchToolCallsSubset",
+        "args": [
+          [
+            "book"
+          ],
+          [
+            "search",
+            "book"
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "subset: missing",
+      "input": {
+        "fn": "matchToolCallsSubset",
+        "args": [
+          [
+            "pay"
+          ],
+          [
+            "search",
+            "book"
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "subset: empty expected",
+      "input": {
+        "fn": "matchToolCallsSubset",
+        "args": [
+          [],
+          []
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "any: one present",
+      "input": {
+        "fn": "matchAnyToolCall",
+        "args": [
+          [
+            "pay",
+            "book"
+          ],
+          [
+            "search",
+            "book"
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "any: none present",
+      "input": {
+        "fn": "matchAnyToolCall",
+        "args": [
+          [
+            "pay"
+          ],
+          [
+            "search"
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "any: empty expected",
+      "input": {
+        "fn": "matchAnyToolCall",
+        "args": [
+          [],
+          [
+            "search"
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "count: twice",
+      "input": {
+        "fn": "matchToolCallCount",
+        "args": [
+          "search",
+          [
+            "search",
+            "book",
+            "search"
+          ],
+          2
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "count: wrong",
+      "input": {
+        "fn": "matchToolCallCount",
+        "args": [
+          "search",
+          [
+            "search"
+          ],
+          2
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "count: zero",
+      "input": {
+        "fn": "matchToolCallCount",
+        "args": [
+          "pay",
+          [
+            "search"
+          ],
+          0
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "none: empty",
+      "input": {
+        "fn": "matchNoToolCalls",
+        "args": [
+          []
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "none: some",
+      "input": {
+        "fn": "matchNoToolCalls",
+        "args": [
+          [
+            "search"
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "args: exact, keys reordered",
+      "input": {
+        "fn": "matchToolCallWithArgs",
+        "args": [
+          "book",
+          {
+            "seats": 1,
+            "confirmed": true,
+            "date": "2026-12-01"
+          },
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "args: true is not 1",
+      "input": {
+        "fn": "matchToolCallWithArgs",
+        "args": [
+          "book",
+          {
+            "seats": 1,
+            "confirmed": 1,
+            "date": "2026-12-01"
+          },
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "args: 1 equals 1.0",
+      "input": {
+        "fn": "matchToolCallWithArgs",
+        "args": [
+          "book",
+          {
+            "seats": 1,
+            "confirmed": true,
+            "date": "2026-12-01"
+          },
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "args: subset is not exact",
+      "input": {
+        "fn": "matchToolCallWithArgs",
+        "args": [
+          "book",
+          {
+            "date": "2026-12-01"
+          },
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "args: second call matches",
+      "input": {
+        "fn": "matchToolCallWithArgs",
+        "args": [
+          "search",
+          {
+            "q": "coffee",
+            "limit": 0,
+            "note": null
+          },
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "args: nested array order",
+      "input": {
+        "fn": "matchToolCallWithArgs",
+        "args": [
+          "search",
+          {
+            "q": "tea",
+            "limit": 5,
+            "filters": {
+              "type": "doc",
+              "tags": [
+                "b",
+                "a"
+              ]
+            }
+          },
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "partial: nested object",
+      "input": {
+        "fn": "matchToolCallWithPartialArgs",
+        "args": [
+          "search",
+          {
+            "filters": {
+              "tags": [
+                "a",
+                "b"
+              ],
+              "type": "doc"
+            }
+          },
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "partial: null value",
+      "input": {
+        "fn": "matchToolCallWithPartialArgs",
+        "args": [
+          "search",
+          {
+            "note": null
+          },
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "partial: missing key",
+      "input": {
+        "fn": "matchToolCallWithPartialArgs",
+        "args": [
+          "search",
+          {
+            "page": 1
+          },
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "partial: empty expected",
+      "input": {
+        "fn": "matchToolCallWithPartialArgs",
+        "args": [
+          "book",
+          {},
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "partial: no such tool",
+      "input": {
+        "fn": "matchToolCallWithPartialArgs",
+        "args": [
+          "pay",
+          {},
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "argument: equal",
+      "input": {
+        "fn": "matchToolArgument",
+        "args": [
+          "search",
+          "q",
+          "coffee",
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "argument: zero is not false",
+      "input": {
+        "fn": "matchToolArgument",
+        "args": [
+          "search",
+          "limit",
+          false,
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "argument: null present",
+      "input": {
+        "fn": "matchToolArgument",
+        "args": [
+          "search",
+          "note",
+          null,
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "argument: key absent",
+      "input": {
+        "fn": "matchToolArgument",
+        "args": [
+          "book",
+          "note",
+          null,
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "argument with: string",
+      "input": {
+        "fn": "matchToolArgumentWith",
+        "args": [
+          "search",
+          "q",
+          "isString",
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "argument with: positive",
+      "input": {
+        "fn": "matchToolArgumentWith",
+        "args": [
+          "search",
+          "limit",
+          "isPositive",
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "argument with: positive fails",
+      "input": {
+        "fn": "matchToolArgumentWith",
+        "args": [
+          "book",
+          "date",
+          "isPositive",
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "argument with: true",
+      "input": {
+        "fn": "matchToolArgumentWith",
+        "args": [
+          "book",
+          "confirmed",
+          "isTrue",
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "argument with: key absent",
+      "input": {
+        "fn": "matchToolArgumentWith",
+        "args": [
+          "book",
+          "q",
+          "isString",
+          [
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "tea",
+                "limit": 5,
+                "filters": {
+                  "type": "doc",
+                  "tags": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            {
+              "toolName": "book",
+              "arguments": {
+                "date": "2026-12-01",
+                "confirmed": true,
+                "seats": 1
+              }
+            },
+            {
+              "toolName": "search",
+              "arguments": {
+                "q": "coffee",
+                "limit": 0,
+                "note": null
+              }
+            }
+          ]
+        ]
+      },
+      "output": false
+    }
+  ]
+}

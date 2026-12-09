@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { HOSTED_MODE } from "@/lib/config";
 import type { LocalHarnessId } from "@/shared/harness-descriptors";
 import { useHostedBrowserAvailable } from "./useHostedBrowserAvailability";

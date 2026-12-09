@@ -95,7 +95,7 @@ describe("useConformanceServerData", () => {
       serverId: "srv_1",
       defaultChecks: { protocol: ["ping"], oauth: false },
       defaultAdvice: { tasksAdvice: [] },
-      defaultInputs: {},
+      defaultInputs: { promptOverrides: {} },
     });
   });
   it("round-trips special JSON keys for every probe through the Convex boundary", async () => {
@@ -118,6 +118,7 @@ describe("useConformanceServerData", () => {
         arguments: JSON.stringify(json),
         inputResponses: JSON.stringify(json),
       },
+      promptOverrides: {},
     };
     save.mockImplementationOnce(async (args) => {
       expect(() => convexToJson(args)).not.toThrow();
@@ -156,6 +157,58 @@ describe("useConformanceServerData", () => {
         inputResponses: {},
       },
     });
+  });
+  it("saves the prompt pick to Convex with JSON text arguments and loads it back", async () => {
+    const checkId = "prompt-embedded-resource-uri-valid";
+    const promptArguments = Object.fromEntries([
+      ["__proto__", "prototype-value"],
+      ["$locale", "es"],
+      ["año", "2026"],
+    ]);
+    const promptOverrides = {
+      [checkId]: { promptName: " hello-prompt ", arguments: promptArguments },
+    };
+    const encodedInputs = {
+      promptOverrides: {
+        [checkId]: {
+          promptName: " hello-prompt ",
+          arguments: JSON.stringify(promptArguments),
+        },
+      },
+    };
+    const firstBrowser = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      await firstBrowser.result.current.saveDefaults!("alpha", {}, {
+        promptOverrides,
+      });
+    });
+    expect(() => convexToJson(save.mock.calls[0][0])).not.toThrow();
+    expect(save.mock.calls[0][0].defaultInputs).toEqual(encodedInputs);
+    firstBrowser.unmount();
+
+    client.query.mockResolvedValue({ ...row, defaultInputs: encodedInputs });
+    const secondBrowser = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      const loaded = await secondBrowser.result.current.loadDefaults("alpha");
+      const loadedArguments =
+        loaded.inputs.promptOverrides?.[checkId]?.arguments ?? {};
+      expect(loaded.inputs.promptOverrides?.[checkId]?.promptName).toBe(
+        " hello-prompt ",
+      );
+      expect(Object.keys(loadedArguments)).toEqual([
+        "__proto__",
+        "$locale",
+        "año",
+      ]);
+      expect(Object.hasOwn(loadedArguments, "__proto__")).toBe(true);
+    });
+  });
+  it("sends empty prompt picks so a save with none clears the stored ones", async () => {
+    const { result } = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      await result.current.saveDefaults!("alpha", {}, {});
+    });
+    expect(save.mock.calls[0][0].defaultInputs).toEqual({ promptOverrides: {} });
   });
   it("distinguishes a missing row from a failed read", async () => {
     const { result } = renderHook(() => useConformanceServerData(props));

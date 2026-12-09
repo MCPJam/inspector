@@ -14,6 +14,7 @@ import {
   MCP_LOG_LEVELS,
   MCP_PROTOCOL_VERSIONS,
   MCP_READINESS_IDS,
+  REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
   type MCPConformanceConfig,
   type MCPLogLevel,
@@ -76,6 +77,8 @@ export interface ProtocolRunOptions {
   logFilterLevel?: string;
   inputRequiredTool?: string;
   inputRequiredArgs?: string;
+  progressTool?: string;
+  progressArgs?: string;
 }
 
 export function registerProtocolCommands(program: Command): void {
@@ -256,11 +259,19 @@ export function addProtocolToolOptions(command: Command): Command {
     )
     .option(
       "--input-required-tool <name>",
-      "Name of a tool that asks the client for input and is safe to call. Lets the 2026-07-28 undeclared capability check run. Nothing is called without this.",
+      "Name of a tool that asks the client for input and is safe to call. Lets the 2026-07-28 checks that need a tool asking for input run (undeclared capability, input request kinds, server asks inside its answer, input request keys are unique). Nothing is called without this.",
     )
     .option(
       "--input-required-args <json>",
       "Arguments for --input-required-tool, as a JSON object. Default: {}.",
+    )
+    .option(
+      "--progress-tool <name>",
+      "Name of a tool that reports progress while it works and is safe to call. Lets the progress checks run. Nothing is called without this.",
+    )
+    .option(
+      "--progress-args <json>",
+      "Arguments for --progress-tool, as a JSON object. Default: {}.",
     );
 }
 
@@ -332,11 +343,11 @@ function resolveFixtures(
  * that is silently ignored.
  */
 function resolveToolProbe(
-  prefix: "log-probe" | "log-filter" | "input-required",
+  prefix: "log-probe" | "log-filter" | "input-required" | "progress",
   flags: { tool?: string; args?: string; level?: string },
   argsLabel: string,
 ): MCPConformanceConfig["logProbe"] | undefined {
-  const hasLevel = prefix !== "input-required";
+  const hasLevel = prefix === "log-probe" || prefix === "log-filter";
   const toolName = flags.tool?.trim();
   // A blank name is a mistake, not an omitted flag: without this the probe
   // would be dropped and the check that calls it could not run.
@@ -521,6 +532,7 @@ export function buildProtocolRunConfig(
   const invalidCheckIds = collectInvalidEntries(checkIds, [
     ...MCP_CHECK_IDS,
     ...Object.keys(RETIRED_MCP_CHECK_IDS),
+    ...Object.keys(REMOVED_MCP_CHECK_IDS),
   ]);
   if (invalidCheckIds.length > 0) {
     throw usageError(
@@ -532,6 +544,29 @@ export function buildProtocolRunConfig(
     if (Object.hasOwn(RETIRED_MCP_CHECK_IDS, id)) {
       process.stderr.write(
         `Note: check ${id} is now the ${RETIRED_MCP_CHECK_IDS[id as keyof typeof RETIRED_MCP_CHECK_IDS]} advice. Running that instead.\n`,
+      );
+    }
+  }
+
+  // Only removed ids: dropping them would leave no check, which means "run
+  // every check". Refuse here, before any suite starts, so a mixed-suite run
+  // does not report the protocol suite as failed while the others carry on.
+  const removedOnly =
+    checkIds !== undefined &&
+    checkIds.length > 0 &&
+    checkIds.every((id) => Object.hasOwn(REMOVED_MCP_CHECK_IDS, id));
+  if (removedOnly) {
+    const [id] = checkIds as (keyof typeof REMOVED_MCP_CHECK_IDS)[];
+    throw usageError(
+      `Check ${id} was removed and nothing runs in its place. ${REMOVED_MCP_CHECK_IDS[id!]} Pick another check, or leave --check-id out to run every check.`,
+    );
+  }
+
+  // A removed id runs nothing (the SDK drops it); say why it went away.
+  for (const id of checkIds ?? []) {
+    if (Object.hasOwn(REMOVED_MCP_CHECK_IDS, id)) {
+      process.stderr.write(
+        `Note: check ${id} was removed. ${REMOVED_MCP_CHECK_IDS[id as keyof typeof REMOVED_MCP_CHECK_IDS]} Skipping it.\n`,
       );
     }
   }
@@ -558,6 +593,11 @@ export function buildProtocolRunConfig(
     "input-required",
     { tool: options.inputRequiredTool, args: options.inputRequiredArgs },
     "Input required arguments",
+  );
+  const progressProbe = resolveToolProbe(
+    "progress",
+    { tool: options.progressTool, args: options.progressArgs },
+    "Progress arguments",
   );
 
   const protocolVersion = options.protocolVersion?.trim();
@@ -593,5 +633,6 @@ export function buildProtocolRunConfig(
     ...(logProbe ? { logProbe } : {}),
     ...(logLevelFilteringProbe ? { logLevelFilteringProbe } : {}),
     ...(inputRequiredProbe ? { inputRequiredProbe } : {}),
+    ...(progressProbe ? { progressProbe } : {}),
   };
 }

@@ -11,6 +11,7 @@ import {
 } from "./conformance-login.js";
 import { withEphemeralClient } from "./operations.js";
 import { withAbortSignalFetch } from "./abort-signal.js";
+import { http1Fetch } from "./http1-fetch.js";
 import {
   isKnownProtocolVersion,
   type McpProtocolVersion,
@@ -37,7 +38,8 @@ export function requestedRunProtocolVersion(
 
 /** Resolve Auto once before independent suites can negotiate different versions. */
 export async function resolveRunProtocolVersion(
-  config: RunConformanceConfig
+  config: RunConformanceConfig,
+  verifyAccess = false,
 ): Promise<McpProtocolVersion | undefined> {
   const server = config.server;
   if (!("url" in server) || server.url == null) return undefined;
@@ -46,13 +48,14 @@ export async function resolveRunProtocolVersion(
   if (pin !== undefined) {
     if (!isKnownProtocolVersion(pin))
       throw new Error(`Unknown protocol version: ${pin}`);
-    return pin;
+    if (!verifyAccess) return pin;
   }
-  return withEphemeralClient(
+  const negotiation = withEphemeralClient(
     {
       ...server,
+      ...(pin ? { mcpProtocolVersion: pin, supportedProtocolVersions: [pin] } : {}),
       baseFetch: withAbortSignalFetch(
-        config.protocol?.fetchFn ?? serverConfigFetch(server) ?? fetch,
+        config.protocol?.fetchFn ?? serverConfigFetch(server) ?? http1Fetch,
         config.protocol?.signal
       ),
       timeout: server.timeout ?? config.protocol?.checkTimeout,
@@ -67,6 +70,15 @@ export async function resolveRunProtocolVersion(
       return negotiated;
     }
   );
+  if (!pin) return negotiation;
+  try {
+    await negotiation;
+  } catch (error) {
+    config.protocol?.signal?.throwIfAborted();
+    if (isAuthorizationRefusal(error)) throw error;
+    // A pin lets raw checks inspect malformed handshakes themselves.
+  }
+  return pin;
 }
 
 /**

@@ -51,6 +51,10 @@ import {
   navigatePlaygroundEvalsRoute,
 } from "./evals/create-suite-navigation";
 import { SuiteIterationsView } from "./evals/suite-iterations-view";
+import {
+  buildQuickRunNavigationState,
+  getQuickRunNavigationAnchor,
+} from "./evals/quick-run-summary";
 import { ConfirmationDialogs } from "./evals/ConfirmationDialogs";
 import { useEvalQueries } from "./evals/use-eval-queries";
 import { useEvalMutations } from "./evals/use-eval-mutations";
@@ -58,6 +62,9 @@ import { useEvalHandlers } from "./evals/use-eval-handlers";
 import { isDraftTestCaseId } from "./evals/draft-test-case";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { createSuiteFromPayload } from "./evals/create-suite-from-payload";
+import { EVAL_CODE_EVALUATORS_FLAG } from "./evals/code-grading/code-grading-flags";
+import { useEvaluatorLibraryEnabled } from "./evals/evaluator-library/evaluator-library-flag";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { SuiteSwitcher } from "./evals/suite-switcher";
 import {
@@ -155,6 +162,9 @@ function EvalsTabContent({
   ensureServersReady,
   handleConnect,
 }: EvalsTabProps) {
+  const codeEvaluatorsFlagEnabled =
+    useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true;
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { user } = useAuth();
   // create-suite-dialog uses `hostsEnabled` as both a feature gate AND a
@@ -501,6 +511,8 @@ function EvalsTabContent({
           setSuiteEnvironments,
           oneCall:
             environmentCapabilities?.createSuiteWithEnvironments === true,
+          codeEvaluatorsFlagEnabled,
+          evaluatorLibraryEnabled,
         });
 
         toast.success("Suite created");
@@ -518,6 +530,8 @@ function EvalsTabContent({
       projectId,
       setSuiteEnvironments,
       environmentCapabilities,
+      codeEvaluatorsFlagEnabled,
+      evaluatorLibraryEnabled,
     ],
   );
 
@@ -1305,10 +1319,7 @@ function EvalsTabContent({
                   iterationOverride: opts?.iterationOverride,
                 },
               );
-              const firstIterationId =
-                data?.iteration?._id ??
-                data?.runs?.find((run: any) => run?.iteration?._id)?.iteration
-                  ?._id;
+              const firstIterationId = getQuickRunNavigationAnchor(data);
               if (firstIterationId) {
                 playgroundNavigation.toTestEdit(
                   selectedSuite._id,
@@ -1316,6 +1327,10 @@ function EvalsTabContent({
                   {
                     openCompare: true,
                     iteration: firstIterationId,
+                    state: buildQuickRunNavigationState(
+                      data,
+                      firstIterationId,
+                    ),
                   },
                 );
               }

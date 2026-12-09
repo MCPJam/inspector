@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const TRACE_DESTINATIONS_FEATURE_FLAG = "trace-destinations";
 

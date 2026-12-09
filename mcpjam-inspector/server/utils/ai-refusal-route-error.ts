@@ -24,6 +24,7 @@
  * (`ai_key_policy_unavailable`, `provider_unavailable`) are left to the
  * ordinary error path, which treats them as the retryable failures they are.
  */
+import { ORG_KEY_MISSING_MESSAGE } from "../../shared/org-key-surfaces.js";
 import { ConvexError } from "convex/values";
 import { describeAsSlug, orgPolicySlugForCode } from "@mcpjam/sdk";
 import { ErrorCode, WebRouteError } from "../routes/web/errors.js";
@@ -34,6 +35,7 @@ import {
   isRecognizedAiRefusalCode,
 } from "../../shared/ai-execution-refusal.js";
 import { ModelResolutionRefusalError } from "./model-resolution-local.js";
+import type { InfraFailureEvidence } from "./infra-failure-evidence.js";
 
 const FORBIDDEN_CODES: ReadonlySet<string> = new Set([
   "org_keys_required",
@@ -89,6 +91,20 @@ export function aiRefusalRouteError(
   );
 }
 
+/** The broker's typed setup refusal, before a model or tool ran. */
+export function asHarnessAiRefusalRouteError(
+  message: string,
+  evidence: InfraFailureEvidence | undefined,
+): WebRouteError | null {
+  if (
+    !evidence?.code ||
+    (evidence.source !== "platform_setup" && evidence.source !== "sandbox_setup") ||
+    !isAiConfigurationRefusalCode(evidence.code)
+  )
+    return null;
+  return aiRefusalRouteError(evidence.code, message);
+}
+
 /**
  * The route error for an organization AI-key policy configuration refusal,
  * or `null` for anything else (so a caller falls through to its own handling).
@@ -111,6 +127,11 @@ export function asAiRefusalRouteError(error: unknown): WebRouteError | null {
       | { code?: unknown; message?: unknown; problems?: unknown }
       | undefined
       | null;
+    if (data?.code === "cursor_key_missing") {
+      return new WebRouteError(409, ErrorCode.CONFLICT, ORG_KEY_MISSING_MESSAGE, {
+        reason: "EXTERNAL_ACCOUNT_CREDENTIAL_UNAVAILABLE",
+      });
+    }
     if (
       data &&
       typeof data === "object" &&

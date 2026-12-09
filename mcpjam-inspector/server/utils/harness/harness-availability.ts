@@ -13,10 +13,11 @@ export { harnessToolApprovalRefusalReason } from "./harness-tool-approval";
  * Rules are driven by the adapter's declared CAPABILITIES (requiresComputer,
  * approval surfaces, MCP support), not hardcoded per-harness — so a new harness
  * gets the right gates for free. Only the cheap synchronous checks live here —
- * including the inspector-side BROKER DELIVERY kill switch (an env read), the
- * only credential path since COMP-23. The backend broker/proxy flags (a network
- * call away) stay in-turn fail-closed backstops, as do expensive runtime
- * failures (computer wake, E2B connect).
+ * including the inspector-side BROKER DELIVERY kill switch (an env read). Broker
+ * delivery is the only credential path, and this switch is the only emergency
+ * stop for brokered runs: the backend has no broker or proxy flag (see
+ * mcpjam-backend `docs/harness-broker-rollout.md`). Expensive runtime failures
+ * (computer wake, E2B connect) stay in-turn fail-closed backstops.
  */
 import { isComputersDataPlaneConfigured } from "../computers/control-plane-client.js";
 import { HOSTED_MODE } from "../../config.js";
@@ -44,6 +45,7 @@ import {
 } from "@/shared/harness-connection-api";
 import { isGatewayModelId } from "@/shared/harness-gateway-model";
 import {
+  HARNESS_DESCRIPTORS,
   harnessSurfaceRefusal,
   type HarnessSurface,
 } from "@/shared/harness-descriptors";
@@ -173,6 +175,16 @@ export function harnessModelRefusal(args: {
   warning?: string;
 } {
   const { adapter } = args;
+  if (adapter.webAccount) {
+    // The vendor's app picks the model on the account; the host's model only
+    // has to be the vendor's own, so a run is never recorded under another's.
+    const verdict = adapter.modelSupport(
+      getCanonicalModelId(args.hostModelId ?? args.model.id, args.model.provider),
+    );
+    return verdict.status === "supported"
+      ? {}
+      : { refusal: { kind: "model-unsupported", reason: verdict.reason } };
+  }
   if (adapter.modelAccess === "external-account") {
     const reason = externalAccountHostModelRefusalReason({
       harnessId: adapter.id,
@@ -332,7 +344,7 @@ export function externalAccountHostModelRefusalReason(args: {
   requestedModelId?: string;
 }): string | undefined {
   const adapter = getHarnessAdapter(args.harnessId);
-  if (adapter.modelAccess !== "external-account") return undefined;
+  if (adapter.modelAccess !== "external-account" || adapter.webAccount) return undefined;
   const modelId = isRuntimeAccountModel(args.modelId) ? args.requestedModelId : args.modelId;
   if (modelId === undefined || isRuntimeAccountModel(modelId)) return undefined;
   return (
@@ -373,17 +385,22 @@ export function selectionReasoningEffort(
  * else the top-level `extraBodyFields.reasoningEffort` (where
  * `resolveTurnRuntime`'s hosted branch puts a turn's own effort, and which
  * `/stream` prefers), else the saved selection forwarded with the turn
- * (`extraBodyFields.modelSelection`). One reader for every harness check so a
- * turn-level effort cannot be dropped by one and refused by another.
+ * (`extraBodyFields.modelSelection`), else a typed `account` selection. One
+ * reader for every harness check so a turn-level effort cannot be dropped by
+ * one and refused by another.
  */
 export function turnReasoningEffortOf(args: {
   reasoningEffort?: ModelReasoningEffort;
   extraBodyFields?: Record<string, unknown>;
+  modelSelection?: { source?: unknown; settings?: unknown } | null;
 }): ModelReasoningEffort | undefined {
   return (
     args.reasoningEffort ??
     readReasoningEffort(args.extraBodyFields?.reasoningEffort) ??
-    selectionReasoningEffort(args.extraBodyFields?.modelSelection)
+    selectionReasoningEffort(args.extraBodyFields?.modelSelection) ??
+    // Never forwarded to the backend, an `account` selection rides typed.
+    (args.modelSelection?.source === "account"
+      ? selectionReasoningEffort(args.modelSelection) : undefined)
   );
 }
 
@@ -428,6 +445,22 @@ export function harnessReasoningEffortRefusalReason(args: {
         "Remove the reasoning effort from this model or choose another client."
     : `The ${name} client does not support the "${reasoningEffort}" reasoning ` +
         `effort. Choose ${adapter.supportedReasoningEfforts.map((level) => `"${level}"`).join(" or ")}.`;
+}
+
+/**
+ * Why a harness turn must not run with this system prompt, or `undefined`
+ * when it may. A web client's app runs on its own instructions, and typed
+ * into the user's message a prompt would change the chat being measured, so
+ * it is refused rather than dropped. Called from the pre-flight gate and the
+ * web turn itself, so the two can never disagree.
+ */
+export function harnessSystemPromptRefusalReason(args: {
+  adapter: HarnessRuntimeAdapter;
+  systemPrompt?: string;
+}): string | undefined {
+  const { adapter, systemPrompt } = args;
+  if (!adapter.webAccount || !systemPrompt?.trim()) return undefined;
+  return `${adapter.displayName} uses ${HARNESS_DESCRIPTORS[adapter.id].runtimeName}'s own instructions, so it can't take a system prompt. Clear this client's system prompt or choose another client.`;
 }
 
 /**
@@ -605,6 +638,12 @@ export function checkHarnessRuntimeAvailable(args: {
    */
   reasoningEffort?: ModelReasoningEffort;
   /**
+   * The host's system prompt, when the caller has it. Refused with
+   * `setting-unsupported` for a runtime that can't take one. Absent ⇒ not
+   * checked here; the turn still refuses it.
+   */
+  systemPrompt?: string;
+  /**
    * The turn's saved model selection, when it has one. A `source: 'org'`
    * selection naming a connection that serves this harness's API is
    * admitted on the organization's own key instead of `model-not-hosted`;
@@ -698,6 +737,13 @@ export function checkHarnessRuntimeAvailable(args: {
   });
   if (effortRefusal) {
     return { ok: false, kind: "setting-unsupported", reason: effortRefusal };
+  }
+  const promptRefusal = harnessSystemPromptRefusalReason({
+    adapter,
+    systemPrompt: args.systemPrompt,
+  });
+  if (promptRefusal) {
+    return { ok: false, kind: "setting-unsupported", reason: promptRefusal };
   }
 
   // There is no MCP gate. Every adapter delivers the host's selected servers

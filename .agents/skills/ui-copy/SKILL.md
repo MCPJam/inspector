@@ -19,6 +19,11 @@ For errors, `DESIGN.md`'s **Errors** section is authoritative. Apply
 recovery action and preserved input, not just the string. The patterns below
 also apply to non-error copy; they do not replace the error standard.
 
+The SDK error catalog stores titles, explanations, causes and next steps in
+separate fields. When reviewing a changed field on its own, apply the patterns
+it exhibits and leave recovery to the surrounding error review if the next
+steps or action aren't in view.
+
 **Detect.** For each string, name every pattern below that applies, quote the
 string, and give the fix in a few words. Do not rewrite unasked. A string with
 no pattern is fine as it is; terse labels are not slop.

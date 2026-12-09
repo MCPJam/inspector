@@ -83,8 +83,9 @@ export function CasePreviewPane({
                 <span className="rounded-full bg-muted px-1.5 py-px text-[10px] font-medium tabular-nums text-muted-foreground">
                   {runsCount}
                 </span>
-              ) : runsDotClass ? (
-                <span className={runsDotClass} />
+              ) : null}
+              {runsDotClass ? (
+                <span className={runsDotClass} aria-hidden />
               ) : null}
             </button>
           </div>

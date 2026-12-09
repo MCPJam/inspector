@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useClaudeCodeHostEnabled } from "./useClaudeCodeHostEnabled";
 import { useCodexHostEnabled } from "./useCodexHostEnabled";
 import { useCopilotCliEnabled } from "./useCopilotCliEnabled";

@@ -5,6 +5,7 @@ import {
   resolveTurnBuiltInToolIds,
   resolveWorkspaceToolApproval,
 } from "../built-in-tool-policy";
+import { operationFeature } from "@mcpjam/sdk/platform";
 import { MCPJAM_TOOL_IDS } from "../mcpjam";
 
 // A workspace READ and two workspace WRITES (one catalog-gated, one the
@@ -21,14 +22,18 @@ function resolve(overrides: Partial<ResolveArgs>) {
   const loadProjectAccess = vi.fn(
     overrides.loadProjectAccess ?? (async () => ({ projectRole: "admin" })),
   );
+  const loadOrganizationFeatures = vi.fn(
+    overrides.loadOrganizationFeatures ?? (async () => ({})),
+  );
   const result = resolveTurnBuiltInToolIds({
     requested: ["web_search"],
     configuration: null,
     workspaceToolsBarred: false,
     ...overrides,
     loadProjectAccess,
+    loadOrganizationFeatures,
   });
-  return { result, loadProjectAccess };
+  return { result, loadProjectAccess, loadOrganizationFeatures };
 }
 
 describe("isKnownBuiltInToolId", () => {
@@ -256,6 +261,65 @@ describe("resolveTurnBuiltInToolIds", () => {
       loadProjectAccess: async () => ({ projectRole: null }),
     });
     expect((await result).ids).toEqual([READ]);
+  });
+});
+
+describe("a beta's workspace tools (KES-1104)", () => {
+  // A read that belongs to a beta, found rather than named so the test
+  // follows the SDK's table.
+  const BETA_READ = MCPJAM_TOOL_IDS.find(
+    (id) =>
+      operationFeature(id) !== null &&
+      applyBuiltInToolPolicy({
+        requested: [id],
+        workspaceToolsBarred: false,
+        access: { projectRole: null },
+        features: { [String(operationFeature(id))]: true },
+      }).ids?.includes(id),
+  );
+  const feature = String(operationFeature(BETA_READ ?? ""));
+  const withOrganization = async () => ({
+    projectRole: "admin",
+    organizationId: "org_a",
+  });
+
+  it("offers it only where the project's organization has the beta", async () => {
+    expect(BETA_READ).toBeDefined();
+    const without = resolve({
+      requested: [READ, BETA_READ!],
+      loadProjectAccess: withOrganization,
+    });
+    expect((await without.result).ids).toEqual([READ]);
+    expect((await without.result).dropped).toEqual([
+      { id: BETA_READ, reason: "feature_unavailable" },
+    ]);
+    expect(without.loadOrganizationFeatures).toHaveBeenCalledWith("org_a");
+
+    const withBeta = resolve({
+      requested: [READ, BETA_READ!],
+      loadProjectAccess: withOrganization,
+      loadOrganizationFeatures: async () => ({ [feature]: true }),
+    });
+    expect((await withBeta.result).ids).toEqual([READ, BETA_READ]);
+  });
+
+  it("drops it when the organization's features can't be read", async () => {
+    const { result } = resolve({
+      requested: [READ, BETA_READ!],
+      loadProjectAccess: withOrganization,
+      loadOrganizationFeatures: async () => {
+        throw new Error("report unavailable");
+      },
+    });
+    expect((await result).ids).toEqual([READ]);
+  });
+
+  it("drops it, without asking, when the project names no organization", async () => {
+    const { result, loadOrganizationFeatures } = resolve({
+      requested: [READ, BETA_READ!],
+    });
+    expect((await result).ids).toEqual([READ]);
+    expect(loadOrganizationFeatures).not.toHaveBeenCalled();
   });
 });
 
