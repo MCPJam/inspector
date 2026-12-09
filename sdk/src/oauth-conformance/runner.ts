@@ -421,7 +421,7 @@ export function deriveOAuthRunOutcome(input: {
   }
   const verdict = decideConformanceOutcome(
     input.steps
-      .filter((step) => !PENDING_OAUTH_CHECK_IDS.has(step.step))
+      .filter((step) => !step.pending)
       .map((step) => ({
         id: step.step,
         status: step.status,
@@ -454,7 +454,7 @@ function buildSummary(
       (step) =>
         step.status === "skipped" &&
         step.skipReason === "could-not-run" &&
-        !PENDING_OAUTH_CHECK_IDS.has(step.step),
+        !step.pending,
     );
     return `OAuth conformance incomplete for ${config.serverUrl}: ${unrun.length} applicable step(s) could not run (${unrun
       .map((step) => step.step)
@@ -462,7 +462,7 @@ function buildSummary(
   }
 
   const firstFailure = steps.find(
-    (step) => step.status === "failed" && !PENDING_OAUTH_CHECK_IDS.has(step.step),
+    (step) => step.status === "failed" && !step.pending,
   );
   if (!firstFailure) {
     return `OAuth conformance failed for ${config.serverUrl}`;
@@ -1346,6 +1346,9 @@ export class OAuthConformanceTest {
           [],
           grade.error,
         ),
+        ...(PENDING_OAUTH_CHECK_IDS.has(AUTHORIZATION_RESPONSE_SINGLE_CODE)
+          ? { pending: true }
+          : {}),
         ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
       });
     }

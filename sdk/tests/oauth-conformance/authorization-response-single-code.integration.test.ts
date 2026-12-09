@@ -42,6 +42,7 @@ describe("S091: one code in the OAuth authorization response", () => {
       }).run();
       const checks = result.steps.filter((step) => step.step === checkId);
       expect(checks).toHaveLength(1);
+      expect(checks[0]?.pending).toBe(true);
       expect(checks[0]?.status).toBe(status);
       expect(checks[0]?.skipReason).toBe(skipReason);
       if (response === "duplicate") {

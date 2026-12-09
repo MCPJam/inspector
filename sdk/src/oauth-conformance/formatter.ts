@@ -1,4 +1,3 @@
-import { PENDING_OAUTH_CHECK_IDS } from "../conformance-profile.js";
 import type {
   ConformanceResult,
   OAuthConformanceSuiteResult,
@@ -159,13 +158,13 @@ function summarizeBody(
 
 function findFailureStep(result: ConformanceResult): StepResult | undefined {
   return result.steps.find(
-    (step) => step.status === "failed" && !PENDING_OAUTH_CHECK_IDS.has(step.step),
+    (step) => step.status === "failed" && !step.pending,
   );
 }
 
 function findUnscoredFailures(result: ConformanceResult): StepResult[] {
   return result.steps.filter(
-    (step) => step.status === "failed" && PENDING_OAUTH_CHECK_IDS.has(step.step),
+    (step) => step.status === "failed" && step.pending,
   );
 }
 

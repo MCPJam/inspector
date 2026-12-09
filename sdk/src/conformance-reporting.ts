@@ -9,7 +9,7 @@ import {
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,
-  pendingOAuthCheckIds,
+  scorableOAuthIds,
   type ConformanceScore,
 } from "./conformance-score.js";
 import { deepJsonSafe } from "./json-safe.js";
@@ -344,7 +344,7 @@ function reportCaseFromOAuthStep(
     category: "oauth",
     status: step.status,
     ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-    ...(unscoredIds?.has(step.step) ? { pending: true } : {}),
+    ...(step.pending || unscoredIds?.has(step.step) ? { pending: true } : {}),
     durationMs: step.durationMs,
     description: step.summary,
     ...(step.error?.message ? { error: step.error.message } : {}),
@@ -725,14 +725,16 @@ function createOAuthReport(
   result: OAuthConformanceResult | OAuthConformanceSuiteResult,
   options?: OAuthReportOptions
 ): ConformanceReport {
-  const unscoredIds = pendingOAuthCheckIds(options?.oauthUnscoredCheckIds);
+  const unscoredIds = new Set(scorableOAuthIds(options?.oauthUnscoredCheckIds));
   const scoreOptions = { unscoredCheckIds: options?.oauthUnscoredCheckIds };
+  const hasCallerExclusions = (flow: OAuthConformanceResult) =>
+    flow.steps.some((step) => !step.pending && unscoredIds.has(step.step));
   if ("results" in result) {
     const scores = result.results.map((entry) =>
       scoreFromOAuthResult(entry, scoreOptions)
     );
     const verdicts = result.results.map((entry, index) =>
-      oauthVerdict(entry, scores[index]!, scores[index]!.pending > 0)
+      oauthVerdict(entry, scores[index]!, hasCallerExclusions(entry))
     );
     const outcome = suiteOutcomeFields(verdicts);
     return {
@@ -741,7 +743,7 @@ function createOAuthReport(
       name: result.name,
       // From the published outcome, which reads a not-applicable flow as
       // passed even though the flow's own `passed` is false.
-      passed: scores.some((score) => score.pending > 0)
+      passed: result.results.some(hasCallerExclusions)
         ? outcome.outcome === "passed"
         : result.passed,
       ...outcome,
@@ -767,7 +769,7 @@ function createOAuthReport(
   }
 
   const score = scoreFromOAuthResult(result, scoreOptions);
-  const verdict = oauthVerdict(result, score, score.pending > 0);
+  const verdict = oauthVerdict(result, score, hasCallerExclusions(result));
   return {
     schemaVersion: 1,
     kind: "oauth-conformance",

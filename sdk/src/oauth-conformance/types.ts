@@ -310,6 +310,8 @@ export type OAuthRunOutcome =
   | "not-applicable";
 
 export interface StepResult {
+  /** This run recorded the finding without counting it toward the verdict. */
+  pending?: true;
   intrusiveness?: "active" | "passive";
   step: ConformanceStepId;
   title: string;
