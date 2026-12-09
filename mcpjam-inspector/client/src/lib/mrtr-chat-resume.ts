@@ -168,7 +168,11 @@ function codedError(code: string): Error {
  */
 export function createMrtrResumeOutcomes() {
   const pending = new Map<string, (error?: unknown) => void>();
-  let turnError: unknown;
+  /**
+   * How each tracked turn ended, oldest first. `useChat` reports `onError` and
+   * `onFinish` before that turn's send resolves, so they belong to the oldest.
+   */
+  const running: { error?: unknown; aborted: boolean }[] = [];
   /** The tool call resolved (`outcome`), or asked for its next round. */
   const settle = (toolCallId: string, outcome?: MrtrContinuationOutcome) =>
     pending.get(toolCallId)?.(
@@ -180,38 +184,45 @@ export function createMrtrResumeOutcomes() {
     settle,
     /** The running turn's stream error, from `useChat`'s `onError`. */
     fail(error: unknown) {
-      turnError = error;
+      if (running[0]) running[0].error = error;
     },
-    track(
-      toolCallId: string,
-      turn: () => Promise<unknown>,
-      /** Whether the turn that just ended was aborted (`onFinish`'s `isAbort`). */
-      aborted: () => boolean,
-    ): Promise<unknown> {
-      turnError = undefined;
-      const applied = new Promise<unknown>((resolve) =>
-        pending.set(toolCallId, (error) => {
-          pending.delete(toolCallId);
-          resolve(error);
-        }),
-      );
+    /** The running turn ended, from `useChat`'s `onFinish`. */
+    finish(isAbort: boolean) {
+      if (running[0]) running[0].aborted = isAbort;
+    },
+    track(toolCallId: string, send: () => Promise<unknown>): Promise<unknown> {
+      const ended: { error?: unknown; aborted: boolean } = { aborted: false };
+      running.push(ended);
+      let resolveApplied!: (error?: unknown) => void;
+      const applied = new Promise<unknown>((resolve) => {
+        resolveApplied = resolve;
+      });
+      // A later round reuses the tool call id, so settle and remove only
+      // this registration.
+      const resolveOwn = (error?: unknown) => {
+        if (pending.get(toolCallId) === resolveOwn) pending.delete(toolCallId);
+        resolveApplied(error);
+      };
+      pending.set(toolCallId, resolveOwn);
       const failed = (error: unknown) =>
-        pending.get(toolCallId)?.(
+        resolveOwn(
           // A failed resume streams its error code as the error's text.
           error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message)
             ? codedError(error.message)
             : error,
         );
-      void turn().then(
-        () =>
-          failed(
-            turnError ??
-              (aborted()
-                ? new DOMException("The operation was aborted.", "AbortError")
-                : codedError("refused")),
-          ),
-        failed,
-      );
+      void send()
+        .finally(() => running.splice(running.indexOf(ended), 1))
+        .then(
+          () =>
+            failed(
+              ended.error ??
+                (ended.aborted
+                  ? new DOMException("The operation was aborted.", "AbortError")
+                  : codedError("refused")),
+            ),
+          failed,
+        );
       return applied;
     },
   };

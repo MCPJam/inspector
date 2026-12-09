@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { UIMessage } from "@ai-sdk/react";
 import {
   buildMrtrChatResumeBody,
+  createMrtrResumeOutcomes,
   findUnresolvedMrtrToolCallId,
 } from "../mrtr-chat-resume";
 
@@ -126,5 +127,60 @@ describe("buildMrtrChatResumeBody", () => {
         responses: { branch: { action: "decline" } },
       },
     });
+  });
+});
+
+describe("createMrtrResumeOutcomes", () => {
+  it("leaves the next round on the same tool call pending when the earlier turn ends", async () => {
+    const outcomes = createMrtrResumeOutcomes();
+    let endFirst!: () => void;
+    const first = outcomes.track(
+      "call-1",
+      () => new Promise<void>((resolve) => (endFirst = resolve)),
+    );
+    outcomes.settle("call-1");
+    await expect(first).resolves.toBeUndefined();
+
+    let next = "pending";
+    const second = outcomes.track("call-1", () => new Promise<void>(() => {}));
+    void second.then(() => (next = "settled"));
+    endFirst();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(next).toBe("pending");
+
+    outcomes.settle("call-1");
+    await expect(second).resolves.toBeUndefined();
+  });
+
+  it("credits each turn's end to its own round", async () => {
+    const outcomes = createMrtrResumeOutcomes();
+    let endFirst!: () => void;
+    const first = outcomes.track(
+      "call-1",
+      () => new Promise<void>((resolve) => (endFirst = resolve)),
+    );
+    let endSecond!: () => void;
+    const second = outcomes.track(
+      "call-1",
+      () => new Promise<void>((resolve) => (endSecond = resolve)),
+    );
+    outcomes.finish(true);
+    endFirst();
+    await expect(first).resolves.toMatchObject({ name: "AbortError" });
+
+    outcomes.finish(false);
+    endSecond();
+    await expect(second).resolves.toMatchObject({ code: "refused" });
+  });
+
+  it("withdraws an aborted turn and refuses one that ends without applying", async () => {
+    const outcomes = createMrtrResumeOutcomes();
+    const stopped = outcomes.track("call-1", async () => outcomes.finish(true));
+    await expect(stopped).resolves.toMatchObject({ name: "AbortError" });
+    const skipped = outcomes.track("call-1", async () =>
+      outcomes.finish(false),
+    );
+    await expect(skipped).resolves.toMatchObject({ code: "refused" });
   });
 });

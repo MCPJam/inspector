@@ -4752,6 +4752,7 @@ export function useChatSession(
     onFinish: ({ isAbort, message, finishReason }) => {
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
+      mrtrResumeOutcomes.finish(isAbort);
       disposeLocalElicitationOwners(chatSessionId);
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
@@ -5473,7 +5474,6 @@ export function useChatSession(
             applied: mrtrResumeOutcomes.track(
               round.pluginModelOperation.toolCallId,
               () => baseSendMessage(undefined, { body }),
-              () => turnAbortedRef.current,
             ),
           };
         }

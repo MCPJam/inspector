@@ -421,8 +421,9 @@ describe("useChatSession hosted MRTR", () => {
         previews: false,
       },
     };
+    let hook: Awaited<ReturnType<typeof renderChatSession>>;
     async function answerOwnedRound() {
-      await renderChatSession();
+      hook = await renderChatSession();
       act(() => {
         mockState.chatOnData?.(mrtrPart(inputRequired(owned)));
       });
@@ -501,6 +502,8 @@ describe("useChatSession hosted MRTR", () => {
           message: { id: "reply" },
           finishReason: isAbort ? "other" : "stop",
         });
+        // A ready-transition effect consumes the flag before the send resolves.
+        hook.result.current.consumeTurnAborted();
       }) as never);
 
     it("is withdrawn, not failed, when the resumed turn is stopped", async () => {
