@@ -7,7 +7,10 @@ import { toast } from "@/lib/toast";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
 import { SettingsSection } from "../setting/SettingsSection";
-import { CreateApiKeyDialog } from "./api-keys/CreateApiKeyDialog";
+import {
+  CreateApiKeyDialog,
+  type CreateApiKeyOrganization,
+} from "./api-keys/CreateApiKeyDialog";
 import { RevealOnceDialog } from "./api-keys/RevealOnceDialog";
 import { RevokeApiKeyDialog } from "./api-keys/RevokeApiKeyDialog";
 import { OrganizationApiKeyPolicyCard } from "../organization/OrganizationApiKeyPolicyCard";
@@ -30,14 +33,14 @@ import { SettingsStatePanel } from "./SettingsStatePanel";
  * `sk_…` key. That means visiting this page over a session JWT is the
  * only way to mint/revoke — there is no privilege escalation path here.
  *
- * With `organizationId` it is the organization inventory instead: every key
+ * With `organization` it is the organization inventory instead: every key
  * bound to that org, who minted it, when it expires, and — for owners and
  * admins, who are the only ones the server lets load it — a revoke action on
  * each, plus the org's setting for who may create keys.
  */
 interface ApiKeysRouteProps {
-  organizationId?: string;
-  /** Owner or admin of `organizationId`; enables the key creation setting. */
+  organization?: CreateApiKeyOrganization;
+  /** Owner or admin of the organization. */
   isAdmin?: boolean;
 }
 
@@ -86,9 +89,10 @@ function KeyExpiry({ expiresAt }: { expiresAt?: string | null }) {
 }
 
 export function ApiKeysRoute({
-  organizationId,
+  organization,
   isAdmin = false,
 }: ApiKeysRouteProps = {}) {
+  const organizationId = organization?._id;
   const [createOpen, setCreateOpen] = useState(false);
   const [revealValue, setRevealValue] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApiKey | null>(null);
@@ -98,6 +102,8 @@ export function ApiKeysRoute({
   // user: the key-management API rejects guest sessions outright.
   const { user, signIn, isLoading: isAuthLoading } = useInspectorAuth();
   const isSignedIn = Boolean(user);
+  const currentUserName =
+    [user?.firstName, user?.lastName].filter(Boolean).join(" ") || user?.email;
   const { sortedOrganizations, isLoading: orgsLoading } =
     useOrganizationQueries({ isAuthenticated });
 
@@ -134,9 +140,11 @@ export function ApiKeysRoute({
       setCreateOpen(false);
       setRevealValue(created.value);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Failed to create API key";
-      toast.error(message);
+      if (!organization) {
+        const message =
+          error instanceof Error ? error.message : "Failed to create API key";
+        toast.error(message);
+      }
       throw error;
     }
   };
@@ -241,6 +249,13 @@ export function ApiKeysRoute({
       )}
       <SettingsSection
         title={organizationId ? "Organization keys" : "Your keys"}
+        action={
+          organization && isAdmin ? (
+            <Button variant="contrast" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-4" aria-hidden /> Create API key
+            </Button>
+          ) : null
+        }
       >
         {loading ? (
           <div className="flex items-center justify-center px-4 py-8 text-sm text-muted-foreground">
@@ -305,10 +320,18 @@ export function ApiKeysRoute({
       </SettingsSection>
 
       <CreateApiKeyDialog
-        open={createOpen}
+        open={createOpen && (!organization || isAdmin)}
         onOpenChange={setCreateOpen}
         isCreating={isCreating}
         organizations={sortedOrganizations}
+        reviewScope={
+          organization
+            ? {
+                organization,
+                owner: currentUserName ? `${currentUserName} (you)` : "You",
+              }
+            : undefined
+        }
         orgsLoading={orgsLoading}
         onCreate={handleCreate}
       />

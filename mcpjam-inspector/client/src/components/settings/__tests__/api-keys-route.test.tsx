@@ -1,18 +1,25 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiKeysRoute } from "../ApiKeysRoute";
+import type { ApiKey } from "@/lib/apis/web/api-keys";
+
 const state = vi.hoisted(() => ({
-  keys: [] as any[],
+  keys: [] as ApiKey[],
   error: null as string | null,
   truncated: false,
   revoke: vi.fn(),
+  create: vi.fn(),
+  canMint: true,
 }));
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
 }));
 vi.mock("@workos-inc/authkit-react", () => ({
-  useAuth: () => ({ user: { id: "user-1" }, isLoading: false }),
+  useAuth: () => ({
+    user: { id: "user-1", firstName: "Alex", lastName: "Rivera" },
+    isLoading: false,
+  }),
 }));
 vi.mock("@/lib/app-navigation", () => ({ useAppNavigate: () => vi.fn() }));
 vi.mock("@/hooks/useOrganizations", () => ({
@@ -25,9 +32,14 @@ vi.mock("@/hooks/useApiKeys", () => ({
   useApiKeys: () => ({
     ...state,
     loading: false,
-    create: vi.fn(),
     isCreating: false,
     isRevoking: false,
+  }),
+}));
+vi.mock("@/hooks/useApiKeyMintEligibility", () => ({
+  useApiKeyMintEligibility: () => ({
+    mintAllowed: state.canMint,
+    mintMinimumRole: "admin",
   }),
 }));
 const policyHook = vi.hoisted(() => ({ throws: null as Error | null }));
@@ -50,12 +62,15 @@ vi.mock("../SettingsPageShell", () => ({
 vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ORG = { _id: "org-a", name: "Acme" };
 
 beforeEach(() => {
   policyHook.throws = null;
   state.error = null;
   state.truncated = false;
   state.revoke = vi.fn().mockResolvedValue(undefined);
+  state.create.mockReset();
+  state.canMint = true;
   state.keys = [
     {
       id: "key-a",
@@ -79,15 +94,15 @@ describe("API key scope views", () => {
       screen.queryByTestId("org-api-key-policy-card"),
     ).not.toBeInTheDocument();
   });
-  it("shows user attribution and a revoke control, but no create, in organization settings", () => {
-    render(<ApiKeysRoute organizationId="org-a" isAdmin />);
+  it("shows user attribution and key controls for organization admins", () => {
+    render(<ApiKeysRoute organization={ORG} isAdmin />);
     expect(screen.getByText("Alex · alex@example.com")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Revoke CI" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Create API key" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Create API key" }),
+    ).toBeInTheDocument();
     expect(screen.getByTestId("org-api-key-policy-card")).toBeInTheDocument();
   });
   it("still lists keys against a backend that has not shipped the key creation setting", () => {
@@ -95,7 +110,7 @@ describe("API key scope views", () => {
       "[CONVEX Q(orgApiKeyPolicy:getOrgApiKeyPolicy)] Could not find public function for 'orgApiKeyPolicy:getOrgApiKeyPolicy'",
     );
     vi.spyOn(console, "debug").mockImplementation(() => {});
-    render(<ApiKeysRoute organizationId="org-a" isAdmin />);
+    render(<ApiKeysRoute organization={ORG} isAdmin />);
 
     expect(
       screen.queryByTestId("org-api-key-policy-card"),
@@ -105,18 +120,105 @@ describe("API key scope views", () => {
   it("does not present a failed fetch as an empty key list", () => {
     state.keys = [];
     state.error = "Only organization owners and admins can view API keys.";
-    render(<ApiKeysRoute organizationId="org-a" />);
+    render(<ApiKeysRoute organization={ORG} />);
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Only organization owners",
     );
     expect(screen.queryByText(/No API keys yet/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create API key" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("organization key creation", () => {
+  it("reviews the draft before creating, preserves edits on Back, and reveals once", async () => {
+    const user = userEvent.setup();
+    const value = "example-one-time-value";
+    state.create.mockResolvedValue({ ...state.keys[0], value });
+    render(<ApiKeysRoute organization={ORG} isAdmin />);
+    await user.click(screen.getByRole("button", { name: "Create API key" }));
+    const form = within(
+      screen.getByRole("dialog", { name: "Create an API key for Acme" }),
+    );
+    expect(form.queryByLabelText("Organization")).not.toBeInTheDocument();
+    expect(form.getByLabelText("Expires after")).toHaveTextContent("90 days");
+    await user.type(form.getByLabelText("Name"), "New key");
+    await user.click(form.getByLabelText("Expires after"));
+    await user.click(
+      screen.getByRole("option", { name: "30 days", exact: true }),
+    );
+    await user.click(form.getByRole("button", { name: "Review key" }));
+    expect(state.create).not.toHaveBeenCalled();
+
+    const review = within(screen.getByRole("dialog", { name: "Review API key" }));
+    expect(review.getByText("New key")).toBeInTheDocument();
+    expect(review.getByText("Acme")).toBeInTheDocument();
+    expect(review.getByText("Alex Rivera (you)")).toBeInTheDocument();
+    expect(review.getByText("30 days")).toBeInTheDocument();
+    expect(review.getByRole("button", { name: "Create key" })).toHaveFocus();
+    await user.click(review.getByRole("button", { name: "Back" }));
+    expect(form.getByLabelText("Name")).toHaveValue("New key");
+    expect(form.getByLabelText("Name")).toHaveFocus();
+    expect(form.getByLabelText("Expires after")).toHaveTextContent("30 days");
+    await user.click(form.getByRole("button", { name: "Review key" }));
+    await user.click(review.getByRole("button", { name: "Create key" }));
+
+    expect(state.create).toHaveBeenCalledExactlyOnceWith({
+      name: "New key",
+      organizationId: ORG._id,
+      expiresInDays: 30,
+    });
+    const reveal = await screen.findByRole("dialog", {
+      name: "Copy your API key",
+    });
+    expect(within(reveal).getByText(value)).toBeInTheDocument();
+    await user.click(
+      within(reveal).getByRole("button", { name: "I've saved it" }),
+    );
+    expect(screen.queryByText(value)).not.toBeInTheDocument();
+  });
+
+  it("keeps the draft after failure and retries the same request", async () => {
+    const user = userEvent.setup();
+    state.create
+      .mockRejectedValueOnce(new Error("Connection lost"))
+      .mockResolvedValueOnce({
+        ...state.keys[0],
+        value: "example-one-time-value",
+      });
+    render(<ApiKeysRoute organization={ORG} isAdmin />);
+    await user.click(screen.getByRole("button", { name: "Create API key" }));
+    await user.type(screen.getByLabelText("Name"), "New key");
+    await user.click(screen.getByRole("button", { name: "Review key" }));
+    await user.click(screen.getByRole("button", { name: "Create key" }));
+    const review = within(screen.getByRole("dialog", { name: "Review API key" }));
+    expect(review.getByText("New key")).toBeInTheDocument();
+    await user.click(review.getByRole("button", { name: /retry|try again/i }));
+    expect(state.create.mock.calls).toEqual([
+      [{ name: "New key", organizationId: ORG._id, expiresInDays: 90 }],
+      [{ name: "New key", organizationId: ORG._id, expiresInDays: 90 }],
+    ]);
+    expect(
+      await screen.findByRole("dialog", { name: "Copy your API key" }),
+    ).toBeInTheDocument();
+  });
+
+  it("blocks review when the organization policy denies creation", async () => {
+    state.canMint = false;
+    const user = userEvent.setup();
+    render(<ApiKeysRoute organization={ORG} isAdmin />);
+    await user.click(screen.getByRole("button", { name: "Create API key" }));
+    await user.type(screen.getByLabelText("Name"), "New key");
+    expect(screen.getByRole("button", { name: "Review key" })).toBeDisabled();
+    expect(state.create).not.toHaveBeenCalled();
   });
 });
 
 describe("organization key revoke", () => {
   it("names the owner and revokes the key once its name is typed", async () => {
     const user = userEvent.setup();
-    render(<ApiKeysRoute organizationId="org-a" isAdmin />);
+    render(<ApiKeysRoute organization={ORG} isAdmin />);
 
     await user.click(screen.getByRole("button", { name: "Revoke CI" }));
     const dialog = await screen.findByRole("dialog");
@@ -139,7 +241,7 @@ describe("organization key revoke", () => {
         owner: null,
       },
     ];
-    render(<ApiKeysRoute organizationId="org-a" isAdmin />);
+    render(<ApiKeysRoute organization={ORG} isAdmin />);
 
     expect(screen.getByText("Unnamed key")).toBeInTheDocument();
     expect(
@@ -163,7 +265,7 @@ describe("organization key revoke", () => {
 
   it("warns when the organization has more keys than the page lists", () => {
     state.truncated = true;
-    render(<ApiKeysRoute organizationId="org-a" isAdmin />);
+    render(<ApiKeysRoute organization={ORG} isAdmin />);
 
     expect(screen.getByTestId("api-keys-truncated")).toHaveTextContent(
       "more API keys than this page can list",
@@ -171,7 +273,7 @@ describe("organization key revoke", () => {
   });
 
   it("does not warn about truncation for a complete list", () => {
-    render(<ApiKeysRoute organizationId="org-a" isAdmin />);
+    render(<ApiKeysRoute organization={ORG} isAdmin />);
 
     expect(screen.queryByTestId("api-keys-truncated")).not.toBeInTheDocument();
   });
