@@ -218,7 +218,10 @@ export function createMrtrResumeOutcomes() {
             failed(
               ended.error ??
                 (ended.aborted
-                  ? new DOMException("The operation was aborted.", "AbortError")
+                  ? new DOMException(
+                      "Chat resume stopped. Send your message again to continue.",
+                      "AbortError",
+                    )
                   : codedError("refused")),
             ),
           failed,
