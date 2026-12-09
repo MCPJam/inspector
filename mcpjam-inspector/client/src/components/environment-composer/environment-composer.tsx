@@ -45,7 +45,8 @@ import {
   type TargetBudgetContext,
 } from "@/components/environment-composer/environment-stack";
 import { useHostList } from "@/hooks/useClients";
-import { useHostHarnessTargets } from "@/hooks/use-host-harness-targets";
+import { useHostDetails } from "@/hooks/use-host-harness-targets";
+import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { useSandboxImagesEnabled } from "@/hooks/useSandboxImagesEnabled";
 import { useModelMatrixCapability } from "@/hooks/use-model-matrix-capability";
 import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
@@ -114,7 +115,7 @@ export function EnvironmentComposer({
   environmentPickerFooter,
   className,
   slots = DEFAULT_COMPOSER_SLOTS,
-  clientDefaultLabel,
+  clientDefaultHostId,
   emptyServerLabel = "Servers · client default",
   serverOptional = true,
   environmentsVocabulary = "environment",
@@ -137,12 +138,8 @@ export function EnvironmentComposer({
    * so they cannot silently shed their override.
    */
   slots?: readonly ComposerSlot[];
-  /**
-   * Inherited model id (or display name) for the Client-defaults row. When
-   * omitted, the strip derives it from the selected clients: one shared
-   * modelId becomes the pill label; mixed or missing models stay generic.
-   */
-  clientDefaultLabel?: string | null;
+  /** Client whose inherited model the composer is previewing. */
+  clientDefaultHostId?: string;
   /** Empty-state label for the servers pill; a surface that REQUIRES one must say so. */
   emptyServerLabel?: string;
   /** `false` where submit gates on a server: the clear would only empty a field the form refuses. */
@@ -206,12 +203,20 @@ export function EnvironmentComposer({
   // The harness each selected client runs, so the models slot can disable the
   // models none of them can run (with the reason) instead of offering a pair
   // the run admission will refuse.
-  const harnessByHost = useHostHarnessTargets(
-    modelsEnabled ? value.stack.hostIds : [],
+  const previewHostId = clientDefaultHostId ??
+    (value.stack.hostIds.length === 1 ? value.stack.hostIds[0] : undefined);
+  const hostDetails = useHostDetails(
+    modelsEnabled && previewHostId
+      ? [...value.stack.hostIds, previewHostId]
+      : modelsEnabled ? value.stack.hostIds : [],
   );
+  const previewHost = previewHostId ? hostDetails[previewHostId] : undefined;
   const harnessTargets = useMemo(
-    () => value.stack.hostIds.map((hostId) => harnessByHost[hostId]),
-    [harnessByHost, value.stack.hostIds],
+    () => value.stack.hostIds.map((hostId) => {
+      const host = hostDetails[hostId];
+      return host && !(host instanceof Error) ? harnessTargetOfHost(host) : undefined;
+    }),
+    [hostDetails, value.stack.hostIds],
   );
   // `slots` NARROWS, never widens: a slot must be both asked for by the caller
   // AND allowed by its flag. Omitting `slots` keeps DEFAULT_COMPOSER_SLOTS, so
@@ -314,7 +319,10 @@ export function EnvironmentComposer({
     testIdPrefix ? `${testIdPrefix}-${suffix}` : undefined;
   const choiceCount = modelChoiceCount(value.stack.modelSelection);
   const inheritedClientDefaultLabel = useMemo(() => {
-    if (clientDefaultLabel) return clientDefaultLabel;
+    if (clientDefaultHostId) {
+      const previewModel = hosts.find((host) => host.hostId === clientDefaultHostId)?.modelId;
+      if (previewModel) return previewModel;
+    }
     const selected = new Set(value.stack.hostIds);
     const modelIds = [
       ...new Set(
@@ -324,7 +332,7 @@ export function EnvironmentComposer({
       ),
     ];
     return modelIds.length === 1 ? modelIds[0] : null;
-  }, [clientDefaultLabel, hosts, value.stack.hostIds]);
+  }, [clientDefaultHostId, hosts, value.stack.hostIds]);
   const budget: TargetBudgetContext = {
     hostCount: value.stack.hostIds.length,
     choiceCount,
@@ -519,6 +527,7 @@ export function EnvironmentComposer({
         inModal={inModal}
         budget={budget}
         clientDefaultLabel={inheritedClientDefaultLabel}
+        clientDefaultHost={previewHost instanceof Error ? undefined : previewHost ?? undefined}
         harnessTargets={harnessTargets}
       />
     ) : null,

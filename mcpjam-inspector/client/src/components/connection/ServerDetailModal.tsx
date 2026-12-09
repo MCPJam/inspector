@@ -44,6 +44,7 @@ export type { ServerDetailTab } from "./hooks/use-server-detail-controller";
 interface ServerDetailModalProps extends ServerDetailControllerOptions {
   /** A project server; see {@link PluginServerDetailModalProps} for a plugin's. */
   plugin?: undefined;
+  trigger?: HTMLElement | null;
   /** Project default XAA test identity — shown as override placeholders. */
   projectXaaDefaultIdentity?: { subject: string; email: string } | null;
 }
@@ -205,6 +206,7 @@ function PluginServerDetailModal({
 
 function ProjectServerDetailModal({
   onClose,
+  trigger,
   projectXaaDefaultIdentity = null,
   ...options
 }: ServerDetailModalProps) {
@@ -246,7 +248,13 @@ function ProjectServerDetailModal({
         // keeps the dialog off both screen edges below 640px.
         className="notranslate sm:max-w-2xl max-h-[85vh] flex flex-col outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0"
         onOpenAutoFocus={(event) => {
-          event.preventDefault();
+          if (!trigger) event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (trigger?.isConnected) {
+            event.preventDefault();
+            trigger.focus();
+          }
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
