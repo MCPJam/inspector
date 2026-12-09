@@ -13,6 +13,7 @@
  *   --no-refresh-tokens                issue access tokens only
  *   --no-refresh-rotation              a refresh returns the same refresh token
  *   --scope-on-every-request <scope>   refuse a token without it at connect too
+ *   --audience-tokens <enforced|unchecked>  JWT tokens; check (or ignore) their audience
  *   --tls-key <path> --tls-cert <path> serve HTTPS (PEM files). The OAuth suite
  *                                      needs https from 2025-06-18 on; trust a
  *                                      self-signed cert with NODE_EXTRA_CA_CERTS.
@@ -35,6 +36,7 @@ const { values } = parseArgs({
     "no-refresh-tokens": { type: "boolean", default: false },
     "no-refresh-rotation": { type: "boolean", default: false },
     "scope-on-every-request": { type: "string" },
+    "audience-tokens": { type: "string" },
     "tls-key": { type: "string" },
     "tls-cert": { type: "string" },
   },
@@ -66,6 +68,10 @@ const server = await startLazyAuthServer({
   rotateRefreshTokens: !values["no-refresh-rotation"],
   ...(values["scope-on-every-request"]
     ? { scopeOnEveryRequest: values["scope-on-every-request"] }
+    : {}),
+  ...(values["audience-tokens"] === "enforced" ||
+  values["audience-tokens"] === "unchecked"
+    ? { audienceTokens: values["audience-tokens"] }
     : {}),
   ...(tlsKey && tlsCert
     ? { tls: { key: readFileSync(tlsKey), cert: readFileSync(tlsCert) } }

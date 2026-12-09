@@ -188,6 +188,15 @@ export interface LazyAuthServerOptions {
    * gets `insufficientScopeStatus` at connect. Unset by default.
    */
   scopeOnEveryRequest?: string;
+  /**
+   * Issue JWT access tokens whose `aud` is the token's resource, let a
+   * refresh name another `resource` (the token is then issued for it), and
+   * check any presented token on every request: an invalid one gets `401`.
+   * `"enforced"` rejects a token issued for another resource; `"unchecked"`
+   * accepts it, as a server that ignores the audience. Unset by default:
+   * opaque tokens, and a refresh for another resource is refused.
+   */
+  audienceTokens?: "enforced" | "unchecked";
 }
 
 export interface LazyAuthServer {
@@ -487,6 +496,13 @@ function base64UrlSha256(value: string): string {
   return createHash("sha256").update(value).digest("base64url");
 }
 
+/** An unsigned JWT: only its claims matter, as this fixture keeps every token. */
+function unsignedJwt(claims: Record<string, unknown>): string {
+  const part = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "none", typ: "at+jwt" })}.${part(claims)}.`;
+}
+
 function opaqueToken(prefix: string): string {
   return `${prefix}_${randomBytes(24).toString("base64url")}`;
 }
@@ -572,6 +588,7 @@ export async function startLazyAuthServer(
   const insufficientScopeStatus = options.insufficientScopeStatus ?? 403;
   const issueRefreshTokens = options.issueRefreshTokens ?? true;
   const rotateRefreshTokens = options.rotateRefreshTokens ?? true;
+  const audienceTokens = options.audienceTokens;
   const endpointPath = transport === "sse" ? "/sse" : "/mcp";
   const authEnabled = mode !== "none";
 
@@ -596,7 +613,13 @@ export async function startLazyAuthServer(
     grant: Omit<AccessGrant, "expiresAt">,
     ttlSeconds = accessTokenTtlSeconds
   ): string {
-    const token = opaqueToken("lat");
+    const token = audienceTokens
+      ? unsignedJwt({
+          aud: grant.resource,
+          client_id: grant.clientId,
+          jti: randomUUID(),
+        })
+      : opaqueToken("lat");
     accessTokens.set(token, {
       ...grant,
       expiresAt: Date.now() + ttlSeconds * 1000,
@@ -611,7 +634,9 @@ export async function startLazyAuthServer(
     if (!grant) return undefined;
     if (grant.expiresAt <= Date.now()) return undefined;
     // Audience-restricted (RFC 8707): a token for another resource is invalid.
-    if (grant.resource !== resourceUrl) return undefined;
+    if (audienceTokens !== "unchecked" && grant.resource !== resourceUrl) {
+      return undefined;
+    }
     return grant;
   }
 
@@ -976,6 +1001,16 @@ export async function startLazyAuthServer(
     // A notification (no `id` member) gets no response: `202 Accepted`.
     if (!("id" in message)) return {};
     const id = requestId(message);
+
+    if (audienceTokens && token && !validGrant(token)) {
+      return {
+        http: {
+          status: 401,
+          wwwAuthenticate: `Bearer error="invalid_token", resource_metadata="${resourceMetadataUrl}"`,
+          body: { error: "invalid_token" },
+        },
+      };
+    }
 
     let outcome: HandlerOutcome;
     const everyRequest = options.scopeOnEveryRequest;
@@ -1466,6 +1501,8 @@ export async function startLazyAuthServer(
     }
 
     let grant: RefreshGrant;
+    // Set only by a refresh for another resource (`audienceTokens`).
+    let accessResource: string | undefined;
     // Set only when a refresh answers with the refresh token it was given.
     let reusedRefreshToken: string | undefined;
     if (grantType === "authorization_code") {
@@ -1531,7 +1568,9 @@ export async function startLazyAuthServer(
         return;
       }
       const resource = form.get("resource");
-      if (resource !== null && resource !== previous.resource) {
+      if (audienceTokens && resource !== null) {
+        accessResource = resource;
+      } else if (resource !== null && resource !== previous.resource) {
         tokenError(
           400,
           "invalid_target",
@@ -1572,7 +1611,7 @@ export async function startLazyAuthServer(
     const accessToken = issueAccessToken({
       clientId: grant.clientId,
       scopes: grant.scopes,
-      resource: grant.resource,
+      resource: accessResource ?? grant.resource,
     });
     let refreshToken: string | undefined = reusedRefreshToken;
     if (issueRefreshTokens && !refreshToken) {

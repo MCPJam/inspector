@@ -11,6 +11,7 @@ import {
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
   runRefreshTokenRotationCheck,
 } from "../../src/oauth-conformance/checks/oauth-refresh-rotation.js";
+import { FOREIGN_RESOURCE } from "../../src/oauth-conformance/checks/oauth-token-audience.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import { normalizeOAuthConformanceConfig } from "../../src/oauth-conformance/validation.js";
 import type { OAuthFlowState } from "../../src/oauth/state-machines/types.js";
@@ -153,9 +154,13 @@ function answering(body: unknown): TrackedRequestFn {
   });
 }
 
+/** This check's refreshes: not the token audience check's, for another server. */
 function refreshRequests(server: LazyAuthServer) {
   return server.requests.filter(
-    (r) => r.path === "/token" && r.oauth?.grantType === "refresh_token"
+    (r) =>
+      r.path === "/token" &&
+      r.oauth?.grantType === "refresh_token" &&
+      r.oauth.resource !== FOREIGN_RESOURCE
   );
 }
 
@@ -533,7 +538,11 @@ describe("OAuthConformanceTest with refresh token rotation", () => {
       // The refresh answer has a shorter lifetime and no token_type.
       const shortening: typeof fetch = async (input, init) => {
         const response = await fetchFn(input, init);
-        if (!String(init?.body ?? "").includes("grant_type=refresh_token")) {
+        const sent = String(init?.body ?? "");
+        if (
+          !sent.includes("grant_type=refresh_token") ||
+          sent.includes(encodeURIComponent(FOREIGN_RESOURCE))
+        ) {
           return response;
         }
         const body = await response.json();

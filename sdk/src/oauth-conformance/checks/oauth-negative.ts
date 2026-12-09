@@ -88,8 +88,10 @@ function buildTokenRequestHeaders(
   };
 }
 
-function buildInvalidTokenMcpRequest(
-  input: OAuthNegativeCheckInput,
+/** The run's authenticated MCP request, sent with `token` as the bearer token. */
+export function buildInvalidTokenMcpRequest(
+  input: Pick<OAuthNegativeCheckInput, "config">,
+  token = "invalid-access-token",
 ): {
   method: string;
   url: string;
@@ -98,7 +100,7 @@ function buildInvalidTokenMcpRequest(
 } {
   const headers: Record<string, string> = {
     ...(input.config.customHeaders ?? {}),
-    Authorization: "Bearer invalid-access-token",
+    Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
   };

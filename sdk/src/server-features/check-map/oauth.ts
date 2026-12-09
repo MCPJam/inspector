@@ -37,4 +37,5 @@ export const OAUTH_CHECK_FEATURES = {
   // Refresh token rotation is an authorization server rule with no feature
   // row of its own.
   oauth_refresh_token_rotation: "excluded",
+  oauth_token_audience_rejected: ["auth.token-validation"],
 } as const satisfies OAuthCheckFeatureMap;

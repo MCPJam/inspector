@@ -1,0 +1,247 @@
+import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
+import { mergeHeadersForAuthServer } from "../../oauth/state-machines/shared/headers.js";
+import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
+import type {
+  NormalizedOAuthConformanceConfig,
+  StepResult,
+  TrackedRequestFn,
+} from "../types.js";
+import { buildInvalidTokenMcpRequest } from "./oauth-negative.js";
+
+// ── Tokens issued for another server are rejected ─────────────────────
+//
+// "MCP servers MUST validate that tokens presented to them were specifically
+// issued for their use" (basic/authorization, Token Handling: 2025-06-18 and
+// 2025-11-25; basic/authorization/security-considerations in 2026-07-28; the
+// same words in each). 2025-03-26 has no such rule.
+//
+// The check refreshes the run's token with `resource` set to another server
+// (RFC 8707), so the new access token is issued for that server. The other
+// server is only a name in the token: MCPJam never contacts it. It reads the
+// token's `aud`, then sends the run's MCP request with that token. Rejecting
+// it passes; answering it fails.
+//
+// MCPJam can only judge a token it can read (a JWT) whose audience is the
+// other server, and a request the server checks tokens on. Before sending the
+// other server's token it sends that request with a made-up token: a server
+// that answers it does not check tokens there, so this check could not run.
+
+const STEP = "oauth_token_audience_rejected" as const;
+
+/** Another server's resource URL. `.invalid` never resolves (RFC 2606). */
+export const FOREIGN_RESOURCE = "https://other-server.invalid/mcp";
+
+export const TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26 =
+  "2025-03-26 has no rule that a server checks who a token was issued for. It starts in 2025-06-18.";
+
+export interface TokenAudienceCheckInput {
+  config: NormalizedOAuthConformanceConfig;
+  state: OAuthFlowState;
+  /** The runner's request function, so each request lands in the row's HTTP history. */
+  trackedRequest: TrackedRequestFn;
+}
+
+export interface TokenAudienceCheckOutcome {
+  step: typeof STEP;
+  status: StepResult["status"];
+  skipReason?: StepResult["skipReason"];
+  durationMs: number;
+  error?: StepResult["error"];
+  /** A new refresh token from the refresh, for the run to keep. */
+  rotatedRefreshToken?: string;
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** The `aud` of a JWT access token, or undefined for a token MCPJam can't read. */
+export function readTokenAudience(token: string): string[] | undefined {
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return undefined;
+  let claims: Record<string, unknown> | undefined;
+  try {
+    claims = record(
+      JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"))
+    );
+  } catch {
+    return undefined;
+  }
+  const aud = claims?.aud;
+  if (typeof aud === "string") return [aud];
+  if (Array.isArray(aud) && aud.every((a) => typeof a === "string")) {
+    return aud as string[];
+  }
+  return undefined;
+}
+
+function isRejection(status: number): boolean {
+  return status === 401 || status === 403;
+}
+
+/** A JSON-RPC error answer, as JSON or inside an SSE stream. */
+function isJsonRpcError(body: unknown): boolean {
+  if (typeof body === "string") return /"error"\s*:/.test(body);
+  return record(body)?.error !== undefined;
+}
+
+export async function runTokenAudienceCheck(
+  input: TokenAudienceCheckInput
+): Promise<TokenAudienceCheckOutcome> {
+  const startedAt = Date.now();
+  const { config, state } = input;
+  let rotatedRefreshToken: string | undefined;
+
+  const result = (
+    status: StepResult["status"],
+    skipReason?: StepResult["skipReason"],
+    message?: string,
+    details?: Record<string, unknown>
+  ): TokenAudienceCheckOutcome => ({
+    step: STEP,
+    status,
+    ...(skipReason ? { skipReason } : {}),
+    durationMs: Date.now() - startedAt,
+    ...(message ? { error: { message, ...(details ? { details } : {}) } } : {}),
+    ...(rotatedRefreshToken ? { rotatedRefreshToken } : {}),
+  });
+  const noAnswer = (what: string, error: unknown) => {
+    config.signal?.throwIfAborted();
+    return result(
+      "skipped",
+      "could-not-run",
+      `${what} got no answer: ${error instanceof Error ? error.message : String(error)}`
+    );
+  };
+
+  if (config.protocolVersion === "2025-03-26") {
+    return result(
+      "skipped",
+      "not-applicable",
+      TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26
+    );
+  }
+  if (!state.refreshToken) {
+    return result(
+      "skipped",
+      "not-applicable",
+      "The server gave no refresh token at sign-in, so MCPJam can't ask for a token for another server."
+    );
+  }
+  if (!state.authorizationServerUrl || !state.clientId) {
+    return result(
+      "skipped",
+      "could-not-run",
+      "The sign-in did not record the authorization server or client, so MCPJam can't ask for another token."
+    );
+  }
+
+  const ownResource = resolveResourceIndicatorValue({
+    serverUrl: config.serverUrl,
+    prmResource: state.resourceMetadata?.resource,
+    resolved: state.resourceIndicator,
+  });
+  let refresh: Awaited<ReturnType<TrackedRequestFn>>;
+  try {
+    refresh = await input.trackedRequest({
+      method: "POST",
+      url:
+        state.authorizationServerMetadata?.token_endpoint ??
+        new URL("/token", state.authorizationServerUrl).toString(),
+      headers: mergeHeadersForAuthServer(config.customHeaders, {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      }),
+      body: {
+        grant_type: "refresh_token",
+        refresh_token: state.refreshToken,
+        client_id: state.clientId,
+        ...(state.clientSecret &&
+        state.tokenEndpointAuthMethod === "client_secret_post"
+          ? { client_secret: state.clientSecret }
+          : {}),
+        resource: FOREIGN_RESOURCE,
+      },
+    });
+  } catch (error) {
+    return noAnswer("The request for a token for another server", error);
+  }
+  const body = record(refresh.body) ?? {};
+  if (typeof body.refresh_token === "string" && body.refresh_token) {
+    rotatedRefreshToken = body.refresh_token;
+  }
+  if (!refresh.ok) {
+    const code = typeof body.error === "string" ? `, ${body.error}` : "";
+    return result(
+      "skipped",
+      "not-applicable",
+      `The authorization server would not issue a token for another server (HTTP ${refresh.status}${code}).`
+    );
+  }
+  const foreignToken = body.access_token;
+  if (typeof foreignToken !== "string" || !foreignToken) {
+    return result(
+      "skipped",
+      "could-not-run",
+      "The token answer had no access token, so there is no token for another server to send."
+    );
+  }
+  const audience = readTokenAudience(foreignToken);
+  if (!audience) {
+    return result(
+      "skipped",
+      "not-applicable",
+      "The access token is not a JWT with an audience, so MCPJam can't tell who it was issued for."
+    );
+  }
+  if (
+    !audience.includes(FOREIGN_RESOURCE) ||
+    (ownResource !== undefined && audience.includes(ownResource))
+  ) {
+    return result(
+      "skipped",
+      "not-applicable",
+      `The authorization server issued the token for ${audience.join(", ") || "no audience"}, not only for another server.`
+    );
+  }
+
+  // The request must be one the server checks tokens on.
+  let control: Awaited<ReturnType<TrackedRequestFn>>;
+  try {
+    control = await input.trackedRequest(buildInvalidTokenMcpRequest(input));
+  } catch (error) {
+    return noAnswer("The MCP request with a made-up token", error);
+  }
+  if (!isRejection(control.status)) {
+    return result(
+      "skipped",
+      "could-not-run",
+      `The server answered a request with a made-up token (HTTP ${control.status}), so MCPJam can't tell if it checks who a token is for.`
+    );
+  }
+
+  let probe: Awaited<ReturnType<TrackedRequestFn>>;
+  try {
+    probe = await input.trackedRequest(
+      buildInvalidTokenMcpRequest(input, foreignToken)
+    );
+  } catch (error) {
+    return noAnswer("The MCP request with the other server's token", error);
+  }
+  if (isRejection(probe.status)) return result("passed");
+  if (probe.ok && !isJsonRpcError(probe.body)) {
+    return result(
+      "failed",
+      undefined,
+      `The server accepted a token issued for another server (${FOREIGN_RESOURCE}). It must reject tokens that were not issued for it.`,
+      { status: probe.status, response: probe.body }
+    );
+  }
+  return result(
+    "skipped",
+    "could-not-run",
+    `The server neither rejected nor answered the request with the other server's token (HTTP ${probe.status}).`
+  );
+}
