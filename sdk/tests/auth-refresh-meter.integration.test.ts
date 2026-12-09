@@ -182,17 +182,20 @@ async function inParallel() {
   );
 }
 
-/** One refresh of about the handler's delay, inside the call. */
-function expectOneRefresh(out: Called, failed = false) {
+/** One refresh, with a wait bounded by the call's duration. */
+function expectOneRefresh(
+  out: Called,
+  { failed = false, minimumWaitMs = REFRESH_DELAY_MS - 5 } = {}
+) {
   expect(out.summary.authRefresh).toEqual({
     count: 1,
     ms: expect.any(Number),
     ...(failed ? { failed: true } : {}),
   });
-  expect(out.summary.authRefresh!.ms).toBeGreaterThanOrEqual(
-    REFRESH_DELAY_MS - 5
-  );
-  expect(out.summary.authRefresh!.ms).toBeLessThanOrEqual(out.durationMs);
+  const waitMs = out.summary.authRefresh!.ms;
+  expect(waitMs).toBeGreaterThanOrEqual(minimumWaitMs);
+  expect(waitMs).toBeLessThanOrEqual(out.durationMs);
+  return waitMs;
 }
 
 function expectOrders(out: Called) {
@@ -272,10 +275,12 @@ describe("a refresh the call waited on", () => {
     const { onUnauthorized } = await connectExpired();
     const both = await inParallel();
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
-    for (const out of both) {
+    // The call that joins the in-flight refresh only waits for its remainder.
+    const waits = both.map((out) => {
       expectOrders(out);
-      expectOneRefresh(out);
-    }
+      return expectOneRefresh(out, { minimumWaitMs: 0 });
+    });
+    expect(Math.max(...waits)).toBeGreaterThanOrEqual(REFRESH_DELAY_MS - 5);
   });
 });
 
@@ -292,7 +297,7 @@ describe("a refresh that gave no token", () => {
     const out = await call("get_my_orders");
     expect(out.error).toBe(refused);
     expect(out.summary.mcpRequestCount).toBe(1);
-    expectOneRefresh(out, true);
+    expectOneRefresh(out, { failed: true });
     expect(out.described).toMatchObject({ authChallenge: CHALLENGE_401 });
   });
 
