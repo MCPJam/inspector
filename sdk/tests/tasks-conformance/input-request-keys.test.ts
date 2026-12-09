@@ -241,6 +241,22 @@ describe("tasks-input-request-key-one-request", () => {
     expect(result.checks[0]?.details).toMatchObject({ missingInput: "login" });
   });
 
+  it("is not applicable behind a login wall when the run is pinned to a 2025 version", async () => {
+    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+      const result = await new MCPTasksConformanceTest({
+        url: await loginWall(),
+        mcpProtocolVersion: version,
+        timeout: 5_000,
+        toolName: TASK_TOOL_NAME,
+        checkIds: [ONE_REQUEST, "tasks-ttl-shape"],
+        __newChecks: true,
+      } as never).run();
+      const grades = Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]));
+      // The older checks keep the suite's login verdict.
+      expect(grades, version).toEqual({ [ONE_REQUEST]: "not-applicable", "tasks-ttl-shape": "could-not-run" });
+    }
+  });
+
   it("also passes in a group that answers the request, and fails a new request under the answered key", async () => {
     const answers = { inputResponses: ANSWER };
     // This check sends no answers of its own; a check in its group may.
