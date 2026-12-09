@@ -92,6 +92,9 @@ export const PROTOCOL_CHECK_FEATURES = {
   // A pass does not check the request kinds (S132 does), so it cannot show
   // the feature, and no row is only "asks with MRTR".
   "modern-server-requests-use-mrtr": "excluded",
+  // A pass only shows the keys are unique, not the request kinds (S132), so
+  // it cannot show the feature, and no row is only "keys are unique".
+  "modern-input-request-keys-unique": "excluded",
   // A pass means several removed methods are gone; no single row owns that,
   // and mapping it to a removed feature would mark the feature supported.
   "modern-removed-methods-not-found": "excluded",

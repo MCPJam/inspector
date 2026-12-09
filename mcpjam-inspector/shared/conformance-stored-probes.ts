@@ -18,6 +18,7 @@ const STORED_PROBE_KEYS = [
   "loggingCapabilityProbe",
   "streamNotificationsProbe",
   "serverRequestsProbe",
+  "inputRequestKeysProbe",
   "insufficientScopeProbe",
 ] as const;
 

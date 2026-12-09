@@ -177,6 +177,7 @@ function normalizeToolProbe(
     | "loggingCapabilityProbe"
     | "streamNotificationsProbe"
     | "serverRequestsProbe"
+    | "inputRequestKeysProbe"
     | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
@@ -406,6 +407,10 @@ export function normalizeMCPConformanceConfig(
     serverRequestsProbe: normalizeToolProbe(
       config.serverRequestsProbe,
       "serverRequestsProbe",
+    ),
+    inputRequestKeysProbe: normalizeToolProbe(
+      config.inputRequestKeysProbe,
+      "inputRequestKeysProbe",
     ),
     ...(config.logLevelFilteringProbe
       ? {

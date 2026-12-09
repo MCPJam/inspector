@@ -136,10 +136,11 @@ export interface ConformanceProfile {
  * v2026-12-06.10 adds the S147 input required only on supported requests check.
  * v2026-12-06.11 adds the S494 stream notifications belong to the request check.
  * v2026-12-07.1 adds the S304 progress values increase check.
+ * v2026-12-08.1 adds the S500 input request keys are unique check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-07.1",
+  version: "2026-12-08.1",
   scored: [
     "server-initialize",
     "ping",
@@ -185,6 +186,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
     "modern-input-requests-known-kinds",
+    "modern-input-request-keys-unique",
     "modern-removed-methods-not-found",
     "modern-resource-not-found-invalid-params",
     "modern-logs-require-log-level",

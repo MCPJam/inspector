@@ -130,6 +130,10 @@ import {
   runServerRequestsUseMrtrCheck,
 } from "./server-requests-use-mrtr.js";
 import {
+  replyTo,
+  runInputRequestKeysUniqueCheck,
+} from "./input-request-keys-unique.js";
+import {
   STREAM_NOTIFICATIONS_LOG_LEVEL,
   STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
   runStreamNotificationsCheck,
@@ -368,6 +372,13 @@ const MODERN_CHECK_METADATA = {
     title: "Server Asks For Input Inside Its Answer",
     description:
       "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
+  "modern-input-request-keys-unique": {
+    id: "modern-input-request-keys-unique",
+    category: "protocol",
+    title: "Input Request Keys Are Unique",
+    description:
+      "When a tool needs input, each question in the server's input_required answer has its own key, never one used twice.",
   },
   "modern-cache-hint-coverage": {
     id: "modern-cache-hint-coverage",
@@ -696,6 +707,25 @@ async function modernToolCall(
       attempts?.push(result);
       return result;
     },
+  });
+}
+
+/**
+ * One `tools/call` with the `Mcp-Param-*` headers the listed `inputSchema`
+ * asks for, never sent again: no schema refresh, so a header refusal
+ * (`-32020`) stands as the answer. For a check whose tool may have side
+ * effects and that grades a refusal as could-not-run anyway.
+ */
+async function modernToolCallOnce(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  options: Parameters<typeof modernProbe>[1] & { name: string }
+): Promise<RawHttpResult> {
+  return await mirroredToolCall({
+    args: options.params?.arguments,
+    inputSchema: () => toolInputSchema(ctx, state, options.name),
+    refreshInputSchema: async () => undefined,
+    send: (paramHeaders) => modernProbe(ctx, { ...options, paramHeaders }),
   });
 }
 
@@ -1690,6 +1720,58 @@ async function runInputRequestKinds(
           name: String(params.name),
           clientCapabilities: INPUT_REQUEST_CAPABILITIES,
         }),
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+    });
+  });
+}
+
+/** S500; the grading lives in `input-request-keys-unique.ts`. */
+async function runInputRequestKeysUnique(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-input-request-keys-unique"];
+  return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+    // S500's own tool, else the shared one the other input checks call.
+    const probe =
+      ctx.config.inputRequestKeysProbe ?? ctx.config.inputRequiredProbe;
+    let discover: RawHttpResult | undefined;
+    try {
+      discover = probe && (await discoverOnce(ctx, state));
+    } catch (error) {
+      if (!isUnreachable(error)) throw error;
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached, so its inputRequests keys were not seen: ${errorMessage(error)}`
+      );
+    }
+    if (discover && jsonRpcResult(discover) === undefined) {
+      const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
+      return blamedOnDiscover(couldNotRunResult(meta, reason), state);
+    }
+    const discovered = discover && jsonRpcResult(discover);
+    if (discovered) requireCompleteDiscovery(discovered);
+    return await runInputRequestKeysUniqueCheck(meta, startedAt, {
+      probe,
+      capabilities: discovered?.capabilities,
+      signal: ctx.config.signal,
+      // Sent once per round (a `requestState` retry is a new call), and only
+      // the reply to that round's id is graded.
+      send: async (params, round) => {
+        const id = 8500 + round * 10;
+        return replyTo(
+          await modernToolCallOnce(ctx, state, {
+            id,
+            method: "tools/call",
+            params,
+            name: String(params.name),
+            clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+          }),
+          id
+        );
+      },
       badArgs: (tool, args, status) =>
         badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
     });
@@ -3270,6 +3352,8 @@ async function runModernCheck(
       return await runInputRequestKinds(ctx, state, startedAt);
     case "modern-server-requests-use-mrtr":
       return await runServerRequestsUseMrtr(ctx, state, startedAt);
+    case "modern-input-request-keys-unique":
+      return await runInputRequestKeysUnique(ctx, state, startedAt);
     case "modern-removed-methods-not-found":
       return await runRemovedMethodsCheck(ctx);
     case "modern-resource-not-found-invalid-params":

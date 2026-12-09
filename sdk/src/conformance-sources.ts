@@ -189,6 +189,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-server-requests-use-mrtr": {
     modern: `${MODERN_SPEC}/basic/patterns/mrtr`,
   },
+  "modern-input-request-keys-unique": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
+  },
   "modern-removed-methods-not-found": {
     modern: `${MODERN_SPEC}/deprecated#removed`,
   },

@@ -426,6 +426,7 @@ conformanceWeb.post("/protocol", async (c) =>
           logLevelFilteringProbe: parsed.logLevelFilteringProbe,
           inputRequiredProbe: parsed.inputRequiredProbe,
           serverRequestsProbe: parsed.serverRequestsProbe,
+          inputRequestKeysProbe: parsed.inputRequestKeysProbe,
           toolCallProbe: parsed.toolCallProbe,
           progressProbe: parsed.progressProbe,
           checkTimeout: HOSTED_CHECK_TIMEOUT_MS,

@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 58 checks of v2026-12-07.1", () => {
+  it("scores exactly the 59 checks of v2026-12-08.1", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -48,12 +48,14 @@ describe("conformance profile manifest", () => {
     // v2026-12-06.10 the S147 input required only on supported requests check;
     // v2026-12-06.11 the S494 stream notifications belong to the request check.
     // v2026-12-07.1 the S304 progress values increase check.
-    expect(PROFILE.version).toBe("2026-12-07.1");
-    expect(PROFILE.scored).toHaveLength(58);
+    // v2026-12-08.1 the S500 input request keys are unique check.
+    expect(PROFILE.version).toBe("2026-12-08.1");
+    expect(PROFILE.scored).toHaveLength(59);
     expect(PROFILE.scored).toContain("progress-values-increase");
     expect(PROFILE.scored).toContain(
       "modern-stream-notifications-relate-to-request"
     );
+    expect(PROFILE.scored).toContain("modern-input-request-keys-unique");
     expect(PROFILE.scored).toContain("prompt-audio-mime-type-valid");
     expect(PROFILE.scored).toContain("prompt-audio-data-base64");
     expect(PROFILE.scored).toContain("error-response-echoes-request-id");
