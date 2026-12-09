@@ -90,7 +90,9 @@ const createAttemptIdMock = vi.hoisted(() => {
   let nextAttemptId = 0;
   return vi.fn(() => `test-attempt-${++nextAttemptId}`);
 });
-const convexClientMock = vi.hoisted(() => ({ query: vi.fn() }));
+const convexClientMock = vi.hoisted(() => ({
+  query: vi.fn<() => Promise<unknown>>(async () => null),
+}));
 const useConvexAuthMock = vi.hoisted(() => ({
   isAuthenticated: false,
   isLoading: false,
@@ -166,6 +168,7 @@ vi.mock("@workos-inc/authkit-react", () => ({
 }));
 
 vi.mock("@/state/app-state-context", () => ({
+  useOptionalSharedAppState: () => null,
   useSharedAppState: () => ({
     activeProjectId: "project-1",
     projects: {
@@ -407,9 +410,11 @@ describe("TestTemplateEditor run view from route", () => {
         }),
       ),
       tokensUsed: params.tokensUsed,
-      metadata: params.compareRunId
-        ? { compareRunId: params.compareRunId }
-        : undefined,
+      executionVenue: "hosted",
+      metadata: {
+        compareRunId: params.compareRunId,
+        quickRunNamedHostId: "host-original",
+      },
       testCaseSnapshot: {
         ...baseIteration.testCaseSnapshot!,
         provider: params.provider,
@@ -511,6 +516,24 @@ describe("TestTemplateEditor run view from route", () => {
 
   let activeCaseDoc = caseDoc;
 
+  function withLegacyQuickCompareHost() {
+    const original = useQueryMock.getMockImplementation()!;
+    const legacySuite = {
+      _id: "suite-1",
+      environment: { servers: ["srv"] },
+      hostAttachments: [
+        {
+          namedHostId: "host-original",
+          hostName: "Original client",
+          resolvedServerNames: ["srv"],
+        },
+      ],
+    };
+    useQueryMock.mockImplementation((name: string, args: unknown) =>
+      name === "testSuites:getTestSuite" ? legacySuite : original(name, args),
+    );
+  }
+
   async function runCompareWithSummaries(
     summariesByModel: Record<string, QuickRunExecutionSummary>,
     routeAnchor?: EvalIteration,
@@ -520,8 +543,11 @@ describe("TestTemplateEditor run view from route", () => {
       caseDoc?: typeof caseDoc;
       routeExecutionSummaries?: QuickRunExecutionSummaryEntry[];
       openCompareFromRoute?: boolean;
+      onSelectTab?: (tab: "edit" | "runs") => void;
       expectedStreamCount?: number;
       startWithoutRun?: boolean;
+      projectId?: string;
+      originalHostRemoved?: boolean;
       connectedServerNames?: Set<string>;
       ensureServersReady?: (
         serverNames: string[],
@@ -544,6 +570,7 @@ describe("TestTemplateEditor run view from route", () => {
       };
     } = {},
   ) {
+    if (!options.originalHostRemoved) withLegacyQuickCompareHost();
     if (routeAnchor) {
       const originalQuery = useQueryMock.getMockImplementation();
       useQueryMock.mockImplementation((name: string, args: unknown) => {
@@ -616,11 +643,12 @@ describe("TestTemplateEditor run view from route", () => {
         suiteId="suite-1"
         selectedTestCaseId="case-1"
         connectedServerNames={options.connectedServerNames ?? new Set(["srv"])}
-        projectId={null}
+        projectId={options.projectId ?? null}
         availableModels={compareAvailableModels}
         ensureServersReady={options.ensureServersReady}
         openCompareFromRoute={options.openCompareFromRoute}
         openCompareIterationId={routeAnchor?._id}
+        onSelectTab={options.onSelectTab}
       />,
     );
     await waitFor(() => {
@@ -691,6 +719,7 @@ describe("TestTemplateEditor run view from route", () => {
     window.history.replaceState(null, "", "/");
     activeCaseDoc = caseDoc;
     vi.clearAllMocks();
+    convexClientMock.query.mockResolvedValue(null);
     flagMock.mockReturnValue(false);
     mockTraceViewer.mockReset();
     useMutationMock.mockImplementation((name: string) => {
@@ -733,6 +762,7 @@ describe("TestTemplateEditor run view from route", () => {
           model: string;
           provider: string;
           compareRunId?: string;
+          namedHostId?: string;
         },
         onEvent: (event: {
           type: "complete";
@@ -749,8 +779,12 @@ describe("TestTemplateEditor run view from route", () => {
           updatedAt: Date.now(),
           startedAt: Date.now(),
           suiteRunId: undefined,
+          executionVenue: "hosted",
           metadata: request.compareRunId
-            ? { compareRunId: request.compareRunId }
+            ? {
+                compareRunId: request.compareRunId,
+                quickRunNamedHostId: request.namedHostId,
+              }
             : undefined,
           testCaseSnapshot: {
             ...baseIteration.testCaseSnapshot!,
@@ -2863,10 +2897,11 @@ describe("TestTemplateEditor run view from route", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("runs compare across case-configured models and reuses the compare session id for per-model retry", async () => {
+  it("retries one result from a saved five-repeat compare in the same session", async () => {
     const user = userEvent.setup();
 
-    activeCaseDoc = threeModelCompareCase;
+    activeCaseDoc = { ...threeModelCompareCase, runs: 5 };
+    withLegacyQuickCompareHost();
 
     renderWithProviders(
       <TestTemplateEditor
@@ -2920,6 +2955,9 @@ describe("TestTemplateEditor run view from route", () => {
     );
     expect(new Set(initialCompareRunIds).size).toBe(1);
     expect(initialCompareRunIds[0]).toMatch(/^cmp_/);
+    for (const [request] of streamEvalTestCaseMock.mock.calls) {
+      expect(request).toMatchObject({ testCaseOverrides: { runs: 5 } });
+    }
     const openAiCompletions = () =>
       analyticsTrackMock.mock.calls.filter(
         ([name, properties]) =>
@@ -2943,10 +2981,202 @@ describe("TestTemplateEditor run view from route", () => {
     expect(retryRequest.compareRunId).toBe(initialCompareRunIds[0]);
     expect(retryRequest.provider).toBe("openai");
     expect(retryRequest.model).toBe("gpt-4");
+    expect(retryRequest).toMatchObject({
+      namedHostId: "host-original",
+      retryTarget: { hostId: "host-original", modelId: "openai/gpt-4", venue: "hosted" },
+      testCaseOverrides: { runs: 1 },
+    });
     await waitFor(() => expect(openAiCompletions()).toHaveLength(2));
     expect(
       openAiCompletions().map(([, properties]) => properties.compare_run_id),
     ).toEqual([initialCompareRunIds[0], initialCompareRunIds[0]]);
+  });
+
+  it("stops the retried result while a sibling in the same compare keeps running", async () => {
+    const user = userEvent.setup();
+    activeCaseDoc = { ...threeModelCompareCase, runs: 5 };
+    withLegacyQuickCompareHost();
+    const originalStream = streamEvalTestCaseMock.getMockImplementation()!;
+    const signals = new Map<string, AbortSignal>();
+    let openAiLaunches = 0;
+    streamEvalTestCaseMock.mockImplementation((request, onEvent, signal) => {
+      if (request.model === "gpt-4") openAiLaunches++;
+      if (
+        request.model === "claude-4.5-sonnet" ||
+        (request.model === "gpt-4" && openAiLaunches === 2)
+      ) {
+        signals.set(request.model, signal);
+        return new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }
+      return originalStream(request, onEvent, signal);
+    });
+
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={compareAvailableModels}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: /run compare/i }));
+    await user.click(
+      await within(getCompareCard("GPT-4")).findByRole("button", { name: "Retry" }),
+    );
+    const stop = await within(getCompareCard("GPT-4")).findByRole("button", { name: "Stop" });
+    await waitFor(() => expect(signals.has("gpt-4")).toBe(true));
+    await user.click(stop);
+    expect(signals.get("gpt-4")?.aborted).toBe(true);
+    expect(signals.get("claude-4.5-sonnet")?.aborted).toBe(false);
+  });
+
+  it.each(["fails", "is stopped"])(
+    "explains why a fresh environment run that %s before saving cannot be retried",
+    async (outcome) => {
+      const originalQuery = useQueryMock.getMockImplementation()!;
+      const environmentSuite = { _id: "suite-1", environmentIds: ["env-original"] };
+      const environments = [
+        {
+          environmentId: "env-original",
+          hostId: "host-original",
+          modelId: "gpt-4",
+          serverAttachmentId: "group-1",
+        },
+      ];
+      useQueryMock.mockImplementation((name: string, args: unknown) => {
+        if (name === "testSuites:getTestSuite") {
+          return environmentSuite;
+        }
+        if (name === "projectEnvironments:listEnvironments") {
+          return environments;
+        }
+        return originalQuery(name, args);
+      });
+      convexClientMock.query.mockResolvedValue({ environmentQuickRuns: true });
+      if (outcome === "is stopped") {
+        streamEvalTestCaseMock.mockImplementation((_request, _onEvent, signal) =>
+          new Promise<void>((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), {
+              once: true,
+            });
+          }),
+        );
+      } else {
+        streamEvalTestCaseMock.mockRejectedValue(
+          new Error("Environment launch failed"),
+        );
+      }
+      renderWithProviders(
+        <TestTemplateEditor
+          suiteIterations={[]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId="project-1"
+          availableModels={compareAvailableModels}
+        />,
+      );
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Quick Run" }));
+      if (outcome === "is stopped") {
+        await user.click(await screen.findByRole("button", { name: "Stop" }));
+      }
+      const retry = await screen.findByRole("button", { name: "Retry", exact: true });
+      expect(retry).toBeDisabled();
+      act(() => retry.parentElement?.focus());
+      expect(await screen.findByRole("tooltip")).toHaveTextContent("Start a new run.");
+      await user.click(retry);
+      expect(streamEvalTestCaseMock).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ environmentId: "env-original" }),
+        expect.any(Function),
+        expect.any(AbortSignal),
+      );
+    },
+  );
+
+  it("refuses to retry a reopened legacy result whose original client was removed", async () => {
+    const iteration: EvalIteration = {
+      ...baseIteration,
+      suiteRunId: undefined,
+      executionVenue: "hosted",
+      metadata: { compareRunId: "compare-saved", quickRunNamedHostId: "host-removed" },
+    };
+    await runCompareWithSummaries({}, iteration, {
+      openCompareFromRoute: true,
+      startWithoutRun: true,
+      originalHostRemoved: true,
+    });
+    const retry = within(getCompareCard("GPT-4")).getByRole("button", { name: "Retry" });
+    expect(retry).toBeDisabled();
+    act(() => retry.parentElement?.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Reattach it or start a new run.");
+    expect(streamEvalTestCaseMock).not.toHaveBeenCalled();
+  });
+
+  it("retries a reopened environment row using its persisted environment and revision", async () => {
+    const onSelectTab = vi.fn();
+    convexClientMock.query.mockResolvedValue({
+      servers: [{ serverId: "server-1", name: "srv" }],
+    });
+    const ensureServersReady = vi.fn(async () => ({
+      readyServerNames: [],
+      missingServerNames: [],
+      failedServerNames: ["srv"],
+      reauthServerNames: [],
+    }));
+    const iteration: EvalIteration = {
+      ...baseIteration,
+      suiteRunId: undefined,
+      executionVenue: "hosted",
+      metadata: { compareRunId: "compare-saved" },
+      environmentRef: { environmentId: "env-original", revision: 3 },
+      quickRunEnvironment: { hostId: "host-original", effectiveModelId: "openai/gpt-4" },
+    };
+    await runCompareWithSummaries(
+      { "gpt-4": summarizeIteration(iteration) },
+      iteration,
+      {
+        openCompareFromRoute: true,
+        startWithoutRun: true,
+        projectId: "project-1",
+        ensureServersReady,
+        onSelectTab,
+      },
+    );
+    const user = userEvent.setup();
+    await user.click(within(getCompareCard("GPT-4")).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(1));
+    expect(ensureServersReady).not.toHaveBeenCalled();
+    expect(onSelectTab).not.toHaveBeenCalled();
+    expect(streamEvalTestCaseMock.mock.calls[0]?.[0]).toMatchObject({
+      compareRunId: "compare-saved",
+      environmentId: "env-original",
+      retryTarget: { hostId: "host-original", modelId: "openai/gpt-4", venue: "hosted", revision: 3 },
+      testCaseOverrides: { runs: 1 },
+    });
+  });
+
+  it("shows a saved running row after reload without offering Stop", async () => {
+    const iteration: EvalIteration = {
+      ...baseIteration,
+      suiteRunId: undefined,
+      status: "running",
+      result: "pending",
+      metadata: { compareRunId: "compare-observed" },
+    };
+    await runCompareWithSummaries({}, iteration, {
+      openCompareFromRoute: true,
+      startWithoutRun: true,
+    });
+    const card = getCompareCard("GPT-4");
+    expect(card).toHaveTextContent(iteration._id);
+    expect(within(card).queryByRole("button", { name: "Retry", exact: true })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+    expect(streamEvalTestCaseMock).not.toHaveBeenCalled();
   });
 
   it("persists unsaved test case draft fields before starting a compare run", async () => {
@@ -6440,11 +6670,7 @@ describe("TestTemplateEditor run view from route", () => {
             expect(stoppedBSignal?.aborted).toBe(false);
             await user.click(screen.getByRole("button", { name: "Cancel" }));
             await waitFor(() => expect(stoppedBSignal?.aborted).toBe(true));
-            await user.click(
-              within(getCompareCard("GPT-4")).getByRole("button", {
-                name: "Retry",
-              }),
-            );
+            await user.click(screen.getByRole("button", { name: "Retry all" }));
             await waitFor(() => {
               expect(prepareSingleTestCaseRunMock).toHaveBeenCalledTimes(3);
               expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(2);
@@ -6722,9 +6948,7 @@ describe("TestTemplateEditor run view from route", () => {
     await waitFor(() => expect(cancelledBSignal).toBeDefined());
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(cancelledBSignal?.aborted).toBe(true));
-    await user.click(
-      within(getCompareCard("GPT-4")).getByRole("button", { name: "Retry" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Retry all" }));
     await waitFor(() => expect(retriedBSignal).toBeDefined());
     expect(retriedBSignal?.aborted).toBe(false);
     await waitFor(() => {

@@ -6,15 +6,19 @@
  * other-run list. Compare is a picker ({@link EvaluateRunCompare}) that then
  * uses the existing `compareToRunId` route / RunDiffView.
  */
+import { EvalsRunInCi } from "@/components/ci-cd/evals-run-in-ci";
 import {
   createContext,
   useContext,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
+import { UncertainWritesLine } from "./uncertain-writes-notice";
+import { uncertainWriteToolNames } from "@/shared/eval-uncertain-writes";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
 import { launchRuns } from "./run-results-matrix-model";
 import {
@@ -31,6 +35,7 @@ import { cancellableRunIds, runClientIdentity } from "../evals/helpers";
 import {
   ArrowUpRight,
   Copy,
+  FileText,
   Loader2,
   Play,
   Square,
@@ -39,6 +44,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -53,6 +60,9 @@ import type {
   EvalSuiteRunListItem,
 } from "../evals/types";
 import { EvaluateRunCompare } from "./evaluate-run-compare";
+import { ReviewView } from "../review/review-view";
+import { RunPageTabs } from "../review/run-page-tabs";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { resolveHostLogo } from "@/lib/host-logo";
 import { modelsFromRun } from "./run-launch-context";
@@ -126,9 +136,13 @@ export function EvaluateRunPage({
   onCancelRun,
   cancellingRunId = null,
   onExport,
+  onShareReport,
   iterations,
   launchReview,
   suiteName,
+  view,
+  onViewChange,
+  ciTarget,
   children,
 }: {
   run: EvalSuiteRun;
@@ -146,15 +160,26 @@ export function EvaluateRunPage({
   onCancelRun?: (runIds: readonly string[]) => void;
   cancellingRunId?: string | null;
   onExport?: () => void;
+  onShareReport?: (trigger: HTMLButtonElement | null) => void;
   /** Used to recover the model when the list projection omitted effectiveModelId. */
   iterations?: readonly EvalIteration[];
   launchReview?: Omit<SuiteRunReviewProps, "onClose">;
   /** Names the run in the heading. Omitted where the suite is not in scope. */
   suiteName?: string;
+  /** The selected tab, from the URL. Absent means Results. */
+  view?: "review";
+  /** Switches the tab by changing the URL. Without it the tab row is hidden. */
+  onViewChange?: (view: "review" | undefined) => void;
+  /** Offers Run in CI/CD for this suite. Absent outside a project. */
+  ciTarget?: { projectId: string; suiteId: string };
   children: ReactNode;
 }) {
+  const reviewTab =
+    useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
   const [comparing, setComparing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const runActionsTrigger = useRef<HTMLButtonElement>(null);
+  const openingShareReport = useRef(false);
   useEffect(() => {
     setReviewing(false);
   }, [run._id]);
@@ -166,6 +191,10 @@ export function EvaluateRunPage({
     relatedRuns ?? otherRuns,
   );
   const scope = runScopeSummary(targets, iterations);
+  const targetIds = new Set<string>(targets.map((target) => target._id));
+  const uncertainWrites = uncertainWriteToolNames(
+    iterations?.filter((row) => row.suiteRunId && targetIds.has(row.suiteRunId)),
+  );
   // Read off the selected run's full snapshot: list rows for the other
   // clients do not carry it, and every run of a Run all froze the same limit.
   const concurrencyLimit = runConcurrencyLimit(run);
@@ -231,6 +260,7 @@ export function EvaluateRunPage({
                   {concurrencyLimitLine(concurrencyLimit, targets.length)}
                 </p>
               ) : null}
+              <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               {SHOW_EXPORT_REPORT && onExport && (
@@ -246,7 +276,7 @@ export function EvaluateRunPage({
               )}
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 disabled={!canCompare}
                 title={
@@ -260,6 +290,31 @@ export function EvaluateRunPage({
                 <TrendingUp className="size-3.5" aria-hidden />
                 Compare runs
               </Button>
+              <ProjectLinkShareButton
+                target={{
+                  projectId: run.projectId ?? launchReview?.projectId,
+                  resourceName: [
+                    suiteName,
+                    run.runNumber
+                      ? `Run #${run.runNumber}`
+                      : `Run ${formatRunId(run._id)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  path: buildEvaluatePath({
+                    type: "run-detail",
+                    suiteId: run.suiteId,
+                    runId: run._id,
+                  }),
+                }}
+              />
+              {ciTarget ? (
+                <EvalsRunInCi
+                  projectId={ciTarget.projectId}
+                  suiteId={ciTarget.suiteId}
+                  testId="evaluate-run-ci"
+                />
+              ) : null}
               {canCancel ? (
                 // The primary slot, not a button beside it: while the run is
                 // going, stopping it is the only action of that weight — and
@@ -294,11 +349,13 @@ export function EvaluateRunPage({
                   Run again
                 </Button>
               ) : null}
-              {(headerActions?.onImprove ||
+              {(onShareReport ||
+                headerActions?.onImprove ||
                 headerActions?.onOpenFailingTrace) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
+                      ref={runActionsTrigger}
                       variant="ghost"
                       size="icon"
                       className="size-8"
@@ -307,8 +364,25 @@ export function EvaluateRunPage({
                       <MoreHorizontal className="size-4" aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {headerActions.onImprove && (
+                  <DropdownMenuContent
+                    align="end"
+                    onCloseAutoFocus={(event) => {
+                      if (!openingShareReport.current) return;
+                      openingShareReport.current = false;
+                      event.preventDefault();
+                      onShareReport?.(runActionsTrigger.current);
+                    }}
+                  >
+                    {onShareReport && (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          openingShareReport.current = true;
+                        }}
+                      >
+                        <FileText aria-hidden /> Share report
+                      </DropdownMenuItem>
+                    )}
+                    {headerActions?.onImprove && (
                       <DropdownMenuItem
                         onSelect={headerActions.onImprove}
                         data-testid="run-verdict-improve"
@@ -316,7 +390,7 @@ export function EvaluateRunPage({
                         <Copy aria-hidden /> Prompt to improve
                       </DropdownMenuItem>
                     )}
-                    {headerActions.onOpenFailingTrace && (
+                    {headerActions?.onOpenFailingTrace && (
                       <DropdownMenuItem
                         onSelect={headerActions.onOpenFailingTrace}
                         data-testid="run-verdict-open-trace"
@@ -344,12 +418,31 @@ export function EvaluateRunPage({
                 onCancel={() => setComparing(false)}
               />
             ) : (
-              children
+              <>
+                {reviewTab ? (
+                  <RunPageTabs
+                    value={view === "review" ? "review" : "results"}
+                    onChange={(tab) =>
+                      onViewChange?.(tab === "review" ? "review" : undefined)
+                    }
+                  />
+                ) : null}
+                {reviewTab && view === "review" ? (
+                  <ReviewView
+                    runId={run._id}
+                    projectId={run.projectId}
+                    serverNames={run.configSnapshot?.environment?.servers}
+                  />
+                ) : (
+                  children
+                )}
+              </>
             )}
           </div>
           {reviewing && launchReview && (
             <SuiteRunReview
               {...launchReview}
+              uncertainWrites={uncertainWrites}
               onClose={() => setReviewing(false)}
             />
           )}

@@ -798,6 +798,93 @@ describe("startSuiteRunWithRecorder", () => {
 });
 
 describe("createSuiteRunRecorder", () => {
+  it("awaits runtime-start acknowledgement before returning a native iteration", async () => {
+    const startError = new Error("runtime start rejected");
+    const query = vi.fn(async (ref: string) => {
+      if (ref === "testSuites:getTestSuiteRun") return { status: "running" };
+      if (ref === "testSuites:getTestSuiteRunDetails") {
+        return {
+          iterations: [
+            {
+              _id: "iter1",
+              testCaseId: "tc1",
+              iterationNumber: 1,
+              hostConfigId: "case-host-config",
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected query ${ref}`);
+    });
+    const mutation = vi.fn(async (ref: string) => {
+      if (ref === "testSuites:recordEvalIterationRuntimeStart") {
+        throw startError;
+      }
+      return undefined;
+    });
+    const recorder = createSuiteRunRecorder({
+      convexClient: { query, mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    await recorder.beginExecutionAttempt?.({
+      caseCount: 1,
+      repetitionCount: 1,
+      renderConcurrencyLimit: 2,
+      modelIdentifiers: [],
+    });
+
+    await expect(
+      recorder.startIteration({
+        testCaseId: "tc1",
+        iterationNumber: 1,
+        startedAt: Date.now(),
+        requireRuntimeStartAck: true,
+      }),
+    ).resolves.toBe("iter1");
+    expect(mutation).not.toHaveBeenCalledWith("testSuites:startTestIteration", expect.anything());
+    expect(mutation).toHaveBeenCalledWith("testSuites:recordEvalIterationRuntimeStart",
+      expect.objectContaining({ admitNativeHarness: true, iterationId: "iter1" }));
+    expect(mutation).toHaveBeenCalledWith(expect.anything(),
+      { iterationId: "iter1", attemptId: expect.any(String), error: startError.message });
+    expect(recorder.nativeStartRefusalFor?.("iter1")?.message).toBe(startError.message);
+    expect(recorder.executionAttemptIdFor?.("iter1")).toBeUndefined();
+  });
+
+  it("returns the host config id materialized on the iteration record", async () => {
+    const query = vi.fn(async (ref: string) => {
+      if (ref === "testSuites:getTestSuiteRunDetails") {
+        return {
+          iterations: [
+            {
+              _id: "iter1",
+              testCaseId: "tc1",
+              iterationNumber: 1,
+              hostConfigId: "case-host-config",
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected query ${ref}`);
+    });
+    const mutation = vi.fn(async () => undefined);
+    const recorder = createSuiteRunRecorder({
+      convexClient: { query, mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    const iterationId = await recorder.startIteration({
+      testCaseId: "tc1",
+      iterationNumber: 1,
+      startedAt: Date.now(),
+    });
+
+    expect(iterationId).toBe("iter1");
+    expect(recorder.hostConfigIdFor?.("iter1")).toBe("case-host-config");
+  });
+
   it("does not delay result persistence when runtime timing writes hang", async () => {
     vi.useFakeTimers();
     try {
@@ -868,6 +955,87 @@ describe("createSuiteRunRecorder", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps a delayed native callback on the attempt that admitted its iteration", async () => {
+    const client = new ConvexHttpClient("https://attempt.test");
+    const query = vi.spyOn(client, "query");
+    query
+      .mockResolvedValueOnce({ status: "running" })
+      .mockResolvedValueOnce({
+        iterations: [{ _id: "iter1", testCaseId: "tc1", iterationNumber: 1 }],
+      })
+      .mockResolvedValueOnce({ status: "running" })
+      .mockResolvedValueOnce({
+        iterations: [{ _id: "iter1", testCaseId: "tc1", iterationNumber: 1 }],
+      })
+      .mockResolvedValueOnce({ status: "running" });
+    vi.spyOn(client, "mutation").mockResolvedValue(undefined);
+    const action = vi.spyOn(client, "action").mockResolvedValue(undefined);
+    const oldWorker = createSuiteRunRecorder({
+      convexClient: client,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+    await oldWorker.beginExecutionAttempt?.({
+      caseCount: 1,
+      repetitionCount: 1,
+      renderConcurrencyLimit: 1,
+      modelIdentifiers: [],
+    });
+    const iterationId = await oldWorker.startIteration({
+      testCaseId: "tc1",
+      iterationNumber: 1,
+      startedAt: Date.now(),
+      executionType: "harness",
+      requireRuntimeStartAck: true,
+    });
+    const oldAttemptId = oldWorker.executionAttemptIdFor?.("iter1");
+
+    const replacementWorker = createSuiteRunRecorder({
+      convexClient: client,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+    await replacementWorker.beginExecutionAttempt?.({
+      caseCount: 1,
+      repetitionCount: 1,
+      renderConcurrencyLimit: 1,
+      modelIdentifiers: [],
+    });
+    await replacementWorker.startIteration({
+      testCaseId: "tc1",
+      iterationNumber: 1,
+      startedAt: Date.now(),
+      executionType: "harness",
+      requireRuntimeStartAck: true,
+    });
+    const currentAttemptId = replacementWorker.executionAttemptIdFor?.("iter1");
+
+    expect(oldAttemptId).toBeDefined();
+    expect(currentAttemptId).toBeDefined();
+    expect(oldAttemptId).not.toBe(currentAttemptId);
+    await oldWorker.finishIteration({
+      iterationId,
+      passed: true,
+      status: "completed",
+      toolsCalled: [],
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      messages: [{ role: "user", content: "the old worker finished" }],
+    });
+
+    const writes = action.mock.calls.filter(([ref]) =>
+      [
+        "testSuites:appendEvalTurnTrace",
+        "testSuites:updateTestIteration",
+        "testSuites:lockEvalSession",
+      ].includes(String(ref)),
+    );
+    expect(writes.map(([, args]) => args.attemptId)).toEqual([
+      oldAttemptId,
+      oldAttemptId,
+      oldAttemptId,
+    ]);
   });
 
   it("keeps execution available when runtime telemetry cannot start", async () => {

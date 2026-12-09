@@ -1,0 +1,36 @@
+name: Python release checks
+
+# A Python protocol break needs an @mcpjam/python major changeset, an addition
+# a minor, and a hand-written change under python/src a patch. Off until GA,
+# while @mcpjam/python is in changesets' ignore list.
+on:
+  pull_request:
+    paths:
+      - "python/**"
+      - "sdk/src/driver/protocol.schema.json"
+      - ".changeset/**"
+      - ".github/scripts/python-release-checks.mjs"
+      - ".github/workflows/python-release-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  changeset:
+    name: Python changeset
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: python/.node-version
+
+      - name: Check the PR carries the Python changeset it needs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node .github/scripts/python-release-checks.mjs --base "$BASE_SHA"

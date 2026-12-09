@@ -10,10 +10,22 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
-import { AlertTriangle, Gavel, Loader2, RotateCcw, Share2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Copy,
+  Gavel,
+  Loader2,
+  RotateCcw,
+  Share2,
+  TestTube,
+} from "lucide-react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
+import { DropdownMenuItem } from "@mcpjam/design-system/dropdown-menu";
+import { Toaster } from "@mcpjam/design-system/sonner";
 import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { modelDefinitionForId } from "@/lib/model-definition-for-id";
@@ -65,19 +77,31 @@ import {
 } from "@/components/swarms/swarm-session-not-run";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
 import {
+  ProjectLinkRowActions,
+  ProjectLinkShareButton,
+  useProjectLink,
+  type ProjectLinkTarget,
+} from "@/components/sharing/project-link-share";
+import {
   useSwarmJudgeAutomaticPolicy,
   useSwarmJudgeRequest,
 } from "./use-swarm-judge";
+import {
+  SwarmJudgeFindings,
+  swarmJudgeFailureMessage,
+  useSwarmJudgeFindings,
+} from "./swarm-judge-findings";
 
 export { isNotGradeableSwarmSessionError } from "./use-swarm-judge";
 
 const EMPTY_SPANS: EvalTraceSpan[] = [];
+const DRAWER_COPY_TOAST_ID = "persona-session-copy";
 
 /**
  * Goal-completion judge section for SWARM sessions — auto-runs on open when
  * the saved run policy allows it and no verdict exists yet. States:
  * pending/running → judging placeholder;
- * completed → shared JudgeVerdictCard + Re-judge; failed → "Judge unavailable"
+ * completed → shared JudgeVerdictCard + Re-judge; failed → "Ungraded"
  * + Retry. A session that is not gradeable is a skip, not a failure: no toast,
  * no stuck spinner. Automatic grading uses the
  * non-forcing action; explicit Grade/Re-grade uses `requestSwarmSessionJudge`.
@@ -102,6 +126,10 @@ export function SwarmJudgeSection({
   } =
     useSwarmJudgeRequest({ threadId, goalScore, automatic });
 
+  const partial = useSwarmJudgeFindings(
+    threadId,
+    goalScore?.status === "failed" ? goalScore.generationId : undefined,
+  );
   const judging = goalScore?.status === "running" || (requesting && !goalScore);
   const notGradeableNotice = (
     <div
@@ -174,29 +202,36 @@ export function SwarmJudgeSection({
             <RotateCcw className="size-3.5" />
           </Button>
         </div>
-      ) : goalScore?.status === "failed" && !requestError ? (
-        <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs">
-          <Gavel
-            className="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
-          <span className="font-medium uppercase tracking-wide text-muted-foreground">
-            Judge unavailable
-          </span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
-            Couldn't grade this session. Retry.
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="ml-auto shrink-0 rounded-xl"
-            onClick={() => void rerun()}
-            disabled={manualRequestPending}
-          >
-            <RotateCcw className="mr-1.5 size-3.5" />
-            Retry
-          </Button>
+      ) : goalScore?.status === "failed" ? (
+        <div className="space-y-1 rounded-lg border border-border/50 bg-muted/15 px-3 py-2">
+          <div className="flex items-center gap-2 text-xs">
+            <Gavel
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden
+            />
+            <span className="font-medium">Ungraded</span>
+            <span className="min-w-0 flex-1 text-muted-foreground">
+              {swarmJudgeFailureMessage(partial?.reasonCodes)}
+            </span>
+            {!requestError && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void rerun()}
+                disabled={manualRequestPending}
+              >
+                <RotateCcw className="mr-1.5 size-3.5" />
+                Retry
+              </Button>
+            )}
+          </div>
+          {partial && partial.findings.length > 0 && (
+            <SwarmJudgeFindings
+              findings={partial.findings}
+              key={goalScore.generationId}
+            />
+          )}
         </div>
       ) : null}
       {goalScore && requestError ? (
@@ -207,7 +242,33 @@ export function SwarmJudgeSection({
   );
 }
 
+function SessionDetailHeader({
+  thread,
+  children,
+}: {
+  thread: SharedChatThread;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-5">
+      <div className="flex min-w-0 items-center gap-3">
+        <p className="truncate text-sm font-semibold text-card-foreground">
+          {thread.visitorDisplayName}
+        </p>
+        <SessionClientModelChip
+          sessionId={thread._id}
+          modelId={thread.modelId}
+          modelSelection={thread.modelSelection}
+        />
+        <SessionFeedbackMark thread={thread} variant="header" />
+      </div>
+      <div className="flex shrink-0 items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
 interface ShareUsageThreadDetailProps {
+  shareTarget?: ProjectLinkTarget | null;
   threadId: string;
   /**
    * Full URL that deep-links back to this session. When provided the copy
@@ -252,6 +313,7 @@ interface ShareUsageThreadDetailProps {
    * chrome — the Evaluate inspect sheet is the one caller today.
    */
   hideHeader?: boolean;
+  actionMenuContainer?: HTMLElement | null;
   hideInternalScreenshotCalls?: boolean;
   /**
    * The host style to show the chat in when the session saved no host
@@ -287,12 +349,15 @@ function warnMissingRunAttemptStatusOnce(): void {
 export function ShareUsageThreadDetail({
   threadId,
   sessionLink,
+  shareTarget,
   promote,
   fadeScrollEdges = false,
   hideHeader = false,
+  actionMenuContainer,
   hideInternalScreenshotCalls = false,
   fallbackHostStyle,
 }: ShareUsageThreadDetailProps) {
+  const projectLink = useProjectLink(shareTarget ?? null);
   const savedHost = useHostSnapshotForSession(threadId);
   const fallbackHost = savedHost.status === "unavailable" ? hostSnapshotFromStyle(fallbackHostStyle) : null;
   const host = fallbackHost ? { status: "ready" as const, snapshot: fallbackHost } : savedHost;
@@ -484,6 +549,12 @@ export function ShareUsageThreadDetail({
       messages: messages as any,
       widgetSnapshots,
       spans: hydratedSpans,
+      turns: turnTraces?.map((turn) => ({
+        turnId: turn.turnId,
+        promptIndex: turn.promptIndex,
+        durationMs: Math.max(0, turn.endedAt - turn.startedAt),
+        usage: turn.usage,
+      })),
       ...requestPayloadEnvelopeFields(requestPayloads),
       ...(renderObservations.length > 0
         ? { widgetRenderObservations: renderObservations }
@@ -578,6 +649,15 @@ export function ShareUsageThreadDetail({
    */
   // Ties the button to its explanation for assistive tech; see the render.
   const promoteBlockedReasonId = useId();
+  const drawerCopyToaster = useRef<HTMLDivElement | null>(null);
+  const attachDrawerCopyToaster = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    drawerCopyToaster.current = node;
+    return () => {
+      drawerCopyToaster.current = null;
+      toast.dismiss(DRAWER_COPY_TOAST_ID);
+    };
+  }, []);
 
   const promoteBlockedReason = useMemo((): string | null => {
     if (!canPromoteThread || thread?.sourceType !== "swarm") return null;
@@ -634,16 +714,27 @@ export function ShareUsageThreadDetail({
 
   const handleCopySessionRef = useCallback(async () => {
     if (!thread) return;
+    const toaster = drawerCopyToaster.current;
     const text = sessionLink ?? thread.chatSessionId ?? thread._id;
     const ok = await copyToClipboard(text);
+    if (
+      actionMenuContainer &&
+      (!toaster || toaster !== drawerCopyToaster.current)
+    ) {
+      return;
+    }
+    const toastOptions = actionMenuContainer
+      ? { toasterId: DRAWER_COPY_TOAST_ID, id: DRAWER_COPY_TOAST_ID }
+      : undefined;
     if (ok) {
       toast.success(
         sessionLink ? "Session link copied" : "Session reference copied",
+        toastOptions,
       );
     } else {
-      toast.error("Failed to copy");
+      toast.error("Failed to copy", toastOptions);
     }
-  }, [thread, sessionLink]);
+  }, [thread, sessionLink, actionMenuContainer]);
 
   // Loading state: thread query or messages fetch
   if (thread === undefined || isLoadingMessages) {
@@ -662,13 +753,114 @@ export function ShareUsageThreadDetail({
     );
   }
 
+  const hasTranscript = !error && Boolean(adaptedTrace?.messages.length);
+  const promoteAction = hasTranscript && canPromoteThread && (
+    <DropdownMenuItem
+      aria-disabled={Boolean(promoteBlockedReason)}
+      onSelect={(event) => {
+        if (promoteBlockedReason) event.preventDefault();
+        else setPromoteOpen(true);
+      }}
+    >
+      <TestTube />
+      <div className="max-w-56">
+        Save as test case
+        {promoteBlockedReason && (
+          <p className="text-xs text-muted-foreground">
+            {promoteBlockedReason}
+          </p>
+        )}
+      </div>
+    </DropdownMenuItem>
+  );
+  const copyLabel = sessionLink
+    ? "Copy session link"
+    : "Copy session reference";
+  const actionMenuPortal = actionMenuContainer
+    ? createPortal(
+        <>
+          {projectLink || promoteAction ? (
+            <ProjectLinkRowActions
+              target={shareTarget ?? null}
+              actionsLabel="Session actions"
+              modal={false}
+            >
+              {projectLink ? (
+                promoteAction
+              ) : (
+                <>
+                  <DropdownMenuItem
+                    onSelect={() => void handleCopySessionRef()}
+                  >
+                    <Copy aria-hidden />
+                    {copyLabel}
+                  </DropdownMenuItem>
+                  {promoteAction}
+                </>
+              )}
+            </ProjectLinkRowActions>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              aria-label={copyLabel}
+              title={copyLabel}
+              onClick={() => void handleCopySessionRef()}
+            >
+              <Copy className="size-3.5" aria-hidden />
+            </Button>
+          )}
+          {!projectLink && (
+            <div ref={attachDrawerCopyToaster}>
+              <Toaster
+                id={DRAWER_COPY_TOAST_ID}
+                offset={24}
+                mobileOffset={16}
+                hotkey={[]}
+                customAriaLabel="Session copy notifications"
+              />
+            </div>
+          )}
+        </>,
+        actionMenuContainer,
+      )
+    : null;
+
   if (error) {
     return (
       <div className="flex h-full items-center justify-center">
+        {actionMenuPortal}
         <p className="text-sm text-destructive">{error}</p>
       </div>
     );
   }
+
+  const sessionShare =
+    projectLink && shareTarget ? (
+      <ProjectLinkShareButton
+        target={shareTarget}
+        testId="share-usage-share-session"
+      />
+    ) : (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 rounded-lg px-2.5 text-xs"
+        data-testid="share-usage-share-session"
+        title={copyLabel}
+        onClick={() => void handleCopySessionRef()}
+      >
+        {shareTarget === undefined ? (
+          <Share2 className="mr-1.5 size-3.5" aria-hidden />
+        ) : (
+          <Copy className="mr-1.5 size-3.5" aria-hidden />
+        )}
+        {shareTarget === undefined ? "Share this session" : copyLabel}
+      </Button>
+    );
 
   if (!adaptedTrace || adaptedTrace.messages.length === 0) {
     // A swarm session with no persisted transcript (a failed or empty attempt)
@@ -676,24 +868,35 @@ export function ShareUsageThreadDetail({
     // the journey goal, not the transcript. Render a minimal shell with the
     // judge section instead of a dead-end "No messages" message.
     if (thread.sourceType === "swarm") {
+      const header = !hideHeader && shareTarget !== undefined && (
+        <SessionDetailHeader thread={thread}>
+          {sessionShare}
+        </SessionDetailHeader>
+      );
       // Unless its attempt ended without recording a single message (#5188):
       // then there is nothing to judge or promote, and "may not have run" is a
       // guess about something the attempt row already knows. Say it never
       // ran, and why.
       if (thread.runAttemptStatus && threadNeverRan(thread)) {
         return (
-          <div className="flex h-full items-center justify-center px-6">
-            <SwarmSessionNotRun
-              status={thread.runAttemptStatus}
-              errorCode={thread.runAttemptErrorCode}
-              errorMessage={thread.runAttemptErrorMessage}
-              modelId={thread.modelId}
-            />
+          <div className="flex h-full flex-col">
+            {actionMenuPortal}
+            {header}
+            <div className="flex min-h-0 flex-1 items-center justify-center px-6">
+              <SwarmSessionNotRun
+                status={thread.runAttemptStatus}
+                errorCode={thread.runAttemptErrorCode}
+                errorMessage={thread.runAttemptErrorMessage}
+                modelId={thread.modelId}
+              />
+            </div>
           </div>
         );
       }
       return (
         <div className="flex h-full flex-col">
+          {actionMenuPortal}
+          {header}
           <SwarmJudgeSection
             threadId={threadId}
             goalScore={thread.goalScore}
@@ -701,8 +904,8 @@ export function ShareUsageThreadDetail({
           />
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
             <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
-            {/* This branch has no header, so the disabled promote button and
-                its hover reason never render here — and an empty transcript is
+            {/* This branch omits the disabled promote button and its hover
+                reason — and an empty transcript is
                 USUALLY a run that died before it said anything, which is the
                 question the reader has. Say it in the empty state instead of
                 leaving them to guess (BB-247, CodeRabbit on PR 5127). */}
@@ -720,6 +923,7 @@ export function ShareUsageThreadDetail({
     }
     return (
       <div className="flex h-full items-center justify-center">
+        {actionMenuPortal}
         <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
       </div>
     );
@@ -730,22 +934,9 @@ export function ShareUsageThreadDetail({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {actionMenuPortal}
       {hideHeader ? null : (
-      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <p className="truncate text-sm font-semibold text-card-foreground">
-            {thread.visitorDisplayName}
-          </p>
-          {/* Which client and model ran this session — beside the name on both
-              products, so nobody has to open Raw or the trace to find out. */}
-          <SessionClientModelChip
-            sessionId={thread._id}
-            modelId={thread.modelId}
-            modelSelection={thread.modelSelection}
-          />
-          <SessionFeedbackMark thread={thread} variant="header" />
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <SessionDetailHeader thread={thread}>
           {thread.sourceType === "direct" && thread.chatSessionId && (
             <Button asChild variant="outline" size="sm">
               <a
@@ -813,27 +1004,8 @@ export function ShareUsageThreadDetail({
             )
           ) : null}
           <SessionAnalyzeNowButton thread={thread} />
-          {/* Labeled, never icon-only: readers who wanted to send a session to
-              a teammate did not recognize the copy icon as the way to do it.
-              Same label on Swarm and User Testing. */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 rounded-lg px-2.5 text-xs"
-            data-testid="share-usage-share-session"
-            title={
-              sessionLink
-                ? "Copy a link to this session"
-                : "Copy this session's reference"
-            }
-            onClick={() => void handleCopySessionRef()}
-          >
-            <Share2 className="mr-1.5 size-3.5" />
-            Share this session
-          </Button>
-        </div>
-      </div>
+          {sessionShare}
+        </SessionDetailHeader>
       )}
 
       {thread.sourceType === "swarm" &&
