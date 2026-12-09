@@ -62,7 +62,10 @@ export function gradeAuthorizationServerEndpoints(
       landingUrls?.get(request.url) ?? request.url,
     ]);
   }
-  if (fallbackMetadata) return gradeMetadata(fallbackMetadata);
+  if (fallbackMetadata) {
+    const grade = gradeMetadata(fallbackMetadata);
+    if (grade.status === "failed") return grade;
+  }
   return {
     status: "skipped",
     skipReason: "could-not-run",

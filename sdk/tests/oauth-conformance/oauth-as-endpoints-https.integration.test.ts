@@ -199,6 +199,32 @@ describe("S573: authorization server endpoints use HTTPS", () => {
     });
   });
 
+  it("skips when legacy metadata discovery returns 404 and the default endpoints use HTTPS", async () => {
+    const protocolVersion = "2025-03-26";
+    const certificate = mintTestCertificate();
+    const server = await startFakeOAuthMcpServer({
+      protocolVersion,
+      https: certificate,
+      omitAuthorizationServerMetadata: true,
+    });
+
+    const { step, result } = await runCheck(
+      server,
+      trustingFetch(certificate),
+      protocolVersion
+    );
+    expect(
+      result.steps.find(
+        ({ step }) => step === "received_authorization_server_metadata"
+      )
+    ).toMatchObject({ status: "passed" });
+    expect(step).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(toConformanceReport(result).score?.pending).toBe(0);
+  });
+
   it("fails for an unused HTTP endpoint even when sign-in fails later", async () => {
     const certificate = mintTestCertificate();
     const server = await startFakeOAuthMcpServer({
