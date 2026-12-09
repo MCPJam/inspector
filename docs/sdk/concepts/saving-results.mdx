@@ -26,7 +26,7 @@ export MCPJAM_PROJECT_ID=<project-id>
 
 Both `EvalTest` and `EvalSuite` auto-save results whenever `MCPJAM_API_KEY` is set.
 
-To save results to a specific project, open its **Home** page in hosted MCPJam (`/p/<project-id>/home`), copy the ID between `/p/` and `/home`, and export it as `MCPJAM_PROJECT_ID`. The SDK chooses the target project in this order:
+To save results to a specific project, open its **Home** page in hosted MCPJam, copy the ID from the address bar (`/p/<project-id>/home`), and export it as `MCPJAM_PROJECT_ID`. The SDK chooses the target project in this order:
 
 1. The `project` option in the `mcpjam:` config.
 2. `MCPJAM_PROJECT_ID`.
@@ -35,7 +35,7 @@ To save results to a specific project, open its **Home** page in hosted MCPJam (
 After each successful upload the SDK prints a link to the run it just created, so you can open it straight from the terminal:
 
 ```text
-[mcpjam/sdk] View run: https://app.mcpjam.com/evals/suite/jd7.../runs/kn2...?project=jh4...
+[mcpjam/sdk] View run: https://app.mcpjam.com/evaluate/suite/jd7.../runs/kn2...?project=jh4...
 ```
 
 One line per run, on by default. See [the printed run URL](/sdk/reference/eval-reporting#the-printed-run-url) for when the `?project=` param is omitted and when nothing prints at all.
