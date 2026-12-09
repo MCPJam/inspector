@@ -13,8 +13,10 @@ import {
   gradeUiToolResultContent,
   type UiToolCallOutcome,
 } from "../../src/apps-conformance/ui-tool-result-content.js";
+import { appsVerdict } from "../../src/apps-conformance/unscored.js";
 import { normalizeMCPAppsConformanceConfig } from "../../src/apps-conformance/validation.js";
 import { NEW_MCP_APPS_CHECK_IDS } from "../../src/conformance-new-checks.js";
+import { scoreFromAppsResult } from "../../src/conformance-score.js";
 import { MCPAuthError } from "../../src/mcp-client-manager/errors.js";
 import { createFixtureHandler } from "../support/dual-era-fixture.js";
 import {
@@ -269,7 +271,16 @@ describe("ui-tool-result-content-present: on the wire", () => {
     );
     expect(only(result).status).toBe("passed");
     expect(calls).toEqual([{ name: UI_TOOL, arguments: { range: "1d" } }]);
-    expect(result.outcome).toBe("passed");
+    // Unscored: a run of only this check has no verdict and no score.
+    expect(result.outcome).toBe("incomplete");
+    expect(result.profile).toEqual({ pendingCheckIds: [ID] });
+    expect(scoreFromAppsResult(result)).toMatchObject({
+      score: null,
+      applicable: 0,
+      passed: 0,
+      failed: 0,
+      pending: 1,
+    });
   });
 
   it("F1: fails on content: []", async () => {
@@ -278,6 +289,16 @@ describe("ui-tool-result-content-present: on the wire", () => {
     });
     expect(only(result).status).toBe("failed");
     expect(only(result).error?.message).toContain("empty content array");
+    expect(result.passed).toBe(false);
+    expect(result.outcome).toBe("incomplete");
+    expect(result.summary).toBe(
+      "0/0 checks passed, 0 failed, 0 could not run, 0 not applicable, 1 pending (unscored new checks)",
+    );
+    expect(scoreFromAppsResult(result)).toMatchObject({
+      score: null,
+      failed: 0,
+      pending: 1,
+    });
   });
 
   it("F2: fails on a result with no content field, read from the wire", async () => {
@@ -357,6 +378,65 @@ describe("ui-tool-result-content-present: on the wire", () => {
     ]);
     expect(result.checks.at(-1)?.status).toBe("passed");
     expect(result.categorySummary.tools.total).toBe(2);
+    expect(result.profile).toEqual({ pendingCheckIds: [ID] });
+    expect(scoreFromAppsResult(result).pending).toBe(1);
+  });
+
+  it("a failing new check does not change the verdict or the score of the other checks", async () => {
+    const config = { checkIds: undefined };
+    const failing = await runRaw({ callTool: () => ({ content: [] }) }, config);
+    const without = await runRaw(
+      { callTool: () => ({ content: [] }) },
+      { ...config, __newChecks: undefined },
+    );
+    expect(failing.checks.at(-1)).toMatchObject({ id: ID, status: "failed" });
+    expect(failing.outcome).toBe(without.outcome);
+    expect(without.profile).toBeUndefined();
+    expect(without.summary).not.toContain("pending");
+    const score = scoreFromAppsResult(failing);
+    const base = scoreFromAppsResult(without);
+    expect(score).toEqual({ ...base, pending: 1 });
+  });
+});
+
+describe("new Apps checks are unscored", () => {
+  const scoredPass = { id: "ui-tools-present", status: "passed" as const };
+  const newFail = { id: "some-new-check", status: "failed" as const };
+
+  it("every id in NEW_MCP_APPS_CHECK_IDS is left out, by default", () => {
+    for (const id of NEW_MCP_APPS_CHECK_IDS) {
+      const verdict = appsVerdict([scoredPass, { id, status: "failed" }]);
+      expect(verdict.outcome).toBe("passed");
+      expect(verdict.profile).toEqual({ pendingCheckIds: [id] });
+    }
+  });
+
+  it("a new check cannot fail or pass the run", () => {
+    expect(appsVerdict([scoredPass, newFail], [newFail.id])).toMatchObject({
+      passed: true,
+      outcome: "passed",
+      summary:
+        "1/1 checks passed, 0 failed, 0 could not run, 0 not applicable, 1 pending (unscored new checks)",
+    });
+    const onlyNew = appsVerdict(
+      [{ id: newFail.id, status: "passed" }],
+      [newFail.id],
+    );
+    expect(onlyNew.passed).toBe(false);
+    expect(onlyNew.outcome).toBe("incomplete");
+    expect(onlyNew.incompleteReason).toContain("new and unscored");
+  });
+
+  it("a run with no new check keeps its result as it was", () => {
+    const verdict = appsVerdict([
+      scoredPass,
+      { id: "ui-resources-readable", status: "failed" },
+    ]);
+    expect(verdict).toEqual({
+      passed: false,
+      outcome: "failed",
+      summary: "1/2 checks passed, 1 failed, 0 could not run, 0 not applicable",
+    });
   });
 });
 

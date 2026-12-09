@@ -329,6 +329,7 @@ export function ConformanceContent({
     oauth,
     versionPin,
   );
+  const appsPendingIds = pendingIdSet(apps.result);
   const tasksPendingIds = pendingIdSet(tasks.result);
   // Checks the server refused for credentials. They could not run, so each
   // suite reads INCOMPLETE; one notice above the suites names the next step
@@ -346,7 +347,7 @@ export function ConformanceContent({
     [Array<{ id: string; details?: unknown }> | undefined, Set<string>]
   > = [
     [protocol.result?.checks, protocolPendingIds],
-    [apps.result?.checks, new Set()],
+    [apps.result?.checks, appsPendingIds],
     [tasks.result?.checks, tasksPendingIds],
   ];
   const countScored = (matches: (check: { details?: unknown }) => boolean) =>
@@ -703,6 +704,7 @@ export function ConformanceContent({
                           <CheckRow
                             key={`${runVersion}-${check.id}`}
                             check={check}
+                            pending={appsPendingIds.has(check.id)}
                           />
                         ))}
                       </div>

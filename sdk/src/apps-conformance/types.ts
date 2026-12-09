@@ -183,6 +183,12 @@ export interface MCPAppsConformanceResult {
   /** Advice the run checked and found nothing to change. Absent when none. */
   passedAdvice?: MCPAppsPassedAdvice[];
   summary: string;
+  /**
+   * Present only when a new check (`NEW_MCP_APPS_CHECK_IDS`) ran: the ids this
+   * run reports but does not score. Named like the protocol and Tasks stamp so
+   * the score, the report and the Inspector read all three the same way.
+   */
+  profile?: { pendingCheckIds: string[] };
   durationMs: number;
   categorySummary: Record<
     MCPAppsCheckCategory,
