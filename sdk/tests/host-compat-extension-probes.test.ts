@@ -61,6 +61,28 @@ describe("catalog extensionProbeResults", () => {
     expect(parsed.success).toBe(false);
   });
 
+  it.each([
+    ["a partial result with no deviation", { deviations: [" "] }],
+    ["a beta result with no flag name", { level: "beta", deviations: [], betaFlag: "" }],
+    ["a result with an unparseable test date", { testedAt: "bad-date" }],
+  ])("fails the parse on %s", (_label, override) => {
+    const parsed = hostCompatCatalogEnvelopeSchema.safeParse(
+      envelopeFor(withProbe([{ ...partialSkills, ...override }]))
+    );
+    expect(parsed.success).toBe(false);
+  });
+
+  it("accepts a beta result that names its flag", () => {
+    const parsed = hostCompatCatalogEnvelopeSchema.safeParse(
+      envelopeFor(
+        withProbe([
+          { ...partialSkills, level: "beta", deviations: [], betaFlag: "Labs" },
+        ])
+      )
+    );
+    expect(parsed.success).toBe(true);
+  });
+
   it("exposes results on the host but never in the saved template", () => {
     const catalog = withProbe([partialSkills]);
     expect(getCatalogHost(catalog, "claude")?.extensionProbeResults).toEqual([

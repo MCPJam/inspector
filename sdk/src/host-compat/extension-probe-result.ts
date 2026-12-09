@@ -87,6 +87,25 @@ export const extensionProbeResultSchema = z.object({
   level: z.enum(EXTENSION_SUPPORT_LEVELS),
   deviations: z.array(z.string()),
   betaFlag: z.string().nullable(),
-  testedAt: z.string(),
+  testedAt: z.iso.datetime({ offset: true }),
   runUrl: z.string().nullable(),
+}).superRefine((result, ctx) => {
+  // A partial or beta chip without its explanation reads as a bare verdict.
+  if (
+    result.level === "partial" &&
+    !result.deviations.some((line) => line.trim())
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["deviations"],
+      message: "A partial result needs at least one deviation.",
+    });
+  }
+  if (result.level === "beta" && !result.betaFlag?.trim()) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["betaFlag"],
+      message: "A beta result needs the flag name.",
+    });
+  }
 }) satisfies z.ZodType<ExtensionProbeResult>;

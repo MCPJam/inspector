@@ -115,8 +115,7 @@ export function ExtensionProbeRunList({
   if (tested.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        No probe runs yet. Every client reads Not yet tested until its probe
-        runs.
+        No probe runs yet.
       </p>
     );
   }
