@@ -81,7 +81,8 @@
    running ring is layered over that depth, so it keeps the lift. */
 .chat-mark {
   --chat-mark-depth:
-    inset 0 1px 0 rgb(255 255 255 / 0.35), 0 1px 2px rgb(0 0 0 / 0.12);
+    inset 0 1px 0 color-mix(in oklch, var(--background) 35%, transparent),
+    var(--shadow-xs);
   background-image: linear-gradient(
     135deg,
     color-mix(in oklch, var(--primary) 35%, transparent),
