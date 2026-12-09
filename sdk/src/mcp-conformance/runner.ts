@@ -30,8 +30,7 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
-import { withRecordedMetaPrefixes } from "./checks/meta-key-prefix-format.js";
-import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode } from "./checks/core.js";
+import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode, withRecordedMetadata } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
   MODERN_CHECK_METADATA,
@@ -43,8 +42,8 @@ import {
 import { PROTOCOL_CHECK_METADATA, runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
+import { withRecordedUtf8 } from "./checks/messages-utf8.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
-import { gradeMetaPrefixLabelEdges } from "./checks/meta-prefix-label-edges.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
 import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
 import { withRecordedServerRequestsOnStream } from "./checks/server-requests-on-stream.js";
@@ -544,6 +543,7 @@ async function runClientChecks(
         connectFailedCheck: handshake && { id: handshake.id, title: handshake.title },
       };
     }
+    negotiationProbes.settle();
     // Refused for credentials on an Auto run: the connection that would have
     // negotiated the era never completed, so the era is UNKNOWN — not the
     // legacy default. Gating against that default would report the other
@@ -753,10 +753,7 @@ export class MCPConformanceTest {
       void captureConformanceRun("sdk", { suite: "protocol", mode: "single" });
     const startedAt = Date.now();
     const selectedCheckIds = buildCheckSelection(this.config);
-    // ONE record for the whole run, opened before the first byte moves. The
-    // raw families run concurrently and each builds its own requests, so
-    // "everything this run observed" only exists if something collects it —
-    // which is what the wire-schema check reads.
+    // The schema and metadata checks share one record across all families.
     const recorder = new WireObservationRecorder();
     const clientRun = await runClientChecks(
       this.config,
@@ -823,9 +820,7 @@ export class MCPConformanceTest {
       if (advice) rawReadiness.push(advice);
     }
 
-    // LAST, and deliberately not inside the `Promise.all` above: its subject is
-    // everything the other families made the server say, so it has to run after
-    // all of them or it would grade a partial record and call it complete.
+    // Wait for every family so the schema check sees the whole record.
     const wireSchema = await runWireSchemaCheck(
       rawContext,
       rawSelection,
@@ -838,14 +833,17 @@ export class MCPConformanceTest {
     }
     const wireVersion =
       rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
+    // Only a completed connect has a surface.
+    const connected = clientRun.surface !== undefined;
     const checks = [
-      ...withRecordedMetaPrefixes(clientRun.checks, recorder.observations).map(
-        (check) =>
-          gradeMetaPrefixLabelEdges(
-            check,
-            recorder.observations,
-            clientRun.config.protocolVersion
-          )
+      ...withRecordedMetadata(
+        clientRun.checks,
+        recorder.observations,
+        clientRun.config.protocolVersion
+      ).map((check) =>
+        clientRun.versionRefused
+          ? check
+          : withRecordedUtf8(check, recorder, connected)
       ),
       ...protocolChecks,
       ...securityChecks,

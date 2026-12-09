@@ -115,8 +115,11 @@ describe("CHECK_ERAS map", () => {
     ];
     const bothEras: MCPCheckId[] = [
       "meta-key-prefix-format",
+      "meta-key-prefix-label-chars",
       "capabilities-consistent",
+      "messages-utf8-encoded",
       "meta-key-prefix-label-edges",
+      "meta-key-name-edges",
       "logging-capability-declared",
       // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
       "localhost-host-rebinding-rejected",
@@ -140,6 +143,7 @@ describe("CHECK_ERAS map", () => {
       "error-response-echoes-request-id",
       "progress-values-increase",
       "progress-token-from-active-request",
+      "progress-only-while-in-progress",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
       "wire-schema-valid",

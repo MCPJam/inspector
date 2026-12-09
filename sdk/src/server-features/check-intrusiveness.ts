@@ -70,6 +70,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   ping: "read-only",
   "meta-key-prefix-format": "read-only",
   "meta-key-prefix-label-edges": "read-only",
+  "meta-key-prefix-label-chars": "read-only",
   // Changes the session's log level on the server.
   "logging-set-level": "side-effecting",
   "logging-capability-declared": "side-effecting",
@@ -77,6 +78,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "completion-complete": "side-effecting",
   "completions-capability-declared": "side-effecting",
   "capabilities-consistent": "read-only",
+  "messages-utf8-encoded": "read-only",
+  "meta-key-name-edges": "read-only",
   "tools-list": "read-only",
   "tools-input-schemas-valid": "read-only",
   "tools-x-mcp-header-declarations-valid": "passive",
@@ -137,6 +140,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "progress-values-increase": "side-effecting",
   // Calls the same tool with a progress token (audit-23a).
   "progress-token-from-active-request": "side-effecting",
+  "progress-only-while-in-progress": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",
@@ -144,6 +148,10 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-undeclared-capability-error": "side-effecting",
   // Calls the operator's inputRequiredProbe tool (S132).
   "modern-input-requests-known-kinds": "side-effecting",
+  // Calls the operator's inputRequiredProbe tool (S501).
+  "modern-server-requests-use-mrtr": "side-effecting",
+  // Calls the operator's inputRequiredProbe tool (S500).
+  "modern-input-request-keys-unique": "side-effecting",
   // Sends resources/subscribe and logging/setLevel, among others.
   "modern-removed-methods-not-found": "side-effecting",
   "modern-resource-not-found-invalid-params": "read-only",

@@ -441,6 +441,7 @@ function History({
             <ProjectLinkRowActions
               target={{
                 projectId,
+                resourceType: "swarm run",
                 resourceName: row.heading,
                 path: buildSwarmPath(row.wave.waveId),
               }}

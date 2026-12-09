@@ -1,3 +1,4 @@
+import { ownInputProbeFields } from "./conformance-own-input-probes";
 import type { ConformanceProbes } from "./conformance-settings";
 
 /**
@@ -19,6 +20,7 @@ export function protocolProbeFields(probes: ConformanceProbes | undefined) {
     ...(probes?.inputRequiredProbe
       ? { inputRequiredProbe: probes.inputRequiredProbe }
       : {}),
+    ...ownInputProbeFields(probes),
     ...(probes?.toolCallProbe ? { toolCallProbe: probes.toolCallProbe } : {}),
     ...(probes?.absentParamHeaderProbe
       ? { absentParamHeaderProbe: probes.absentParamHeaderProbe }

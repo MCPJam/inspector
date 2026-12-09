@@ -1658,7 +1658,10 @@ export function NewSwarmRunningStep({
               {chrome === "wizard" ? (
                 <>
                   <SwarmRunningHero
-                    className={allTerminal ? "justify-end" : "justify-start"}
+                    className={cn(
+                      "pt-3",
+                      allTerminal ? "justify-end" : "justify-start",
+                    )}
                   />
                   <div className="flex items-center gap-3">
                     {startingGoals ? (
