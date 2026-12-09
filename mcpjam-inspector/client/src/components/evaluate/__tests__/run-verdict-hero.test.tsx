@@ -92,7 +92,7 @@ describe("RunVerdictHero", () => {
       expect(screen.queryByTestId("run-verdict-stat-delta")).toBeNull();
       expect(screen.getByTestId("run-verdict-pairings")).toHaveTextContent("980k");
       rerender(<RunVerdictHero view={view({ pairings: [row] })} />);
-      expect(screen.getAllByTestId("run-verdict-stat-delta")).toHaveLength(6);
+      expect(screen.getAllByTestId("run-verdict-stat-delta")).toHaveLength(3);
     },
   );
 
@@ -171,14 +171,14 @@ describe("RunVerdictHero", () => {
     expect(screen.queryByTestId("run-verdict-stat-delta")).toBeNull();
   });
 
-  it("reports each pairing's own rate, counts, and measurements in its row", () => {
+  it("reports each pairing's own rate, counts, and measurements in its card", () => {
     render(
       <RunVerdictHero
         view={view({
           pairings: [
             pairing({
               passRateDelta: {
-                label: "+12%",
+                label: "+12 pp",
                 direction: "up",
                 tone: "progress",
               },
@@ -211,27 +211,21 @@ describe("RunVerdictHero", () => {
     expect(within(row).getByText("64s")).toBeVisible();
     expect(within(row).getByText("980k")).toBeVisible();
     expect(within(row).getByText("68")).toBeVisible();
-    expect(within(row).getByText("88%")).toHaveClass("text-[34px]");
-    expect(within(row).getByText("21")).toHaveClass("text-[26px]");
-    expect(within(row).getByText("21s")).toHaveClass("text-lg");
-    expect(within(row).getByText("Cursor")).toHaveClass("text-base");
-    expect(within(row).getByText("sonnet")).toHaveClass("text-sm");
     expect(screen.queryByTestId("run-verdict-stats")).toBeNull();
 
     const delta = within(pairings).getByTestId("run-verdict-stat-delta");
-    expect(delta).toHaveTextContent("+12%");
-    expect(delta).toHaveClass("text-success");
-    expect(delta).toHaveAccessibleName("+12% vs previous run");
+    expect(delta).toHaveTextContent("+12 pp");
+    expect(delta).toHaveAccessibleName("+12 percentage points vs previous run");
   });
 
-  it("paints a rate rise as progress and a latency rise as regression", () => {
+  it("compares pass rates and latency without comparing run totals", () => {
     render(
       <RunVerdictHero
         view={view({
           pairings: [
             pairing({
               passRateDelta: {
-                label: "+4%",
+                label: "+4 pp",
                 direction: "up",
                 tone: "progress",
               },
@@ -266,17 +260,7 @@ describe("RunVerdictHero", () => {
     const marks = within(
       screen.getByTestId("run-verdict-pairings"),
     ).getAllByTestId("run-verdict-stat-delta");
-    expect(marks).toHaveLength(5);
-    expect(marks[0]).toHaveTextContent("+4%");
-    expect(marks[0]).toHaveClass("text-success");
-    expect(marks[1]).toHaveTextContent("+3s");
-    expect(marks[1]).toHaveClass("text-destructive");
-    expect(marks[2]).toHaveTextContent("+8s");
-    expect(marks[2]).toHaveClass("text-destructive");
-    expect(marks[3]).toHaveTextContent("−12k");
-    expect(marks[3]).toHaveClass("text-success");
-    expect(marks[4]).toHaveTextContent("+4");
-    expect(marks[4]).toHaveClass("text-destructive");
+    expect(marks.map((mark) => mark.textContent)).toEqual(["+4 pp", "+3s", "+8s"]);
   });
 
   it("does not show a lonely equals on an unchanged pairing", () => {

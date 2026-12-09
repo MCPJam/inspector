@@ -318,7 +318,7 @@ export function buildHeroPairings({
       passRateDelta: deltaOf(
         passRate,
         previousCounts ? pairingPassRate(previousCounts) : null,
-        (points) => `${Math.round(points)}%`,
+        (points) => `${Math.round(points)} pp`,
         false,
       ),
       stats,

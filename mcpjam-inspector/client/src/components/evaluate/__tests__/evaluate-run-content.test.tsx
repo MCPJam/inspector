@@ -373,16 +373,15 @@ describe("EvaluateRunContent", () => {
         return;
       }
 
-      // Two failures last time, one pass and one failure now: the row's headline
-      // rate moves, and Passed carries the count it moved by.
+      // Two failures last time, one pass and one failure now.
       expect(screen.getByTestId("run-verdict-pairing-rate")).toHaveTextContent(
-        "+50%",
+        "+50 pp",
       );
       expect(
         screen
           .getAllByTestId("run-verdict-stat-delta")
           .map((delta) => delta.textContent),
-      ).toContain("+1");
+      ).not.toContain("+1");
     },
   );
 

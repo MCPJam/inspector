@@ -48,6 +48,7 @@ import {
 } from "./run-results-matrix-model";
 import { cellStatus, type CellStatus } from "./run-queue-model";
 import { CellResults } from "./run-results-cell";
+import { RunReviewQueue, type RunCaseLinkProps } from "./run-review-queue";
 import { CaseIterations } from "./run-result-pages/case-iterations";
 import { IterationReport } from "./run-result-pages/iteration-report";
 import { outcomeLabel } from "./run-result-pages/outcome";
@@ -299,17 +300,30 @@ export function RunResultsMatrix({
   // A link names its column whenever the grid could show more than one.
   const linkTarget = (target: MatrixTarget) =>
     data.columnCount > 1 || modelIds || extraFiltersActive ? target : null;
+  const caseLinkProps: RunCaseLinkProps | undefined = caseResultHref
+    ? (caseKey, target) => ({
+        href: caseResultHref(caseKey, linkTarget(target)),
+        onClick: (event) =>
+          onOpenCaseResult &&
+          followLink(event, () => onOpenCaseResult(caseKey, linkTarget(target))),
+      })
+    : undefined;
   // Views name the run whose page is open, even on a sibling run's column, so
   // each joins the one run visit that page recorded.
   const viewedRun = { suiteId: run.suiteId, runId: run._id };
+  const inspectCase = (caseKey: string, target: MatrixTarget) => {
+    setSelectedIterationId(null);
+    setSelection({ caseKey, targetKey: target.key });
+    trackCaseResultViewed(viewedRun, target.run._id, "drawer");
+  };
 
   return (
     <section
-      className="space-y-4 px-5 py-5"
+      className="grid min-w-0 items-start gap-4 px-5 py-5 xl:has-[>aside]:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)]"
       aria-label="Test case results"
       data-testid="run-results-matrix"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div className="col-span-full flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex items-center gap-4">
           <h3 className="text-lg font-semibold tracking-tight">
             <span className="tabular-nums">{data.rows.length}</span>{" "}
@@ -380,17 +394,24 @@ export function RunResultsMatrix({
           )}
         </div>
       </div>
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <RunReviewQueue
+        rows={rows}
+        targets={data.targets}
+        caseLinkProps={caseLinkProps}
+        onInspectCase={inspectCase}
+        theme={theme}
+      />
+      <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
         <table
           className="w-full table-fixed border-collapse text-left text-xs"
-          style={{ minWidth: 300 + data.targets.length * 280 }}
+          style={{ minWidth: 240 + data.targets.length * 220 }}
         >
           <caption className="sr-only">
             Test cases by client and model. Counts describe iterations, not case
             verdicts.
           </caption>
           <colgroup>
-            <col className="w-[220px] sm:w-[300px]" />
+            <col className="w-[200px] sm:w-[240px]" />
             {data.targets.map((target) => (
               <col key={target.key} />
             ))}
@@ -422,7 +443,7 @@ export function RunResultsMatrix({
                     />
                     {target.client}
                   </div>
-                  <div className="mt-1 break-words font-mono text-[11px] text-muted-foreground">
+                  <div className="mt-1 break-words text-xs text-muted-foreground">
                     {target.model}
                   </div>
                   <div className="mt-3 flex items-baseline gap-1">
@@ -490,15 +511,9 @@ export function RunResultsMatrix({
                       key={target.key}
                       className="border-l border-border/60 p-0 align-top"
                     >
-                      {items.length && caseResultHref ? (
+                      {items.length && caseLinkProps ? (
                         <a
-                          href={caseResultHref(row.key, linkTarget(target))}
-                          onClick={(event) =>
-                            onOpenCaseResult &&
-                            followLink(event, () =>
-                              onOpenCaseResult(row.key, linkTarget(target)),
-                            )
-                          }
+                          {...caseLinkProps(row.key, target)}
                           aria-label={`Open ${row.title} on ${target.client} · ${target.model}`}
                           className={cellClass}
                         >
@@ -507,18 +522,7 @@ export function RunResultsMatrix({
                       ) : items.length ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedIterationId(null);
-                            setSelection({
-                              caseKey: row.key,
-                              targetKey: target.key,
-                            });
-                            trackCaseResultViewed(
-                              viewedRun,
-                              target.run._id,
-                              "drawer",
-                            );
-                          }}
+                          onClick={() => inspectCase(row.key, target)}
                           aria-label={`Inspect ${row.title} on ${target.client} · ${target.model}`}
                           className={cellClass}
                         >

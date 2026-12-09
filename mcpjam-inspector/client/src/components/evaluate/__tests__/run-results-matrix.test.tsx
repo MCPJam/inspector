@@ -65,6 +65,48 @@ const names = new Map([
 ]);
 
 describe("run results matrix", () => {
+  it("links review entries to the same scoped result as the filtered matrix", async () => {
+    const user = userEvent.setup();
+    const claude = run("one");
+    const cursor = run("two", { namedHostId: "cursor", effectiveModelId: "opus" });
+    const props = {
+      run: claude,
+      runs: [claude, cursor],
+      iterations: [
+        iteration("failed-claude", "one", { result: "failed" }),
+        iteration("failed-cursor", "two", {
+          result: "failed",
+          testCaseSnapshot: {
+            title: "Refund order",
+            model: "opus",
+            provider: "anthropic",
+            query: "Refund the order",
+            expectedToolCalls: [],
+          },
+        }),
+      ],
+      hostNamesById: names,
+      caseResultHref: (caseKey: string, target: { key: string } | null) =>
+        "/cases/" + caseKey + "?target=" + (target?.key ?? ""),
+      onOpenCaseResult: vi.fn(),
+    };
+    const { rerender } = render(<RunResultsMatrix {...props} />);
+    const review = screen.getByRole("complementary", { name: "Needs review" });
+    expect(within(review).getAllByRole("link")).toHaveLength(2);
+    const entry = within(review).getByRole("link", { name: /Review Refund order on Claude/ });
+    const cell = screen.getByRole("link", { name: /Open Refund order on Claude/ });
+    expect(entry.getAttribute("href")).toBe(cell.getAttribute("href"));
+    await user.click(entry);
+    await user.click(cell);
+    expect(props.onOpenCaseResult).toHaveBeenCalledTimes(2);
+    expect(props.onOpenCaseResult.mock.calls[0]).toEqual(props.onOpenCaseResult.mock.calls[1]);
+
+    rerender(<RunResultsMatrix {...props} modelIds={["sonnet"]} />);
+    expect(within(review).getAllByRole("link")).toHaveLength(1);
+    await user.type(screen.getByLabelText("Find a test case"), "unknown");
+    expect(review).not.toBeInTheDocument();
+  });
+
   it.each([
     [[], null],
     [["passed", "passed"], "passed"],

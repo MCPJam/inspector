@@ -1,0 +1,179 @@
+/* Evaluate client identity colors. Host variants share a gradient and keep their own logo. */
+.run-pairing {
+  --run-pass-light: #535c6a, #687281;
+  --run-pass-dark: #989ca5, #c4c8d0;
+  --run-wash-light: #535c6a;
+  --run-wash-dark: #989ca5;
+  --run-pass: var(--run-pass-light);
+  --run-wash: color-mix(in oklab, var(--run-wash-light) 11%, var(--card));
+}
+
+.dark .run-pairing {
+  --run-pass: var(--run-pass-dark);
+  --run-wash: color-mix(in oklab, var(--run-wash-dark) 18%, var(--card));
+}
+
+.run-pairing-summary {
+  background-image: linear-gradient(116deg, var(--run-wash), var(--card) 67%);
+}
+
+.run-pairing-pass-fill {
+  background-image: linear-gradient(90deg in srgb, var(--run-pass));
+}
+
+/* Keep dark brand artwork readable in both themes. */
+.run-pairing-logo[data-light-tile],
+.run-pairing:is([data-host="cursor"], [data-host="cursor-cli"], [data-host="notion"], [data-host="grokbot"], [data-host="muse"]) .run-pairing-logo {
+  background-color: white;
+}
+
+.run-pairing[data-host="claude"],
+.run-pairing[data-host="claude-code"],
+.run-pairing[data-host="claude-code-desktop"],
+.run-pairing[data-host="claude-code-web"],
+.run-pairing[data-host="claude-desktop"],
+.run-pairing[data-host="web-claude"] {
+  --run-pass-light: #895548, #86604a;
+  --run-pass-dark: #ba8c7a, #d9b7a3;
+  --run-wash-light: #895548;
+  --run-wash-dark: #ba8c7a;
+}
+
+.run-pairing[data-host="chatgpt"],
+.run-pairing[data-host="chatgpt-desktop"],
+.run-pairing[data-host="web-chatgpt"],
+.run-pairing[data-host="chatgpt-work"],
+.run-pairing[data-host="chatgpt-work-desktop"] {
+  --run-pass-light: #486a73, #5a745f;
+  --run-pass-dark: #859fa5, #b4c4b1;
+  --run-wash-light: #486a73;
+  --run-wash-dark: #859fa5;
+}
+
+.run-pairing[data-host="codex"],
+.run-pairing[data-host="codex-cli"] {
+  --run-pass-light: #4d5f99, #7062a0;
+  --run-pass-dark: #8e9bcc, #c3b6e0;
+  --run-wash-light: #4d5f99;
+  --run-wash-dark: #8e9bcc;
+}
+
+.run-pairing[data-host="agentcore"] {
+  --run-pass-light: #505f99, #536d87;
+  --run-pass-dark: #909bcc, #aec7dc;
+  --run-wash-light: #505f99;
+  --run-wash-dark: #909bcc;
+}
+
+.run-pairing[data-host="cline"] {
+  --run-pass-light: #515e6f, #617385;
+  --run-pass-dark: #919ba7, #b5c3d0;
+  --run-wash-light: #515e6f;
+  --run-wash-dark: #919ba7;
+}
+
+.run-pairing[data-host="copilot"] {
+  --run-pass-light: #476598, #805a82;
+  --run-pass-dark: #869dc9, #c1aac8;
+  --run-wash-light: #476598;
+  --run-wash-dark: #869dc9;
+}
+
+.run-pairing[data-host="cursor"],
+.run-pairing[data-host="cursor-cli"] {
+  --run-pass-light: #585c65, #6d7078;
+  --run-pass-dark: #93979e, #c2c6cd;
+  --run-wash-light: #585c65;
+  --run-wash-dark: #93979e;
+}
+
+.run-pairing[data-host="gemini"] {
+  --run-pass-light: #426790, #725e94;
+  --run-pass-dark: #829fc3, #c2b5d8;
+  --run-wash-light: #426790;
+  --run-wash-dark: #829fc3;
+}
+
+.run-pairing[data-host="copilot-cli"] {
+  --run-pass-light: #465e72, #596f83;
+  --run-pass-dark: #879aaa, #a9bed1;
+  --run-wash-light: #465e72;
+  --run-wash-dark: #879aaa;
+}
+
+.run-pairing[data-host="goose"] {
+  --run-pass-light: #535f68, #69767c;
+  --run-pass-dark: #939ca3, #c3ced0;
+  --run-wash-light: #535f68;
+  --run-wash-dark: #939ca3;
+}
+
+.run-pairing[data-host="grokbot"] {
+  --run-pass-light: #585c67, #696e80;
+  --run-pass-dark: #94979e, #c0c5d1;
+  --run-wash-light: #585c67;
+  --run-wash-dark: #94979e;
+}
+
+.run-pairing[data-host="mcpjam"] {
+  --run-pass-light: #8b544a, #895d49;
+  --run-pass-dark: #bd8c81, #dbb69e;
+  --run-wash-light: #8b544a;
+  --run-wash-dark: #bd8c81;
+}
+
+.run-pairing[data-host="mistral"] {
+  --run-pass-light: #785c33, #845c42;
+  --run-pass-dark: #b29a6c, #dbb795;
+  --run-wash-light: #785c33;
+  --run-wash-dark: #b29a6c;
+}
+
+.run-pairing[data-host="muse"] {
+  --run-pass-light: #4a60a0, #526f8d;
+  --run-pass-dark: #849bcc, #b1c4dc;
+  --run-wash-light: #4a60a0;
+  --run-wash-dark: #849bcc;
+}
+
+.run-pairing[data-host="n8n"] {
+  --run-pass-light: #8c4d68, #8c5d70;
+  --run-pass-dark: #bc899b, #d8aeba;
+  --run-wash-light: #8c4d68;
+  --run-wash-dark: #bc899b;
+}
+
+.run-pairing[data-host="notion"] {
+  --run-pass-light: #655d54, #756d61;
+  --run-pass-dark: #9e988e, #cbc3b5;
+  --run-wash-light: #655d54;
+  --run-wash-dark: #9e988e;
+}
+
+.run-pairing[data-host="opencode"] {
+  --run-pass-light: #555e63, #6d7276;
+  --run-pass-dark: #93999d, #c9cccd;
+  --run-wash-light: #555e63;
+  --run-wash-dark: #93999d;
+}
+
+.run-pairing[data-host="perplexity"] {
+  --run-pass-light: #3e6a71, #4e766f;
+  --run-pass-dark: #77a1a5, #acc4c1;
+  --run-wash-light: #3e6a71;
+  --run-wash-dark: #77a1a5;
+}
+
+.run-pairing[data-host="slack"] {
+  --run-pass-light: #77547e, #766485;
+  --run-pass-dark: #a08caa, #c7b8d2;
+  --run-wash-light: #77547e;
+  --run-wash-dark: #a08caa;
+}
+
+.run-pairing[data-host="vscode"] {
+  --run-pass-light: #42639b, #476f86;
+  --run-pass-dark: #819cce, #a6c5da;
+  --run-wash-light: #42639b;
+  --run-wash-dark: #819cce;
+}

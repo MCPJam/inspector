@@ -89,7 +89,7 @@ describe("CellResults", () => {
     });
     expect(
       [...bar.children].map((segment) => segment.className),
-    ).toEqual(["bg-success", "bg-pending"]);
+    ).toEqual(["bg-muted-foreground/70", "bg-pending"]);
   });
 
   it("labels a cell that left the recording apart from a failure", () => {
@@ -106,14 +106,14 @@ describe("CellResults", () => {
       name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
     });
     expect([...bar.children].map((segment) => segment.className)).toEqual([
-      "bg-success",
+      "bg-muted-foreground/70",
       "bg-warning",
     ]);
   });
 
   it.each([
-    [{ status: "completed", result: "passed" }, "Pass", "text-success"],
-    [{ status: "completed", result: "failed" }, "Fail", "text-destructive"],
+    [{ status: "completed", result: "passed" }, "Pass", "text-card-foreground"],
+    [{ status: "completed", result: "failed" }, "Fail", "text-card-foreground"],
     [
       { status: "cancelled", result: "cancelled" },
       "Cancelled",

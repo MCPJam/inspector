@@ -1,15 +1,6 @@
 /**
- * One measurement row per client/model pairing, then the insights.
- *
- * Reading order IS the design here. Everything a run measures is a per-client
- * fact, so the whole row belongs to the pairing: logo, name, pass rate,
- * passed/failed, and the four measurements. Latency, tokens, and tool calls
- * used to be one page-level strip underneath; rolled up across two clients
- * that figure described neither of them, so it now sits in each row against
- * the pairing it was measured on.
- *
- * Every string comes from {@link buildRunVerdictHero}. The view chooses type
- * and colour; it never decides what is true.
+ * Run summary cards report each client/model pairing separately, followed by
+ * the run's existing findings and actions.
  */
 import { useRunHeaderVerdict } from "./evaluate-run-page";
 import { remedyForDiagnostic } from "./stage-remedy";
@@ -26,8 +17,13 @@ import {
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
-import { resolveHostLogo } from "@/lib/host-logo";
+import {
+  resolveHostLogo,
+  resolveHostStyleByName,
+  UNKNOWN_HOST_LOGO,
+} from "@/lib/host-logo";
 import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preferences-provider";
+import "./run-verdict-hero.css";
 
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
 import {
@@ -41,38 +37,19 @@ import type {
 } from "./run-verdict-hero-model";
 
 const VERDICT_TONE_CLASS: Record<HeroVerdictTone, string> = {
-  passed: "text-success",
-  failed: "text-destructive",
-  // Amber. An inconclusive run measured too little to decide, and red would
-  // report a defect the run never observed.
+  passed: "text-foreground",
+  failed: "text-foreground",
   caution: "text-warning",
   neutral: "text-muted-foreground",
 };
 
-/** Absent stays absent — a dash, never a zero. Callers label it for a reader. */
-function formatCount(value: number | null): string {
-  if (value === null) return "—";
-  return formatHeroCount(value);
-}
-
-const DELTA_TONE_CLASS = {
-  progress: "text-success",
-  regression: "text-destructive",
-  same: "text-muted-foreground",
-} as const;
-
 function StatDelta({ delta }: { delta: HeroStatDelta }) {
-  // An unchanged measurement says nothing worth a second glyph. The row is
-  // dense enough without a column of lonely equals signs.
   if (delta.direction === "same") return null;
   const Arrow = delta.direction === "up" ? ArrowUp : ArrowDown;
   return (
     <span
-      className={cn(
-        "inline-flex items-center gap-0.5 text-[13px] font-medium tabular-nums",
-        DELTA_TONE_CLASS[delta.tone],
-      )}
-      aria-label={`${delta.label} vs previous run`}
+      className="inline-flex items-center gap-0.5 text-xs font-medium tabular-nums text-muted-foreground"
+      aria-label={`${delta.label.replace(/ pp$/, " percentage points")} vs previous run`}
       data-testid="run-verdict-stat-delta"
     >
       <Arrow className="size-3" aria-hidden />
@@ -81,49 +58,28 @@ function StatDelta({ delta }: { delta: HeroStatDelta }) {
   );
 }
 
-const PAIRING_STAT_TONE_CLASS = {
-  pass: "text-success",
-  fail: "text-destructive",
-  neutral: "text-foreground",
-} as const;
-
-/** One labelled measurement inside a pairing row. */
+/** Absent measurements retain their label and a dash. */
 function PairingStat({
   label,
   value,
   delta,
-  tone = "neutral",
-  unavailable = false,
-  count = false,
 }: {
   label: string;
   value: string;
   delta?: HeroStatDelta | null;
-  tone?: keyof typeof PAIRING_STAT_TONE_CLASS;
-  /** Absent is not zero. The dash carries the reason for a screen reader. */
-  unavailable?: boolean;
-  count?: boolean;
 }) {
   return (
     <div className="min-w-0" data-testid="run-verdict-pairing-stat">
-      <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </div>
-      <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-1">
         <span
-          className={cn(
-            "tabular-nums",
-            count
-              ? "text-[26px] font-medium leading-8"
-              : "text-lg font-semibold leading-6",
-            PAIRING_STAT_TONE_CLASS[tone],
-          )}
-          {...(unavailable ? { "aria-label": `${label} not recorded` } : {})}
+          className="text-base font-semibold tabular-nums"
+          aria-label={value === "—" ? label + " not recorded" : undefined}
         >
           {value}
         </span>
         {delta ? <StatDelta delta={delta} /> : null}
-      </div>
+      </dd>
     </div>
   );
 }
@@ -138,110 +94,134 @@ function PairingPassList({
   const theme = usePreferencesStoreWithDefaults((state) => state.themeMode);
   return (
     <ul
-      className="divide-y divide-border/60"
+      className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3"
       data-testid="run-verdict-pairings"
     >
-      {pairings.map((pairing) => (
-        <li
-          key={pairing.key}
-          className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3 py-4"
-          data-testid="run-verdict-pairing"
-        >
-          <div className="flex w-[250px] min-w-0 shrink-0 items-center gap-2">
-            <img
-              src={resolveHostLogo(
-                { name: pairing.client, hostStyle: pairing.hostStyle },
-                theme,
-              )}
-              alt=""
-              className="size-6 shrink-0 object-contain"
-            />
-            <span className="min-w-0">
-              <span className="block truncate text-base font-semibold text-foreground">
-                {pairing.client}
-              </span>
-              <span className="block truncate text-sm text-muted-foreground">
-                {pairing.model}
-              </span>
-            </span>
-          </div>
-
-          <div
-            className="flex min-w-[120px] shrink-0 items-baseline gap-2"
-            data-testid="run-verdict-pairing-rate"
+      {pairings.map((pairing) => {
+        const host = { name: pairing.client, hostStyle: pairing.hostStyle };
+        const hostId =
+          pairing.hostStyle ?? resolveHostStyleByName(pairing.client);
+        // Web captures use the same artwork as the corresponding hosted client.
+        const webStyle =
+          hostId === "web-claude"
+            ? "claude"
+            : hostId === "web-chatgpt"
+              ? "chatgpt"
+              : null;
+        const logo = resolveHostLogo(
+          webStyle ? { ...host, hostStyle: webStyle } : host,
+          theme,
+        );
+        const compare = showDeltas && pairing.pending === 0;
+        return (
+          <li
+            key={pairing.key}
+            className="run-pairing min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground"
+            data-host={hostId ?? undefined}
+            data-testid="run-verdict-pairing"
           >
-            <span className="text-[34px] font-bold leading-none tabular-nums text-foreground">
-              {pairing.passRate == null
-                ? "—"
-                : `${Math.round(pairing.passRate)}%`}
-            </span>
-            {showDeltas && pairing.pending === 0 && pairing.passRateDelta ? (
-              <StatDelta delta={pairing.passRateDelta} />
-            ) : null}
-          </div>
+            <div className="run-pairing-summary space-y-2 border-b border-border/60 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className="run-pairing-logo grid size-8 shrink-0 place-items-center rounded-md border bg-card"
+                  data-light-tile={logo === UNKNOWN_HOST_LOGO ? "" : undefined}
+                >
+                  <img src={logo} alt="" className="size-5 object-contain" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block break-words text-sm font-semibold">
+                    {pairing.client}
+                  </span>
+                  <span className="block break-words text-xs text-muted-foreground">
+                    {pairing.model}
+                  </span>
+                </span>
+              </div>
 
-          <div className="flex shrink-0 items-start gap-5">
-            <PairingStat
-              label="Passed"
-              count
-              value={String(pairing.passed)}
-              tone="pass"
-              delta={showDeltas && pairing.pending === 0 ? pairing.delta : null}
-            />
-            <PairingStat
-              label="Failed"
-              count
-              value={String(pairing.failed)}
-              tone="fail"
-            />
-            {/* Only when they exist: a run with no pending rows should not
-                carry a column of zeroes, but one that has them must not be
-                reported as though every iteration decided. */}
-            {pairing.pending > 0 ? (
-              <PairingStat label="Pending" value={String(pairing.pending)} />
-            ) : null}
-            {pairing.cancelled > 0 ? (
-              <PairingStat
-                label="Cancelled"
-                value={String(pairing.cancelled)}
-              />
-            ) : null}
-            {pairing.leftRecording > 0 ? (
-              <PairingStat
-                label="Left the recording"
-                value={String(pairing.leftRecording)}
-              />
-            ) : null}
-          </div>
+              <span className="sr-only">Pass rate</span>
+              <div
+                className="flex flex-wrap items-baseline gap-x-2 gap-y-1"
+                data-testid="run-verdict-pairing-rate"
+              >
+                <span className="text-[28px] font-semibold leading-none tabular-nums tracking-tight">
+                  {pairing.passRate == null
+                    ? "—"
+                    : `${Math.round(pairing.passRate)}%`}
+                </span>
+                {compare && pairing.passRateDelta ? (
+                  <StatDelta delta={pairing.passRateDelta} />
+                ) : null}
+              </div>
+              {pairing.passRate != null ? (
+                <div
+                  aria-hidden
+                  className="h-2.5 overflow-hidden rounded-sm bg-[color-mix(in_oklab,var(--card-foreground)_10%,var(--card))]"
+                >
+                  <div
+                    className="run-pairing-pass-fill h-full"
+                    style={{ width: pairing.passRate + "%" }}
+                  />
+                </div>
+              ) : null}
 
-          <div className="flex min-w-0 flex-wrap items-start gap-x-8 gap-y-3 border-l border-border/60 pl-9">
-            <PairingStat
-              label="P50"
-              value={formatRunCaseLatencyMs(pairing.stats.latencyP50Ms)}
-              delta={showDeltas && pairing.pending === 0 ? pairing.statDeltas.latencyP50 : null}
-              unavailable={pairing.stats.latencyP50Ms == null}
-            />
-            <PairingStat
-              label="P95"
-              value={formatRunCaseLatencyMs(pairing.stats.latencyP95Ms)}
-              delta={showDeltas && pairing.pending === 0 ? pairing.statDeltas.latencyP95 : null}
-              unavailable={pairing.stats.latencyP95Ms == null}
-            />
-            <PairingStat
-              label="Tokens"
-              value={formatCount(pairing.stats.tokens)}
-              delta={showDeltas && pairing.pending === 0 ? pairing.statDeltas.tokens : null}
-              unavailable={pairing.stats.tokens == null}
-            />
-            <PairingStat
-              label="Calls"
-              value={formatCount(pairing.stats.toolCalls)}
-              delta={showDeltas && pairing.pending === 0 ? pairing.statDeltas.toolCalls : null}
-              unavailable={pairing.stats.toolCalls == null}
-            />
-          </div>
-        </li>
-      ))}
+              <div className="flex justify-between gap-2 text-xs tabular-nums text-muted-foreground">
+                <span>
+                  <strong className="font-semibold text-card-foreground">
+                    {pairing.passed}
+                  </strong>{" "}
+                  <span className="lowercase">Passed</span>
+                </span>
+                <span>
+                  <strong className="font-semibold text-card-foreground">
+                    {pairing.failed}
+                  </strong>{" "}
+                  <span className="lowercase">Failed</span>
+                </span>
+              </div>
+              {pairing.pending > 0 || pairing.cancelled > 0 || pairing.leftRecording > 0 ? (
+                <dl className="flex flex-wrap gap-x-4 gap-y-1">
+                  {pairing.pending > 0 ? (
+                    <PairingStat label="Pending" value={String(pairing.pending)} />
+                  ) : null}
+                  {pairing.cancelled > 0 ? (
+                    <PairingStat
+                      label="Cancelled"
+                      value={String(pairing.cancelled)}
+                    />
+                  ) : null}
+                  {pairing.leftRecording > 0 ? (
+                    <PairingStat
+                      label="Left the recording"
+                      value={String(pairing.leftRecording)}
+                    />
+                  ) : null}
+                </dl>
+              ) : null}
+            </div>
+
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-4">
+              <PairingStat
+                label="P50"
+                value={formatRunCaseLatencyMs(pairing.stats.latencyP50Ms)}
+                delta={compare ? pairing.statDeltas.latencyP50 : null}
+              />
+              <PairingStat
+                label="P95"
+                value={formatRunCaseLatencyMs(pairing.stats.latencyP95Ms)}
+                delta={compare ? pairing.statDeltas.latencyP95 : null}
+              />
+              <PairingStat
+                label="Tokens"
+                value={pairing.stats.tokens == null ? "—" : formatHeroCount(pairing.stats.tokens)}
+              />
+              <PairingStat
+                label="Calls"
+                value={pairing.stats.toolCalls == null ? "—" : formatHeroCount(pairing.stats.toolCalls)}
+              />
+            </dl>
+          </li>
+        );
+      })}
     </ul>
   );
 }

@@ -27,7 +27,9 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
   const queued = status === "queued";
   const statusTone = queued
     ? "text-muted-foreground"
-    : outcomeTextTone(status === "running" ? "pending" : status);
+    : status === "passed" || status === "failed"
+      ? "text-card-foreground"
+      : outcomeTextTone(status === "running" ? "pending" : status);
   const left = counts.leftRecording
     ? `, ${counts.leftRecording} left the recording`
     : "";
@@ -79,9 +81,9 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
                 aria-hidden="true"
                 className={cn(
                   outcome === "passed"
-                    ? "bg-success"
+                    ? "bg-muted-foreground/70"
                     : outcome === "failed"
-                      ? "bg-destructive"
+                      ? "bg-muted-foreground/30"
                       : outcome === "pending"
                         ? "bg-pending"
                         : outcome === "leftRecording"
