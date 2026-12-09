@@ -286,7 +286,7 @@ describe("ScoresList", () => {
       />,
     );
     expect(
-      screen.getByText(/whether each one affects the verdict is unknown/i),
+      screen.getByText(/does not show which scores count toward the verdict/i),
     ).toBeInTheDocument();
   });
 
