@@ -109,6 +109,31 @@ describe("IterationDetails — the scorecard layout", () => {
     mockGetBlob.mockResolvedValue({});
   });
 
+  it("shows a custom judge refusal and its prior result without a scorecard", async () => {
+    const judge = {
+      id: "answers",
+      label: "Answers the question",
+      output: { kind: "score", threshold: 0.7 },
+    };
+    renderIterationDetails({
+      ...iteration,
+      metadata: {
+        ...iteration.metadata,
+        customJudgesVerdict: { judges: [{ ...judge, status: "error" }] },
+        customJudgesRetryRefusal: {
+          code: "custom_judge_cap_reached",
+          judgeIds: [judge.id],
+          priorVerdict: { judges: [{ ...judge, status: "scored", value: 0.9 }] },
+        },
+      },
+    });
+
+    expect(await screen.findByText("Answers the question")).toBeVisible();
+    expect(screen.getByText(/spending limit for custom judges/)).toHaveTextContent(
+      "Prior score: 0.90.",
+    );
+  });
+
   it("leads with the Scorecard and moves Steps after Trace", async () => {
     renderIterationDetails(iteration, { scorecard });
     // The trace-backed tabs join the row once the blob lands; the Scorecard

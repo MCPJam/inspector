@@ -7,6 +7,8 @@ import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-stat
 import { useAction, useQuery } from "convex/react";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
 import { hostedCustomJudgeScorerIds } from "@/components/evaluate/case-scorecard/custom-judge-iteration-rows";
+import { CustomJudgeRefusalNotice } from "./custom-judge-refusal-notice";
+import { readCustomJudgeRetryRefusal } from "./custom-judge-retry-refusal";
 import { useEvaluatorLibraryEnabled } from "./evaluator-library/evaluator-library-flag";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EvalIteration, EvalCase } from "./types";
@@ -1143,21 +1145,32 @@ export function IterationDetails({
     // An integrity-invalid iteration whose rows were ALL quarantined has
     // nothing to list, and that is exactly the case where the warning is the
     // only explanation the operator will get for a failed verdict.
-    if ((!scores || scores.length === 0) && !integrity) return null;
+    const hasScores = Boolean(scores?.length || integrity);
+    const hideJudgeRows = reviewActive && judgeHidden;
+    const refusal =
+      !scorecard && !hideJudgeRows
+        ? readCustomJudgeRetryRefusal(iteration.metadata)
+        : undefined;
+    if (!hasScores && !refusal) return null;
     return (
       // `ScoresList` owns its own "Scores" header; a wrapper heading here
       // rendered it twice.
-      <div data-testid="iteration-scores-section">
-        <ScoresList
-          scores={scores ?? []}
-          evaluationConfig={parseEvaluationConfig(iteration.metadata)}
-          integrity={integrity}
-          hideJudgeRows={reviewActive && judgeHidden}
-          codeEvaluatorLogs={parseCodeEvaluatorLogs(
-            iteration.metadata,
-            codeEvaluators,
-          )}
-        />
+      <div className={refusal ? "space-y-2" : undefined} data-testid="iteration-scores-section">
+        {refusal && (
+          <CustomJudgeRefusalNotice iteration={iteration} refusal={refusal} />
+        )}
+        {hasScores && (
+          <ScoresList
+            scores={scores ?? []}
+            evaluationConfig={parseEvaluationConfig(iteration.metadata)}
+            integrity={integrity}
+            hideJudgeRows={hideJudgeRows}
+            codeEvaluatorLogs={parseCodeEvaluatorLogs(
+              iteration.metadata,
+              codeEvaluators,
+            )}
+          />
+        )}
       </div>
     );
   })();
