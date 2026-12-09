@@ -26,9 +26,9 @@ interface RefusedLaunch {
  * wire value is unvalidated) and, when a person must act on it, the call that
  * replays the whole launch under its group key, which launches only the
  * targets that did not start. `replayed` says the launch was that replay,
- * which any target the backend marks `idempotentReplay` shows for the whole
- * group: every credit block is then still blocked and gets no call, a
- * sibling's first refusal included.
+ * which any target the backend marks `idempotentReplay` or `deduped` shows
+ * for the whole group: every credit block is then still blocked and gets no
+ * call, a sibling's first refusal included.
  */
 export function failedTargetCreditFields(
   error: { code: string; message: string; recovery?: unknown },

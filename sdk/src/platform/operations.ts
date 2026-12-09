@@ -4937,8 +4937,12 @@ export const runEvalSuiteOperation: PlatformOperation<
     const nameById = new Map(
       plan.targets.map((target) => [target.id, target.name])
     );
-    const replayed = group.targets.some(
-      (entry) => entry.status === "failed" && entry.error.idempotentReplay
+    // A target that returned its existing run, or was refused under its old
+    // key, shows the whole launch was a replay of the group key.
+    const replayed = group.targets.some((entry) =>
+      entry.status === "failed"
+        ? entry.error.idempotentReplay === true
+        : entry.deduped === true
     );
     const targets: RunEvalTargetResult[] = group.targets.map((entry) => {
       const id = entry.target.namedHostId ?? entry.target.environmentId ?? "";

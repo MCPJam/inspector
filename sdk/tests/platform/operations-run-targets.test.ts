@@ -101,6 +101,8 @@ interface Fixture {
       idempotentReplay?: boolean;
     }
   >;
+  /** Target ids whose grouped launch returns the run its key already started. */
+  groupDeduped?: string[];
   /** Model a single launch credits refuse with this recovery. */
   singleRefusal?: unknown;
   /** Model a server with no grouped-launch endpoint. */
@@ -294,6 +296,7 @@ function makeClient(fixture: Fixture = {}) {
           status: "started",
           runId: `run-${index + 1}`,
           runStatus: "running",
+          ...(fixture.groupDeduped?.includes(id) ? { deduped: true } : {}),
           servers: [{ id: "server-saved", name: "Saved" }],
           environment: entryTarget.environmentId
             ? { id: entryTarget.environmentId, name: "Staging", revision: 4 }
@@ -1110,6 +1113,46 @@ describe("run_eval_suite target selection", () => {
       { client },
     );
     expect(result.outcome).toBe("partial");
+    expect(result.targets[1]).toEqual({
+      status: "failed",
+      environment: { id: "env-prod", name: "Prod", revision: null },
+      error: { code: "FORBIDDEN", message: "Out of credits.", recovery },
+      stillBlocked: true,
+    });
+  });
+
+  it("offers no call for a first refusal when a sibling's run is deduped", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const { client } = makeClient({
+      detail: suiteDetail({ environmentIds: ["env-stg", "env-prod"] }),
+      groupDeduped: ["env-stg"],
+      groupFailures: {
+        "env-prod": {
+          code: "FORBIDDEN",
+          message: "Out of credits.",
+          recovery,
+          idempotentReplay: false,
+        },
+      },
+    });
+    const result = await runEvalSuiteOperation.execute(
+      {
+        suite: "suite-1",
+        environments: ["env-stg", "env-prod"],
+        idempotencyKey: "group-key",
+      },
+      { client },
+    );
+    expect(result.targets[0]).toMatchObject({
+      status: "started",
+      deduped: true,
+    });
     expect(result.targets[1]).toEqual({
       status: "failed",
       environment: { id: "env-prod", name: "Prod", revision: null },
