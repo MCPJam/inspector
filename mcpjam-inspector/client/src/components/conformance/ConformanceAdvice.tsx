@@ -7,6 +7,7 @@
  */
 import { useState } from "react";
 import { Check, ChevronRight, Info } from "lucide-react";
+import { StatusPill } from "@mcpjam/design-system/status-pill";
 import {
   APPS_READINESS_CATALOG,
   OAUTH_READINESS_CATALOG,
@@ -267,15 +268,13 @@ export function ConformanceAdvice({ groups }: { groups: AdviceGroup[] }) {
         />
         <span className="text-sm font-semibold">Additional enhancements</span>
         {items.length > 0 ? (
-          <span className="rounded-full bg-info/10 px-1.5 py-px text-xs font-medium tabular-nums text-info">
-            {items.length} suggested
-          </span>
+          <StatusPill tone="info">{items.length} suggested</StatusPill>
         ) : null}
         {passed.length > 0 ? (
-          <span className="-ml-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-px text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
-            <Check aria-hidden="true" className="size-3" strokeWidth={3} />
+          <StatusPill tone="success" className="-ml-1.5">
+            <Check aria-hidden="true" strokeWidth={3} />
             {passed.length} passed
-          </span>
+          </StatusPill>
         ) : null}
       </button>
       {/* Outside the toggle: a link can't sit inside a button. */}
