@@ -9,7 +9,7 @@ import {
 } from "../ConformanceCheckPicker";
 import {
   OAUTH_ADVICE_CATALOG,
-  OAUTH_CATALOG,
+  OAUTH_SCORABLE_CATALOG,
   TASKS_ADVICE_CATALOG,
   protocolAdviceCatalog,
 } from "../conformance-catalogs";
@@ -19,13 +19,25 @@ const modernOnly = MCP_CHECK_IDS.filter(
 );
 
 it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
-  "shows the embedded resource MIME, text-or-blob, prompt image and resource URI checks in the protocol picker for %s",
+  "shows the embedded resource MIME, text-or-blob, prompt image and audio, and resource URI checks in the protocol picker for %s",
   (version) => {
     expect(checkCatalogs(version).protocol).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: "prompt-image-data-base64",
           title: "Prompt Image Data Base64",
+        }),
+        expect.objectContaining({
+          id: "prompt-audio-data-base64",
+          title: "Prompt Audio Data Base64",
+        }),
+        expect.objectContaining({
+          id: "prompt-image-mime-type-valid",
+          title: "Prompt Image MIME Type Valid",
+        }),
+        expect.objectContaining({
+          id: "prompt-audio-mime-type-valid",
+          title: "Prompt Audio MIME Type Valid",
         }),
         expect.objectContaining({
           id: "prompt-embedded-resource-mime-type",
@@ -178,6 +190,27 @@ describe("runnableSelection", () => {
       )?.tasks,
     ).toEqual(["tasks-update-ack-shape"]);
   });
+  it("picks the check that replaced a saved retired advice", () => {
+    const saved = JSON.parse(
+      '{"protocol":["ping"],"protocolAdvice":["readiness-protocol-version-header-required","readiness-server-identity"]}',
+    );
+    const selection = runnableSelection(saved, "auto");
+    expect(selection?.protocol).toEqual([
+      "ping",
+      "modern-missing-version-header-rejected",
+    ]);
+    expect(selection?.protocolAdvice).toEqual(["readiness-server-identity"]);
+    // An empty protocol list leaves the suite out, so the advice adds nothing.
+    expect(
+      runnableSelection(
+        JSON.parse(
+          '{"protocol":[],"protocolAdvice":["readiness-protocol-version-header-required"]}',
+        ),
+        "auto",
+      )?.protocol,
+    ).toEqual([]);
+  });
+
   it("drops ids this build does not know", () => {
     const selection = runnableSelection(
       {
@@ -225,7 +258,14 @@ describe("runnableSelection", () => {
 });
 
 describe("OAuth checks that do not count", () => {
-  const ids = OAUTH_CATALOG.map((entry) => entry.id);
+  const ids = OAUTH_SCORABLE_CATALOG.map((entry) => entry.id);
+
+  it("does not enable OAuth when asked to score an always-unscored check", () => {
+    const selection = { oauth: false };
+    expect(withOAuthStep(selection, "oauth_as_endpoints_https", true)).toBe(
+      selection,
+    );
+  });
 
   it("records an unchecked OAuth check as unscored, and the flow still runs", () => {
     const next = withOAuthStep({}, ids[0]!, false);
@@ -244,6 +284,7 @@ describe("OAuth checks that do not count", () => {
     expect(next.oauth).toBe(true);
     expect(next.oauthUnscored).toHaveLength(ids.length - 1);
     expect(next.oauthUnscored).not.toContain(ids[1]);
+    expect(next.oauthUnscored).not.toContain("oauth_as_endpoints_https");
   });
 
   it("puts every check back with the suite's box", () => {

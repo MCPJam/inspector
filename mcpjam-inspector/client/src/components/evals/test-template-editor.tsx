@@ -328,6 +328,7 @@ import {
   caseHasOwnAssertion,
   initialToolsChoice,
   isToolCalledWithAssert,
+  modelFreeAssertionBlockReason,
   readSimpleCase,
   readStepChecks,
   writeSimpleCase,
@@ -483,6 +484,7 @@ interface TestTemplateEditorProps {
   onDraftSaved?: (newTestCaseId: string) => void;
   /** Open suite overview / settings from the simple-case read-only chips. */
   onOpenSuiteSettings?: () => void;
+  onEditJudge?: () => void;
   checksPage?: boolean;
   onOpenCaseChecks?: () => void;
   onCloseCaseChecks?: () => void;
@@ -1026,6 +1028,7 @@ export function TestTemplateEditor({
   projectServers,
   onDraftSaved,
   onOpenSuiteSettings,
+  onEditJudge,
   checksPage = false,
   onOpenCaseChecks,
 }: TestTemplateEditorProps) {
@@ -2251,6 +2254,15 @@ export function TestTemplateEditor({
     [chainCoverageInput, chainSuggestions.output.suggestions],
   );
 
+  const arePromptTurnsValid = useMemo(() => {
+    if (!editForm) return true;
+    return validateSteps(editForm.steps);
+  }, [editForm]);
+  const assertionBlockReason =
+    useWorkspace && editForm && arePromptTurnsValid
+      ? modelFreeAssertionBlockReason(editForm)
+      : null;
+
   /** Save the current draft before launching a judged, case-scoped run. */
   const [runTestPending, setRunTestPending] = useState(false);
   /**
@@ -2275,6 +2287,10 @@ export function TestTemplateEditor({
       }
       if (launch && evalRunsDisabledReason)
         throw new Error(evalRunsDisabledReason);
+      if (assertionBlockReason) {
+        if (launch) throw new Error(assertionBlockReason);
+        return;
+      }
       setRunTestPending(true);
       try {
         // A submitted setup sheet saved its draft before closing. A direct run
@@ -2298,6 +2314,7 @@ export function TestTemplateEditor({
     [
       onRunCase,
       evalRunsDisabledReason,
+      assertionBlockReason,
       currentTestCase?._id,
       isDraft,
       hasInvalidFieldDraft,
@@ -2306,11 +2323,6 @@ export function TestTemplateEditor({
       editForm?.judgeConfigOverride?.goalCompletion?.enabled,
     ],
   );
-
-  const arePromptTurnsValid = useMemo(() => {
-    if (!editForm) return true;
-    return validateSteps(editForm.steps);
-  }, [editForm]);
 
   // A case whose every step is a model-free tool call needs no model — hide the
   // model picker and drop the "select a model" run gate for it.
@@ -2343,6 +2355,7 @@ export function TestTemplateEditor({
     );
   }, [useWorkspace, editForm]);
 
+  const caseSaveBlock = simpleToolsBlock ?? assertionBlockReason;
   const savePrimaryDisabled =
     hasInvalidFieldDraft ||
     !arePromptTurnsValid ||
@@ -2350,7 +2363,7 @@ export function TestTemplateEditor({
     !areStepChecksValid ||
     isRunningCompare ||
     isSavingDraft ||
-    Boolean(simpleToolsBlock);
+    Boolean(caseSaveBlock);
 
   const saveDisabledTooltip = useMemo(() => {
     if (hasInvalidFieldDraft)
@@ -2361,8 +2374,8 @@ export function TestTemplateEditor({
     if (isRunningCompare) {
       return "Wait for the current run to finish before saving.";
     }
-    if (simpleToolsBlock) {
-      return simpleToolsBlock;
+    if (caseSaveBlock) {
+      return caseSaveBlock;
     }
     if (!arePromptTurnsValid && editForm) {
       return getStepsBlockReason(editForm.steps);
@@ -2378,7 +2391,7 @@ export function TestTemplateEditor({
     arePromptTurnsValid,
     arePredicatesValid,
     editForm,
-    simpleToolsBlock,
+    caseSaveBlock,
   ]);
 
   // Pre-run credit estimate for the editor's Run / Run compare button. Priced
@@ -2834,6 +2847,7 @@ export function TestTemplateEditor({
       return false;
     }
 
+    if (assertionBlockReason) return false;
     if (simpleToolsBlock) {
       setSimpleValidationAttempted(true);
       toast.error(simpleToolsBlock);
@@ -2912,6 +2926,7 @@ export function TestTemplateEditor({
     if (isDraft) return handleCreateFromDraft(quiet);
     if (!editForm || !currentTestCase) return false;
 
+    if (assertionBlockReason) return false;
     if (simpleToolsBlock) {
       setSimpleValidationAttempted(true);
       return refuseInvalidCaseSave(simpleToolsBlock, quiet);
@@ -4939,6 +4954,7 @@ export function TestTemplateEditor({
           onAsk={evalAgent.open}
           onSave={() => void handleSave()}
           saveDisabled={savePrimaryDisabled}
+          assertionBlockReason={assertionBlockReason}
           stepsForm={
             stepsEditorEnabled ? (
               <DescribeCaseSteps
@@ -5053,7 +5069,7 @@ export function TestTemplateEditor({
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {readOnly
                       ? "Managed in code. Update this test in your repository."
-                      : "Synced from CI — the next CI report may overwrite manual edits."}
+                      : "Synced from CI. Edit the test in your repository to keep changes."}
                   </p>
                 ) : null}
                 {/*
@@ -5437,7 +5453,7 @@ export function TestTemplateEditor({
                       </TooltipTrigger>
                       <TooltipContent variant="muted" side="top" sideOffset={6}>
                         {liveRecordMode
-                          ? "Live record mode — click widgets to interact (no grading)"
+                          ? "Live recording without grading. Click widgets to interact."
                           : "Record: open a live playground to click widgets"}
                       </TooltipContent>
                     </Tooltip>
@@ -5779,6 +5795,7 @@ export function TestTemplateEditor({
                       evalValidationBorderClass={evalValidationBorderClass}
                       autoFocusPrompt={draftKind === "record"}
                       validationAttempted={simpleValidationAttempted}
+                      assertionBlockReason={assertionBlockReason}
                       recording={liveRecordMode}
                       recordEntryPrimary={draftKind === "record"}
                       onStartRecording={
@@ -6225,6 +6242,7 @@ export function TestTemplateEditor({
                                       editForm?.judgeConfigOverride
                                         ?.goalCompletion?.enabled === false
                                     }
+                                    onOpenSuiteSettings={onEditJudge}
                                     hidden={Boolean(
                                       ctx.reviewActive && ctx.judgeHidden,
                                     )}
@@ -6302,8 +6320,7 @@ export function TestTemplateEditor({
                       </div>
                     ) : (
                       <div className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">
-                        Start typing a prompt — the conversation will build
-                        here.
+                        Start typing a prompt to build the conversation here.
                       </div>
                     )}
                   </>
@@ -6536,7 +6553,7 @@ export function TestTemplateEditor({
                     </div>
                   ) : (
                     <div className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">
-                      Start typing a prompt — the conversation will build here.
+                      Start typing a prompt to build the conversation here.
                     </div>
                   )
                 }
@@ -6864,6 +6881,7 @@ function RunColumn({
   scorecardSlot?: ReactNode;
 }) {
   const themeMode = usePreferencesStore((state) => state.themeMode);
+  const themePreset = usePreferencesStore((state) => state.themePreset);
   const globalPreferenceHostStyle = usePreferencesStore(
     (state) => state.hostStyle,
   );
@@ -7426,6 +7444,7 @@ function RunColumn({
                   themeMode === "dark" && "dark",
                 )}
                 data-host-style={hostStyle}
+                data-theme-preset={themePreset}
                 style={shellStyle}
               >
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-3">

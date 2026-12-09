@@ -731,6 +731,12 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Discards a run's records so a harness can start over. The harness that holds the run calls it; a chat turn does not own one.",
   close_mock_run:
     "Ends a test run and releases its records. Run lifecycle belongs to whoever opened the run.",
+  list_mock_sign_ins:
+    "Lists who signed in to a mock and from which client, for an agent testing a client's sign-in. A climb's page shows the same list in the app.",
+  expire_mock_sign_in:
+    "Expires a sign-in's access token so an agent can check its client refreshes. A chat turn tests no client.",
+  end_mock_sign_in:
+    "Ends a sign-in so its client must sign in again on the consent page. An agent testing a client does this; a chat turn tests no client.",
 
   patch_mock_server:
     "Changes one path of a mock and saves a version. It is an agent-surface edit that reports binding errors by path; chat has no place to show them.",

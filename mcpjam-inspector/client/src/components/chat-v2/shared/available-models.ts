@@ -16,7 +16,6 @@ import {
 import {
   buildAvailableModels,
   buildAvailableModelsFromOrgConfig,
-  compactModelLabel,
   isMCPJamProvidedModelMenuItem,
   type OrgVisibleConfig,
 } from "./model-helpers";
@@ -408,9 +407,8 @@ export function savedModelRow(
 /**
  * A saved model the organization's AI key policy no longer allows (a hosted
  * or personal-key model saved before the organization required its own
- * keys). Pickers never list it: it shows only on the trigger, as
- * {@link orgKeysDisallowedNotice}, so the saved choice is never silently
- * switched to another model.
+ * keys). Pickers omit the row and prompt for an organization model while
+ * keeping the saved choice intact.
  */
 export function orgKeysDisallowedRow(row: ModelDefinition): ModelDefinition {
   const { warningReason: _warning, disabledReasonCode: _code, ...rest } = row;
@@ -429,11 +427,7 @@ export function isOrgKeysDisallowedRow(
   );
 }
 
-/** "Claude Haiku 4.5 isn't allowed here. Choose an organization model." */
-export function orgKeysDisallowedNotice(model: ModelDefinition): string {
-  const name = compactModelLabel(model.name) || String(model.id);
-  return `${name} isn't allowed here. Choose an organization model.`;
-}
+export const ORG_MODEL_PICKER_PLACEHOLDER = "Choose an organization model";
 
 /**
  * The rows a judge picker offers (`purpose: "judge"`): judge-eligible rows

@@ -5,6 +5,7 @@ import {
   OAuthConformanceTest,
   RENAMED_MCP_TASKS_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   type RunConformanceOAuthConfig,
 } from "@mcpjam/sdk";
 import { Command } from "commander";
@@ -377,6 +378,15 @@ test("conformance run sends retired and renamed ids to their suite", () => {
 
   assert.deepEqual(input.protocol?.checkIds, [retired]);
   assert.deepEqual(input.tasks?.checkIds, [renamed[1]]);
+});
+
+test("conformance run sends a retired advice id to the protocol suite", () => {
+  const [retired] = Object.keys(RETIRED_MCP_READINESS_IDS);
+  assert.ok(retired);
+
+  const input = runInput(["--advice-id", retired]);
+
+  assert.deepEqual(input.protocol?.readinessIds, [retired]);
 });
 
 test("conformance run drops a removed id next to other protocol checks", () => {

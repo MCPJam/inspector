@@ -160,7 +160,13 @@ async function resolveHostedHttpConfig(
     // A mock's address is a placeholder: the suite reaches it through the
     // in-process door as this caller, so there is no target to guard.
     if (!options.withLogin) {
-      throw new WebRouteError(400, ErrorCode.FEATURE_NOT_SUPPORTED, MOCK_HAS_NO_OAUTH);
+      if (auth.serverConfig.useOAuth !== true) {
+        throw new WebRouteError(400, ErrorCode.FEATURE_NOT_SUPPORTED, MOCK_HAS_NO_OAUTH);
+      }
+      // A mock with sign-in: its issuer is graded at its hosted address (D16),
+      // over the network and with no credential, like any server's.
+      await assertConformanceTarget(auth.serverConfig.url, "Server URL");
+      return { serverUrl: auth.serverConfig.url };
     }
     const dialed = toHttpConfig(
       auth,
@@ -422,9 +428,14 @@ conformanceWeb.post("/protocol", async (c) =>
           promptOverrides: parsed.promptOverrides,
           logProbe: parsed.logProbe,
           loggingCapabilityProbe: parsed.loggingCapabilityProbe,
+          streamNotificationsProbe: parsed.streamNotificationsProbe,
           logLevelFilteringProbe: parsed.logLevelFilteringProbe,
           inputRequiredProbe: parsed.inputRequiredProbe,
+          serverRequestsProbe: parsed.serverRequestsProbe,
+          inputRequestKeysProbe: parsed.inputRequestKeysProbe,
           toolCallProbe: parsed.toolCallProbe,
+          absentParamHeaderProbe: parsed.absentParamHeaderProbe,
+          progressProbe: parsed.progressProbe,
           checkTimeout: HOSTED_CHECK_TIMEOUT_MS,
         }),
         HOSTED_SUITE_DEADLINE_MS,

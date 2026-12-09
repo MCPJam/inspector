@@ -79,7 +79,7 @@ export function SwarmTargetComposer({
         </h3>
         {computersEnabled ? (
           <CloudRunBadge
-            tooltip="Swarm sessions run their computer commands in disposable MCPJam cloud sandboxes — never on the machine running this inspector."
+            tooltip="Swarm sessions run their computer commands in disposable MCPJam cloud sandboxes, not on the machine running Inspector."
             data-testid="new-swarm-cloud-run-badge"
           />
         ) : null}
@@ -110,7 +110,7 @@ export function SwarmTargetComposer({
           <CloudUnreachableNotice
             data-testid="new-swarm-cloud-unreachable"
             message="Swarm computer commands need an MCPJam cloud sandbox, which this inspector can't run."
-            detail="Runs without a computer can continue; sandbox-backed sessions would fail. Picking a new sandbox image is disabled — clear an existing one with Computer · default."
+            detail="Runs without a computer can continue; sandbox-backed sessions would fail. You cannot select a new sandbox image. To clear the current one, select Computer, then default."
           />
         ) : null}
 
