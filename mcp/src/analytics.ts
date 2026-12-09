@@ -168,13 +168,21 @@ export function clientProperties(
   };
 }
 
+let warnedInvalidAnalyticsEnvironment = false;
+
 export function createWorkerAnalytics(
   env: Env,
   ctx: Pick<ExecutionContext, "waitUntil">
 ): WorkerAnalytics {
   const key = env.POSTHOG_PROJECT_KEY;
-  const environment = env.MCPJAM_ANALYTICS_ENVIRONMENT;
-  if (!key || (environment !== "prod" && environment !== "staging")) {
+  const label = String(env.MCPJAM_ANALYTICS_ENVIRONMENT ?? "");
+  const environment = label === "production" ? "prod" : label;
+  if (!key) return { capture: () => {} };
+  if (environment !== "prod" && environment !== "staging") {
+    if (!warnedInvalidAnalyticsEnvironment) {
+      warnedInvalidAnalyticsEnvironment = true;
+      console.warn("[mcp] analytics disabled: missing or invalid deployment label");
+    }
     return { capture: () => {} };
   }
   return {
