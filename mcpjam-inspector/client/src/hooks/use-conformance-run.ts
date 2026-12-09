@@ -683,7 +683,7 @@ export function useConformanceRun({
       promises.push(
         runTasks(runToken, currentServer.name, {
           ...tasksRunOptions(probes, picked, newChecks),
-          protocolVersion: pin === "auto" ? undefined : pin, newChecks,
+          protocolVersion: pin === "auto" ? undefined : pin, ...(newChecks ? { newChecks } : {}),
         }),
       );
     } else {
