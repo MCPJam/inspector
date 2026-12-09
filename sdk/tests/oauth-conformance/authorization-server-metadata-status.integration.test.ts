@@ -6,6 +6,7 @@ import {
   type FakeOAuthMcpServerOptions,
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
+import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
 import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
@@ -19,7 +20,7 @@ const fetchMetadata = trustingFetch(tls);
 const active: FakeMcpServer[] = [];
 
 function startOAuth(options?: FakeOAuthMcpServerOptions) {
-  return startFakeOAuthMcpServer({ ...options, tls });
+  return startFakeOAuthMcpServer({ ...options, https: tls });
 }
 
 afterEach(async () => {
@@ -104,6 +105,32 @@ describe("oauth_as_metadata_status", () => {
       oauthUnscoredCheckIds: [ID],
     });
     expect(report.outcome).toBe("failed");
+  });
+
+  it("lands unscored: a Fail is pending and changes neither the score nor the outcome", async () => {
+    expect(isAlwaysUnscoredOAuthStep(ID)).toBe(true);
+    const failing = await run(
+      await startOAuth({ authorizationServerMetadataResponse: { status: 201 } })
+    );
+    const baseline = await run(await startOAuth());
+    expect(failing.row?.status).toBe("failed");
+    expect(baseline.row?.status).toBe("passed");
+    expect(failing.result.outcome).toBe(baseline.result.outcome);
+    const report = toConformanceReport(failing.result);
+    const baselineReport = toConformanceReport(baseline.result);
+    expect(report.outcome).toBe(baselineReport.outcome);
+    expect(report.score).toMatchObject({
+      passed: baselineReport.score?.passed,
+      failed: baselineReport.score?.failed,
+      pending: baselineReport.score?.pending,
+    });
+    for (const entry of [report, baselineReport]) {
+      expect(
+        entry.groups
+          .flatMap((group) => group.cases)
+          .find((check) => check.id === ID)?.pending
+      ).toBe(true);
+    }
   });
 
   it("does not pass for an HTTP 200 JSON error without an issuer", async () => {

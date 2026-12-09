@@ -1,5 +1,5 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import https from "node:https";
+import https, { type ServerOptions } from "node:https";
 import { once } from "node:events";
 
 export interface FakeMcpRequestRecord {
@@ -27,7 +27,7 @@ export interface FakeMcpServer {
 export interface FakeOAuthMcpServerOptions {
   acceptAnyBearerToken?: boolean;
   protocolVersion?: string;
-  tls?: { cert: string; key: string };
+  omitAuthorizationServerMetadata?: boolean;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
    * is interpolated into `error_description` verbatim, which is how a real
@@ -77,6 +77,7 @@ export interface FakeOAuthMcpServerOptions {
    * Omitted by default, matching servers that don't send it.
    */
   authorizationResponseIss?: boolean;
+  https?: Pick<ServerOptions, "cert" | "key">;
   /**
    * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
    * Omitted by default: the challenge names only `resource_metadata`.
@@ -209,12 +210,11 @@ export async function startFakeOAuthMcpServer(
   // Issue time of every code not yet redeemed.
   const issuedCodes = new Map<string, number>();
   let codesIssued = 0;
-  const scheme = options.tls ? "https" : "http";
-  const createServer = (handler: http.RequestListener) =>
-    options.tls
-      ? https.createServer(options.tls, handler)
-      : http.createServer(handler);
 
+  const scheme = options.https ? "https" : "http";
+  const createServer = options.https
+    ? https.createServer.bind(https, options.https)
+    : http.createServer;
   const server = createServer(
     async (request: IncomingMessage, response: ServerResponse) => {
       const host = request.headers.host;
@@ -294,6 +294,10 @@ export async function startFakeOAuthMcpServer(
         url.pathname === "/.well-known/oauth-authorization-server" ||
         url.pathname === "/.well-known/openid-configuration"
       ) {
+        if (options.omitAuthorizationServerMetadata) {
+          sendJson(response, 404, { error: "not_found" });
+          return;
+        }
         const metadataResponse = options.authorizationServerMetadataResponse;
         const status =
           (url.pathname === "/.well-known/openid-configuration"
