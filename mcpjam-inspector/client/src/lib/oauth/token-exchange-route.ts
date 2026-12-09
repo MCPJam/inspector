@@ -3,6 +3,7 @@ import { WebApiError } from "@/lib/apis/web/base";
 import { HOSTED_MODE } from "@/lib/config";
 import { readHostedOAuthPendingMarker } from "@/lib/hosted-oauth-callback";
 import { isPrivateNetworkUrl } from "@/shared/private-address";
+import { isPrivateHost } from "@mcpjam/sdk/browser";
 
 /**
  * Who redeems an OAuth authorization code at the token endpoint.
@@ -92,15 +93,7 @@ export function isCloudOAuthEndpoint(endpoint: string): boolean {
   }
   if (url.protocol !== "https:" || isPrivateNetworkUrl(url.href)) return false;
   const host = url.hostname.replace(/\.+$/, "");
-  const sharedAddress = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
-  if (
-    sharedAddress &&
-    Number(sharedAddress[1]) >= 64 &&
-    Number(sharedAddress[1]) <= 127
-  ) {
-    return false;
-  }
-  return host.startsWith("[") || host.includes(".");
+  return !isPrivateHost(host) && (host.startsWith("[") || host.includes("."));
 }
 
 /**

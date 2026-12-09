@@ -77,6 +77,7 @@ describe("isCloudOAuthEndpoint", () => {
     "https://10.0.0.5/token",
     "https://192.168.1.20/token",
     "https://100.64.0.5/token",
+    "https://[::ffff:100.64.0.5]/token",
     "https://keycloak:8443/token",
     "https://host.docker.internal:8443/token",
     "https://auth.local/token",
