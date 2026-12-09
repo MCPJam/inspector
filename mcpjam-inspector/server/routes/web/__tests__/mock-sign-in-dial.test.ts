@@ -110,7 +110,7 @@ describe("a mock with sign-in behind the harness proxy", () => {
     expect(answer.result.content[0].text).toBe("saved 123");
     expect(signIn.refreshes).toBe(1);
     expect(backend.calls.filter((call) => call.path === "/web/oauth/force-refresh")).toHaveLength(1);
-    expect(tokenDoorCalls().at(-1)?.body).toEqual({ token: testMockToken(2), resource: HOSTED_MOCK_ADDRESS });
+    expect(tokenDoorCalls().at(-1)?.body).toEqual({ token: signIn.token, resource: HOSTED_MOCK_ADDRESS });
     registry.registerMockInProcessHandler(undefined);
   });
 });
