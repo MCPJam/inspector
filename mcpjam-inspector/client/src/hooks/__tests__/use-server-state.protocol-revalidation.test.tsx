@@ -532,6 +532,44 @@ describe("useServerState mcpProtocolVersion re-validation", () => {
     expect(reconnectServerMock).toHaveBeenCalledTimes(1);
   });
 
+  it("does not record a refusal from a client switch that a pin edit superseded", async () => {
+    let resolveSwitch!: (value: { success: false; error: string }) => void;
+    reconnectServerMock
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (resolveSwitch = resolve)),
+      )
+      .mockResolvedValue({ success: true, initInfo: null });
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(dispatch, {
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-opencode" },
+      hostId: "host-opencode",
+    });
+    await flushAsyncWork(5);
+
+    rerender({
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-1" },
+      hostId: "host-codex-cli",
+    });
+    await flushAsyncWork(5);
+    rerender({
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-2" },
+      hostId: "host-codex-cli",
+    });
+    await flushAsyncWork(5);
+
+    resolveSwitch({ success: false, error: PIN_REFUSAL });
+    await flushAsyncWork(10);
+
+    expect(reconnectServerMock).toHaveBeenCalledTimes(2);
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "PROTOCOL_PIN_UNSUPPORTED" }),
+    );
+  });
+
   it("drops a turned-down pin once the client's pin is edited", async () => {
     const appState = buildConnectedAppState();
     appState.servers["demo-server"] = {

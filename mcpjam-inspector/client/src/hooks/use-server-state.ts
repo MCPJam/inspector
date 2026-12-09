@@ -1875,6 +1875,7 @@ export function useServerState({
       queueSignal?: AbortSignal,
       negotiateUnsupportedHostPin?: boolean,
       target?: { projectId: string; serverId: string },
+      isCurrent?: () => boolean,
     ) => {
       assertClientConfigSynced();
       const resolved = target ?? tryResolveProjectServer(serverName);
@@ -1904,8 +1905,10 @@ export function useServerState({
           },
         );
         const storedServer = appStateServersRef.current[serverName];
+        // A superseded op must neither retry unpinned nor record the refusal:
+        // the marker would outlive the pin edit that superseded it.
         const negotiated =
-          negotiateUnsupportedHostPin && storedServer
+          negotiateUnsupportedHostPin && storedServer && (isCurrent?.() ?? true)
             ? await reconnectPastUnsupportedHostPin(result, {
                 hostPin: activeMcpProfile?.mcpProtocolVersion,
                 pinnedVersion: effectiveProtocolVersion,
@@ -1927,12 +1930,18 @@ export function useServerState({
               })
             : undefined;
         if (negotiated) {
-          const { pin } = negotiated;
-          dispatch({ type: "PROTOCOL_PIN_UNSUPPORTED", name: serverName, pin });
-          logger.warn("Server does not offer the client's protocol version", {
-            serverName,
-            error: result?.error,
-          });
+          if (isCurrent?.() ?? true) {
+            const { pin } = negotiated;
+            dispatch({
+              type: "PROTOCOL_PIN_UNSUPPORTED",
+              name: serverName,
+              pin,
+            });
+            logger.warn("Server does not offer the client's protocol version", {
+              serverName,
+              error: result?.error,
+            });
+          }
           return negotiated.result;
         }
         if (
@@ -3045,6 +3054,8 @@ export function useServerState({
             { attempt: "protocol_revalidation" },
             undefined,
             clientSwitched,
+            undefined,
+            () => !isStaleOp(name, token),
           );
           if (isStaleOp(name, token)) return;
           if (result?.success) {
