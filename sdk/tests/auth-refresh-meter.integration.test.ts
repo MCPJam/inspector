@@ -183,15 +183,17 @@ async function inParallel() {
 }
 
 /** One refresh of about the handler's delay, inside the call. */
-function expectOneRefresh(out: Called, failed = false) {
+function expectOneRefresh(
+  out: Called,
+  failed = false,
+  floorMs = REFRESH_DELAY_MS - 5
+) {
   expect(out.summary.authRefresh).toEqual({
     count: 1,
     ms: expect.any(Number),
     ...(failed ? { failed: true } : {}),
   });
-  expect(out.summary.authRefresh!.ms).toBeGreaterThanOrEqual(
-    REFRESH_DELAY_MS - 5
-  );
+  expect(out.summary.authRefresh!.ms).toBeGreaterThanOrEqual(floorMs);
   expect(out.summary.authRefresh!.ms).toBeLessThanOrEqual(out.durationMs);
 }
 
@@ -274,8 +276,13 @@ describe("a refresh the call waited on", () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     for (const out of both) {
       expectOrders(out);
-      expectOneRefresh(out);
+      expectOneRefresh(out, false, 0);
     }
+    // Each call times its own wait. The call that joins the refresh after it
+    // started waits less than the refresh took, so only the longer wait has
+    // to cover the handler's delay.
+    const waits = both.map((out) => out.summary.authRefresh!.ms);
+    expect(Math.max(...waits)).toBeGreaterThanOrEqual(REFRESH_DELAY_MS - 5);
   });
 });
 
