@@ -23,21 +23,53 @@ describe("the layer digest helper", () => {
 });
 
 describe("release critical path", () => {
-  it("publishes npm and the webapp without waiting for the desktop builds", () => {
-    // The desktop builds are mostly Apple's notary queue (10–25 min); they
-    // gate only the GitHub release. The local runtime contract still gates
-    // npm, which offers local execution too.
+  it("publishes every platform only once every artifact is built and every gate passed", () => {
+    // Parity: npm, PyPI, the Docker tags, the webapp and the GitHub release
+    // ship the same commit or nothing, so a failed desktop build or a red
+    // conformance leg can't leave npm a version ahead of the desktop apps.
     const { jobs } = workflow("release");
-    expect(jobs["artifact-gate"]).toBeUndefined();
-    const publish = jobs["publish-packages"];
-    expect(publish.needs).not.toContain("build-mac");
-    expect(publish.needs).not.toContain("build-windows");
-    expect(publish.needs).toContain("local-harness-contract");
-    const gate = String(publish.if).replace(/\s+/g, " ");
-    expect(gate).toContain(
-      "( needs.preflight.outputs.publish_inspector != 'true' || (needs.local-harness-contract.result == 'success' && needs.harness-consistency.result == 'success') )",
+    const ready = jobs.ready;
+    expect(ready.needs).toEqual(
+      expect.arrayContaining([
+        "preflight",
+        "verified",
+        "build-packages",
+        "docker-release",
+        "build-python",
+        "build-mac",
+        "build-windows",
+        "local-harness-contract",
+        "harness-consistency",
+      ]),
     );
-    expect(gate).not.toContain("build-mac");
+    const gate = String(ready.if).replace(/\s+/g, " ");
+    expect(gate).toContain("always()");
+    expect(gate).toContain("needs.verified.result == 'success'");
+    expect(gate).toContain("(needs.preflight.outputs.publish_any != 'true' || needs.build-packages.result == 'success')");
+    expect(gate).toContain("(needs.preflight.outputs.publish_inspector != 'true' || needs.docker-release.result == 'success')");
+    expect(gate).toContain("(needs.preflight.outputs.publish_python != 'true' || needs.build-python.result == 'success')");
+    expect(gate).toContain(
+      "( needs.preflight.outputs.build_inspector_artifacts != 'true' || ( needs.build-mac.result == 'success' && needs.build-windows.result == 'success' && needs.local-harness-contract.result == 'success' && needs.harness-consistency.result == 'success' ) )",
+    );
+    // Every publish and the webapp deploy wait for it.
+    for (const job of ["publish-packages", "publish-python", "deploy-webapp", "finalize"]) {
+      expect(jobs[job].needs, job).toContain("ready");
+      expect(String(jobs[job].if), job).toContain("needs.ready.result == 'success'");
+    }
+    // Docker is tagged only after npm, which waits for `ready`.
+    expect(jobs["docker-publish"].needs).toContain("publish-packages");
+    // The backend deploy doesn't: a backend ahead of every client is safe.
+    expect(jobs["deploy-backend-prod"].needs).not.toContain("ready");
+  });
+
+  it("publishes npm and PyPI only after the backend deploy it asked for", () => {
+    const { jobs } = workflow("release");
+    for (const job of ["publish-packages", "publish-python"]) {
+      expect(jobs[job].needs, job).toContain("deploy-backend-prod");
+      const gate = String(jobs[job].if).replace(/\s+/g, " ");
+      expect(gate, job).toContain("always()");
+      expect(gate, job).toContain("( !fromJSON(inputs.deploy_backend_prod) || needs.deploy-backend-prod.result == 'success' )");
+    }
   });
 
   it("creates the immutable GitHub release only once every desktop asset exists, desktop-only included", () => {
@@ -80,7 +112,7 @@ describe("release critical path", () => {
     const preflightRuns = jobs.preflight.steps.map((step: any) => step.run ?? "").join("\n");
     expect(preflightRuns).not.toMatch(/check-local-harness-release/);
     expect(jobs["harness-consistency"].needs).toBe("preflight");
-    expect(jobs["publish-packages"].needs).toContain("harness-consistency");
+    expect(jobs.ready.needs).toContain("harness-consistency");
   });
 
   it("points production's hosted computers at the released commit's template only after the webapp deploys", () => {
@@ -98,15 +130,14 @@ describe("release critical path", () => {
     expect(JSON.stringify(notify.jobs)).toContain("inspector_bake_moved");
   });
 
-  it("deploys the webapp after the backend and the npm build, without waiting for the local harness gate or npm", () => {
+  it("deploys the webapp with every other platform and after the backend, without waiting for npm", () => {
     const { jobs } = workflow("release");
     const deploy = jobs["deploy-webapp"];
-    expect(deploy.needs).toEqual(expect.arrayContaining(["preflight", "build-packages", "deploy-backend-prod"]));
+    expect(deploy.needs).toEqual(expect.arrayContaining(["preflight", "ready", "deploy-backend-prod"]));
     expect(deploy.needs).not.toContain("publish-packages");
-    expect(deploy.needs).not.toContain("local-harness-contract");
     const gate = String(deploy.if).replace(/\s+/g, " ");
     expect(gate).toContain("!cancelled()");
-    expect(gate).toContain("needs.build-packages.result == 'success'");
+    expect(gate).toContain("needs.ready.result == 'success'");
     expect(gate).toContain("( !fromJSON(inputs.deploy_backend_prod) || needs.deploy-backend-prod.result == 'success' )");
     // The satellites still follow the webapp, and the release page every deploy.
     expect(jobs["deploy-slack-app"].needs).toContain("deploy-webapp");
@@ -122,6 +153,24 @@ describe("release critical path", () => {
       expect(jobs[job].with.macos_runner, job).toBe(runner);
     }
     expect(find.with.script).toContain("timeoutMs = evidenceWaitMs(process.env.MACOS_RUNNER)");
+  });
+
+  it("waits for a green staging deploy only before the webapp deploy", () => {
+    // Staging deploys the same webapp to Railway. npm, Docker, PyPI, the
+    // desktop apps and the backend never waited on it for anything it checks,
+    // so a slow or starved staging deploy holds back only the webapp.
+    const { jobs } = workflow("release");
+    expect(jobs.verified.needs).not.toContain("staging");
+    expect(String(jobs.verified.if)).not.toContain("staging");
+    const dependents = Object.entries(jobs)
+      .filter(([, job]: [string, any]) => [job.needs ?? []].flat().includes("staging"))
+      .map(([name]) => name);
+    expect(dependents).toEqual(["deploy-webapp"]);
+    const gate = String(jobs["deploy-webapp"].if).replace(/\s+/g, " ");
+    expect(gate).toContain("(fromJSON(inputs.skip_verify) || needs.staging.result == 'success')");
+    // A release that deploys no webapp has nothing for staging to gate.
+    expect(String(jobs.staging.if)).toContain("fromJSON(inputs.deploy_webapp)");
+    expect(String(jobs.staging.if)).toContain("!fromJSON(inputs.skip_verify)");
   });
 
   it("builds the Docker image while the gates run, and tags it only once npm has the version", () => {
@@ -420,10 +469,11 @@ describe("pack release boundaries", () => {
     expect(runs).toMatch(/check-local-harness-release\.mjs[\s\S]*--evidence[\s\S]*--contract/);
     expect(contract.steps.some((step: any) => String(step.uses).startsWith("actions/attest-build-provenance"))).toBe(true);
     expect(contract.permissions).toMatchObject({ "id-token": "write", attestations: "write" });
-    // No contract, no release: publishing requires it, and the published
-    // release carries it.
-    expect(jobs["publish-packages"].needs).toContain("local-harness-contract");
-    expect(jobs["publish-packages"].if).toMatch(/needs\.local-harness-contract\.result == 'success'/);
+    // No contract, no release: `ready`, which every publish waits for,
+    // requires it, and the published release carries it.
+    expect(jobs.ready.needs).toContain("local-harness-contract");
+    expect(jobs.ready.if).toMatch(/needs\.local-harness-contract\.result == 'success'/);
+    expect(jobs["publish-packages"].needs).toContain("ready");
     const finalizeFiles = jobs.finalize.steps
       .filter((step: any) => step.with?.files)
       .map((step: any) => step.with.files)

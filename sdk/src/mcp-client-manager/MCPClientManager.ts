@@ -1567,6 +1567,8 @@ export class MCPClientManager {
        * what `toolTaskSeamOptionsFor` returns for it.
        */
       tasks?: ToolTaskSeamOptions;
+      /** Override the tools/call deadline in ms without changing discovery. */
+      toolCallTimeoutForServer?: (serverId: string) => number;
       /**
        * Rewrite `description` on named tools. Description ONLY — name,
        * input schema, and `_meta` stay byte-identical. Applied in the
@@ -1608,6 +1610,11 @@ export class MCPClientManager {
                   options.toolCallCancellation
                 );
               const toolArgs = (args ?? {}) as ExecuteToolArguments;
+              // A wire timeout cancels the request, even when its signal is withheld.
+              const toolCallTimeoutMs = requestOptions?.timeout === undefined
+                ? options.toolCallTimeoutForServer?.(id)
+                : undefined;
+              const toolRequest = { request: requestOptions, toolCallTimeoutMs };
               // Request `_meta` the host attached to this call, if any.
               const metadata = toolCallMetadataOf(callOptions);
               const call = {
@@ -1618,7 +1625,7 @@ export class MCPClientManager {
               return runMeteredToolCall(call, async (meter, tasks) => {
                 const callPlain = () =>
                   this.executeTool(id, name, toolArgs, {
-                    request: requestOptions,
+                    ...toolRequest,
                     meter,
                     ...(metadata ? { metadata } : {}),
                   });
@@ -1643,9 +1650,7 @@ export class MCPClientManager {
                       callPlain,
                       callEligible: () =>
                         this.executeTool(id, name, toolArgs, {
-                          ...(requestOptions
-                            ? { request: requestOptions }
-                            : {}),
+                          ...toolRequest,
                           ...(metadata ? { metadata } : {}),
                           meter,
                           allowTaskResult: true,
@@ -1760,6 +1765,7 @@ export class MCPClientManager {
         // modern tool even though its profile asks to send no cancellation.
         request = {
           ...request,
+          toolCallTimeoutMs: undefined,
           request: {
             ...request.request,
             signal: undefined,
@@ -1802,7 +1808,7 @@ export class MCPClientManager {
     const operation = async (signal?: AbortSignal) => {
       await this.ensureConnected(serverId, signal);
       const client = this.getClientOrThrow(serverId);
-      const mergedOptions = this.withProgressHandler(serverId, request.request);
+      const mergedOptions = this.withToolCallOptions(serverId, request);
       const callParams = this.withTaskEligibilityDeclaration(
         serverId,
         request,
@@ -5156,6 +5162,7 @@ export class MCPClientManager {
       typeof value === "object" &&
       ("request" in value ||
         "retry" in value ||
+        "toolCallTimeoutMs" in value ||
         "respectCancellationPolicy" in value ||
         "allowTaskResult" in value ||
         "metadata" in value ||
@@ -5175,6 +5182,16 @@ export class MCPClientManager {
       request: options,
       task: taskOptions,
     };
+  }
+
+  private withToolCallOptions(serverId: string, request: ExecuteToolRequest) {
+    const options = request.request;
+    return this.withProgressHandler(
+      serverId,
+      request.toolCallTimeoutMs === undefined
+        ? options
+        : { ...options, timeout: request.toolCallTimeoutMs }
+    );
   }
 
   // ===========================================================================
@@ -5268,7 +5285,7 @@ export class MCPClientManager {
           const legSetupSignal = baseOptions?.signal ? signal : stopSignal ?? signal;
           await this.ensureConnected(serverId, legSetupSignal);
           const client = this.getClientOrThrow(serverId);
-          const mergedOptions = this.withProgressHandler(serverId, baseOptions);
+          const mergedOptions = this.withToolCallOptions(serverId, request);
           // Caller-supplied headers win: an explicit override is a deliberate
           // act, and the debugger must be able to send a deliberately wrong
           // header to exercise a server's -32020.
