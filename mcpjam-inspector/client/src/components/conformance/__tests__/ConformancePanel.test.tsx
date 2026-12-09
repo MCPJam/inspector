@@ -5739,6 +5739,39 @@ describe("ConformanceTab", () => {
     expect(screen.getByText("pong missing")).toHaveClass("text-red-600");
   });
 
+  it("badges a suite whose only finished check is unscored as unscored, not incomplete", async () => {
+    setupSuccessfulRunMocks({
+      protocol: createProtocolResult({
+        passed: false,
+        outcome: "incomplete",
+        checks: [
+          {
+            id: "wire-schema-valid",
+            category: "protocol",
+            title: "Wire schema is valid",
+            description: "Schema check.",
+            status: "passed",
+            durationMs: 1,
+          },
+        ],
+        profile: {
+          profileId: "mcp-protocol",
+          profileVersion: "1",
+          manifestDigest: "digest",
+          checkerVersion: "1",
+          pendingCheckIds: ["wire-schema-valid"],
+        },
+      }),
+    });
+
+    render(<ConformanceTab server={createHttpServer()} />);
+    await runToCompletion();
+
+    const header = suiteHeader("protocol");
+    expect(within(header).getByText("UNSCORED")).toBeDefined();
+    expect(within(header).queryByText("INCOMPLETE")).toBeNull();
+  });
+
   it("badges an incomplete tasks run distinctly from a passing one", async () => {
     setupSuccessfulRunMocks();
     mockRunTasks.mockResolvedValue({
