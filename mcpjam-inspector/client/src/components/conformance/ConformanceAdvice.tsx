@@ -257,7 +257,7 @@ export function ConformanceAdvice({ groups }: { groups: AdviceGroup[] }) {
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="flex w-full items-center gap-3 px-4 pt-4 pb-1 text-left transition-colors hover:bg-muted/30"
+        className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 pt-4 pb-1 text-left transition-colors hover:bg-muted/30"
       >
         <ChevronRight
           aria-hidden="true"
@@ -267,14 +267,18 @@ export function ConformanceAdvice({ groups }: { groups: AdviceGroup[] }) {
           )}
         />
         <span className="text-sm font-semibold">Additional enhancements</span>
-        {items.length > 0 ? (
-          <StatusPill tone="info">{items.length} suggested</StatusPill>
-        ) : null}
-        {passed.length > 0 ? (
-          <StatusPill tone="success" className="-ml-1.5">
-            <Check aria-hidden="true" strokeWidth={3} />
-            {passed.length} passed
-          </StatusPill>
+        {items.length > 0 || passed.length > 0 ? (
+          <span className="flex flex-wrap items-center gap-1.5">
+            {items.length > 0 ? (
+              <StatusPill tone="info">{items.length} suggested</StatusPill>
+            ) : null}
+            {passed.length > 0 ? (
+              <StatusPill tone="success">
+                <Check aria-hidden="true" strokeWidth={3} />
+                {passed.length} passed
+              </StatusPill>
+            ) : null}
+          </span>
         ) : null}
       </button>
       {/* Outside the toggle: a link can't sit inside a button. */}
