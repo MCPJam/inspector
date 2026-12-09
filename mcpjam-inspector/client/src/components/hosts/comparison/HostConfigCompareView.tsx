@@ -163,6 +163,11 @@ function capabilityForSearchQuery(
   return null;
 }
 
+/** The row a `?capability=` link names, shown alone until the user types. */
+export function capabilityFieldIdFromParams(searchParams: URLSearchParams) {
+  return getCaniuseCapabilityBySlug(searchParams.get(CAPABILITY_QUERY_PARAM))?.field.id ?? null;
+}
+
 export function fieldSearchQueryFromParams(searchParams: URLSearchParams): string {
   const capability = getCaniuseCapabilityBySlug(
     searchParams.get(CAPABILITY_QUERY_PARAM)
@@ -363,6 +368,10 @@ export function HostConfigCompareView({
   const [fieldSearchQuery, setFieldSearchQuery] = useState(() =>
     fieldSearchQueryFromParams(searchParams)
   );
+  const [capabilityFieldId, setCapabilityFieldId] = useState(() =>
+    capabilityFieldIdFromParams(searchParams)
+  );
+  const fieldSearchQueryRef = useRef(fieldSearchQuery);
   const [viewMode, setViewMode] = useState<CompareViewMode>(() =>
     getInitialCompareViewMode()
   );
@@ -417,11 +426,18 @@ export function HostConfigCompareView({
   }, [presetOnly]);
 
   useEffect(() => {
+    // Typing writes the URL too; only a navigation changes the query here.
     const nextQuery = fieldSearchQueryFromParams(searchParams);
-    setFieldSearchQuery((previous) =>
-      previous === nextQuery ? previous : nextQuery
-    );
+    if (nextQuery === fieldSearchQueryRef.current) return;
+    fieldSearchQueryRef.current = nextQuery;
+    setFieldSearchQuery(nextQuery);
+    setCapabilityFieldId(capabilityFieldIdFromParams(searchParams));
   }, [searchParams]);
+  const handleFieldSearchQueryChange = useCallback((query: string) => {
+    fieldSearchQueryRef.current = query;
+    setCapabilityFieldId(null);
+    setFieldSearchQuery(query);
+  }, []);
 
   useEffect(() => {
     if (!presetOnly && !projectId) return;
@@ -606,6 +622,8 @@ export function HostConfigCompareView({
   }, []);
 
   const handleResetCompareView = useCallback(() => {
+    fieldSearchQueryRef.current = "";
+    setCapabilityFieldId(null);
     setFieldSearchQuery("");
     setSupportFilter("all");
   }, []);
@@ -707,7 +725,7 @@ export function HostConfigCompareView({
           <>
             <CompareSearchBar
               query={fieldSearchQuery}
-              onQueryChange={setFieldSearchQuery}
+              onQueryChange={handleFieldSearchQueryChange}
               fields={compareFields}
               mobileOptimized={presetOnly}
               onReset={handleResetCompareView}
@@ -791,6 +809,7 @@ export function HostConfigCompareView({
                       divergingOnly={divergingOnly}
                       supportFilter={effectiveSupportFilter}
                       searchQuery={fieldSearchQuery}
+                      capabilityFieldId={capabilityFieldId}
                       showDescriptions={showDescriptions}
                       themeMode={themeMode}
                       mobileOptimized={presetOnly}
@@ -808,6 +827,7 @@ export function HostConfigCompareView({
                     divergingOnly={divergingOnly}
                     supportFilter={effectiveSupportFilter}
                     searchQuery={fieldSearchQuery}
+                    capabilityFieldId={capabilityFieldId}
                     themeMode={themeMode}
                     mobileOptimized={presetOnly}
                   />

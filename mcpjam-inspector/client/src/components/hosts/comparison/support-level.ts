@@ -241,23 +241,24 @@ export function computeVisibleFieldIds(args: {
   divergingOnly: boolean;
   supportFilter: SupportFilterMode;
   searchQuery: string;
+  /**
+   * The row a `?capability=` link restored. It is shown alone when it passes
+   * the other filters, so "Events" doesn't also pull in Event delivery; a
+   * typed query, or a restored row the filters hide, matches as free text.
+   */
+  capabilityFieldId?: string | null;
 }): Set<string> {
   const q = args.searchQuery.trim().toLowerCase();
-  const fields = args.fields ?? HOST_CONFIG_FIELDS;
-  // A query that is exactly a row's label names that row alone. It is what
-  // `?capability=` restores, so "Events" must not also pull in Event delivery.
-  const exact = new Set(
-    fields
-      .filter(({ label }) => label.trim().toLowerCase() === q)
-      .map(({ id }) => id),
+  const passing = (args.fields ?? HOST_CONFIG_FIELDS).filter(
+    (field) =>
+      (!args.divergingOnly || fieldDiverges(field, args.configs)) &&
+      rowPassesSupportFilter(field, args.configs, args.supportFilter),
   );
+  const restored = passing.find(({ id }) => id === args.capabilityFieldId);
+  if (restored) return new Set([restored.id]);
   const set = new Set<string>();
-  for (const field of fields) {
-    if (args.divergingOnly && !fieldDiverges(field, args.configs)) continue;
-    if (!rowPassesSupportFilter(field, args.configs, args.supportFilter))
-      continue;
-    if (exact.size ? !exact.has(field.id) : !fieldMatchesQuery(field, q))
-      continue;
+  for (const field of passing) {
+    if (!fieldMatchesQuery(field, q)) continue;
     set.add(field.id);
   }
   return set;

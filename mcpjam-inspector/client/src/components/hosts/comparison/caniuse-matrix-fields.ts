@@ -7,10 +7,16 @@ export function buildCaniuseMatrixFields(
   protocol: HostConfigFieldDef | undefined,
   versions: readonly { slice: string }[],
   query: string,
+  capabilityFieldId: string | null = null,
 ): HostConfigFieldDef[] {
   const term = query.trim();
+  // A `?capability=` link names one row; text matching would add overlapping
+  // rows, such as Event delivery for Events.
+  const restored = fields.some(({ id }) => id === capabilityFieldId);
   return fields.flatMap((field) => {
-    const matches = matchesCaniuseQuery(field, query);
+    const matches = restored
+      ? field.id === capabilityFieldId
+      : matchesCaniuseQuery(field, query);
     if (field !== protocol || versions.length === 0) {
       return matches ? [{ ...field, label: caniuseTitle(field) }] : [];
     }

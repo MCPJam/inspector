@@ -24,7 +24,12 @@ import { buildCaniuseSummaries, caniuseAdoptionColumn } from "./caniuse-adoption
 import { CaniuseClientPicker } from "./CaniuseClientPicker";
 import { CaniuseSite } from "./CaniuseSite";
 import { HostConfigComparisonMatrix } from "./host-config-comparison-matrix";
-import { buildShareComparisonUrl, fieldSearchQueryFromParams, ShareComparisonDialog } from "./HostConfigCompareView";
+import {
+  buildShareComparisonUrl,
+  capabilityFieldIdFromParams,
+  fieldSearchQueryFromParams,
+  ShareComparisonDialog,
+} from "./HostConfigCompareView";
 import { CaniuseCapabilitySearch } from "./CaniuseCapabilitySearch";
 import { CaniuseImageShareDialog } from "./CaniuseShareDialog";
 import { drawCaniuseComparisonCard } from "./caniuse-comparison-card";
@@ -69,8 +74,14 @@ export function CaniuseComparePage() {
   const summaries = useMemo(() => buildCaniuseSummaries(fields, clients), [fields, clients]);
   const protocol = fields.find((field) => field.id === "supportedProtocolVersions");
   const matrixFields = useMemo(
-    () => buildCaniuseMatrixFields(fields, protocol, protocol ? summaries.get(protocol.id)?.slices ?? [] : [], query),
-    [fields, protocol, summaries, query],
+    () => buildCaniuseMatrixFields(
+      fields,
+      protocol,
+      protocol ? summaries.get(protocol.id)?.slices ?? [] : [],
+      query,
+      capabilityFieldIdFromParams(params),
+    ),
+    [fields, protocol, summaries, query, params],
   );
   const summaryColumn = useMemo(() => caniuseAdoptionColumn(summaries, protocol), [summaries, protocol]);
 

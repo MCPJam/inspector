@@ -333,6 +333,22 @@ describe("CaniuseComparePage", () => {
     );
   });
 
+  it.each([
+    ["?capability=mcp-events", 1],
+    ["?q=Events", 2],
+  ])("shows the matching matrix rows for %s", (search, atLeast) => {
+    render(
+      <MemoryRouter initialEntries={[`/compare${search}`]}>
+        <CaniuseComparePage />
+      </MemoryRouter>,
+    );
+    const { capabilityRows } = captureSnapshot.mock.lastCall?.[0] as {
+      capabilityRows: string[];
+    };
+    if (atLeast === 1) expect(capabilityRows).toEqual(["Events"]);
+    else expect(capabilityRows.length).toBeGreaterThanOrEqual(atLeast);
+  });
+
   it("keeps a removed client out when the search changes in the same update", () => {
     render(
       <MemoryRouter initialEntries={["/compare?hosts=preset:claude,preset:cursor"]}>
