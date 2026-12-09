@@ -124,15 +124,24 @@ vi.mock("@/components/hosts/server-picker", () => ({
     onChange,
     emptyTriggerLabel,
     disabled,
+    triggerId,
+    "aria-invalid": ariaInvalid,
+    "aria-describedby": ariaDescribedBy,
   }: {
     value: string | null;
     onChange: (id: string) => void;
     emptyTriggerLabel?: string;
     disabled?: boolean;
+    triggerId?: string;
+    "aria-invalid"?: boolean;
+    "aria-describedby"?: string;
   }) => (
     <button
       data-testid="server-picker"
+      id={triggerId}
       disabled={disabled}
+      aria-invalid={ariaInvalid}
+      aria-describedby={ariaDescribedBy}
       onClick={() => onChange("picked-group")}
     >
       {value ?? emptyTriggerLabel}
@@ -1193,14 +1202,18 @@ describe("a suite without environments", () => {
     groups.value = [];
     renderLegacy();
     const start = screen.getByRole("button", { name: "Start run" });
-    expect(screen.getByTestId("server-picker")).toHaveTextContent(
-      "Pick a server group",
-    );
-    expect(
-      screen.getByText("Pick a server group to run this suite."),
-    ).toBeVisible();
+    const picker = screen.getByRole("button", { name: "Servers" });
+    const message = "Pick a server group to run this suite.";
+    expect(picker).toHaveTextContent("Pick a server group");
+    expect(picker).toHaveAttribute("aria-invalid", "true");
+    expect(picker).toHaveAccessibleDescription(message);
+    const error = screen.getByText(message);
+    expect(error).toBeVisible();
+    expect(error.parentElement).toContainElement(picker);
     expect(start).toBeDisabled();
-    fireEvent.click(screen.getByTestId("server-picker"));
+    fireEvent.click(picker);
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(picker).not.toHaveAttribute("aria-invalid");
     expect(start).toBeEnabled();
   });
 

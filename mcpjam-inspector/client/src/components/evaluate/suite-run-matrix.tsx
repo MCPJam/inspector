@@ -1,5 +1,5 @@
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useConvex, useConvexAuth, useQuery } from "convex/react";
 import { useHostList, type HostListItem } from "@/hooks/useClients";
 import { useAvailableModels } from "@/hooks/use-available-models";
@@ -14,6 +14,7 @@ import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { useEvalComposeCapable } from "@/components/environment-composer/use-eval-compose-capable";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { ServerPicker } from "@/components/hosts/server-picker";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Label } from "@mcpjam/design-system/label";
 import { RadioGroup, RadioGroupItem } from "@mcpjam/design-system/radio-group";
 import {
@@ -437,6 +438,7 @@ export function ConfiguredSuiteRunReview(
   reviewProps: SuiteRunReviewProps & { projectId: string },
 ) {
   const { suite, cases, projectId, environments = [] } = reviewProps;
+  const serverGroupId = useId();
   const { isAuthenticated } = useConvexAuth();
   const { hosts, isLoading } = useHostList({ isAuthenticated, projectId });
   const { availableModels, modelSelectionsSupported } = useAvailableModels({
@@ -643,6 +645,11 @@ export function ConfiguredSuiteRunReview(
     (capabilities === undefined ||
       groupsLoading ||
       (defaultClientQueried && projectDefault === undefined));
+  const serverGroupError =
+    withoutSetups && !loadingSetups && !runInSaved && missingGroup
+      ? "Pick a server group to run this suite."
+      : null;
+  const serverGroupErrorId = `${serverGroupId}-error`;
   const blocked =
     props.disabledReason ??
     (isLoading || pending || unresolved || loadingSetups
@@ -659,7 +666,7 @@ export function ConfiguredSuiteRunReview(
               ? blockedCell
               : missingGroup
                 ? withoutSetups
-                  ? "Pick a server group to run this suite."
+                  ? null
                   : "A selected client has no server group, so its run would connect no servers. Pick a server group in suite settings."
                 : venues.startBlockedReason);
   const startMatrix: SuiteRunReviewProps["onStart"] = async (_, options) => {
@@ -754,6 +761,7 @@ export function ConfiguredSuiteRunReview(
             : plan[index].environmentId,
         })),
         count: runInSaved ? (savedEnvironment ? 1 : 0) : plan.length,
+        fieldBlocked: Boolean(serverGroupError),
         signature: JSON.stringify([selections, group, runInSaved, savedId]),
         render: (starting) => (
           <div className="space-y-5">
@@ -777,7 +785,7 @@ export function ConfiguredSuiteRunReview(
               <>
                 {withoutSetups ? (
                   <div className="space-y-1.5">
-                    <p className="text-sm font-medium">Servers</p>
+                    <Label htmlFor={serverGroupId}>Servers</Label>
                     <ServerPicker
                       projectId={projectId}
                       value={group}
@@ -788,8 +796,16 @@ export function ConfiguredSuiteRunReview(
                       inModal
                       disabled={starting || loadingSetups}
                       emptyTriggerLabel="Pick a server group"
+                      triggerId={serverGroupId}
                       triggerTestId="suite-run-server-group"
+                      aria-invalid={serverGroupError ? true : undefined}
+                      aria-describedby={
+                        serverGroupError ? serverGroupErrorId : undefined
+                      }
                     />
+                    <FieldError id={serverGroupErrorId}>
+                      {serverGroupError}
+                    </FieldError>
                   </div>
                 ) : null}
                 <EvalTargetMatrix
