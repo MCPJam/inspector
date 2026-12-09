@@ -67,9 +67,9 @@ export const PAUSE_COPY: Record<
   string
 > = {
   paused_quota:
-    "Paused — the organization's eval iteration quota was exhausted. Resume after the quota resets or upgrade the plan.",
+    "Paused because the organization reached its eval iteration quota. Resume after the quota resets or upgrade the plan.",
   paused_auth:
-    "Paused — scheduled runs could no longer authenticate (the scheduling user may have left the organization). Resuming re-pins the schedule to you.",
+    "Scheduled runs lost access. Select Resume to run the schedule with your access.",
   paused_failures:
     "Paused automatically after repeated consecutive failures. Fix the underlying issue, then resume.",
 };
@@ -321,7 +321,7 @@ export function ScheduleEditor({
         </div>
       ) : null}
       <p className="text-[11px] text-muted-foreground">
-        Runs the whole suite — render checks and prompt tests — under your
+        Runs the whole suite, including render checks and prompt tests, under your
         identity. Prompt tests use the organization&apos;s model configuration;
         failed scheduled runs raise an in-app notification.
       </p>

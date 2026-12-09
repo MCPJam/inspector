@@ -3888,6 +3888,33 @@ describe("useServerState OAuth callback failures", () => {
     );
   });
 
+  it("stops Connect when a saved secret has no project binding", async () => {
+    testConnectionMock.mockResolvedValueOnce({
+      success: false,
+      error: "Requires OAuth authentication",
+    });
+    const dispatch = vi.fn();
+    const { result } = renderUseServerState(dispatch);
+
+    await act(async () => {
+      await result.current.handleConnect({
+        name: "Saved OAuth Server",
+        type: "http",
+        url: "https://oauth.example.com/mcp",
+        useOAuth: true,
+        hasClientSecret: true,
+      });
+    });
+
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "CONNECT_FAILURE",
+        error: "Could not load the saved OAuth settings. Reopen the project and try again.",
+      }),
+    );
+  });
+
   it("keeps Linear registry OAuth on the generic path when no preregistered client ID is returned", async () => {
     testConnectionMock.mockResolvedValueOnce({
       success: false,

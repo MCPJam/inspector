@@ -609,3 +609,54 @@ describe("MCP OAuth wire invariants — failure paths", () => {
     expect(find(server.requests, "/token")).toHaveLength(0);
   });
 });
+
+describe("scope a sign-in requests when the 401 challenge names one", () => {
+  // Acme Orders declares two scopes; its 401 names only the base one.
+  const ordersFixture: FakeOAuthMcpServerOptions = {
+    challengeScope: "orders:read",
+    protectedResourceMetadata: {
+      scopes_supported: ["orders:read", "orders:admin"],
+    },
+  };
+
+  async function requestedScope(
+    serverName: string,
+    flow: Record<string, unknown>,
+  ): Promise<string | null> {
+    const server = await startFakeOAuthMcpServer(ordersFixture);
+    openServers.push(server);
+    const { ensureAuthorizedForReconnect } = await import(
+      "@/state/oauth-orchestrator"
+    );
+    await ensureAuthorizedForReconnect(
+      {
+        name: serverName,
+        config: { url: server.serverUrl },
+        useOAuth: true,
+      } as never,
+      flow,
+    );
+    const stored = JSON.parse(
+      localStorage.getItem(`mcp-oauth-flow-state-${serverName}`) ?? "null",
+    ) as { state?: { authorizationUrl?: string } } | null;
+    const url = stored?.state?.authorizationUrl;
+    if (!url) throw new Error("no authorization URL was produced");
+    return new URL(url).searchParams.get("scope");
+  }
+
+  it("asks for every scope the mock lists on a mock's sign-in", async () => {
+    const { MOCK_SIGN_IN_FLOW } = await import("@/state/mock-sign-in");
+    expect(await requestedScope("acme-orders-mock", MOCK_SIGN_IN_FLOW)).toBe(
+      "orders:read orders:admin",
+    );
+  });
+
+  it("keeps the challenge's scope for any other server", async () => {
+    expect(
+      await requestedScope("acme-orders", {
+        forceInteractiveFlow: true,
+        interactiveOAuthConfirmed: true,
+      }),
+    ).toBe("orders:read");
+  });
+});

@@ -143,6 +143,7 @@ describe("CHECK_ERAS map", () => {
       "error-response-echoes-request-id",
       "progress-values-increase",
       "progress-token-from-active-request",
+      "progress-only-while-in-progress",
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
       "wire-schema-valid",
@@ -256,10 +257,11 @@ describe("modern checks on a legacy run", () => {
       new Set<MCPCheckId>([
         "modern-subscription-ack-precedes-notifications",
         "modern-subscription-filter-and-tagging",
+        "modern-no-requests-on-listen-stream",
       ])
     );
 
-    expect(results).toHaveLength(2);
+    expect(results).toHaveLength(3);
     for (const result of results) {
       expect(result.status).toBe("skipped");
       expect(result.error?.message).toMatch(

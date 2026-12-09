@@ -3,7 +3,7 @@
 //
 //   node scripts/write-conformance-evidence.mjs --harness codex --target linux-x64 \
 //     --runtime "$RUNNER_TEMP/conformance/runtime/codex" --out "$RUNNER_TEMP/evidence" \
-//     [--pack-version 1.0.1] [--scenarios attended,attended-off]
+//     [--pack-version 1.0.1] [--scenarios attended,attended-off] [--start-retries 1]
 //
 // Written only by a workflow step that runs AFTER the leg's scenarios passed,
 // and uploaded as an artifact. `check-local-harness-release.mjs --evidence`
@@ -36,6 +36,19 @@ function parseArgs(argv) {
   return args;
 }
 
+/**
+ * How many times the leg ran again because its harness never started
+ * (`conformance/start-failure.ts`). A leg that passed only on a rerun says so
+ * in its record.
+ */
+export function parseStartRetries(value) {
+  if (value === undefined) return 0;
+  if (typeof value !== "string" || !/^(0|[1-9]\d*)$/.test(value)) {
+    throw new Error("--start-retries must be a whole number");
+  }
+  return Number(value);
+}
+
 /** The file name a record is written and uploaded under. */
 export function evidenceFileName({ harnessId, target, treeDigest }) {
   // The FULL digest: two packs merged into one artifact directory (a
@@ -52,6 +65,7 @@ async function main() {
   if (typeof args.runtime !== "string" || typeof args.out !== "string") {
     throw new Error("--runtime and --out are required");
   }
+  const startRetries = parseStartRetries(args["start-retries"]);
   const { computeTreeDigest } = await tsImport("../server/utils/harness/local/tree-digest.ts", {
     parentURL: import.meta.url,
     tsconfig: false,
@@ -89,6 +103,7 @@ async function main() {
         : null,
     scenarios: typeof args.scenarios === "string" ? args.scenarios.split(",").filter(Boolean) : [],
     result: "passed",
+    startRetries,
     recordedAt: new Date().toISOString(),
   };
   await mkdir(resolve(args.out), { recursive: true });

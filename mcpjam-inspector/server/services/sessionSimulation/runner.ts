@@ -1582,6 +1582,8 @@ export async function runSyntheticHostSession(
                   type: "tool_result",
                   toolCallId: event.toolCallId,
                   result: event.output,
+                  isError: event.isError,
+                  ...(event.refusalSpan && { refusalSpan: event.refusalSpan }),
                 });
                 await browser!.handleEngineToolResult(event);
               },
