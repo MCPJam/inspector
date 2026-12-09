@@ -7,7 +7,6 @@ import {
   opensInStepsEditor,
 } from "../case-steps/case-steps-page";
 import type { SuiteRunReviewProps } from "../suite-run-review";
-import { suiteHasJudgeInputs } from "../suite-run-preflight-org-keys";
 
 const state = vi.hoisted(() => ({
   suite: undefined as unknown,
@@ -54,9 +53,7 @@ vi.mock("../suite-run-review", () => ({
     saveBeforeRun,
   }: SuiteRunReviewProps) => (
     <div role="dialog" aria-label={`Run ${caseTitle}`}>
-      <output data-testid="judge-needed">
-        {String(suiteHasJudgeInputs(suite, cases))}
-      </output>
+      <output data-testid="case-run-outcome">{cases[0]?.expectedOutput}</output>
       <button onClick={() => onStart(suite, { iterationOverride: 2 })}>
         Start
       </button>
@@ -73,6 +70,7 @@ const steps: TestStep[] = [
 const suite = {
   _id: "suite-1",
   name: "Asana basics",
+  judgeConfig: { goalCompletion: { autoRun: true } },
   defaultPredicates: [],
   environment: { servers: ["asana"] },
 } as unknown as EvalSuite;
@@ -244,12 +242,11 @@ describe("CaseStepsPage", () => {
   });
 
   it.each([
-    ["", "The result is visible", true],
-    ["The result is visible", "", false],
+    ["", "The result is visible"],
+    ["The result is visible", ""],
   ])("preflights the render case after editing outcome from %j to %j", async (
     savedOutcome,
     draftOutcome,
-    needsJudge,
   ) => {
     state.cases = [
       {
@@ -279,9 +276,19 @@ describe("CaseStepsPage", () => {
     });
     if (savedOutcome) await user.clear(outcome);
     if (draftOutcome) await user.type(outcome, draftOutcome);
+    if (draftOutcome) {
+      expect(
+        screen.getByText(/the judge grades it after the run/i),
+      ).toBeVisible();
+    } else {
+      expect(screen.getByText(/no AI grading/i)).toBeVisible();
+      expect(
+        screen.queryByText(/the judge grades it after the run/i),
+      ).toBeNull();
+    }
     await user.click(screen.getByRole("button", { name: "Run" }));
-    expect(screen.getByTestId("judge-needed")).toHaveTextContent(
-      String(needsJudge),
+    expect(screen.getByTestId("case-run-outcome").textContent).toBe(
+      draftOutcome,
     );
     expect(state.update).not.toHaveBeenCalled();
   });

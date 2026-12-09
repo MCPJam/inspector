@@ -27,6 +27,7 @@ import { RowMarker } from "./row-marker";
 import {
   JUDGE_MODE_WORD,
   RUBRIC_SOURCE_HINT,
+  inactiveJudgeReason,
   type ScorecardRow,
 } from "./case-scorecard-model";
 
@@ -49,6 +50,7 @@ export function JudgeBlock({
   const judge = row.judge;
   if (!judge) return null;
   const suiteOff = judge.suiteMode === "off";
+  const inactiveReason = inactiveJudgeReason(judge);
 
   return (
     <li
@@ -85,24 +87,24 @@ export function JudgeBlock({
             />
           </>
         ) : null}
-        <p
-          className="text-[11px] leading-snug text-muted-foreground"
-          data-testid="case-judge-rubric-hint"
-          data-rubric-source={judge.rubricSource}
-        >
-          {judge.rubricSource === "suite_criteria"
-            ? `No goal sentence or route — the judge grades against the suite's ${judge.suiteCriteriaCount} criteria.`
-            : RUBRIC_SOURCE_HINT[judge.rubricSource]}
-        </p>
+        {!inactiveReason && (
+          <p
+            className="text-[11px] leading-snug text-muted-foreground"
+            data-testid="case-judge-rubric-hint"
+            data-rubric-source={judge.rubricSource}
+          >
+            {judge.rubricSource === "suite_criteria"
+              ? `No goal sentence or route — the judge grades against the suite's ${judge.suiteCriteriaCount} criteria.`
+              : RUBRIC_SOURCE_HINT[judge.rubricSource]}
+          </p>
+        )}
       </div>
 
       <p
         className="text-[11px] text-muted-foreground"
         data-testid="case-judge-facts"
       >
-        {suiteOff ? (
-          "Judge is off for this suite."
-        ) : (
+        {inactiveReason ?? (
           <>
             {judge.model} · threshold {judge.threshold} ·{" "}
             {judge.suiteCriteriaCount === 1

@@ -27,7 +27,6 @@ import type {
 } from "@/components/evals/types";
 import { CaseWorkspaceLayout } from "../case-workspace/case-workspace-layout";
 import { SuiteRunReview, type SuiteRunReviewProps } from "../suite-run-review";
-import { isNegativeCase } from "../simple-case/simple-case-model";
 import { CaseStepsEditor } from "./case-steps-editor";
 import {
   CaseHeader,
@@ -373,7 +372,7 @@ function CasePage({
             caseForRunReview(
               testCase,
               unsaved ? draft : undefined,
-              isNegativeCase(draft.steps, draft.toolsChoice),
+              data.isNegativeTest,
             ),
           ]}
           caseTitle={draft.title || testCase.title}

@@ -1,4 +1,5 @@
-import { renderHook } from "@testing-library/react";
+import { render, renderHook, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   CHOOSE_ORG_JUDGE_MODEL,
@@ -7,6 +8,7 @@ import {
   useSuiteRunPreflight,
 } from "../suite-run-preflight";
 import type { EvalCase, EvalSuite } from "../../evals/types";
+import { SuiteRunReviewContent } from "../suite-run-review";
 
 // The org's Cursor key, as the run sheet reads it; the environment
 // resolutions stay empty.
@@ -131,6 +133,107 @@ const echoCheck = {
   id: "check",
   assertion: { type: "toolCalledWith", toolName: "echo", args: { args: {} } },
 } satisfies NonNullable<EvalCase["steps"]>[number];
+
+const rubricQuestion = {
+  id: "echo",
+  kind: "yesno",
+  label: "Echo",
+  instructions: "Does the result echo the input?",
+  pass: { answer: "yes" },
+} satisfies NonNullable<NonNullable<EvalSuite["judgeConfig"]>["rubricChecks"]>["questions"][number];
+
+const customJudge = {
+  id: "echo",
+  label: "Echo",
+  prompt: "Check the result.",
+  output: { kind: "passfail" },
+} as const;
+
+it.each<{
+  setting: string;
+  judgeConfig: EvalSuite["judgeConfig"];
+  casePatch?: Partial<EvalCase>;
+}>([
+  {
+    setting: "disabled custom judges",
+    judgeConfig: { customJudges: { enabled: false, judges: [customJudge] } },
+  },
+  {
+    setting: "disabled suite rubric checks",
+    judgeConfig: { rubricChecks: { enabled: false, questions: [rubricQuestion] } },
+  },
+  {
+    setting: "disabled case rubric checks",
+    judgeConfig: { rubricChecks: { questions: [rubricQuestion] } },
+    casePatch: { judgeConfigOverride: { rubricChecks: { enabled: false } } },
+  },
+  {
+    setting: "case goal grading off with suite rubric questions",
+    judgeConfig: { rubricChecks: { questions: [rubricQuestion] } },
+    casePatch: { judgeConfigOverride: { goalCompletion: { enabled: false } } },
+  },
+  {
+    setting: "suite goal grading off with an explicit outcome",
+    judgeConfig: { goalCompletion: { enabled: false } },
+    casePatch: { expectedOutput: "Returns a greeting." },
+  },
+])("does not require an org judge with $setting", ({ judgeConfig, casePatch }) => {
+  const { result } = renderHook(() =>
+    useSuiteRunPreflight({
+      projectId: "project",
+      suite: { ...suite, judgeConfig },
+      cases: [{ ...renderCase, ...casePatch }],
+      environments,
+    }),
+  );
+  expect(hasBlockingPreflight(result.current)).toBe(false);
+});
+
+it.each([
+  ["", false],
+  ["Returns a greeting.", false],
+  ["Returns a greeting.", true],
+] as const)("gates the real Run Setup sheet for outcome %j and skip %s", async (expectedOutput, skip) => {
+  const onStart = vi.fn();
+  const runSuite = { ...suite, environmentIds: ["supported"], judgeConfig: undefined };
+  const cases = [{
+    ...renderCase,
+    expectedOutput,
+    judgeConfigOverride: skip ? { goalCompletion: { enabled: false } } : undefined,
+  }];
+  function Review() {
+    const preflight = useSuiteRunPreflight({
+      projectId: "project",
+      suite: runSuite,
+      cases,
+      environments,
+    });
+    return (
+      <SuiteRunReviewContent
+        suite={runSuite}
+        cases={cases}
+        environments={environments}
+        hostNamesById={new Map([["codex", "Codex"]])}
+        preflight={preflight}
+        onStart={onStart}
+        onClose={vi.fn()}
+      />
+    );
+  }
+  render(<Review />);
+  const start = screen.getByRole("button", { name: "Start run" });
+  if (expectedOutput) {
+    expect(start).toBeDisabled();
+    expect(screen.getByText(CHOOSE_ORG_JUDGE_MODEL)).toBeVisible();
+    expect(screen.getByText(/“Render”.*expected outcome/)).toBeVisible();
+    expect(screen.queryByText(/even if you skip grading/i) !== null).toBe(skip);
+  } else {
+    expect(start).toBeEnabled();
+    expect(screen.queryByText(CHOOSE_ORG_JUDGE_MODEL)).toBeNull();
+  }
+  await userEvent.setup().click(start);
+  expect(onStart).toHaveBeenCalledTimes(expectedOutput ? 0 : 1);
+});
 
 it("blocks Cursor only when its environment is selected", () => {
   const { result } = renderHook(() =>

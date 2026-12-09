@@ -32,7 +32,7 @@ const baseInput: CaseScorecardInput = {
     { type: "tokenBudgetUnder", tokens: 4000 } as Predicate,
   ],
   suiteJudgeConfig: {
-    goalCompletion: { judgeModel: "anthropic/x", threshold: 0.7 },
+    goalCompletion: { judgeModel: "anthropic/x", threshold: 0.7, autoRun: true },
   },
 };
 
@@ -343,6 +343,31 @@ describe("CaseScorecard — the library", () => {
 });
 
 describe("CaseScorecard — the judge", () => {
+  it("does not promise grading for a pinned tool call with no grading inputs", () => {
+    renderCard({
+      input: {
+        ...baseInput,
+        steps: [
+          {
+            id: "echo",
+            kind: "toolCall",
+            serverName: "Fixture",
+            toolName: "echo",
+            arguments: {},
+          },
+        ],
+      },
+    });
+    expect(screen.getByTestId("case-judge-block")).toHaveAttribute(
+      "data-runs",
+      "no",
+    );
+    expect(screen.getByTestId("case-judge-facts")).toHaveTextContent(
+      "No AI grading",
+    );
+    expect(screen.queryByTestId("case-judge-rubric-hint")).toBeNull();
+  });
+
   it("says what the judge will grade against, and what it will use", () => {
     renderCard();
     expect(screen.getByTestId("case-judge-rubric-hint")).toHaveAttribute(

@@ -10,6 +10,21 @@ import { AccountPreflightNotices } from "./suite-run-account-preflight";
 import { PreflightNotice } from "./preflight-notice";
 import type { RunPreflightState } from "./suite-run-preflight";
 
+const JUDGE_INPUT_LABEL = {
+  prompt: "the prompt",
+  request: "the request",
+  outcome: "the expected outcome",
+  negative: "the expectation that no tool is called",
+  toolCall: "a required tool call",
+  criteria: "the suite’s rubric criteria",
+  customJudges: "the suite’s custom judges",
+  rubricQuestions: "the suite’s rubric questions",
+  instructions: "the suite’s rubric instructions",
+} satisfies Record<
+  NonNullable<RunPreflightState["judgeRequirement"]>["input"],
+  string
+>;
+
 /** What Set up run would fail on: one notice per message. */
 export function RunPreflightNotices({
   preflight,
@@ -96,6 +111,10 @@ export function RunPreflightNotices({
       {orgConfigProblems.length > 0 && (
         <div className="space-y-2" data-testid="preflight-org-key-problems">
           {orgConfigProblems.map((message) => {
+            const requirement =
+              message === CHOOSE_ORG_JUDGE_MODEL
+                ? preflight.judgeRequirement
+                : undefined;
             const action =
               message === CHOOSE_ORG_JUDGE_MODEL
                 ? chooseJudge
@@ -103,6 +122,13 @@ export function RunPreflightNotices({
             return (
               <PreflightNotice key={`org-config:${message}`} action={action}>
                 <p className="text-destructive">{message}</p>
+                {requirement && (
+                  <p className="text-muted-foreground">
+                    {requirement.skippedForCase
+                      ? `“${requirement.caseTitle}” still requires a judge model for ${JUDGE_INPUT_LABEL[requirement.input]} at launch, even if you skip grading.`
+                      : `“${requirement.caseTitle}” needs a judge for ${JUDGE_INPUT_LABEL[requirement.input]}.`}
+                  </p>
+                )}
                 {/* A missing Cursor key's sentence already says who adds it, and where. */}
                 {!action && message !== ORG_KEY_MISSING_MESSAGE && (
                   <p className="text-muted-foreground">

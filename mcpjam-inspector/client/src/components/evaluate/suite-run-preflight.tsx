@@ -19,13 +19,14 @@ import {
   hostsForPreflight,
   type PreflightHost,
   preflightJudgeOf,
-  suiteHasJudgeInputs,
   type PreflightJudge,
   type PreflightModel,
   type PreflightOrgConfig,
   type PreflightSelection,
 } from "./suite-run-preflight-org-keys";
 import { useOrgHarnessKeys } from "./use-org-harness-keys";
+import { caseJudgeInput } from "@/lib/evals/case-judge-input";
+import { caseStepsForRun } from "@/lib/evals/case-run-steps";
 import {
   runServerNames,
   useSuiteAccountPreflight,
@@ -75,6 +76,11 @@ export type RunPreflight = {
 } & AccountPreflight;
 
 export type RunPreflightState = RunPreflight & {
+  judgeRequirement?: {
+    input: NonNullable<ReturnType<typeof caseJudgeInput>>;
+    caseTitle: string;
+    skippedForCase: boolean;
+  };
   /** Every model the launch runs is out of MCPJam credits: why it cannot start. */
   outOfCreditsReason?: string | null;
   /** The same answer for only the environments picked in the sheet. */
@@ -495,9 +501,22 @@ export function useSuiteRunPreflight({
     ...loadedOrgConfig,
     harnessKeys,
   };
-  const judge = suiteHasJudgeInputs(suite, cases)
-    ? preflightJudgeOf(suite)
-    : undefined;
+  const suiteJudge = preflightJudgeOf(suite);
+  let judgeRequirement: RunPreflightState["judgeRequirement"];
+  if (suiteJudge) {
+    for (const testCase of cases) {
+      const input = caseJudgeInput(suite, testCase, caseStepsForRun(testCase));
+      if (!input) continue;
+      judgeRequirement = {
+        input,
+        caseTitle: testCase.title?.trim() || "Untitled test case",
+        skippedForCase:
+          testCase.judgeConfigOverride?.goalCompletion?.enabled === false,
+      };
+      break;
+    }
+  }
+  const judge = judgeRequirement ? suiteJudge : undefined;
   const preflight = runPreflight({
     ...targets,
     refused: environment.refusals,
@@ -532,6 +551,7 @@ export function useSuiteRunPreflight({
       : {};
   return {
     ...preflight,
+    judgeRequirement,
     ...accounts,
     ...environmentServerNames,
     outOfCreditsReason: creditsReasonFor(targets.models),

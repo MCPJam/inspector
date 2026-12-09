@@ -266,6 +266,7 @@ export function useCaseStepsDraft({
     save,
     saving,
     assertionBlockReason,
+    isNegativeTest,
     invalidField,
     setInvalidField,
   };
