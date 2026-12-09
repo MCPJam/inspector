@@ -857,11 +857,15 @@ export function ConfiguredSuiteRunReview(
                       ),
                     )
                   }
-                  onModelSelectionChange={(hostId, selection) =>
+                  onModelSelectionChange={(hostId, selection, edit) =>
                     setDraft({
                       ...selections,
                       [hostId]: requireOrgKeys
-                        ? replaceRunModelSelection(selections[hostId], selection)
+                        ? replaceRunModelSelection(
+                            selections[hostId],
+                            selection,
+                            edit,
+                          )
                         : selection,
                     })
                   }

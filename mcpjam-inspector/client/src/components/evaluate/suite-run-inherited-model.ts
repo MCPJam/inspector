@@ -10,6 +10,7 @@ import { evalModelRows, orgSelectionTarget } from "@/lib/org-keys-model-target";
 import { isVendorAccountModel } from "@/shared/model-provider";
 import { isMCPJamProvidedModel, type ModelDefinition } from "@/shared/types";
 import { isLegacySelection } from "@mcpjam/sdk/browser";
+import type { EvalModelEdit } from "./eval-model-choices";
 
 export type RunClientDefault = {
   current?: ModelDefinition;
@@ -24,16 +25,19 @@ export type RunModelSelection = ModelSelection & {
 export function replaceRunModelSelection(
   previous: RunModelSelection,
   next: ModelSelection,
+  edit?: EvalModelEdit,
 ): RunModelSelection {
-  const keys = next.explicitTargets.map(modelTargetKey);
-  const replacement = previous.inheritedReplacementKey;
   if (next.includeClientDefaults) return next;
-  if (replacement && keys.includes(replacement))
-    return { ...next, inheritedReplacementKey: replacement };
-  if (!previous.includeClientDefaults && !replacement) return next;
-  const oldKeys = new Set(previous.explicitTargets.map(modelTargetKey));
-  const added = keys.find((key) => !oldKeys.has(key));
-  return added ? { ...next, inheritedReplacementKey: added } : next;
+  const previousKey = previous.inheritedReplacementKey;
+  const inheritedKey = previous.includeClientDefaults ? null : previousKey;
+  const replacement =
+    edit && edit.previousKey === inheritedKey
+      ? edit.target && modelTargetKey(edit.target)
+      : previousKey;
+  return replacement &&
+    next.explicitTargets.some((target) => modelTargetKey(target) === replacement)
+    ? { ...next, inheritedReplacementKey: replacement }
+    : next;
 }
 
 export function useRunClientDefaults(

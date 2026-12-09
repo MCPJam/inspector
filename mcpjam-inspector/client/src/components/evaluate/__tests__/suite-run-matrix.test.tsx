@@ -270,16 +270,21 @@ describe("reasoning effort in the run matrix", () => {
     ]);
     expect(planRunMatrix(configured, rows, selections).map((cell) => cell.environmentId))
       .toEqual(["first", "second", "saved"]);
-    const manual = replaceRunModelSelection(selections.claude, {
-      includeClientDefaults: false,
-      explicitTargets: [...selections.claude.explicitTargets, { modelId, selection }],
-    });
-    const planned = planRunMatrix(configured, rows, { claude: manual }, {
-      lossless: true,
-      modelSelections: true,
-    });
-    expect(planned.map((cell) => cell.derive?.sourceEnvironmentId ?? cell.environmentId))
-      .toEqual(["saved", "first", "second"]);
+    const sharedTargetRows = rows.map((row) =>
+      row.environmentId === "saved" ? { ...row, modelId, modelSelection: selection } : row,
+    );
+    const { claude } = seedRunMatrix(configured, sharedTargetRows);
+    const manual = replaceRunModelSelection(
+      claude,
+      { ...claude, includeClientDefaults: false },
+      { previousKey: null, target: { modelId, selection } },
+    );
+    expect(
+      planRunMatrix(configured, sharedTargetRows, { claude: manual }, {
+        lossless: true,
+        modelSelections: true,
+      }).map((cell) => cell.derive ?? cell.environmentId),
+    ).toEqual(["saved", plan[0].derive, plan[1].derive]);
   });
   const selectionWith = (effort?: string) => ({
     modelId: "sonnet",

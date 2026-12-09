@@ -51,6 +51,12 @@ export function sharedEffortHarness(
   return [...ids][0] as Harness | undefined;
 }
 
+export type EvalModelEdit = {
+  /** Null when editing Client default. */
+  previousKey: string | null;
+  target?: ModelTarget;
+};
+
 export function EvalModelChoices({
   inModal,
   value,
@@ -86,7 +92,7 @@ export function EvalModelChoices({
   onAddProvider: (() => void) | null;
   inModal?: boolean;
   value: ModelSelection;
-  onChange: (value: ModelSelection) => void;
+  onChange: (value: ModelSelection, edit?: EvalModelEdit) => void;
   disabled: boolean;
   testId: string;
   defaultModelId?: string;
@@ -148,13 +154,18 @@ export function EvalModelChoices({
       target: target as ModelTarget | undefined,
     })),
   ];
-  const emit = (next: ModelSelection, picked?: ModelDefinition) =>
-    onChange(
-      syncExplicitTargets(next, {
-        models: availableModels,
-        ...(picked ? { picked } : {}),
-      }),
-    );
+  const emit = (
+    next: ModelSelection,
+    picked?: ModelDefinition,
+    edit?: EvalModelEdit,
+  ) => {
+    const selection = syncExplicitTargets(next, {
+      models: availableModels,
+      picked,
+    });
+    if (edit) onChange(selection, edit);
+    else onChange(selection);
+  };
   // Replace (or, with no model, remove) one choice; the default row becomes
   // an explicit target when a model is picked on it.
   const changeChoice = (
@@ -165,14 +176,14 @@ export function EvalModelChoices({
     const remaining = targets.filter(
       (target) => inherited || modelTargetKey(target) !== key,
     );
+    const target = model ? pickedModelTarget(model, requireOrgKeys) : undefined;
     emit(
       {
         includeClientDefaults: inherited ? false : value.includeClientDefaults,
-        explicitTargets: model
-          ? [...remaining, pickedModelTarget(model, requireOrgKeys)]
-          : remaining,
+        explicitTargets: target ? [...remaining, target] : remaining,
       },
       model,
+      { previousKey: inherited ? null : key, target },
     );
   };
   // An effort a sibling target of the model already runs is not applied:
@@ -184,12 +195,16 @@ export function EvalModelChoices({
       targets.some((target) => modelTargetKey(target) === nextKey)
     )
       return;
-    emit({
-      ...value,
-      explicitTargets: targets.map((target) =>
-        modelTargetKey(target) === key ? next : target,
-      ),
-    });
+    emit(
+      {
+        ...value,
+        explicitTargets: targets.map((target) =>
+          modelTargetKey(target) === key ? next : target,
+        ),
+      },
+      undefined,
+      { previousKey: key, target: next },
+    );
   };
   const effortsOn =
     effortEditable && selectionsSupported && effortHarness !== "mixed";
@@ -298,6 +313,7 @@ export function EvalModelChoices({
                       explicitTargets: [...targets, next],
                     },
                     row,
+                    { previousKey: inherited ? null : key, target: next },
                   );
                 } else {
                   replaceTarget(key, next);

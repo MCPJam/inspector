@@ -21,7 +21,7 @@ import { modelTargetLabel } from "@/lib/environment-label";
 
 import type { HostListItem } from "@/hooks/useClients";
 import { clientDisplayName } from "@/lib/client-display-name";
-import { EvalModelChoices } from "./eval-model-choices";
+import { EvalModelChoices, type EvalModelEdit } from "./eval-model-choices";
 import type { ModelDefinition } from "@/shared/types";
 
 type TargetMatrixHost = Pick<
@@ -156,7 +156,11 @@ export function EvalTargetMatrix({
   hideHeading?: boolean;
   modelsEditable: boolean;
   onHostsChange: (hostIds: string[]) => void;
-  onModelSelectionChange: (hostId: string, selection: ModelSelection) => void;
+  onModelSelectionChange: (
+    hostId: string,
+    selection: ModelSelection,
+    edit?: EvalModelEdit,
+  ) => void;
   onRemoveClient: (hostId: string) => void;
 }) {
   const reduceMotion = useReducedMotion();
@@ -286,8 +290,8 @@ export function EvalTargetMatrix({
                       },
                       row.hostId,
                     )}
-                    onChange={(selection) =>
-                      onModelSelectionChange(row.hostId, selection)
+                    onChange={(selection, edit) =>
+                      onModelSelectionChange(row.hostId, selection, edit)
                     }
                     disabled={disabled}
                     testId={`create-suite-model-${row.hostId}`}
@@ -407,7 +411,7 @@ function EvalModelPicker({
   harness?: HarnessModelTarget | null;
   projectId: string;
   value: ModelSelection;
-  onChange: (value: ModelSelection) => void;
+  onChange: (value: ModelSelection, edit?: EvalModelEdit) => void;
   disabled: boolean;
   inModal?: boolean;
   testId: string;

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EvalModelChoices } from "../eval-model-choices";
+import { replaceRunModelSelection } from "../suite-run-inherited-model";
+import { modelTargetKey } from "@/lib/model-target";
 import type { ModelDefinition } from "@/shared/types";
 import { withSavedSelectionLocks } from "@/components/chat-v2/shared/available-models";
 
@@ -227,9 +229,38 @@ describe("EvalModelChoices — organization requires its own keys", () => {
     await user.click(
       screen.getByRole("option", { name: /Claude Sonnet 4\.5/ }),
     );
+    expect(onChange.mock.lastCall?.[0]).toEqual({
+      includeClientDefaults: false,
+      explicitTargets: [orgSonnet],
+    });
+  });
+
+  it("tracks the model chosen for Client default even when it is already a target", async () => {
+    const value = { includeClientDefaults: true, explicitTargets: [orgSonnet] };
+    const onChange = vi.fn();
+    render(
+      <EvalModelChoices
+        harnessTargets={[]}
+        inheritedModel={null}
+        value={value}
+        onChange={(next, edit) =>
+          onChange(replaceRunModelSelection(value, next, edit))
+        }
+        disabled={false}
+        testId="choices"
+        availableModels={ORG_MODELS}
+        requireOrgKeys
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "Choose an organization model" }),
+    );
+    await user.click(screen.getByRole("option", { name: /Claude Sonnet 4\.5/ }));
     expect(onChange).toHaveBeenLastCalledWith({
       includeClientDefaults: false,
       explicitTargets: [orgSonnet],
+      inheritedReplacementKey: modelTargetKey(orgSonnet),
     });
   });
 
@@ -340,7 +371,7 @@ describe("EvalModelChoices — organization requires its own keys", () => {
         within(screen.getByTestId("choices")).getAllByRole("button")[0]!,
       );
       await user.click(screen.getByRole("option", { name: /GPT-5\.1/ }));
-      expect(onChange).toHaveBeenLastCalledWith({
+      expect(onChange.mock.lastCall?.[0]).toEqual({
         includeClientDefaults: false,
         explicitTargets: [
           {
