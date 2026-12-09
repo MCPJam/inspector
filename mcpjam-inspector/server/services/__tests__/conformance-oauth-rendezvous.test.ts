@@ -142,6 +142,7 @@ const submitted = {
     code: "auth-code",
     state: "st-1",
     iss: "https://auth.example",
+    codeParameterCount: 2,
   },
 };
 
@@ -206,6 +207,7 @@ describe("running replica: waiting for the code", () => {
       code: "auth-code",
       state: "st-1",
       iss: "https://auth.example",
+      codeParameterCount: 2,
     });
     expect(http.paths()).toEqual([
       "/conformance-oauth/poll",
@@ -363,9 +365,42 @@ describe("any replica: the browser's calls", () => {
       .mockRejectedValueOnce(new Error("socket hang up"))
       .mockResolvedValueOnce({ ok: true });
     expect(
-      await submitRendezvousCode("user-jwt", { sessionId: "s", code: "c" }),
+      await submitRendezvousCode("user-jwt", {
+        sessionId: "s",
+        code: "c",
+        codeParameterCount: 2,
+      }),
     ).toBe("accepted");
     expect(mutation).toHaveBeenCalledTimes(2);
+    // The same call again: a transport error says nothing about the count.
+    expect(mutation.mock.calls[1][1]).toEqual({
+      sessionId: "s",
+      code: "c",
+      codeParameterCount: 2,
+    });
+  });
+
+  it("sends the code without its count to a backend that refuses the field", async () => {
+    mutation
+      .mockRejectedValueOnce(
+        new Error(
+          "ArgumentValidationError: Object contains extra field `codeParameterCount` that is not in the validator.",
+        ),
+      )
+      .mockResolvedValueOnce({ ok: true });
+    expect(
+      await submitRendezvousCode("user-jwt", {
+        sessionId: "s",
+        code: "c",
+        codeParameterCount: 2,
+      }),
+    ).toBe("accepted");
+    expect(mutation.mock.calls[0][1]).toEqual({
+      sessionId: "s",
+      code: "c",
+      codeParameterCount: 2,
+    });
+    expect(mutation.mock.calls[1][1]).toEqual({ sessionId: "s", code: "c" });
   });
 
   it("waits for the result, riding out a failed read", async () => {
