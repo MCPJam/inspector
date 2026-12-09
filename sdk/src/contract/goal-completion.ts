@@ -465,12 +465,7 @@ export function renderGoalJudgeTemplate(): string {
 export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
   const artifacts: JudgeArtifact[] = [];
   const seen = new Set<string>();
-  const add = (
-    sourceId: string,
-    payload: unknown,
-    mime?: unknown,
-    { padBase64 = false } = {}
-  ) => {
+  const add = (sourceId: string, payload: unknown, mime?: unknown) => {
     const uri =
       typeof payload === "string"
         ? /^data:([^;,]+);base64,([A-Za-z0-9+/=\r\n]+)$/.exec(payload)
@@ -487,10 +482,9 @@ export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
         "A recorded media reference has no readable captured bytes."
       );
     const base64 = data.replace(/[\r\n]/g, "");
-    const normalized =
-      padBase64 && !base64.includes("=")
-        ? base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")
-        : base64;
+    const normalized = !base64.includes("=")
+      ? base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")
+      : base64;
     const key = mediaType + ":" + normalized;
     if (seen.has(key)) return;
     seen.add(key);
@@ -524,7 +518,7 @@ export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
       record.mediaType.startsWith("image/") &&
       record.data?.type === "data"
     ) {
-      add(path, record.data.data, record.mediaType, { padBase64: true });
+      add(path, record.data.data, record.mediaType);
     } else if (
       [
         "image",

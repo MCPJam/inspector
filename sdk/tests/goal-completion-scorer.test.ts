@@ -227,3 +227,45 @@ it.each([
   ).rejects.toMatchObject({ code: "judge_evidence_unsupported" });
   expect(mocks.generate).not.toHaveBeenCalled();
 });
+
+it("deduplicates an unpadded App image also recorded as a raw MCP image", async () => {
+  await goalCompletionScorer({
+    ...options,
+    modelLimits: {
+      ...options.modelLimits,
+      supportedModalities: ["image"],
+    },
+    evidence: () => ({
+      version: 1,
+      trace: {
+        messages: [
+          {
+            role: "tool",
+            content: [
+              {
+                type: "file",
+                mediaType: "image/png",
+                data: { type: "data", data: "AQI" },
+              },
+            ],
+          },
+        ],
+      },
+      context: {
+        toolOutput: {
+          content: [{ type: "image", mimeType: "image/png", data: "AQI" }],
+        },
+      },
+    }),
+  }).score(context);
+  const parts = mocks.generate.mock.calls[0][0].messages[0].content;
+  expect(
+    parts.filter((part: { type: string }) => part.type === "image")
+  ).toEqual([
+    {
+      type: "image",
+      image: "data:image/png;base64,AQI=",
+      mediaType: "image/png",
+    },
+  ]);
+});

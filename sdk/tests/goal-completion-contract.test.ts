@@ -141,6 +141,7 @@ it("matches the hosted v4 contract fixture and template lock", async () => {
   const {
     renderGoalJudgeTemplate,
     buildGoalJudgeRequest,
+    collectInlineJudgeArtifacts,
     interpretGoalJudgeOutput,
   } = await import("../src/contract/goal-completion.js");
   const fixture = JSON.parse(
@@ -156,4 +157,17 @@ it("matches the hosted v4 contract fixture and template lock", async () => {
   expect(
     interpretGoalJudgeOutput(fixture.output, request.hasRubric).score
   ).toBe(fixture.expectedScore);
+  const artifacts = collectInlineJudgeArtifacts(fixture.inlineImage.captures);
+  expect(artifacts.map(({ data }) => data)).toEqual([
+    fixture.inlineImage.expectedData,
+  ]);
+  const imageRequest = buildGoalJudgeRequest({
+    ...fixture.input,
+    evidence: { ...fixture.input.evidence, artifacts },
+  });
+  expect(imageRequest.content).toContainEqual({
+    type: "image",
+    image: `data:image/png;base64,${fixture.inlineImage.expectedData}`,
+    mediaType: "image/png",
+  });
 });
