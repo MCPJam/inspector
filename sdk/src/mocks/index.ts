@@ -13,6 +13,19 @@ export * from "./auth/faults.js";
 export * from "./auth/read-auth.js";
 export * from "./auth/metadata.js";
 export * from "./auth/challenge.js";
+export {
+  MOCK_AUTH_MIN_REVISION,
+  decideMockAuth,
+  mockAuthResponse,
+  mockToolRequirement,
+  readMockRequestBody,
+} from "./auth/gate.js";
+export type {
+  MockAuthCaller,
+  MockAuthDecision,
+  MockAuthGateInput,
+} from "./auth/gate.js";
+export type { MockAuthHost } from "./auth/serve.js";
 export * from "./output-schema.js";
 export * from "./record-store.js";
 export { MOCK_SEED_MAX_RECORDS } from "./validate-state.js";
