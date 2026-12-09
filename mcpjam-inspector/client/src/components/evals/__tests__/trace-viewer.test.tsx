@@ -541,6 +541,39 @@ describe("TraceViewer", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows first-request evidence and unavailable routes in Trace and Raw", async () => {
+    const trace = {
+      spans: [
+        { id: "first", name: "Claude", category: "llm" as const, startMs: 0, endMs: 10, promptIndex: 0, harnessFirstRequest: { inlineSchemas: 3, cacheReadTokens: 400 } },
+        { id: "second", name: "Claude", category: "llm" as const, startMs: 10, endMs: 20, promptIndex: 1, harnessFirstRequest: null },
+      ],
+    };
+    render(<TraceViewer trace={trace} />);
+    openTraceTab();
+    fireEvent.click(screen.getByText("First model request"));
+    expect(screen.getByText("Cache read tokens")).toBeInTheDocument();
+    expect(screen.getByText("Request details are not reported on this route.")).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("Raw JSON"));
+    expect(screen.getByText("First model request")).toBeInTheDocument();
+    expect(screen.getByTestId("json-editor")).toHaveTextContent("harnessFirstRequest");
+  });
+
+  it("includes approval continuation usage in the original prompt total", async () => {
+    const trace = {
+      spans: [
+        { id: "initial", name: "Claude", category: "llm" as const, startMs: 0, endMs: 10, promptIndex: 0, inputTokens: 10 },
+        { id: "continued", name: "Claude", category: "llm" as const, startMs: 10, endMs: 20, promptIndex: 0 },
+      ],
+      turns: [
+        { turnId: "before-approval", promptIndex: 0, durationMs: 10, usage: { inputTokens: 10, outputTokens: 2 } },
+        { turnId: "after-approval", promptIndex: 0, durationMs: 10, usage: { inputTokens: 20, outputTokens: 3 } },
+      ],
+    };
+    render(<TraceViewer trace={trace} />);
+    openTraceTab();
+    expect(await screen.findByText(/30 in → 5 out/)).toBeInTheDocument();
+  });
+
   it("switching Trace, Chat, and Raw works", async () => {
     render(<TraceViewer trace={simpleTextTrace} estimatedDurationMs={100} />);
     openTraceTab();
@@ -578,7 +611,7 @@ describe("TraceViewer", () => {
       />,
     );
     expect(screen.getByTestId("trace-viewer-tools-tab")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Actual arguments" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Observed arguments" })).toBeInTheDocument();
 
     rerender(
       <TraceViewer
@@ -748,9 +781,39 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Actual arguments" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Expected arguments" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Tool result" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Observed arguments" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Expected arguments" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Tool result" })).toBeInTheDocument();
+  });
+
+  it("marks a call failed by its resumed span, which the timeline hides (KES-1101)", async () => {
+    render(
+      <TraceViewer
+        trace={{
+          ...simpleTextTrace,
+          traceVersion: 1 as const,
+          spans: [
+            {
+              id: "tool-call-1",
+              name: "get_my_orders",
+              category: "tool" as const,
+              startMs: 0,
+              endMs: 1,
+              status: "error" as const,
+              toolCallId: "call-1",
+              pause: { reason: "sign_in" as const, resumed: true as const },
+            },
+          ],
+        }}
+        estimatedDurationMs={100}
+        evaluateIterationEvidence
+        actualToolCalls={[
+          { toolName: "get_my_orders", arguments: {}, toolCallId: "call-1" },
+        ]}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("trace-viewer-tools-tab"));
+    expect(screen.getAllByText("Execution failed").length).toBeGreaterThan(0);
   });
 
   it("keeps missing call/output evidence explicit while loading", () => {
@@ -768,10 +831,8 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Expected arguments" }));
-    expect(screen.getByText("Expected call was not recorded.")).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool result" }));
-    expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for recorded tool calls…")).toBeInTheDocument();
+    expect(screen.queryByText("Expected call was not recorded.")).toBeNull();
   });
 
   it("shows output from the stored trace result", () => {
@@ -812,7 +873,6 @@ describe("TraceViewer", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     expect(within(card).getByTestId("tool-call-output-pane")).toHaveTextContent(
       "stored output",
     );
@@ -821,7 +881,7 @@ describe("TraceViewer", () => {
     );
   });
 
-  it("uses actual-call arguments only for the Actual tab", () => {
+  it("uses actual-call arguments only for Observed arguments", () => {
     const argsFirstEntry = JSON.parse(
       '{"arguments": {"path": "/x"}, "toolName": "read_me"}',
     ) as { toolName: string; arguments: Record<string, unknown> };
@@ -842,10 +902,8 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Actual arguments" }));
-    expect(screen.getByText("Actual arguments · read_me")).toBeInTheDocument();
-    expect(screen.getByTestId("json-editor")).toHaveTextContent("/x");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool result" }));
+    const observed = screen.getByRole("region", { name: "Observed arguments" });
+    expect(within(observed).getByTestId("json-editor")).toHaveTextContent("/x");
     expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
   });
 
@@ -926,7 +984,6 @@ describe("TraceViewer", () => {
       expect(within(refused).getByText(reason)).toBeInTheDocument();
 
       const retry = screen.getByTestId("tool-call-payload-card");
-      fireEvent.mouseDown(within(retry).getByRole("tab", { name: "Tool result" }));
       expect(within(retry).getByTestId("tool-call-output-pane")).toHaveTextContent("shipped");
       expect(screen.getByTestId("refused-tool-calls")).toBeInTheDocument();
     });
@@ -1154,6 +1211,46 @@ describe("TraceViewer", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Generation error")).not.toBeInTheDocument();
     expect(screen.getAllByText(/User: "Need docs"/).length).toBeGreaterThan(0);
+  });
+
+  it("leaves the run after a sign-in off the timeline, and keeps it in Raw (KES-1101)", async () => {
+    const resumed = (name: string, reason: string) => ({
+      id: `p1-${name}`,
+      parentId: "p1-step0",
+      name,
+      category: "tool" as const,
+      startMs: 150,
+      endMs: 160,
+      promptIndex: 1,
+      stepIndex: 0,
+      status: "ok" as const,
+      toolCallId: `call-${name}`,
+      toolName: name,
+      pause: { reason, resumed: true },
+    });
+    const trace = {
+      ...waterfallTrace,
+      spans: [
+        ...waterfallTrace.spans,
+        resumed("after_sign_in", "sign_in"),
+        resumed("approved_call", "approval"),
+      ],
+    } as typeof waterfallTrace;
+    render(<TraceViewer trace={trace} />);
+    openTraceTab();
+
+    const waterfall = await getTraceWaterfallRegion();
+    expect(
+      await within(waterfall).findByRole("button", {
+        name: /Tool · approved_call/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(waterfall).queryByRole("button", { name: /Tool · after_sign_in/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Raw JSON"));
+    expect(document.body.textContent).toContain("p1-after_sign_in");
   });
 
   describe("while a reply streams", () => {

@@ -6,6 +6,7 @@
  * rather than be refused as a second use of the approval, while the approval
  * stays single-use for everything else.
  */
+import type { UIMessageChunk } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleMCPJamFreeChatModel } from "../mcpjam-stream-handler";
 import type {
@@ -19,6 +20,8 @@ import {
 
 let lastExecution: Promise<void> | null = null;
 let writtenChunks: any[] = [];
+let approvalEmittedAt: number | undefined;
+let onWriteChunk: ((chunk: UIMessageChunk) => void) | undefined;
 
 const createSseResponse = (events: any[]) => {
   const payload = `${events
@@ -41,7 +44,15 @@ vi.mock("ai", async () => {
   return {
     ...actual,
     createUIMessageStream: vi.fn(({ execute, onFinish }) => {
-      const writer = { write: vi.fn((chunk) => writtenChunks.push(chunk)) };
+      const writer = {
+        write: vi.fn((chunk: UIMessageChunk) => {
+          onWriteChunk?.(chunk);
+          if (chunk.type === "tool-approval-request") {
+            approvalEmittedAt = Date.now();
+          }
+          writtenChunks.push(chunk);
+        }),
+      };
       lastExecution = Promise.resolve(execute({ writer })).then(async () => {
         await onFinish?.();
       });
@@ -134,6 +145,7 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
     extra: { mrtrResume?: MrtrEngineResume; modelSteps?: any[] } = {},
   ) => {
     writtenChunks = [];
+    approvalEmittedAt = undefined;
     lastExecution = null;
     global.fetch = vi
       .fn()
@@ -153,6 +165,9 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
     return {
       chunks: writtenChunks,
       history: onConversationComplete.mock.calls[0]?.[0] as any[] | undefined,
+      spans: (onConversationComplete.mock.calls[0]?.[1]?.spans ?? []) as any[],
+      startedAt: onConversationComplete.mock.calls[0]?.[1]?.startedAt,
+      endedAt: onConversationComplete.mock.calls[0]?.[1]?.endedAt,
     };
   };
 
@@ -205,8 +220,49 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
     execute.mockClear();
   });
   afterEach(() => {
+    onWriteChunk = undefined;
     global.fetch = originalFetch;
     vi.useRealTimers();
+  });
+
+  it("persists a paused MCP tool span at the approval request, without running it", async () => {
+    const turnStartMs = 1_000;
+    const approvalMs = 1_250;
+    const turnEndMs = 1_600;
+    vi.useFakeTimers({ toFake: ["Date"], now: turnStartMs });
+    onWriteChunk = (chunk) => {
+      if (chunk.type === "tool-input-available") vi.setSystemTime(approvalMs);
+      if (chunk.type === "finish") vi.setSystemTime(turnEndMs);
+    };
+    const { chunks, spans, startedAt, endedAt } = await turn(
+      [{ role: "user", content: "write it" }],
+      { modelSteps: callStep },
+    );
+    expect(chunks).toContainEqual(
+      expect.objectContaining({
+        type: "tool-approval-request",
+        toolCallId: "write-1",
+      }),
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(spans.filter((span) => span.category === "tool")).toEqual([
+      expect.objectContaining({
+        toolCallId: "write-1",
+        toolName: "write_thing",
+        toolOrigin: "mcp",
+        serverId: "srv",
+        status: "ok",
+        pause: { reason: "approval", paused: true },
+      }),
+    ]);
+    const pending = spans.find((span) => span.toolCallId === "write-1");
+    expect(startedAt).toBe(turnStartMs);
+    expect(approvalEmittedAt).toBe(approvalMs);
+    expect(endedAt).toBe(turnEndMs);
+    expect(pending.startMs).toBe(pending.endMs);
+    expect(pending.endMs + startedAt).toBe(approvalEmittedAt);
+    expect(pending.errorType).toBeUndefined();
+    expect(pending.traceparent).toBeUndefined();
   });
 
   it("runs to completion: approve, question, answer, resume", async () => {
@@ -245,6 +301,25 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
     expect(JSON.stringify(done.chunks)).not.toContain("Not run");
     expect(global.fetch).toHaveBeenCalled();
     expect(repliedAllDone(done.history ?? [])).toBe(true);
+  });
+
+  it("the approved call's span says it waited for approval; a call that then asks keeps that pause (KES-1101)", async () => {
+    const approvalId = await askForApproval();
+    const span = (spans: any[]) =>
+      spans.find((s) => s.category === "tool" && s.toolCallId === "write-1");
+
+    const paused = await turn(historyWithApproval(approvalId));
+    expect(span(paused.spans)?.pause).toEqual({ reason: "question", paused: true });
+
+    // A fresh approval (each one runs its call once), for a call that finishes.
+    const second = await askForApproval();
+    execute.mockImplementationOnce(async () => ({ content: [] }) as never);
+    const ran = await turn(historyWithApproval(second));
+    expect(span(ran.spans)?.pause).toEqual({
+      reason: "approval",
+      resumed: true,
+      waitMs: expect.any(Number),
+    });
   });
 
   it("finishes the call when the answer comes after the approval's lifetime", async () => {

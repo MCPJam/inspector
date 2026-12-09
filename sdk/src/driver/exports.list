@@ -1573,6 +1573,7 @@ browser:XAA_ENTERPRISE_POLICY_EXTENSION	not-applicable JavaScript runtime entry 
 browser:XAA_ENTERPRISE_POLICY_IDPS	not-applicable JavaScript runtime entry point
 browser:XAA_IDP_KID	not-applicable JavaScript runtime entry point
 browser:XAA_MCP_EXTENSION	not-applicable JavaScript runtime entry point
+browser:absentParamHeaderDeclarations	not-applicable JavaScript runtime entry point
 browser:aggregateModelCallCosts	not-applicable JavaScript runtime entry point
 browser:aiRefusalClass	not-applicable JavaScript runtime entry point
 browser:aiRequestHeaders	not-applicable JavaScript runtime entry point
@@ -3173,6 +3174,16 @@ mocks:MAX_SAMPLE_TOKENS	not-applicable undocumented
 mocks:MAX_SAVED_CASES	not-applicable undocumented
 mocks:MAX_STEP_DELAY_MS	not-applicable undocumented
 mocks:MCP_APP_MIME_TYPE	not-applicable undocumented
+mocks:MOCK_AUTH_ASK	app-internal
+mocks:MOCK_AUTH_CHALLENGES	app-internal
+mocks:MOCK_AUTH_CLIENT_AUTH_METHODS	app-internal
+mocks:MOCK_AUTH_FAULTS	app-internal
+mocks:MOCK_AUTH_FAULT_IDS	app-internal
+mocks:MOCK_AUTH_LIMITS	app-internal
+mocks:MOCK_AUTH_META_KEY	app-internal
+mocks:MOCK_AUTH_MIN_REVISION	app-internal
+mocks:MOCK_AUTH_NOT_MOCKED	app-internal
+mocks:MOCK_AUTH_SOURCES	app-internal
 mocks:MOCK_CAPABILITY_KEYS	not-applicable undocumented
 mocks:MOCK_CHUNK_LIMIT	not-applicable undocumented
 mocks:MOCK_DEFINITION_CAPS	not-applicable undocumented
@@ -3192,6 +3203,7 @@ mocks:TASKS_EXTENSION_ID	not-applicable undocumented
 mocks:answerFromSaved	not-applicable undocumented
 mocks:answersItself	not-applicable undocumented
 mocks:applyFieldEdit	app-internal
+mocks:authorizationServerMetadata	app-internal
 mocks:bindingError	not-applicable undocumented
 mocks:buildMock	app-internal
 mocks:caseMatches	not-applicable undocumented
@@ -3202,11 +3214,13 @@ mocks:checkStateOutputs	app-internal
 mocks:checkStructuredOutput	not-applicable undocumented
 mocks:chooseCase	not-applicable undocumented
 mocks:chunkText	not-applicable undocumented
+mocks:decideMockAuth	app-internal
 mocks:definitionHasStep	not-applicable undocumented
 mocks:definitionRunsTasks	not-applicable undocumented
 mocks:diffMockDefinitions	not-applicable undocumented
 mocks:editPath	not-applicable undocumented
 mocks:editedItemMissingError	not-applicable undocumented
+mocks:expandMockScopes	app-internal
 mocks:fillInputs	not-applicable undocumented
 mocks:findBindingIssues	app-internal
 mocks:findInvalidSchemas	app-internal
@@ -3216,8 +3230,10 @@ mocks:finishCase	not-applicable undocumented
 mocks:fitPage	app-internal
 mocks:forwardBlockedError	not-applicable undocumented
 mocks:hashRealToolListing	not-applicable undocumented
+mocks:insufficientScopeChallenge	app-internal
 mocks:isForwardBlocked	not-applicable undocumented
 mocks:isInputStep	not-applicable undocumented
+mocks:isMockAuthFaultId	app-internal
 mocks:isRealUnreachable	app-internal
 mocks:isTerminalTask	not-applicable undocumented
 mocks:jsonEqual	not-applicable undocumented
@@ -3225,10 +3241,20 @@ mocks:listMockSkills	not-applicable undocumented
 mocks:matchTemplate	not-applicable undocumented
 mocks:mergeTool	not-applicable undocumented
 mocks:methodUnavailableError	not-applicable undocumented
+mocks:missingMockScopes	app-internal
+mocks:mockAuthResponse	app-internal
+mocks:mockAuthSettingsKey	app-internal
+mocks:mockAuthUrls	app-internal
 mocks:mockPathOf	not-applicable undocumented
+mocks:mockScopesNeeded	app-internal
+mocks:mockToolRequirement	app-internal
+mocks:mockToolRule	app-internal
 mocks:openMockCursor	app-internal
 mocks:operationKeyMeta	app-internal
 mocks:promptNotFoundError	not-applicable undocumented
+mocks:protectedResourceMetadata	app-internal
+mocks:readMockAuth	app-internal
+mocks:readMockRequestBody	app-internal
 mocks:readMockView	app-internal
 mocks:readSelectorProblem	app-internal
 mocks:realAnswerOf	not-applicable undocumented
@@ -3243,7 +3269,9 @@ mocks:sealMockCursor	app-internal
 mocks:templateVariables	not-applicable undocumented
 mocks:textSize	not-applicable undocumented
 mocks:toolNotFoundError	not-applicable undocumented
+mocks:toolResultChallenge	app-internal
 mocks:toolRunsTasks	not-applicable undocumented
+mocks:unauthorizedChallenge	app-internal
 mocks:unknownMethodError	not-applicable undocumented
 mocks:validateMockDefinition	app-internal
 model-factory:ANTHROPIC_NATIVE_MODEL_IDS	app-internal
@@ -3408,9 +3436,11 @@ platform:draftDirectorySubmissionTestPlanOperation	app-internal
 platform:driveChatSessionBrowserOperation	app-internal
 platform:duplicateClientOperation	app-internal
 platform:duplicateHostOperation	not-applicable undocumented
+platform:endMockSignInOperation	app-internal
 platform:ensureAdhocEnvironmentOperation	app-internal
 platform:evalIterationRef	not-applicable undocumented
 platform:expandComposeModelChoices	app-internal
+platform:expireMockSignInOperation	app-internal
 platform:exportDirectorySubmissionOperation	app-internal
 platform:exportDirectorySubmissionTestCasesOperation	app-internal
 platform:exportServerOperation	not-applicable undocumented
@@ -3541,6 +3571,7 @@ platform:listImagesOperation	app-internal
 platform:listJourneyRunSessionsOperation	not-applicable undocumented
 platform:listJourneyRunsOperation	not-applicable undocumented
 platform:listJourneysOperation	not-applicable undocumented
+platform:listMockSignInsOperation	app-internal
 platform:listModelsOperation	app-internal
 platform:listOrganizationsOperation	app-internal
 platform:listPersonasOperation	app-internal
