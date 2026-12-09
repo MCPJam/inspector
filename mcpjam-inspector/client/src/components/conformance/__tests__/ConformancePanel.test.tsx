@@ -5758,6 +5758,45 @@ describe("ConformanceTab", () => {
     expect(screen.getByText("pong missing")).toHaveClass("text-red-600");
   });
 
+  it("marks an Apps check the run left out of the score as unscored", async () => {
+    const failed = {
+      category: "tools",
+      description: "ui",
+      status: "failed",
+      durationMs: 1,
+    } as const;
+    setupSuccessfulRunMocks({
+      apps: createAppsResult({
+        checks: [
+          {
+            ...failed,
+            id: "ui-tool-metadata-valid",
+            title: "UI Tool Metadata Valid",
+            error: { message: "bad metadata" },
+          },
+          {
+            ...failed,
+            id: "ui-tool-input-schema-valid",
+            title: "UI Tool Input Schema Valid",
+            error: { message: "bad schema" },
+          },
+        ],
+        profile: { pendingCheckIds: ["ui-tool-input-schema-valid"] },
+      }),
+    });
+
+    render(<ConformanceTab server={createHttpServer()} />);
+    await runToCompletion();
+
+    const pendingRow = screen
+      .getByText("UI Tool Input Schema Valid")
+      .closest("button");
+    expect(pendingRow).toHaveTextContent("unscored");
+    expect(
+      screen.getByText("UI Tool Metadata Valid").closest("button"),
+    ).not.toHaveTextContent("unscored");
+  });
+
   it("badges a suite whose only finished check is unscored as unscored, not incomplete", async () => {
     setupSuccessfulRunMocks({
       protocol: createProtocolResult({
