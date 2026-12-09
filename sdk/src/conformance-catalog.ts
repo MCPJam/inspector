@@ -489,6 +489,11 @@ export const TASKS_CHECK_CATALOG = {
     description:
       "A -32021 rejection carries error.data.requiredCapabilities naming the capability the client failed to declare.",
   },
+  "tasks-listen-no-progress-or-log": {
+    title: "No Progress Or Logs On A Task's Listen Stream",
+    description:
+      "The server sends no progress or log notifications on a subscriptions/listen stream opened for a task.",
+  },
 } as const satisfies Record<MCPTasksCheckId, ConformanceCheckInfo>;
 
 /**

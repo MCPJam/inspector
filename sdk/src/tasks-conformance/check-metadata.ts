@@ -87,4 +87,11 @@ export const CHECK_METADATA: Record<
     description:
       "A -32021 rejection carries error.data.requiredCapabilities naming the capability the client failed to declare.",
   },
+  "tasks-listen-no-progress-or-log": {
+    id: "tasks-listen-no-progress-or-log",
+    category: "lifecycle",
+    title: "No Progress Or Logs On A Task's Listen Stream",
+    description:
+      "The server sends no progress or log notifications on a subscriptions/listen stream opened for a task.",
+  },
 };

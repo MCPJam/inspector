@@ -39,6 +39,8 @@ const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
     "Choose a task that stays running long enough to receive cancellation.",
   "tasks-undeclared-creation-refused":
     "Calls the tool without declaring Tasks support.",
+  "tasks-listen-no-progress-or-log":
+    "Choose a tool that creates a task. The check listens for that task's notifications while it runs.",
 };
 interface SettingsProps {
   tools: ProbeTools;

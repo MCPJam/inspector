@@ -14,13 +14,17 @@
 export const NEW_MCP_CHECK_IDS = [] as const satisfies readonly string[];
 
 /** Tasks suite. */
-export const NEW_MCP_TASKS_CHECK_IDS = [] as const satisfies readonly string[];
+export const NEW_MCP_TASKS_CHECK_IDS = [
+  "tasks-listen-no-progress-or-log",
+] as const satisfies readonly string[];
 
 /**
  * New Tasks checks whose setup includes a tool call or a task created by one.
  * Each id here must also be in {@link NEW_MCP_TASKS_CHECK_IDS}.
  */
-export const NEW_MCP_TASKS_TOOL_CHECK_IDS = [] as const satisfies readonly (typeof NEW_MCP_TASKS_CHECK_IDS)[number][];
+export const NEW_MCP_TASKS_TOOL_CHECK_IDS = [
+  "tasks-listen-no-progress-or-log",
+] as const satisfies readonly (typeof NEW_MCP_TASKS_CHECK_IDS)[number][];
 
 /** Apps suite. */
 export const NEW_MCP_APPS_CHECK_IDS = [] as const satisfies readonly string[];

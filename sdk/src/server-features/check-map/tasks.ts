@@ -25,4 +25,5 @@ export const TASKS_CHECK_FEATURES = {
   "tasks-undeclared-capability-names-requirements": [
     "tasks.ext.missing-capability-error",
   ],
+  "tasks-listen-no-progress-or-log": ["tasks.ext.notifications"],
 } as const satisfies TasksCheckFeatureMap;

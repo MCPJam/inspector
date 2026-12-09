@@ -1,0 +1,265 @@
+/**
+ * `tasks-listen-no-progress-or-log` (S551), run end to end against the
+ * extension fixture over a real socket. One test per rubric row, plus the
+ * cases where no task stream opens and the `conformance-new-checks` gate.
+ */
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { MCPTasksConformanceTest } from "../../src/tasks-conformance/index.js";
+import type {
+  MCPTasksCheckId,
+  MCPTasksCheckResult,
+} from "../../src/tasks-conformance/index.js";
+import { sseMessages } from "../../src/tasks-conformance/listen-stream-check.js";
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  EXTENSION_PROTOCOL_VERSION,
+  SYNC_TOOL_NAME,
+  TASKS_EXTENSION_ID,
+  TASK_TOOL_NAME,
+  serveExtensionTasksFixture,
+  taskTool,
+  type ExtensionTasksFixtureOptions,
+  type ServedExtensionTasksFixture,
+  type TaskPhase,
+} from "../support/extension-tasks-fixture.js";
+
+const ID = "tasks-listen-no-progress-or-log" as MCPTasksCheckId;
+const LOG = {
+  method: "notifications/message",
+  params: { level: "info", data: "A log on the listen stream." },
+};
+const PROGRESS = {
+  method: "notifications/progress",
+  params: { progressToken: "listen", progress: 1 },
+};
+
+const closers: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close().catch(() => {});
+});
+
+/** Works for a few polls, then completes. */
+function phases(): TaskPhase[] {
+  return [
+    { status: "working", ttlMs: 60_000, pollIntervalMs: 5, polls: 3 },
+    {
+      status: "completed",
+      result: { content: [{ type: "text", text: "done" }], isError: false },
+    },
+  ];
+}
+
+type ListenStream = NonNullable<
+  ExtensionTasksFixtureOptions["taskListenStream"]
+>;
+
+async function serve(
+  taskListenStream: ListenStream | undefined,
+  options: ExtensionTasksFixtureOptions = {}
+): Promise<ServedExtensionTasksFixture> {
+  const fixture = await serveExtensionTasksFixture({
+    tools: { [TASK_TOOL_NAME]: taskTool(phases()) },
+    ...(taskListenStream ? { taskListenStream } : {}),
+    ...options,
+  });
+  closers.push(fixture.close);
+  return fixture;
+}
+
+async function grade(
+  url: string,
+  overrides: Record<string, unknown> = {}
+): Promise<MCPTasksCheckResult> {
+  const result = await new MCPTasksConformanceTest({
+    url,
+    mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
+    timeout: 10_000,
+    toolName: TASK_TOOL_NAME,
+    pollTimeoutMs: 3_000,
+    checkIds: [ID],
+    __newChecks: true,
+    ...overrides,
+  } as never).run();
+  const found = result.checks.find((entry) => entry.id === ID);
+  if (!found) throw new Error("the check produced no result");
+  return found;
+}
+
+const listens = (fixture: ServedExtensionTasksFixture) =>
+  fixture.received.filter(
+    (request) => request.method === "subscriptions/listen"
+  );
+
+describe("tasks-listen-no-progress-or-log", () => {
+  it("P1: passes a stream with the acknowledgment (with taskIds) and no progress or log", async () => {
+    const fixture = await serve({});
+    const entry = await grade(fixture.url);
+    expect([entry.status, entry.error?.message]).toEqual(["passed", undefined]);
+    expect(entry.details).toMatchObject({
+      taskId: "ext-task-1",
+      acknowledgedTaskIds: ["ext-task-1"],
+      notifications: ["notifications/subscriptions/acknowledged"],
+      closedBy: "server",
+    });
+    // One listen, for the task this run made, carrying the tasks declaration.
+    const [listen, ...others] = listens(fixture);
+    expect(others).toEqual([]);
+    expect(listen?.params?.notifications).toEqual({ taskIds: ["ext-task-1"] });
+    const meta = listen?.params?._meta as Record<string, unknown>;
+    expect(
+      (meta[CLIENT_CAPABILITIES_META_KEY] as { extensions: object }).extensions
+    ).toHaveProperty([TASKS_EXTENSION_ID]);
+  });
+
+  it("passes a stream that carries the task's own status notifications", async () => {
+    const fixture = await serve({
+      notifications: [
+        {
+          method: "notifications/tasks",
+          params: { taskId: "ext-task-1", status: "working" },
+        },
+      ],
+    });
+    const entry = await grade(fixture.url);
+    expect(entry.status).toBe("passed");
+    expect(entry.details?.notifications).toContain("notifications/tasks");
+  });
+
+  it("F1: fails a stream that carries notifications/message", async () => {
+    const entry = await grade((await serve({ notifications: [LOG] })).url);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      "The subscriptions/listen stream opened for task ext-task-1 carried 1 notifications/message."
+    );
+    expect(entry.details).toMatchObject({
+      forbidden: [{ method: "notifications/message", count: 1 }],
+    });
+  });
+
+  it("F2: fails a stream that carries notifications/progress", async () => {
+    const entry = await grade((await serve({ notifications: [PROGRESS] })).url);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain("carried 1 notifications/progress.");
+  });
+
+  it("names both when the stream carries both", async () => {
+    const fixture = await serve({ notifications: [LOG, PROGRESS, LOG] });
+    const entry = await grade(fixture.url);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      "carried 1 notifications/progress and 2 notifications/message."
+    );
+  });
+
+  it("fails on a stream the server keeps open, once the task ends", async () => {
+    const fixture = await serve({ notifications: [LOG], keepOpen: true });
+    const entry = await grade(fixture.url);
+    expect(entry.status).toBe("failed");
+  });
+
+  it("passes a quiet stream the server keeps open, and closes it", async () => {
+    const fixture = await serve({ keepOpen: true });
+    const entry = await grade(fixture.url);
+    expect(entry.status).toBe("passed");
+    expect(entry.details).toMatchObject({ closedBy: "check" });
+  });
+
+  it("S1: skips a server that does not declare the tasks extension", async () => {
+    const fixture = await serve({}, { advertiseTasksExtension: false });
+    const entry = await grade(fixture.url);
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "not-applicable",
+    ]);
+    expect(entry.error?.message).toContain(
+      "does not declare the tasks extension"
+    );
+    expect(listens(fixture)).toEqual([]);
+  });
+
+  it("skips when the acknowledgment leaves the task id out", async () => {
+    const fixture = await serve({ acknowledgeWithoutTaskIds: true });
+    const entry = await grade(fixture.url);
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "not-applicable",
+    ]);
+    expect(entry.error?.message).toContain(
+      "acknowledged the stream without task ext-task-1"
+    );
+  });
+
+  it("still fails a log on a stream acknowledged without the task id", async () => {
+    const fixture = await serve({
+      acknowledgeWithoutTaskIds: true,
+      notifications: [LOG],
+    });
+    expect((await grade(fixture.url)).status).toBe("failed");
+  });
+
+  it("reports a tool that makes no task as setup to fix", async () => {
+    const fixture = await serveExtensionTasksFixture({ taskListenStream: {} });
+    closers.push(fixture.close);
+    const entry = await grade(fixture.url, { toolName: SYNC_TOOL_NAME });
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(entry.details).toMatchObject({ missingInput: "tasksProbe" });
+  });
+
+  it("W1: a 401 is a login to fix, so the check could not run", async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(401, { "www-authenticate": 'Bearer realm="test"' }).end();
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
+    closers.push(
+      () => new Promise<void>((resolve) => server.close(() => resolve()))
+    );
+    const { port } = server.address() as AddressInfo;
+    const entry = await grade(`http://127.0.0.1:${port}/mcp`);
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(entry.details).toMatchObject({ missingInput: "login" });
+  });
+});
+
+describe("sseMessages", () => {
+  it("reads the JSON-RPC messages of an SSE body and drops a cut-off tail", () => {
+    const body =
+      'event: message\ndata: {"jsonrpc":"2.0","method":"a"}\n\n' +
+      ': comment\n\ndata: {"jsonrpc":"2.0","method":"b"}\r\n\r\n' +
+      'data: {"jsonrpc":"2.0","method":"cut"';
+    expect(sseMessages(body).map((message) => message.method)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(sseMessages('{"jsonrpc":"2.0","error":{"code":-32601}}')).toEqual(
+      []
+    );
+  });
+});
+
+describe("tasks-listen-no-progress-or-log behind conformance-new-checks", () => {
+  it("is left out of a default run and refused by id without the flag", async () => {
+    const fixture = await serve({ notifications: [LOG] });
+    const config = {
+      url: fixture.url,
+      mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
+      timeout: 10_000,
+      toolName: TASK_TOOL_NAME,
+      pollTimeoutMs: 2_000,
+    };
+    const byDefault = await new MCPTasksConformanceTest(config as never).run();
+    expect(byDefault.checks.map((entry) => entry.id)).not.toContain(ID);
+    expect(
+      () => new MCPTasksConformanceTest({ ...config, checkIds: [ID] } as never)
+    ).toThrow(`Unknown MCP Tasks conformance check id: ${ID}`);
+  });
+});
