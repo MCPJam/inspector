@@ -6122,9 +6122,13 @@ describe("ConformanceTab blocked sign-in window", () => {
       sharedCapabilityProbe: undefined,
       expectedCapabilityProbe: undefined,
     },
-  ])(
-    "keeps local Tasks overrides and respects $scenario when Settings saves",
-    async ({ sharedCapabilityProbe, expectedCapabilityProbe }) => {
+  ].flatMap((row) => [
+    { ...row, flag: "without the new checks flag keeps", newChecks: false },
+    { ...row, flag: "with the new checks flag moves", newChecks: true },
+  ]))(
+    "$flag Tasks overrides in browser storage and respects $scenario when Settings saves",
+    async ({ sharedCapabilityProbe, expectedCapabilityProbe, newChecks }) => {
+      if (newChecks) enabledFlags.add("conformance-new-checks");
       setupSuccessfulRunMocks();
       const alpha = createHttpServer({ name: "alpha" });
       const local = {
@@ -6191,7 +6195,13 @@ describe("ConformanceTab blocked sign-in window", () => {
       fireEvent.click(await screen.findByRole("checkbox", { name: "Run OAuth" }));
       await waitFor(() => expect(save).toHaveBeenCalled());
       const savedInputs = save.mock.calls.at(-1)?.[2];
-      expect(savedInputs).not.toHaveProperty("tasksOverrides");
+      // Off: the picks stay on this browser and the save leaves the key out.
+      if (newChecks)
+        expect(savedInputs).toHaveProperty(
+          "tasksOverrides",
+          local.tasksOverrides,
+        );
+      else expect(savedInputs).not.toHaveProperty("tasksOverrides");
       if (expectedCapabilityProbe) {
         expect(savedInputs).toHaveProperty(
           "loggingCapabilityProbe",
@@ -6206,13 +6216,87 @@ describe("ConformanceTab blocked sign-in window", () => {
         ),
       ).toEqual({
         tasksProbe: local.tasksProbe,
-        tasksOverrides: local.tasksOverrides,
+        ...(newChecks ? {} : { tasksOverrides: local.tasksOverrides }),
         ...(expectedCapabilityProbe
           ? { loggingCapabilityProbe: expectedCapabilityProbe }
           : {}),
       });
     },
   );
+
+  it("with the new checks flag, runs with the Tasks picks saved with the server after a reload, over ones left in browser storage", async () => {
+    enabledFlags.add("conformance-new-checks");
+    setupSuccessfulRunMocks();
+    const alpha = createHttpServer({ name: "alpha" });
+    // What an older build left behind on this browser.
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:alpha",
+      JSON.stringify({
+        tasksOverrides: { "tasks-inline-result": { toolName: "stale-job" } },
+      }),
+    );
+    const selection = {
+      protocol: [],
+      apps: [],
+      tasks: ["tasks-inline-result", "tasks-update-ack-shape"],
+      oauth: false,
+    } satisfies import("@/hooks/use-conformance-run").ConformanceSelection;
+    const sharedInputs = {
+      tasksProbe: { toolName: "shared-job" },
+      tasksOverrides: {
+        "tasks-inline-result": { toolName: "saved-job" },
+        "tasks-update-ack-shape": {
+          toolName: "ask-job",
+          inputResponses: { name: { action: "accept" } },
+        },
+      },
+    };
+    const save = vi.fn(
+      async (_name: string, _selection: unknown, _inputs?: unknown) => {},
+    );
+    window.history.replaceState(null, "", "/conformance?run=alpha");
+    render(
+      <ConformanceTab
+        server={alpha}
+        servers={[alpha]}
+        serverInputs={{ alpha: sharedInputs }}
+        serverDefaults={{ alpha: selection }}
+        onLoadServerDefaults={vi.fn(async () => ({
+          selection,
+          inputs: sharedInputs,
+        }))}
+        onSaveServerDefaults={save}
+      />,
+    );
+    await waitFor(() =>
+      expect(mockRunTasks).toHaveBeenCalledWith(
+        "alpha",
+        expect.objectContaining({
+          toolName: "shared-job",
+          checkOverrides: {
+            "tasks-inline-result": { toolName: "saved-job" },
+            "tasks-update-ack-shape": {
+              toolName: "ask-job",
+              inputResponses: { name: { action: "accept" } },
+            },
+          },
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Run OAuth" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls.at(-1)?.[2]).toHaveProperty(
+      "tasksOverrides",
+      sharedInputs.tasksOverrides,
+    );
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha") ?? "",
+    ).not.toContain("tasksOverrides");
+  });
 
 });
 

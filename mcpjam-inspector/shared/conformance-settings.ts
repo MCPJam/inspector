@@ -97,11 +97,15 @@ export interface ConformanceProbes {
   absentParamHeaderProbe?: ConformanceProbe;
   progressProbe?: ConformanceProbe;
   tasksProbe?: ConformanceProbe;
+  /**
+   * Each Tasks check's own tool, arguments and input answers, used instead of
+   * `tasksProbe`. Kept on this browser; with the `conformance-new-checks`
+   * flag, saved with the server in Convex instead.
+   */
   tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
   /**
    * The log level filtering advice's own tool, used instead of `logProbe`.
-   * Absent means the advice uses `logProbe`. Kept on this browser, like
-   * `tasksOverrides`.
+   * Absent means the advice uses `logProbe`. Kept on this browser.
    */
   logLevelOverride?: ConformanceProbe;
   /** The logging-capability check's tool, used instead of `logProbe`. */
