@@ -207,7 +207,7 @@ export function markUserServerHop(error: unknown): unknown {
 /** How far to walk a `.cause` chain before giving up. Mirrors the capture walk. */
 const MAX_CAUSE_DEPTH = 8;
 
-function isUserServerHopFault(error: unknown): boolean {
+export function isUserServerHopFault(error: unknown): boolean {
   const seen = new Set<unknown>();
   let current: unknown = error;
   for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {

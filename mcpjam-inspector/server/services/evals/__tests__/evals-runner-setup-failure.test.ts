@@ -2,7 +2,8 @@
  * An iteration whose setup fails (`prepareChatV2`) is written `setup_failed` either
  * way; only a failure MCPJam owns reaches Sentry through `logger.error`. A
  * refusal from the user's MCP server fails every iteration of the run, and
- * paging once per iteration on it was INSPECTOR-HONO-39.
+ * paging once per iteration on it was INSPECTOR-HONO-39. `prepareChatV2` marks
+ * failures on its tool listing as the user's hop, and the mark decides.
  */
 import {
   afterEach,
@@ -75,6 +76,7 @@ import {
   runEvalSuiteWithAiSdk,
 } from "../../evals-runner.js";
 import { logger } from "../../../utils/logger";
+import { markUserServerHop } from "../../../utils/route-error-report";
 
 const SETUP_FAILED = "[evals] iteration setup failed (prepareChatV2)";
 
@@ -180,22 +182,36 @@ describe("iteration setup failure (prepareChatV2)", () => {
       "server/http_error",
     ],
     ["a 401 from the user's server", new UnauthorizedError(), "auth/http_401"],
-  ])("warns, without paging, on %s", async (_label, error, slug) => {
-    const rows = await runFailingSetup(error);
+    [
+      "a disconnect the catalog cannot place",
+      new SdkError(SdkErrorCode.NotConnected, "Not connected"),
+      "internal/unknown",
+    ],
+  ])(
+    "warns, without paging, on %s during tool listing",
+    async (_label, error, slug) => {
+      const rows = await runFailingSetup(markUserServerHop(error));
 
-    expect(rows.map((row) => row.status)).toEqual([
-      "setup_failed",
-      "setup_failed",
-    ]);
-    expect(setupErrorCalls(loggerError)).toEqual([]);
-    expect(setupErrorCalls(loggerWarn)).toEqual([
-      [SETUP_FAILED, { slug }],
-      [SETUP_FAILED, { slug }],
-    ]);
-  });
+      expect(rows.map((row) => row.status)).toEqual([
+        "setup_failed",
+        "setup_failed",
+      ]);
+      expect(setupErrorCalls(loggerError)).toEqual([]);
+      expect(setupErrorCalls(loggerWarn)).toEqual([
+        [SETUP_FAILED, { slug }],
+        [SETUP_FAILED, { slug }],
+      ]);
+    },
+  );
 
-  it("still pages on a failure no catalog entry puts on the user", async () => {
-    const error = new SdkError(SdkErrorCode.NotConnected, "Not connected");
+  it("still pages on an unmarked failure from prepareChatV2", async () => {
+    // A user-server origin alone does not clear it: only the tool listing
+    // reaches the user's servers, and it marks what it throws.
+    const error = new SdkHttpError(
+      SdkErrorCode.ClientHttpNotImplemented,
+      "Error POSTing to endpoint: Not Found",
+      { status: 404, statusText: "Not Found" },
+    );
     const rows = await runFailingSetup(error);
 
     expect(rows.map((row) => row.status)).toEqual([
