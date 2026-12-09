@@ -15,9 +15,10 @@ import { usageError } from "./output.js";
 
 const APPS_CHECK_IDS_BY_CATEGORY: Record<
   MCPAppsCheckCategory,
-  readonly MCPAppsCheckId[]
+  readonly (MCPAppsCheckId | (typeof NEW_MCP_APPS_CHECK_IDS)[number])[]
 > = {
-  tools: ["ui-tool-metadata-valid"],
+  // The second is behind `conformance-new-checks`; it is dropped while off.
+  tools: ["ui-tool-metadata-valid", "ui-tool-result-content-present"],
   resources: [
     "ui-listed-resources-valid",
     "ui-resources-readable",
@@ -31,6 +32,8 @@ export interface AppsConformanceOptions extends SharedServerTargetOptions {
   category?: string[];
   checkId?: string[];
   protocolVersion?: string;
+  /** Tools that are safe to call with no arguments. */
+  fixtureTool?: string[];
 }
 
 function collectInvalidEntries(
@@ -103,9 +106,23 @@ export function buildAppsConformanceConfig(
     mcpProtocolVersion = trimmedProtocolVersion;
   }
 
+  const fixtureTools = (options.fixtureTool ?? [])
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (fixtureTools.length > 0 && !newChecks) {
+    throw usageError("Unknown option: --fixture-tool");
+  }
+
   return {
     ...serverConfig,
     ...(mcpProtocolVersion ? { mcpProtocolVersion } : {}),
+    ...(fixtureTools.length > 0
+      ? {
+          fixtures: {
+            toolCalls: fixtureTools.map((toolName) => ({ toolName })),
+          },
+        }
+      : {}),
     ...(resolvedCheckIds && resolvedCheckIds.length > 0
       ? { checkIds: resolvedCheckIds as MCPAppsConformanceConfig["checkIds"] }
       : {}),

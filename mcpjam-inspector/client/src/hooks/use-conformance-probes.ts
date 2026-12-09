@@ -18,8 +18,9 @@
  * without one those checks could not run either.
  *
  * Protocol defaults for saved servers live in Convex; their drafts stay in
- * session. Tasks defaults and overrides, and the advice's own log tool, also
- * persist in browser storage.
+ * session. The Tasks suite default and the advice's own log tool also persist
+ * in browser storage. So does each Tasks check's own tool, unless this user
+ * has the `conformance-new-checks` flag: then it is saved in Convex instead.
  */
 import { useCallback, useRef, useState } from "react";
 import {
@@ -27,6 +28,7 @@ import {
   MCP_LOG_LEVELS,
   isTasksToolCheck,
 } from "@mcpjam/sdk/browser";
+import { useNewChecksEnabled } from "@/components/conformance/conformance-catalogs";
 import {
   isHiddenCheckId,
   shownTasksToolCheckIds,
@@ -119,6 +121,8 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     const raw = window.localStorage.getItem(STORAGE_PREFIX + serverName);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    // With `conformance-new-checks` these are read only: the next save moves
+    // them to the server and this entry is written without them.
     const tasksOverrides: NonNullable<ConformanceProbes["tasksOverrides"]> = {};
     if (isRecord(parsed.tasksOverrides))
       for (const [id, value] of Object.entries(parsed.tasksOverrides)) {
@@ -151,12 +155,18 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
   }
 }
 
-function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
+function writeStoredProbes(
+  serverName: string,
+  probes: ConformanceProbes,
+  newChecks: boolean,
+) {
   try {
     const key = STORAGE_PREFIX + serverName;
+    // Saved with the server instead when the flag is on.
+    const tasksOverrides = newChecks ? undefined : probes.tasksOverrides;
     if (
       PROBE_KEYS.every((name) => !probes[name]) &&
-      !Object.keys(probes.tasksOverrides ?? {}).length &&
+      !Object.keys(tasksOverrides ?? {}).length &&
       !probes.logLevelOverride &&
       !probes.loggingCapabilityProbe
     ) {
@@ -166,7 +176,7 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
         key,
         JSON.stringify({
           tasksProbe: probes.tasksProbe,
-          tasksOverrides: probes.tasksOverrides,
+          tasksOverrides,
           logLevelOverride: probes.logLevelOverride,
           loggingCapabilityProbe: probes.loggingCapabilityProbe,
         }),
@@ -192,6 +202,7 @@ export function useConformanceProbeStore(): {
   // Read from storage once per server: the tab asks on every render, and a
   // fresh object each time would also look like a change to its readers.
   const loaded = useRef(new Map<string, ConformanceProbes>());
+  const newChecks = useNewChecksEnabled();
   const probesFor = useCallback(
     (serverName: string) => {
       const set = changed.get(serverName);
@@ -208,9 +219,9 @@ export function useConformanceProbeStore(): {
   const setProbes = useCallback(
     (serverName: string, probes: ConformanceProbes) => {
       setChanged((prev) => new Map(prev).set(serverName, probes));
-      writeStoredProbes(serverName, probes);
+      writeStoredProbes(serverName, probes, newChecks);
     },
-    [],
+    [newChecks],
   );
   return { probesFor, setProbes };
 }
