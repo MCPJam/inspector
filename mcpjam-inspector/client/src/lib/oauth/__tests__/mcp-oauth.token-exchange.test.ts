@@ -188,22 +188,37 @@ describe("saved-secret token exchange route (local Inspector)", () => {
     expect(calls("/api/web/oauth/client-secret")).toBe(2);
   });
 
-  it("stops a teammate before the redirect when their local MCP server uses a public IdP", async () => {
-    revealStatus = 403;
-    const { MCPOAuthProvider } = await import("../mcp-oauth");
-    const { SAVED_SECRET_UNREACHABLE_ERROR } = await import(
-      "../token-exchange-route"
-    );
+  it.each([
+    [
+      "structured",
+      { code: "not_server_creator", error: "Creator access required." },
+    ],
+    [
+      "legacy",
+      { error: "Only the user who added this server can reveal its client secret." },
+    ],
+  ] as const)(
+    "stops a teammate before redirect on a %s creator-only refusal",
+    async (_contract, refusal) => {
+      revealStatus = 403;
+      revealError = refusal;
+      const { MCPOAuthProvider } = await import("../mcp-oauth");
+      const { SAVED_SECRET_UNREACHABLE_ERROR } = await import(
+        "../token-exchange-route"
+      );
 
-    const result = await signIn("https://auth.example.com/token");
+      const result = await signIn("https://auth.example.com/token");
 
-    expect(result).toMatchObject({
-      success: false,
-      error: SAVED_SECRET_UNREACHABLE_ERROR,
-    });
-    expect(MCPOAuthProvider.prototype.redirectToAuthorization).not.toHaveBeenCalled();
-    expect(calls("/api/web/oauth/session")).toBe(0);
-  });
+      expect(result).toMatchObject({
+        success: false,
+        error: SAVED_SECRET_UNREACHABLE_ERROR,
+      });
+      expect(
+        MCPOAuthProvider.prototype.redirectToAuthorization
+      ).not.toHaveBeenCalled();
+      expect(calls("/api/web/oauth/session")).toBe(0);
+    }
+  );
 
   it("uses the backend for a public MCP server and IdP without reading the secret", async () => {
     const result = await signIn(
