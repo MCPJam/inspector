@@ -58,7 +58,6 @@ export function AgentSidePanelTrigger() {
   }, [activeTab, describeScope, isOpen, toggle]);
 
   if (!isPlatformAgentEnabled()) return null;
-  if (activeTab === "evaluate" && !describeScope) return null;
 
   return (
     <Tooltip>

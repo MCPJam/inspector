@@ -10107,6 +10107,8 @@
                             "modern-protocol-version-header-mismatch",
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
+                            "modern-param-header-mismatch",
+                            "modern-param-header-base64-decoded",
                             "modern-param-header-missing-rejected",
                             "modern-param-header-not-expected-when-absent",
                             "progress-values-increase",
@@ -10114,6 +10116,7 @@
                             "progress-only-while-in-progress",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
+                            "modern-missing-version-header-rejected",
                             "modern-header-names-case-insensitive",
                             "modern-undeclared-capability-error",
                             "modern-input-requests-known-kinds",
@@ -10127,6 +10130,7 @@
                             "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
+                            "modern-no-requests-on-listen-stream",
                             "wire-schema-valid"
                           ]
                         },
@@ -10138,17 +10142,26 @@
                   "readinessIds": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "enum": [
-                        "readiness-tool-order-deterministic",
-                        "readiness-deprecated-feature-use",
-                        "readiness-session-termination",
-                        "readiness-protocol-version-header-required",
-                        "readiness-server-identity",
-                        "readiness-no-session-id",
-                        "readiness-tool-name-conventions",
-                        "readiness-log-level-filtering",
-                        "readiness-subscription-graceful-close"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-tool-order-deterministic",
+                            "readiness-deprecated-feature-use",
+                            "readiness-session-termination",
+                            "readiness-server-identity",
+                            "readiness-no-session-id",
+                            "readiness-tool-name-conventions",
+                            "readiness-log-level-filtering",
+                            "readiness-subscription-graceful-close"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-protocol-version-header-required"
+                          ]
+                        }
                       ]
                     }
                   },
@@ -10373,6 +10386,8 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-mismatch",
+                        "modern-param-header-base64-decoded",
                         "modern-param-header-missing-rejected",
                         "modern-param-header-not-expected-when-absent",
                         "progress-values-increase",
@@ -10380,6 +10395,7 @@
                         "progress-only-while-in-progress",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
+                        "modern-missing-version-header-rejected",
                         "modern-header-names-case-insensitive",
                         "modern-undeclared-capability-error",
                         "modern-input-requests-known-kinds",
@@ -10393,6 +10409,7 @@
                         "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
+                        "modern-no-requests-on-listen-stream",
                         "wire-schema-valid"
                       ]
                     },
@@ -17145,6 +17162,8 @@
                             "modern-protocol-version-header-mismatch",
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
+                            "modern-param-header-mismatch",
+                            "modern-param-header-base64-decoded",
                             "modern-param-header-missing-rejected",
                             "modern-param-header-not-expected-when-absent",
                             "progress-values-increase",
@@ -17152,6 +17171,7 @@
                             "progress-only-while-in-progress",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
+                            "modern-missing-version-header-rejected",
                             "modern-header-names-case-insensitive",
                             "modern-undeclared-capability-error",
                             "modern-input-requests-known-kinds",
@@ -17165,6 +17185,7 @@
                             "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
+                            "modern-no-requests-on-listen-stream",
                             "wire-schema-valid"
                           ]
                         },
@@ -17176,17 +17197,26 @@
                   "readinessIds": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "enum": [
-                        "readiness-tool-order-deterministic",
-                        "readiness-deprecated-feature-use",
-                        "readiness-session-termination",
-                        "readiness-protocol-version-header-required",
-                        "readiness-server-identity",
-                        "readiness-no-session-id",
-                        "readiness-tool-name-conventions",
-                        "readiness-log-level-filtering",
-                        "readiness-subscription-graceful-close"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-tool-order-deterministic",
+                            "readiness-deprecated-feature-use",
+                            "readiness-session-termination",
+                            "readiness-server-identity",
+                            "readiness-no-session-id",
+                            "readiness-tool-name-conventions",
+                            "readiness-log-level-filtering",
+                            "readiness-subscription-graceful-close"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-protocol-version-header-required"
+                          ]
+                        }
                       ]
                     }
                   },
@@ -17411,6 +17441,8 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-mismatch",
+                        "modern-param-header-base64-decoded",
                         "modern-param-header-missing-rejected",
                         "modern-param-header-not-expected-when-absent",
                         "progress-values-increase",
@@ -17418,6 +17450,7 @@
                         "progress-only-while-in-progress",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
+                        "modern-missing-version-header-rejected",
                         "modern-header-names-case-insensitive",
                         "modern-undeclared-capability-error",
                         "modern-input-requests-known-kinds",
@@ -17431,6 +17464,7 @@
                         "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
+                        "modern-no-requests-on-listen-stream",
                         "wire-schema-valid"
                       ]
                     },
@@ -17553,6 +17587,8 @@
                               "modern-protocol-version-header-mismatch",
                               "modern-method-header-mismatch",
                               "modern-name-header-mismatch",
+                              "modern-param-header-mismatch",
+                              "modern-param-header-base64-decoded",
                               "modern-param-header-missing-rejected",
                               "modern-param-header-not-expected-when-absent",
                               "progress-values-increase",
@@ -17560,6 +17596,7 @@
                               "progress-only-while-in-progress",
                               "modern-unsupported-version-error",
                               "modern-missing-method-header-rejected",
+                              "modern-missing-version-header-rejected",
                               "modern-header-names-case-insensitive",
                               "modern-undeclared-capability-error",
                               "modern-input-requests-known-kinds",
@@ -17573,6 +17610,7 @@
                               "modern-stream-notifications-relate-to-request",
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
+                              "modern-no-requests-on-listen-stream",
                               "wire-schema-valid"
                             ]
                           },
@@ -17584,17 +17622,26 @@
                     "readinessIds": {
                       "type": "array",
                       "items": {
-                        "type": "string",
-                        "enum": [
-                          "readiness-tool-order-deterministic",
-                          "readiness-deprecated-feature-use",
-                          "readiness-session-termination",
-                          "readiness-protocol-version-header-required",
-                          "readiness-server-identity",
-                          "readiness-no-session-id",
-                          "readiness-tool-name-conventions",
-                          "readiness-log-level-filtering",
-                          "readiness-subscription-graceful-close"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "readiness-tool-order-deterministic",
+                              "readiness-deprecated-feature-use",
+                              "readiness-session-termination",
+                              "readiness-server-identity",
+                              "readiness-no-session-id",
+                              "readiness-tool-name-conventions",
+                              "readiness-log-level-filtering",
+                              "readiness-subscription-graceful-close"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "readiness-protocol-version-header-required"
+                            ]
+                          }
                         ]
                       }
                     },
@@ -17819,6 +17866,8 @@
                           "modern-protocol-version-header-mismatch",
                           "modern-method-header-mismatch",
                           "modern-name-header-mismatch",
+                          "modern-param-header-mismatch",
+                          "modern-param-header-base64-decoded",
                           "modern-param-header-missing-rejected",
                           "modern-param-header-not-expected-when-absent",
                           "progress-values-increase",
@@ -17826,6 +17875,7 @@
                           "progress-only-while-in-progress",
                           "modern-unsupported-version-error",
                           "modern-missing-method-header-rejected",
+                          "modern-missing-version-header-rejected",
                           "modern-header-names-case-insensitive",
                           "modern-undeclared-capability-error",
                           "modern-input-requests-known-kinds",
@@ -17839,6 +17889,7 @@
                           "modern-stream-notifications-relate-to-request",
                           "modern-subscription-ack-precedes-notifications",
                           "modern-subscription-filter-and-tagging",
+                          "modern-no-requests-on-listen-stream",
                           "wire-schema-valid"
                         ]
                       },
@@ -18035,6 +18086,8 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-mismatch",
+                        "modern-param-header-base64-decoded",
                         "modern-param-header-missing-rejected",
                         "modern-param-header-not-expected-when-absent",
                         "progress-values-increase",
@@ -18042,6 +18095,7 @@
                         "progress-only-while-in-progress",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
+                        "modern-missing-version-header-rejected",
                         "modern-header-names-case-insensitive",
                         "modern-undeclared-capability-error",
                         "modern-input-requests-known-kinds",
@@ -18055,6 +18109,7 @@
                         "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
+                        "modern-no-requests-on-listen-stream",
                         "wire-schema-valid"
                       ]
                     },
@@ -18066,17 +18121,26 @@
               "readinessIds": {
                 "type": "array",
                 "items": {
-                  "type": "string",
-                  "enum": [
-                    "readiness-tool-order-deterministic",
-                    "readiness-deprecated-feature-use",
-                    "readiness-session-termination",
-                    "readiness-protocol-version-header-required",
-                    "readiness-server-identity",
-                    "readiness-no-session-id",
-                    "readiness-tool-name-conventions",
-                    "readiness-log-level-filtering",
-                    "readiness-subscription-graceful-close"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "readiness-tool-order-deterministic",
+                        "readiness-deprecated-feature-use",
+                        "readiness-session-termination",
+                        "readiness-server-identity",
+                        "readiness-no-session-id",
+                        "readiness-tool-name-conventions",
+                        "readiness-log-level-filtering",
+                        "readiness-subscription-graceful-close"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "readiness-protocol-version-header-required"
+                      ]
+                    }
                   ]
                 }
               },
@@ -18301,6 +18365,8 @@
                     "modern-protocol-version-header-mismatch",
                     "modern-method-header-mismatch",
                     "modern-name-header-mismatch",
+                    "modern-param-header-mismatch",
+                    "modern-param-header-base64-decoded",
                     "modern-param-header-missing-rejected",
                     "modern-param-header-not-expected-when-absent",
                     "progress-values-increase",
@@ -18308,6 +18374,7 @@
                     "progress-only-while-in-progress",
                     "modern-unsupported-version-error",
                     "modern-missing-method-header-rejected",
+                    "modern-missing-version-header-rejected",
                     "modern-header-names-case-insensitive",
                     "modern-undeclared-capability-error",
                     "modern-input-requests-known-kinds",
@@ -18321,6 +18388,7 @@
                     "modern-stream-notifications-relate-to-request",
                     "modern-subscription-ack-precedes-notifications",
                     "modern-subscription-filter-and-tagging",
+                    "modern-no-requests-on-listen-stream",
                     "wire-schema-valid"
                   ]
                 },

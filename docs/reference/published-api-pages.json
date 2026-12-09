@@ -24,6 +24,7 @@
   "/api-reference/chat-sessions/close-the-api-session-browser",
   "/api-reference/chat-sessions/command-the-api-session-browser",
   "/api-reference/chat-sessions/create-an-api-session-shell-and-open-its-browser",
+  "/api-reference/chat-sessions/get-a-runs-tool-errors",
   "/api-reference/chat-sessions/get-a-session-export",
   "/api-reference/chat-sessions/open-the-api-session-browser",
   "/api-reference/chat-sessions/read-a-chat-sessions-execution-trace",

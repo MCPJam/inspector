@@ -50,6 +50,7 @@ import feedback from "./feedback.js";
 import swarms from "./swarms.js";
 import swarmInsights from "./swarm-insights.js";
 import swarmRunReads from "./swarm-run-reads.js";
+import toolErrors from "./tool-errors.js";
 import swarmRunLaunch from "./swarm-run-launch.js";
 import swarmRunJudge from "./swarm-run-judge.js";
 import swarmGenerateV1 from "./swarm-generate.js";
@@ -297,6 +298,9 @@ v1.route("/", swarms);
 v1.route("/", swarmInsights);
 // One swarm run and its sessions. Reads; Convex checks project membership.
 v1.route("/", swarmRunReads);
+// A run's failed tool calls, grouped. A read of up to 20 seconds; Convex
+// checks project membership.
+v1.route("/", toolErrors);
 // Launching, planning, stopping and resuming a swarm run. Launching SPENDS;
 // launch and resume are refused while this process drains.
 v1.route("/", swarmRunLaunch);

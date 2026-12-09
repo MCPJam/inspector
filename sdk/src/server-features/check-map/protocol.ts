@@ -85,6 +85,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   "modern-method-header-mismatch": ["transport-behavior.method-name-headers"],
   "modern-name-header-mismatch": ["transport-behavior.method-name-headers"],
+  "modern-param-header-mismatch": ["transport-behavior.x-mcp-header"],
+  "modern-param-header-base64-decoded": ["transport-behavior.x-mcp-header"],
   "modern-param-header-missing-rejected": ["transport-behavior.x-mcp-header"],
   "modern-param-header-not-expected-when-absent": ["transport-behavior.x-mcp-header"],
   "progress-values-increase": ["request-control.progress"],
@@ -93,6 +95,9 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",
+  ],
+  "modern-missing-version-header-rejected": [
+    "transport-behavior.protocol-version-header",
   ],
   "modern-header-names-case-insensitive": [
     "transport-behavior.method-name-headers",
@@ -126,6 +131,9 @@ export const PROTOCOL_CHECK_FEATURES = {
     "subscriptions.acknowledged",
   ],
   "modern-subscription-filter-and-tagging": ["subscriptions.subscription-id"],
+  // Fails only on a server request. A stream that carries nothing, not even
+  // an acknowledgement, passes too, so a pass does not show listen works.
+  "modern-no-requests-on-listen-stream": "excluded",
   // Grades every message the run saw against the revision's schema; a failure
   // can come from any method, so it is not evidence for one feature.
   "wire-schema-valid": "excluded",

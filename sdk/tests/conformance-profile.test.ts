@@ -9,12 +9,50 @@ import {
   CONFORMANCE_CHECKER_VERSION,
   type ConformanceProfile,
 } from "../src/conformance-profile.js";
-import { computeConformanceScore } from "../src/conformance-score.js";
+import { computeConformanceScore, scoreFromOAuthResult } from "../src/conformance-score.js";
+import { toConformanceReport } from "../src/conformance-reporting.js";
+import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
+import type { ConformanceResult } from "../src/oauth-conformance/types.js";
 import { MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
 import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
 import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 
 const PROFILE = conformanceProfile("mcp-protocol");
+
+it.each([
+  { status: "failed", pending: true },
+  { status: "passed", pending: true },
+  { status: "skipped", pending: undefined },
+] as const)("keeps S091 ($status) out of the OAuth score and verdict", ({ status, pending }) => {
+  const evidence = { title: "", summary: "", durationMs: 0, logs: [], httpAttempts: [] };
+  const steps: ConformanceResult["steps"] = [
+    { ...evidence, step: "request_without_token", status: "passed" },
+    {
+      ...evidence,
+      step: "oauth_authorization_response_single_code",
+      status,
+      ...(status === "skipped" ? { skipReason: "could-not-run" as const } : {}),
+    },
+  ];
+  const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
+  const result: ConformanceResult = {
+    ...evidence,
+    ...verdict,
+    passed: verdict.outcome === "passed",
+    serverUrl: "https://mcp.example.com",
+    protocolVersion: "2025-11-25",
+    registrationStrategy: "preregistered",
+    steps,
+  };
+  // Always unscored: a graded row is pending, a skipped one is left out.
+  const counts = { failed: 0, couldNotRun: 0, pending: pending ? 1 : 0 };
+  expect(verdict.outcome).toBe("passed");
+  expect(scoreFromOAuthResult(result)).toMatchObject({ ...counts, outcome: "passed" });
+  const report = toConformanceReport(result);
+  expect(report.outcome).toBe("passed");
+  expect(report.score).toMatchObject(counts);
+  expect(report.groups[0]?.cases[1]?.pending).toBe(pending);
+});
 
 function passed(id: string): OutcomeCheckLike {
   return { id, status: "passed" };
@@ -32,7 +70,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 62 checks of v2026-12-08.2", () => {
+  it("scores exactly the 65 checks of v2026-12-08.5", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -52,8 +90,14 @@ describe("conformance profile manifest", () => {
     // v2026-12-07.3 the Audit-5 metadata prefix label check.
     // v2026-12-08.1 the Audit-7 metadata key name check.
     // v2026-12-08.2 the S500 input request keys are unique check.
-    expect(PROFILE.version).toBe("2026-12-08.2");
-    expect(PROFILE.scored).toHaveLength(62);
+    // v2026-12-08.3 the S123 Mcp-Param header mismatch check.
+    // v2026-12-08.4 the S120 Base64 Mcp-Param header check.
+    // v2026-12-08.5 the S048 missing MCP-Protocol-Version header check.
+    expect(PROFILE.version).toBe("2026-12-08.5");
+    expect(PROFILE.scored).toHaveLength(65);
+    expect(PROFILE.scored).toContain("modern-param-header-mismatch");
+    expect(PROFILE.scored).toContain("modern-param-header-base64-decoded");
+    expect(PROFILE.scored).toContain("modern-missing-version-header-rejected");
     expect(PROFILE.scored).toContain("progress-values-increase");
     expect(PROFILE.scored).toContain("meta-key-prefix-format");
     expect(PROFILE.scored).toContain("meta-key-prefix-label-edges");
@@ -97,6 +141,7 @@ describe("conformance profile manifest", () => {
       "late-cancellation-tolerated",
       "messages-utf8-encoded",
       "meta-key-prefix-label-chars",
+      "modern-no-requests-on-listen-stream",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
       "modern-server-requests-use-mrtr",

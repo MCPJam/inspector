@@ -88,6 +88,10 @@ import type { RawHttpResult } from "./raw-http.js";
 import { probeSessionId, SESSION_ID_ADVICE, sessionIdOutcome } from "./session-id-advice.js";
 import { createCapturingFetch } from "./raw-capture.js";
 import {
+  NEW_MCP_CHECK_IDS,
+  withoutHiddenCheckIds,
+} from "../conformance-new-checks.js";
+import {
   createNegotiationProbeHold,
   pinnedDiscoveryFailure,
   type NegotiationProbeHold,
@@ -141,15 +145,23 @@ const CHECK_CATEGORY_BY_ID = new Map<MCPCheckId, MCPCheckCategory>(
 function buildCheckSelection(
   config: NormalizedMCPConformanceConfig,
 ): Set<MCPCheckId> {
+  // A retired advice id runs its check whatever was picked, as the advice did.
+  const retiredAdvice = config.retiredAdviceCheckIds ?? [];
   if (config.checkIds !== undefined) {
-    return new Set(config.checkIds);
+    return new Set([...config.checkIds, ...retiredAdvice]);
   }
 
-  return new Set(
-    [...CHECK_CATEGORY_BY_ID.entries()]
-      .filter(([, category]) => config.categories.includes(category))
-      .map(([checkId]) => checkId),
-  );
+  return new Set([
+    // A default run leaves out the checks behind the flag while it is off.
+    ...withoutHiddenCheckIds(
+      [...CHECK_CATEGORY_BY_ID.entries()]
+        .filter(([, category]) => config.categories.includes(category))
+        .map(([checkId]) => checkId),
+      NEW_MCP_CHECK_IDS,
+      config.newChecks,
+    ),
+    ...retiredAdvice,
+  ]);
 }
 
 function summarizeChecks(checks: MCPCheckResult[]) {

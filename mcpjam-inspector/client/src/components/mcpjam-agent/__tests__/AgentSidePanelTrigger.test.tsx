@@ -16,10 +16,12 @@ it.each(["home", "servers", "chat", "settings", "tools", "evals"])("offers Ask M
   fireEvent.click(screen.getByRole("button", { name: "Ask MCPJam" }));
   expect(useAgentPanelStore.getState().isOpen).toBe(true);
 });
-it("hides Ask MCPJam in new Evaluate outside Describe", () => {
+it("opens general chat in Evaluate outside Describe", () => {
   route.tab = "evaluate";
+  useAgentPanelStore.setState({ activeSessionId: "eval-old", activeSessionProjectId: "p" });
   render(<AgentSidePanelTrigger />);
-  expect(screen.queryByRole("button", { name: "Ask MCPJam" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Ask MCPJam" }));
+  expect(useAgentPanelStore.getState()).toMatchObject({ isOpen: true, activeSessionId: null });
 });
 it("opens scoped chat in Describe", () => {
   route.tab = "evaluate";

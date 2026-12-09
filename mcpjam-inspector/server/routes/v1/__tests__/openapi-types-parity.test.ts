@@ -101,6 +101,12 @@ const PAIRS: Readonly<Record<string, string>> = {
   SessionExportPart: "PlatformSessionExportPart",
   SessionExportSkip: "PlatformSessionExportSkip",
   SessionExportError: "PlatformSessionExportError",
+  ToolErrors: "PlatformToolErrors",
+  ToolErrorGroup: "PlatformToolErrorGroup",
+  ToolErrorClient: "PlatformToolErrorClient",
+  ToolErrorArgument: "PlatformToolErrorArgument",
+  ToolErrorExample: "PlatformToolErrorExample",
+  ToolErrorCoverage: "PlatformToolErrorCoverage",
   EvalRun: "PlatformEvalRun",
   EvalRunEnvironment: "PlatformEvalRunEnvironment",
   EvalRunAccount: "PlatformEvalRunAccount",
@@ -173,6 +179,7 @@ const PAIRS: Readonly<Record<string, string>> = {
   Goal: "PlatformGoal",
   GoalSource: "PlatformGoalSource",
   FrozenGoal: "PlatformFrozenGoal",
+  FrozenGoalCriterion: "PlatformFrozenGoalCriterion",
   GoalArchived: "PlatformGoalArchived",
   Swarm: "PlatformSwarm",
   SwarmArchived: "PlatformSwarmArchived",
@@ -382,6 +389,7 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
       resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-judge-types.ts"),
+      resolve(dirname(TYPES_PATH), "tool-errors-types.ts"),
       resolve(dirname(TYPES_PATH), "goal-lineage.ts")]
       .map(path => readFileSync(path, "utf8"))
       .join("\n"),
@@ -390,6 +398,30 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
   );
 
   const out = new Map<string, SdkInterface>();
+
+  // `type PlatformFooKind = "a" | "b"`, by name. A field typed with such an
+  // alias is a reference node, so without this it reads as no enum at all and
+  // its values are never compared. Only string-literal unions are expanded:
+  // an alias of an object or a ref keeps comparing by name.
+  const literalAliases = new Map<string, ts.TypeNode[]>();
+  ts.forEachChild(source, (node) => {
+    if (!ts.isTypeAliasDeclaration(node)) return;
+    const root = unwrapTypeNode(node.type);
+    const members = ts.isUnionTypeNode(root)
+      ? root.types.map(unwrapTypeNode)
+      : [root];
+    if (
+      members.every(
+        (t) => ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal)
+      )
+    ) {
+      literalAliases.set(node.name.text, members);
+    }
+  });
+  const expandLiteralAlias = (t: ts.TypeNode): ts.TypeNode[] =>
+    ts.isTypeReferenceNode(t) && !t.typeArguments
+      ? (literalAliases.get(t.typeName.getText()) ?? [t])
+      : [t];
 
   const describeType = (
     node: ts.TypeNode
@@ -428,6 +460,7 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
         return true;
       });
     }
+    members = members.flatMap(expandLiteralAlias);
 
     // A union of string literals is an enum.
     const literals = members.filter(

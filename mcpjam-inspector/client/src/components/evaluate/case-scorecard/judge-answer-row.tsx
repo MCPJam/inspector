@@ -189,7 +189,7 @@ function Body({
   if (state.kind === "quickRun") {
     return (
       <span className="text-xs text-muted-foreground">
-        Quick runs are not graded — use Run test
+        Quick runs are not graded. Use Run test to grade this case.
       </span>
     );
   }

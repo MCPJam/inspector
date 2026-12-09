@@ -1,6 +1,7 @@
 import { getChatTurnApprovalsOperation } from "./chat-approval-operations.js";
 import { summarizeRecordedAppActionsOperation } from "./recorded-app-operations.js";
 import { proposeEvalCaseOperation } from "./propose-eval-case-operation.js";
+import { proposeEvalCasesOperation } from "./propose-eval-cases-operation.js";
 export { toolResultAuthChallengeFindings } from "../host-compat/tool-auth-compatibility.js";
 import {
   environmentNamesFor,
@@ -54,6 +55,7 @@ import {
 import { stableStringifyJson } from "../widget-runtime/json-utils.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
+import { caseCreateSourceSchema } from "../contract/case-source.js";
 import { inputAnswersSchema } from "../contract/input-answers.js";
 import { toolApprovalsSchema } from "../contract/tool-approvals.js";
 import { evalRunModeSchema, type EvalRunMode } from "../contract/steps.js";
@@ -264,6 +266,7 @@ import {
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
 } from "./swarm-run-read-operations.js";
+import { getToolErrorsOperation } from "./tool-errors-operations.js";
 import {
   launchSwarmRunOperation,
   planSwarmRunOperation,
@@ -2625,6 +2628,7 @@ export * from "./export-destination-operations.js";
 export * from "./swarm-run-read-operations.js";
 export * from "./swarm-run-launch-operations.js";
 export * from "./swarm-run-judge-operations.js";
+export * from "./tool-errors-operations.js";
 
 // ── Eval operations ──────────────────────────────────────────────────
 
@@ -5275,6 +5279,16 @@ const stepInputSchema = z
     "One authored test step (prompt | toolCall | interact | agent | assert). An `agent` step is an instruction an agent carries out in an app at run time."
   );
 
+/**
+ * Where a new case came from, accepted on CREATE only, like its declared id: a
+ * saved case's origin is not something an update may change.
+ */
+const caseCreateSourceField = caseCreateSourceSchema
+  .optional()
+  .describe(
+    "The session the case was compiled from: {chatSessionId, promptIndex?, contentTransferAcknowledged?}. The platform checks the session may be saved as a case and records it on the case's first revision. A User Testing session needs contentTransferAcknowledged: true where the platform enforces it."
+  );
+
 const evalCaseInput = z.object({
   title: z.string().trim().min(1).describe("Short label for the test case."),
   inputAnswers: inputAnswersSchema.optional(),
@@ -5380,6 +5394,7 @@ const evalCaseInput = z.object({
     .describe(
       "Per-case provider override; defaults to the suite-level provider."
     ),
+  source: caseCreateSourceField,
 });
 
 // STRICT: `--json` / MCP args that invent a top-level key must fail
@@ -5691,12 +5706,13 @@ const declaredCaseIdField = opaqueIdSchema
     "Stable declared id for the case (e.g. from a suite file). Minted for you when omitted."
   );
 
-/** `buildCaseBody` plus the create-only declared id. */
+/** `buildCaseBody` plus the create-only declared id and source. */
 function buildCreateCaseBody(
   input: Record<string, unknown>
 ): Record<string, unknown> {
   const body = buildCaseBody(input);
   if (input.id !== undefined) body.id = input.id;
+  if (input.source !== undefined) body.source = input.source;
   // Not a case field — the marker that says this write IS the suite file, the
   // same one the batch form sends. Without it a CI-owned suite refuses
   // `case.create`, so single-case file sync could not write what the batch
@@ -6662,6 +6678,7 @@ const createEvalCaseInput = z.object({
   ...caseFieldsShape,
   title: z.string().trim().min(1).describe("Short case label."),
   id: declaredCaseIdField,
+  source: caseCreateSourceField,
 });
 export type CreateEvalCaseInput = z.infer<typeof createEvalCaseInput>;
 
@@ -6711,6 +6728,7 @@ const createEvalCasesInput = z.object({
         ...caseFieldsShape,
         title: z.string().trim().min(1).describe("Short case label."),
         id: declaredCaseIdField,
+        source: caseCreateSourceField,
       })
     )
     .min(1)
@@ -19863,6 +19881,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   testExportDestinationOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   listGoalsOperation,
   listGoalRunsOperation,
   getGoalRunOperation,
@@ -19871,6 +19890,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   cancelGoalRunOperation,
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
   planSwarmRunOperation,
   launchSwarmRunOperation,
   stopSwarmRunOperation,

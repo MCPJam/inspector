@@ -98,7 +98,7 @@ export const tasksConformanceConfig = withServer(
  * a process boundary; `__suppressTelemetry` is set by hosts.
  */
 type ServerKeys = keyof StdioServerConfig | keyof HttpServerConfig;
-type JsOnly = "signal" | "__suppressTelemetry";
+type JsOnly = "signal" | "__suppressTelemetry" | "__newChecks";
 type _AppsOwnKeys = Expect<
   Equal<
     Exclude<keyof MCPAppsConformanceConfig, ServerKeys>,
@@ -136,7 +136,7 @@ type _AppsSuiteKeys = Expect<
   KeysCovered<
     z.infer<typeof appsConformanceSuiteConfig>,
     MCPAppsConformanceSuiteConfig,
-    "__suppressTelemetry"
+    "__suppressTelemetry" | "__newChecks"
   >
 >;
 

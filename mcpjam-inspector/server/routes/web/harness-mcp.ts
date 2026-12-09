@@ -660,9 +660,9 @@ async function handle(c: any) {
           ? AbortSignal.any([liveness.signal, ...(call ? [call.signal] : [])])
           : call?.signal;
         const dispatch = () => handleJsonRpc(serverId, body, manager, "adapter", {
+          signal, toolCallTimeoutMs: sealed?.toolCallTimeoutMs,
           caseApproval: proxyCaseToolApproval(sealed, claims, boundTurnId),
           ...(boundTurnId ? { proxyDenialScope: { plane: "hosted", turnId: boundTurnId } } : {}),
-          ...(signal ? { signal } : {}),
           respectToolCancellationPolicy: true,
           downstreamProtocolVersion: downstreamProtocolVersionOf(body),
           // This request's manager is still connecting: answer the handshake

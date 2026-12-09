@@ -557,6 +557,8 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Exports whole conversations, and this toolset already keeps transcript reads out for privacy. A ready export's bearer download links would also sit in this chat's transcript. Available on REST/SDK/CLI/MCP.",
   get_session_export:
     "Paired with the request above: its answer carries bearer links to whole transcripts, which would sit in this chat's transcript.",
+  get_tool_errors:
+    "Quotes arguments and errors from session transcripts, which this toolset keeps out for privacy, and one read takes up to 20 seconds. Available on REST/SDK/CLI/MCP.",
   // Export destinations: bucket credentials and control of where an
   // organization's transcripts land do not belong in a chat.
   create_export_destination:
@@ -575,6 +577,8 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Reads evidence from goal-run sessions outside this chat. Available through the SDK, CLI and platform MCP.",
   propose_eval_case:
     "Reads another session's stored transcript and decisions. Use Save as test case in the chat; also available through the SDK, CLI and platform MCP.",
+  propose_eval_cases:
+    "Reads other sessions' stored transcripts and decisions. Available through the SDK, CLI and platform MCP.",
   // Scenarios (user testing).
   publish_study:
     "The User Testing tab owns publishing, with the share link and access mode shown inline — a chat tool would hand back a link with none of that context.",
