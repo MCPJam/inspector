@@ -350,6 +350,9 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
   },
+  oauth_iss_advertised_when_sent: {
+    modern: `${MODERN_AUTHORIZATION}#authorization-response-validation`,
+  },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
   },

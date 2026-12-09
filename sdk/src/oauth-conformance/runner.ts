@@ -54,6 +54,10 @@ import {
 import { runInsufficientScopeCheck } from "./checks/oauth-insufficient-scope.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
+import {
+  ISS_ADVERTISED_WHEN_SENT,
+  gradeIssAdvertisedWhenSent,
+} from "./checks/oauth-iss-advertised-when-sent.js";
 import { oauthReadiness } from "./readiness.js";
 import {
   buildUnauthenticatedMcpRequest,
@@ -557,6 +561,8 @@ export class OAuthConformanceTest {
     let notApplicableReason: string | undefined;
     let endpointsHttps: ReturnType<typeof gradeAuthorizationServerEndpoints> | undefined;
     const metadataLandingUrls = new Map<string, string>();
+    /** The authorization response, once the callback is reached. */
+    let authorizationResponse: { iss?: string } | undefined;
     /** Set when the probe was challenged with a non-401 (a 403 + Bearer). */
     let nonCompliantChallengeStatus = false;
 
@@ -941,6 +947,10 @@ export class OAuthConformanceTest {
                     expectedState: state.state,
                     request: trackedRequest,
                   });
+
+            authorizationResponse = authorizationResult.iss
+              ? { iss: authorizationResult.iss }
+              : {};
 
             // Auto can learn the required revision only after redemption. Check
             // the callback now so its issuer is verified before the code is sent.
@@ -1377,6 +1387,20 @@ export class OAuthConformanceTest {
           ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
         });
       }
+    }
+
+    if (this.config.oauthConformanceChecks) {
+      await recordOAuthCheck(ISS_ADVERTISED_WHEN_SENT, async () => ({
+        step: ISS_ADVERTISED_WHEN_SENT,
+        durationMs: 0,
+        ...gradeIssAdvertisedWhenSent({
+          protocolVersion: wireVersion,
+          noOAuth: notApplicableReason !== undefined,
+          clientCredentials: this.config.auth.mode === "client_credentials",
+          authorizationResponse,
+          metadata: state.authorizationServerMetadata,
+        }),
+      }));
     }
 
     if (

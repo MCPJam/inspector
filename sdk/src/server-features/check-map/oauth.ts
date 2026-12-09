@@ -33,6 +33,9 @@ export const OAUTH_CHECK_FEATURES = {
   oauth_unauthenticated_challenge: ["auth.oauth"],
   oauth_resource_metadata_challenge: ["auth.resource-metadata-challenge"],
   oauth_as_endpoints_https: "excluded",
+  // The iss metadata field is an authorization server rule with no feature
+  // row of its own.
+  oauth_iss_advertised_when_sent: "excluded",
   oauth_stale_session_rejection: ["transport-behavior.session-expiry"],
   // Grades the status code alone. `auth.step-up` also needs the
   // `insufficient_scope` challenge and its scopes, which this never reads.
