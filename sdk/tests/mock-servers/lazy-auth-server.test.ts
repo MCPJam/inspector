@@ -27,24 +27,20 @@ import {
   type LazyAuthServerOptions,
 } from "./lazy-auth-server.js";
 
-it(
-  "rejects an invalid --audience-bound-tokens option before starting",
-  () => {
-    const script = fileURLToPath(
-      new URL("./start-lazy-auth-server.ts", import.meta.url)
-    );
-    const result = spawnSync(
-      process.execPath,
-      ["--import", "tsx", script, "--audience-bound-tokens", "typo"],
-      { encoding: "utf8", timeout: 10_000 }
-    );
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain(
-      "--audience-bound-tokens must be enforced or unchecked"
-    );
-  },
-  15_000
-);
+it("rejects an invalid --audience-bound-tokens option before starting", () => {
+  const script = fileURLToPath(
+    new URL("./start-lazy-auth-server.ts", import.meta.url)
+  );
+  const result = spawnSync(
+    process.execPath,
+    ["--import", "tsx", script, "--audience-bound-tokens", "typo"],
+    { encoding: "utf8", timeout: 10_000 }
+  );
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    "--audience-bound-tokens must be enforced or unchecked"
+  );
+}, 15_000);
 
 // ---------------------------------------------------------------------------
 // Helpers
