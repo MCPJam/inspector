@@ -148,6 +148,7 @@ describe("OAuth conformance human formatter", () => {
       const result = createPassingResult({ passed });
       result.steps.push({
         step: "oauth_authorization_response_single_code",
+        pending: true,
         title: "OAuth Check: One Authorization Code",
         summary:
           "Check that the OAuth callback does not repeat the code parameter.",
@@ -174,6 +175,10 @@ describe("OAuth conformance human formatter", () => {
 
       const output = formatOAuthConformanceHuman(result);
       const [verdict, unscored] = output.split("\nUnscored failures\n");
+
+      expect(verdict).toContain(
+        `Steps: 1 passed step, ${passed ? "0 failed steps" : "1 failed step"}, 0 skipped steps`,
+      );
 
       expect(verdict).toContain(
         `OAuth conformance: ${passed ? "PASSED" : "FAILED"}`,
@@ -411,6 +416,7 @@ describe("OAuth conformance suite human formatter", () => {
     const flow = createPassingResult();
     flow.steps.push({
       step: "oauth_authorization_response_single_code",
+      pending: true,
       title: "OAuth Check: One Authorization Code",
       summary:
         "Check that the OAuth callback does not repeat the code parameter.",

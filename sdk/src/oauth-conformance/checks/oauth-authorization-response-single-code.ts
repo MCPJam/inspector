@@ -9,18 +9,25 @@ export const AUTHORIZATION_RESPONSE_SINGLE_CODE =
   "oauth_authorization_response_single_code";
 
 export function gradeAuthorizationResponseCode(input: {
-  applicable: boolean;
+  notApplicableMessage?: string;
   codeParameterCount?: number;
+  earlierStepFailed?: boolean;
 }): Pick<StepResult, "status" | "skipReason" | "error"> {
-  if (!input.applicable) {
-    return { status: "skipped", skipReason: "not-applicable" };
+  if (input.notApplicableMessage) {
+    return {
+      status: "skipped",
+      skipReason: "not-applicable",
+      error: { message: input.notApplicableMessage },
+    };
   }
   if (input.codeParameterCount === undefined) {
     return {
       status: "skipped",
       skipReason: "could-not-run",
       error: {
-        message: "The callback query was not available to check for repeated code parameters.",
+        message: input.earlierStepFailed
+          ? "An earlier step failed, so this check did not run. Fix that step and run again."
+          : "The client could not see the callback URL to check for repeated code parameters.",
       },
     };
   }
@@ -30,6 +37,13 @@ export function gradeAuthorizationResponseCode(input: {
       error: {
         message: "The authorization response included the code parameter more than once.",
       },
+    };
+  }
+  if (input.codeParameterCount === 0) {
+    return {
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: { message: "The callback carried no code to check" },
     };
   }
   return { status: "passed" };

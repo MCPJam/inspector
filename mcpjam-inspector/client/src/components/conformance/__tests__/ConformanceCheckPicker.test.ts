@@ -237,7 +237,13 @@ describe("runnableSelection", () => {
 });
 
 describe("OAuth checks that do not count", () => {
-  const ids = OAUTH_CATALOG.map((entry) => entry.id);
+  const pendingId = "oauth_authorization_response_single_code";
+  const ids = OAUTH_CATALOG.map((entry) => entry.id).filter((id) => id !== pendingId);
+
+  it("cannot turn a fixed unscored check into a counting check", () => {
+    expect(withOAuthStep({ oauth: false }, pendingId, true)).toEqual({ oauth: false });
+    expect(OAUTH_CATALOG.some((entry) => entry.id === pendingId)).toBe(true);
+  });
 
   it("records an unchecked OAuth check as unscored, and the flow still runs", () => {
     const next = withOAuthStep({}, ids[0]!, false);

@@ -381,9 +381,8 @@ function buildSkippedStepResult(
   return { ...result, skipReason };
 }
 
-// The single row an authorization-optional run reports: the probe IS
-// `request_without_token`, and it is the only thing actually observed — not a
-// manufactured list of every flow step that "would have" run.
+// The probe records that authorization is optional; S091 separately records
+// why there is no authorization response to check.
 function buildAuthNotRequiredStep(
   protocolVersion: string,
   detail: string,
@@ -426,7 +425,7 @@ export function deriveOAuthRunOutcome(input: {
   }
   const verdict = decideConformanceOutcome(
     input.steps
-      .filter((step) => !PENDING_OAUTH_CHECK_IDS.has(step.step))
+      .filter((step) => !step.pending)
       .map((step) => ({
         id: step.step,
         status: step.status,
@@ -459,7 +458,7 @@ function buildSummary(
       (step) =>
         step.status === "skipped" &&
         step.skipReason === "could-not-run" &&
-        !PENDING_OAUTH_CHECK_IDS.has(step.step),
+        !step.pending,
     );
     return `OAuth conformance incomplete for ${config.serverUrl}: ${unrun.length} applicable step(s) could not run (${unrun
       .map((step) => step.step)
@@ -467,7 +466,7 @@ function buildSummary(
   }
 
   const firstFailure = steps.find(
-    (step) => step.status === "failed" && !PENDING_OAUTH_CHECK_IDS.has(step.step),
+    (step) => step.status === "failed" && !step.pending,
   );
   if (!firstFailure) {
     return `OAuth conformance failed for ${config.serverUrl}`;
@@ -1346,9 +1345,13 @@ export class OAuthConformanceTest {
 
     if (this.config.oauthConformanceChecks) {
       const grade = gradeAuthorizationResponseCode({
-        applicable:
-          !notApplicableReason && this.config.auth.mode !== "client_credentials",
+        notApplicableMessage: notApplicableReason
+          ? "The server did not require sign-in, so there was no authorization callback."
+          : this.config.auth.mode === "client_credentials"
+            ? "Client credentials do not use an authorization callback."
+            : undefined,
         codeParameterCount: callbackCodeParameterCount,
+        earlierStepFailed: steps.some((step) => step.status === "failed"),
       });
       steps.push({
         ...buildStepResult(
@@ -1359,6 +1362,9 @@ export class OAuthConformanceTest {
           [],
           grade.error,
         ),
+        ...(PENDING_OAUTH_CHECK_IDS.has(AUTHORIZATION_RESPONSE_SINGLE_CODE)
+          ? { pending: true }
+          : {}),
         ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
       });
       const tokenGrade = gradeTokenResponseNoStore({
@@ -1374,6 +1380,9 @@ export class OAuthConformanceTest {
           [],
           tokenGrade.error,
         ),
+        ...(PENDING_OAUTH_CHECK_IDS.has(TOKEN_RESPONSE_NO_STORE)
+          ? { pending: true }
+          : {}),
         ...(tokenGrade.skipReason ? { skipReason: tokenGrade.skipReason } : {}),
       });
     }

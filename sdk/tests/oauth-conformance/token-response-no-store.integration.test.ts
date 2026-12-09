@@ -112,7 +112,7 @@ it.each([
 
       const rows = result.steps.filter(({ step }) => step === checkId);
       expect(rows).toHaveLength(1);
-      expect(rows[0]?.status).toBe(status);
+      expect(rows[0]).toMatchObject({ status, pending: true });
       expect(rows[0]?.skipReason).toBe(
         "skipReason" in scenario ? scenario.skipReason : undefined
       );

@@ -42,13 +42,17 @@ describe("S091: one code in the OAuth authorization response", () => {
       }).run();
       const checks = result.steps.filter((step) => step.step === checkId);
       expect(checks).toHaveLength(1);
+      expect(checks[0]?.pending).toBe(true);
       expect(checks[0]?.status).toBe(status);
       expect(checks[0]?.skipReason).toBe(skipReason);
       if (response === "duplicate") {
         expect(checks[0]?.error?.message).toBe("The authorization response included the code parameter more than once.");
       }
       if (response === "no-redirect") {
-        expect(checks[0]?.error?.message).toBe("The callback query was not available to check for repeated code parameters.");
+        expect(checks[0]?.error?.message).toBe("An earlier step failed, so this check did not run. Fix that step and run again.");
+      }
+      if (response === "plain") {
+        expect(checks[0]?.error?.message).toBe("The server did not require sign-in, so there was no authorization callback.");
       }
       const report = toConformanceReport(result);
       expect(report.groups[0]?.cases.find((entry) => entry.id === checkId)).toMatchObject({

@@ -1,4 +1,3 @@
-import { PENDING_OAUTH_CHECK_IDS } from "../conformance-profile.js";
 import type {
   ConformanceResult,
   OAuthConformanceSuiteResult,
@@ -159,13 +158,13 @@ function summarizeBody(
 
 function findFailureStep(result: ConformanceResult): StepResult | undefined {
   return result.steps.find(
-    (step) => step.status === "failed" && !PENDING_OAUTH_CHECK_IDS.has(step.step),
+    (step) => step.status === "failed" && !step.pending,
   );
 }
 
 function findUnscoredFailures(result: ConformanceResult): StepResult[] {
   return result.steps.filter(
-    (step) => step.status === "failed" && PENDING_OAUTH_CHECK_IDS.has(step.step),
+    (step) => step.status === "failed" && step.pending,
   );
 }
 
@@ -198,9 +197,10 @@ function extractEvidence(details: unknown): string | undefined {
 }
 
 function countStatuses(result: ConformanceResult): string {
-  const passed = result.steps.filter((step) => step.status === "passed").length;
-  const failed = result.steps.filter((step) => step.status === "failed").length;
-  const skipped = result.steps.filter((step) => step.status === "skipped").length;
+  const scored = result.steps.filter((step) => !step.pending);
+  const passed = scored.filter((step) => step.status === "passed").length;
+  const failed = scored.filter((step) => step.status === "failed").length;
+  const skipped = scored.filter((step) => step.status === "skipped").length;
 
   return [
     pluralize(passed, "passed step", "passed steps"),

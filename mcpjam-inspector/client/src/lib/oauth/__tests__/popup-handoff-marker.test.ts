@@ -64,10 +64,11 @@ describe("OAuth popup marker", () => {
 
   it("builds a message from a code or a provider error, keeping iss", () => {
     expect(
-      buildOAuthCallbackMessage(new URLSearchParams("code=c&state=s&iss=https://as")),
+      buildOAuthCallbackMessage(new URLSearchParams("code=c&state=s&iss=https://as&code=c")),
     ).toEqual({
       type: "OAUTH_CALLBACK",
       code: "c",
+      codeParameterCount: 2,
       state: "s",
       iss: "https://as",
       error: undefined,

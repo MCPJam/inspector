@@ -13,6 +13,7 @@ import {
   MCP_READINESS_IDS,
   MCP_TASKS_READINESS_IDS,
   OAUTH_READINESS_CATALOG,
+  PENDING_OAUTH_CHECK_IDS,
   PROTOCOL_CHECK_CATALOG,
   PROTOCOL_VERSION_ERAS,
   READINESS_CATALOG,
@@ -115,6 +116,10 @@ export const OAUTH_CATALOG: CatalogEntry[] = (
   title: CONFORMANCE_CHECK_METADATA[id].title,
   description: CONFORMANCE_CHECK_METADATA[id].summary,
 }));
+
+export const SCORABLE_OAUTH_CATALOG = OAUTH_CATALOG.filter(
+  (entry) => !PENDING_OAUTH_CHECK_IDS.has(entry.id),
+);
 
 /** A saved run does not record its pin, so its protocol list is the "auto" one. */
 export function suiteCatalog(suiteKind: string): CatalogEntry[] {

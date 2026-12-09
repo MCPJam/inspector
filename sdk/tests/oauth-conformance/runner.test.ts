@@ -481,17 +481,19 @@ describe("OAuthConformanceTest", () => {
       return jsonResponse({ error: "unexpected" }, 404);
     }) as typeof fetch;
 
-    const test = new OAuthConformanceTest({
+    const config = {
       serverUrl,
       protocolVersion: "2025-06-18",
-      registrationStrategy: "dcr",
+      registrationStrategy: "dcr" as const,
       auth: {
-        mode: "client_credentials",
+        mode: "client_credentials" as const,
         clientId: "unused-client-id",
         clientSecret: "unused-client-secret",
       },
       fetchFn,
-    }, negotiation === "legacy" ? {} : { resolveAuthenticatedVersion });
+    };
+    const dependencies = negotiation === "legacy" ? {} : { resolveAuthenticatedVersion };
+    const test = new OAuthConformanceTest(config, dependencies);
 
     const result = await test.run();
 
@@ -541,6 +543,19 @@ describe("OAuthConformanceTest", () => {
             },
           },
         },
+      });
+    }
+    if (negotiation === "legacy") {
+      const checked = await new OAuthConformanceTest(
+        { ...config, oauthConformanceChecks: true },
+        dependencies,
+      ).run();
+      expect(checked.steps.find(
+        (step) => step.step === "oauth_authorization_response_single_code",
+      )).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+        error: { message: "Client credentials do not use an authorization callback." },
       });
     }
   });

@@ -10,7 +10,10 @@ import {
   PENDING_OAUTH_CHECK_IDS,
   type ConformanceProfile,
 } from "../src/conformance-profile.js";
-import { computeConformanceScore } from "../src/conformance-score.js";
+import { computeConformanceScore, scoreFromOAuthResult } from "../src/conformance-score.js";
+import { toConformanceReport } from "../src/conformance-reporting.js";
+import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
+import type { ConformanceResult } from "../src/oauth-conformance/types.js";
 import { MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
 import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
 import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
@@ -22,6 +25,31 @@ it("keeps newly shipped OAuth checks out of the score", () => {
     "oauth_authorization_response_single_code",
     "oauth_token_response_no_store",
   ]);
+});
+
+it.each([true, undefined] as const)("scores OAuth from the recorded pending stamp (%s)", (pending) => {
+  const evidence = { title: "", summary: "", durationMs: 0, logs: [], httpAttempts: [] };
+  const steps: ConformanceResult["steps"] = [
+    { ...evidence, step: "request_without_token", status: "passed" },
+    { ...evidence, step: "oauth_authorization_response_single_code", status: "failed", pending },
+  ];
+  const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
+  const result: ConformanceResult = {
+    ...evidence,
+    ...verdict,
+    serverUrl: "https://mcp.example.com",
+    protocolVersion: "2025-11-25",
+    registrationStrategy: "preregistered",
+    steps,
+  };
+  const outcome = pending ? "passed" : "failed";
+  const counts = { failed: pending ? 0 : 1, pending: pending ? 1 : 0 };
+  expect(verdict.outcome).toBe(outcome);
+  expect(scoreFromOAuthResult(result)).toMatchObject({ ...counts, outcome });
+  const report = toConformanceReport(result);
+  expect(report.outcome).toBe(outcome);
+  expect(report.score).toMatchObject(counts);
+  expect(report.groups[0]?.cases[1]?.pending).toBe(pending);
 });
 
 function passed(id: string): OutcomeCheckLike {
