@@ -55,7 +55,7 @@ import {
 } from "./ConformanceHistoryFilters";
 import { conformanceVersionRefusal } from "./conformance-version-refusal";
 import { conformanceRunTargetName } from "./conformance-run-target";
-import { suiteCatalog } from "./conformance-catalogs";
+import { suiteCatalog, useNewChecksEnabled } from "./conformance-catalogs";
 import {
   SavedRunActions,
   SavedRunSettings,
@@ -601,6 +601,7 @@ function SavedSuiteRow({
     report.score == null &&
     report.applicable === 0;
   const [override, setOverride] = useState<boolean | null>(null);
+  const newChecks = useNewChecksEnabled();
   // A suite that did not apply stays shut but still opens on click, to its
   // list of checks.
   const expanded =
@@ -649,7 +650,7 @@ function SavedSuiteRow({
     >
       {notApplicable ? (
         <CatalogList
-          catalog={suiteCatalog(report.suiteKind)}
+          catalog={suiteCatalog(report.suiteKind, newChecks)}
           note={
             report.status === "skipped"
               ? ". Not run."

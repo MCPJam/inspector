@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import {
   taskCheckUsesInput,
   isTasksToolCheck,
-  MCP_TASKS_TOOL_CHECK_IDS,
   type MCPTasksCheckId,
+  type MCPTasksToolCheckId,
 } from "@mcpjam/sdk/browser";
 import {
   CheckToolField,
@@ -121,7 +121,7 @@ function SelectedTaskOverride({
   onChange,
   onValidChange,
 }: SettingsProps & {
-  checkId: (typeof MCP_TASKS_TOOL_CHECK_IDS)[number];
+  checkId: MCPTasksToolCheckId;
   checkTitle?: string;
   onValidChange: (part: string, valid: boolean) => void;
 }) {
