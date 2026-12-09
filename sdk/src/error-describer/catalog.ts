@@ -571,7 +571,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "Command could not start",
     "MCPJam could not start the server command, so nothing ran.",
     [
-      "The program is not installed or not on your PATH.",
+      "The program isn't installed, or MCPJam can't find it on this computer.",
       "The command has a typo.",
       "The file is not executable.",
     ],
