@@ -497,7 +497,7 @@ export function OverallScoreCard({
       );
     }
     if (onlyUnscoredChecks(score)) {
-      return "Finished. None of the checks in this run counts toward the score, so there is no score.";
+      return "Finished. No check in this run is scored.";
     }
     if (!scored) {
       // A run that ended before any check was scored, such as one that timed

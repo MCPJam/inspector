@@ -239,9 +239,7 @@ describe("OverallScoreCard", () => {
       />,
     );
     expect(
-      screen.getByText(
-        "Finished. None of the checks in this run counts toward the score, so there is no score.",
-      ),
+      screen.getByText("Finished. No check in this run is scored."),
     ).toBeInTheDocument();
     expect(screen.getByText(/2 checks unscored/)).toBeInTheDocument();
     expect(screen.queryByText(/No check finished/)).toBeNull();
@@ -257,8 +255,7 @@ describe("OverallScoreCard", () => {
       couldNotRun: 0,
       pending: 3,
     };
-    const finished =
-      "Finished. None of the checks in this run counts toward the score, so there is no score.";
+    const finished = "Finished. No check in this run is scored.";
     const stopped = {
       status: "skipped",
       skipReason: "could-not-run",

@@ -5887,7 +5887,7 @@ describe("ConformanceTab", () => {
 
     expect(
       screen.getByText(
-        "Finished. None of the checks in this run counts toward the score, so there is no score.",
+        "Finished. No check in this run is scored.",
       ),
     ).toBeDefined();
     expect(within(suiteHeader("protocol")).getByText("UNSCORED")).toBeDefined();
