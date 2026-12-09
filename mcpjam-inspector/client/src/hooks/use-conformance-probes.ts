@@ -25,9 +25,12 @@ import { useCallback, useRef, useState } from "react";
 import {
   taskCheckUsesInput,
   MCP_LOG_LEVELS,
-  MCP_TASKS_TOOL_CHECK_IDS,
   isTasksToolCheck,
 } from "@mcpjam/sdk/browser";
+import {
+  isHiddenCheckId,
+  shownTasksToolCheckIds,
+} from "@/shared/conformance-new-checks";
 import {
   PROBE_KEYS,
   type ConformanceProbe,
@@ -212,15 +215,19 @@ export function useConformanceProbeStore(): {
   return { probesFor, setProbes };
 }
 
-/** Only selected inputs can block Run, including a default used by at least one check. */
-export function taskProbePartIsSelected(part: string, probes: ConformanceProbes, selected?: readonly string[]): boolean {
+/**
+ * Only selected inputs can block Run, including a default used by at least one check.
+ * A check behind `conformance-new-checks` counts only when `newChecks` is true.
+ */
+export function taskProbePartIsSelected(part: string, probes: ConformanceProbes, selected?: readonly string[], newChecks = false): boolean {
   if (part === "tasksProbe" || part === "tasksProbeAnswers") {
-    return MCP_TASKS_TOOL_CHECK_IDS.some(id =>
+    return shownTasksToolCheckIds(newChecks).some(id =>
       (!selected || selected.includes(id)) &&
       !probes.tasksOverrides?.[id] &&
       (part === "tasksProbe" || taskCheckUsesInput(id))
     );
   }
   const check = part.replace(/:answers$/, "");
+  if (isHiddenCheckId(check, newChecks)) return false;
   return !isTasksToolCheck(check) || !selected || selected.includes(check);
 }

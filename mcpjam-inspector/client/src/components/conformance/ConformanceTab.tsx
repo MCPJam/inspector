@@ -52,7 +52,7 @@ import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import { ConformanceDefaultsError } from "./ConformanceDefaultsError";
 import { ConformanceSettings } from "./ConformanceSettings";
 import { ConformanceSetup } from "./ConformanceSetup";
-import { useTasksUpdateCheckEnabled } from "./conformance-catalogs";
+import { useNewChecksEnabled, useTasksUpdateCheckEnabled } from "./conformance-catalogs";
 import { track } from "@/lib/analytics";
 import { ConformanceRunRequestContext } from "./conformance-run-request";
 import {
@@ -177,7 +177,7 @@ export function ConformanceTab({
   } | null>(() =>
     new URLSearchParams(location.search).has(CONFORMANCE_SETUP_PARAM) ? {} : null,
   );
-  const tasksUpdateCheckEnabled = useTasksUpdateCheckEnabled();
+  const [tasksUpdateCheckEnabled, newChecks] = [useTasksUpdateCheckEnabled(), useNewChecksEnabled()];
   // Dropped once read, so a refresh or a view change doesn't reopen setup.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -377,8 +377,8 @@ export function ConformanceTab({
       const target = servers?.find((offered) => offered.name === serverName);
       const hasHttpSuites = !target || isHttpServer(target);
       const checks = runnableSelection(
-        tasksUpdateCheckEnabled ? selection : withoutTaskAnswersCheck(selection),
-        resolvedProtocolVersion ?? versionPin,
+        tasksUpdateCheckEnabled ? selection : withoutTaskAnswersCheck(selection, newChecks),
+        resolvedProtocolVersion ?? versionPin, newChecks,
       );
       if (
         checks &&
@@ -452,7 +452,7 @@ export function ConformanceTab({
           previousVersion,
           resolvedVersion,
           defaults.selection,
-          defaults.inputs,
+          defaults.inputs, newChecks,
         )
       )
         setSetupTarget({ serverName: name, version: resolvedVersion, defaults });
@@ -596,7 +596,7 @@ export function ConformanceTab({
             (setupTarget.serverName === serverName ? setupTarget.defaults?.inputs : undefined) ??
               probesFor(serverName),
             probes,
-            runnableSelection(selection, effectiveVersion),
+            runnableSelection(selection, effectiveVersion, newChecks),
             effectiveVersion,
           );
           setProbes(serverName, savedInputs);
