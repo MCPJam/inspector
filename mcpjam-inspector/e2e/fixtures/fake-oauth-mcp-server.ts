@@ -47,6 +47,27 @@ export interface FakeOAuthMcpServerOptions {
    * `code_challenge_methods_supported` at all is expressed.
    */
   authorizationServerMetadata?: Record<string, unknown>;
+  /**
+   * How the authorization-server metadata response is sent. `contentType`
+   * replaces the `Content-Type` header while the body stays the same JSON.
+   * `rawBody` is sent verbatim as the HTTP 200 body instead of the JSON
+   * document (`"[]"`, or text that is not JSON), still as
+   * `application/json` unless `contentType` says otherwise.
+   *
+   * Omitted by default: the document goes out as `application/json`.
+   */
+  authorizationServerMetadataResponse?: {
+    contentType?: string;
+    rawBody?: string;
+  };
+  /**
+   * `"openid-only"` serves the authorization-server metadata only at
+   * `/.well-known/openid-configuration` (OpenID Connect Discovery), and
+   * answers 404 at `/.well-known/oauth-authorization-server` (RFC 8414).
+   *
+   * Omitted by default: both well-known paths serve the document.
+   */
+  authorizationServerMetadataPath?: "openid-only";
   /** Same merge semantics, for the protected-resource metadata document. */
   protectedResourceMetadata?: Record<string, unknown>;
   /**
@@ -287,11 +308,23 @@ export async function startFakeOAuthMcpServer(
       }
 
       if (
-        url.pathname === "/.well-known/oauth-authorization-server" ||
+        (url.pathname === "/.well-known/oauth-authorization-server" &&
+          options.authorizationServerMetadataPath !== "openid-only") ||
         url.pathname === "/.well-known/openid-configuration"
       ) {
         if (options.omitAuthorizationServerMetadata) {
           sendJson(response, 404, { error: "not_found" });
+          return;
+        }
+        const contentType =
+          options.authorizationServerMetadataResponse?.contentType;
+        const rawBody = options.authorizationServerMetadataResponse?.rawBody;
+        if (rawBody !== undefined) {
+          response.writeHead(200, {
+            "Content-Type": contentType ?? "application/json",
+            "Access-Control-Allow-Origin": "*",
+          });
+          response.end(rawBody);
           return;
         }
         sendJson(
@@ -310,7 +343,8 @@ export async function startFakeOAuthMcpServer(
               scopes_supported: ["openid", "profile", "email"],
             },
             options.authorizationServerMetadata
-          )
+          ),
+          contentType ? { "Content-Type": contentType } : {}
         );
         return;
       }

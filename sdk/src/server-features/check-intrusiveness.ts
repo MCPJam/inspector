@@ -253,6 +253,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_unauthenticated_challenge: "read-only",
   oauth_resource_metadata_challenge: "read-only",
   oauth_as_endpoints_https: "read-only",
+  // Reads the metadata responses discovery already fetched.
+  oauth_as_metadata_json_object: "read-only",
   // Sends a made-up Mcp-Session-Id.
   oauth_stale_session_rejection: "side-effecting",
   // Refreshes the token and calls a tool the user picked.
