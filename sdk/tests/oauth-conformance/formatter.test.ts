@@ -177,6 +177,10 @@ describe("OAuth conformance human formatter", () => {
       const [verdict, unscored] = output.split("\nUnscored failures\n");
 
       expect(verdict).toContain(
+        `Steps: 1 passed step, ${passed ? "0 failed steps" : "1 failed step"}, 0 skipped steps`,
+      );
+
+      expect(verdict).toContain(
         `OAuth conformance: ${passed ? "PASSED" : "FAILED"}`,
       );
       expect(verdict).not.toContain("oauth_authorization_response_single_code");
