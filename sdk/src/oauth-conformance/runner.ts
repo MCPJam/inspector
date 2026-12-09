@@ -1618,14 +1618,16 @@ export class OAuthConformanceTest {
         notApplicableReason !== undefined,
         metadataAttempts,
       );
-      gradeAuthorizationServerMetadataContentType(
+      // Each grader puts its row right after discovery, so the last call is
+      // the first row.
+      gradeAuthorizationServerMetadataJsonObject(
         steps,
         wireVersion,
         state.authorizationServerUrl,
         notApplicableReason !== undefined,
         metadataAttempts,
       );
-      gradeAuthorizationServerMetadataJsonObject(
+      gradeAuthorizationServerMetadataContentType(
         steps,
         wireVersion,
         state.authorizationServerUrl,

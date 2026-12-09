@@ -443,21 +443,22 @@ describe("oauth_as_metadata_json_object", () => {
     });
   });
 
-  it("puts the row right after the discovery step", async () => {
+  it("puts the row with the metadata checks after the discovery step", async () => {
     const server = await startOAuth();
     const { result } = await run(server);
     const ids = result.steps.map(({ step }) => step);
-    expect(ids.indexOf(ID)).toBe(ids.indexOf(DISCOVERY) + 1);
+    // The other metadata checks (S098, S099) put their rows here too.
+    const after = ids.indexOf(DISCOVERY) + 1;
+    expect(ids.slice(after, after + 3)).toContain(ID);
   });
 
-  it("puts the row right after the failed discovery step", async () => {
+  it("puts the row with the metadata checks after the failed discovery step", async () => {
     const server = await startOAuth({
       authorizationServerMetadataResponse: { rawBody: "[]" },
     });
     const { result } = await run(server);
     const ids = result.steps.map(({ step }) => step);
-    expect(ids.indexOf(ID)).toBe(
-      ids.indexOf("request_authorization_server_metadata") + 1
-    );
+    const after = ids.indexOf("request_authorization_server_metadata") + 1;
+    expect(ids.slice(after, after + 3)).toContain(ID);
   });
 });
