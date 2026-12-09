@@ -30,10 +30,10 @@ function KeyExpiry({ expiresAt }: { expiresAt?: string | null }) {
       className={cn(
         "inline-flex items-center gap-1.5 text-xs",
         state === "expired"
-          ? "text-destructive"
+          ? "text-[color:color-mix(in_oklch,var(--destructive)_70%,var(--foreground))]"
           : state === "expiring" || state === "none"
-            ? "text-warning"
-            : "text-muted-foreground",
+            ? "text-[color:color-mix(in_oklch,var(--warning)_38%,var(--foreground))] dark:text-warning"
+            : "text-foreground/80",
       )}
       data-testid="api-key-expiry"
       data-expiry-state={state}
@@ -110,7 +110,7 @@ export function ApiKeyInventory({
               <TableCell
                 role="cell"
                 className={cn(
-                  "col-start-1 px-0 py-0.5 pl-6.5 text-xs whitespace-normal text-muted-foreground [overflow-wrap:anywhere] @xl:p-2",
+                  "col-start-1 px-0 py-0.5 pl-6.5 text-xs whitespace-normal text-foreground/80 [overflow-wrap:anywhere] @xl:p-2",
                   organizationScope && !key.owner && "italic",
                 )}
               >
