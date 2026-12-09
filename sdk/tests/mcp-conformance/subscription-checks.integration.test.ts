@@ -450,7 +450,10 @@ describe("S493 no server requests on the listen stream", () => {
     expect(check.status).toBe("skipped");
     expect(check.skipReason).toBe("not-applicable");
     expect(check.error?.message).toMatch(/-32601/);
-    expect(check.details).toMatchObject({ httpStatus: 404, jsonRpcCode: -32601 });
+    expect(check.details).toMatchObject({
+      httpStatus: 404,
+      jsonRpcCode: -32601,
+    });
     expect(
       byId(result.checks, "modern-subscription-filter-and-tagging").skipReason
     ).toBe("could-not-run");
@@ -555,7 +558,10 @@ describe("S493 no server requests on the listen stream", () => {
     expect(check.status).toBe("skipped");
     expect(check.skipReason).toBe("could-not-run");
     expect(missingInputMessage(check)).toBe(LOGIN_NEEDED_MESSAGE);
-    expect(check.details).toMatchObject({ httpStatus: 401, jsonRpcCode: -32602 });
+    expect(check.details).toMatchObject({
+      httpStatus: 401,
+      jsonRpcCode: -32602,
+    });
   });
 
   it("does not pass an event stream sent with an error status", async () => {
@@ -584,7 +590,10 @@ describe("subscription checks when no stream can be observed", () => {
       readinessIds: [CLOSE_ADVICE],
       checkTimeout: 500,
       fetchFn: (url, init) => {
-        if (new Headers(init?.headers).get("Mcp-Method") === "subscriptions/listen") {
+        if (
+          new Headers(init?.headers).get("Mcp-Method") ===
+          "subscriptions/listen"
+        ) {
           listenSignal = init?.signal;
           return new Promise<Response>(() => {});
         }
