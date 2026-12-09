@@ -89,9 +89,11 @@ export function AgentSidePanelTrigger() {
           <span>Ask</span>
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">
-        Ask MCPJam ({SHORTCUT_LABEL})
-      </TooltipContent>
+      {!flying && (
+        <TooltipContent side="bottom">
+          Ask MCPJam ({SHORTCUT_LABEL})
+        </TooltipContent>
+      )}
     </Tooltip>
   );
 }
