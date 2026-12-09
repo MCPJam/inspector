@@ -434,8 +434,13 @@ export function useConformanceRun({
             return;
           }
           if (!message.code) return;
-          const { code, state, iss, codeParameterCount } = message;
-          void handleOAuthCallback(sessionId, { code, state: state ?? undefined, iss, codeParameterCount }, runToken, serverName);
+          const { code, state, iss, codeParameterCount, stateParameterCount } = message;
+          void handleOAuthCallback(
+            sessionId,
+            { code, state: state ?? undefined, iss, codeParameterCount, stateParameterCount },
+            runToken,
+            serverName,
+          );
         },
       });
       const popup = handoff.popup;
