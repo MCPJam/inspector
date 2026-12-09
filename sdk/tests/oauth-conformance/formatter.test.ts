@@ -321,6 +321,9 @@ describe("OAuth conformance suite human formatter", () => {
 
     const singleOutput = formatOAuthConformanceHuman(flow);
     expect(singleOutput).toContain("OAuth conformance: PASSED");
+    expect(singleOutput).toContain(
+      "Steps: 0 passed steps, 0 failed steps, 0 skipped steps, 1 unscored failure",
+    );
     expect(singleOutput).not.toContain("\nFailure\n");
     expect(singleOutput).toContain("\nUnscored failures\n");
     expect(singleOutput).toContain(httpsFailure.error!.message);

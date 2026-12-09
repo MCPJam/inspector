@@ -206,13 +206,18 @@ function extractEvidence(details: unknown): string | undefined {
 
 function countStatuses(result: ConformanceResult): string {
   const passed = result.steps.filter((step) => step.status === "passed").length;
-  const failed = result.steps.filter((step) => step.status === "failed").length;
+  const failures = result.steps.filter((step) => step.status === "failed");
+  const unscored = failures.filter((step) => PENDING_CHECK_IDS.has(step.step)).length;
+  const failed = failures.length - unscored;
   const skipped = result.steps.filter((step) => step.status === "skipped").length;
 
   return [
     pluralize(passed, "passed step", "passed steps"),
     pluralize(failed, "failed step", "failed steps"),
     pluralize(skipped, "skipped step", "skipped steps"),
+    ...(unscored > 0
+      ? [pluralize(unscored, "unscored failure", "unscored failures")]
+      : []),
   ].join(", ");
 }
 
