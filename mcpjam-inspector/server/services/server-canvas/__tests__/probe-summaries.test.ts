@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  MCP_TASKS_TOOL_CHECK_IDS,
+  isTasksToolCheck,
   checkIntrusiveness,
   type ProbeMcpServerResult,
 } from "@mcpjam/sdk";
@@ -196,7 +196,8 @@ describe("conformance probe checks", () => {
       expect(checkIntrusiveness(`protocol:${id}`)).toBe("side-effecting");
     }
     for (const id of PROBE_CHECKS.tasksProbe) {
-      expect(MCP_TASKS_TOOL_CHECK_IDS).toContain(id);
+      // Also true for a check behind the conformance-new-checks flag.
+      expect(isTasksToolCheck(id)).toBe(true);
       expect(checkIntrusiveness(`tasks:${id}`)).toBe("side-effecting");
     }
   });
