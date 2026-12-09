@@ -88,12 +88,13 @@ describe("S092: at most one state in the OAuth authorization response", () => {
         status,
         pending: true,
       });
-      // Every unscored OAuth row in the run counts as pending (S091 and S092
-      // both read the callback).
+      // Stamped rows (S091, S092), plus audit-106, which is always unscored.
       expect(report.score?.pending).toBe(
-        result.steps.filter((step) => step.pending).length,
+        result.steps.filter(
+          (step) =>
+            step.pending || step.step === "oauth_token_validated_before_processing",
+        ).length,
       );
-      expect(report.score?.pending).toBeGreaterThanOrEqual(1);
       expect(wire[0]).toMatchObject({
         path: "/mcp",
         method: "POST",

@@ -1,5 +1,6 @@
 import {
   matchesReleaseBotToken,
+  parseBotDispatch,
   authorizeReleaseMessage
 } from "@/lib/bot-release";
 import { performReleaseDispatch } from "@/lib/perform-release-dispatch";
@@ -56,13 +57,17 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
-  if (!body || Object.keys(body).length !== 1 || typeof body.ts !== "string")
+  const dispatch = parseBotDispatch(body);
+  if (!dispatch)
     return Response.json(
-      { error: "Send only the original Slack message timestamp." },
+      {
+        error:
+          "Expected an original Slack timestamp, a release action and optional skipVerification."
+      },
       { status: 400 }
     );
   const auth = await authorizeReleaseMessage(
-    body.ts,
+    dispatch,
     config,
     async (action) =>
       action === "none" ||
@@ -77,6 +82,6 @@ export async function POST(request: Request) {
   return performReleaseDispatch(auth.inputs, "Release bot", {
     slack_user: auth.user,
     slack_channel: config.channel,
-    slack_ts: body.ts
+    slack_ts: dispatch.ts
   });
 }

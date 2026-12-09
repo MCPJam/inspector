@@ -13,6 +13,7 @@ import {
   type ConformanceScore,
 } from "./conformance-score.js";
 import { deepJsonSafe } from "./json-safe.js";
+import { OAUTH_TOKEN_VALIDATION_CHECK_ID } from "./oauth-conformance/types.js";
 import { readinessAdvisoryFields } from "./conformance-report-advisories.js";
 import { redactForTelemetry } from "./telemetry-redaction.js";
 import type { ConformanceProfileStamp } from "./conformance-profile.js";
@@ -725,10 +726,15 @@ function createOAuthReport(
   result: OAuthConformanceResult | OAuthConformanceSuiteResult,
   options?: OAuthReportOptions
 ): ConformanceReport {
-  const unscoredIds = new Set(scorableOAuthIds(options?.oauthUnscoredCheckIds));
-  const scoreOptions = { unscoredCheckIds: options?.oauthUnscoredCheckIds };
+  const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds);
+  // The caller's own picks only: a pending row (S091) and audit-106 are
+  // already out of the runner's verdict, so they are not caller exclusions.
+  const callerIds = new Set(unscoredCheckIds);
   const hasCallerExclusions = (flow: OAuthConformanceResult) =>
-    flow.steps.some((step) => !step.pending && unscoredIds.has(step.step));
+    flow.steps.some((step) => !step.pending && callerIds.has(step.step));
+  const unscoredIds = new Set(unscoredCheckIds);
+  unscoredIds.add(OAUTH_TOKEN_VALIDATION_CHECK_ID);
+  const scoreOptions = { unscoredCheckIds };
   if ("results" in result) {
     const scores = result.results.map((entry) =>
       scoreFromOAuthResult(entry, scoreOptions)

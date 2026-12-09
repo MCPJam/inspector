@@ -100,6 +100,7 @@ export const MCP_CHECK_IDS = [
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
+  "modern-param-header-mismatch",
   "modern-param-header-missing-rejected",
   "modern-param-header-not-expected-when-absent",
   "progress-values-increase",

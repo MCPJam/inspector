@@ -14,6 +14,7 @@ export function matchesReleaseBotToken(header: string | null, hash?: string) {
 }
 
 interface SlackMessage {
+  thread_ts?: string;
   user?: string;
   ts?: string;
   text?: string;
@@ -58,45 +59,69 @@ async function slack(
   return res.json();
 }
 
-function actionFromMessage(text: string, botUser: string): DispatchRequest | null {
-  const mention = "<@" + botUser + "> ";
-  if (!text.startsWith(mention)) return null;
-  const command = text.slice(mention.length).trim().toLowerCase();
-  const match =
-    /^(start release|retry release|promote mcp)( skip verification)?$/.exec(
-      command
-    );
-  if (!match) return null;
-  const promote = match[1] === "promote mcp";
-  if (promote && match[2]) return null;
-  return {
-    action: promote
-      ? "none"
-      : match[1] === "start release"
-        ? "start"
-        : "publish",
+interface BotDispatch {
+  ts: string;
+  inputs: DispatchRequest;
+}
+
+export function parseBotDispatch(body: unknown): BotDispatch | null {
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Object.keys(body).some(
+      (key) => !["ts", "action", "skipVerification"].includes(key)
+    ) ||
+    !("ts" in body) ||
+    typeof body.ts !== "string" ||
+    !/^\d{10}\.\d{6}$/.test(body.ts) ||
+    !("action" in body)
+  )
+    return null;
+  const { ts, action } = body;
+  if (action !== "start" && action !== "retry" && action !== "promote")
+    return null;
+  const skip = "skipVerification" in body ? body.skipVerification : false;
+  if (typeof skip !== "boolean" || (skip && action === "promote")) return null;
+  const workflowAction = {
+    start: "start",
+    retry: "publish",
+    promote: "none"
+  } as const;
+  const promote = action === "promote";
+  const inputs: DispatchRequest = {
+    action: workflowAction[action],
     deploy_backend_prod: !promote,
     deploy_webapp: !promote,
     deploy_mcp_production: promote,
-    skip_verify: Boolean(match[2])
+    skip_verify: skip
   };
+  return { ts, inputs };
 }
 
 type Authorization =
   | { user: string; inputs: DispatchRequest }
   | { error: string; status: number };
 
+function isOriginalOperatorMessage(
+  message: SlackMessage,
+  operators: string[]
+): message is SlackMessage & { user: string } {
+  return (
+    !!message.user &&
+    operators.includes(message.user) &&
+    !message.edited &&
+    !message.subtype &&
+    !message.bot_id &&
+    !message.app_id
+  );
+}
+
 export async function authorizeReleaseMessage(
-  ts: unknown,
+  { ts, inputs }: BotDispatch,
   settings: BotSettings,
   available: (action: DispatchRequest["action"]) => Promise<boolean>,
   callSlack = slack
 ): Promise<Authorization> {
-  if (typeof ts !== "string" || !/^\d{10}\.\d{6}$/.test(ts))
-    return {
-      status: 400,
-      error: "Expected the timestamp of the original Slack message."
-    };
   const age = Date.now() / 1000 - Number(ts);
   if (age < 0 || age > 600)
     return {
@@ -115,25 +140,48 @@ export async function authorizeReleaseMessage(
     item.channel !== settings.channel ||
     !m ||
     m.ts !== ts ||
-    m.edited ||
-    m.subtype ||
-    m.bot_id ||
-    m.app_id ||
-    !m.user ||
-    !settings.operators.includes(m.user)
+    !isOriginalOperatorMessage(m, settings.operators)
   )
     return {
       status: 403,
       error:
         "An original message from a release operator in the configured channel is required."
     };
-  const inputs = actionFromMessage(m.text ?? "", settings.botUser);
-  if (!inputs)
-    return {
-      status: 403,
-      error:
-        "The original message must mention the release bot and name one release command."
-    };
+  const mention = "<@" + settings.botUser + ">";
+  if (!m.text?.includes(mention)) {
+    // Slack replies can address the bot through the thread without repeating its mention.
+    const parentTs = m.thread_ts;
+    if (!parentTs || parentTs === ts)
+      return {
+        status: 403,
+        error: "The request must be addressed to the release bot."
+      };
+    const parent = await callSlack(
+      "reactions.get",
+      settings.slackToken,
+      new URLSearchParams({ channel: settings.channel, timestamp: parentTs })
+    );
+    const root = parent.message;
+    const botStartedThread = root?.user === settings.botUser && root.bot_id;
+    const operatorAddressedBot =
+      root &&
+      isOriginalOperatorMessage(root, settings.operators) &&
+      root.text?.includes(mention);
+    if (
+      !parent.ok ||
+      parent.type !== "message" ||
+      parent.channel !== settings.channel ||
+      !root ||
+      root.ts !== parentTs ||
+      root.edited ||
+      !(botStartedThread || operatorAddressedBot)
+    ) {
+      return {
+        status: 403,
+        error: "This thread is not addressed to the release bot."
+      };
+    }
+  }
   if (!(await available(inputs.action)))
     return {
       status: 409,

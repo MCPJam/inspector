@@ -39,7 +39,7 @@ import {
 import { reportRouteFailure, readRequestJson } from "../../utils/route-error-report.js";
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
 import { deliveredCredentialBinding } from "../../utils/delivered-oauth-credential.js";
-import { mockTransportOf } from "../../utils/mock-servers.js";
+import { mockSignInAddressOf, mockTransportOf } from "../../utils/mock-servers.js";
 
 const conformance = new Hono();
 
@@ -382,7 +382,11 @@ conformance.post("/oauth/start", async (c) => {
     }
 
     assertHttpSupported("oauth", resolved.config);
-    const http = toHttpResolved(resolved.config as HttpServerConfig);
+    // A mock with sign-in is graded at its hosted address with no credential.
+    const signInAddress = mockSignInAddressOf(resolved.config);
+    const http = signInAddress
+      ? { serverUrl: signInAddress, customHeaders: undefined, credentialBinding: undefined }
+      : toHttpResolved(resolved.config as HttpServerConfig);
 
     if (!callbackOrigin) {
       return c.json(
