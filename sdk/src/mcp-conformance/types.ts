@@ -131,6 +131,7 @@ export const MCP_CHECK_IDS = [
   "modern-stream-notifications-relate-to-request",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-no-requests-on-listen-stream",
   // The one check whose subject is the RUN rather than a probe of its own: it
   // sends nothing and grades every message the other families made the server
   // say against the revision's published JSON Schema. Both eras: each revision

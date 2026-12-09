@@ -381,6 +381,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
+  "modern-no-requests-on-listen-stream": {
+    title: "No Server Requests On Subscription Streams",
+    description:
+      "A subscriptions/listen stream carries notifications and its closing result, never a request from the server.",
+  },
   "wire-schema-valid": {
     title: "Wire Schema Valid",
     description:

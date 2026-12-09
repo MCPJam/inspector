@@ -83,7 +83,8 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
  *     were removed from the 2026 wire (a modern server answers -32601), so on
  *     a modern run they are era-skipped and `modern-client-handshake` /
  *     `modern-removed-methods-not-found` carry the equivalent evidence.
- *   - The three `modern-subscription-*` checks are modern-only for the
+ *   - The `modern-subscription-*` checks and
+ *     `modern-no-requests-on-listen-stream` are modern-only for the
  *     strongest possible reason: `subscriptions/listen` does not exist on the
  *     2025 wire at all, so there is nothing for them to assert on a legacy
  *     run. They observe ONE real listen stream (see `raw-listen.ts`) and skip
@@ -175,6 +176,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-stream-notifications-relate-to-request": ["modern"],
   "modern-subscription-ack-precedes-notifications": ["modern"],
   "modern-subscription-filter-and-tagging": ["modern"],
+  "modern-no-requests-on-listen-stream": ["modern"],
   "wire-schema-valid": ["legacy", "modern"],
 } as const satisfies Record<MCPCheckId, MCPCheckEras>;
 

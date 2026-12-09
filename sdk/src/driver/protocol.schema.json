@@ -10130,6 +10130,7 @@
                             "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
+                            "modern-no-requests-on-listen-stream",
                             "wire-schema-valid"
                           ]
                         },
@@ -10408,6 +10409,7 @@
                         "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
+                        "modern-no-requests-on-listen-stream",
                         "wire-schema-valid"
                       ]
                     },
@@ -17183,6 +17185,7 @@
                             "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
+                            "modern-no-requests-on-listen-stream",
                             "wire-schema-valid"
                           ]
                         },
@@ -17461,6 +17464,7 @@
                         "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
+                        "modern-no-requests-on-listen-stream",
                         "wire-schema-valid"
                       ]
                     },
@@ -17606,6 +17610,7 @@
                               "modern-stream-notifications-relate-to-request",
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
+                              "modern-no-requests-on-listen-stream",
                               "wire-schema-valid"
                             ]
                           },
@@ -17884,6 +17889,7 @@
                           "modern-stream-notifications-relate-to-request",
                           "modern-subscription-ack-precedes-notifications",
                           "modern-subscription-filter-and-tagging",
+                          "modern-no-requests-on-listen-stream",
                           "wire-schema-valid"
                         ]
                       },
@@ -18103,6 +18109,7 @@
                         "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
+                        "modern-no-requests-on-listen-stream",
                         "wire-schema-valid"
                       ]
                     },
@@ -18381,6 +18388,7 @@
                     "modern-stream-notifications-relate-to-request",
                     "modern-subscription-ack-precedes-notifications",
                     "modern-subscription-filter-and-tagging",
+                    "modern-no-requests-on-listen-stream",
                     "wire-schema-valid"
                   ]
                 },
