@@ -14,7 +14,7 @@ import { logger } from "../../utils/logger.js";
 import { readJsonObjectBody } from "./adapter.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
 import { v1Resource } from "./envelope.js";
-import { bearerOf, createConvexClient, fn, readMock, readRealServer, saved } from "./mock-server-io.js";
+import { bearerOf, createConvexClient, fn, readMock, readRealServer, saved, withRealServer } from "./mock-server-io.js";
 import { patchBody, patchMock, refreshBody, refreshMock } from "./mock-server-edits.js";
 import { assertLiveCallsAllowed, refuseLiveCallsAtCreate } from "./mock-live-calls.js";
 import { readMockPage, readQuery, writeSummary } from "./mock-server-reads.js";
@@ -78,18 +78,18 @@ mockServers.post("/projects/:projectId/mock-servers", async (c) => {
   refuseLiveCallsAtCreate(first.definition);
   // The base's listing is captured now and saved with the version, so a mock
   // can list it later while forwarding is blocked, without contacting the base.
-  const real = body.serverId ? await readRealServer(c, projectId, body.serverId) : undefined;
+  // So is its sign-in, unless the request sends `"auth": null`.
+  const real = body.serverId
+    ? await readRealServer(c, projectId, body.serverId, { signIn: body.definition.auth !== null })
+    : undefined;
   const discoveryJson = real ? discoveryOf(real) : undefined;
-  // `auth.tools` may name the base's tools, known only now. They are checked
-  // against the listing saved with the version, as a later save is; with none
-  // saved (too large), each name stays unchecked and says so.
-  const { definition, warnings } =
-    real && discoveryJson && first.definition.auth?.tools
-      ? validatedDefinition(
-          input,
-          real.tools.map((tool) => tool.name),
-        )
-      : first;
+  const { definition, warnings, anonymousListingJson } = withRealServer(
+    input,
+    first,
+    real,
+    "auth" in body.definition,
+    discoveryJson !== undefined,
+  );
   assertCallable(definition, real?.tools);
   let created: { mockId: string; version: number; contentHash: string; created: boolean; loosened?: PlatformMockLoosened[] };
   try {
@@ -99,6 +99,7 @@ mockServers.post("/projects/:projectId/mock-servers", async (c) => {
       name: body.name,
       definitionJson: JSON.stringify(definition),
       ...(discoveryJson ? { discoveryJson } : {}),
+      ...(anonymousListingJson ? { anonymousListingJson } : {}),
     });
   } catch (error) {
     throw translateMockWriteError(error);
