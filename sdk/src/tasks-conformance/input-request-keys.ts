@@ -420,12 +420,14 @@ function uniqueResult(
   const id = INPUT_KEYS_UNIQUE_ID;
   const { swapped, reused } = observation.findings;
   if (context.wire === "extension" && (swapped || reused)) {
-    // A new request right after the answer is one event the two rules both
-    // name; say it once.
+    // A new request under one key right after its answer is one event the
+    // two rules both name; say it once.
+    const sameEvent =
+      swapped?.afterAnswer === true &&
+      reused?.how === "new-request" &&
+      reused.key === swapped.key;
     const problems = [
-      ...(swapped && !(reused && swapped.afterAnswer)
-        ? [swappedMessage(swapped)]
-        : []),
+      ...(swapped && !sameEvent ? [swappedMessage(swapped)] : []),
       ...(reused ? [reusedMessage(reused)] : []),
     ];
     return failed(id, Date.now() - startedAt, problems.join(". Also, "), {

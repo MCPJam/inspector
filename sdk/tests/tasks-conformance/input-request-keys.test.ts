@@ -550,6 +550,24 @@ describe("tasks-input-request-keys-unique", () => {
     expect(entry?.error?.message).not.toContain("Also,");
   });
 
+  it("names both problems when one answered key comes back and another holds a new request", async () => {
+    const COLOR = { method: "elicitation/create", params: { mode: "form", message: "Which color?", requestedSchema: { type: "object", properties: { color: { type: "string" } } } } };
+    const SHADE = { ...COLOR, params: { ...COLOR.params, message: "Which shade?" } };
+    const both = { inputResponses: { ...ANSWER, color: { action: "accept", content: { color: "red" } } } };
+    const phases: TaskPhase[] = [
+      { status: "input_required", inputRequests: { ...FIRST, color: COLOR }, awaitInputKeys: ["name", "color"], pollIntervalMs: 5 },
+      WORKING,
+      // `name` is back with the same request; `color` holds another one.
+      { status: "input_required", pollIntervalMs: 5, polls: 1_000, extra: { inputRequests: { ...FIRST, color: SHADE } } },
+      DONE,
+    ];
+    const entry = await result(phases, both);
+    expect(grade(entry)).toBe("failed");
+    expect(entry?.error?.message).toContain('key "color" held two different requests');
+    expect(entry?.error?.message).toContain('Also, key "name" came back');
+    expect(entry?.details).toMatchObject({ swapped: { key: "color" }, reused: { key: "name" } });
+  });
+
   it("W2: could not run when the server refuses the answer", async () => {
     const entry = await result(defaultTaskPhases(), answers, { rejectUpdateWithInvalidParams: true });
     expect(grade(entry)).toBe("could-not-run");
