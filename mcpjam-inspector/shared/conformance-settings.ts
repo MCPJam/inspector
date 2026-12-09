@@ -38,6 +38,7 @@ import {
   type MCPTasksToolCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
+import { uiToolResultCheckRuns } from "./conformance-apps-probe";
 import {
   EVERY_TASKS_TOOL_CHECK_ID,
   shownTasksToolCheckIds,
@@ -127,6 +128,11 @@ export interface ConformanceProbes {
    * like `loggingCapabilityProbe`.
    */
   insufficientScopeProbe?: InsufficientScopeProbe;
+  /**
+   * The UI tool the Apps check `ui-tool-result-content-present` calls. Saved
+   * with the server.
+   */
+  uiToolResultProbe?: ConformanceProbe;
 }
 
 /** A tool, plus the scope to leave out of the token before calling it. */
@@ -247,6 +253,7 @@ export type ConformanceProbeKey = Exclude<
   | OwnInputProbeKey
   | "promptOverrides"
   | "insufficientScopeProbe"
+  | "uiToolResultProbe"
 >;
 
 export const PROBE_KEYS = [
@@ -698,6 +705,8 @@ export function probesAfterRun(
   // OAuth runs every check as one flow: the suite's choice is kept if it ran.
   const scopeProbe = (picked?.oauth === false ? saved : draft)
     .insufficientScopeProbe;
+  const uiToolProbe = (uiToolResultCheckRuns(picked?.apps) ? draft : saved)
+    .uiToolResultProbe;
   return {
     ...Object.fromEntries(
       PROBE_KEYS.flatMap((key) => {
@@ -719,6 +728,7 @@ export function probesAfterRun(
       ? { promptOverrides }
       : {}),
     ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
+    ...(uiToolProbe ? { uiToolResultProbe: uiToolProbe } : {}),
   } as ConformanceProbes;
 }
 

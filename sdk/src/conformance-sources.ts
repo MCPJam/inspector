@@ -121,6 +121,10 @@ export const PROTOCOL_CHECK_SOURCES = {
   "notification-post-accepted": {
     legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
   },
+  "notification-refusal-http-error": {
+    legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
+    modern: `${MODERN_STREAMABLE_HTTP}#sending-messages`,
+  },
   "get-stream-or-405": {
     legacy: `${LEGACY_TRANSPORTS}#listening-for-messages-from-the-server`,
   },
@@ -258,6 +262,7 @@ export const APPS_CHECK_SOURCES = {
   "ui-resource-mime-type-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-meta-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
+  "ui-tool-result-content-present": everyEra(`${APPS_SPEC}#server-behavior`),
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckSource>;
 
 /**
@@ -365,6 +370,9 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_resource_metadata_challenge: {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
+  },
+  oauth_iss_advertised_when_sent: {
+    modern: `${MODERN_AUTHORIZATION}#authorization-response-validation`,
   },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
