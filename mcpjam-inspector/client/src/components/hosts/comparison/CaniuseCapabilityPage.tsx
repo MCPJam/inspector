@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { ArrowUpRight, ChevronDown, ChevronRight, FlaskConical } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
@@ -13,9 +13,9 @@ import {
   buildCaniuseCapabilityPath,
   CANIUSE_EXTENSIONS,
   caniuseFieldHasPresetData,
+  caniuseFieldsWithData,
   getCaniuseCapabilityBySlug,
   getCaniuseCapabilityForField,
-  publicCaniuseFieldsWithData,
   sortCaniusePresetHosts,
   type CaniuseCapability,
 } from "./caniuse-capability-catalog";
@@ -46,24 +46,20 @@ const EXTENSIONS = [
   extensionFieldId("skills"),
   extensionFieldId("events"),
   extensionFieldId("client-credentials"),
-  "capabilities.skillsExtension",
-  "eventsDeliveryModes",
 ];
 const EVENTS_PROPOSAL =
   "https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/28ec35e905daa241f019981e2836b4a02f1c0368/docs/design-sketch-proposal.md";
 const SKILLS_SPEC =
   "https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2640";
 const SOURCES: Record<string, string> = {
-  eventsDeliveryModes: EVENTS_PROPOSAL,
   [extensionFieldId("events")]: EVENTS_PROPOSAL,
   [extensionFieldId("tasks")]:
     "https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2663",
   "capabilities.uiExtension":
     "https://modelcontextprotocol.io/extensions/apps/overview",
-  "capabilities.skillsExtension": SKILLS_SPEC,
   [extensionFieldId("skills")]: SKILLS_SPEC,
 };
-const PROPOSALS = new Set(["eventsDeliveryModes", extensionFieldId("events")]);
+const PROPOSALS = new Set([extensionFieldId("events")]);
 const EXTENSION_IDS = new Set(CANIUSE_EXTENSIONS.map(({ field }) => field.id));
 
 function groupCapability({ field }: CaniuseCapability) {
@@ -102,11 +98,10 @@ export function CaniuseCapabilityPage({
     [hosts, subjects],
   );
   const capabilities = useMemo(() => {
-    const entries = publicCaniuseFieldsWithData(subjects).flatMap((field) => {
+    return caniuseFieldsWithData(subjects).flatMap((field) => {
       const capability = getCaniuseCapabilityForField(field);
       return capability ? [capability] : [];
     });
-    return [...entries, ...CANIUSE_EXTENSIONS];
   }, [subjects]);
   const resolved = getCaniuseCapabilityBySlug(capabilitySlug);
   const capability =
@@ -186,6 +181,14 @@ export function CaniuseCapabilityPage({
         }))
         .filter(({ entries }) => entries.length > 0)
     : groups;
+
+  // An old link to a row a probe row replaced (`/capabilities/event-delivery`)
+  // lands on that probe row, under the probe row's own address.
+  if (capability && capabilitySlug && capability.slug !== capabilitySlug) {
+    return (
+      <Navigate to={buildCaniuseCapabilityPath(capability.slug)} replace />
+    );
+  }
 
   return (
     <CaniuseSite current="capabilities">
