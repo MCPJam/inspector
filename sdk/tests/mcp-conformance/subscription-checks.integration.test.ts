@@ -1,6 +1,8 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
+import { missingInputMessage } from "../../src/conformance-input.js";
+import { LOGIN_NEEDED_MESSAGE } from "../../src/conformance-login.js";
 import { scoreFromProtocolResult } from "../../src/conformance-score.js";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
@@ -542,6 +544,18 @@ describe("S493 no server requests on the listen stream", () => {
     expect(check.status).toBe("skipped");
     expect(check.skipReason).toBe("could-not-run");
     expect(check.error?.message).toContain("fetch failed");
+  });
+
+  it("names a 401 stream carrying an error as a login gap", async () => {
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("unauthorized-error-on-stream")
+    );
+    const result = await runSubscriptionChecks(serverUrl);
+    const check = byId(result.checks, NO_REQUESTS);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+    expect(missingInputMessage(check)).toBe(LOGIN_NEEDED_MESSAGE);
+    expect(check.details).toMatchObject({ httpStatus: 401, jsonRpcCode: -32602 });
   });
 
   it("does not pass an event stream sent with an error status", async () => {

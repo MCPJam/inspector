@@ -3009,8 +3009,11 @@ async function runNoRequestsOnListenStreamCheck(
   const requests = messages.flatMap(
     (message) => serverRequest(message, LISTEN_METHOD) ?? []
   );
+  // The status lets the runner name a 401 as a login gap.
   const details = {
-    ...(observation ? observationDetails(observation) : {}),
+    ...(observation
+      ? { ...observationDetails(observation), httpStatus: observation.status }
+      : {}),
     ...(probe.kind === "unavailable" ? probe.details : {}),
     serverRequests: requests,
   };
@@ -3060,7 +3063,7 @@ async function runNoRequestsOnListenStreamCheck(
     return couldNotRunResult(
       meta,
       `The server answered ${LISTEN_METHOD} with HTTP ${status}, so no subscription was opened to check`,
-      { ...details, httpStatus: status }
+      details
     );
   }
   return passedResult(meta, Date.now() - startedAt, details);

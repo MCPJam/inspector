@@ -251,6 +251,8 @@ export type MisbehavingSubscriptionMode =
   | "method-not-found-on-stream"
   /** Opens an SSE stream whose only event is a -32602 error, then closes. */
   | "invalid-params-on-stream"
+  /** As `invalid-params-on-stream`, but sent with HTTP 401. */
+  | "unauthorized-error-on-stream"
   /** Answers with HTTP 503, an event-stream content type and an empty body. */
   | "error-status-stream";
 
@@ -339,7 +341,8 @@ export function createMisbehavingSubscriptionHandler(
     }
     if (
       mode === "method-not-found-on-stream" ||
-      mode === "invalid-params-on-stream"
+      mode === "invalid-params-on-stream" ||
+      mode === "unauthorized-error-on-stream"
     ) {
       const error =
         mode === "method-not-found-on-stream"
@@ -347,7 +350,10 @@ export function createMisbehavingSubscriptionHandler(
           : { code: -32602, message: "Invalid params" };
       return new Response(
         sseFrame({ jsonrpc: "2.0", id: subscriptionId, error }),
-        { status: 200, headers: { "Content-Type": "text/event-stream" } }
+        {
+          status: mode === "unauthorized-error-on-stream" ? 401 : 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }
       );
     }
     if (mode === "error-status-stream") {
