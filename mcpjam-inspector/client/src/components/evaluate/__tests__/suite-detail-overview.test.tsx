@@ -1740,6 +1740,7 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
         disabledProviders: [],
         organizationId: "org-eval",
         serverName: (ref) => ref,
+        outOfCreditsReason: "Out of MCPJam credits · resets in 59m",
       });
       try {
         renderSuitePage({

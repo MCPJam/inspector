@@ -187,8 +187,18 @@ export function selectReviewTargets(
 
 export function SuiteRunReview(props: SuiteRunReviewProps) {
   const projectId = props.projectId ?? props.suite.projectId;
+  // Configured runs check credits for the targets selected in the sheet.
+  const configuredDisabledReason = props.disabledReason?.startsWith(
+    OUT_OF_CREDITS_LABEL,
+  )
+    ? undefined
+    : props.disabledReason;
   return projectId ? (
-    <ConfiguredSuiteRunReview {...props} projectId={projectId} />
+    <ConfiguredSuiteRunReview
+      {...props}
+      projectId={projectId}
+      disabledReason={configuredDisabledReason}
+    />
   ) : (
     <SuiteRunReviewContent {...props} />
   );
@@ -309,10 +319,8 @@ export function SuiteRunReviewContent({
   );
   const disabledReason =
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
-  // The overview and preflight may see different credit states while loading.
-  const canRecoverCredits = blockedReason
-    ? blockedReason.startsWith(OUT_OF_CREDITS_LABEL)
-    : Boolean(scopedPreflight?.outOfCreditsReason);
+  const hasOtherBlocker =
+    blockedReason && !blockedReason.startsWith(OUT_OF_CREDITS_LABEL);
   const launchBlocked =
     Boolean(disabledReason) ||
     matrix?.needsModelChoice === true ||
@@ -698,8 +706,9 @@ export function SuiteRunReviewContent({
               </p>
             )}
           <div className="flex flex-wrap gap-2">
-            {canRecoverCredits &&
-              scopedPreflight?.organizationId &&
+            {!hasOtherBlocker &&
+              scopedPreflight?.outOfCreditsReason &&
+              scopedPreflight.organizationId &&
               !starting && (
                 <CreditRecoveryButton
                   organizationId={scopedPreflight.organizationId}
