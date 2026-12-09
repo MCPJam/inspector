@@ -2105,6 +2105,7 @@ contract:MAX_AGENT_STEP_TIMEOUT_MS	app-internal
 contract:MAX_ANALYTICS_SLICES	not-applicable undocumented
 contract:MAX_BATCH_CREATE_CASES	app-internal
 contract:MAX_CASE_ASSERTIONS	not-applicable undocumented
+contract:MAX_CHECKED_SCHEMA_BYTES	app-internal
 contract:MAX_CODE_EVALUATORS	not-applicable undocumented
 contract:MAX_CODE_SCRIPTS_TOTAL_BYTES	not-applicable undocumented
 contract:MAX_CODE_SCRIPT_BYTES	app-internal
@@ -2523,6 +2524,7 @@ contract:iterationErrorScoreDefinition	app-internal
 contract:iterationErrorScoreResult	app-internal
 contract:iterationStatusSchema	not-applicable undocumented
 contract:journeyRunVerdictSummarySchema	not-applicable undocumented
+contract:jsonBytesWithin	app-internal
 contract:judgeCriterionSchema	not-applicable undocumented
 contract:judgeRubricSchema	app-internal
 contract:latencyMeanMs	app-internal
