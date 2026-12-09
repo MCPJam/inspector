@@ -20,6 +20,7 @@ const STORED_PROBE_KEYS = [
   "serverRequestsProbe",
   "inputRequestKeysProbe",
   "insufficientScopeProbe",
+  "uiToolResultProbe",
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -58,7 +59,11 @@ export function encodeStoredProbes(
     const probe = inputs[key];
     if (!probe) continue;
     // The backend refuses a blank tool: a scope typed alone stays unsaved.
-    if (key === "insufficientScopeProbe" && !probe.toolName.trim()) continue;
+    if (
+      (key === "insufficientScopeProbe" || key === "uiToolResultProbe") &&
+      !probe.toolName.trim()
+    )
+      continue;
     const { arguments: args, inputResponses, ...fields } = probe;
     stored[key] = {
       ...fields,

@@ -269,6 +269,7 @@ export const APPS_CHECK_SOURCES = {
   "ui-resource-mime-type-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-meta-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
+  "ui-tool-result-content-present": everyEra(`${APPS_SPEC}#server-behavior`),
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckSource>;
 
 /**

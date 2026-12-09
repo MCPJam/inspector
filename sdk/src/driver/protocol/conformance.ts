@@ -368,7 +368,8 @@ type _RunSuiteKeys = [
     KeysCovered<
       NonNullable<z.infer<typeof runConformanceConfig>["apps"]>,
       NonNullable<RunConformanceConfig["apps"]>,
-      SuiteOmitted
+      // Not carried while its only check is behind the new-checks flag.
+      SuiteOmitted | "fixtures"
     >
   >,
   Expect<

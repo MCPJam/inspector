@@ -29,6 +29,7 @@ import {
 } from "../shared/conformance";
 import { requestNewChecks, schemaByNewChecks } from "../shared/conformance-new-checks";
 import {
+  appsToolCall,
   conformanceInputResponsesSchema,
   conformanceProbeFields,
   oauthInsufficientScopeProbeSchema,
@@ -221,6 +222,7 @@ const appsSchema = schemaByNewChecks((fields) => z.object({
   serverId: z.string().min(1),
   /** Run only these checks, as picked before Run; absent ⇒ all of them. */
   checkIds: fields.appsCheckIds,
+  ...appsToolCall.fields,
 }));
 
 conformance.post("/apps", async (c) => {
@@ -259,6 +261,7 @@ conformance.post("/apps", async (c) => {
       protocolVersion: parsed.data.protocolVersion,
       ...(parsed.data.checkIds ? { checkIds: parsed.data.checkIds } : {}),
       newChecks,
+      ...appsToolCall.fixturesFrom(parsed.data),
     });
     return c.json({ success: true, result });
   } catch (error) {

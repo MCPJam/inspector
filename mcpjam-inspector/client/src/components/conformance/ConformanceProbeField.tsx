@@ -35,6 +35,7 @@ import {
 } from "@/lib/host-compat/use-host-compat";
 import { ConformanceToolArgs } from "./ConformanceToolArgs";
 import { acceptsEmptyToolArguments } from "./conformance-tool-input";
+import { linksUiResource } from "@/shared/conformance-apps-probe";
 import { OWN_INPUT_PROBES } from "@/shared/conformance-own-input-probes";
 import {
   LOGGING_CAPABILITY_CHECK,
@@ -100,6 +101,8 @@ interface ToolOption {
   /** Legacy task tools the runner can pick without a manual selection. */
   taskSupport?: "required" | "optional";
   inputSchema?: Record<string, unknown>;
+  /** Links a UI resource: the tools the Apps tool-call check can grade. */
+  linksUi?: boolean;
 }
 
 /** Read-only tools first: they are the likeliest safe choice. */
@@ -146,6 +149,7 @@ export function useProbeTools(server: ServerWithName | null): ProbeTools {
         argProperties: tool.inputSchema?.properties,
         inputSchema: tool.inputSchema,
         hasOutputSchema: tool.outputSchema !== undefined,
+        linksUi: linksUiResource(tool._meta),
         taskSupport:
           taskSupport === "required" || taskSupport === "optional"
             ? taskSupport
@@ -537,6 +541,7 @@ function sameArguments(
  */
 export function CheckToolField({
   probeKey,
+  copy,
   tools,
   inherited,
   override,
@@ -548,8 +553,11 @@ export function CheckToolField({
   onOverrideChange,
   onInheritedChange,
   onValidChange,
-}: {
-  probeKey: ConformanceProbeKey;
+}: (
+  | { probeKey: ConformanceProbeKey; copy?: never }
+  // A check outside the protocol and Tasks probes brings its own words.
+  | { probeKey?: never; copy: ProbeCopy }
+) & {
   tools: ProbeTools;
   inherited: ConformanceProbe | undefined;
   override: ConformanceProbe | undefined;
@@ -622,7 +630,7 @@ export function CheckToolField({
       ) : null}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       <ConformanceProbeField
-        probeKey={probeKey}
+        {...(copy ? { copy } : { probeKey: probeKey! })}
         tools={tools}
         probe={effective}
         onChange={change}

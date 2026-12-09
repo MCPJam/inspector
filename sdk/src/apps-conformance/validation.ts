@@ -50,6 +50,35 @@ function normalizeCheckIds(
   return normalized;
 }
 
+/**
+ * The operator's safe-to-call tools. A blank name or arguments that are not
+ * an object are refused, not dropped: a fixture that vanished would turn its
+ * check into a skip that reads as "the server has nothing to test".
+ */
+function normalizeFixtures(
+  fixtures: MCPAppsConformanceConfig["fixtures"],
+): NormalizedMCPAppsConformanceConfig["fixtures"] {
+  const toolCalls = (fixtures?.toolCalls ?? []).map((entry, index) => {
+    const toolName =
+      typeof entry?.toolName === "string" ? entry.toolName.trim() : "";
+    if (!toolName) {
+      throw new Error(
+        `MCP Apps conformance fixtures.toolCalls[${index}] requires a non-empty toolName`,
+      );
+    }
+    if (entry.arguments !== undefined && !isPlainObject(entry.arguments)) {
+      throw new Error(
+        `MCP Apps conformance fixtures.toolCalls[${index}].arguments must be an object`,
+      );
+    }
+    return {
+      toolName,
+      ...(entry.arguments ? { arguments: entry.arguments } : {}),
+    };
+  });
+  return { toolCalls };
+}
+
 function deriveTarget(config: MCPServerConfig): string {
   return ("url" in config ? config.url : config.command) ?? "";
 }
@@ -103,6 +132,7 @@ export function normalizeMCPAppsConformanceConfig(
   // the server config every connection is built from.
   const {
     checkIds,
+    fixtures,
     signal,
     __suppressTelemetry: _suppressTelemetry,
     __newChecks,
@@ -124,5 +154,6 @@ export function normalizeMCPAppsConformanceConfig(
     timeout: normalizedServerConfig.timeout ?? 30_000,
     ...(__newChecks === true ? { newChecks: true } : {}),
     checkIds: normalizeCheckIds(checkIds, __newChecks === true),
+    fixtures: normalizeFixtures(fixtures),
   };
 }

@@ -37,6 +37,11 @@ import {
 
 import { visibleMcpAppsCheckIds } from "../conformance-new-checks.js";
 
+import {
+  UI_TOOL_RESULT_CONTENT_CHECK,
+  callUiToolFixtures,
+} from "./ui-tool-result-content.js";
+
 export { APPS_CHECK_METADATA } from "./check-results.js";
 
 function buildCheckSelection(
@@ -227,6 +232,20 @@ export class MCPAppsConformanceTest {
           }
 
           signal?.throwIfAborted();
+          // Only the tools the caller named, and only when the check runs.
+          const uiToolCalls =
+            selectedCheckIds.has(UI_TOOL_RESULT_CONTENT_CHECK) && !toolsError
+              ? await callUiToolFixtures(
+                  manager,
+                  serverId,
+                  this.config.fixtures.toolCalls,
+                  new Set(plan.uiTools.map((tool) => tool.name)),
+                  transcript,
+                  signal
+                )
+              : [];
+
+          signal?.throwIfAborted();
           const { checks, readiness, passedAdvice, discovery } = gradeMCPApps({
             tools,
             partialToolList,
@@ -234,6 +253,8 @@ export class MCPAppsConformanceTest {
             resources,
             resourcesError,
             readOutcomes,
+            toolCallFixtures: this.config.fixtures.toolCalls,
+            uiToolCalls,
             checkIds: [...buildCheckSelection(this.config)],
             credentials: credentialsFromServerConfig(this.config.serverConfig),
           });

@@ -104,9 +104,12 @@ describe("check intrusiveness", () => {
   });
 
   it("lets the background probes grade Apps and the read-only Events checks", () => {
-    for (const id of MCP_APPS_CHECK_IDS) {
+    // The Apps check that calls a tool the user picked stays out.
+    const callsTool = "ui-tool-result-content-present";
+    for (const id of MCP_APPS_CHECK_IDS.filter((id) => id !== callsTool)) {
       expect(isBackgroundSafeCheck(`apps:${id}`)).toBe(true);
     }
+    expect(checkIntrusiveness(`apps:${callsTool}`)).toBe("side-effecting");
     expect(isBackgroundSafeCheck("events:events-capability-declared")).toBe(true);
     expect(isBackgroundSafeCheck("events:events-list-shape")).toBe(true);
     expect(isBackgroundSafeCheck("events:events-poll-null-cursor")).toBe(false);

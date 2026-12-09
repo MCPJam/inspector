@@ -29,6 +29,7 @@ import {
   submitOAuthConformanceCode,
 } from "@/lib/apis/mcp-conformance-api";
 import { deriveOAuthProfileFromServer } from "@/components/oauth/utils";
+import { appsRunOptions } from "@/shared/conformance-apps-probe";
 import {
   protocolRunOptions,
   tasksRunOptions,
@@ -672,8 +673,7 @@ export function useConformanceRun({
     if (isSelected(picked?.apps)) {
       promises.push(
         runApps(runToken, currentServer.name, {
-          checkIds: picked?.apps,
-          protocolVersion: pin === "auto" ? undefined : pin,
+          ...appsRunOptions(probes.uiToolResultProbe, picked?.apps, pin),
         }),
       );
     } else {

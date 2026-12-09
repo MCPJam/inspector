@@ -87,6 +87,29 @@ describe("conformance run version snapshot", () => {
     );
   });
 
+  it("sends the Apps UI tool with the Apps run only while its check is picked", async () => {
+    const uiToolResultProbe = { toolName: "show_chart" };
+    const { result, rerender } = renderHook(
+      ({ picked }: { picked?: string[] }) =>
+        useConformanceRun({
+          server,
+          deferOAuthAuthorization: true,
+          probes: { uiToolResultProbe },
+          selection: picked ? { apps: picked as never } : undefined,
+        }),
+      { initialProps: {} as { picked?: string[] } },
+    );
+    await act(async () => result.current.runAll());
+    expect(apps).toHaveBeenLastCalledWith(
+      "target",
+      expect.objectContaining({ uiToolResultProbe }),
+    );
+
+    rerender({ picked: ["ui-tool-metadata-valid"] });
+    await act(async () => result.current.runAll());
+    expect(apps.mock.lastCall?.[1]).not.toHaveProperty("uiToolResultProbe");
+  });
+
   it("consumes setup's resolved version only for its first run", async () => {
     const { result } = renderHook(() =>
       useConformanceRun({

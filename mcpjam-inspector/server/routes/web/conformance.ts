@@ -35,6 +35,7 @@ import {
   submitOAuthConformanceCode,
 } from "../shared/conformance";
 import {
+  appsToolCall,
   conformanceInputResponsesSchema,
   conformanceProbeFields,
   oauthInsufficientScopeProbeSchema,
@@ -456,6 +457,7 @@ const appsSchema = schemaByNewChecks((fields) => z
     protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
     /** Run only these checks, as picked before Run; absent ⇒ all of them. */
     checkIds: fields.appsCheckIds,
+    ...appsToolCall.fields,
   })
   .passthrough()); // project/guest fields pass through to resolveHostedServerConfig
 
@@ -480,6 +482,7 @@ conformanceWeb.post("/apps", async (c) =>
           signal: AbortSignal.any([controller.signal, c.req.raw.signal]),
           ...(parsed.checkIds ? { checkIds: parsed.checkIds } : {}),
           newChecks,
+          ...appsToolCall.fixturesFrom(parsed),
         }),
         HOSTED_SUITE_DEADLINE_MS,
         suiteDeadlineMessage("Apps"),
