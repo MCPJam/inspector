@@ -119,7 +119,9 @@ describe("tasks-partial-update-keeps-unanswered", () => {
     expect(entry.details).toMatchObject({ missing: ["city"], listed: [] });
   });
 
-  it("fails when the unanswered key is replaced by another request", async () => {
+  it("skips when the unanswered key is replaced by a new request", async () => {
+    // tasks.md, Task Update Requests: a request that "has been superseded" is
+    // not outstanding, so the frame does not show a request left out.
     const fixture = await serve(
       asksTwo({
         status: "input_required",
@@ -127,8 +129,17 @@ describe("tasks-partial-update-keeps-unanswered", () => {
       })
     );
     const entry = await grade(fixture.url);
-    expect(entry.status).toBe("failed");
-    expect(entry.error?.message).toContain('lists only "confirm"');
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "not-applicable",
+    ]);
+    expect(entry.error?.message).toContain(
+      'the task asks for "confirm" and no longer lists "city"'
+    );
+    expect(entry.details).toMatchObject({
+      missing: ["city"],
+      added: ["confirm"],
+    });
   });
 
   it("passes when the answered key is still listed beside the unanswered one", async () => {

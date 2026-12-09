@@ -7,7 +7,10 @@
  * an answer to only some of them, and "in that case the task remains in
  * `input_required` until the remaining responses arrive" (Task Update
  * Requests). So after a partial `tasks/update`, a task that still waits for
- * input must still list every request that got no answer.
+ * input must still list every request that got no answer. One case is left
+ * ungraded: the unanswered key is gone and a key the task had not asked for
+ * before is listed. The same paragraph counts a "superseded" request as no
+ * longer outstanding, so that frame does not prove a request was left out.
  *
  * The check has its own run group and so its own task: the group's poll
  * answers the requests the configured `inputResponses` cover, then reads the
@@ -115,6 +118,21 @@ export function partialUpdateKeepsUnanswered(
     ? Object.keys(finalTask.inputRequests)
     : [];
   const missing = unanswered.filter((key) => !listed.includes(key));
+  const added = listed.filter((key) => !requested.includes(key));
+  if (missing.length > 0 && added.length > 0)
+    // A request can stop being outstanding without an answer: the spec counts
+    // "keys whose corresponding request has been superseded" as no longer
+    // outstanding. A new key in place of the unanswered one fits that, and
+    // nothing in the frame shows the old request is still open.
+    return notApplicable(
+      ID,
+      `After an answer to ${quote(answered)} only, the task asks for ${quote(
+        added
+      )} and no longer lists ${quote(
+        missing
+      )}. A server may replace a request with a new one, so this run cannot tell whether an outstanding request was left out.`,
+      { ...details, listed, missing, added }
+    );
   return missing.length === 0
     ? passed(ID, Date.now() - startedAt, { ...details, listed })
     : failed(
