@@ -189,10 +189,16 @@ describe("runTokenAudienceCheck", () => {
       );
       expect(outcome).toMatchObject({ status: "passed" });
       expect(outcome.error).toBeUndefined();
-      // One refresh, naming the other server as the resource.
-      const [refresh] = refreshes(server);
-      expect(refreshes(server)).toHaveLength(1);
+      // A refresh naming the other server, then one for this server so the
+      // run keeps a working access token.
+      const [refresh, restore] = refreshes(server);
+      expect(refreshes(server)).toHaveLength(2);
       expect(refresh?.oauth?.resource).toBe(FOREIGN_RESOURCE);
+      expect(restore?.oauth?.resource).toBe(server.url);
+      expect(outcome.restoredTokens?.accessToken).toEqual(expect.any(String));
+      expect(readTokenAudience(outcome.restoredTokens?.accessToken ?? "")).toEqual([
+        server.url,
+      ]);
       // Then the made-up token, then the other server's token: both 401.
       expect(mcp.map((r) => r.status)).toEqual([401, 401]);
       expect(mcp.map((r) => r.rpcMethod)).toEqual(
@@ -300,7 +306,9 @@ describe("runTokenAudienceCheck", () => {
       status: "skipped",
       skipReason: "not-applicable",
     });
-    expect(request).toHaveBeenCalledTimes(1);
+    // The foreign refresh, then the refresh that restores this server's tokens.
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(outcome.restoredTokens).toBeDefined();
   });
 
   it("not applicable on 2025-03-26, which has no such rule", async () => {
@@ -588,7 +596,11 @@ describe("OAuthConformanceTest with the token audience check", () => {
       });
       const { result, step } = await run(server, version, { fetchFn });
       expect(step).toMatchObject({ status: "passed" });
-      expect(step?.httpAttempts).toHaveLength(3);
+      expect(step?.httpAttempts).toHaveLength(4);
+      // The run ends with an access token issued for this server.
+      expect(
+        readTokenAudience(result.credentials?.accessToken ?? "")
+      ).toEqual([server.url]);
       // The run keeps a working refresh token, and never the foreign token.
       const kept = result.credentials?.refreshToken;
       const again = await fetchFn(`${server.origin}/token`, {

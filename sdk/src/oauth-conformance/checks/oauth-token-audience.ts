@@ -17,6 +17,7 @@ import type {
   TrackedRequestFn,
 } from "../types.js";
 import { buildInvalidTokenMcpRequest } from "./oauth-negative.js";
+import type { RefreshedTokens } from "./oauth-refresh-rotation.js";
 
 // ── Tokens issued for another server are rejected ─────────────────────
 //
@@ -59,6 +60,8 @@ export interface TokenAudienceCheckOutcome {
   error?: StepResult["error"];
   /** A new refresh token from the refresh, for the run to keep. */
   rotatedRefreshToken?: string;
+  /** Tokens for this server from a refresh after the probe, for the run to keep. */
+  restoredTokens?: RefreshedTokens;
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -96,8 +99,78 @@ export function hasJsonRpcResult(body: unknown): boolean {
   );
 }
 
+function refreshRequest(
+  input: TokenAudienceCheckInput,
+  refreshToken: string,
+  resource: string | undefined
+): Parameters<TrackedRequestFn>[0] {
+  const { config, state } = input;
+  const clientAuth = buildTokenRequestClientAuth({
+    clientId: state.clientId,
+    clientSecret: state.clientSecret,
+    tokenEndpointAuthMethod: state.tokenEndpointAuthMethod,
+  });
+  return {
+    method: "POST",
+    url:
+      state.authorizationServerMetadata?.token_endpoint ??
+      new URL("/token", state.authorizationServerUrl).toString(),
+    headers: {
+      ...mergeHeadersForAuthServer(config.customHeaders, {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      }),
+      ...clientAuth.headers,
+    },
+    body: {
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      ...clientAuth.bodyParams,
+      ...(resource ? { resource } : {}),
+    },
+  };
+}
+
+/**
+ * Runs the probe. Some authorization servers revoke the run's access token
+ * when the probe's refresh succeeds, so the check then refreshes once more
+ * for this server and hands the run those tokens.
+ */
 export async function runTokenAudienceCheck(
   input: TokenAudienceCheckInput
+): Promise<TokenAudienceCheckOutcome> {
+  const issued = { ok: false };
+  const outcome = await probeTokenAudience(input, issued);
+  const refreshToken = outcome.rotatedRefreshToken ?? input.state.refreshToken;
+  if (!issued.ok || !refreshToken) return outcome;
+  const ownResource = resolveResourceIndicatorValue({
+    serverUrl: input.config.serverUrl,
+    prmResource: input.state.resourceMetadata?.resource,
+    resolved: input.state.resourceIndicator,
+  });
+  const restore = await input.trackedRequest(
+    refreshRequest(input, refreshToken, ownResource)
+  );
+  const body = record(restore.body);
+  if (!restore.ok || typeof body?.access_token !== "string") return outcome;
+  return {
+    ...outcome,
+    ...(typeof body.refresh_token === "string" && body.refresh_token
+      ? { rotatedRefreshToken: body.refresh_token }
+      : {}),
+    restoredTokens: {
+      accessToken: body.access_token,
+      tokenType:
+        typeof body.token_type === "string" ? body.token_type : undefined,
+      expiresIn:
+        typeof body.expires_in === "number" ? body.expires_in : undefined,
+    },
+  };
+}
+
+async function probeTokenAudience(
+  input: TokenAudienceCheckInput,
+  issued: { ok: boolean }
 ): Promise<TokenAudienceCheckOutcome> {
   const startedAt = Date.now();
   const { config, state } = input;
@@ -152,32 +225,11 @@ export async function runTokenAudienceCheck(
     prmResource: state.resourceMetadata?.resource,
     resolved: state.resourceIndicator,
   });
-  const clientAuth = buildTokenRequestClientAuth({
-    clientId: state.clientId,
-    clientSecret: state.clientSecret,
-    tokenEndpointAuthMethod: state.tokenEndpointAuthMethod,
-  });
   let refresh: Awaited<ReturnType<TrackedRequestFn>>;
   try {
-    refresh = await input.trackedRequest({
-      method: "POST",
-      url:
-        state.authorizationServerMetadata?.token_endpoint ??
-        new URL("/token", state.authorizationServerUrl).toString(),
-      headers: {
-        ...mergeHeadersForAuthServer(config.customHeaders, {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "application/json",
-        }),
-        ...clientAuth.headers,
-      },
-      body: {
-        grant_type: "refresh_token",
-        refresh_token: state.refreshToken,
-        ...clientAuth.bodyParams,
-        resource: FOREIGN_RESOURCE,
-      },
-    });
+    refresh = await input.trackedRequest(
+      refreshRequest(input, state.refreshToken, FOREIGN_RESOURCE)
+    );
   } catch (error) {
     return noAnswer("The request for a token for another server", error);
   }
@@ -185,6 +237,7 @@ export async function runTokenAudienceCheck(
   if (typeof body?.refresh_token === "string" && body.refresh_token) {
     rotatedRefreshToken = body.refresh_token;
   }
+  issued.ok = refresh.ok && body !== undefined;
   if (!refresh.ok || !body) {
     const code = body?.error;
     if (

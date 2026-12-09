@@ -920,9 +920,10 @@ describe("OAuthConformanceTest", () => {
     expect(invalidClient?.skipReason).toBe(
       checkStatus === "skipped" ? "could-not-run" : undefined,
     );
-    // Sign-in, invalid client, invalid redirect, the rotation refresh, and
-    // the token audience check's refresh for another server.
-    expect(tokenBodies).toHaveLength(5);
+    // Sign-in, invalid client, invalid redirect, the rotation refresh, the
+    // token audience check's refresh for another server, and its refresh
+    // back for this server.
+    expect(tokenBodies).toHaveLength(6);
     expect(statuses.oauth_refresh_token_rotation).toBe("passed");
     expect(statuses.oauth_dcr_http_redirect_uri).toBe("passed");
     expect(statuses.oauth_invalid_client).toBe(checkStatus);

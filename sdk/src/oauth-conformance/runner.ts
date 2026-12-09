@@ -1297,8 +1297,10 @@ export class OAuthConformanceTest {
           updateState({ refreshToken: refreshedTokens.refreshToken });
         }
 
-        // Refreshes for another server; the run keeps only the refresh token.
+        // Refreshes for another server, then again for this one; the run
+        // keeps this server's tokens.
         let audienceRefreshToken: string | undefined;
+        let restoredTokens: RefreshedTokens | undefined;
         await recordOAuthCheck("oauth_token_audience_rejected", async () => {
           const outcome = await runTokenAudienceCheck({
             config: gradingConfig,
@@ -1306,8 +1308,16 @@ export class OAuthConformanceTest {
             trackedRequest,
           });
           audienceRefreshToken = outcome.rotatedRefreshToken;
+          restoredTokens = outcome.restoredTokens;
           return outcome;
         });
+        if (restoredTokens?.accessToken) {
+          updateState({
+            accessToken: restoredTokens.accessToken,
+            tokenType: restoredTokens.tokenType,
+            expiresIn: restoredTokens.expiresIn,
+          });
+        }
         if (audienceRefreshToken) {
           updateState({ refreshToken: audienceRefreshToken });
         }
