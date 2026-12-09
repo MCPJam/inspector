@@ -2100,6 +2100,7 @@ describe("ConformanceTab", () => {
 
   it("runs an unchecked OAuth check but leaves it out of the score", async () => {
     const left = OAUTH_CATALOG[0]!;
+    const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
     setupSuccessfulRunMocks({
       oauth: createOAuthResult({
         passed: false,
@@ -2114,6 +2115,16 @@ describe("ConformanceTab", () => {
             logs: [],
             httpAttempts: [],
             error: { message: "profile shape is wrong" },
+          },
+          {
+            step: "oauth_as_endpoints_https",
+            title: httpsTitle,
+            summary: "…",
+            status: "failed",
+            durationMs: 1,
+            logs: [],
+            httpAttempts: [],
+            error: { message: "metadata URL must use HTTPS" },
           },
           {
             step: "oauth_token_format",
@@ -2142,6 +2153,13 @@ describe("ConformanceTab", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /^OAuth.*checks selected$/ }),
     );
+    expect(screen.getByText(httpsTitle)).toBeVisible();
+    expect(
+      screen.getByText("Runs with OAuth without counting toward the score."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("checkbox", { name: `Run ${httpsTitle}` }),
+    ).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("checkbox", { name: `Run ${left.title}` }),
     );
@@ -2160,6 +2178,12 @@ describe("ConformanceTab", () => {
 
     // The failed step reads as unscored, and does not fail the run.
     fireEvent.click(suiteHeader("oauth"));
+    const httpsRow = screen.getByText(httpsTitle).closest("button")!;
+    expect(within(httpsRow).getByText("unscored")).toBeInTheDocument();
+    fireEvent.click(httpsRow);
+    expect(screen.getByText("metadata URL must use HTTPS")).toHaveClass(
+      "text-muted-foreground",
+    );
     const row = screen.getByText(left.title).closest("button")!;
     expect(within(row).getByText("unscored")).toBeInTheDocument();
     // Its failure is reported, not counted: grey, not red. It shows once open.
