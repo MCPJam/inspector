@@ -18,8 +18,8 @@ const JUDGE_INPUT_LABEL = {
   toolCall: "a required tool call",
   criteria: "the suite’s rubric criteria",
   customJudges: "a judge under “Judges you write”",
-  rubricQuestions: "the suite’s rubric questions",
-  instructions: "the suite’s rubric instructions",
+  rubricQuestions: "a question under “Decision questions”",
+  instructions: "the suite’s grading instructions",
 } satisfies Record<
   NonNullable<RunPreflightState["judgeRequirement"]>["input"],
   string
