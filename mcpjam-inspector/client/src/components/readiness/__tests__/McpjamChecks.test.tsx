@@ -30,6 +30,23 @@ function informational(
 }
 
 describe("McpjamChecks", () => {
+  it.each([
+    ["claude.submission.artifact-quality", "declared", false],
+    ["claude.auth.access-token-audience", "wire", false],
+    ["openai.policy.checkout-links", "wire", true],
+    ["openai.policy.third-party-apis", "static", true],
+  ] as const)(
+    "shows the expected likely flag badge for %s",
+    (id, provenance, likelyFlag) => {
+      render(
+        <McpjamChecks
+          findings={[informational({ id, provenance, class: "manual-review" })]}
+        />,
+      );
+      expect(Boolean(screen.queryByText("Likely flag"))).toBe(likelyFlag);
+    },
+  );
+
   it("shows an informational finding's remediation", () => {
     render(
       <McpjamChecks

@@ -819,6 +819,7 @@
 .:isDefaultSelection	not-applicable undocumented
 .:isDeprecatedAt	not-applicable undocumented
 .:isDirectoryFeatureClaim	not-applicable undocumented
+.:isDirectoryLikelyFlag	app-internal
 .:isDispositiveClaudeFinding	not-applicable undocumented
 .:isDispositiveMuseFinding	not-applicable undocumented
 .:isDynamicResources	not-applicable undocumented
@@ -1749,6 +1750,7 @@ browser:isCoreRevision	not-applicable JavaScript runtime entry point
 browser:isCredentialShapedAuthValue	not-applicable JavaScript runtime entry point
 browser:isDefaultSelection	not-applicable JavaScript runtime entry point
 browser:isDeprecatedAt	not-applicable JavaScript runtime entry point
+browser:isDirectoryLikelyFlag	app-internal
 browser:isDisallowedIpAddress	not-applicable JavaScript runtime entry point
 browser:isDispositiveClaudeFinding	not-applicable JavaScript runtime entry point
 browser:isDispositiveMuseFinding	not-applicable JavaScript runtime entry point

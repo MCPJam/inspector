@@ -12,6 +12,7 @@ import {
   type ClaudeReadinessInput,
 } from "../../src/claude-readiness/runner.js";
 import {
+  CHATGPT_PLUGIN_FLOW,
   CLAUDE_CONNECTOR_FLOW as FLOW,
   placeDirectoryResults,
   type DirectoryAnswer,
@@ -447,6 +448,23 @@ describe("a failure the run names", () => {
 });
 
 describe("step counts", () => {
+  it.each([
+    ["claude.submission.artifact-quality", FLOW, "declared", 0],
+    ["claude.auth.access-token-audience", FLOW, "wire", 0],
+    ["openai.policy.checkout-links", CHATGPT_PLUGIN_FLOW, "wire", 1],
+    ["openai.policy.third-party-apis", CHATGPT_PLUGIN_FLOW, "static", 1],
+  ] as const)("counts %s by its severity", (id, flow, provenance, likelyFlags) => {
+    const steps = placeDirectoryResults({
+      flow,
+      answers: [],
+      findings: [finding(id, { class: "manual-review", provenance })],
+    });
+    const { step } = placed(steps, id);
+    expect(
+      steps.find((entry) => entry.step === step)?.counts.likelyFlags
+    ).toBe(likelyFlags);
+  });
+
   it("count field issues, blockers, flags, gaps and passes per step", () => {
     const answers = completeAnswers([
       answer("listing.oneLiner", "x".repeat(201)),

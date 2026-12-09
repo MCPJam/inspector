@@ -286,6 +286,21 @@ function sortedRecords(value: DirectoryAnswer["value"]): unknown {
   );
 }
 
+/** Severity shared by the portal step counts and finding row badges. */
+export function isDirectoryLikelyFlag(
+  finding: DirectoryReadinessFinding
+): boolean {
+  if (finding.status === "violated") {
+    return !isDispositiveDirectoryFinding(finding);
+  }
+  return (
+    finding.status === "informational" &&
+    (finding.provenance === "llm" ||
+      finding.id === "openai.policy.checkout-links" ||
+      finding.id === "openai.policy.third-party-apis")
+  );
+}
+
 function countStep(
   fieldIssues: readonly DirectoryFieldIssue[],
   findings: readonly PlacedFinding[]
@@ -304,13 +319,7 @@ function countStep(
         isDispositiveDirectoryFinding(entry.finding)
     ),
     likelyFlags: count(
-      (entry) =>
-        current(entry) &&
-        ((entry.finding.status === "violated" &&
-          !isDispositiveDirectoryFinding(entry.finding)) ||
-          (entry.finding.status === "informational" &&
-            (entry.finding.provenance === "llm" ||
-              entry.finding.class === "manual-review")))
+      (entry) => current(entry) && isDirectoryLikelyFlag(entry.finding)
     ),
     notChecked: count((entry) => !current(entry)),
     passed: count(
