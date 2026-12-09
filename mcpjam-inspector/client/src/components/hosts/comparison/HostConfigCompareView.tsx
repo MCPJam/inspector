@@ -136,33 +136,6 @@ function sameStringArray(a: ReadonlyArray<string>, b: ReadonlyArray<string>) {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
-function normalizeSearchParamValue(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function capabilityForSearchQuery(
-  query: string,
-  fields: ReadonlyArray<HostConfigFieldDef>
-) {
-  const normalized = normalizeSearchParamValue(query);
-  if (!normalized) return null;
-
-  for (const field of fields) {
-    const capability = getCaniuseCapabilityForField(field);
-    if (!capability) continue;
-    const shortFieldId = field.id.replace(/^capabilities\./, "");
-    const exactMatches = [
-      field.label,
-      capability.slug,
-      field.id,
-      shortFieldId,
-    ].map(normalizeSearchParamValue);
-    if (exactMatches.includes(normalized)) return capability;
-  }
-
-  return null;
-}
-
 /** The row a `?capability=` link names, shown alone until the user types. */
 export function capabilityFieldIdFromParams(searchParams: URLSearchParams) {
   return getCaniuseCapabilityBySlug(searchParams.get(CAPABILITY_QUERY_PARAM))?.field.id ?? null;
@@ -176,23 +149,23 @@ export function fieldSearchQueryFromParams(searchParams: URLSearchParams): strin
   return searchParams.get(SEARCH_QUERY_PARAM) ?? "";
 }
 
+/**
+ * `?capability=` names one row, so only a row restored from such a link
+ * writes it; every typed search, even an exact name, is `?q=`.
+ */
 function writeFieldSearchParams(
   next: URLSearchParams,
   query: string,
-  fields: ReadonlyArray<HostConfigFieldDef>
+  fields: ReadonlyArray<HostConfigFieldDef>,
+  capabilityFieldId: string | null
 ) {
   const trimmed = query.trim();
   next.delete(CAPABILITY_QUERY_PARAM);
   next.delete(SEARCH_QUERY_PARAM);
-  if (!trimmed) return;
-
-  const capability = capabilityForSearchQuery(trimmed, fields);
-  if (capability) {
-    next.set(CAPABILITY_QUERY_PARAM, capability.slug);
-    return;
-  }
-
-  next.set(SEARCH_QUERY_PARAM, trimmed);
+  const restored = fields.find(({ id }) => id === capabilityFieldId);
+  const capability = restored ? getCaniuseCapabilityForField(restored) : null;
+  if (capability) next.set(CAPABILITY_QUERY_PARAM, capability.slug);
+  else if (trimmed) next.set(SEARCH_QUERY_PARAM, trimmed);
 }
 
 /**
@@ -205,23 +178,13 @@ export function buildShareComparisonUrl(
   hostIds: ReadonlyArray<string>,
   query: string,
   fields: ReadonlyArray<HostConfigFieldDef>,
-  preserveQuery: boolean,
   capabilityFieldId: string | null = null
 ): string {
   const params = new URLSearchParams();
   if (hostIds.length > 0) {
     params.set(HOSTS_QUERY_PARAM, hostIds.join(","));
   }
-  // A restored `?capability=` row stays one row for the recipient.
-  const restored = fields.find(({ id }) => id === capabilityFieldId);
-  const capability = restored ? getCaniuseCapabilityForField(restored) : null;
-  if (preserveQuery && capability) {
-    params.set(CAPABILITY_QUERY_PARAM, capability.slug);
-  } else if (preserveQuery) {
-    if (query) params.set(SEARCH_QUERY_PARAM, query);
-  } else {
-    writeFieldSearchParams(params, query, fields);
-  }
+  writeFieldSearchParams(params, query, fields, capabilityFieldId);
   const search = params.toString();
   if (typeof window === "undefined") {
     return search ? `?${search}` : "";
@@ -518,11 +481,12 @@ export function HostConfigCompareView({
       next.set(HOSTS_QUERY_PARAM, selectedHostIds.join(","));
     }
 
-    writeFieldSearchParams(next, fieldSearchQuery, compareFields);
+    writeFieldSearchParams(next, fieldSearchQuery, compareFields, capabilityFieldId);
     if (next.toString() === searchParams.toString()) return;
     writtenSearchParamsRef.current = next.toString();
     setSearchParams(next, { replace: true });
   }, [
+    capabilityFieldId,
     compareFields,
     fieldSearchQuery,
     selectedHostIds,
@@ -754,6 +718,7 @@ export function HostConfigCompareView({
                       selectedHostIds={selectedHostIds}
                       searchQuery={fieldSearchQuery}
                       fields={compareFields}
+                      capabilityFieldId={capabilityFieldId}
                     />
                     <ThemeToggleButton />
                   </div>
@@ -1453,7 +1418,6 @@ export function ShareComparisonDialog({
   selectedHostIds,
   searchQuery,
   fields,
-  preserveQuery = false,
   capabilityFieldId = null,
   copyOnShare = false,
   iconOnly = false,
@@ -1461,7 +1425,6 @@ export function ShareComparisonDialog({
   selectedHostIds: ReadonlyArray<string>;
   searchQuery: string;
   fields: ReadonlyArray<HostConfigFieldDef>;
-  preserveQuery?: boolean;
   capabilityFieldId?: string | null;
   copyOnShare?: boolean;
   iconOnly?: boolean;
@@ -1472,14 +1435,8 @@ export function ShareComparisonDialog({
 
   const shareUrl = useMemo(
     () =>
-      buildShareComparisonUrl(
-        selectedHostIds,
-        searchQuery,
-        fields,
-        preserveQuery,
-        capabilityFieldId
-      ),
-    [selectedHostIds, searchQuery, fields, preserveQuery, capabilityFieldId]
+      buildShareComparisonUrl(selectedHostIds, searchQuery, fields, capabilityFieldId),
+    [selectedHostIds, searchQuery, fields, capabilityFieldId]
   );
 
   const handleCopy = useCallback(async () => {

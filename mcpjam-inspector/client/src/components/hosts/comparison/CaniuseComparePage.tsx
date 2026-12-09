@@ -196,7 +196,6 @@ function CaniuseMatrixPanel({
               selectedHostIds={selectedIds}
               searchQuery={query}
               fields={fields}
-              preserveQuery
               capabilityFieldId={capabilityFieldId}
               copyOnShare
               iconOnly
@@ -205,7 +204,7 @@ function CaniuseMatrixPanel({
           {selected.length > 0 && (
             <CaniuseImageShareDialog
               title="Share comparison"
-              url={buildShareComparisonUrl(selectedIds, query, fields, true, capabilityFieldId)}
+              url={buildShareComparisonUrl(selectedIds, query, fields, capabilityFieldId)}
               post="Compare MCP client capability support on caniuse.dev"
               filename="caniuse-client-comparison.png"
               draw={drawComparison}
