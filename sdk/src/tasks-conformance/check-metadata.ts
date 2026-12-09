@@ -107,7 +107,7 @@ export const CHECK_METADATA: Record<
     title: "Input Request Keys Are Unique",
     description:
       "Each key in a task's inputRequests is used for one request over the task's lifetime. It never holds a different request, and it never comes back after its answer is delivered.",
-  }
+  },
   "tasks-input-requests-complete": {
     id: "tasks-input-requests-complete",
     category: "lifecycle",
@@ -135,7 +135,7 @@ export const CHECK_METADATA: Record<
     title: "Partial Answer Keeps Unanswered Requests",
     description:
       "After a client answers only some of a task's input requests, the task still lists the unanswered ones in inputRequests while it waits for them.",
-  }
+  },
   "tasks-listen-no-progress-or-log": {
     id: "tasks-listen-no-progress-or-log",
     category: "lifecycle",

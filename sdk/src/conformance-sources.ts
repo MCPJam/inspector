@@ -343,7 +343,7 @@ export const TASKS_CHECK_SOURCES = {
   },
   "tasks-partial-update-keeps-unanswered": {
     modern: `${TASKS_EXTENSION_SPEC}#task-polling`,
-  }
+  },
   "tasks-listen-no-progress-or-log": {
     modern: `${TASKS_EXTENSION_SPEC}#task-status-notifications`,
   },

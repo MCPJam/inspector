@@ -40,11 +40,11 @@ export async function runMutationChecks(context: TaskCheckContext) {
     readiness,
     passedAdvice,
   } = context;
-  if (selected.has("tasks-partial-update-keeps-unanswered"))
-    checks.push(partialUpdateKeepsUnanswered(context));
   // First, while the task this group made is still running.
   if (selected.has("tasks-listen-no-progress-or-log"))
     checks.push(await listenCarriesNoProgressOrLog(context));
+  if (selected.has("tasks-partial-update-keeps-unanswered"))
+    checks.push(partialUpdateKeepsUnanswered(context));
   if (selected.has("tasks-invalid-task-id-rejected")) {
     const stepStartedAt = Date.now();
     if (wire === "legacy") {

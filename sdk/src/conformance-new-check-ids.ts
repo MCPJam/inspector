@@ -12,24 +12,24 @@
 
 /** Protocol suite. */
 export const NEW_MCP_CHECK_IDS = [
-  "notification-refusal-http-error",
-  "protocol-version-header-invalid-rejected",
   "modern-missing-client-capabilities-rejected",
   "modern-missing-envelope-status-400",
   "modern-missing-meta-rejected",
   "modern-missing-protocol-version-rejected",
+  "notification-refusal-http-error",
+  "protocol-version-header-invalid-rejected",
 ] as const satisfies readonly string[];
 
 /** Tasks suite. */
 export const NEW_MCP_TASKS_CHECK_IDS = [
+  "tasks-created-task-readable",
+  "tasks-get-status-valid",
   "tasks-input-request-key-not-reused",
   "tasks-input-request-key-one-request",
   "tasks-input-request-keys-unique",
-  "tasks-created-task-readable",
-  "tasks-get-status-valid",
   "tasks-input-requests-complete",
-  "tasks-partial-update-keeps-unanswered",
   "tasks-listen-no-progress-or-log",
+  "tasks-partial-update-keeps-unanswered",
 ] as const satisfies readonly string[];
 
 /**
@@ -37,14 +37,14 @@ export const NEW_MCP_TASKS_CHECK_IDS = [
  * Each id here must also be in {@link NEW_MCP_TASKS_CHECK_IDS}.
  */
 export const NEW_MCP_TASKS_TOOL_CHECK_IDS = [
+  "tasks-created-task-readable",
+  "tasks-get-status-valid",
   "tasks-input-request-key-not-reused",
   "tasks-input-request-key-one-request",
   "tasks-input-request-keys-unique",
-  "tasks-created-task-readable",
-  "tasks-get-status-valid",
   "tasks-input-requests-complete",
-  "tasks-partial-update-keeps-unanswered",
   "tasks-listen-no-progress-or-log",
+  "tasks-partial-update-keeps-unanswered",
 ] as const satisfies readonly (typeof NEW_MCP_TASKS_CHECK_IDS)[number][];
 
 /** Apps suite. */
