@@ -5,6 +5,7 @@ import {
   ReasoningBlock,
   type ReasoningBlockProps,
 } from "@/components/chat-v2/thread/parts/reasoning-block";
+import { MCPJamMarkIndicator } from "@/lib/client-styles/indicators/mcpjam-mark";
 import { ThemePair } from "../_support/theme-pair";
 import { REASONING } from "./fixtures";
 
@@ -42,6 +43,27 @@ export const Open: Story = { args: { defaultOpen: true } };
 export const Thinking: Story = {
   args: { state: "streaming", durationMs: undefined },
   render: (args) => <ReasoningBlock {...args} startedAt={Date.now() - 3000} />,
+};
+
+/**
+ * Waiting: before any reasoning arrives, only the breathing dot and the
+ * count show. This is the state that can stand in for the three-dot loader.
+ */
+export const Waiting: Story = {
+  args: { text: "", state: "streaming", durationMs: undefined },
+  render: (args) => <ReasoningBlock {...args} startedAt={Date.now() - 2000} />,
+};
+
+/** Today's three-dot loader beside the waiting state that could replace it. */
+export const ReplacesDots: Story = {
+  globals: { theme: "light" },
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <ThemePair className="[&>*:not(p)]:max-w-md">
+      <MCPJamMarkIndicator />
+      <ReasoningBlock text="" state="streaming" startedAt={Date.now() - 2000} />
+    </ThemePair>
+  ),
 };
 
 const STEPS = REASONING.split(/\n\s*\n/);

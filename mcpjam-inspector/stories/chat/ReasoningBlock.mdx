@@ -19,6 +19,16 @@ step blurs in underneath. When it finishes, the block folds to "Thought for
 
 <Canvas of={Stories.Live} />
 
+Live states use the brand colour: the primary dot breathes beside the label
+and the shimmer band is primary. Done and failed states keep their status
+colours.
+
+Before the first reasoning token, only the dot and the count show. That
+waiting state can stand in for the three-dot loader, and it turns into the
+reasoning block when reasoning arrives:
+
+<Canvas of={Stories.ReplacesDots} />
+
 In light and dark:
 
 <Canvas of={Stories.LightAndDark} />

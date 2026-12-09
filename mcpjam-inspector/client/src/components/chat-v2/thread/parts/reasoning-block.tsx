@@ -74,7 +74,7 @@ function StepList({ steps }: { steps: ReasoningStep[] }) {
           style={{ animationDelay: `${index * ROW_STAGGER_MS}ms` }}
         >
           <span
-            className="absolute -left-[1.3rem] top-1.5 h-1.5 w-1.5 rounded-full bg-muted-foreground/50"
+            className="absolute -left-[1.3rem] top-1.5 h-1.5 w-1.5 rounded-full bg-primary/70"
             aria-hidden
           />
           {step.title && (
@@ -130,9 +130,15 @@ export function ReasoningBlock({
         className="group inline-flex items-center gap-1.5 rounded-md py-0.5 text-muted-foreground transition-colors enabled:hover:text-foreground disabled:cursor-default"
       >
         {streaming ? (
-          <span className="reasoning-shimmer-text tabular-nums">
-            Thinking{startedAt !== undefined && ` ${elapsed}s`}
-          </span>
+          <>
+            <span
+              className="chat-breathe h-1.5 w-1.5 rounded-full bg-primary"
+              aria-hidden
+            />
+            <span className="reasoning-shimmer-text chat-shimmer-brand tabular-nums">
+              Thinking{startedAt !== undefined && ` ${elapsed}s`}
+            </span>
+          </>
         ) : (
           <span key="done" className="chat-text-swap">
             {thoughtLabel(seconds)}

@@ -51,7 +51,7 @@ function StatusGlyph({ status }: { status: ToolCallStatus }) {
   if (status === "running") {
     return (
       <Loader2
-        className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+        className="h-3.5 w-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none"
         aria-label="Running"
       />
     );
@@ -77,17 +77,23 @@ function ToolMarks({ calls }: { calls: ToolCallGroupItem[] }) {
     0,
     MAX_MARKS,
   );
+  const live = new Set(
+    calls
+      .filter((call) => call.status === "running")
+      .map((call) => call.icon ?? Wrench),
+  );
   return (
     <span className="flex shrink-0 items-center gap-0.5" aria-hidden>
       {marks.map((Icon, index) => (
         <span
           key={index}
           className={cn(
-            "chat-row-enter flex h-5 w-5 items-center justify-center rounded-md border border-border/60 bg-muted",
+            "chat-row-enter flex h-5 w-5 items-center justify-center rounded-md border border-primary/20 bg-primary/10",
+            live.has(Icon) && "chat-mark-live",
           )}
           style={{ animationDelay: `${index * 40}ms` }}
         >
-          <Icon className="h-3 w-3 text-muted-foreground" />
+          <Icon className="h-3 w-3 text-primary" />
         </span>
       ))}
     </span>
@@ -208,15 +214,23 @@ export function ToolCallGroup({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm"
+        className="relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm"
       >
+        {running && (
+          <span
+            className="pointer-events-none absolute inset-x-3 bottom-0 h-px overflow-hidden"
+            aria-hidden
+          >
+            <span className="chat-progress-sweep block h-full w-1/3 bg-gradient-to-r from-transparent via-primary to-transparent" />
+          </span>
+        )}
         <ToolMarks calls={calls} />
         <span className="min-w-0 flex-1 truncate">
           <span
             key={label}
             className={cn(
               "chat-text-swap inline-block max-w-full truncate align-bottom text-muted-foreground",
-              running && "reasoning-shimmer-text",
+              running && "reasoning-shimmer-text chat-shimmer-brand",
             )}
           >
             {label}
