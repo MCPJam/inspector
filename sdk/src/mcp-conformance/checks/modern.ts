@@ -112,6 +112,7 @@ import {
   walkResourceTemplates,
   type TemplateListing,
 } from "./resource-templates.js";
+import { runParamHeaderBase64Check } from "./param-header-base64.js";
 import {
   runParamHeaderMissingCheck,
   withoutCustomHeader,
@@ -130,6 +131,7 @@ import {
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
+import { runParamHeaderMismatchCheck } from "./param-header-mismatch.js";
 import {
   answerRecorder,
   runServerRequestsUseMrtrCheck,
@@ -321,6 +323,20 @@ const MODERN_CHECK_METADATA = {
     title: "Mcp-Name Header Mismatch",
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-base64-decoded": {
+    id: "modern-param-header-base64-decoded",
+    category: "protocol",
+    title: "Base64 Mcp-Param Header Decoded",
+    description:
+      "A Base64 Mcp-Param header (=?base64?…?=) is decoded before the server compares it with the body, so a correctly encoded value is accepted.",
+  },
+  "modern-param-header-mismatch": {
+    id: "modern-param-header-mismatch",
+    category: "protocol",
+    title: "Mcp-Param Header Mismatch",
+    description:
+      "An Mcp-Param header disagreeing with the body argument is rejected with HTTP 400 and JSON-RPC -32020.",
   },
   "modern-param-header-missing-rejected": {
     id: "modern-param-header-missing-rejected",
@@ -652,6 +668,8 @@ interface ModernRunState {
    * listing of them (a pinned run that selected only raw checks).
    */
   resourceTemplates?: Promise<TemplateListing>;
+  /** The S123 and S120 tool calls sent so far. See {@link paramHeaderDeps}. */
+  paramHeaderCalls?: Map<string, Promise<RawHttpResult>>;
   /** One raw `tools/list` walk, shared by every check that needs tool schemas. */
   toolsWalk?: Promise<ToolsListWalk>;
   /**
@@ -794,6 +812,50 @@ async function toolInputSchema(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What S123 and S120 share: the operator's tool calls, the listed schemas,
+ * and one sender. S120 runs S123 on a tool call S123 may already have sent,
+ * so the sender keeps each answer and a call with the same tool, arguments
+ * and `Mcp-Param-*` headers goes out once per run.
+ */
+function paramHeaderDeps(ctx: RawHttpCheckContext, state: ModernRunState) {
+  const sent = (state.paramHeaderCalls ??= new Map());
+  return {
+    fixtures: ctx.config.fixtures.toolCalls,
+    inputSchema: (name: string) => toolInputSchema(ctx, state, name),
+    listingComplete: async () => {
+      try {
+        const walk = await walkToolsOnce(ctx, state);
+        return walk.termination === "complete" && !walk.malformedPage;
+      } catch {
+        // A listing that could not be read is not a complete one.
+        return false;
+      }
+    },
+    // The probe's Mcp-Param headers win over an operator's custom header of
+    // the same name, so the changed value is the one sent.
+    send: (
+      fixture: { toolName: string; arguments?: Record<string, unknown> },
+      paramHeaders: Record<string, string>
+    ): Promise<RawHttpResult> => {
+      const args = fixture.arguments ?? {};
+      const key = JSON.stringify([fixture.toolName, args, paramHeaders]);
+      let answer = sent.get(key);
+      if (!answer) {
+        answer = modernProbe(ctx, {
+          id: 8120 + sent.size,
+          method: "tools/call",
+          params: { name: fixture.toolName, arguments: args },
+          name: fixture.toolName,
+          paramHeaders,
+        });
+        sent.set(key, answer);
+      }
+      return answer;
+    },
+  };
 }
 
 /**
@@ -3388,10 +3450,12 @@ async function runInputRequiredMethods(
 // These checks use discovery to decide whether there is anything to test.
 const capabilityGatedChecks = new Set<ModernCheckId>([
   "tools-x-mcp-header-declarations-valid",
+  "modern-param-header-base64-decoded",
   "modern-cache-scope-stable-across-pages",
   "modern-resource-not-found-invalid-params",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-param-header-mismatch",
   "modern-param-header-missing-rejected",
   "modern-param-header-not-expected-when-absent",
 ]);
@@ -3577,6 +3641,46 @@ async function runModernCheck(
       return await runMethodHeaderMismatchCheck(ctx);
     case "modern-name-header-mismatch":
       return await runNameHeaderMismatchCheck(ctx, state);
+    case "modern-param-header-mismatch": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      // A tool call the check's timer ended shows no answer to judge.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderMismatchCheck(meta, startedAt, paramHeaderDeps(ctx, state))
+      );
+    }
+    case "modern-param-header-base64-decoded": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(
+          meta,
+          "Server does not advertise the tools capability"
+        );
+      }
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderBase64Check(meta, startedAt, {
+          ...paramHeaderDeps(ctx, state),
+          // S120 runs S123 first, on the same tool call.
+          mismatchCheck: MODERN_CHECK_METADATA["modern-param-header-mismatch"],
+          badArgs: (fixture, status) =>
+            badArgsResult(
+              ctx,
+              state,
+              meta,
+              fixture.toolName,
+              fixture.arguments,
+              "toolCallProbe",
+              status
+            ),
+        })
+      );
+    }
     case "modern-param-header-missing-rejected": {
       // The capability gate above already graded an unusable discovery.
       const meta = MODERN_CHECK_METADATA[id];
