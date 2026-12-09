@@ -182,6 +182,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
   },
+  "notification-refusal-http-error": {
+    title: "Notification Refusal Uses HTTP Error",
+    description:
+      "A server that cannot accept a notification answers with an HTTP error status like 400, not with HTTP 200 and a JSON-RPC error.",
+  },
   "get-stream-or-405": {
     title: "GET Opens SSE Or Returns 405",
     description:

@@ -108,6 +108,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "server-sse-polling-session": "side-effecting",
   "server-sse-streams-functional": "side-effecting",
   "notification-post-accepted": "side-effecting",
+  "notification-refusal-http-error": "side-effecting",
   "get-stream-or-405": "side-effecting",
   "session-id-visible-ascii": "side-effecting",
   "post-response-content-type": "side-effecting",
