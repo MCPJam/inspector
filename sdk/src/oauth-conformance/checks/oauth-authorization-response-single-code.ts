@@ -11,6 +11,7 @@ export const AUTHORIZATION_RESPONSE_SINGLE_CODE =
 export function gradeAuthorizationResponseCode(input: {
   applicable: boolean;
   codeParameterCount?: number;
+  earlierStepFailed?: boolean;
 }): Pick<StepResult, "status" | "skipReason" | "error"> {
   if (!input.applicable) {
     return { status: "skipped", skipReason: "not-applicable" };
@@ -20,7 +21,9 @@ export function gradeAuthorizationResponseCode(input: {
       status: "skipped",
       skipReason: "could-not-run",
       error: {
-        message: "The callback query was not available to check for repeated code parameters.",
+        message: input.earlierStepFailed
+          ? "An earlier step failed, so this check did not run. Fix that step and run again."
+          : "The client could not see the callback URL to check for repeated code parameters.",
       },
     };
   }

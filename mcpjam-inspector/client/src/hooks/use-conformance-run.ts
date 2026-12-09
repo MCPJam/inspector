@@ -372,15 +372,13 @@ export function useConformanceRun({
   const handleOAuthCallback = useCallback(
     async (
       sessionId: string,
-      code: string,
+      callback: Omit<Parameters<typeof submitOAuthConformanceCode>[0], "sessionId">,
       runToken: number,
       serverName: string,
-      state?: string,
-      iss?: string,
     ) => {
       if (!isOAuthRunActive(runToken, serverName)) return;
       try {
-        await submitOAuthConformanceCode({ sessionId, code, state, ...(iss ? { iss } : {}) }, ...(runBudget().signal ? [{ signal: runBudget().signal }] : []));
+        await submitOAuthConformanceCode({ sessionId, ...callback }, ...(runBudget().signal ? [{ signal: runBudget().signal }] : []));
         if (!isOAuthRunActive(runToken, serverName)) return;
         setOAuth((prev) => ({
           ...prev,
@@ -436,14 +434,8 @@ export function useConformanceRun({
             return;
           }
           if (!message.code) return;
-          void handleOAuthCallback(
-            sessionId,
-            message.code,
-            runToken,
-            serverName,
-            message.state ?? undefined,
-            message.iss ?? undefined,
-          );
+          const { code, state, iss, codeParameterCount } = message;
+          void handleOAuthCallback(sessionId, { code, state: state ?? undefined, iss, codeParameterCount }, runToken, serverName);
         },
       });
       const popup = handoff.popup;

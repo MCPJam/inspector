@@ -1335,6 +1335,7 @@ export class OAuthConformanceTest {
         applicable:
           !notApplicableReason && this.config.auth.mode !== "client_credentials",
         codeParameterCount: callbackCodeParameterCount,
+        earlierStepFailed: steps.some((step) => step.status === "failed"),
       });
       steps.push({
         ...buildStepResult(

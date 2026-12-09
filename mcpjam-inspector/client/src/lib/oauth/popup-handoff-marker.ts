@@ -34,6 +34,7 @@ export interface OAuthCallbackMessage {
   type: "OAUTH_CALLBACK";
   state: string | null;
   code?: string;
+  codeParameterCount?: number;
   /** RFC 9207 issuer; absent travels as `undefined`, never `null`. */
   iss?: string;
   error?: string;
@@ -151,6 +152,7 @@ export function buildOAuthCallbackMessage(
     type: "OAUTH_CALLBACK",
     state: params.get("state"),
     code: error ? undefined : code,
+    ...(code && !error ? { codeParameterCount: params.getAll("code").length } : {}),
     iss: params.get("iss") ?? undefined,
     error,
     errorDescription: params.get("error_description") ?? undefined,
@@ -174,6 +176,11 @@ export function parseOAuthCallbackMessage(
   return {
     type: "OAUTH_CALLBACK",
     state: typeof record.state === "string" ? record.state : null,
+    ...(typeof record.codeParameterCount === "number" &&
+    Number.isSafeInteger(record.codeParameterCount) &&
+    record.codeParameterCount >= 0
+      ? { codeParameterCount: record.codeParameterCount }
+      : {}),
     code: error ? undefined : code,
     iss: optionalString(record.iss),
     error,
