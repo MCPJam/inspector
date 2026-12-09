@@ -680,7 +680,11 @@ function MessageViewImpl({
           {steps.map((stepParts, sIdx) => (
             <div key={getStepKey(stepParts, sIdx)} className="space-y-3">
               {(groupsTools
-                ? segmentStepParts(stepParts, toolsMetadata)
+                ? segmentStepParts(stepParts, {
+                    toolsMetadata,
+                    toolRenderOverrides,
+                    imageRendering: mcpToolResultImageRendering,
+                  })
                 : stepParts.map((part, index) => ({
                     kind: "part" as const,
                     part,

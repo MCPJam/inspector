@@ -34,7 +34,7 @@ describe("segmentStepParts", () => {
         tool("b", "input-available"),
         text("Found it"),
       ],
-      {},
+      { toolsMetadata: {} },
     );
     expect(segments.map((segment) => segment.kind)).toEqual(["tools", "part"]);
     const group = segments[0];
@@ -57,7 +57,7 @@ describe("segmentStepParts", () => {
         }),
         tool("d", "output-available"),
       ],
-      {},
+      { toolsMetadata: {} },
     );
     expect(segments.map((segment) => segment.kind)).toEqual([
       "tools",
@@ -70,8 +70,48 @@ describe("segmentStepParts", () => {
 
   it("leaves App widgets to the full tool card", () => {
     const segments = segmentStepParts([tool("a", "output-available")], {
-      search_mcp_docs: { ui: { resourceUri: "ui://docs/view" } },
+      toolsMetadata: {
+        search_mcp_docs: { ui: { resourceUri: "ui://docs/view" } },
+      },
     });
+    expect(segments[0].kind).toBe("part");
+  });
+
+  it("leaves Apps known only from the original result or an override", () => {
+    const fromOriginal = tool("a", "output-available", {
+      callProviderMetadata: {
+        mcpjam: {
+          serverId: "docs",
+          originalResult: {
+            content: [],
+            _meta: { ui: { resourceUri: "ui://docs/view" } },
+          },
+        },
+      },
+    });
+    const overridden = tool("b", "output-available");
+    const segments = segmentStepParts([fromOriginal, text("x"), overridden], {
+      toolsMetadata: {},
+      toolRenderOverrides: { b: {} as never },
+    });
+    expect(segments.map((segment) => segment.kind)).toEqual([
+      "part",
+      "part",
+      "part",
+    ]);
+  });
+
+  it("leaves image results to the tool card's preview", () => {
+    const segments = segmentStepParts(
+      [
+        tool("a", "output-available", {
+          output: {
+            content: [{ type: "image", mimeType: "image/png", data: "AA==" }],
+          },
+        }),
+      ],
+      { toolsMetadata: {} },
+    );
     expect(segments[0].kind).toBe("part");
   });
 });

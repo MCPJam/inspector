@@ -11,6 +11,10 @@ import {
 } from "lucide-react";
 import { detectUIType } from "@/lib/mcp-ui/mcp-apps-utils";
 import { readToolResultMeta } from "@/lib/tool-result-utils";
+import { readMcpOriginalResult } from "@/shared/mcp-tool-origin-metadata";
+import type { McpToolResultImageRenderingPolicy } from "@/lib/client-config-v2";
+import { hasMcpToolResultImageCandidate } from "../../shared/mcp-tool-result-image-preview";
+import type { ToolRenderOverride } from "../tool-render-overrides";
 import { ASK_USER_TOOL_NAME } from "@/lib/webmcp/ask-user-store";
 import {
   describeHarnessToolStep,
@@ -21,6 +25,12 @@ import type { ToolCallGroupItem, ToolCallStatus } from "./tool-call-group";
 
 type MessagePart = UIMessage["parts"][number];
 type ToolPartLike = Parameters<typeof getToolInfo>[0];
+
+export interface SegmentContext {
+  toolsMetadata: Record<string, Record<string, unknown>>;
+  toolRenderOverrides?: Record<string, ToolRenderOverride>;
+  imageRendering?: McpToolResultImageRenderingPolicy;
+}
 
 export type TranscriptSegment =
   | { kind: "part"; part: MessagePart; index: number }
@@ -71,12 +81,12 @@ function toolStatus(state: string | undefined, errorText?: string) {
 }
 
 /**
- * A tool call the compact group can stand in for: no approval, question or
- * App widget, which each need their own card.
+ * A tool call the compact group can stand in for: no approval, question,
+ * App widget or image result, which each need their own card.
  */
 function asGroupableTool(
   part: MessagePart,
-  toolsMetadata: Record<string, Record<string, unknown>>,
+  context: SegmentContext,
 ): ToolPartLike | null {
   if (!isToolPart(part) && !isDynamicTool(part)) return null;
   const tool = part as ToolPartLike;
@@ -85,9 +95,21 @@ function asGroupableTool(
   if (info.toolState?.startsWith("approval")) return null;
   if (info.toolState === "output-denied") return null;
   if (info.toolName === ASK_USER_TOOL_NAME) return null;
+  if (info.toolCallId && context.toolRenderOverrides?.[info.toolCallId]) {
+    return null;
+  }
+  const metadataOf = (key: string) =>
+    readMcpOriginalResult((tool as Record<string, unknown>)[key]);
+  const rawOutput =
+    metadataOf("resultProviderMetadata") ??
+    metadataOf("callProviderMetadata") ??
+    info.rawOutput;
   const metadata =
-    toolsMetadata[info.toolName] ?? readToolResultMeta(info.rawOutput);
-  return detectUIType(metadata, info.rawOutput) ? null : tool;
+    context.toolsMetadata[info.toolName] ?? readToolResultMeta(rawOutput);
+  if (detectUIType(metadata, rawOutput)) return null;
+  return hasMcpToolResultImageCandidate(rawOutput, context.imageRendering)
+    ? null
+    : tool;
 }
 
 export function toToolCallGroupItem(part: ToolPartLike): ToolCallGroupItem {
@@ -114,11 +136,11 @@ export function toToolCallGroupItem(part: ToolPartLike): ToolCallGroupItem {
 /** Folds each run of plain tool calls in a step into one group segment. */
 export function segmentStepParts(
   parts: MessagePart[],
-  toolsMetadata: Record<string, Record<string, unknown>>,
+  context: SegmentContext,
 ): TranscriptSegment[] {
   const segments: TranscriptSegment[] = [];
   parts.forEach((part, index) => {
-    const tool = asGroupableTool(part, toolsMetadata);
+    const tool = asGroupableTool(part, context);
     const last = segments.at(-1);
     if (!tool) {
       segments.push({ kind: "part", part, index });
