@@ -83,7 +83,7 @@ Empty timeout and retry fields use the defaults in the table below. If a timeout
 | On screen | API field | Default | Notes |
 | --- | --- | --- | --- |
 | Per-turn timeout | `settings.executionBudgets.turnTimeoutMs` | 6 minutes | One assistant turn, including the tool steps it drives. 10 seconds to 30 minutes. |
-| Per-tool-call timeout | `settings.executionBudgets.toolCallTimeoutMs` | Connection's request timeout | One MCP tool call in hosted evals. 1 second to 10 minutes. |
+| Per-tool-call timeout | `settings.executionBudgets.toolCallTimeoutMs` | Client's request timeout | One MCP tool call in hosted evals. 1 second to 10 minutes. |
 | Per-iteration timeout | `settings.executionBudgets.iterationTimeoutMs` | 10 minutes | One iteration. An iteration that runs out of time fails alone; the rest keep going. 30 seconds to 2 hours. |
 | Whole-run timeout | `settings.executionBudgets.runTimeoutMs` | 30 minutes | A backstop for the whole run. 1 minute to 12 hours. |
 | Model call retries | `settings.executionBudgets.turnRetries` | 2 | Retries of one model call. Never applied to a live stream. 0 to 5. |
@@ -91,9 +91,9 @@ Empty timeout and retry fields use the defaults in the table below. If a timeout
 
 For hosted evals, per-tool-call timeouts resolve in this order:
 
-1. A per-server timeout override in the client environment.
+1. A per-server timeout set under **Connection overrides** for that server in the client environment. See [the clients reference](/inspector/clients/reference).
 2. The suite's **Per-tool-call timeout**, if set.
-3. The connection's request timeout.
+3. The client's request timeout: 10 seconds for most client templates, 5 minutes for command-line agents such as Claude Code and Codex CLI. See [Request timeout](/inspector/connecting-servers#request-timeout).
 
 The per-turn timeout can still end a call first.
 

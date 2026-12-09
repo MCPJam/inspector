@@ -28,11 +28,11 @@ Both `EvalTest` and `EvalSuite` auto-save results whenever `MCPJAM_API_KEY` is s
 
 To save results to a specific project, open its **Home** page in hosted MCPJam, copy the ID from the address bar (`/p/<project-id>/home`), and export it as `MCPJAM_PROJECT_ID`. The SDK chooses the target project in this order:
 
-1. The `project` option in the `mcpjam:` config.
+1. The `project` option in the `mcpjam:` config, for example `mcpjam: { project: "<project-id>" }`.
 2. `MCPJAM_PROJECT_ID`.
-3. The oldest project you own in the organization (usually **Default**), or the oldest project you can access if you own none.
+3. The oldest project you own in the API key's organization (usually **Default**), or the oldest project you can access if you own none.
 
-After each successful upload the SDK prints a link to the run it just created, so you can open it straight from the terminal:
+After each successful upload the SDK prints a link to the run it just created, so you can open it straight from the terminal. The `?project=` value is the same project ID:
 
 ```text
 [mcpjam/sdk] View run: https://app.mcpjam.com/evaluate/suite/jd7.../runs/kn2...?project=jh4...
