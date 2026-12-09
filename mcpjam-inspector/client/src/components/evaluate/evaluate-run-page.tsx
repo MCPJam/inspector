@@ -210,10 +210,12 @@ export function EvaluateRunPage({
           data-testid="evaluate-run-page"
         >
           <header
-            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4"
+            aria-label="Run details"
+            tabIndex={0}
+            className="flex max-h-[50%] shrink-0 flex-wrap content-start items-start gap-x-6 gap-y-3 overflow-y-auto px-5 py-4 focus-visible:outline focus-visible:outline-ring focus-visible:-outline-offset-2"
             data-testid="evaluate-run-header"
           >
-            <div className="flex min-w-0 flex-col gap-1.5">
+            <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                 <h2 className="min-w-0 truncate text-2xl font-bold leading-8 tracking-tight text-foreground">
                   {targets[0].runNumber
@@ -259,7 +261,7 @@ export function EvaluateRunPage({
               ) : null}
               <UncertainWritesLine tools={uncertainWrites} />
             </div>
-            <div className="flex min-w-0 flex-wrap items-center gap-1">
+            <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
               {SHOW_EXPORT_REPORT && onExport && (
                 <Button
                   type="button"
