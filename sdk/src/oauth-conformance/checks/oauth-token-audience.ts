@@ -190,7 +190,9 @@ export async function runTokenAudienceCheck(
     if (
       refresh.status >= 400 &&
       refresh.status < 500 &&
+      refresh.status !== 401 &&
       typeof code === "string" &&
+      code !== "invalid_client" &&
       code
     ) {
       return result(

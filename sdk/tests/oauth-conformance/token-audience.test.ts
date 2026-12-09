@@ -452,6 +452,9 @@ describe("runTokenAudienceCheck", () => {
 
   it.each([
     [502, { error: "server_error" }],
+    [400, { error: "invalid_client" }],
+    [401, { error: "invalid_client" }],
+    [401, { error: "unauthorized" }],
     [400, "<html>Bad Request</html>"],
     [200, "<html>Not a token response</html>"],
   ])("W1: could not run when the token request gets HTTP %i with %j", async (status, body) => {
