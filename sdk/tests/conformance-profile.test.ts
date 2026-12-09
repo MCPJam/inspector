@@ -97,6 +97,7 @@ describe("conformance profile manifest", () => {
       "meta-key-prefix-label-chars",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
+      "progress-only-while-in-progress",
       "progress-token-from-active-request",
     ]);
   });

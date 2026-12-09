@@ -230,6 +230,7 @@ const PROTOCOL_PROBE_CHECKS: Record<
   progressProbe: [
     "progress-values-increase",
     "progress-token-from-active-request",
+    "progress-only-while-in-progress",
   ],
 };
 
