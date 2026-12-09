@@ -91,15 +91,5 @@ export function gradeAuthorizationServerMetadataStatus(
     };
   }
 
-  // All 404s already stopped discovery. Replace its failure instead of
-  // charging twice for the same missing metadata.
-  if (allMissing && discovery?.status === "failed") {
-    steps[discoveryIndex] = {
-      ...result,
-      durationMs: discovery.durationMs,
-      logs: discovery.logs,
-    };
-  } else {
-    steps.splice(discovery ? discoveryIndex + 1 : steps.length, 0, result);
-  }
+  steps.splice(discovery ? discoveryIndex + 1 : steps.length, 0, result);
 }

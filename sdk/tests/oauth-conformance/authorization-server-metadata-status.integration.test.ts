@@ -5,6 +5,7 @@ import {
   type FakeMcpServer,
   type FakeOAuthMcpServerOptions,
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
+import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
 import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
@@ -74,7 +75,7 @@ describe("oauth_as_metadata_status", () => {
     expectDiscovery(server, [OAUTH]);
   });
 
-  it("F1: fails once when every metadata URL answers HTTP 404", async () => {
+  it("F1: fails alongside discovery when every metadata URL answers HTTP 404", async () => {
     const server = await startOAuth({
       authorizationServerMetadataResponse: { status: 404 },
     });
@@ -90,8 +91,19 @@ describe("oauth_as_metadata_status", () => {
       result.steps
         .filter(({ status }) => status === "failed")
         .map(({ step }) => step)
-    ).toEqual([ID]);
+    ).toEqual(["request_authorization_server_metadata", ID]);
     expectDiscovery(server, [OAUTH, OIDC]);
+  });
+
+  it("keeps a blocked discovery failed when S098 is unscored", async () => {
+    const server = await startOAuth({
+      authorizationServerMetadataResponse: { status: 404 },
+    });
+    const { result } = await run(server);
+    const report = toConformanceReport(result, {
+      oauthUnscoredCheckIds: [ID],
+    });
+    expect(report.outcome).toBe("failed");
   });
 
   it("S1: skips a plain MCP server without looking up authorization server metadata", async () => {
