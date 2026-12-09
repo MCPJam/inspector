@@ -1,6 +1,7 @@
 import type { PendingWriteResult } from "@/lib/scope-step-up-pending";
 import { create } from "zustand";
 import { readProjectPathSegment } from "@/lib/project-route";
+import { HOSTED_MODE } from "@/lib/config";
 import {
   authChallengePolicyFrom,
   decideAuthChallengeAction,
@@ -353,6 +354,8 @@ async function decideAuthChallengePresentation(
     };
   }
 
+  const manualToolRerun =
+    input.surface === "tools" && !HOSTED_MODE && server.hasClientSecret === true;
   const card: AuthChallengeCard = {
     key: JSON.stringify(attempt),
     attempt,
@@ -363,9 +366,19 @@ async function decideAuthChallengePresentation(
     signal,
     action: decision.action,
     readOnly: input.readOnly,
-    explanation,
+    explanation:
+      manualToolRerun && decision.action === "prompt"
+        ? "Sign-in connects the server, but the tool does not run automatically."
+        : explanation,
     expiresAt: Date.now() + SCOPE_STEP_UP_LIVE_TTL_MS,
-    ...(decision.action === "prompt" && replay ? { replay } : {}),
+    ...(decision.action === "prompt" && replay
+      ? {
+          replay:
+            manualToolRerun && replay.kind === "tool"
+              ? { ...replay, restoreOnly: true }
+              : replay,
+        }
+      : {}),
     ...(input.connectionId ? { connectionId: input.connectionId } : {}),
     ...(input.onConnect ? { onConnect: input.onConnect } : {}),
     ...(input.continuationId ? { continuationId: input.continuationId } : {}),

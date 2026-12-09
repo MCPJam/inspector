@@ -73,7 +73,10 @@ export function formatNextDue(
 }
 
 /** The chip a schedule's state earns. */
-export function stateChip(schedule: SuiteSchedule | undefined): {
+export function stateChip(
+  schedule: SuiteSchedule | undefined,
+  canTakeOver: boolean,
+): {
   label: string;
   detail: string | null;
   tone: string;
@@ -86,9 +89,12 @@ export function stateChip(schedule: SuiteSchedule | undefined): {
   }
   return {
     label: "Paused",
-    // The state's own sentence, from the editor's map — one copy, so the chip
-    // and the resume banner below cannot tell a reader two different stories.
-    detail: PAUSE_COPY[schedule.state],
+    detail:
+      schedule.state === "paused_auth"
+        ? canTakeOver
+          ? "Scheduled runs lost access. Select Take over to run the schedule with your access."
+          : "Scheduled runs lost access. Ask someone who can edit this suite to take over."
+        : PAUSE_COPY[schedule.state],
     tone: "text-warning",
   };
 }
@@ -137,7 +143,7 @@ export function SuiteAutomationRow({
     "testSuites:reassignScheduleOwner" as never,
   ) as unknown as (args: { suiteId: string }) => Promise<unknown>;
 
-  const chip = stateChip(schedule);
+  const chip = stateChip(schedule, canTakeOver);
   const ownerId = schedule?.createdByUserId;
   // A schedule whose owner is gone still has to READ as something. "a former
   // member" is the honest rendering: the row's whole point is that a schedule
@@ -314,7 +320,7 @@ export function SuiteAutomationRow({
             <DialogHeader>
               <DialogTitle>Schedule</DialogTitle>
               <DialogDescription>
-                Saves immediately — this editor writes as you change it, with
+                Saves changes as you make them, with
                 its own validation.
               </DialogDescription>
             </DialogHeader>

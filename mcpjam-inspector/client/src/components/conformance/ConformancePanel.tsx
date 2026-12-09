@@ -34,6 +34,7 @@ import {
 import {
   APPS_CATALOG,
   OAUTH_CATALOG,
+  OAUTH_UNSCORED_CATALOG,
   protocolCatalog,
   shownTasksCatalog,
   useTasksUpdateCheckEnabled,
@@ -55,6 +56,7 @@ import {
   type SuiteState,
 } from "@/hooks/use-conformance-run";
 import { ConformanceRunHeader } from "./ConformanceRunHeader";
+import { conformanceCiTarget } from "@/components/ci-cd/conformance-run-in-ci";
 import { useConformanceRunCompleted } from "./use-conformance-run-completed";
 import {
   ConformanceRunButton,
@@ -528,6 +530,17 @@ export function ConformanceContent({
           shareServerName={persist?.serverId ? server.name : undefined}
           onRunAgain={onRunAgain ? () => onRunAgain(versionPin) : handleRun}
           runDisabled={runDisabled}
+          ciTarget={
+            persist?.serverId && hasStarted && !isRunning && !isConnecting
+              ? conformanceCiTarget(
+                  server,
+                  Object.entries({ protocol, apps, tasks, oauth })
+                    .filter(([, suite]) => !suite.notSelected)
+                    .map(([kind]) => kind),
+                  snapshot.resolvedProtocolVersion,
+                )
+              : null
+          }
         />
       ) : (
         <ConformanceHeader
@@ -752,7 +765,12 @@ export function ConformanceContent({
                           <OAuthStepRow
                             key={`${runVersion}-${step.step}`}
                             step={step}
-                            pending={oauthUnscored.includes(step.step)}
+                            pending={
+                              oauthUnscored.includes(step.step) ||
+                              OAUTH_UNSCORED_CATALOG.some(
+                                ({ id }) => id === step.step,
+                              )
+                            }
                           />
                         ))}
                       </div>

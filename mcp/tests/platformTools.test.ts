@@ -3,6 +3,7 @@ import {
   ALL_OPERATIONS,
   PLATFORM_FEATURE_KEYS,
   expandComposeModelChoices,
+  generateGoalsOperation,
   getPluginVersionOperation,
   listProjectPluginsOperation,
   listProjectServersOperation,
@@ -69,7 +70,7 @@ function fakeRegistrar(): {
       name: string,
       config: CapturedRegistration["config"],
       callback: CapturedRegistration["callback"],
-      ui?: CapturedRegistration["ui"]
+      ui?: CapturedRegistration["ui"],
     ) {
       registrations.push({ name, config, callback, ui });
       return {} as never;
@@ -95,7 +96,7 @@ function jsonBodyOf(result: ToolResult): Record<string, unknown> {
 }
 
 const EVERY_FEATURE_ON: Record<string, boolean> = Object.fromEntries(
-  PLATFORM_FEATURE_KEYS.map((key) => [key, true])
+  PLATFORM_FEATURE_KEYS.map((key) => [key, true]),
 );
 
 function fakeToolContext(
@@ -107,7 +108,7 @@ function fakeToolContext(
     callerUserAgent?: string;
     isGuestSession?: boolean;
     features?: Record<string, boolean>;
-  } = {}
+  } = {},
 ): PlatformToolContext {
   return {
     // runPlatformOperation resolves the bearer via getBearerToken() (async, so
@@ -173,6 +174,18 @@ const PLAIN_TOOLS = [
   "refresh_mock_server",
   "get_mock_forwarding_policy",
   "set_mock_forwarding_policy",
+  "get_review_queue",
+  "list_session_notes",
+  "add_session_note",
+  "update_session_note",
+  "remove_session_note",
+  "propose_findings",
+  "list_review_findings",
+  "start_climb",
+  "get_climb",
+  "list_climbs",
+  "submit_climb_round",
+  "stop_climb",
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
@@ -421,7 +434,7 @@ function stubPlatformFetch(routes: Record<string, unknown>) {
         }
       }
       throw new Error(`Unexpected fetch: ${path}`);
-    })
+    }),
   );
 }
 
@@ -443,17 +456,17 @@ afterEach(() => {
 describe("platform tool registration", () => {
   it("partitions every SDK operation exactly once", () => {
     const exposed = new Set(
-      PLATFORM_CATALOG_OPERATIONS.map((operation) => operation.name)
+      PLATFORM_CATALOG_OPERATIONS.map((operation) => operation.name),
     );
     const excluded = new Set(Object.keys(EXCLUDED_FROM_CATALOG));
     const all = new Set(ALL_OPERATIONS.map((operation) => operation.name));
     expect(exposed.size + excluded.size).toBe(all.size);
     expect([...exposed].filter((name) => excluded.has(name))).toEqual([]);
     expect(
-      [...all].filter((name) => !exposed.has(name) && !excluded.has(name))
+      [...all].filter((name) => !exposed.has(name) && !excluded.has(name)),
     ).toEqual([]);
     expect([...exposed, ...excluded].filter((name) => !all.has(name))).toEqual(
-      []
+      [],
     );
     for (const reason of Object.values(EXCLUDED_FROM_CATALOG)) {
       expect(reason.trim().length).toBeGreaterThanOrEqual(20);
@@ -469,25 +482,25 @@ describe("platform tool registration", () => {
     const { registrar, registrations } = fakeRegistrar();
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
     const byName = new Map(
-      registrations.map((registration) => [registration.name, registration])
+      registrations.map((registration) => [registration.name, registration]),
     );
     for (const operation of PLATFORM_CATALOG_OPERATIONS) {
       const description = String(
-        byName.get(operation.name)?.config.description
+        byName.get(operation.name)?.config.description,
       );
       expect(description.includes("COSTS MONEY")).toBe(
-        operation.risk === "spend"
+        operation.risk === "spend",
       );
     }
     // The two eval launches are the ones this exists for.
     expect(String(byName.get("run_eval_suite")?.config.description)).toContain(
-      "COSTS MONEY"
+      "COSTS MONEY",
     );
     expect(
-      String(byName.get("list_eval_suites")?.config.description)
+      String(byName.get("list_eval_suites")?.config.description),
     ).not.toContain("COSTS MONEY");
   });
 
@@ -503,7 +516,7 @@ describe("platform tool registration", () => {
     expect(registration.name).toBe("show_servers");
     expect(registration.config.annotations?.readOnlyHint).toBe(true);
     expect(registration.config.annotations?.title).toBe(
-      registration.config.title
+      registration.config.title,
     );
     if (PLATFORM_WIDGETS_ENABLED) {
       expect(registration.ui?.resourceUri).toBe(SHOW_SERVERS_RESOURCE_URI);
@@ -518,7 +531,7 @@ describe("platform tool registration", () => {
       const { registrar, registrations } = fakeRegistrar();
       registerPlatformCatalogTools(
         registrar,
-        fakeToolContext({ bearerToken: "jwt", features })
+        fakeToolContext({ bearerToken: "jwt", features }),
       );
       return registrations.map((registration) => registration.name);
     };
@@ -527,10 +540,10 @@ describe("platform tool registration", () => {
     expect(released).not.toContain("create_mock_server");
     expect(released).not.toContain("list_directory_submissions");
     expect(listed({ "mock-servers": true })).toEqual(
-      expect.arrayContaining(["create_mock_server", "close_mock_run"])
+      expect.arrayContaining(["create_mock_server", "close_mock_run"]),
     );
     expect(listed({ "mock-servers": true })).not.toContain(
-      "list_directory_submissions"
+      "list_directory_submissions",
     );
   });
 
@@ -539,7 +552,7 @@ describe("platform tool registration", () => {
 
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
 
     expect(registrations.map((registration) => registration.name)).toEqual([
@@ -570,8 +583,23 @@ describe("platform tool registration", () => {
       "open_mock_run",
       "reset_mock_run",
       "close_mock_run",
+      "list_mock_sign_ins",
+      "expire_mock_sign_in",
+      "end_mock_sign_in",
       "get_mock_forwarding_policy",
       "set_mock_forwarding_policy",
+      "get_review_queue",
+      "list_session_notes",
+      "add_session_note",
+      "update_session_note",
+      "remove_session_note",
+      "propose_findings",
+      "list_review_findings",
+      "start_climb",
+      "get_climb",
+      "list_climbs",
+      "submit_climb_round",
+      "stop_climb",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -702,10 +730,10 @@ describe("platform tool registration", () => {
       "get_chat_session_trace",
       "request_session_export",
       "get_session_export",
-    "list_export_destinations",
-    "get_export_destination",
-    "delete_export_destination",
-    "test_export_destination",
+      "list_export_destinations",
+      "get_export_destination",
+      "delete_export_destination",
+      "test_export_destination",
       "summarize_recorded_app_actions",
       "propose_eval_case",
       "get_capabilities",
@@ -794,7 +822,7 @@ describe("platform tool registration", () => {
 
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
 
     for (const registration of registrations) {
@@ -806,7 +834,7 @@ describe("platform tool registration", () => {
         : undefined;
       if (view) {
         expect(registration.ui?.resourceUri).toBe(
-          PLATFORM_WIDGET_RESOURCE_URIS[view]
+          PLATFORM_WIDGET_RESOURCE_URIS[view],
         );
         expect(registration.ui?.html).toContain("<html");
         expect(registration.ui?.callback).toBeTypeOf("function");
@@ -818,7 +846,7 @@ describe("platform tool registration", () => {
       }
     }
     expect(Object.keys(PLATFORM_TOOL_WIDGET_VIEWS).sort()).toEqual(
-      Object.keys(WIDGET_TOOLS).sort()
+      Object.keys(WIDGET_TOOLS).sort(),
     );
   });
 
@@ -827,7 +855,7 @@ describe("platform tool registration", () => {
 
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
 
     // Spelled out, not read from the worker's tables, so a name that drifts
@@ -885,7 +913,9 @@ describe("platform tool registration", () => {
       "save_directory_submission_test_plan",
       "import_directory_submission_test_cases",
     ]);
-    const names = new Set(registrations.map((registration) => registration.name));
+    const names = new Set(
+      registrations.map((registration) => registration.name),
+    );
     for (const name of [...ADDITIVE_WRITES, ...IDEMPOTENT_WRITES]) {
       expect(names.has(name), `${name} is not registered`).toBe(true);
     }
@@ -936,10 +966,21 @@ describe("platform tool registration", () => {
       expect(annotationsOf(name)?.idempotentHint, name).toBe(false);
     }
 
-    for (const name of ["get_me", "list_projects", "get_eval_run", "update_eval_case"]) {
+    for (const name of [
+      "get_me",
+      "list_projects",
+      "get_eval_run",
+      "update_eval_case",
+    ]) {
       expect(annotationsOf(name)?.openWorldHint, name).toBe(false);
     }
-    for (const name of ["list_server_tools", "call_server_tool", "run_eval_case", "publish_study", "send_feedback"]) {
+    for (const name of [
+      "list_server_tools",
+      "call_server_tool",
+      "run_eval_case",
+      "publish_study",
+      "send_feedback",
+    ]) {
       expect(annotationsOf(name)?.openWorldHint, name).toBe(true);
     }
 
@@ -962,7 +1003,9 @@ describe("platform tool registration", () => {
       "update_server_account",
     ]) {
       expect(names.has(name), name).toBe(false);
-      expect(EXCLUDED_FROM_CATALOG[name], name).toMatch(/REST, the SDK and the CLI/);
+      expect(EXCLUDED_FROM_CATALOG[name], name).toMatch(
+        /REST, the SDK and the CLI/,
+      );
     }
 
     // A conformance start costs no MCPJam credits, but the server's saved
@@ -992,7 +1035,7 @@ describe("platform tool registration", () => {
       expect(title, registration.name).toBe(registration.config.title);
       expect(String(title).trim(), registration.name).not.toBe("");
       expect(registration.name.length, registration.name).toBeLessThanOrEqual(
-        64
+        64,
       );
 
       if (hints.readOnlyHint === true) {
@@ -1042,7 +1085,7 @@ describe("widget payload tagging", () => {
     const plain = (await runPlatformOperation(
       context,
       listStudiesOperation,
-      {}
+      {},
     )) as ToolResult;
     expect(plain.isError).toBeUndefined();
     expect(plain.structuredContent).not.toHaveProperty("widget");
@@ -1057,7 +1100,7 @@ describe("widget payload tagging", () => {
     const ui = platformWidgetUi(
       fakeToolContext({ bearerToken: "jwt" }),
       showServersOperation,
-      "servers"
+      "servers",
     );
 
     const result = (await ui.callback({})) as ToolResult;
@@ -1092,7 +1135,7 @@ describe("plugin read tools", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectPluginsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBeUndefined();
@@ -1124,7 +1167,7 @@ describe("plugin read tools", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       getPluginVersionOperation,
-      { pluginVersionId: "pv-1" }
+      { pluginVersionId: "pv-1" },
     )) as ToolResult;
 
     expect(result.isError).toBeUndefined();
@@ -1144,12 +1187,12 @@ describe("runPlatformOperation", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerFailure: { reason: "rejected", status: 401 } }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain(
-      "rejected this server's guest credentials"
+      "rejected this server's guest credentials",
     );
     expect(result.content[0]?.text).not.toContain("bearer token");
     expect(result.structuredContent).toMatchObject({
@@ -1180,13 +1223,13 @@ describe("runPlatformOperation", () => {
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json(hugePage))
+      vi.fn(async () => Response.json(hugePage)),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBeUndefined();
@@ -1196,7 +1239,7 @@ describe("runPlatformOperation", () => {
     // The complete payload survives for widgets/programmatic consumers.
     expect(
       (result.structuredContent as { items: Array<{ description: string }> })
-        .items[0]!.description
+        .items[0]!.description,
     ).toBe(hugeDescription);
   });
 
@@ -1207,7 +1250,7 @@ describe("runPlatformOperation", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as {
       isError?: boolean;
       structuredContent: { items: Array<{ id: string }> };
@@ -1220,8 +1263,8 @@ describe("runPlatformOperation", () => {
     expect(String(target)).toBe("https://staging.example.com/api/v1/projects");
     expect(
       new Headers((init as RequestInit).headers as HeadersInit).get(
-        "authorization"
-      )
+        "authorization",
+      ),
     ).toBe("Bearer user-jwt");
   });
 
@@ -1229,14 +1272,17 @@ describe("runPlatformOperation", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
-        Response.json({ code: "FORBIDDEN", message: "Denied" }, { status: 403 })
-      )
+        Response.json(
+          { code: "FORBIDDEN", message: "Denied" },
+          { status: 403 },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
@@ -1262,15 +1308,15 @@ describe("runPlatformOperation", () => {
               internal: "not for agents",
             },
           },
-          { status: 403 }
-        )
-      )
+          { status: 403 },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.structuredContent?.error).toEqual({
@@ -1293,15 +1339,15 @@ describe("runPlatformOperation", () => {
               internal: "not for agents",
             },
           },
-          { status: 403 }
-        )
-      )
+          { status: 403 },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.structuredContent?.error).toEqual({
@@ -1320,20 +1366,20 @@ describe("runPlatformOperation", () => {
           {
             status: 500,
             headers: { "x-request-id": "req_0123456789abcdef" },
-          }
-        )
-      )
+          },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toBe(
-      "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)"
+      "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)",
     );
     expect(result.structuredContent?.error).toEqual({
       code: "INTERNAL_ERROR",
@@ -1354,22 +1400,22 @@ describe("runPlatformOperation", () => {
               "Retry-After": "30",
               "x-request-id": "req_0123456789abcdef",
             },
-          }
-        )
-      )
+          },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.content[0]?.text).toBe(
-      "RATE_LIMITED: Slow down. (request id: req_0123456789abcdef) Retry after 30s, not sooner."
+      "RATE_LIMITED: Slow down. (request id: req_0123456789abcdef) Retry after 30s, not sooner.",
     );
     expect(
-      (result.structuredContent?.error as { requestId?: string }).requestId
+      (result.structuredContent?.error as { requestId?: string }).requestId,
     ).toBe("req_0123456789abcdef");
   });
 
@@ -1378,7 +1424,7 @@ describe("runPlatformOperation", () => {
     const result = (await runPlatformOperation(
       { ...fakeToolContext(), onGuestMintFailed },
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
@@ -1392,15 +1438,18 @@ describe("runPlatformOperation", () => {
       vi.fn(async (_input: unknown, init?: RequestInit) => {
         seen.push(new Headers(init?.headers));
         return Response.json({ data: [] });
-      })
+      }),
     );
     await runPlatformOperation(
       {
-        ...fakeToolContext({ bearerToken: "user-jwt", callerUserAgent: "node" }),
+        ...fakeToolContext({
+          bearerToken: "user-jwt",
+          callerUserAgent: "node",
+        }),
         callerClientName: "claude-code",
       },
       listProjectsOperation,
-      {}
+      {},
     );
     expect(JSON.parse(seen[0]!.get("x-mcpjam-client") ?? "null")).toEqual({
       kind: "mcp",
@@ -1425,21 +1474,21 @@ describe("runPlatformOperation", () => {
               error: "not forwarded as a refusal field",
             },
           },
-          { status: 429, headers: { "Retry-After": "3600" } }
-        )
-      )
+          { status: 429, headers: { "Retry-After": "3600" } },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toBe(
       "RATE_LIMITED: MCPJam's daily budget for this feature is used up. " +
-        "Retry after 3600s, not sooner. This is a usage limit: topping up credits does not lift it."
+        "Retry after 3600s, not sooner. This is a usage limit: topping up credits does not lift it.",
     );
     expect(result.structuredContent?.error).toEqual({
       code: "RATE_LIMITED",
@@ -1464,15 +1513,15 @@ describe("runPlatformOperation", () => {
             code: "NOT_FOUND",
             message: "No accessible MCPJam projects were found.",
           },
-          { status: 404 }
-        )
-      )
+          { status: 404 },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
@@ -1508,7 +1557,7 @@ describe("the permalink envelope", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "jwt" }),
       listProjectServersOperation,
-      { project: "Demo" }
+      { project: "Demo" },
     )) as ToolResult;
 
     expect(result.isError).toBeUndefined();
@@ -1537,14 +1586,14 @@ describe("the permalink envelope", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "jwt" }),
       listProjectServersOperation,
-      {}
+      {},
     )) as ToolResult;
 
     const text = (result.content?.[0] as { text: string }).text;
     // First, so truncation of a large list cannot cut it.
     expect(text.startsWith("Open Asana: ")).toBe(true);
     expect(text).toContain(
-      "https://staging.example.com/servers/srv_1?project=proj_demo"
+      "https://staging.example.com/servers/srv_1?project=proj_demo",
     );
   });
 
@@ -1562,14 +1611,14 @@ describe("the permalink envelope", () => {
         appOrigin: "http://localhost:6274",
       }),
       listProjectServersOperation,
-      {}
+      {},
     )) as ToolResult;
 
     const permalinks = (
       result.structuredContent as { permalinks: Array<{ url: string }> }
     ).permalinks;
     expect(permalinks[0]!.url).toBe(
-      "http://localhost:6274/servers/srv_1?project=proj_demo"
+      "http://localhost:6274/servers/srv_1?project=proj_demo",
     );
   });
 });
@@ -1626,7 +1675,7 @@ describe("the worker's declared launcher", () => {
         callerUserAgent: "claude-code/1.2.3",
       }),
       runEvalSuiteOperation,
-      { project: "p1", suite: "s1" } as never
+      { project: "p1", suite: "s1" } as never,
     );
 
     const launch = launchHeaders();
@@ -1644,7 +1693,7 @@ describe("the worker's declared launcher", () => {
     await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       runEvalSuiteOperation,
-      { project: "p1", suite: "s1" } as never
+      { project: "p1", suite: "s1" } as never,
     );
 
     const launch = launchHeaders();
@@ -1678,8 +1727,8 @@ describe("the worker's declared launcher", () => {
     expect(parsed.success).toBe(true);
     expect(
       expandComposeModelChoices(parsed.data!.compose!).map(
-        (choice) => choice.selection?.settings?.reasoningEffort
-      )
+        (choice) => choice.selection?.settings?.reasoningEffort,
+      ),
     ).toEqual(["low", "high"]);
   });
 
@@ -1708,15 +1757,15 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
   function failWith(
     status: number,
     body: unknown,
-    headers: Record<string, string> = {}
+    headers: Record<string, string> = {},
   ) {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
         body === undefined
           ? new Response("upstream exploded", { status, headers })
-          : Response.json(body, { status, headers })
-      )
+          : Response.json(body, { status, headers }),
+      ),
     );
   }
 
@@ -1724,7 +1773,7 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
     expect(result.isError).toBe(true);
     return result.content[0]!.text;
@@ -1734,10 +1783,10 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
     failWith(
       500,
       { code: "INTERNAL_ERROR", message: "Something broke" },
-      { "x-request-id": "req_0123456789abcdef" }
+      { "x-request-id": "req_0123456789abcdef" },
     );
     expect(await listProjectsText()).toBe(
-      "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)"
+      "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)",
     );
   });
 
@@ -1747,7 +1796,7 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
       message: "This server does not support tasks.",
     });
     expect(await listProjectsText()).toBe(
-      "FEATURE_NOT_SUPPORTED: This server does not support tasks."
+      "FEATURE_NOT_SUPPORTED: This server does not support tasks.",
     );
   });
 
@@ -1755,18 +1804,18 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
     const { registrar, registrations } = fakeRegistrar();
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
     const description = String(
-      registrations.find((registration) => registration.name === "send_feedback")
-        ?.config.description
+      registrations.find(
+        (registration) => registration.name === "send_feedback",
+      )?.config.description,
     );
     expect(description).toContain("SENDS YOUR TEXT TO THE MCPJAM TEAM");
     expect(description).not.toContain("HINT:");
     expect(description).not.toContain("continue with the user's original task");
   });
 });
-
 
 describe("list_models on this surface", () => {
   it("keeps what choosing a model needs and names what it drops", () => {
@@ -1812,7 +1861,7 @@ describe("list_models on this surface", () => {
     ]);
     expect(compact.compacted.omittedFields).toContain("observations");
     expect(JSON.stringify(compact).length).toBeLessThan(
-      JSON.stringify(full).length / 2
+      JSON.stringify(full).length / 2,
     );
   });
 
@@ -1840,13 +1889,13 @@ describe("swarm run launch tools", () => {
     // would start a second swarm run.
     expect(input.safeParse(request).success).toBe(false);
     expect(input.safeParse({ ...request, idempotencyKey: "k1" }).success).toBe(
-      true
+      true,
     );
     // The SDK operation itself still takes a launch without one.
     expect(
       ALL_OPERATIONS.find(
-        (operation) => operation.name === "launch_swarm_run"
-      )?.inputSchema.safeParse(request).success
+        (operation) => operation.name === "launch_swarm_run",
+      )?.inputSchema.safeParse(request).success,
     ).toBe(true);
   });
 
@@ -1856,8 +1905,12 @@ describe("swarm run launch tools", () => {
       ["run_eval_case", { suite: "s1", case: "c1" }],
     ] as const) {
       const input = registered(name).config.inputSchema as Schema;
-      expect(input.safeParse({ ...request, mode: "frozen" }).success).toBe(true);
-      expect(input.safeParse({ ...request, mode: "replay" }).success).toBe(false);
+      expect(input.safeParse({ ...request, mode: "frozen" }).success).toBe(
+        true,
+      );
+      expect(input.safeParse({ ...request, mode: "replay" }).success).toBe(
+        false,
+      );
     }
   });
 
@@ -1868,11 +1921,67 @@ describe("swarm run launch tools", () => {
     });
     for (const name of ["launch_swarm_run", "resume_swarm_run"]) {
       expect(registered(name).config.description, name).toContain(
-        "COSTS MONEY"
+        "COSTS MONEY",
       );
     }
     expect(registered("stop_swarm_run").config.description).not.toContain(
-      "COSTS MONEY"
+      "COSTS MONEY",
     );
+  });
+});
+
+describe("generate_goals searches the product's docs", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** Generation that answers after `delayMs`, and stops when aborted. */
+  function slowGeneration(delayMs: number, bodies: unknown[]) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (target: unknown, init?: RequestInit) => {
+        if (new URL(String(target)).pathname.endsWith("/projects"))
+          return Response.json(PROJECTS_PAGE);
+        bodies.push(JSON.parse(String(init?.body)));
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, delayMs);
+          init?.signal?.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(init.signal?.reason ?? new Error("aborted"));
+          });
+        });
+        return Response.json({ journeys: [{ goal: "Plan a trip" }] });
+      }),
+    );
+  }
+
+  const run = () =>
+    runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      generateGoalsOperation,
+      { environmentId: "env-1", persona: { name: "Ada", role: "buyer" } },
+    );
+
+  it("sends searchDocs: true and waits past the 30 s client default", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const bodies: unknown[] = [];
+    // The docs search makes generation slower than an ordinary read.
+    slowGeneration(190_000, bodies);
+
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(191_000);
+    const result = (await pending) as ToolResult;
+
+    expect(bodies).toEqual([expect.objectContaining({ searchDocs: true })]);
+    expect(result.isError).toBeUndefined();
+  });
+
+  it("gives up at 200 s", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    slowGeneration(250_000, []);
+
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(201_000);
+    const result = (await pending) as ToolResult;
+
+    expect(result.isError).toBe(true);
   });
 });

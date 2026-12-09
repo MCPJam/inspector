@@ -168,7 +168,7 @@ export function GroupFindingItem({
           onClick={() =>
             copyWithToast(
               buildGroupFixPrompt(finding, result),
-              "Fix prompt copied — paste into your agent",
+              "Fix prompt copied. Paste it into your agent.",
             )
           }
         >
