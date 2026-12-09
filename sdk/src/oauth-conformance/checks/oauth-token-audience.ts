@@ -82,13 +82,18 @@ function isRejection(status: number): boolean {
   return status === 401 || status === 403;
 }
 
-/** A JSON-RPC error answer, as JSON or inside an SSE stream. */
-export function isJsonRpcError(body: unknown): boolean {
-  if (typeof body !== "string") return record(body)?.error !== undefined;
+export function hasJsonRpcResult(body: unknown): boolean {
+  const isResult = (payload: unknown) => {
+    const message = record(payload);
+    return (
+      message?.jsonrpc === "2.0" &&
+      message.result !== undefined &&
+      message.error === undefined
+    );
+  };
+  if (typeof body !== "string") return isResult(body);
   return parseSseEvents(body).some((event) =>
-    sseMessagePayloads(event, undefined).some(
-      (payload) => record(payload)?.error !== undefined
-    )
+    sseMessagePayloads(event, undefined).some(isResult)
   );
 }
 
@@ -237,7 +242,7 @@ export async function runTokenAudienceCheck(
     return noAnswer("The MCP request with the other server's token", error);
   }
   if (isRejection(probe.status)) return result("passed");
-  if (probe.ok && !isJsonRpcError(probe.body)) {
+  if (probe.ok && hasJsonRpcResult(probe.body)) {
     return result(
       "failed",
       undefined,

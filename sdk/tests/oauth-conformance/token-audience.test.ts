@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   FOREIGN_RESOURCE,
   TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
-  isJsonRpcError,
+  hasJsonRpcResult,
   readTokenAudience,
   runTokenAudienceCheck,
 } from "../../src/oauth-conformance/checks/oauth-token-audience.js";
@@ -379,6 +379,29 @@ describe("runTokenAudienceCheck", () => {
     expect(outcome.skipReason).toBe("could-not-run");
   });
 
+  const rpcResult = JSON.stringify({ jsonrpc: "2.0", id: 999, result: {} });
+  it.each([
+    ["an unterminated SSE frame", `data: ${rpcResult}\n`],
+    ["an SSE error event", `event: error\ndata: ${rpcResult}\n\n`],
+    ["an unparseable body", "<html>Not an MCP response</html>"],
+  ])("could not run on HTTP 200 with %s", async (_label, body) => {
+    let calls = 0;
+    const { outcome } = await check(
+      { audienceBoundTokens: "enforced" },
+      "2026-07-28",
+      async (request) => {
+        if (request.url.endsWith("/token") || ++calls === 1) {
+          return tracked(request);
+        }
+        return { status: 200, statusText: "OK", headers: {}, body, ok: true };
+      }
+    );
+    expect(outcome).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+  });
+
   it("W1: could not run when the token request gets no answer", async () => {
     const { outcome } = await check(
       { audienceBoundTokens: "enforced" },
@@ -398,7 +421,7 @@ describe("runTokenAudienceCheck", () => {
   });
 });
 
-describe("isJsonRpcError", () => {
+describe("hasJsonRpcResult", () => {
   it("does not treat a property in a tools/list result as a JSON-RPC error", () => {
     const message = {
       jsonrpc: "2.0",
@@ -415,16 +438,16 @@ describe("isJsonRpcError", () => {
         ],
       },
     };
-    expect(isJsonRpcError(`data: ${JSON.stringify(message)}\n\n`)).toBe(false);
+    expect(hasJsonRpcResult(`data: ${JSON.stringify(message)}\n\n`)).toBe(true);
   });
 
-  it("recognizes a top-level JSON-RPC error in an SSE message", () => {
+  it("does not recognize a top-level JSON-RPC error as a result", () => {
     const message = {
       jsonrpc: "2.0",
       id: 999,
       error: { code: -32600, message: "Invalid request" },
     };
-    expect(isJsonRpcError(`data: ${JSON.stringify(message)}\n\n`)).toBe(true);
+    expect(hasJsonRpcResult(`data: ${JSON.stringify(message)}\n\n`)).toBe(false);
   });
 });
 
