@@ -20,11 +20,11 @@ Create an MCPJam API key (`sk_…`) under **Settings → API keys** and export i
 
 ```bash
 export MCPJAM_API_KEY=sk_...
-# Optional: file results under a specific project (defaults to your org's Default project).
+# Optional: file results under a specific project.
 export MCPJAM_PROJECT_ID=<project id>
 ```
 
-That's it. Both `EvalTest` and `EvalSuite` auto-save results when this key is available. Results land in the project named by `MCPJAM_PROJECT_ID` (or the `project` option in the `mcpjam:` config), falling back to your organization's **Default** project.
+That's it. Both `EvalTest` and `EvalSuite` auto-save results when this key is available. To target a specific project, open its **Home** page in hosted MCPJam, copy the ID between `/p/` and `/home` in the URL, and set it as `MCPJAM_PROJECT_ID`. The `project` option in the `mcpjam:` config takes precedence over `MCPJAM_PROJECT_ID`. With neither set, results go to the oldest project you own in the organization (usually **Default**), or the oldest project you can access if you own none.
 
 After each successful upload the SDK prints a link to the run it just created, so you can open it straight from the terminal:
 

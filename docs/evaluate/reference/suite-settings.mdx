@@ -83,11 +83,13 @@ Empty timeout and retry fields inherit the platform default. If a timeout or ret
 | On screen | API field | Default | Notes |
 | --- | --- | --- | --- |
 | Per-turn timeout | `settings.executionBudgets.turnTimeoutMs` | 6 minutes | One assistant turn, including the tool steps it drives. 10 seconds to 30 minutes. |
-| Per-tool-call timeout | `settings.executionBudgets.toolCallTimeoutMs` | 30 seconds | One MCP request. 1 second to 10 minutes. Saved with the suite, but runs do not apply it yet. |
+| Per-tool-call timeout | `settings.executionBudgets.toolCallTimeoutMs` | 30 seconds | One MCP tool call in hosted evals. 1 second to 10 minutes. A per-server timeout override in the client environment takes priority, then this suite timeout (if set), then the connection's request timeout. The turn timeout can still end the call first. |
 | Per-iteration timeout | `settings.executionBudgets.iterationTimeoutMs` | 10 minutes | One iteration. An iteration that runs out of time fails alone; the rest keep going. 30 seconds to 2 hours. |
 | Whole-run timeout | `settings.executionBudgets.runTimeoutMs` | 30 minutes | A backstop for the whole run. 1 minute to 12 hours. |
 | Model call retries | `settings.executionBudgets.turnRetries` | 2 | Retries of one model call. Never applied to a live stream. 0 to 5. |
 | Max concurrent cases | `settings.executionBudgets.maxConcurrentCases` | No case limit | Enter a whole number from 1 to 100. All client and model pairs in one suite launch share the limit. Clear the field to remove it. |
+
+Web provider connectors and hosts that suppress cancellation do not apply the per-tool-call timeout yet.
 
 ## Read and change settings
 
