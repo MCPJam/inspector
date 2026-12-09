@@ -112,8 +112,6 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
   "mockSignIn:listMockSignIns":
     "Lists a mock's sign-ins on the climb page, behind mock-servers-enabled; its v1 route follows with the agents' sign-in operations",
-  "mockSignIn:endMockSignIn":
-    "Ends a mock sign-in from the climb page, behind mock-servers-enabled; its v1 route follows with the agents' sign-in operations",
   "swarmJudge:getSwarmSessionJudgeEligibility":
     "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
 };

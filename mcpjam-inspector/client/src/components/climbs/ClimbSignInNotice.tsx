@@ -9,7 +9,6 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
 import { useServerActionsOptional } from "@/state/server-actions-context";
 import type { Blocker } from "./climb-sign-in-api";
-import { LineLink } from "./ClimbSignInLine";
 
 /**
  * Sign in to a mock at its hosted address with every scope it declares. The
@@ -62,6 +61,8 @@ function scopeList(scopes: string[]) {
 
 function endedSentence(reason: string | undefined, when: string): string {
   switch (reason) {
+    case "refresh-refused":
+      return `The mock refused to renew your sign-in${when}.`;
     case "ended-by-editor":
       return `An editor of the mock ended your sign-in${when}.`;
     case "signed-out":
@@ -126,21 +127,12 @@ export function ClimbSignInNotice({
   signIn,
   realServerId,
   faultsCommand,
-  onOpenDetails,
 }: {
   blocker: Blocker;
   signIn: MockSignInAction;
   realServerId: string;
   faultsCommand: string;
-  /** Set while the line is hidden: the notice is then the way to Sign-in details. */
-  onOpenDetails?: () => void;
 }) {
-  const details = onOpenDetails ? (
-    <>
-      {" "}
-      <LineLink onClick={onOpenDetails}>Sign-in details</LineLink>
-    </>
-  ) : null;
   const signInButton = (label: string) =>
     signIn.start ? (
       <Button
@@ -166,7 +158,6 @@ export function ClimbSignInNotice({
     <PreflightNotice className="text-sm" action={action}>
       <p>
         {text}
-        {details}
       </p>
     </PreflightNotice>
   );

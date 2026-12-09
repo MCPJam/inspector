@@ -267,6 +267,12 @@ describe("ClimbPage sign-in", () => {
       "The mock ended your sign-in because an app tried to reuse it. Rounds can't run until you sign in again.",
     );
     expect(within(notice).getByRole("button", { name: "Sign in again" })).toBeTruthy();
+    cleanup();
+    // B4 reports MCPJam's stored credential needing reauth as this ending.
+    show(yours({ state: "ended", endedReason: "refresh-refused" }));
+    expect(notices()[0].textContent).toContain(
+      "The mock refused to renew your sign-in. Rounds can't run until you sign in again.",
+    );
   });
 
   it("names a fault and the client it last refused, and copies the command", async () => {

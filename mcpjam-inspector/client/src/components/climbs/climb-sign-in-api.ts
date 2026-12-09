@@ -79,18 +79,6 @@ export const listMockSignIns = makeFunctionReference<
   MockSignIns
 >("mockSignIn:listMockSignIns");
 
-export const endMockSignIn = makeFunctionReference<
-  "mutation",
-  { signInId: string },
-  { ended: true; signInId: string }
->("mockSignIn:endMockSignIn");
-
-export const expireMockSignIn = makeFunctionReference<
-  "mutation",
-  { signInId: string },
-  { expired: true; signInId: string }
->("mockSignIn:expireMockSignIn");
-
 /** A mock that asks for sign-in, with what the page knows about it. */
 export type SignInRead =
   | { status: "loading" }
