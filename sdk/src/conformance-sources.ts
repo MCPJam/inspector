@@ -121,6 +121,10 @@ export const PROTOCOL_CHECK_SOURCES = {
   "notification-post-accepted": {
     legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
   },
+  "notification-refusal-http-error": {
+    legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
+    modern: `${MODERN_STREAMABLE_HTTP}#sending-messages`,
+  },
   "get-stream-or-405": {
     legacy: `${LEGACY_TRANSPORTS}#listening-for-messages-from-the-server`,
   },
@@ -258,6 +262,7 @@ export const APPS_CHECK_SOURCES = {
   "ui-resource-mime-type-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-meta-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
+  "ui-tool-result-content-present": everyEra(`${APPS_SPEC}#server-behavior`),
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckSource>;
 
 /**
@@ -366,6 +371,9 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_as_metadata_content_type: everyEra(
     "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
   ),
+  oauth_iss_advertised_when_sent: {
+    modern: `${MODERN_AUTHORIZATION}#authorization-response-validation`,
+  },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
   },

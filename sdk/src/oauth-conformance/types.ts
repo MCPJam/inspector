@@ -205,6 +205,15 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "RFC 8414 §3.2 requires the metadata response to use the application/json content type. Parameters such as charset are allowed.",
     ],
   },
+  oauth_iss_advertised_when_sent: {
+    title: "OAuth Check: Metadata Advertises iss in Authorization Responses",
+    alwaysUnscored: true,
+    summary:
+      "When the authorization response carries iss, the authorization server metadata sets authorization_response_iss_parameter_supported to true.",
+    teachableMoments: [
+      "An authorization server that sends iss in the authorization response must set authorization_response_iss_parameter_supported to true in its metadata (RFC 9207 §2.3).",
+    ],
+  },
   oauth_stale_session_rejection: {
     title: "OAuth Check: Stale Session Rejection",
     summary:

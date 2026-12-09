@@ -40,6 +40,9 @@ export const OAUTH_CHECK_FEATURES = {
   // The media type of the metadata response is RFC 8414 itself; whether the
   // metadata exists at all is not what this grades.
   oauth_as_metadata_content_type: "excluded",
+  // The iss metadata field is an authorization server rule with no feature
+  // row of its own.
+  oauth_iss_advertised_when_sent: "excluded",
   oauth_stale_session_rejection: ["transport-behavior.session-expiry"],
   // Grades the status code alone. `auth.step-up` also needs the
   // `insufficient_scope` challenge and its scopes, which this never reads.
