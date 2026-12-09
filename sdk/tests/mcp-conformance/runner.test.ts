@@ -20,6 +20,7 @@ describe("MCPConformanceTest", () => {
   const PROGRESS_CHECKS: ReadonlyArray<keyof typeof CHECK_ERAS> = [
     "progress-values-increase",
     "progress-token-from-active-request",
+    "progress-only-while-in-progress",
   ];
   const LOGGING_CAPABILITY_CHECK = "logging-capability-declared";
   const PROMPT_RESOURCE_URI_CHECK = "prompt-embedded-resource-uri-valid";
@@ -121,7 +122,9 @@ describe("MCPConformanceTest", () => {
       expect(
         result.readiness.every((item) => item.severity === "warning"),
       ).toBe(true);
-      expect(result.categorySummary.core.passed).toBe(7);
+      // The mock's dashboard tool carries a valid _meta.ui key, and its
+      // replies are UTF-8.
+      expect(result.categorySummary.core.passed).toBe(8);
       // The three era-neutral protocol checks and late cancellation pass on
       // this legacy fixture.
       expect(result.categorySummary.protocol.passed).toBe(4);
@@ -146,13 +149,15 @@ describe("MCPConformanceTest", () => {
           "meta-key-prefix-label-chars",
           "modern-no-server-requests-on-stream",
           "modern-param-header-not-expected-when-absent",
+          "modern-server-requests-use-mrtr",
+          "progress-only-while-in-progress",
           "progress-token-from-active-request",
         ],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(7);
+      expect(score.pending).toBe(9);
       // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(

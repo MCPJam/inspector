@@ -38,6 +38,7 @@ export const MCP_CHECK_IDS = [
   "completions-capability-declared",
   "capabilities-consistent",
   "messages-utf8-encoded",
+  "meta-key-name-edges",
   "tools-list",
   "tools-input-schemas-valid",
   // SEP-2243 (2026-07-28): `x-mcp-header` declarations are part of the tool
@@ -103,6 +104,7 @@ export const MCP_CHECK_IDS = [
   "modern-param-header-not-expected-when-absent",
   "progress-values-increase",
   "progress-token-from-active-request",
+  "progress-only-while-in-progress",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
@@ -111,6 +113,8 @@ export const MCP_CHECK_IDS = [
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
   "modern-input-requests-known-kinds",
+  "modern-server-requests-use-mrtr",
+  "modern-input-request-keys-unique",
   "modern-removed-methods-not-found",
   "modern-resource-not-found-invalid-params",
   // SEP-2164's other half: the right error CODE and a non-ambiguous answer are
@@ -222,10 +226,9 @@ export interface MCPConformanceConfig {
     arguments?: Record<string, unknown>;
   };
   /**
-   * Tool the progress checks (`progress-values-increase`, S304, and
-   * `progress-token-from-active-request`, audit-23a) each call once with a
-   * `progressToken`, to read the progress notifications the server sends while
-   * it works. A modern run calls it again when the server asks for a retry
+   * Tool the progress checks call with a `progressToken` to read the server's
+   * progress notifications. The ordering check calls it once. The other
+   * progress checks call it again on modern when the server asks for a retry
    * (HTTP 400 / JSON-RPC -32020), so pick one that is safe to call more than
    * once and reports progress at least twice. Opt-in for the
    * same reason as {@link MCPConformanceConfig.inputRequiredProbe}: no
@@ -269,6 +272,22 @@ export interface MCPConformanceConfig {
    * once with a log level; absent ⇒ use {@link MCPConformanceConfig.logProbe}.
    */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /**
+   * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
+   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   */
+  serverRequestsProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
+   * Tool for S500 (`modern-input-request-keys-unique`); absent ⇒ use
+   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   */
+  inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
   /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
@@ -358,6 +377,16 @@ export interface NormalizedMCPConformanceConfig {
   absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
+  serverRequestsProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /** See {@link MCPConformanceConfig.inputRequestKeysProbe}. */
+  inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;

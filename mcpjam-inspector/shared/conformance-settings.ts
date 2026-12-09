@@ -39,6 +39,14 @@ import {
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
 import {
+  INPUT_REQUEST_KEYS_CHECK,
+  OWN_INPUT_PROBES,
+  ownInputProbeFields,
+  ownInputProbeKey,
+  SERVER_REQUESTS_CHECK,
+  type OwnInputProbeKey,
+} from "./conformance-own-input-probes";
+import {
   mergePromptOverridesAfterRun,
   promptOverridesForRun,
   type ConformancePromptOverrides,
@@ -72,9 +80,11 @@ export interface ConformanceProbe {
 /**
  * The tools the checks that must call one may use: `logProbe` for logging
  * checks and the log level filtering advice, `inputRequiredProbe` for the
- * undeclared-capability check, `toolCallProbe` for the output-schema check,
- * `progressProbe` for the progress checks, `tasksProbe` for the Tasks
- * checks that need a created task.
+ * checks that call a tool asking for input (undeclared capability, input
+ * request kinds, server requests use MRTR, input request keys are unique),
+ * `toolCallProbe` for the output-schema check, `progressProbe` for the
+ * progress checks, `tasksProbe` for the Tasks checks that need a created
+ * task.
  */
 export interface ConformanceProbes {
   logProbe?: ConformanceProbe;
@@ -94,6 +104,10 @@ export interface ConformanceProbes {
   loggingCapabilityProbe?: ConformanceProbe;
   /** The stream-notifications check's tool, used instead of `logProbe`. */
   streamNotificationsProbe?: ConformanceProbe;
+  /** S501's own input tool, used instead of `inputRequiredProbe`. */
+  serverRequestsProbe?: ConformanceProbe;
+  /** S500's own input tool, used instead of `inputRequiredProbe`. */
+  inputRequestKeysProbe?: ConformanceProbe;
   /**
    * The prompt each prompt check renders, keyed by check id. Saved with the
    * server in Convex, never in browser storage.
@@ -196,6 +210,7 @@ export type ConformanceProbeKey = Exclude<
   | "logLevelOverride"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
+  | OwnInputProbeKey
   | "promptOverrides"
   | "insufficientScopeProbe"
 >;
@@ -224,12 +239,15 @@ const PROTOCOL_PROBE_CHECKS: Record<
   inputRequiredProbe: [
     "modern-undeclared-capability-error",
     "modern-input-requests-known-kinds",
+    "modern-server-requests-use-mrtr",
+    "modern-input-request-keys-unique",
   ],
   toolCallProbe: ["modern-tool-output-schema-conformant"],
   absentParamHeaderProbe: ["modern-param-header-not-expected-when-absent"],
   progressProbe: [
     "progress-values-increase",
     "progress-token-from-active-request",
+    "progress-only-while-in-progress",
   ],
 };
 
@@ -282,6 +300,7 @@ export const LOGGING_CAPABILITY_CHECK: MCPCheckId =
 /** S494: calls the log tool once, with its own tool like S005. */
 export const STREAM_NOTIFICATIONS_CHECK: MCPCheckId =
   "modern-stream-notifications-relate-to-request";
+export { INPUT_REQUEST_KEYS_CHECK, SERVER_REQUESTS_CHECK };
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -335,9 +354,15 @@ export function protocolProbesFor(
     protocolCheckIds === undefined ||
     protocolCheckIds.includes(STREAM_NOTIFICATIONS_CHECK);
   const adviceProbeApplies = logLevelOverrideApplies(protocolCheckIds);
+  // A check's own input tool counts only while that check is picked.
+  const unusedOwn = OWN_INPUT_PROBES.filter(
+    ({ checkId, key }) =>
+      probes[key] && protocolCheckIds && !protocolCheckIds.includes(checkId),
+  );
   if (
     (!probes.loggingCapabilityProbe || capabilityProbeApplies) &&
     (!probes.streamNotificationsProbe || streamProbeApplies) &&
+    unusedOwn.length === 0 &&
     (!probes.logLevelOverride || adviceProbeApplies)
   )
     return probes;
@@ -347,6 +372,7 @@ export function protocolProbesFor(
     logLevelOverride: _unusedAdviceProbe,
     ...rest
   } = probes;
+  for (const { key } of unusedOwn) delete rest[key];
   return {
     ...rest,
     ...(capabilityProbeApplies && probes.loggingCapabilityProbe
@@ -436,7 +462,7 @@ export function probeInputStatus(
         ? (probes.loggingCapabilityProbe ?? probes.logProbe)
         : checkId === STREAM_NOTIFICATIONS_CHECK
           ? (probes.streamNotificationsProbe ?? probes.logProbe)
-          : probes[key];
+          : (probes[ownInputProbeKey(checkId) ?? key] ?? probes[key]);
   return probe?.toolName ? "set" : "missing";
 }
 
@@ -496,6 +522,11 @@ export function probesForRun(
     runsWithPin(STREAM_NOTIFICATIONS_CHECK, pin, checkIds, readinessIds)
   )
     sent.streamNotificationsProbe = streamProbe;
+  for (const { checkId, key } of OWN_INPUT_PROBES) {
+    const own = protocolProbesFor(probes, checkIds)[key];
+    if (own && runsWithPin(checkId, pin, checkIds, readinessIds))
+      sent[key] = own;
+  }
   const override = protocolProbesFor(probes, checkIds).logLevelOverride;
   if (
     override?.toolName.trim() &&
@@ -611,6 +642,12 @@ export function probesAfterRun(
   )
     ? draft.streamNotificationsProbe
     : saved.streamNotificationsProbe;
+  const ownInputProbes = Object.fromEntries(
+    OWN_INPUT_PROBES.map(({ checkId, key }) => [
+      key,
+      (runsWithPin(checkId, pin, picked?.protocol) ? draft : saved)[key],
+    ]),
+  );
   // OAuth runs every check as one flow: the suite's choice is kept if it ran.
   const scopeProbe = (picked?.oauth === false ? saved : draft)
     .insufficientScopeProbe;
@@ -630,6 +667,7 @@ export function probesAfterRun(
       : {}),
     ...(capabilityProbe ? { loggingCapabilityProbe: capabilityProbe } : {}),
     ...(streamProbe ? { streamNotificationsProbe: streamProbe } : {}),
+    ...ownInputProbeFields(ownInputProbes),
     ...(Object.keys(promptOverrides).length > 0
       ? { promptOverrides }
       : {}),
@@ -673,6 +711,7 @@ export type ProtocolSuiteRequest = Pick<
   | "inputRequiredProbe"
   | "absentParamHeaderProbe"
   | "progressProbe"
+  | OwnInputProbeKey
   | "promptOverrides"
 > & { toolCallProbe?: MCPConformanceConfig["inputRequiredProbe"] };
 
@@ -693,6 +732,7 @@ export function protocolSdkFields(
   | "inputRequiredProbe"
   | "absentParamHeaderProbe"
   | "progressProbe"
+  | OwnInputProbeKey
   | "fixtures"
   | "promptOverrides"
 > {
@@ -719,6 +759,7 @@ export function protocolSdkFields(
         ? { absentParamHeaderProbe: null }
         : {}),
     ...(request.progressProbe ? { progressProbe: request.progressProbe } : {}),
+    ...ownInputProbeFields(request),
     ...(request.promptOverrides
       ? { promptOverrides: request.promptOverrides }
       : {}),

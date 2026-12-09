@@ -30,6 +30,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   ],
   // Message encoding applies to every feature, so no single row owns it.
   "messages-utf8-encoded": "excluded",
+  // A key can appear on many different server messages and descriptors.
+  "meta-key-name-edges": "excluded",
   "tools-list": ["tools.list"],
   "tools-input-schemas-valid": ["tools.input-schema"],
   "tools-x-mcp-header-declarations-valid": ["transport-behavior.x-mcp-header"],
@@ -87,6 +89,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-param-header-not-expected-when-absent": ["transport-behavior.x-mcp-header"],
   "progress-values-increase": ["request-control.progress"],
   "progress-token-from-active-request": ["request-control.progress"],
+  "progress-only-while-in-progress": ["request-control.progress"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",
@@ -99,6 +102,12 @@ export const PROTOCOL_CHECK_FEATURES = {
     "mrtr.declared-capabilities-only",
   ],
   "modern-input-requests-known-kinds": ["mrtr.input-request-types"],
+  // A pass does not check the request kinds (S132 does), so it cannot show
+  // the feature, and no row is only "asks with MRTR".
+  "modern-server-requests-use-mrtr": "excluded",
+  // A pass only shows the keys are unique, not the request kinds (S132), so
+  // it cannot show the feature, and no row is only "keys are unique".
+  "modern-input-request-keys-unique": "excluded",
   // A pass means several removed methods are gone; no single row owns that,
   // and mapping it to a removed feature would mark the feature supported.
   "modern-removed-methods-not-found": "excluded",

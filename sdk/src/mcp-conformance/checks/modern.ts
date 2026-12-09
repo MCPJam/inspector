@@ -73,6 +73,7 @@ import {
   jsonRpcError,
   jsonRpcResult,
   logRecords,
+  mcpParamHeaders,
   MAX_TOOLS_LIST_PAGES,
   modernHeaders,
   modernRequestBody,
@@ -123,11 +124,20 @@ import {
   type ProgressGrader,
 } from "./progress-values.js";
 import { gradeProgressToken } from "./progress-token.js";
+import { gradeProgressOrdering } from "./progress-only-while-in-progress.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
+import {
+  answerRecorder,
+  runServerRequestsUseMrtrCheck,
+} from "./server-requests-use-mrtr.js";
+import {
+  replyTo,
+  runInputRequestKeysUniqueCheck,
+} from "./input-request-keys-unique.js";
 import {
   STREAM_NOTIFICATIONS_LOG_LEVEL,
   STREAM_NOTIFICATIONS_PROGRESS_TOKEN,
@@ -340,6 +350,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "Every progress notification uses a progress token that an open request gave.",
   },
+  "progress-only-while-in-progress": {
+    id: "progress-only-while-in-progress",
+    category: "protocol",
+    title: "Progress Only While In Progress",
+    description:
+      "Progress notifications for a tool call stop once the server answers it.",
+  },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
     category: "protocol",
@@ -374,6 +391,20 @@ const MODERN_CHECK_METADATA = {
     title: "Input Requests Known Kinds",
     description:
       "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
+  },
+  "modern-server-requests-use-mrtr": {
+    id: "modern-server-requests-use-mrtr",
+    category: "protocol",
+    title: "Server Asks For Input Inside Its Answer",
+    description:
+      "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
+  "modern-input-request-keys-unique": {
+    id: "modern-input-request-keys-unique",
+    category: "protocol",
+    title: "Input Request Keys Are Unique",
+    description:
+      "When a tool needs input, each question in the server's input_required answer has its own key, never one used twice.",
   },
   "modern-cache-hint-coverage": {
     id: "modern-cache-hint-coverage",
@@ -671,7 +702,8 @@ async function modernToolCall(
   ctx: RawHttpCheckContext,
   state: ModernRunState,
   options: Parameters<typeof modernProbe>[1] & { name: string },
-  attempts?: RawHttpResult[]
+  /** Gets every answer, a header retry's first one too; may throw to stop. */
+  attempts?: Pick<RawHttpResult[], "push">
 ): Promise<RawHttpResult> {
   const toolName = options.name;
   return await mirroredToolCall({
@@ -701,6 +733,25 @@ async function modernToolCall(
       attempts?.push(result);
       return result;
     },
+  });
+}
+
+/**
+ * One `tools/call` with the `Mcp-Param-*` headers the listed `inputSchema`
+ * asks for, never sent again: no schema refresh, so a header refusal
+ * (`-32020`) stands as the answer. For a check whose tool may have side
+ * effects and that grades a refusal as could-not-run anyway.
+ */
+async function modernToolCallOnce(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  options: Parameters<typeof modernProbe>[1] & { name: string }
+): Promise<RawHttpResult> {
+  return await mirroredToolCall({
+    args: options.params?.arguments,
+    inputSchema: () => toolInputSchema(ctx, state, options.name),
+    refreshInputSchema: async () => undefined,
+    send: (paramHeaders) => modernProbe(ctx, { ...options, paramHeaders }),
   });
 }
 
@@ -1697,6 +1748,123 @@ async function runInputRequestKinds(
         }),
       badArgs: (tool, args, status) =>
         badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+    });
+  });
+}
+
+/** S500; the grading lives in `input-request-keys-unique.ts`. */
+async function runInputRequestKeysUnique(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-input-request-keys-unique"];
+  return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+    // S500's own tool, else the shared one the other input checks call.
+    const probe =
+      ctx.config.inputRequestKeysProbe ?? ctx.config.inputRequiredProbe;
+    let discover: RawHttpResult | undefined;
+    try {
+      discover = probe && (await discoverOnce(ctx, state));
+    } catch (error) {
+      if (!isUnreachable(error)) throw error;
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached, so its inputRequests keys were not seen: ${errorMessage(error)}`
+      );
+    }
+    if (discover && jsonRpcResult(discover) === undefined) {
+      const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
+      return blamedOnDiscover(couldNotRunResult(meta, reason), state);
+    }
+    const discovered = discover && jsonRpcResult(discover);
+    if (discovered) requireCompleteDiscovery(discovered);
+    return await runInputRequestKeysUniqueCheck(meta, startedAt, {
+      probe,
+      capabilities: discovered?.capabilities,
+      signal: ctx.config.signal,
+      // Sent once per round (a `requestState` retry is a new call), and only
+      // the reply to that round's id is graded.
+      send: async (params, round) => {
+        const id = 8500 + round * 10;
+        return replyTo(
+          await modernToolCallOnce(ctx, state, {
+            id,
+            method: "tools/call",
+            params,
+            name: String(params.name),
+            clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+          }),
+          id
+        );
+      },
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "inputRequiredProbe", status),
+    });
+  });
+}
+
+/**
+ * S501; the grading lives in `server-requests-use-mrtr.ts`. The call keeps
+ * the SSE frames read before the deadline, so a request is still seen when
+ * the server holds the stream open waiting for its reply.
+ */
+async function runServerRequestsUseMrtr(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-server-requests-use-mrtr"];
+  return await couldNotRunOnTimeout(meta, ctx.config, async () => {
+    // S501's own tool, else the shared one the other input checks call.
+    const probe =
+      ctx.config.serverRequestsProbe ?? ctx.config.inputRequiredProbe;
+    let discover: RawHttpResult | undefined;
+    try {
+      discover = probe && (await discoverOnce(ctx, state));
+    } catch (error) {
+      if (!isUnreachable(error)) throw error;
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached, so how it asks for input was not seen: ${errorMessage(error)}`
+      );
+    }
+    if (discover && jsonRpcResult(discover) === undefined) {
+      const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
+      return blamedOnDiscover(couldNotRunResult(meta, reason), state);
+    }
+    const discovered = discover && jsonRpcResult(discover);
+    if (discovered) requireCompleteDiscovery(discovered);
+    const seen: RawHttpResult[] = [];
+    return await runServerRequestsUseMrtrCheck(meta, startedAt, {
+      probe,
+      capabilities: discovered?.capabilities,
+      signal: ctx.config.signal,
+      seen,
+      send: (params, round) =>
+        modernToolCall(
+          ctx,
+          state,
+          {
+            id: 8501 + round * 10,
+            method: "tools/call",
+            params,
+            name: String(params.name),
+            clientCapabilities: INPUT_REQUEST_CAPABILITIES,
+            observeSse: true,
+          },
+          answerRecorder(seen)
+        ),
+      badArgs: (tool, args, status) =>
+        badArgsResult(
+          ctx,
+          state,
+          meta,
+          tool,
+          args,
+          "inputRequiredProbe",
+          status
+        ),
     });
   });
 }
@@ -3057,18 +3225,19 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
 ]);
 
 /**
- * A check that calls the operator's progress tool once. Every revision has
- * the progress rules; the 2025 ones get a probe that speaks their wire. A call
- * the check's timer ended is not retried.
+ * A check that calls the operator's progress tool. Every revision has
+ * the progress rules; the 2025 ones get a probe that speaks their wire.
+ * Ordering observes one call, without retrying it.
  */
 async function runProgressCheck(
   ctx: RawHttpCheckContext,
   state: ModernRunState,
   meta: CheckMeta,
-  grade: ProgressGrader
+  grade: ProgressGrader,
+  observeCompletion = false
 ): Promise<MCPCheckResult> {
   if (ctx.config.era === "legacy") {
-    return await runLegacyProgressCheck(ctx, meta, grade);
+    return await runLegacyProgressCheck(ctx, meta, grade, observeCompletion);
   }
   const startedAt = Date.now();
   const tool = ctx.config.progressProbe;
@@ -3086,23 +3255,27 @@ async function runProgressCheck(
         tool,
         signal: ctx.config.signal,
         checkTimeout: ctx.config.checkTimeout,
-        callTool: (fixture, progressToken, callId, attempts) =>
-          modernToolCall(
-            ctx,
-            state,
-            {
-              id: callId,
-              method: "tools/call",
-              params: {
-                name: fixture.toolName,
-                arguments: fixture.arguments ?? {},
-              },
+        callTool: async (fixture, progressToken, callId, attempts) => {
+          const options = {
+            id: callId,
+            method: "tools/call",
+            params: {
               name: fixture.toolName,
-              progressToken,
-              observeSse: true,
+              arguments: fixture.arguments ?? {},
             },
-            attempts
-          ),
+            name: fixture.toolName,
+            progressToken,
+            observeSse: true,
+          };
+          if (!observeCompletion) {
+            return modernToolCall(ctx, state, options, attempts);
+          }
+          const schema = await toolInputSchema(ctx, state, options.name);
+          return modernProbe(ctx, {
+            ...options,
+            paramHeaders: mcpParamHeaders(schema, options.params.arguments),
+          });
+        },
         badArgs: (toolName, args, httpStatus) =>
           badArgsResult(
             ctx,
@@ -3134,6 +3307,7 @@ async function runModernCheck(
   if (
     capabilityGatedChecks.has(id) ||
     ((id === "progress-values-increase" ||
+      id === "progress-only-while-in-progress" ||
       id === "progress-token-from-active-request") &&
       ctx.config.era === "modern" &&
       ctx.config.progressProbe)
@@ -3313,6 +3487,10 @@ async function runModernCheck(
       return await runUndeclaredCapabilityCheck(ctx, state);
     case "modern-input-requests-known-kinds":
       return await runInputRequestKinds(ctx, state, startedAt);
+    case "modern-server-requests-use-mrtr":
+      return await runServerRequestsUseMrtr(ctx, state, startedAt);
+    case "modern-input-request-keys-unique":
+      return await runInputRequestKeysUnique(ctx, state, startedAt);
     case "modern-removed-methods-not-found":
       return await runRemovedMethodsCheck(ctx);
     case "modern-resource-not-found-invalid-params":
@@ -3357,6 +3535,17 @@ async function runModernCheck(
             : (listen?.messages ?? []);
         return await gradeProgressToken(meta, at, probe, messages);
       });
+    }
+    case "progress-only-while-in-progress": {
+      const meta = MODERN_CHECK_METADATA[id];
+      return await runProgressCheck(
+        ctx,
+        state,
+        meta,
+        (probe, at) =>
+          gradeProgressOrdering(meta, at, probe, ctx.config.protocolVersion),
+        true
+      );
     }
     case "modern-logs-require-log-level":
       return await runLogLevelCheck(ctx, state);

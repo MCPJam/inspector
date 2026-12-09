@@ -73,6 +73,7 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#capability-negotiation`,
     modern: `${MODERN_SPEC}/server/discover`,
   },
+  "meta-key-name-edges": bothEras("/basic/index#_meta"),
   "tools-list": bothEras("/server/tools#listing-tools"),
   "tools-input-schemas-valid": bothEras("/server/tools#tool"),
   "tools-x-mcp-header-declarations-valid": {
@@ -185,6 +186,10 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
     modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
   },
+  "progress-only-while-in-progress": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
+    modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
@@ -198,6 +203,12 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/basic/index#error-codes`,
   },
   "modern-input-requests-known-kinds": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
+  },
+  "modern-server-requests-use-mrtr": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr`,
+  },
+  "modern-input-request-keys-unique": {
     modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
   },
   "modern-removed-methods-not-found": {

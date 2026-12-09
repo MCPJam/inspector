@@ -85,6 +85,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "UTF-8 Message Encoding",
     description: "The server sends every JSON-RPC message in UTF-8.",
   },
+  "meta-key-name-edges": {
+    title: "Metadata Key Names",
+    description:
+      "The server starts and ends each nonempty name in a _meta key with a letter (A–Z or a–z) or a digit (0–9).",
+  },
   "tools-list": {
     title: "Tools List",
     description: "Server lists tools with name, description, and input schema.",
@@ -281,6 +286,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Every progress notification uses a progress token that an open request gave.",
   },
+  "progress-only-while-in-progress": {
+    title: "Progress Only While In Progress",
+    description:
+      "Progress notifications for a tool call stop once the server answers it.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
@@ -305,6 +315,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Input Requests Known Kinds",
     description:
       "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
+  },
+  "modern-server-requests-use-mrtr": {
+    title: "Server Asks For Input Inside Its Answer",
+    description:
+      "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
+  "modern-input-request-keys-unique": {
+    title: "Input Request Keys Are Unique",
+    description:
+      "When a tool needs input, each question in the server's input_required answer has its own key, never one used twice.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
