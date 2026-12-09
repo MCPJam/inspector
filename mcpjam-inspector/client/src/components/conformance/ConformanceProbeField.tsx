@@ -17,6 +17,7 @@ import {
 } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
+import { ConformanceToolNameInput } from "./ConformanceToolNameInput";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import {
@@ -26,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
-import { MCP_LOG_LEVELS, type MCPLogLevel } from "@mcpjam/sdk/browser";
+import { absentParamHeaderDeclarations, MCP_LOG_LEVELS, type MCPLogLevel } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import {
   useServerToolsData,
@@ -34,11 +35,15 @@ import {
 } from "@/lib/host-compat/use-host-compat";
 import { ConformanceToolArgs } from "./ConformanceToolArgs";
 import { acceptsEmptyToolArguments } from "./conformance-tool-input";
+import { OWN_INPUT_PROBES } from "@/shared/conformance-own-input-probes";
 import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
+  INPUT_REQUEST_KEYS_CHECK,
   PROBE_CHECKS,
+  SERVER_REQUESTS_CHECK,
+  STREAM_NOTIFICATIONS_CHECK,
   probeKeyFor,
   type ConformanceProbe,
   type ConformanceProbeKey,
@@ -67,6 +72,14 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
   toolCallProbe: {
     label: "Tool to check output",
     hint: "Called once. Its result is checked against the output schema it declares.",
+  },
+  absentParamHeaderProbe: {
+    label: "Tool with an optional header argument",
+    hint: "Pick a tool that is safe to call once. Leave out an optional argument that maps to a header.",
+  },
+  progressProbe: {
+    label: "Tool that reports progress",
+    hint: "Called once by each progress check, with a progress token, and again each time the server asks for a retry. Checking the token needs one progress update; checking that progress increases needs at least two.",
   },
   tasksProbe: {
     label: "Tool that creates a task",
@@ -107,6 +120,8 @@ export interface ProbeTools {
   status: ToolsDataStatus;
   /** The server kept paging past the cap: `tools` is not the whole list. */
   truncated?: boolean;
+  /** S488 uses the 2026-07-28 tool declarations even on a legacy connection. */
+  differentHeaderCatalog?: boolean;
 }
 
 /**
@@ -149,7 +164,12 @@ export function useProbeTools(server: ServerWithName | null): ProbeTools {
         acceptsEmptyToolArguments(automatic.inputSchema),
     };
   }, [data]);
-  return { ...taskTools, status, truncated: Boolean(data?.nextCursor) };
+  return {
+    ...taskTools,
+    status,
+    truncated: Boolean(data?.nextCursor),
+    differentHeaderCatalog: server?.initializationInfo?.protocolVersion !== "2026-07-28",
+  };
 }
 
 export const FIELD_BOX =
@@ -324,7 +344,7 @@ function ToolOptionLabel({
 export function ConformanceProbeField({
   probeKey,
   copy: copyOverride,
-  tools: { tools: allTools, status, truncated },
+  tools: { tools: allTools, status, truncated, differentHeaderCatalog },
   probe,
   onChange,
   onValidChange,
@@ -349,10 +369,13 @@ export function ConformanceProbeField({
   // The props require one of the two.
   const copy = copyOverride ?? PROBE_COPY[probeKey!];
   // A tool with no output schema gives the output check nothing to grade.
+  const enterToolName = probeKey === "absentParamHeaderProbe" && differentHeaderCatalog;
   const options =
     probeKey === "toolCallProbe"
       ? allTools.filter((tool) => tool.hasOutputSchema)
-      : allTools;
+      : probeKey === "absentParamHeaderProbe" && !enterToolName
+        ? allTools.filter((tool) => absentParamHeaderDeclarations(tool.inputSchema))
+        : allTools;
   // With no output schema declared at all, the editor shades the output check
   // and shows no field, so this field never has to say it does not apply.
   const unsetHint =
@@ -403,46 +426,57 @@ export function ConformanceProbeField({
       </Label>
       {/* Above the dropdown: what to pick is read before picking. */}
       <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-        {copy.hint}
+        {enterToolName
+          ? "Enter the tool name for this protocol version. Leave out the optional argument that maps to a header."
+          : copy.hint}
       </p>
-      <Select
-        value={toolName}
-        onValueChange={changeTool}
-        disabled={status === "loading" || status === "idle"}
-      >
-        {/* The value and item text stretch so a tool's badge sits at the right. */}
-        <SelectTrigger
+      {enterToolName ? (
+        <ConformanceToolNameInput
           id={id}
-          className="h-8 w-full text-xs *:data-[slot=select-value]:flex-1"
-          aria-label={forCheck ? `${copy.label} for ${forCheck}` : undefined}
-          aria-describedby={`${id}-hint`}
+          tools={allTools}
+          value={probe?.toolName ?? ""}
+          onChange={(value) => changeTool(value || NONE)}
+        />
+      ) : (
+        <Select
+          value={toolName}
+          onValueChange={changeTool}
+          disabled={status === "loading" || status === "idle"}
         >
-          <SelectValue
-            placeholder={status === "loading" ? "Loading tools..." : "Not set"}
-          />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NONE}>Not set</SelectItem>
-          {!listed && toolName !== NONE ? (
-            <SelectItem value={toolName} className="*:[span]:last:flex-1">
-              {selected ? (
-                <ToolOptionLabel tool={selected} />
-              ) : (
-                `${toolName} (not listed by the server)`
-              )}
-            </SelectItem>
-          ) : null}
-          {options.map((tool) => (
-            <SelectItem
-              key={tool.name}
-              value={tool.name}
-              className="*:[span]:last:flex-1"
-            >
-              <ToolOptionLabel tool={tool} />
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          {/* The value and item text stretch so a tool's badge sits at the right. */}
+          <SelectTrigger
+            id={id}
+            className="h-8 w-full text-xs *:data-[slot=select-value]:flex-1"
+            aria-label={forCheck ? `${copy.label} for ${forCheck}` : undefined}
+            aria-describedby={`${id}-hint`}
+          >
+            <SelectValue
+              placeholder={status === "loading" ? "Loading tools..." : "Not set"}
+            />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE}>Not set</SelectItem>
+            {!listed && toolName !== NONE ? (
+              <SelectItem value={toolName} className="*:[span]:last:flex-1">
+                {selected ? (
+                  <ToolOptionLabel tool={selected} />
+                ) : (
+                  `${toolName} (not listed by the server)`
+                )}
+              </SelectItem>
+            ) : null}
+            {options.map((tool) => (
+              <SelectItem
+                key={tool.name}
+                value={tool.name}
+                className="*:[span]:last:flex-1"
+              >
+                <ToolOptionLabel tool={tool} />
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
       {toolName === NONE ? (
         <p className="text-xs text-muted-foreground">{unsetHint}</p>
       ) : // The SDK still calls it, but with no schema there is nothing to
@@ -472,9 +506,10 @@ export function ConformanceProbeField({
         // Keyed by tool: its form, or the Raw JSON switch, starts over.
         <ConformanceToolArgs
           key={toolName}
-          inputSchema={selected?.inputSchema}
-          argProperties={selected?.argProperties}
+          inputSchema={enterToolName ? undefined : selected?.inputSchema}
+          argProperties={enterToolName ? undefined : selected?.argProperties}
           value={probe?.arguments ?? {}}
+          includeOptionalDefaults={probeKey !== "absentParamHeaderProbe"}
           onChange={changeArguments}
           onInvalidChange={reportInvalid}
         />
@@ -518,7 +553,7 @@ export function CheckToolField({
   tools: ProbeTools;
   inherited: ConformanceProbe | undefined;
   override: ConformanceProbe | undefined;
-  inheritLabel: string;
+  inheritLabel?: string;
   /** The row's title, so its dropdown has its own accessible name. */
   checkTitle?: string;
   hint?: string;
@@ -556,7 +591,9 @@ export function CheckToolField({
     }
     // "Not set" on this check alone leaves it waiting for a tool, rather
     // than quietly falling back to the inherited one.
-    onOverrideChange(next ? own(next) : { toolName: "" });
+    onOverrideChange(
+      next ? own(next) : inheritLabel ? { toolName: "" } : undefined,
+    );
   };
   const [draftValid, setDraftValid] = useState(true);
   const valid = draftValid && (!override || override.toolName.trim() !== "");
@@ -570,17 +607,19 @@ export function CheckToolField({
   useEffect(() => () => onValidChangeRef.current(true), []);
   return (
     <div className="space-y-2">
-      <label className="flex items-center gap-2 text-xs">
-        <Checkbox
-          checked={!override}
-          onCheckedChange={(inherit) =>
-            onOverrideChange(
-              inherit ? undefined : own(effective ?? { toolName: "" }),
-            )
-          }
-        />
-        {inheritLabel}
-      </label>
+      {inheritLabel ? (
+        <label className="flex items-center gap-2 text-xs">
+          <Checkbox
+            checked={!override}
+            onCheckedChange={(inherit) =>
+              onOverrideChange(
+                inherit ? undefined : own(effective ?? { toolName: "" }),
+              )
+            }
+          />
+          {inheritLabel}
+        </label>
+      ) : null}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       <ConformanceProbeField
         probeKey={probeKey}
@@ -597,7 +636,9 @@ export function CheckToolField({
 
 /**
  * What a check or advice row shows under it for its probe. The shared logging
- * field belongs to the first picked non-S005 consumer; S005 has its own field.
+ * field belongs to the first picked consumer without its own field; S005 and
+ * S494 each have their own field. Likewise the shared input field skips S501
+ * and S500, which have their own.
  * The log level filtering advice, when a logging check is picked too, shows
  * its own field filled with the shared tool, plus its log level.
  *
@@ -623,7 +664,10 @@ export function ProbeCheckExtra({
       | ConformanceProbeKey
       | "answers"
       | typeof LOG_LEVEL_ADVICE
-      | typeof LOGGING_CAPABILITY_CHECK,
+      | typeof LOGGING_CAPABILITY_CHECK
+      | typeof STREAM_NOTIFICATIONS_CHECK
+      | typeof SERVER_REQUESTS_CHECK
+      | typeof INPUT_REQUEST_KEYS_CHECK,
     valid: boolean,
   ) => void;
 }) {
@@ -631,10 +675,16 @@ export function ProbeCheckExtra({
   if (!key || key === "tasksProbe" || !isPicked(checkId)) return null;
   const showLevel = checkId === LOG_LEVEL_ADVICE;
   const loggingChecksPicked =
-    isPicked(LOGGING_CAPABILITY_CHECK) || isPicked(LOGS_CHECK);
+    isPicked(LOGGING_CAPABILITY_CHECK) ||
+    isPicked(LOGS_CHECK) ||
+    isPicked(STREAM_NOTIFICATIONS_CHECK);
   const owner = PROBE_CHECKS[key].find(
     (id) =>
-      (key !== "logProbe" || id !== LOGGING_CAPABILITY_CHECK) &&
+      (key !== "logProbe" ||
+        (id !== LOGGING_CAPABILITY_CHECK &&
+          id !== STREAM_NOTIFICATIONS_CHECK)) &&
+      (key !== "inputRequiredProbe" ||
+        (id !== SERVER_REQUESTS_CHECK && id !== INPUT_REQUEST_KEYS_CHECK)) &&
       (!showLevel || id !== LOG_LEVEL_ADVICE) &&
       checkTitle(id) !== undefined &&
       isPicked(id),
@@ -646,6 +696,19 @@ export function ProbeCheckExtra({
     else delete all[key];
     onProbesChange(all);
   };
+  if (key === "absentParamHeaderProbe") {
+    return (
+      <CheckToolField
+        probeKey={key}
+        tools={tools}
+        inherited={undefined}
+        override={probe}
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={setProbe}
+        onValidChange={(valid) => onValidChange?.(key, valid)}
+      />
+    );
+  }
   if (checkId === LOGGING_CAPABILITY_CHECK) {
     return (
       <CheckToolField
@@ -665,6 +728,51 @@ export function ProbeCheckExtra({
         onValidChange={(valid) =>
           onValidChange?.(LOGGING_CAPABILITY_CHECK, valid)
         }
+      />
+    );
+  }
+  if (checkId === STREAM_NOTIFICATIONS_CHECK) {
+    return (
+      <CheckToolField
+        probeKey={key}
+        tools={tools}
+        inherited={probe}
+        override={probes.streamNotificationsProbe}
+        inheritLabel="Use the shared logging tool"
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={(next) => {
+          const all = { ...probes };
+          if (next) all.streamNotificationsProbe = next;
+          else delete all.streamNotificationsProbe;
+          onProbesChange(all);
+        }}
+        onInheritedChange={setProbe}
+        onValidChange={(valid) =>
+          onValidChange?.(STREAM_NOTIFICATIONS_CHECK, valid)
+        }
+      />
+    );
+  }
+  // S501 and S500 each have their own tool next to the shared input tool.
+  const ownInput = OWN_INPUT_PROBES.find((own) => own.checkId === checkId);
+  if (ownInput) {
+    const ownKey = ownInput.key;
+    return (
+      <CheckToolField
+        probeKey={key}
+        tools={tools}
+        inherited={probe}
+        override={probes[ownKey]}
+        inheritLabel="Use the shared tool that asks for input"
+        checkTitle={checkTitle(checkId)}
+        onOverrideChange={(next) => {
+          const all = { ...probes };
+          if (next) all[ownKey] = next;
+          else delete all[ownKey];
+          onProbesChange(all);
+        }}
+        onInheritedChange={setProbe}
+        onValidChange={(valid) => onValidChange?.(ownInput.checkId, valid)}
       />
     );
   }

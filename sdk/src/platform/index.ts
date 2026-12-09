@@ -204,6 +204,7 @@ export type {
 export type { PlatformSessionExportObjectPart } from "./session-export-types.js";
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
+export * from "./mock-sign-in-operations.js";
 export * from "./review-operations.js";
 export type * from "./review-types.js";
 export * from "./climb-operations.js";

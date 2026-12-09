@@ -41,6 +41,7 @@ export function IterationReport({
   onRetryChain,
   onEditEvaluator,
   onEditScripts,
+  onEditJudge,
   traceDetailPlacement,
   tab,
   onTabChange,
@@ -56,6 +57,7 @@ export function IterationReport({
   onEditEvaluator?: () => void;
   /** Opens suite settings from a failed setup or cleanup script's card. */
   onEditScripts?: () => void;
+  onEditJudge?: () => void;
   traceDetailPlacement?: TraceDetailPlacement;
   tab?: IterationTab;
   onTabChange?: (tab: IterationTab) => void;
@@ -96,7 +98,6 @@ export function IterationReport({
       isQuickRun: false,
       skippedForCase,
     }),
-    iterationStatus: iteration.status,
     run: fullRun,
   });
 
@@ -152,6 +153,7 @@ export function IterationReport({
                         isQuickRun={false}
                         skippedForCase={skippedForCase}
                         hidden={context.reviewActive && context.judgeHidden}
+                        onOpenSuiteSettings={onEditJudge}
                       />
                     )
                   }
