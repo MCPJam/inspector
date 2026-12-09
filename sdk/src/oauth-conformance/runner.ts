@@ -45,6 +45,11 @@ import {
 } from "./checks/oauth-negative.js";
 import { runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import { gradeAuthorizationServerMetadataStatus } from "./checks/oauth-as-metadata-status.js";
+import {
+  AUTHORIZATION_RESPONSE_SINGLE_CODE,
+  gradeAuthorizationResponseCode,
+} from "./checks/oauth-authorization-response-single-code.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
@@ -52,6 +57,10 @@ import {
   type RefreshedTokens,
 } from "./checks/oauth-refresh-rotation.js";
 import { runInsufficientScopeCheck } from "./checks/oauth-insufficient-scope.js";
+import {
+  runTokenAudienceCheck,
+  TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
+} from "./checks/oauth-token-audience.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
 import { oauthReadiness } from "./readiness.js";
@@ -386,9 +395,8 @@ function buildSkippedStepResult(
   return { ...result, skipReason };
 }
 
-// The single row an authorization-optional run reports: the probe IS
-// `request_without_token`, and it is the only thing actually observed — not a
-// manufactured list of every flow step that "would have" run.
+// The probe records that authorization is optional; S091 separately records
+// why there is no authorization response to check.
 function buildAuthNotRequiredStep(
   protocolVersion: string,
   detail: string,
@@ -552,9 +560,11 @@ export class OAuthConformanceTest {
     let versionVerificationGap: string | undefined;
     let interactiveSession: InteractiveAuthorizationSession | undefined;
     let activeCollector: RunCollector | undefined;
+    let metadataAttempts: HttpHistoryEntry[] = [];
     let redirectUrl: string | undefined;
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
+    let callbackCodeParameterCount: number | undefined;
     let endpointsHttps: ReturnType<typeof gradeAuthorizationServerEndpoints> | undefined;
     const metadataLandingUrls = new Map<string, string>();
     /** Set when the probe was challenged with a non-401 (a 403 + Bearer). */
@@ -923,11 +933,15 @@ export class OAuthConformanceTest {
           const stepStartedAt = Date.now();
 
           try {
+            const recordCallbackCodeCount = (count: number) => {
+              callbackCodeParameterCount = count;
+            };
             const authorizationResult =
               this.config.auth.mode === "interactive"
                 ? await interactiveSession!.authorize({
                     authorizationUrl: state.authorizationUrl,
                     expectedState: state.state,
+                    recordCallbackCodeCount,
                     timeoutMs: this.config.stepTimeout,
                     openUrl: this.config.auth.openUrl,
                     signal: this.config.signal,
@@ -939,6 +953,7 @@ export class OAuthConformanceTest {
                     authorizationUrl: state.authorizationUrl,
                     redirectUrl,
                     expectedState: state.state,
+                    recordCallbackCodeCount,
                     request: trackedRequest,
                   });
 
@@ -1053,6 +1068,9 @@ export class OAuthConformanceTest {
         const durationMs = Date.now() - stepStartedAt;
         const logs = (state.infoLogs ?? []).slice(beforeLogs);
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
+        if (startStep === "request_authorization_server_metadata") {
+          metadataAttempts = activeCollector.attempts;
+        }
         activeCollector = undefined;
 
         if (
@@ -1342,6 +1360,31 @@ export class OAuthConformanceTest {
           updateState({ refreshToken: refreshedTokens.refreshToken });
         }
 
+        // Refreshes for another server, then again for this one; the run
+        // keeps this server's tokens.
+        let audienceRefreshToken: string | undefined;
+        let restoredTokens: RefreshedTokens | undefined;
+        await recordOAuthCheck("oauth_token_audience_rejected", async () => {
+          const outcome = await runTokenAudienceCheck({
+            config: gradingConfig,
+            state,
+            trackedRequest,
+          });
+          audienceRefreshToken = outcome.rotatedRefreshToken;
+          restoredTokens = outcome.restoredTokens;
+          return outcome;
+        });
+        if (restoredTokens?.accessToken) {
+          updateState({
+            accessToken: restoredTokens.accessToken,
+            tokenType: restoredTokens.tokenType,
+            expiresIn: restoredTokens.expiresIn,
+          });
+        }
+        if (audienceRefreshToken) {
+          updateState({ refreshToken: audienceRefreshToken });
+        }
+
         // Last of the checks: it refreshes the token, and a server that
         // rotates refresh tokens spends the run's old one on that refresh.
         let rotatedRefreshToken: string | undefined;
@@ -1377,6 +1420,35 @@ export class OAuthConformanceTest {
           ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
         });
       }
+
+      const grade = gradeAuthorizationResponseCode({
+        notApplicableMessage: notApplicableReason
+          ? "The server did not require sign-in, so there was no authorization callback."
+          : this.config.auth.mode === "client_credentials"
+            ? "Client credentials do not use an authorization callback."
+            : undefined,
+        codeParameterCount: callbackCodeParameterCount,
+        // Only a failure that stopped sign-in: a check that failed after the
+        // callback is not why the count is missing.
+        earlierStepFailed:
+          steps.some((step) => step.status === "failed") &&
+          !steps.some(
+            (step) =>
+              step.step === "received_authorization_code" &&
+              step.status === "passed",
+          ),
+      });
+      steps.push({
+        ...buildStepResult(
+          AUTHORIZATION_RESPONSE_SINGLE_CODE,
+          grade.status,
+          0,
+          [],
+          [],
+          grade.error,
+        ),
+        ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
+      });
     }
 
     if (
@@ -1422,6 +1494,26 @@ export class OAuthConformanceTest {
       );
     }
 
+    if (
+      this.config.oauthConformanceChecks &&
+      !notApplicableReason &&
+      !steps.some((step) => step.step === "oauth_token_audience_rejected")
+    ) {
+      steps.push(
+        wireVersion === "2025-03-26"
+          ? buildSkippedStepResult(
+              "oauth_token_audience_rejected",
+              "not-applicable",
+              TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
+            )
+          : buildSkippedStepResult(
+              "oauth_token_audience_rejected",
+              "could-not-run",
+              "An earlier step failed, so this check did not run. Fix that step and run again.",
+            ),
+      );
+    }
+
     // The checks above run only when every step of the flow passed. When the
     // user asked for this one (a tool and a scope are set) and a step failed,
     // report that it could not run instead of leaving no row at all.
@@ -1439,6 +1531,16 @@ export class OAuthConformanceTest {
           "could-not-run",
           "An earlier step failed, so this check did not run. Fix that step and run again.",
         ),
+      );
+    }
+
+    if (this.config.oauthConformanceChecks) {
+      gradeAuthorizationServerMetadataStatus(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts,
       );
     }
 

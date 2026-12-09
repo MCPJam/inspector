@@ -47,6 +47,10 @@ export interface FakeOAuthMcpServerOptions {
    * `code_challenge_methods_supported` at all is expressed.
    */
   authorizationServerMetadata?: Record<string, unknown>;
+  authorizationServerMetadataResponse?: {
+    status?: number;
+    oidcStatus?: number;
+  };
   /** Same merge semantics, for the protected-resource metadata document. */
   protectedResourceMetadata?: Record<string, unknown>;
   /**
@@ -294,9 +298,18 @@ export async function startFakeOAuthMcpServer(
           sendJson(response, 404, { error: "not_found" });
           return;
         }
+        const metadataResponse = options.authorizationServerMetadataResponse;
+        const status =
+          (url.pathname === "/.well-known/openid-configuration"
+            ? metadataResponse?.oidcStatus
+            : undefined) ?? metadataResponse?.status ?? 200;
+        if (status >= 300) {
+          sendJson(response, status, { error: "metadata_unavailable" });
+          return;
+        }
         sendJson(
           response,
-          200,
+          status,
           applyMetadataOverrides(
             {
               issuer: origin,

@@ -21,6 +21,7 @@ import {
   notApplicableSubtitle,
   OverallScoreCard,
   onlyUnscoredChecks,
+  unscoredStops,
   SUITE_COPY,
   SuiteRow,
   VerdictBadge,
@@ -56,6 +57,7 @@ import {
 } from "@/hooks/use-conformance-run";
 import { ConformanceRunHeader } from "./ConformanceRunHeader";
 import { conformanceCiTarget } from "@/components/ci-cd/conformance-run-in-ci";
+import { useConformanceHostedOAuthLogin } from "@/components/ci-cd/use-conformance-hosted-oauth-login";
 import { useConformanceRunCompleted } from "./use-conformance-run-completed";
 import { ShownCheckRows, ShownOAuthStepRows } from "./ConformanceShownRows";
 import {
@@ -172,7 +174,13 @@ function SuiteSection({
         <SuiteBadge
           state={state}
           notApplicable={appliedToNothing}
-          unscored={onlyUnscoredChecks(score)}
+          unscored={onlyUnscoredChecks(
+            score,
+            unscoredStops(
+              (state as { result?: Parameters<typeof unscoredStops>[0] })
+                .result,
+            ).couldNotRun,
+          )}
         />
       }
       score={
@@ -488,6 +496,13 @@ export function ConformanceContent({
   };
   // The Overview of a started run shows the run's own header, not the tabs.
   const liveRun = hasStarted && view === "overview";
+  const ciServerId =
+    liveRun && !isRunning && !isConnecting ? persist?.serverId : undefined;
+  const hasSavedHostedOAuthLogin = useConformanceHostedOAuthLogin(
+    server,
+    persist?.projectId,
+    ciServerId,
+  );
 
   const tasksUpdateCheck = useTasksUpdateCheckEnabled();
 
@@ -547,13 +562,14 @@ export function ConformanceContent({
           onRunAgain={onRunAgain ? () => onRunAgain(versionPin) : handleRun}
           runDisabled={runDisabled}
           ciTarget={
-            persist?.serverId && hasStarted && !isRunning && !isConnecting
+            ciServerId
               ? conformanceCiTarget(
                   server,
                   Object.entries({ protocol, apps, tasks, oauth })
                     .filter(([, suite]) => !suite.notSelected)
                     .map(([kind]) => kind),
                   snapshot.resolvedProtocolVersion,
+                  hasSavedHostedOAuthLogin,
                 )
               : null
           }
@@ -648,6 +664,7 @@ export function ConformanceContent({
                   serverIconUrl={serverIconUrl}
                   blockedBySignIn={blockedBySignIn}
                   timedOut={timedOut}
+                  unscoredStopped={unscoredStops(protocol.result, tasks.result)}
                 />
 
                 {waitingOnAuthorization > 0 && (
