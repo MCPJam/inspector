@@ -6,8 +6,9 @@ name: Release
 # by hand (Soundcheck's "Retry release") is the retry path. It never writes to `main`.
 #
 # How a run goes. Steps 1 and 2 run at the same time; nothing in step 3 or 4
-# starts until `verified` says step 1 passed. `shipped` fails the run when
-# the versions did not reach npm, so green means shipped.
+# starts until `verified` says step 1 passed, and nothing in step 3 or the
+# webapp deploy until `ready` says step 2 did too. `shipped` fails the run
+# when the versions did not reach npm, so green means shipped.
 #
 # To retry a failed release, dispatch this again (Soundcheck's "Retry release").
 # GitHub's "Re-run failed jobs" re-runs the failed jobs but not the publish
@@ -18,11 +19,14 @@ name: Release
 #                (.github/scripts/ci-scope.mjs), so this is where every test
 #                runs. `preflight` works out what to publish, and `verified`
 #                passes only when all three did.
-#   2. Build     npm packages, Docker image, desktop apps, and the local harness
-#                conformance evidence the release contract needs. These start
-#                with step 1 instead of after it, because they ship nothing.
-#   3. Publish   npm (`publish-packages`), Docker (`docker-publish`), the evals
-#                GitHub Action (`publish-evals-action`).
+#   2. Build     npm packages, Docker image, desktop apps, Python wheels, and
+#                the local harness conformance evidence the release contract
+#                needs. These start with step 1 instead of after it, because
+#                they ship nothing. `ready` passes once all of them did.
+#   3. Publish   npm (`publish-packages`), PyPI (`publish-python`), Docker
+#                (`docker-publish`), the evals GitHub Action
+#                (`publish-evals-action`). Every platform publishes after
+#                `ready`, so a release ships everywhere or nowhere.
 #   4. Deploy    only what Start release asked for: backend prod, webapp, then the
 #                Slack app and hosted template that depend on them. The webapp
 #                also waits for `staging`: Deploy Staging green on this commit
@@ -713,8 +717,9 @@ jobs:
 
   # The Python SDK publishes to PyPI as `mcpjam` with trusted publishing: the
   # `pypi` environment and PyPI's trusted publisher for this workflow must be
-  # set up first (agent context, D16). It needs only the verified commit, not
-  # the npm release or the backend: the wheels carry their own driver.
+  # set up first (agent context, D16). The wheels carry their own driver, so
+  # it builds from the verified commit alone; publishing waits for `ready` and
+  # the backend, like npm.
   #
   # Built in a job with no OIDC token, like build-packages for npm: `npm ci`,
   # the driver build and the wheel build run no step that could mint a PyPI
@@ -795,8 +800,18 @@ jobs:
   # `skip-existing` lets a rerun finish an upload that stopped part way
   # (unpublished-versions.mjs counts such a release as unpublished).
   publish-python:
-    needs: [preflight, build-python]
-    if: needs.build-python.result == 'success'
+    needs: [preflight, ready, build-python, deploy-backend-prod]
+    # `always()` so a skipped deploy-backend-prod doesn't skip this job; see
+    # publish-packages.
+    if: |
+      always() &&
+      needs.ready.result == 'success' &&
+      needs.preflight.outputs.publish_python == 'true' &&
+      needs.build-python.result == 'success' &&
+      (
+        !fromJSON(inputs.deploy_backend_prod) ||
+        needs.deploy-backend-prod.result == 'success'
+      )
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
     environment: pypi
     permissions:
@@ -949,13 +964,59 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish-packages:
+  # Every platform ships the same commit, or none does. `ready` passes once
+  # everything this release publishes is built and has passed its gates: the
+  # npm tarballs and their smoke, the Docker image (pushed by digest, with no
+  # tag yet), the Python wheels, the macOS and Windows apps, and the local
+  # harness contract and pack check behind the local runtime that npm and the
+  # desktop apps offer. npm, PyPI, the Docker tags, the webapp and the GitHub
+  # release all wait for it, so a failed desktop build or a red conformance
+  # leg holds back every platform instead of leaving npm a version ahead of
+  # the desktop apps. The desktop builds usually finish before the
+  # conformance gate, so waiting for them rarely delays npm.
+  #
+  # The backend deploy doesn't wait for it: a backend ahead of every client
+  # is what an ordinary backend promote between releases looks like.
+  #
+  # `always()` because the builds it lists skip on purpose for scopes that
+  # don't ship them, so each one this release needs is checked by hand.
+  ready:
     needs:
       - preflight
       - verified
-      - harness-consistency
-      - local-harness-contract
       - build-packages
+      - docker-release
+      - build-python
+      - build-mac
+      - build-windows
+      - local-harness-contract
+      - harness-consistency
+    if: |
+      always() &&
+      needs.preflight.result == 'success' &&
+      needs.verified.result == 'success' &&
+      (needs.preflight.outputs.publish_any != 'true' || needs.build-packages.result == 'success') &&
+      (needs.preflight.outputs.publish_inspector != 'true' || needs.docker-release.result == 'success') &&
+      (needs.preflight.outputs.publish_python != 'true' || needs.build-python.result == 'success') &&
+      (
+        needs.preflight.outputs.build_inspector_artifacts != 'true' ||
+        (
+          needs.build-mac.result == 'success' &&
+          needs.build-windows.result == 'success' &&
+          needs.local-harness-contract.result == 'success' &&
+          needs.harness-consistency.result == 'success'
+        )
+      )
+    runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: echo "Everything this release publishes is built and passed its gates."
+
+  publish-packages:
+    needs:
+      - preflight
+      - ready
       - deploy-backend-prod
     # Publishing is gated on the backend deployment because a released client
     # can start sending a new field the moment it lands on npm. Shipping the
@@ -963,26 +1024,14 @@ jobs:
     # backend that does not understand it yet never opens.
     #
     # `always()` is required so a SKIPPED deploy-backend-prod (the common case:
-    # deploy_backend_prod=false) does not skip this job — but it also disables
-    # normal failed-dependency propagation, so every other need is checked
-    # explicitly below. Dropping the build-packages clause would let a failed
-    # package build publish.
-    #
-    # A release that ships the Inspector publishes nothing unless the local
-    # harness runtime contract succeeded: the npm Inspector offers local
-    # execution too. It does NOT wait for the desktop builds — those are
-    # mostly Apple's notary queue (10–25 min in October 2026) and gate only
-    # the GitHub release (`finalize`). A desktop build that fails after this
-    # publishes is completed by the next run, which plans desktop-only.
+    # deploy_backend_prod=false) does not skip this job, but it also disables
+    # normal failed-dependency propagation, so `ready` is checked explicitly
+    # below. It covers the package build, its smoke, and for the Inspector the
+    # local harness runtime contract: the npm Inspector offers local execution
+    # too.
     if: |
       always() &&
-      needs.preflight.result == 'success' &&
-      needs.verified.result == 'success' &&
-      (
-        needs.preflight.outputs.publish_inspector != 'true' ||
-        (needs.local-harness-contract.result == 'success' && needs.harness-consistency.result == 'success')
-      ) &&
-      needs.build-packages.result == 'success' &&
+      needs.ready.result == 'success' &&
       needs.preflight.outputs.publish_any == 'true' &&
       (
         !fromJSON(inputs.deploy_backend_prod) ||
@@ -1081,10 +1130,8 @@ jobs:
   # BY DIGEST here, while the gates run: no tag names it, so nobody pulls it
   # by version before `docker-publish` tags it once npm has that version. The
   # build took ten minutes (thirty once) after publish, holding the run open.
-  # No job but `docker-publish` waits on it, so a Docker Hub outage or a
-  # rejected token cannot hold back the webapp or the GitHub release; the run
-  # still ends red so the failure is seen. Retry by dispatching
-  # docker-release.yml.
+  # `ready` waits on it, so a Docker Hub outage or a rejected token holds back
+  # every platform, like any other build. Retry the release once it clears.
   docker-release:
     needs: preflight
     if: needs.preflight.outputs.publish_inspector == 'true'
@@ -1242,27 +1289,24 @@ jobs:
   # nothing else.
   #
   # It waits for the backend (never ship a webapp that calls a function
-  # production does not have) and for the packed npm build and its smoke, but
-  # not for the local harness gate or `npm publish`: the hosted app runs no
-  # local harness, and Railway's seven-minute build used to start only once
-  # npm had the package. A release that then fails before publishing leaves
-  # production's webapp ahead of npm, which is what a webapp-only deploy
-  # between releases does too; the retry redeploys the same commit.
+  # production does not have) and for `ready`, so the webapp goes out with
+  # every other platform, but not for `npm publish`: Railway's seven-minute
+  # build would otherwise start only once npm had the package. If publishing
+  # then fails, production's webapp is ahead of npm, which is what a
+  # webapp-only deploy between releases does too; the retry redeploys the
+  # same commit.
   # `!cancelled()`, so a cancelled release never starts a production deploy.
   deploy-webapp:
     needs:
       - preflight
-      - verified
+      - ready
       - staging
-      - build-packages
       - deploy-backend-prod
     if: |
       !cancelled() &&
       fromJSON(inputs.deploy_webapp) &&
-      needs.preflight.result == 'success' &&
-      needs.verified.result == 'success' &&
+      needs.ready.result == 'success' &&
       (fromJSON(inputs.skip_verify) || needs.staging.result == 'success') &&
-      needs.build-packages.result == 'success' &&
       (
         !fromJSON(inputs.deploy_backend_prod) ||
         needs.deploy-backend-prod.result == 'success'
@@ -1353,6 +1397,7 @@ jobs:
     needs:
       - preflight
       - verified
+      - ready
       - publish-packages
       - deploy-backend-prod
       - deploy-webapp
@@ -1363,13 +1408,15 @@ jobs:
       - harness-consistency
     # The tag and the GitHub release wait for the desktop builds: releases are
     # immutable, so the release is created once with every asset attached.
-    # npm and the webapp did not wait (see publish-packages). A desktop-only
-    # run (completing a release whose desktop build failed) publishes nothing,
-    # so publish-packages is skipped there and this runs anyway.
+    # `ready` already required them; the checks below stay because this job
+    # downloads their artifacts. A desktop-only run (completing a release
+    # whose desktop build failed before `ready` existed) publishes nothing, so
+    # publish-packages is skipped there and this runs anyway.
     if: |
       always() &&
       needs.preflight.result == 'success' &&
       needs.verified.result == 'success' &&
+      needs.ready.result == 'success' &&
       (
         needs.publish-packages.result == 'success' ||
         needs.preflight.outputs.desktop_only == 'true'
