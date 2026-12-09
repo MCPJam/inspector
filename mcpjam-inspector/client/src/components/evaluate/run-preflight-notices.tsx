@@ -1,41 +1,67 @@
-import { useState } from "react";
-import { Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { ASK_ORG_ADMIN, MANAGE_AI_PROVIDERS } from "@/lib/org-keys-refusal";
 import { ORG_KEY_MISSING_MESSAGE } from "@/shared/org-key-surfaces";
 import { CHOOSE_ORG_JUDGE_MODEL } from "@/components/evals/judge-model-picker";
 import { navigateApp, routePaths } from "@/lib/app-navigation";
 import { getProviderDisplayName } from "@/lib/provider-registry";
+import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import { AccountPreflightNotices } from "./suite-run-account-preflight";
 import { PreflightNotice } from "./preflight-notice";
+import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
 import type { RunPreflightState } from "./suite-run-preflight";
+
+export function OrgProviderSetupNotice({
+  preflight,
+  disabled,
+}: {
+  preflight: RunPreflightState;
+  disabled: boolean;
+}) {
+  const manageModels = preflight.manageModels;
+  return (
+    <PreflightNotice
+      tone="error"
+      action={
+        manageModels && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            onClick={manageModels}
+          >
+            {MANAGE_AI_PROVIDERS}
+          </Button>
+        )
+      }
+    >
+      {manageModels ? (
+        <p className="font-semibold">{ORG_PROVIDER_SETUP_REQUIRED}</p>
+      ) : (
+        <p>This suite needs an organization AI provider. Ask an organization admin to add one.</p>
+      )}
+    </PreflightNotice>
+  );
+}
 
 /** What Set up run would fail on: one notice per message. */
 export function RunPreflightNotices({
   preflight,
   disabled = false,
   onEditSettings,
-  onConnectingChange,
+  configLocked = false,
 }: {
   preflight: RunPreflightState;
   disabled?: boolean;
   /** Where an environment's launch refusal is fixed. */
   onEditSettings?: () => void;
-  /** Start must wait: a launch connects the same server again. */
-  onConnectingChange?: (connecting: boolean) => void;
+  configLocked?: boolean;
 }) {
-  const [connecting, setConnecting] = useState<string | null>(null);
-  // Kept with its server, so it goes away once that server connects, from
-  // here or anywhere else.
-  const [failure, setFailure] = useState<{
-    ref: string;
-    message: string;
-  } | null>(null);
-  const { disconnected, removed, refused, disabledProviders, serverName } =
-    preflight;
-  const orgConfigProblems = preflight.orgConfigProblems ?? [];
+  const { removed, refused, disabledProviders, serverName } = preflight;
+  const orgConfigProblems = (preflight.orgConfigProblems ?? []).filter(
+    (problem): problem is string =>
+      typeof problem === "string" && problem !== ORG_PROVIDER_SETUP_REQUIRED,
+  );
   if (
-    !disconnected.length &&
     !removed.length &&
     !refused.length &&
     !disabledProviders.length &&
@@ -47,28 +73,12 @@ export function RunPreflightNotices({
     <Button
       variant="link"
       size="sm"
-      className="h-auto p-0 text-xs"
+      className="h-auto p-0 text-sm text-foreground underline"
       onClick={() => navigateApp(routePaths.servers)}
     >
       Open Servers
     </Button>
   );
-  const connect = async (ref: string) => {
-    if (!preflight.connect) return;
-    setConnecting(ref);
-    onConnectingChange?.(true);
-    setFailure(null);
-    try {
-      const message = await preflight.connect(ref);
-      setFailure(message ? { ref, message } : null);
-    } catch (error) {
-      console.warn("[Set up run] Connect failed.", error);
-      setFailure({ ref, message: `${serverName(ref)} didn't connect.` });
-    } finally {
-      setConnecting(null);
-      onConnectingChange?.(false);
-    }
-  };
   const manageProviders = preflight.manageModels ? (
     <Button
       variant="secondary"
@@ -101,13 +111,21 @@ export function RunPreflightNotices({
                 ? chooseJudge
                 : manageProviders;
             return (
-              <PreflightNotice key={`org-config:${message}`} action={action}>
-                <p className="text-destructive">{message}</p>
-                {/* A missing Cursor key's sentence already says who adds it, and where. */}
-                {!action && message !== ORG_KEY_MISSING_MESSAGE && (
-                  <p className="text-muted-foreground">
-                    {ASK_ORG_ADMIN} if no organization model fits.
-                  </p>
+              <PreflightNotice
+                key={`org-config:${message}`}
+                tone="error"
+                action={action}
+              >
+                <p>
+                  {message === CHOOSE_ORG_JUDGE_MODEL && !action && !configLocked
+                    ? "Choose an organization judge model in suite settings."
+                    : message}
+                </p>
+                {message === CHOOSE_ORG_JUDGE_MODEL && configLocked && (
+                  <p>{CI_OWNED_REASON_COPY}</p>
+                )}
+                {!action && message !== CHOOSE_ORG_JUDGE_MODEL && message !== ORG_KEY_MISSING_MESSAGE && (
+                  <p>{ASK_ORG_ADMIN} if no organization model fits.</p>
                 )}
               </PreflightNotice>
             );
@@ -115,14 +133,14 @@ export function RunPreflightNotices({
         </div>
       )}
       {refused.map((message) => (
-        <PreflightNotice key={`refused:${message}`}>
-          <p className="text-destructive">
+        <PreflightNotice key={`refused:${message}`} tone="error">
+          <p>
             {message}{" "}
             {onEditSettings && (
               <Button
                 variant="link"
                 size="sm"
-                className="h-auto p-0 text-xs"
+                className="h-auto p-0 text-sm text-foreground underline"
                 onClick={onEditSettings}
               >
                 Open suite settings
@@ -132,41 +150,11 @@ export function RunPreflightNotices({
         </PreflightNotice>
       ))}
       {removed.map((ref) => (
-        <PreflightNotice key={`removed:${ref}`}>
-          <p className="text-destructive">
+        <PreflightNotice key={`removed:${ref}`} tone="error">
+          <p>
             {serverName(ref)} is no longer in this project, so this suite can't
             run. Re-add it, or point the suite at another server. {openServers}
           </p>
-        </PreflightNotice>
-      ))}
-      {disconnected.map((ref) => (
-        <PreflightNotice
-          key={`disconnected:${ref}`}
-          action={
-            preflight.connect ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={disabled || connecting !== null}
-                aria-label={`Connect ${serverName(ref)}`}
-                onClick={() => void connect(ref)}
-              >
-                {connecting === ref && (
-                  <Loader2 className="size-3 animate-spin" aria-hidden />
-                )}
-                Connect
-              </Button>
-            ) : (
-              openServers
-            )
-          }
-        >
-          <p>{`${serverName(ref)} isn't connected. Start tries to connect it.`}</p>
-          {failure?.ref === ref && (
-            <p role="alert" className="text-destructive">
-              {failure.message} {openServers}
-            </p>
-          )}
         </PreflightNotice>
       ))}
       {disabledProviders.map((provider) => (

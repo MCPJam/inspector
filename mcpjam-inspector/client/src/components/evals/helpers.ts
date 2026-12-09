@@ -511,7 +511,7 @@ export function runContextRevisionSummary(
 /**
  * The launch-time environment-drift 409 (`ENVIRONMENT_REVISION_CONFLICT`),
  * distinguished from a generic run failure so the retry-able cause is visible.
- * Returns the server's readable message ("Environment changed — retry the run.")
+ * Returns the server's readable message ("The environment changed. Retry the run.")
  * or `null` when this isn't a drift conflict.
  */
 export function getEnvironmentConflictMessage(error: unknown): string | null {
@@ -520,7 +520,7 @@ export function getEnvironmentConflictMessage(error: unknown): string | null {
   const message = error instanceof Error ? error.message : null;
   return message && message.length > 0
     ? message
-    : "Environment changed since the suite was configured — retry the run.";
+    : "The environment changed. Retry the run.";
 }
 
 /**
@@ -1568,7 +1568,7 @@ export function costUnavailableReason(
   cost?: number | null,
 ): string | null {
   if (basis?.source === "sdk_runner") {
-    return "Reported by your runner — MCPJam did not price this run.";
+    return "Reported by your runner. MCPJam did not price this run.";
   }
   if (typeof cost === "number") return null;
   if (basis?.status === "estimated") return null;
