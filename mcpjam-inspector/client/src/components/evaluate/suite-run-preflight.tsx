@@ -8,6 +8,7 @@ import { shouldQueryProjectId, useProjectServers } from "@/hooks/useProjects";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { useHostList } from "@/hooks/useClients";
 import { useAvailableModels } from "@/hooks/use-available-models";
+import { orgSelectionTarget, selectableOrgEvalModelRows } from "@/lib/org-keys-model-target";
 import {
   loadedOrgModelConfig,
   useHostedOrgModelConfig,
@@ -17,6 +18,7 @@ import {
   CHOOSE_ORG_JUDGE_MODEL,
   orgConfigProblemsOf,
   hostsForPreflight,
+  type OrgConfigProblem,
   type PreflightHost,
   preflightJudgeOf,
   type PreflightJudge,
@@ -42,6 +44,7 @@ import {
 import { isMCPJamProvidedModel } from "@/shared/types";
 import {
   allModelsOutOfCredits,
+  judgeModelOptions,
   OUT_OF_CREDITS_MODEL_REASON,
 } from "@/components/chat-v2/shared/available-models";
 import { getEffectiveSuiteServers } from "../evals/helpers";
@@ -72,7 +75,8 @@ export type RunPreflight = {
    * the backend refuses the same launch.
    * Absent when there are none.
    */
-  orgConfigProblems?: string[];
+  orgConfigProblems?: OrgConfigProblem[];
+  orgModelsLoading?: boolean;
 } & AccountPreflight;
 
 export type RunPreflightState = RunPreflight & {
@@ -89,9 +93,13 @@ export type RunPreflightState = RunPreflight & {
   /** Organization-key problems for only the environments picked in the sheet. */
   orgConfigProblemsForEnvironments?: (
     environmentIds: readonly string[],
-  ) => string[];
+  ) => OrgConfigProblem[];
   serverName: (ref: string) => string;
-  connect?: (ref: string) => Promise<string | null>;
+  serverConnection?: (name: string) => {
+    connected: boolean;
+    serverId?: string;
+  } | undefined;
+  connect?: (ref: string, options?: { reconnect: boolean }) => Promise<string | null>;
   manageModels?: () => void;
 };
 
@@ -108,6 +116,10 @@ export function runPreflight(input: {
   projectServers?: readonly { _id: string; name: string }[];
   models: readonly PreflightModel[];
   availableModelIds?: readonly string[];
+  /** The loaded model picker offers no selectable organization model. */
+  noOrgModels?: boolean;
+  modelPickerCanReplace?: boolean;
+  judgePickerCanReplace?: boolean;
   /** Absent while loading: no provider reads as disabled. */
   orgConfig?: PreflightOrgConfig;
   /** The suite's judge, when grading is required for this launch. */
@@ -140,7 +152,12 @@ export function runPreflight(input: {
   if (orgConfig && orgRequiresOwnKeys(orgConfig)) {
     // Under the policy the organization's own connections are the only
     // source; "is the provider enabled" is subsumed by these problems.
-    const problems = orgConfigProblemsOf(orgConfig, input.models, input.judge);
+    const problems = orgConfigProblemsOf(
+      orgConfig,
+      input.models,
+      input.judge,
+      input,
+    );
     return {
       disconnected,
       removed,
@@ -438,11 +455,15 @@ export function useSuiteRunPreflight({
   cases,
   environments = [],
   planned,
+  editableModels,
+  hostSelections,
 }: {
   projectId: string;
   suite: EvalSuite;
   cases: readonly EvalCase[];
   environments?: readonly PreflightEnvironment[];
+  editableModels?: boolean;
+  hostSelections?: Readonly<Record<string, PreflightSelection>>;
   /** What the sheet will launch, when it plans cells of its own. */
   planned?: {
     environmentIds: readonly string[];
@@ -464,7 +485,12 @@ export function useSuiteRunPreflight({
     isAuthenticated,
   });
   const { hosts } = useHostList({ isAuthenticated, projectId });
-  const { availableModels, outOfCreditsReason } = useAvailableModels({
+  const {
+    availableModels,
+    modelSelectionsSupported,
+    outOfCreditsReason,
+    pending: modelsPending,
+  } = useAvailableModels({
     projectId,
     harnessTargets: hosts.map((host) => ({ harnessId: effectiveHarnessId(host) ?? "" })),
   });
@@ -484,7 +510,7 @@ export function useSuiteRunPreflight({
   // organization model and MCPJam's model of the same id are told apart.
   const hostsWithSelections = hostsForPreflight(
     hosts,
-    environment.hostModelSelections,
+    { ...environment.hostModelSelections, ...hostSelections },
   );
   const targets = preflightTargets({
     suite,
@@ -496,10 +522,12 @@ export function useSuiteRunPreflight({
     serverRefs: planned?.serverRefs,
   });
   const loadedOrgConfig = loadedOrgModelConfig(orgConfig);
-  const visibleOrgConfig = loadedOrgConfig && {
+  const requiresOrgKeys = Boolean(loadedOrgConfig && orgRequiresOwnKeys(loadedOrgConfig));
+  const orgModelsLoading = requiresOrgKeys && modelsPending === true;
+  const visibleOrgConfig = !orgModelsLoading && loadedOrgConfig ? {
     ...loadedOrgConfig,
     harnessKeys,
-  };
+  } : undefined;
   const suiteJudge = preflightJudgeOf(suite);
   let judgeRequirement: RunPreflightState["judgeRequirement"];
   if (suiteJudge) {
@@ -514,6 +542,18 @@ export function useSuiteRunPreflight({
     }
   }
   const judge = judgeRequirement ? suiteJudge : undefined;
+  const targetAvailable = requiresOrgKeys &&
+    selectableOrgEvalModelRows(availableModels).some((row) =>
+      orgSelectionTarget(row, "evalTarget"),
+    );
+  const judgePickerCanReplace = requiresOrgKeys &&
+    judgeModelOptions(availableModels, {
+      currentModelId: "",
+      managedDefaultModelId: "",
+      requireOrgKeys: true,
+      selectionsSupported: modelSelectionsSupported,
+    }).models.some((row) => !row.disabled);
+  const noOrgModels = requiresOrgKeys && !targetAvailable;
   const preflight = runPreflight({
     ...targets,
     refused: environment.refusals,
@@ -522,6 +562,9 @@ export function useSuiteRunPreflight({
     projectServers,
     knownOnly: Boolean(planned ?? suite.environmentIds?.length),
     availableModelIds: availableModels.map((model) => String(model.id)),
+    noOrgModels,
+    modelPickerCanReplace: editableModels === true && targetAvailable,
+    judgePickerCanReplace,
     // Pending reads as loading: nothing is judged before the policy is known.
     orgConfig: visibleOrgConfig,
     judge,
@@ -549,6 +592,7 @@ export function useSuiteRunPreflight({
   return {
     ...preflight,
     judgeRequirement,
+    orgModelsLoading,
     ...accounts,
     ...environmentServerNames,
     outOfCreditsReason: creditsReasonFor(targets.models),
@@ -564,19 +608,35 @@ export function useSuiteRunPreflight({
               visibleOrgConfig,
               modelsForEnvironments(environmentIds),
               judge,
+              { noOrgModels, judgePickerCanReplace },
             ),
         }),
     serverName: (ref) =>
       getMcpServerDisplayName(ref, { remoteServers: projectServers }),
+    serverConnection: (name) => {
+      const saved = projectServers?.find((server) => server.name === name);
+      const runtime = appState?.servers[name];
+      if (!runtime && !saved) return undefined;
+      return {
+        connected: runtime?.connectionStatus === "connected",
+        serverId: saved?._id,
+      };
+    },
     ...(actions
       ? {
-          connect: async (ref: string) => {
+          connect: async (ref: string, options?: { reconnect: boolean }) => {
             const name = getMcpServerDisplayName(ref, {
               remoteServers: projectServers,
             });
+            if (options?.reconnect) {
+              await actions.reconnectServer(name);
+              return null;
+            }
             return connectOutcome(
               name,
-              await actions.ensureServersReady([ref]),
+              await actions.ensureServersReady([ref], {
+                allowInteractiveOAuthFlow: true,
+              }),
             );
           },
         }
@@ -657,12 +717,13 @@ export function connectOutcome(
   if (result.readyServerNames.length) return null;
   return result.reauthServerNames.length
     ? `${name} needs authorizing before it can connect.`
-    : `${name} didn't connect.`;
+    : `Couldn't connect to ${name}. Check that the server is running.`;
 }
 
 export function hasBlockingPreflight(preflight?: RunPreflight): boolean {
   return Boolean(
     preflight?.removed.length ||
+    preflight?.orgModelsLoading ||
     preflight?.refused.length ||
     preflight?.orgConfigProblems?.length || preflight?.accountProblems?.length,
   );

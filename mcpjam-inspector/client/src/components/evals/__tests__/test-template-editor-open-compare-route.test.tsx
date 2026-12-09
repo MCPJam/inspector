@@ -161,6 +161,7 @@ vi.mock("../run-cost-estimate-hint", async (importOriginal) => ({
 }));
 
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));

@@ -64,7 +64,19 @@ vi.mock("@/hooks/useClients", () => ({
   }),
 }));
 vi.mock("@/hooks/use-available-models", () => ({
-  useAvailableModels: () => ({ availableModels: [] }),
+  useAvailableModels: () => ({
+    availableModels: [
+      {
+        id: "openai/gpt-5",
+        name: "GPT-5",
+        provider: "openai",
+        hosted: false,
+        orgProvider: { id: "openai", providerKey: "openai" },
+        judgeEligible: true,
+      },
+    ],
+    modelSelectionsSupported: true,
+  }),
 }));
 vi.mock("@/hooks/use-org-models-handoff", () => ({
   useOrgModelsHandoff: () => undefined,
@@ -222,7 +234,7 @@ it.each([
   }
   render(<Review />);
   const start = screen.getByRole("button", { name: "Start run" });
-  const judgeNotice = /choose a judge model from an organization provider/i;
+  const judgeNotice = /needs an organization judge model/i;
   const requiresJudge = Boolean(expectedOutput) && !skip;
   if (requiresJudge) {
     expect(start).toBeDisabled();
