@@ -253,6 +253,7 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_authorization_response_single_code: "side-effecting",
   oauth_unauthenticated_challenge: "read-only",
   oauth_resource_metadata_challenge: "read-only",
+  oauth_as_metadata_status: "read-only",
   oauth_as_endpoints_https: "read-only",
   // Sends a made-up Mcp-Session-Id.
   oauth_stale_session_rejection: "side-effecting",
