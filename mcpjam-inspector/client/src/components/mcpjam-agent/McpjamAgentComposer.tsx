@@ -132,7 +132,7 @@ export function McpjamAgentComposer({
         "outline-none focus-visible:outline-none focus-visible:ring-0 shadow-none focus-visible:shadow-none",
         isStreaming && "cursor-not-allowed text-muted-foreground",
       )
-    : "min-h-[5.5rem] resize-none rounded-none border-0 bg-transparent px-4 py-3 text-[15px] leading-[1.625] caret-foreground shadow-none outline-none focus-visible:border-0 focus-visible:ring-0 md:text-[15px]";
+    : "min-h-[5.5rem] resize-none rounded-none border-0 bg-transparent px-4 py-3 text-[15px] leading-[1.625] caret-foreground shadow-none outline-none placeholder:text-foreground/75 focus-visible:border-0 focus-visible:ring-0 md:text-[15px]";
 
   const footerClasses = isScenarioMode
     ? "flex items-center justify-end gap-2 px-2 min-w-0"
