@@ -1,4 +1,8 @@
 import { refreshAuthorization } from "../oauth/browser-auth.js";
+import {
+  NEW_OAUTH_CHECK_IDS,
+  isNewCheckId,
+} from "../conformance-new-checks.js";
 import { captureConformanceRun } from "../telemetry.js";
 import {
   captureOpenAIProfile,
@@ -523,6 +527,8 @@ export class OAuthConformanceTest {
   private readonly config: NormalizedOAuthConformanceConfig;
   private readonly deps: OAuthConformanceRunnerDependencies;
   private readonly suppressTelemetry: boolean;
+  /** Whether the checks behind the `conformance-new-checks` flag may run. */
+  private readonly newChecks: boolean;
 
   constructor(
     config: OAuthConformanceConfig,
@@ -532,6 +538,7 @@ export class OAuthConformanceTest {
     this.deps = deps;
     // The normalized config drops it, so read it from the caller's config.
     this.suppressTelemetry = config.__suppressTelemetry === true;
+    this.newChecks = config.__newChecks === true;
   }
 
   async run(): Promise<ConformanceResult> {
@@ -566,6 +573,10 @@ export class OAuthConformanceTest {
       execute: () => Promise<CheckVerdict | CheckVerdict[]>,
     ) => {
       this.config.signal?.throwIfAborted();
+      // A check behind the flag does not run and leaves no row while it is off.
+      const hidden = (step: StepResult["step"]) =>
+        !this.newChecks && isNewCheckId(step, NEW_OAUTH_CHECK_IDS);
+      if (hidden(fallbackStep)) return;
       const beforeHistory = state.httpHistory?.length ?? 0;
       activeCollector = { attempts: [] };
 
@@ -573,6 +584,7 @@ export class OAuthConformanceTest {
         const verdicts = await execute();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
         for (const outcome of Array.isArray(verdicts) ? verdicts : [verdicts]) {
+          if (hidden(outcome.step)) continue;
           const step = buildStepResult(
             outcome.step,
             outcome.status,

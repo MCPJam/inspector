@@ -10,7 +10,6 @@
 
 import {
   CHECK_ERAS,
-  MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSION_ERA_IDS,
   PROTOCOL_VERSION_ERAS,
   type MCPCheckId,
@@ -22,6 +21,13 @@ import { runModernChecks } from "../../src/mcp-conformance/checks/modern.js";
 import { runProtocolChecks } from "../../src/mcp-conformance/checks/protocol.js";
 import { runSecurityChecks } from "../../src/mcp-conformance/checks/security.js";
 import { runTransportChecks } from "../../src/mcp-conformance/checks/transport.js";
+
+import {
+  visibleMcpCheckIds,
+} from "../../src/conformance-new-checks.js";
+
+// The records cover the checks behind the `conformance-new-checks` flag too.
+const MCP_CHECK_IDS = visibleMcpCheckIds(true);
 
 const SERVER_URL = "http://127.0.0.1:9/mcp";
 

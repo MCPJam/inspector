@@ -1,6 +1,7 @@
 export * from "./metadata.js";
 export * from "./shapes.js";
 export * from "./evidence.js";
+import { visibleMcpTasksCheckIds } from "../conformance-new-checks.js";
 import { captureConformanceRun } from "../telemetry.js";
 import { normalizeMCPTasksConformanceConfig } from "./validation.js";
 import { planTasksConformance } from "./plan.js";
@@ -40,7 +41,8 @@ export class MCPTasksConformanceTest {
     this.config.signal?.throwIfAborted();
     return mergeTasksConformanceResults(
       results,
-      this.config.checkIds,
+      this.config.checkIds ??
+        visibleMcpTasksCheckIds(this.config.newChecks),
       Date.now() - started
     );
   }

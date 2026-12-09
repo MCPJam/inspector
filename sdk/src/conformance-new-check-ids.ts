@@ -1,0 +1,29 @@
+/**
+ * Checks that only run when the `conformance-new-checks` flag is on.
+ *
+ * A check added here is hidden from every default run and refused by ID, in
+ * the SDK, the CLI and the Inspector, unless the host passes
+ * `__newChecks: true`. It stays out of the main ID lists, so it is also absent
+ * from the scored profiles, the driver's JSON schema and the Python types.
+ *
+ * Keep each list in A to Z order. Imports nothing, so every suite's types can
+ * import it.
+ */
+
+/** Protocol suite. */
+export const NEW_MCP_CHECK_IDS = [] as const satisfies readonly string[];
+
+/** Tasks suite. */
+export const NEW_MCP_TASKS_CHECK_IDS = [] as const satisfies readonly string[];
+
+/**
+ * New Tasks checks whose setup includes a tool call or a task created by one.
+ * Each id here must also be in {@link NEW_MCP_TASKS_CHECK_IDS}.
+ */
+export const NEW_MCP_TASKS_TOOL_CHECK_IDS = [] as const satisfies readonly (typeof NEW_MCP_TASKS_CHECK_IDS)[number][];
+
+/** Apps suite. */
+export const NEW_MCP_APPS_CHECK_IDS = [] as const satisfies readonly string[];
+
+/** OAuth suite. Each id must also be a key of `CONFORMANCE_CHECK_METADATA`. */
+export const NEW_OAUTH_CHECK_IDS = [] as const satisfies readonly string[];

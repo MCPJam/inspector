@@ -1,3 +1,4 @@
+import { visibleMcpTasksCheckIds } from "../conformance-new-checks.js";
 import { namesTasksExtension, errorCode } from "./metadata.js";
 import { isTasksToolCheck, taskCheckUsesInput } from "./types.js";
 import { canDeclareTasksExtension } from "../mcp-client-manager/task-input-driver.js";
@@ -28,7 +29,6 @@ import {
   partitionByProfile,
 } from "../conformance-profile.js";
 import {
-  MCP_TASKS_CHECK_IDS,
   type MCPTasksCheckId,
   type MCPTasksCheckResult,
   type MCPTasksConformanceResult,
@@ -76,7 +76,7 @@ export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
     const selected = new Set<MCPTasksCheckId>(
-      this.config.checkIds ?? MCP_TASKS_CHECK_IDS
+      this.config.checkIds ?? visibleMcpTasksCheckIds(this.config.newChecks)
     );
     const checks: MCPTasksCheckResult[] = [];
     // The extension's SHOULDs, reported beside the verdict rather than as a

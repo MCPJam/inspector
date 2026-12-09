@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MCP_CHECK_IDS } from "../../mcp-conformance/types.js";
-import { MCP_APPS_CHECK_IDS } from "../../apps-conformance/types.js";
 import {
-  MCP_TASKS_CHECK_IDS,
   MCP_TASKS_TOOL_CHECK_IDS,
 } from "../../tasks-conformance/types.js";
 import {
@@ -23,6 +20,18 @@ import {
   checkIntrusiveness,
   isBackgroundSafeCheck,
 } from "../check-intrusiveness.js";
+
+import {
+  NEW_MCP_TASKS_TOOL_CHECK_IDS,
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
+} from "../../conformance-new-checks.js";
+
+// The records cover the checks behind the `conformance-new-checks` flag too.
+const MCP_CHECK_IDS = visibleMcpCheckIds(true);
+const MCP_APPS_CHECK_IDS = visibleMcpAppsCheckIds(true);
+const MCP_TASKS_CHECK_IDS = visibleMcpTasksCheckIds(true);
 
 const sorted = (values: Iterable<string>) => [...values].sort();
 
@@ -46,7 +55,10 @@ describe("check intrusiveness", () => {
   });
 
   it("marks every check that calls a tool or creates a task side-effecting", () => {
-    for (const id of MCP_TASKS_TOOL_CHECK_IDS) {
+    for (const id of [
+      ...MCP_TASKS_TOOL_CHECK_IDS,
+      ...NEW_MCP_TASKS_TOOL_CHECK_IDS,
+    ]) {
       expect(checkIntrusiveness(`tasks:${id}`)).toBe("side-effecting");
     }
     // The protocol checks the Inspector's PROBE_CHECKS name a tool for.
