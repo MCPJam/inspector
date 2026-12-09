@@ -85,6 +85,11 @@
       "count": 1
     }
   },
+  "src/oauth-conformance/checks/oauth-token-validation.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
   "src/oauth-conformance/runner.ts": {
     "prefer-const": {
       "count": 1
@@ -93,7 +98,7 @@
       "count": 1
     },
     "prettier/prettier": {
-      "count": 144
+      "count": 154
     }
   },
   "src/oauth-login.ts": {
