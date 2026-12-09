@@ -29,8 +29,8 @@ describe("modern-era (2026-07-28) wire evidence", () => {
     manager = undefined;
   });
 
-  async function connectModern() {
-    served = await serveMultiPageFixtureOnPort();
+  async function connectModern(options?: Parameters<typeof serveMultiPageFixtureOnPort>[0]) {
+    served = await serveMultiPageFixtureOnPort(options);
     manager = new MCPClientManager();
     await manager.connectToServer("fixture", {
       url: served.url,
@@ -74,6 +74,24 @@ describe("modern-era (2026-07-28) wire evidence", () => {
   // These prove the MUST holds on the surfaces that never do — a hosted or CLI
   // ephemeral connection that only ever calls the tool, and a surface that
   // walks pagination itself (an explicit-`{ cursor }` list writes no cache).
+
+  it("uses the tool deadline after the cold tools/list lookup", async () => {
+    const onToolCall = vi.fn();
+    const { manager } = await connectModern({
+      toolsListDelayMs: 200,
+      listSlowTool: true,
+      onToolCall,
+    });
+    const result = manager.executeTool(
+      "fixture",
+      "slow-tool",
+      { delayMs: 1_000 },
+      { toolCallTimeoutMs: 100 }
+    );
+    await expect(result).rejects.toMatchObject({ code: "REQUEST_TIMEOUT" });
+    expect(byMethod("tools/list").length).toBeGreaterThan(0);
+    expect(onToolCall).toHaveBeenCalledWith("slow-tool");
+  });
 
   it("mirrors Mcp-Param-* on a cold client — no prior listTools", async () => {
     const { manager } = await connectModern();

@@ -184,30 +184,3 @@ describe("modern-header-names-case-insensitive", () => {
     expect(check.error?.message).toContain("case-insensitive");
   });
 });
-
-describe("readiness-protocol-version-header-required", () => {
-  it("advises when the server serves a POST with no protocol-version header", async () => {
-    // Advice, never a failure: the spec lets a server that still supports
-    // pre-2025-06-18 clients tolerate the omission.
-    const result = await run({}, ["modern-server-discover"]);
-    const advisory = result.readiness.find(
-      (entry) => entry.id === "readiness-protocol-version-header-required"
-    );
-    expect(advisory?.specStrength).toBe("SHOULD");
-    expect(advisory?.severity).toBe("warning");
-    expect(result.checks.some((check) => check.status === "failed")).toBe(
-      false
-    );
-  });
-
-  it("stays silent when the server rejects the omission", async () => {
-    const result = await run({ requireProtocolVersionHeader: true }, [
-      "modern-server-discover",
-    ]);
-    expect(
-      result.readiness.some(
-        (entry) => entry.id === "readiness-protocol-version-header-required"
-      )
-    ).toBe(false);
-  });
-});

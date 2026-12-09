@@ -49,6 +49,7 @@ import {
 } from "./checks/oauth-refresh-rotation.js";
 import { runInsufficientScopeCheck } from "./checks/oauth-insufficient-scope.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
+import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
 import { oauthReadiness } from "./readiness.js";
 import {
   buildUnauthenticatedMcpRequest,
@@ -60,6 +61,7 @@ import type { HttpServerConfig } from "../mcp-client-manager/index.js";
 import { withEphemeralClient, listTools } from "../operations.js";
 import {
   CONFORMANCE_CHECK_METADATA,
+  OAUTH_PENDING_CHECK_IDS,
   OAUTH_TOKEN_VALIDATION_CHECK_ID,
   type ConformanceStepId,
   type ClientCredentialsResult,
@@ -197,6 +199,10 @@ function isConformanceCheckId(
   step: ConformanceStepId,
 ): step is OAuthConformanceCheckId {
   return step in CONFORMANCE_CHECK_METADATA;
+}
+
+function isScoredOAuthStep({ step }: StepResult): boolean {
+  return !isConformanceCheckId(step) || !OAUTH_PENDING_CHECK_IDS.has(step);
 }
 
 function resolveStepInfo(step: ConformanceStepId): OAuthStepInfo {
@@ -421,7 +427,9 @@ export function deriveOAuthRunOutcome(input: {
   }
   const verdict = decideConformanceOutcome(
     input.steps
-      .filter((step) => step.step !== OAUTH_TOKEN_VALIDATION_CHECK_ID)
+      .filter(
+        (step) => isScoredOAuthStep(step) && step.step !== OAUTH_TOKEN_VALIDATION_CHECK_ID,
+      )
       .map((step) => ({
         id: step.step,
         status: step.status,
@@ -540,6 +548,8 @@ export class OAuthConformanceTest {
     let redirectUrl: string | undefined;
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
+    let endpointsHttps: ReturnType<typeof gradeAuthorizationServerEndpoints> | undefined;
+    const metadataLandingUrls = new Map<string, string>();
     /** Set when the probe was challenged with a non-401 (a 403 + Bearer). */
     let nonCompliantChallengeStatus = false;
 
@@ -648,6 +658,13 @@ export class OAuthConformanceTest {
             body,
           };
           historyEntry.duration = Date.now() - historyEntry.timestamp;
+          if (
+            historyEntry.step === "request_authorization_server_metadata" &&
+            response.url &&
+            response.url !== request.url
+          ) {
+            metadataLandingUrls.set(request.url, response.url);
+          }
 
           return {
             status: response.status,
@@ -1026,6 +1043,20 @@ export class OAuthConformanceTest {
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
         activeCollector = undefined;
 
+        if (
+          this.config.oauthConformanceChecks &&
+          startStep === "request_authorization_server_metadata"
+        ) {
+          endpointsHttps = gradeAuthorizationServerEndpoints(
+            attempts,
+            metadataLandingUrls,
+            wireVersion === "2025-03-26" &&
+              state.currentStep === "received_authorization_server_metadata"
+              ? state.authorizationServerMetadata
+              : undefined,
+          );
+        }
+
         if (state.currentStep === startStep) {
           const message = state.error || `Step ${startStep} did not advance`;
           const failure = buildStepResult(
@@ -1317,6 +1348,23 @@ export class OAuthConformanceTest {
       }
     } finally {
       await interactiveSession?.stop().catch(() => undefined);
+    }
+
+    if (this.config.oauthConformanceChecks) {
+      const checkId = "oauth_as_endpoints_https";
+      if (notApplicableReason) {
+        steps.push(buildSkippedStepResult(
+          checkId,
+          "not-applicable",
+          "The MCP server does not use OAuth.",
+        ));
+      } else {
+        const grade = endpointsHttps ?? gradeAuthorizationServerEndpoints([]);
+        steps.push({
+          ...buildStepResult(checkId, grade.status, 0, [], [], grade.error),
+          ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
+        });
+      }
     }
 
     if (
@@ -1700,7 +1748,7 @@ export class OAuthConformanceTest {
       }
     }
 
-    let summary = buildSummary(gradingConfig, steps, outcome);
+    let summary = buildSummary(gradingConfig, steps.filter(isScoredOAuthStep), outcome);
     if (negotiatedVersion && negotiatedVersion !== this.config.protocolVersion) {
       summary += ` Login began with ${this.config.protocolVersion}. The authenticated server negotiated ${negotiatedVersion}.`;
     } else if (this.deps.resolveAuthenticatedVersion && !negotiatedVersion) {

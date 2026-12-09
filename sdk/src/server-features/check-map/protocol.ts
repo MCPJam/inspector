@@ -98,6 +98,9 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",
   ],
+  "modern-missing-version-header-rejected": [
+    "transport-behavior.protocol-version-header",
+  ],
   "modern-header-names-case-insensitive": [
     "transport-behavior.method-name-headers",
   ],
@@ -130,6 +133,9 @@ export const PROTOCOL_CHECK_FEATURES = {
     "subscriptions.acknowledged",
   ],
   "modern-subscription-filter-and-tagging": ["subscriptions.subscription-id"],
+  // Fails only on a server request. A stream that carries nothing, not even
+  // an acknowledgement, passes too, so a pass does not show listen works.
+  "modern-no-requests-on-listen-stream": "excluded",
   // Grades every message the run saw against the revision's schema; a failure
   // can come from any method, so it is not evidence for one feature.
   "wire-schema-valid": "excluded",

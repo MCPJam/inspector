@@ -201,6 +201,7 @@ export function AccountPreflightNotices({
         problem.kind === "needs_reconnect" ? (
           <PreflightNotice
             key={`reconnect:${problem.connectionId}`}
+            tone="error"
             action={
               <Button
                 variant="secondary"
@@ -217,20 +218,20 @@ export function AccountPreflightNotices({
               </Button>
             }
           >
-            <p className="text-destructive">
+            <p>
               {problem.serverName} {problem.accountName} needs reconnect.
             </p>
           </PreflightNotice>
         ) : (
-          <PreflightNotice key={`removed:${problem.serverId}`}>
-            <p className="text-destructive">
+          <PreflightNotice key={`removed:${problem.serverId}`} tone="error">
+            <p>
               An account chosen for {problem.serverName} was removed. Choose
               again in the suite's settings.{" "}
               {onEditSettings ? (
                 <Button
                   variant="link"
                   size="sm"
-                  className="h-auto p-0 text-xs"
+                  className="h-auto p-0 text-sm text-foreground underline"
                   disabled={disabled}
                   onClick={onEditSettings}
                 >

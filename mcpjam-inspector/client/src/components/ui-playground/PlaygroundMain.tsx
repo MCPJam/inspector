@@ -529,6 +529,7 @@ function PlaygroundCompareThemeScope({
   hostShellStyle,
   inheritCapabilities,
 }: PlaygroundCompareThemeScopeProps & { inheritCapabilities?: boolean }) {
+  const themePreset = usePreferencesStore((s) => s.themePreset);
   return (
     <ScenarioHostStyleProvider value={hostStyle}>
       <PlaygroundCapabilitiesScope
@@ -544,6 +545,7 @@ function PlaygroundCompareThemeScope({
               )}
               data-testid="playground-compare-shell"
               data-host-style={hostStyle}
+              data-theme-preset={themePreset}
               data-thread-theme={effectiveThreadTheme}
               style={hostShellStyle}
             >
@@ -8229,6 +8231,7 @@ export function PlaygroundMain({
                           effectiveThreadTheme === "dark" && "dark",
                         )}
                         data-testid="playground-trace-diagnostics"
+                        data-theme-preset={themePreset}
                       >
                         <SingleModelTraceDiagnosticsBody
                           chatSessionId={chatSessionId}

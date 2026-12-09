@@ -428,16 +428,15 @@ describe("suite adapters", () => {
   /**
    * Advice about behavior the spec EXPLICITLY PERMITS — a MAY the server is
    * entitled to take, or a non-normative example — is reported but not listed
-   * as an advisory. `readiness.ts` says as much in prose about the
-   * protocol-version header ("reported and never scored").
+   * as an advisory.
    */
   it("leaves informational advice out of the advisory list", () => {
     const score = scoreFromProtocolResult(
       protocolResult({
         readiness: [
           {
-            id: "readiness-protocol-version-header-required",
-            title: "Protocol Version Header Required",
+            id: "readiness-session-termination",
+            title: "Explicit Session Termination",
             severity: "warning",
             specStrength: "SHOULD",
             message: "…",
@@ -780,6 +779,41 @@ describe("suite adapters", () => {
     expect(score.pending).toBe(1);
     expect(score.outcome).toBe("passed");
   });
+
+  it.each([
+    ["passed", undefined, 1, 0],
+    ["failed", undefined, 1, 0],
+    ["skipped", "could-not-run", 0, 0],
+    ["skipped", "not-applicable", 0, 2],
+  ] as const)(
+    "only counts an always-unscored OAuth check as pending if graded (%s, %s)",
+    (status, skipReason, pending, notApplicable) => {
+      const passedStep = oauthResult().steps[0]!;
+      const id = "oauth_as_endpoints_https";
+      const result = oauthResult({
+        ...(skipReason === "not-applicable"
+          ? { outcome: "not-applicable", passed: false }
+          : {}),
+        steps: [passedStep, { ...passedStep, step: id, status, skipReason }],
+      });
+
+      const score = scoreFromOAuthResult(result);
+      expect(score).toMatchObject({
+        pending,
+        notApplicable,
+        couldNotRun: 0,
+        outcome: "passed",
+      });
+      const report = toConformanceReport(result);
+      expect(report.score).toEqual(score);
+      expect(report.groups[0]?.cases[1]?.pending).toBe(
+        pending ? true : undefined
+      );
+      if (pending) {
+        expect(describeConformanceScore(score)).toContain("1 pending (unscored)");
+      }
+    }
+  );
 
   it("returns a scoreless result for a server without auth — OPTIONAL costs nothing", () => {
     const score = scoreFromOAuthResult(

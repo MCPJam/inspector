@@ -616,17 +616,18 @@ export async function rawHeadersProbe(
  */
 export function dispatched(result: RawHttpResult): RawHttpResult {
   return result.sse
-    ? {
-        ...result,
-        sse: result.sse.filter(
-          (event) =>
-            event.terminated &&
-            (event.event === undefined ||
-              event.event === "" ||
-              event.event === "message")
-        ),
-      }
+    ? { ...result, sse: result.sse.filter(isDispatchedEvent) }
     : result;
+}
+
+/** Whether a client dispatches this SSE event as a JSON-RPC message. */
+export function isDispatchedEvent(event: RawSseEvent): boolean {
+  return (
+    event.terminated &&
+    (event.event === undefined ||
+      event.event === "" ||
+      event.event === "message")
+  );
 }
 
 /**

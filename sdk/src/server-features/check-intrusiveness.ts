@@ -147,6 +147,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "progress-only-while-in-progress": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
+  "modern-missing-version-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",
   // Calls the tool the user names for it.
   "modern-undeclared-capability-error": "side-effecting",
@@ -167,6 +168,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Open a subscriptions/listen stream.
   "modern-subscription-ack-precedes-notifications": "side-effecting",
   "modern-subscription-filter-and-tagging": "side-effecting",
+  "modern-no-requests-on-listen-stream": "side-effecting",
   "wire-schema-valid": "passive",
 } as const satisfies Record<MCPCheckId, DirectoryIntrusiveness>;
 
@@ -250,6 +252,7 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_token_format: "side-effecting",
   oauth_unauthenticated_challenge: "read-only",
   oauth_resource_metadata_challenge: "read-only",
+  oauth_as_endpoints_https: "read-only",
   // Sends a made-up Mcp-Session-Id.
   oauth_stale_session_rejection: "side-effecting",
   // Refreshes the token and calls a tool the user picked.

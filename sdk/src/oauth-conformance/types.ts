@@ -18,7 +18,7 @@ import type {
 import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata.js";
 
 // ── Conformance-only check identifiers ────────────────────────────────
-// These are post-flow validation checks that do NOT belong in OAuthFlowStep
+// These are validation checks that do NOT belong in OAuthFlowStep
 // (the interactive debugger state machine never enters these states).
 
 export const OAUTH_TOKEN_VALIDATION_CHECK_ID =
@@ -40,6 +40,7 @@ export type OAuthConformanceCheckId =
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
+  | "oauth_as_endpoints_https"
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
   | "oauth_refresh_token_rotation";
@@ -49,7 +50,7 @@ export type ConformanceStepId = OAuthFlowStep | OAuthConformanceCheckId;
 
 export const CONFORMANCE_CHECK_METADATA: Record<
   OAuthConformanceCheckId,
-  OAuthStepInfo
+  OAuthStepInfo & { alwaysUnscored?: true }
 > = {
   verify_profile_shape: {
     title: "Profile response",
@@ -148,6 +149,15 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "RFC 9728 §5.1 requires the Bearer challenge to carry an absolute resource_metadata URL; a relative or missing value breaks discovery.",
     ],
   },
+  oauth_as_endpoints_https: {
+    title: "OAuth Check: Authorization Server Endpoints Use HTTPS",
+    alwaysUnscored: true,
+    summary:
+      "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
+    teachableMoments: [
+      "Serve authorization server metadata and all advertised authorization server endpoints over HTTPS.",
+    ],
+  },
   oauth_stale_session_rejection: {
     title: "OAuth Check: Stale Session Rejection",
     summary:
@@ -174,6 +184,13 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
 };
+
+export const OAUTH_PENDING_CHECK_IDS: ReadonlySet<OAuthConformanceCheckId> =
+  new Set(
+    (Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]).filter(
+      (id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
+    ),
+  );
 
 /**
  * The tool and scope for `oauth_insufficient_scope_403`. The check refreshes

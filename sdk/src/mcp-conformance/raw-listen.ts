@@ -34,7 +34,12 @@ import {
   validateStream,
   type RawSseEvent,
 } from "./raw-capture.js";
-import { baseHeaders, modernHeaders, modernRequestBody } from "./raw-http.js";
+import {
+  baseHeaders,
+  isDispatchedEvent,
+  modernHeaders,
+  modernRequestBody,
+} from "./raw-http.js";
 
 /** The `subscriptions/listen` method name, spelled once. */
 export const LISTEN_METHOD = "subscriptions/listen";
@@ -278,7 +283,6 @@ export async function observeListenStream(
   const maxMs = options.maxMs ?? LISTEN_OBSERVATION_WINDOW_MS;
   const idleMs = options.idleMs ?? LISTEN_IDLE_WINDOW_MS;
   const startedAt = Date.now();
-  const deadline = startedAt + maxMs;
 
   const headers = new Headers(baseHeaders(ctx));
   for (const [name, value] of Object.entries(
@@ -354,6 +358,9 @@ export async function observeListenStream(
     };
   }
 
+  // The window starts once the headers arrive. The wait for them has its own
+  // timer, so a slow server still gets its stream read, not an empty pass.
+  const deadline = Date.now() + maxMs;
   const reader = response.body.pipeThrough(validateStream(utf8)).getReader();
   const decoder = new TextDecoder();
   const frames: RawSseEvent[] = [];
@@ -404,7 +411,12 @@ export async function observeListenStream(
       if (!message) continue;
       messages.push(message);
       const result = asRecord(message.result);
-      if (message.id === options.id && result?.resultType === "complete") {
+      // Only an event a client dispatches can close the subscription.
+      if (
+        isDispatchedEvent(frame) &&
+        message.id === options.id &&
+        result?.resultType === "complete"
+      ) {
         completionResult = result;
         outcome = "completed";
       }

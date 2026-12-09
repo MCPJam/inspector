@@ -155,6 +155,7 @@ export interface MultiPageFixtureOptions {
    * on it, so the client's own timeout is what ends it.
    */
   holdToolsList?: boolean;
+  toolsListDelayMs?: number;
   /** Answer every `tools/list` with a JSON-RPC error carrying this code. */
   toolsListErrorCode?: number;
 }
@@ -329,6 +330,9 @@ export function buildMultiPageFixtureServer(
         throw new ProtocolError(options.toolsListErrorCode, "Server error");
       }
       if (options.holdToolsList) await untilAborted(ctx.mcpReq.signal);
+      if (options.toolsListDelayMs !== undefined) {
+        await new Promise((resolve) => setTimeout(resolve, options.toolsListDelayMs));
+      }
       const cursor = request?.params?.cursor;
       if (cursor === undefined) listings.walks += 1;
       const marked = listings.walks > (options.listingsWithoutTheMark ?? 0);

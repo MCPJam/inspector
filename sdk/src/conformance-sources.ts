@@ -202,6 +202,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-missing-method-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#standard-request-headers`,
   },
+  "modern-missing-version-header-rejected": {
+    modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
+  },
   "modern-header-names-case-insensitive": {
     modern: `${MODERN_STREAMABLE_HTTP}#case-sensitivity`,
   },
@@ -241,6 +244,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "modern-subscription-filter-and-tagging": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#notification-filter`,
+  },
+  "modern-no-requests-on-listen-stream": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
   },
   "wire-schema-valid": bothEras("/schema"),
 } as const satisfies Record<MCPCheckId, ConformanceCheckSource>;
@@ -348,6 +354,10 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
+  },
+  oauth_as_endpoints_https: {
+    legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,
   },
   oauth_insufficient_scope_403: {
     legacy: `${LEGACY_AUTHORIZATION}#error-handling`,

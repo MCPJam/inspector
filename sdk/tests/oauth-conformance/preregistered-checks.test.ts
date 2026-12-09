@@ -358,9 +358,14 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
           },
         });
         expect(result.outcome).toBe("failed");
+        // audit-106 is pending, plus S573 when it grades (it is always unscored).
+        const s573 = result.steps.filter(
+          ({ step, status }) =>
+            step === "oauth_as_endpoints_https" && status !== "skipped"
+        ).length;
         expect(scoreFromOAuthResult(result)).toMatchObject({
           failed: 1,
-          pending: 1,
+          pending: 1 + s573,
         });
         expect(toConformanceReport(result).groups[0].cases).toContainEqual(
           expect.objectContaining({

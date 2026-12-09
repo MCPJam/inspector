@@ -2,10 +2,7 @@ import { isVendorAccountModel } from "@/shared/model-provider";
 import { claudeWebOrgKeysRefusal } from "@/shared/claude-web-models";
 import type { ChatTransport, UIMessage } from "ai";
 import type { ModelDefinition } from "@/shared/types";
-import {
-  isOrgKeysDisallowedRow,
-  orgKeysDisallowedNotice,
-} from "@/components/chat-v2/shared/available-models";
+import { isOrgKeysDisallowedRow } from "@/components/chat-v2/shared/available-models";
 import {
   ORG_KEYS_MODEL_REASON,
   ORG_POLICY_LOADING_REASON,
@@ -20,9 +17,7 @@ export function orgPolicySendRefusal(
   const claudeWeb = claudeWebOrgKeysRefusal({ requireOrgKeys, modelId: String(model.id) });
   if (claudeWeb) return claudeWeb;
   if (isVendorAccountModel(String(model.id)) && model.disabledReason) return model.disabledReason;
-  return isOrgKeysDisallowedRow(model)
-    ? orgKeysDisallowedNotice(model)
-    : ORG_KEYS_MODEL_REASON;
+  return ORG_KEYS_MODEL_REASON;
 }
 
 export function orgPolicyBlocksChatSend(args: {

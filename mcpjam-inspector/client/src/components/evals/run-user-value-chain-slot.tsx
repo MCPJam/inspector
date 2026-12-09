@@ -236,8 +236,8 @@ export function RunUserValueChainSlot({
               Reporting a transient outage as a permanent absence would be the
               same over-claim this work exists to remove. */}
           {fallbackReason === "unreadable"
-            ? "Older stage rollup — the canonical stage analytics could not be read for this run."
-            : "Older stage rollup — this run has no canonical stage analytics."}
+            ? "Showing the older stage summary because the latest stage analytics could not be read."
+            : "Showing the older stage summary because this run has no newer stage analytics."}
         </p>
       ) : null}
       {serviceNote ? (

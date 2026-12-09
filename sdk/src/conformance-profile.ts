@@ -142,10 +142,11 @@ export interface ConformanceProfile {
  * v2026-12-08.2 adds the S500 input request keys are unique check.
  * v2026-12-08.3 adds the S123 Mcp-Param header mismatch check.
  * v2026-12-08.4 adds the S120 Base64 Mcp-Param header check.
+ * v2026-12-08.5 adds the S048 missing MCP-Protocol-Version header check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-08.4",
+  version: "2026-12-08.5",
   scored: [
     "server-initialize",
     "ping",
@@ -208,6 +209,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-cache-hint-values-valid",
     "modern-cache-scope-stable-across-pages",
     "modern-missing-method-header-rejected",
+    "modern-missing-version-header-rejected",
     "modern-header-names-case-insensitive",
     "modern-resource-read-no-empty-contents",
     "modern-tool-output-schema-conformant",

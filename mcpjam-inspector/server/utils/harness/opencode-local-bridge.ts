@@ -15,7 +15,9 @@
  *    `opencode serve`, with ripgrep after it as before;
  *  - starts the host-tool entrypoint from the layer with the pack's Node,
  *    the one running the bridge;
- *  - allows a minute for the x64 macOS CLI to cold-start under Rosetta.
+ *  - allows 90 seconds for the x64 macOS CLI to cold-start under Rosetta,
+ *    twice the slowest first turn CI has seen there (45 s; arm64 takes 9 s).
+ *    The other platforms keep 30 seconds.
  *
  * The bridge seeds the synthetic home's config dependencies before starting
  * OpenCode, so no first-run dependency install can block a resumed turn.
@@ -60,7 +62,7 @@ export function patchOpenCodeLocalLaunch(source: string): string {
   return replaceInRegion(local, BRIDGE_REGION, `${SERVER_START}3e4,`,
     `const { seedConfig } = await import("./mcpjam-seed-config.mjs");
 		await seedConfig(env.XDG_CONFIG_HOME, undefined, path.join(mcpjamVendorDir, "${OPEN_CODE_PLUGIN_DEPENDENCY_DIR}"));
-		${SERVER_START}process.platform === "darwin" && process.arch === "x64" ? 60_000 : 30_000,`);
+		${SERVER_START}process.platform === "darwin" && process.arch === "x64" ? 90_000 : 30_000,`);
 }
 
 /** The hosted recipe with the local launch changes applied to its bridge. */
