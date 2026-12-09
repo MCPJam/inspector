@@ -183,7 +183,7 @@ export function PlanChangeConfirmDialog({
           <div className="space-y-1 rounded-lg border border-border/70 bg-muted/30 p-3 text-sm">
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-muted-foreground">
-                {isNewSubscription ? "Due at checkout" : "New charge"}
+                {isNewSubscription ? "Due at checkout" : "New price"}
               </span>
               <span
                 className="text-right font-medium tabular-nums text-foreground"

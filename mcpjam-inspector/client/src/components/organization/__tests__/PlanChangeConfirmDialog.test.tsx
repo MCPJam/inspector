@@ -74,6 +74,13 @@ describe("PlanChangeConfirmDialog", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("labels an existing subscription's amount as the new price, not a charge due now", () => {
+    renderDialog({ isNewSubscription: false, currentPlanName: "Pro" });
+
+    expect(screen.getByText("New price")).toBeInTheDocument();
+    expect(screen.queryByText("New charge")).not.toBeInTheDocument();
+  });
+
   it("reports an interval change without confirming", () => {
     const { onIntervalChange, onConfirm } = renderDialog();
 
