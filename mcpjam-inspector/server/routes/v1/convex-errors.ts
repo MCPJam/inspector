@@ -67,6 +67,7 @@ import { ErrorCode, WebRouteError, mapRuntimeError } from "../web/errors.js";
 import { logger } from "../../utils/logger.js";
 import { redactForLog } from "./redact-log-message.js";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
+import { backendMockRunRefusal } from "./mock-sign-in-refusal.js";
 
 type ConvexErrorData = {
   code?: unknown;
@@ -740,6 +741,10 @@ export function translateConvexWriteError(
     }
     return new WebRouteError(404, ErrorCode.NOT_FOUND, notFoundMessage);
   }
+
+  // A mock's run refusal keeps its details, which name the mock to sign in to.
+  const mockRunRefusal = backendMockRunRefusal(code, structuredMessage, data);
+  if (mockRunRefusal) return mockRunRefusal;
 
   // ── A structured code with no branch of its own. ─────────────────────────
   //

@@ -171,6 +171,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-name-header-mismatch": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
   },
+  "modern-param-header-mismatch": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
@@ -203,6 +206,12 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/basic/index#error-codes`,
   },
   "modern-input-requests-known-kinds": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
+  },
+  "modern-server-requests-use-mrtr": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr`,
+  },
+  "modern-input-request-keys-unique": {
     modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
   },
   "modern-removed-methods-not-found": {
@@ -317,6 +326,10 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_invalid_token: {
     legacy: `${LEGACY_AUTHORIZATION}#token-handling`,
     modern: `${MODERN_AUTHORIZATION}#token-handling`,
+  },
+  oauth_token_validated_before_processing: {
+    legacy: `${LEGACY_AUTHORIZATION}#access-token-privilege-restriction`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#access-token-privilege-restriction`,
   },
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),
