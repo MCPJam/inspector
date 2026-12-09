@@ -113,7 +113,9 @@ describe("EvaluateRunPage", () => {
     expect(within(header).queryByText("Failed")).toBeNull();
     expect(within(header).queryByText("Passed")).toBeNull();
     expect(screen.queryByTestId("run-header-decision-pill")).toBeNull();
-    expect(within(header).getByRole("list", { name: "Clients and models" })).toBeVisible();
+    expect(
+      within(header).queryByRole("list", { name: "Clients and models" }),
+    ).toBeNull();
   });
 
   it("opens report sharing from Run actions when the run has a report action", async () => {
@@ -149,7 +151,7 @@ describe("EvaluateRunPage", () => {
     ["running", "pending", "Running"],
     ["completed", "inconclusive", "Inconclusive"],
   ] as const)(
-    "shows the run state for %s/%s (%s) separately from client and model",
+    "shows the run state for %s/%s (%s)",
     (status, result, label) => {
       render(
         <EvaluateRunPage
@@ -163,10 +165,6 @@ describe("EvaluateRunPage", () => {
         </EvaluateRunPage>,
       );
       const header = screen.getByTestId("evaluate-run-header");
-      const clients = within(header).getByRole("list", { name: "Clients and models" });
-      expect(within(clients).getByText("Claude")).toBeVisible();
-      expect(within(clients).getByText("Client default")).toBeVisible();
-      expect(clients.querySelector("img")).toBeVisible();
       if (label === "HOLD" || label === "SHIP") {
         expect(
           within(header).queryByTestId("run-header-decision-pill"),
@@ -183,7 +181,7 @@ describe("EvaluateRunPage", () => {
     },
   );
 
-  it("groups models for one client and keeps a stable run title", () => {
+  it("keeps a stable run title without repeating grouped models in the header", () => {
     render(
       <EvaluateRunPage
         run={makeRun({
@@ -218,12 +216,9 @@ describe("EvaluateRunPage", () => {
     expect(screen.queryByRole("button", { name: /Client report/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Run actions" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Run details" })).toBeNull();
-    const clients = within(screen.getByRole("list", { name: "Clients and models" }));
-    const group = within(clients.getByRole("listitem"));
-    expect(group.getByText("Claude")).toBeVisible();
-    expect(group.getByText("sonnet")).toBeVisible();
-    expect(group.getByText("opus")).toBeVisible();
-    expect(clients.queryByText("other")).toBeNull();
+    const header = within(screen.getByTestId("evaluate-run-header"));
+    expect(header.queryByText("sonnet")).toBeNull();
+    expect(header.queryByText("opus")).toBeNull();
   });
 
   it("omits Hold badges for all failed pairings", () => {
@@ -256,35 +251,7 @@ describe("EvaluateRunPage", () => {
         body
       </EvaluateRunPage>,
     );
-    expect(screen.getByRole("list", { name: "Clients and models" })).toBeVisible();
     expect(screen.queryByText("HOLD")).toBeNull();
-  });
-
-  it("recovers the pairing model from iterations when the run omitted it", () => {
-    render(
-      <EvaluateRunPage
-        run={makeRun({ _id: "run-1", status: "running", result: "pending" })}
-        iterations={
-          [
-            {
-              suiteRunId: "run-1",
-              testCaseSnapshot: { model: "anthropic/claude-haiku-4.5" },
-            },
-          ] as EvalIteration[]
-        }
-        hostNamesById={hostNamesById}
-        otherRuns={[]}
-        defaultCompareRunId={null}
-        onCompareWithRun={vi.fn()}
-      >
-        body
-      </EvaluateRunPage>,
-    );
-    expect(
-      within(screen.getByRole("list", { name: "Clients and models" })).getByText(
-        "claude-haiku-4.5",
-      ),
-    ).toBeVisible();
   });
 
   it("keeps launch metadata out of the header", () => {

@@ -21,8 +21,7 @@ import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 
-import { compactModelIdTail } from "@/lib/environment-label";
-import { runTargetKey, targetKeySuffix } from "@/lib/eval-target-key";
+import { runTargetKey } from "@/lib/eval-target-key";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
@@ -55,6 +54,7 @@ import {
 } from "./run-verdict-hero-deltas";
 import { CombinedRunContent } from "./combined-run-content";
 import { launchRuns } from "./run-results-matrix-model";
+import { modelsFromRun } from "./run-launch-context";
 import { useRunErrorBreakdownToast } from "./run-error-breakdown";
 import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
 import { useCaseResultLinks } from "./run-result-pages/result-page-links";
@@ -152,7 +152,6 @@ export function SingleRunContent({
     // The run's target (`targetKey`, the bare model id when default) is the
     // twin key, so the previous Sonnet·Low run is not Sonnet·High's baseline.
     const targetKey = run.effectiveModelId ? runTargetKey(run) : undefined;
-    const modelLabel = run.effectiveModelId ?? "Client default";
     return buildHeroPairings({
       targets: [
         {
@@ -161,9 +160,7 @@ export function SingleRunContent({
           client: runClientIdentity(run, names).name,
           modelId,
           ...(targetKey ? { targetKey } : {}),
-          model: `${compactModelIdTail(modelLabel)}${
-            targetKey ? targetKeySuffix(targetKey, [targetKey]) : ""
-          }`,
+          model: modelsFromRun(run, iterations).join(", ") || "Client default",
           iterations,
         },
       ],

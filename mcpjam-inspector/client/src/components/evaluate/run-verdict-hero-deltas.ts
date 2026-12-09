@@ -16,6 +16,8 @@ import type { EvalIteration, EvalSuiteRunListItem } from "../evals/types";
 import { runTargetKey, sameRunTarget } from "@/lib/eval-target-key";
 import type { HeroStats } from "./run-verdict-hero-model";
 import { measuredResultCounts } from "./run-results-matrix-model";
+import { isActiveRun } from "../evals/run-metrics";
+import { queueCountsLabel, runQueueCounts } from "./run-queue-model";
 
 export type HeroDeltaTone = "progress" | "regression" | "same";
 export type HeroDeltaDirection = "up" | "down" | "same";
@@ -59,11 +61,13 @@ export type HeroPairingStatDeltas = {
 export type HeroPairingPass = {
   key: string;
   client: string;
+  clientVersion?: number;
   hostStyle?: string;
   model: string;
   passed: number;
   failed: number;
   pending: number;
+  activity: string | null;
   cancelled: number;
   /** Ended as "Left the recording": reported apart, outside the pass rate. */
   leftRecording: number;
@@ -305,11 +309,15 @@ export function buildHeroPairings({
     return {
       key: target.key,
       client: target.client,
+      clientVersion: target.run.client?.versionNumber,
       hostStyle: runClientIdentity(target.run).hostStyle,
       model: target.model,
       passed: counts.passed,
       failed: counts.failed,
       pending: counts.pending,
+      activity: isActiveRun(target.run)
+        ? queueCountsLabel(runQueueCounts(target.run, target.iterations))
+        : null,
       cancelled: counts.cancelled,
       leftRecording: counts.leftRecording,
       total: target.iterations.length,

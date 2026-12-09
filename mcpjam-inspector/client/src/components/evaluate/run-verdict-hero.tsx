@@ -10,11 +10,13 @@ import {
   ArrowUpRight,
   CircleAlert,
   CircleCheck,
+  Cpu,
   Lightbulb,
   TriangleAlert,
   Wrench,
 } from "lucide-react";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
+import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import {
@@ -113,6 +115,7 @@ function PairingPassList({
           theme,
         );
         const compare = showDeltas && pairing.pending === 0;
+        const showPending = !pairing.activity && pairing.pending > 0;
         return (
           <li
             key={pairing.key}
@@ -131,10 +134,16 @@ function PairingPassList({
                 <span className="min-w-0">
                   <span className="block break-words text-sm font-semibold">
                     {pairing.client}
+                    {pairing.clientVersion ? ` v${pairing.clientVersion}` : ""}
                   </span>
-                  <span className="block break-words text-xs text-muted-foreground">
-                    {pairing.model}
-                  </span>
+                  <Badge
+                    variant="outline"
+                    className="mt-0.5 max-w-full bg-card text-card-foreground [&>svg]:shrink-0"
+                    title={pairing.model}
+                  >
+                    <Cpu aria-hidden />
+                    <span className="truncate">{pairing.model}</span>
+                  </Badge>
                 </span>
               </div>
 
@@ -178,9 +187,14 @@ function PairingPassList({
                   <span className="lowercase">Failed</span>
                 </span>
               </div>
-              {pairing.pending > 0 || pairing.cancelled > 0 || pairing.leftRecording > 0 ? (
+              {pairing.activity ? (
+                <p className="text-xs font-medium tabular-nums">
+                  {pairing.activity}
+                </p>
+              ) : null}
+              {showPending || pairing.cancelled > 0 || pairing.leftRecording > 0 ? (
                 <dl className="flex flex-wrap gap-x-4 gap-y-1">
-                  {pairing.pending > 0 ? (
+                  {showPending ? (
                     <PairingStat label="Pending" value={String(pairing.pending)} />
                   ) : null}
                   {pairing.cancelled > 0 ? (

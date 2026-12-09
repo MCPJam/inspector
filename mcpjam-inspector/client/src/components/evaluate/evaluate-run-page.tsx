@@ -61,7 +61,7 @@ import { ReviewView } from "../review/review-view";
 import { RunPageTabs } from "../review/run-page-tabs";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
-import { RunActivity, RunClientGroups, runHeaderTargets } from "./run-header-clients";
+import { RunActivity } from "./run-header-activity";
 import { RunAccountFacts, launchAccounts } from "./run-account-facts";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
 
@@ -181,7 +181,6 @@ export function EvaluateRunPage({
     relatedRuns ?? otherRuns,
   );
   const scope = runScopeSummary(targets, iterations);
-  const headerTargets = runHeaderTargets(targets, hostNamesById, iterations);
   const targetIds = new Set<string>(targets.map((target) => target._id));
   const uncertainWrites = uncertainWriteToolNames(
     iterations?.filter((row) => row.suiteRunId && targetIds.has(row.suiteRunId)),
@@ -223,7 +222,7 @@ export function EvaluateRunPage({
                     : `Run ${formatRunId(targets[0]._id)}`}
                   {suiteName ? ` of ${suiteName}` : ""}
                 </h2>
-                <RunActivity targets={headerTargets} />
+                <RunActivity runs={targets} iterations={iterations} />
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 {showRanAs ? <RunAccountFacts runs={targets} /> : null}
@@ -250,7 +249,6 @@ export function EvaluateRunPage({
                   </Badge>
                 </div>
               ) : null}
-              <RunClientGroups targets={headerTargets} />
               {concurrencyLimit !== null ? (
                 <p
                   className="text-[12.5px] text-muted-foreground"

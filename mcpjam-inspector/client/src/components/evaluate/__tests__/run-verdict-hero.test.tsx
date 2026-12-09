@@ -14,6 +14,7 @@ function pairing(overrides: Partial<HeroPairingPass> = {}): HeroPairingPass {
     passed: 21,
     failed: 3,
     pending: 0,
+    activity: null,
     cancelled: 0,
     leftRecording: 0,
     total: 24,
