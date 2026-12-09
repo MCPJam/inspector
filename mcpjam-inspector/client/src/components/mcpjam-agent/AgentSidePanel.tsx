@@ -278,6 +278,8 @@ function InlineSidePanelShell({
   children,
 }: InlineSidePanelShellProps) {
   const draggingRef = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const docked = !describeScreen && !overlay;
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -285,6 +287,7 @@ function InlineSidePanelShell({
       const handle = event.currentTarget;
       handle.setPointerCapture(event.pointerId);
       draggingRef.current = true;
+      setDragging(true);
 
       const onPointerMove = (moveEvent: PointerEvent) => {
         if (!draggingRef.current) return;
@@ -294,6 +297,7 @@ function InlineSidePanelShell({
       const onPointerUp = (upEvent: PointerEvent) => {
         if (!draggingRef.current) return;
         draggingRef.current = false;
+        setDragging(false);
         handle.releasePointerCapture(upEvent.pointerId);
         window.removeEventListener("pointermove", onPointerMove);
         window.removeEventListener("pointerup", onPointerUp);
@@ -306,8 +310,17 @@ function InlineSidePanelShell({
     [onWidthChange, onWidthCommit],
   );
 
-  const style: CSSProperties = {
-    width: `${width}px`,
+  const style: CSSProperties & Record<`--${string}`, string> = {
+    // Docked, the width goes through a variable so the dock can grow from 0
+    // on open and shrink back on close, easing the working panel aside
+    // instead of snapping it. The card keeps its open width throughout, so
+    // it slides in rather than reflowing.
+    ...(docked
+      ? {
+          "--ask-dock-w": `${isOpen ? width : 0}px`,
+          "--ask-card-w": `${width - 16}px`,
+        }
+      : { width: `${width}px` }),
     maxWidth: "calc(100% - 24px)",
     // Keep the panel mounted even when closed so an in-flight stream isn't
     // canceled by toggling the trigger. `display: none` is enough to drop it
@@ -327,6 +340,9 @@ function InlineSidePanelShell({
           ? "border-l border-border/40 bg-background"
           : !overlay && "bg-sidebar px-2",
         overlay ? "absolute inset-y-0 right-0 z-30" : "relative",
+        docked &&
+          "w-(--ask-dock-w) overflow-hidden transition-[width,display] transition-discrete duration-300 ease-out starting:w-0 motion-reduce:transition-none",
+        dragging && "transition-none",
       )}
       style={style}
     >
@@ -357,7 +373,9 @@ function InlineSidePanelShell({
           data-slot="agent-side-panel-card"
           className={cn(
             "flex min-h-0 flex-1 flex-col overflow-hidden bg-background shadow-chrome-panel",
-            "animate-in fade-in slide-in-from-right-4 duration-300 ease-out motion-reduce:animate-none",
+            docked
+              ? "w-(--ask-card-w) shrink-0"
+              : "animate-in fade-in slide-in-from-right-4 duration-300 ease-out motion-reduce:animate-none",
             overlay && "border-l border-t border-border/60",
           )}
           style={{

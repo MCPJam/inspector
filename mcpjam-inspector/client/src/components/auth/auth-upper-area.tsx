@@ -66,7 +66,6 @@ export function AuthUpperArea({
         <div className="flex @max-[860px]/header:hidden">
           <GitHubStarButton location="header" prompt />
         </div>
-        <AgentSidePanelTrigger />
         {!user && !isLoading && (
           <>
             <Button
@@ -100,6 +99,7 @@ export function AuthUpperArea({
             </Button>
           </>
         )}
+        <AgentSidePanelTrigger />
       </div>
     </div>
   );

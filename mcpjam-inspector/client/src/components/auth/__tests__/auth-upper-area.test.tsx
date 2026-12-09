@@ -48,10 +48,10 @@ describe("AuthUpperArea", () => {
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
   });
 
-  it("puts Sign in and Create account rightmost when signed out", () => {
+  it("puts Ask rightmost, after the guest actions, when signed out", () => {
     render(<AuthUpperArea />);
     const names = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(names.slice(-2)).toEqual(["Sign in", "Create account"]);
+    expect(names.slice(-3)).toEqual(["Sign in", "Create account", "Ask"]);
   });
 
   it("puts Ask rightmost when signed in", () => {
