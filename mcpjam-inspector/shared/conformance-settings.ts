@@ -99,7 +99,8 @@ export interface ConformanceProbes {
   tasksProbe?: ConformanceProbe;
   /**
    * Each Tasks check's own tool, arguments and input answers, used instead of
-   * `tasksProbe`. Saved with the server in Convex, never in browser storage.
+   * `tasksProbe`. Kept on this browser; with the `conformance-new-checks`
+   * flag, saved with the server in Convex instead.
    */
   tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
   /**
