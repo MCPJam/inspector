@@ -2098,10 +2098,15 @@ describe("ConformanceTab", () => {
     expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
   });
 
-  it("runs an unchecked OAuth check but leaves it out of the score", async () => {
+  // S091's check is in the main list, so the new-checks flag does not change it.
+  it.each([
+    ["off", false],
+    ["on", true],
+  ])("runs an unchecked OAuth check but leaves it out of the score, with the new-checks flag %s", async (_label, newChecks) => {
+    if (newChecks) enabledFlags.add("conformance-new-checks");
     const left = oauthCatalog()[0]!;
     const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
-    const pending = OAUTH_CATALOG.find((entry) =>
+    const pending = oauthCatalog().find((entry) =>
       entry.id === "oauth_authorization_response_single_code"
     )!;
     setupSuccessfulRunMocks({
@@ -2162,7 +2167,7 @@ describe("ConformanceTab", () => {
     );
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     await continueSetup();
-    const scorableCount = OAUTH_CATALOG.filter((entry) => !entry.alwaysUnscored).length;
+    const scorableCount = oauthCatalog().filter((entry) => !entry.alwaysUnscored).length;
     expect(screen.getByRole("button", {
       name: new RegExp(`^OAuth.*${scorableCount}/${scorableCount} checks selected$`),
     })).toBeInTheDocument();
