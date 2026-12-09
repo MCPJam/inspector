@@ -179,7 +179,8 @@ it("starts the overlay below the header so the header stays clickable", () => {
     <AgentSidePanel projectId="p" organizationId={null} activeTab="evaluate" />,
   );
   const panel = container.querySelector<HTMLElement>('[data-slot="agent-side-panel"]')!;
-  expect(panel).toHaveClass("absolute");
+  expect(panel).toHaveClass("absolute", "right-0");
+  expect(panel).not.toHaveClass("pr-2");
   expect(panel.style.top).toBe("var(--app-chrome-panel-top, 0px)");
   expect(panel.style.paddingTop).toBe("");
 });

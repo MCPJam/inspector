@@ -334,9 +334,7 @@ function InlineSidePanelShell({
         "flex min-h-0 shrink-0 flex-col",
         describeScreen
           ? "border-l border-border/40 bg-background"
-          : overlay
-            ? "pr-2"
-            : "bg-sidebar px-2",
+          : !overlay && "bg-sidebar px-2",
         overlay ? "absolute inset-y-0 right-0 z-30" : "relative",
       )}
       style={style}
