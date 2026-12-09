@@ -183,6 +183,7 @@ export interface PlatformLoginDependencies {
   createSession?: typeof createInteractiveAuthorizationSession;
   authFilePath?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
   now?: () => number;
   /** Suppress best-effort account-enrichment warnings. */
   quiet?: boolean;
@@ -270,6 +271,7 @@ export async function runPlatformLogin(
 
   // The hosted bridge registered `config.redirectUri` with AuthKit, so the
   // exchange must present that — not the loopback the bridge forwarded to.
+  deps.signal?.throwIfAborted();
   deps.onPhase?.("exchanging_token");
   const tokens = await exchangeToken(
     config.tokenEndpoint,
@@ -285,6 +287,7 @@ export async function runPlatformLogin(
     deps.now
   );
 
+  deps.signal?.throwIfAborted();
   if (!tokens.refreshToken) {
     throw operationalError(
       "AuthKit did not return a refresh token, so this login could not be saved. Ensure the CLI OAuth client allows the offline_access scope, or use an sk_ API key instead."

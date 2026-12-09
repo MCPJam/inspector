@@ -37,7 +37,13 @@ export function registerAuthCommands(program: Command): void {
       const headers = resolvePlatformExtraHeaders(platform);
 
       const printUrl = options.browser === false;
-      const interrupt = () => void exitInterrupted();
+      const cancellation = new AbortController();
+      let interruption: Promise<void> | undefined;
+      const interrupt = () => {
+        cancellation.abort();
+        const exiting = exitInterrupted();
+        interruption ??= exiting;
+      };
       process.on("SIGINT", interrupt);
       const result = await runPlatformLogin(
         {
@@ -47,6 +53,7 @@ export function registerAuthCommands(program: Command): void {
         },
         {
           quiet: globalOptions.quiet,
+          signal: cancellation.signal,
           onPhase: (phase) =>
             recordLoginPhase(
               phase,
@@ -64,7 +71,13 @@ export function registerAuthCommands(program: Command): void {
               }
             : {}),
         }
-      ).finally(() => process.off("SIGINT", interrupt));
+      )
+        .catch(async (error: unknown) => {
+          if (!interruption) throw error;
+          await interruption;
+        })
+        .finally(() => process.off("SIGINT", interrupt));
+      if (!result) return;
 
       writeResult(
         {
