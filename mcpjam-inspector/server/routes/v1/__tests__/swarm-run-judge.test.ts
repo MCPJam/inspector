@@ -110,6 +110,30 @@ describe("POST /projects/:projectId/swarm-runs/:swarmRunId/judge", () => {
   });
 
   it.each([
+    ["alone", undefined],
+    ["with a prefixed model", `mcpjam/${MODEL}`],
+    ["with a bare model", MODEL],
+  ])(
+    "queues a hosted selection named mcpjam/<vendor>/<model> %s under its catalog id",
+    async (_label, model) => {
+      const fallback = { provider: "none", model: "none" };
+      const res = await post({
+        ...(model ? { model } : {}),
+        modelSelection: {
+          modelId: `mcpjam/${MODEL}`,
+          source: "hosted",
+          fallback,
+        },
+      });
+      expect(res.status).toBe(202);
+      expect(sent()).toMatchObject({
+        judgeModel: MODEL,
+        judgeSelection: { modelId: MODEL, source: "hosted", fallback },
+      });
+    },
+  );
+
+  it.each([
     ["a body that is not JSON", undefined, "{"],
     ["an unknown field", { force: true }, undefined],
     ["an empty session list", { sessionIds: [] }, undefined],
