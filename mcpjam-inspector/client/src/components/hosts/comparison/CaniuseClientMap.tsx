@@ -26,12 +26,17 @@ export const RESULT_GROUPS = [
     tint: "bg-warning/15",
   },
   {
+    status: "beta",
+    title: "Behind a flag",
+    tint: "bg-info/15",
+  },
+  {
     status: "unsupported",
     title: "Not supported",
     tint: "bg-destructive/15",
   },
   {
-    status: "unknown",
+    status: "untested",
     title: "No result",
     tint: "bg-muted",
   },
@@ -70,6 +75,9 @@ export function clientBadges(
 export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
   const [openClient, setOpenClient] = useState<string | null>(null);
   const wasOpenAtTouchStart = useRef(false);
+  const evidenceByHost = new Map(
+    coverage.rows.map(({ subject, evidence }) => [subject.hostId, evidence]),
+  );
   return (
     <div className="grid gap-3">
       {groupResults(coverage)
@@ -92,9 +100,20 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
             <ul className="flex flex-wrap gap-1.5">
               {clients.map((client) => {
                 const badges = clientBadges(client, coverage);
-                const date = client.verifiedAt
-                  ? `Last checked ${formatVerifiedAt(client.verifiedAt)}`
-                  : "No verification date";
+                const evidence = evidenceByHost.get(client.hostId);
+                // An extension row dates its own probe run, not the catalog.
+                const date = evidence
+                  ? [
+                      evidence.clientVersion
+                        ? `Version ${evidence.clientVersion}`
+                        : null,
+                      `Tested ${evidence.testedOn}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : client.verifiedAt
+                    ? `Last checked ${formatVerifiedAt(client.verifiedAt)}`
+                    : "No verification date";
                 return (
                   <li key={client.hostId}>
                     <Tooltip
@@ -160,6 +179,11 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                           {client.hostName}
                         </span>
                         <span className="block">{date}</span>
+                        {evidence?.notes.map((note) => (
+                          <span key={note} className="block">
+                            {note}
+                          </span>
+                        ))}
                       </TooltipContent>
                     </Tooltip>
                   </li>

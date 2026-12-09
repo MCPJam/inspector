@@ -1598,9 +1598,14 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
       .getAllByRole("button")
       .map((button) => button.textContent?.trim());
 
-  it("shows Export as SDK, Suite settings and Run, in that order, and the pills", () => {
+  it("shows Export as SDK, Suite settings, Run in CI/CD and Run, in that order, and the pills", () => {
     renderSuitePage();
-    expect(headerButtons()).toEqual(["Export as SDK", "Suite settings", "Run"]);
+    expect(headerButtons()).toEqual([
+      "Export as SDK",
+      "Suite settings",
+      "Run in CI/CD",
+      "Run",
+    ]);
     expect(screen.getByRole("button", { name: "Run" })).toHaveAttribute(
       "title",
       "Pick clients, models and iterations, then run",
@@ -1634,11 +1639,11 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
   });
 
   it.each([
-    [{ readOnlyConfig: true }, ["Export as SDK", "Run"]],
-    [{ onSetupSdk: undefined }, ["Suite settings", "Run"]],
+    [{ readOnlyConfig: true }, ["Export as SDK", "Run in CI/CD", "Run"]],
+    [{ onSetupSdk: undefined }, ["Suite settings", "Run in CI/CD", "Run"]],
     [
       { configLocked: true, onDuplicateSuite: vi.fn() },
-      ["Duplicate to edit", "Export as SDK", "Run"],
+      ["Duplicate to edit", "Export as SDK", "Run in CI/CD", "Run"],
     ],
   ])("drops what the reader cannot use (%#)", (overrides, buttons) => {
     renderSuitePage(overrides);

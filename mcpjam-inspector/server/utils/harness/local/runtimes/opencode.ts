@@ -69,7 +69,7 @@ const manifest: LocalHarnessCompatibility & { harnessId: "opencode" } = {
   // A local session's recipe is the layer's bridge and host-tool entrypoint.
   // The hosted recipe's manifest, lockfile and workspace file install a
   // vendor graph the pack already is.
-  adapterBootstrapFiles: ["bridge.mjs", "host-tool-mcp.mjs"],
+  adapterBootstrapFiles: ["bridge.mjs", "host-tool-mcp.mjs", "mcpjam-seed-config.mjs"],
   // Informational for a layer runtime: the layer digest pins the bridge.
   bridgeBundleDigest: `sha256:${"0".repeat(64)}`,
 };
@@ -94,7 +94,7 @@ export const opencodeLocalRuntime: LocalRuntime<"opencode"> = {
     // session's own directory, never in the user's checkout.
     sessionStateFlags: ["--bridge-state-dir", "--skills-dir"],
   },
-  layerFiles: ["bridge.mjs", "host-tool-mcp.mjs"],
+  layerFiles: ["bridge.mjs", "host-tool-mcp.mjs", "mcpjam-seed-config.mjs"],
   rehash: {
     // The SDK entry and the module that starts the CLI, and ripgrep's
     // wrapper: what the layer's bridge imports in-process.

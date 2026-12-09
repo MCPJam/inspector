@@ -21,6 +21,7 @@ export type DirectScopeStepUpReplayDescriptor = {
       serverName: string;
       toolName: string;
       parameters: Record<string, unknown>;
+      restoreOnly?: true;
       taskOptions?: { ttl?: number };
       allowTaskResult?: boolean;
     }
@@ -122,6 +123,13 @@ function write(value: PendingDirectScopeStepUpReplay): void {
 // was abandoned: a completed sign-in returns to the callback, which settles
 // it. Such a call gives way to the next one instead of blocking it.
 const drivenByThisPage = new Set<string>();
+const toolRestoreReady = new EventTarget();
+
+export function subscribeToToolRestoreReady(listener: () => void): () => void {
+  toolRestoreReady.addEventListener("ready", listener);
+  return () => toolRestoreReady.removeEventListener("ready", listener);
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("pageshow", (event) => {
     if ((event as PageTransitionEvent).persisted) drivenByThisPage.clear();
@@ -294,6 +302,9 @@ export function settlePendingDirectScopeStepUpReplayAfterCallback(
   );
   if (settled.outcome === "replay") {
     write({ ...pending, phase: "ready" });
+    if (pending.descriptor.kind === "tool" && pending.descriptor.restoreOnly) {
+      toolRestoreReady.dispatchEvent(new Event("ready"));
+    }
     return undefined;
   }
   sessionStorage.removeItem(PENDING_DIRECT_REPLAY_KEY);

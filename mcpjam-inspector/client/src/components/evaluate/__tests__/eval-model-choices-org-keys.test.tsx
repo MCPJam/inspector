@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EvalModelChoices } from "../eval-model-choices";
+import { replaceRunModelSelection } from "../suite-run-inherited-model";
+import { modelTargetKey } from "@/lib/model-target";
 import type { ModelDefinition } from "@/shared/types";
 import { withSavedSelectionLocks } from "@/components/chat-v2/shared/available-models";
 
@@ -27,7 +29,24 @@ const ORG_MODELS = [
 ] as ModelDefinition[];
 
 describe("EvalModelChoices — organization requires its own keys", () => {
-  it("warns about a saved hosted target on its trigger, by catalog name, and never lists it", async () => {
+  it("labels an automatically substituted client model for this run", () => {
+    render(
+      <EvalModelChoices
+        harnessTargets={[]}
+        value={{ includeClientDefaults: true, explicitTargets: [] }}
+        inheritedModel={ORG_MODELS[0]}
+        inheritedOverride
+        onChange={vi.fn()}
+        disabled={false}
+        testId="choices"
+        availableModels={ORG_MODELS}
+        requireOrgKeys
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Claude Sonnet 4.5.*For this run/ })).toBeVisible();
+  });
+
+  it("prompts for a replacement without displaying the saved hosted target", async () => {
     render(
       <EvalModelChoices
         harnessTargets={[]}
@@ -45,8 +64,9 @@ describe("EvalModelChoices — organization requires its own keys", () => {
 
     const warning = screen.getByTestId("model-trigger-org-keys-warning");
     expect(warning).toHaveTextContent(
-      "Claude Haiku 4.5 isn't allowed here. Choose an organization model.",
+      "Choose an organization model",
     );
+    expect(warning).not.toHaveTextContent("Claude Haiku 4.5");
 
     await userEvent
       .setup()
@@ -226,11 +246,44 @@ describe("EvalModelChoices — organization requires its own keys", () => {
     await user.click(
       screen.getByRole("option", { name: /Claude Sonnet 4\.5/ }),
     );
-    expect(onChange).toHaveBeenLastCalledWith({
+    expect(onChange.mock.lastCall?.[0]).toEqual({
       includeClientDefaults: false,
       explicitTargets: [orgSonnet],
     });
   });
+
+  it.each(["claude-sonnet-4-5", orgSonnet.modelId])(
+    "tracks the model chosen for Client default when %s is already a target",
+    async (id) => {
+      const row = { ...ORG_MODELS[0], id, nativeModelId: "claude-sonnet-4-5" };
+      const value = { includeClientDefaults: true, explicitTargets: [orgSonnet] };
+      const onChange = vi.fn();
+      render(
+        <EvalModelChoices
+          harnessTargets={[]}
+          inheritedModel={null}
+          value={value}
+          onChange={(next, edit) =>
+            onChange(replaceRunModelSelection(value, next, edit))
+          }
+          disabled={false}
+          testId="choices"
+          availableModels={[row]}
+          requireOrgKeys
+        />,
+      );
+      const user = userEvent.setup();
+      await user.click(
+        screen.getByRole("button", { name: "Choose an organization model" }),
+      );
+      await user.click(screen.getByRole("option", { name: /Claude Sonnet 4\.5/ }));
+      expect(onChange).toHaveBeenLastCalledWith({
+        includeClientDefaults: false,
+        explicitTargets: [orgSonnet],
+        inheritedReplacementKey: modelTargetKey(orgSonnet),
+      });
+    },
+  );
 
   it("saves a bare-id org row from Add model with its org selection", async () => {
     const onChange = vi.fn();
@@ -339,7 +392,7 @@ describe("EvalModelChoices — organization requires its own keys", () => {
         within(screen.getByTestId("choices")).getAllByRole("button")[0]!,
       );
       await user.click(screen.getByRole("option", { name: /GPT-5\.1/ }));
-      expect(onChange).toHaveBeenLastCalledWith({
+      expect(onChange.mock.lastCall?.[0]).toEqual({
         includeClientDefaults: false,
         explicitTargets: [
           {

@@ -1,4 +1,5 @@
 import { useCursorModels } from "./use-cursor-models";
+import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { useMemo } from "react";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import type { ModelDefinition } from "@/shared/types";
@@ -165,8 +166,13 @@ export function useAvailableModels(options?: {
   const pending =
     hostedOrgModelConfig?.pending === true ||
     (requireOrgKeys && modelSelectionsCapability === undefined);
+  const claudeWeb = options?.harnessTargets?.some((target) => target?.harnessId === "claude-web") === true;
+  const claudeWebModels = useMemo(
+    () => (claudeWeb ? claudeWebModelRows(savedModelIds) : []),
+    [claudeWeb, savedModelIds],
+  );
   return {
-    availableModels: [...baseModels, ...cursor.models],
+    availableModels: withClaudeWebRows([...baseModels, ...cursor.models], claudeWebModels),
     modelSelectionsSupported,
     outOfCreditsReason,
     creditOrganizationId,

@@ -1,4 +1,5 @@
 import type { EvalToolCallMatchResult } from "@/shared/eval-matching";
+import { FormattedValue } from "./formatted-value";
 
 type ToolCallDiffProps = {
   result: EvalToolCallMatchResult;
@@ -222,9 +223,11 @@ function ArgsBlock({
       <div className="mb-0.5 text-[10px] font-semibold uppercase text-muted-foreground">
         {label}
       </div>
-      <pre className="whitespace-pre-wrap break-all font-mono text-[11px] leading-tight">
-        {safeStringify(args)}
-      </pre>
+      <FormattedValue
+        kind="json"
+        value={args}
+        className="rounded-none border-0 bg-transparent"
+      />
     </div>
   );
 }
@@ -272,14 +275,6 @@ function preview(value: unknown): string {
   if (typeof value === "string") return value.length > 24 ? `"${value.slice(0, 24)}…"` : `"${value}"`;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   return Array.isArray(value) ? `[${value.length}]` : "{…}";
-}
-
-function safeStringify(value: unknown): string {
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
 }
 
 function resolveActualArgs(

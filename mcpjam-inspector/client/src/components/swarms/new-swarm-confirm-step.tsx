@@ -48,6 +48,11 @@ import {
   useOutOfCreditsReason,
 } from "@/hooks/useCreditBalance";
 import { NewSwarmConfirmFooter } from "@/components/swarms/new-swarm-confirm-footer";
+import {
+  SwarmMcpTrafficSettings,
+  validSwarmRequestRate,
+  type SwarmMcpTrafficDraft,
+} from "./swarm-mcp-traffic-settings";
 import { NewSwarmJudgeRow } from "@/components/swarms/new-swarm-judge-row";
 import {
   PersonaReviewChoice,
@@ -574,7 +579,7 @@ function PersonaDetailPanel({
             <p className="text-sm text-muted-foreground">Loading goals…</p>
           ) : goals.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border/60 px-3 py-2.5 text-sm text-muted-foreground">
-              No goals yet — this persona has nothing to run.
+              No goals yet for this persona.
             </p>
           ) : (
             <ul className="space-y-1.5">
@@ -739,6 +744,8 @@ export function NewSwarmConfirmStep({
   createdTargets = null,
   fundingRefreshKey = 0,
   fundingNotice = null,
+  mcpTraffic = null,
+  onMcpTrafficChange,
 }: {
   proposed: ProposedPersona[];
   onProposedChange: (next: ProposedPersona[]) => void;
@@ -762,6 +769,8 @@ export function NewSwarmConfirmStep({
   errorMessage: string | null;
   onBack: () => void;
   onLaunch: (payload: ConfirmLaunchPayload) => void;
+  mcpTraffic?: SwarmMcpTrafficDraft | null;
+  onMcpTrafficChange?: (value: SwarmMcpTrafficDraft | null) => void;
   /** Leave the create flow and open Personas for an existing persona. */
   /** Back link + stepper, built by the flow so both steps show the same one. */
   header?: ReactNode;
@@ -1503,12 +1512,25 @@ export function NewSwarmConfirmStep({
             />
           }
           sponsoredConversations={shownSplit?.sponsored ?? 0}
+          requestLimits={
+            onMcpTrafficChange ? (
+              <SwarmMcpTrafficSettings
+                value={mcpTraffic}
+                onChange={onMcpTrafficChange}
+                disabled={launching}
+              />
+            ) : undefined
+          }
           fundingNotice={fundingNotice}
           errorMessage={errorMessage}
           launching={launching}
           launchBlockedReason={launchBlockedReason}
           organizationId={creditOrganizationId}
-          launchDisabled={!canLaunch || previewSettling}
+          launchDisabled={
+            !canLaunch ||
+            previewSettling ||
+            (mcpTraffic !== null && !validSwarmRequestRate(mcpTraffic.rate))
+          }
           onBack={onBack}
           onContinue={() =>
             onLaunch({

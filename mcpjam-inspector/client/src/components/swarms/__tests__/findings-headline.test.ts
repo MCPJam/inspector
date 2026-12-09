@@ -526,3 +526,34 @@ describe("narratedWaveSummary", () => {
     ).toBeNull();
   });
 });
+
+describe("composeFindingsSummary: a tool that needed an approver", () => {
+  it("names the missing approver and the next step instead of a break", () => {
+    const model = deriveSwarmFindingsModel({
+      runs: [run()],
+      signals: signals({
+        candidates: [
+          {
+            detector: "approval_unanswered",
+            subjectKind: "journey",
+            subjectId: "journey-1",
+            subjectLabel: "Export the board",
+            affectedSessions: 1,
+            sliceTotal: 1,
+            exemplarSessionIds: ["sess-1"],
+            contrastSessionIds: [],
+            severityScore: 1,
+          },
+        ],
+      }),
+      personas: [],
+    });
+    const { lines, kind } = composeFindingsSummary(model, { terminal: true });
+    expect(kind).toBe("broken");
+    expect(lines.slice(0, 2)).toEqual([
+      '"Export the board" needed human approval for Maya Chen, but no approver was present.',
+      "Turn off Require tool approval for this client, or run it in the Playground.",
+    ]);
+    expect(lines.join(" ")).not.toContain("broke at");
+  });
+});
