@@ -140,7 +140,10 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
     const res = await postProtocol({
       logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
       loggingCapabilityProbe: { toolName: "capability-logs" },
+      streamNotificationsProbe: { toolName: "stream-logs" },
       inputRequiredProbe: { toolName: "ask-user" },
+      serverRequestsProbe: { toolName: "s501-ask" },
+      inputRequestKeysProbe: { toolName: "s500-ask" },
       toolCallProbe: { toolName: "weather" },
     });
 
@@ -149,7 +152,10 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
       expect.objectContaining({
         logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
         loggingCapabilityProbe: { toolName: "capability-logs" },
+        streamNotificationsProbe: { toolName: "stream-logs" },
         inputRequiredProbe: { toolName: "ask-user" },
+        serverRequestsProbe: { toolName: "s501-ask" },
+        inputRequestKeysProbe: { toolName: "s500-ask" },
         toolCallProbe: { toolName: "weather" },
       }),
     );

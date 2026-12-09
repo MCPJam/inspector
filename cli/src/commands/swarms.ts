@@ -86,7 +86,12 @@ type GroundingOptions = {
   serverAttachment?: string;
   description?: string;
   journeyCount?: string;
+  /** False for `--no-search`; Commander defaults it to true. */
+  search?: boolean;
 };
+
+/** Generation that searches the docs takes longer than the 30 s default. */
+const GENERATE_TIMEOUT_MS = 200_000;
 
 function baseGroundingArgs(options: GroundingOptions) {
   requireExactlyOne({
@@ -99,6 +104,7 @@ function baseGroundingArgs(options: GroundingOptions) {
       ? { serverAttachmentId: options.serverAttachment }
       : {}),
     ...(options.description ? { description: options.description } : {}),
+    ...(options.search === false ? { searchDocs: false } : {}),
   };
 }
 
@@ -231,7 +237,11 @@ function addGroundingOptions(command: Command): Command {
       "Legacy grounding source. Prefer --environment."
     )
     .option("--description <text>", "Who the audience is, in your own words.")
-    .option("--journey-count <n>", "How many goals to draft per persona.");
+    .option("--journey-count <n>", "How many goals to draft per persona.")
+    .option(
+      "--no-search",
+      "Draft from the tool list only, without searching the product's public docs."
+    );
 }
 
 /**
@@ -389,7 +399,8 @@ export function registerSwarmAuthoringCommands(
         ...groundingArgs(options),
         ...(personaCount !== undefined ? { personaCount } : {}),
       };
-    }
+    },
+    { defaultTimeoutMs: GENERATE_TIMEOUT_MS }
   );
 
   // ── goals: authoring + insights, added to the existing group ─────────────
@@ -605,7 +616,8 @@ export function registerSwarmAuthoringCommands(
           : {}),
       },
       ...goalGroundingArgs(options),
-    })
+    }),
+    { defaultTimeoutMs: GENERATE_TIMEOUT_MS }
   );
 
   bindOperation(

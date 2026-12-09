@@ -1,9 +1,6 @@
 import { revokeLocalHarnessGrants } from "./grants.js";
 import { DEFAULT_LOCAL_HARNESS_ID } from "../../../../shared/harness-descriptors.js";
-import {
-  stopLocalHarnessWorkspace,
-  stopLocalHarnessProject,
-} from "./session-registry.js";
+import { stopLocalHarnessProject } from "./session-registry.js";
 /** Durable user intent, independent of per-run credentials and runtime updates. */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -46,17 +43,26 @@ const runtimeAuthorization = z.object({
 // `harnessId` is tolerated in the legacy list only so a store written by an
 // earlier build of this change still reads; it is normalized out on write.
 const legacyAuthorization = authorization.extend({ harnessId: harnessIdSchema.optional() });
+const consentScope = z.object({
+  userId: fields.userId,
+  machineId: fields.machineId,
+  projectId: fields.projectId,
+  harnessId: z.string().min(1),
+});
+type ConsentScope = z.infer<typeof consentScope>;
 const schema = z.object({
   version: z.literal(1),
   authorizations: z.array(legacyAuthorization),
   harnessAuthorizations: z.array(authorization).optional(),
   runtimeAuthorizations: z.array(z.unknown()).optional(),
+  revoked: z.array(consentScope).optional(),
 });
 export type LocalHarnessAuthorization = Omit<z.infer<typeof authorization>, "harnessId"> & {
   harnessId: SupportedLocalHarnessId;
 };
 interface AuthorizationState {
   authorizations: LocalHarnessAuthorization[];
+  revoked: ConsentScope[];
   /** `runtimeAuthorizations` entries this build cannot read, as written. */
   kept: unknown[];
 }
@@ -76,9 +82,10 @@ async function read(): Promise<AuthorizationState> {
         ...runtimes,
       ],
       kept,
+      revoked: stored.revoked ?? [],
     };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { authorizations: [], kept: [] };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { authorizations: [], kept: [], revoked: [] };
     throw new Error("Local authorization could not be read. Restore the authorization store or authorize this client again.", { cause: error });
   }
 }
@@ -90,10 +97,20 @@ async function write(state: AuthorizationState, signal?: AbortSignal) {
       .map(({ harnessId: _harnessId, ...legacy }) => legacy),
     harnessAuthorizations: state.authorizations.filter((a) => a.harnessId !== DEFAULT_LOCAL_HARNESS_ID && readByShippedBuilds(a.harnessId)),
     runtimeAuthorizations: [...state.kept, ...state.authorizations.filter((a) => !readByShippedBuilds(a.harnessId))],
+    revoked: state.revoked,
   }, signal);
 }
+function sameConsentScope(a: ConsentScope, b: ConsentScope): boolean {
+  return a.userId === b.userId && a.machineId === b.machineId && a.projectId === b.projectId && a.harnessId === b.harnessId;
+}
+export async function readLocalHarnessConsentState(userId: string, machineId: string, projectId: string, harnessId: SupportedLocalHarnessId = DEFAULT_LOCAL_HARNESS_ID) {
+  const state = await read();
+  const scope = { userId, machineId, projectId, harnessId };
+  const authorization = state.authorizations.find(a => sameConsentScope(a, scope) && a.policyVersion === LOCAL_HARNESS_POLICY_VERSION) ?? null;
+  return { authorization, revoked: authorization === null && state.revoked.some(a => sameConsentScope(a, scope)) };
+}
 export async function readLocalHarnessAuthorization(userId: string, machineId: string, projectId: string, harnessId: SupportedLocalHarnessId = DEFAULT_LOCAL_HARNESS_ID) {
-  return (await read()).authorizations.find(a => a.userId === userId && a.machineId === machineId && a.projectId === projectId && a.harnessId === harnessId && a.policyVersion === LOCAL_HARNESS_POLICY_VERSION) ?? null;
+  return (await readLocalHarnessConsentState(userId, machineId, projectId, harnessId)).authorization;
 }
 /**
  * Has anybody durably authorized this harness on this machine (at the current
@@ -111,6 +128,7 @@ export async function authorizeLocalHarness(args: Pick<LocalHarnessAuthorization
     const record: LocalHarnessAuthorization = { ...(existing?.autoApproveAcknowledgedAt ? { autoApproveAcknowledgedAt: existing.autoApproveAcknowledgedAt } : {}), ...args, harnessId, policyVersion: LOCAL_HARNESS_POLICY_VERSION, authorizedAt: new Date().toISOString(), unattended: true };
     state.authorizations = state.authorizations.filter(a => !(a.userId === args.userId && a.machineId === args.machineId && a.projectId === args.projectId && a.harnessId === harnessId));
     state.authorizations.push(record);
+    state.revoked = state.revoked.filter(a => !sameConsentScope(a, record));
     signal?.throwIfAborted();
     await write(state, signal);
     return record;
@@ -119,19 +137,27 @@ export async function authorizeLocalHarness(args: Pick<LocalHarnessAuthorization
 export async function revokeLocalHarnessAuthorization(
   userId: string,
   projectId?: string,
-) {
-  await lock(async () => {
+): Promise<number> {
+  return lock(async () => {
     const state = await read();
-    const revoked = state.authorizations.filter(a => a.userId === userId && (projectId === undefined || a.projectId === projectId));
-    state.authorizations = state.authorizations.filter(a => !revoked.includes(a));
-    state.kept = state.kept.filter((record) => keptField(record, ["userId"]) !== userId ||
-      (projectId !== undefined && keptField(record, ["projectId"]) !== projectId));
-    await write(state);
-    await revokeLocalHarnessGrants({ userId, projectId });
-    await stopLocalHarnessProject(userId, projectId);
-    await Promise.all(
-      revoked.map((a) => stopLocalHarnessWorkspace(a.workspaceGrantId)),
+    const keep = (owner: unknown, project: unknown) =>
+      owner !== userId || (projectId !== undefined && project !== projectId);
+    for (const a of state.authorizations) {
+      if (!keep(a.userId, a.projectId) && !state.revoked.some(previous => sameConsentScope(previous, a))) {
+        const { userId, machineId, projectId, harnessId } = a;
+        state.revoked.push({ userId, machineId, projectId, harnessId });
+      }
+    }
+    state.authorizations = state.authorizations.filter((a) =>
+      keep(a.userId, a.projectId),
     );
+    state.kept = state.kept.filter((record) =>
+      keep(keptField(record, ["userId"]), keptField(record, ["projectId"])),
+    );
+    await write(state);
+    const removed = await revokeLocalHarnessGrants({ userId, projectId });
+    await stopLocalHarnessProject(userId, projectId);
+    return removed;
   });
 }
 

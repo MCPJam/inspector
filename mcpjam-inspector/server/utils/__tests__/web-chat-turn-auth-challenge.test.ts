@@ -231,7 +231,7 @@ describe("hosted chat: mid-session sign-in wiring", () => {
       expiresAt: 1_900_000_000_000,
     });
     expect(isAuthRequiredDataPart(card)).toBe(true);
-    expect(JSON.parse(store.create.mock.calls[0][1].resumeState)).toMatchObject(
+    expect(JSON.parse(store.create.mock.calls[0][1].resumeState).state).toMatchObject(
       {
         reason: "authorization_required",
         credentialBinding: { kind: "none" },
