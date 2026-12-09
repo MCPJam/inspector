@@ -1124,11 +1124,9 @@ export function useServerState({
 
   // Pins the org/project/server the OAuth flow starts from so the callback
   // can write back to the same rows. Written in BOTH hosted and local modes:
-  // local-mode completion runs client-side, but the post-callback Convex sync
-  // is identical, and without the pin it targets whatever project is active
-  // after the redirect remount (the fallback org's default project).
-  // Hosted-only behavior (the backend session) stays gated inside
-  // createHostedOAuthSessionIfNeeded, which checks HOSTED_MODE itself.
+  // without the pin the callback targets whatever project is active after the
+  // redirect remount, and local flows that use a saved server-side OAuth client
+  // secret also create a backend session so the secret never leaves Convex.
   const prepareHostedProjectOAuthRedirect = useCallback(
     (params: {
       serverId?: string | null;
@@ -1246,7 +1244,7 @@ export function useServerState({
           return rows.shared || rows.connections.length > 0;
         },
         prepareRedirect: (server, connectionIntent, continuationId) => {
-          if (!HOSTED_MODE) return;
+          if (!HOSTED_MODE && !server.hasClientSecret) return;
           const pending = continuationId
             ? readPendingChatScopeStepUp({ continuationId })
             : undefined;
@@ -3126,9 +3124,9 @@ export function useServerState({
       const finishDiagnostic = startDesktopOperation("oauth_callback");
       const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
       const isHostedProjectCallback =
-        HOSTED_MODE &&
         isAuthenticated &&
-        hostedCallbackContext?.surface === "project";
+        hostedCallbackContext?.surface === "project" &&
+        (HOSTED_MODE || Boolean(hostedCallbackContext.sessionId));
       const suppressErrorToast =
         hostedCallbackContext?.suppressErrorToast === true;
       const suppressSuccessToast =

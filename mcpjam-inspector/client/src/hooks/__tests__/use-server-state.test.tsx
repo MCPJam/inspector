@@ -2278,6 +2278,58 @@ describe("useServerState OAuth callback failures", () => {
     expect(localStorage.getItem("mcp-oauth-pending")).toBeNull();
   });
 
+  it("completes a local project callback server-side when the pending marker carries a backend sessionId", async () => {
+    mockHostedMode.mockReturnValue(false);
+    localStorage.setItem("mcp-oauth-pending", "demo-server");
+    localStorage.setItem(
+      "mcp-hosted-oauth-pending",
+      JSON.stringify({
+        surface: "project",
+        initiatingUserId: "user_1",
+        projectId: "project-1",
+        serverId: "srv_demo",
+        serverName: "demo-server",
+        serverUrl: "https://demo.example.com/mcp",
+        accessScope: "project_member",
+        sessionId: "sess_local_saved_secret",
+        startedAt: Date.now(),
+      })
+    );
+    completeHostedOAuthCallbackMock.mockResolvedValueOnce({
+      success: true,
+      serverName: "demo-server",
+      serverConfig: { url: "https://demo.example.com/mcp" },
+    });
+    window.history.replaceState(
+      {},
+      "",
+      "/oauth/callback?code=member-code&state=member-state"
+    );
+
+    const dispatch = vi.fn();
+    renderUseServerState(dispatch, createAppState(), {
+      isAuthenticated: true,
+      hasSignedInUser: true,
+      useLocalFallback: false,
+    });
+
+    await waitFor(() => {
+      expect(completeHostedOAuthCallbackMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          surface: "project",
+          projectId: "project-1",
+          serverId: "srv_demo",
+          sessionId: "sess_local_saved_secret",
+        }),
+        "member-code",
+        expect.objectContaining({
+          callbackState: "member-state",
+        }),
+      );
+    });
+    expect(handleOAuthCallbackMock).not.toHaveBeenCalled();
+  });
+
   it("bounces browser OAuth callbacks back into Electron when the OAuth state is tagged for desktop", async () => {
     window.isElectron = false;
     window.history.replaceState(

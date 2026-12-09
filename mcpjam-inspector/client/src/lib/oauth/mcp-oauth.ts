@@ -1798,6 +1798,35 @@ function readHostedOAuthExpectedState(state: OAuthFlowState): string {
   return expectedState;
 }
 
+function isLocalOnlyUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  if (isLoopbackOAuthUrl(url)) return true;
+  try {
+    return isPrivateHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isLocalOnlyOAuthEndpoint(
+  serverUrl: string,
+  state: OAuthFlowState
+): boolean {
+  return (
+    isLocalOnlyUrl(serverUrl) ||
+    isLocalOnlyUrl(
+      typeof state.authorizationServerMetadata?.issuer === "string"
+        ? state.authorizationServerMetadata.issuer
+        : undefined
+    ) ||
+    isLocalOnlyUrl(
+      typeof state.authorizationServerMetadata?.token_endpoint === "string"
+        ? state.authorizationServerMetadata.token_endpoint
+        : undefined
+    )
+  );
+}
+
 async function createHostedOAuthSessionIfNeeded(input: {
   serverName: string;
   serverUrl: string;
@@ -1808,8 +1837,17 @@ async function createHostedOAuthSessionIfNeeded(input: {
   /** Concrete version resolved for this flow before leaving the page. */
   protocolVersion: OAuthProtocolVersion;
   shouldContinue?: () => boolean;
+  hasClientSecret?: boolean;
 }): Promise<string | undefined> {
-  if (!HOSTED_MODE) {
+  // In local/desktop mode, a remote server with a saved or newly entered OAuth
+  // client secret must still create a backend session so Convex resolves and
+  // seals the secret server-side during token exchange instead of calling the
+  // creator-only reveal endpoint from the browser. Loopback/private endpoints
+  // stay local because cloud Convex cannot reach them.
+  const needsServerSideSecretExchange =
+    (input.hasClientSecret === true || Boolean(input.state.clientSecret)) &&
+    !isLocalOnlyOAuthEndpoint(input.serverUrl, input.state);
+  if (!HOSTED_MODE && !needsServerSideSecretExchange) {
     return undefined;
   }
 
@@ -2095,7 +2133,26 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     if (this.runtimeClientSecret) {
       return this.runtimeClientSecret;
     }
-    if (!this.convexBinding?.hasClientSecret) {
+    // Remote servers redeem authorization codes server-side via Convex so
+    // non-creator project members never hit the creator-only reveal route.
+    // Loopback/private endpoints cannot be reached by cloud Convex and stay
+    // local.
+    const discovery = this.discoveryState();
+    const isLocalOnly =
+      isLocalOnlyUrl(this.serverUrl) ||
+      isLocalOnlyUrl(discovery?.authorizationServerUrl) ||
+      isLocalOnlyUrl(
+        typeof discovery?.authorizationServerMetadata?.issuer === "string"
+          ? discovery.authorizationServerMetadata.issuer
+          : undefined
+      ) ||
+      isLocalOnlyUrl(
+        typeof discovery?.authorizationServerMetadata?.token_endpoint ===
+          "string"
+          ? discovery.authorizationServerMetadata.token_endpoint
+          : undefined
+      );
+    if (!this.convexBinding?.hasClientSecret || !isLocalOnly) {
       return undefined;
     }
     if (!this.storedClientSecretPromise) {
@@ -2974,6 +3031,7 @@ export async function initiateOAuth(
           configuredResourceUrl: oauthResourceUrl,
           protocolVersion,
           shouldContinue: control?.shouldContinue,
+          hasClientSecret: options.hasClientSecret,
         });
         assertCurrent();
         await persistOAuthStateArtifacts(provider, getState());
