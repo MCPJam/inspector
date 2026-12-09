@@ -6248,29 +6248,28 @@ export function useServerState({
         onTraceUpdate: (oauthTrace: OAuthTrace) => {
           updateServerOAuthTrace(serverName, oauthTrace);
         },
+        // beforeRedirect runs before discovery, which can be slow or fail;
+        // the card says "Authorizing in browser" only once the browser opens.
+        onAuthorizationRedirect: () => {
+          if (options?.connectionIntent || isStaleOp(serverName, token)) return;
+          dispatch({
+            type: "UPSERT_SERVER",
+            name: serverName,
+            server: {
+              ...server,
+              connectionStatus: "oauth-flow",
+              enabled: true,
+              lastError: undefined,
+              useOAuth: true,
+            },
+          });
+        },
       };
       try {
         const authResult: OAuthResult = await ensureAuthorizedForReconnect(
           server,
           {
             ...signInCallbacks,
-            // beforeRedirect runs before discovery, which can be slow or fail;
-            // the card says "Authorizing in browser" only once the browser opens.
-            onAuthorizationRedirect: () => {
-              if (options?.connectionIntent || isStaleOp(serverName, token))
-                return;
-              dispatch({
-                type: "UPSERT_SERVER",
-                name: serverName,
-                server: {
-                  ...server,
-                  connectionStatus: "oauth-flow",
-                  enabled: true,
-                  lastError: undefined,
-                  useOAuth: true,
-                },
-              });
-            },
             allowInteractiveOAuthFlow: options?.allowInteractiveOAuthFlow,
             // Auto servers reach the interactive flow only through the
             // user-confirmed escalation gate above; without this flag the
