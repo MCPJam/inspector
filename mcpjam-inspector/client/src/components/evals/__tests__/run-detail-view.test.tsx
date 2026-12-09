@@ -689,7 +689,7 @@ describe("RunDetailView", () => {
 
     expect(
       screen.getByRole("button", {
-        name: /Overview — show in main panel — 86%/,
+        name: /Overview: show in main panel, 86%/,
       })
     ).toBeInTheDocument();
     expect(screen.getByText("86%")).toBeInTheDocument();
@@ -756,7 +756,7 @@ describe("RunDetailView", () => {
 
     expect(
       screen.queryByRole("button", {
-        name: /Overview — show in main panel/,
+        name: /Overview: show in main panel/,
       })
     ).not.toBeInTheDocument();
     expect(

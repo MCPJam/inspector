@@ -1476,7 +1476,7 @@ export function NewSwarmRunningStep({
                   {missingPlannedClients
                     .map((column) => clientLabel(column.key, column.label))
                     .join(" · ")}
-                  . These runs launched without that environment — leave and
+                  . These runs launched without that environment. Leave and
                   launch the swarm again to include it.
                 </p>
               ) : null}
@@ -1636,7 +1636,7 @@ export function NewSwarmRunningStep({
                 >
                   <p className="font-medium">
                     {bannerFailure.kind === "rate_limited"
-                      ? "No sessions completed successfully — requests were rate-limited."
+                      ? "No sessions completed because requests were rate-limited."
                       : bannerFailure.info.rerunnable
                         ? "This run's authorization needs re-running."
                         : "No sessions completed successfully."}

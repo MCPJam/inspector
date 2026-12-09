@@ -84,8 +84,8 @@ const STATUS_DESCRIPTION: Record<
 > = {
   rendered: undefined,
   bridge_timeout:
-    "Bridge handshake timed out — the app may have a slow init path.",
-  blank_screenshot: "Rendered but painted blank — check console errors.",
+    "Bridge handshake timed out. The app may have a slow init path.",
+  blank_screenshot: "The app rendered a blank view. Check the console for errors.",
   mount_failed: "Failed to mount the app in the browser.",
   render_error: "Render error during mount.",
   resource_read_failed: "Couldn't fetch the app HTML.",

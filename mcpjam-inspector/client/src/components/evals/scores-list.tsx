@@ -398,7 +398,7 @@ export function ScoresList({
       {evaluationConfig === null ? (
         <div className="rounded border border-border/40 bg-background/40 p-2 text-[11px] text-muted-foreground">
           No evaluation config was recorded for this iteration, so these scores
-          cannot be resolved to their definitions — whether each one gates is
+          cannot be resolved to their definitions. Whether each one affects the verdict is
           unknown.
         </div>
       ) : null}

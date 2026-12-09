@@ -523,7 +523,7 @@ describe("Run again — one launch on the server", () => {
     const [message, options] = lastToast("success") ?? [];
     // "Started 15 goals" reported a count and stranded the viewer on the run
     // they had relaunched FROM.
-    expect(message).toBe("New swarm run started — 2 goals");
+    expect(message).toBe("New swarm run started: 2 goals");
     const action = (options as { action?: { label: string; onClick: () => void } })
       ?.action;
     expect(action?.label).toBe("View run");
@@ -1422,7 +1422,7 @@ describe("Swarm run state and navigation", () => {
     );
     expect(banner.getAttribute("data-criterion-id")).toBe("crit-quick");
     expect(banner.textContent).toMatch(/Quick resolution/);
-    expect(banner.textContent).toMatch(/failed in 4 of 6 graded sessions/);
+    expect(banner).toHaveTextContent("Failed in 4 of 6 graded sessions");
   });
 
   it("shows no finding banner for a criterion this wave does not carry", async () => {

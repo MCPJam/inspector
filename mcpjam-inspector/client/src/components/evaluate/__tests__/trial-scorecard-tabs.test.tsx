@@ -227,6 +227,15 @@ describe("TrialScorecard inspector and chain views", () => {
     );
   });
 
+  it("shows that no specific route is required without changing the verdict", () => {
+    renderInspector({ authored: { ...authored, toolsChoice: "checks" } });
+
+    expect(optionFor("selection")).toHaveTextContent("No specific route required");
+    expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
+      "Passed",
+    );
+  });
+
   it("resets evaluator selection when the iteration changes", () => {
     const view = renderInspector({
       authored: authoredWithEvaluators,

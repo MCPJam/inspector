@@ -303,7 +303,7 @@ describe("discovery facts", () => {
       }),
     );
     expect(hostLine(discovery, "toolVisibility").value).toContain("Every tool");
-    expect(hostLine(discovery, "progressiveDiscovery").value).toContain("On —");
+    expect(hostLine(discovery, "progressiveDiscovery").value).toContain("On:");
     expect(hostLine(discovery, "pagination").value).toBe("First page only");
     expect(hostLine(discovery, "pagination").tone).toBe("attention");
   });

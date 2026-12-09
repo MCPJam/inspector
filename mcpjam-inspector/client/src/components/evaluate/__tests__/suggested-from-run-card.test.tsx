@@ -73,7 +73,7 @@ describe("a row leads with what it protects", () => {
 
   it("warns when a single trial is all the evidence there is", () => {
     renderCard({ of: 1, suggestions: [suggestion()] });
-    expect(screen.getByText("1 of 1 — run more to be sure")).toBeTruthy();
+    expect(screen.getByText("1 of 1. Run more to be sure.")).toBeTruthy();
   });
 });
 

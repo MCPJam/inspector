@@ -226,7 +226,7 @@ export function SuiteHeroStats({
               <>
                 <span className="text-muted-foreground/40">|</span>
                 <span>
-                  Latest: {stats.latestRunAgo} — {stats.latestPassed}/
+                  Latest: {stats.latestRunAgo}, {stats.latestPassed}/
                   {stats.latestTotal} passed
                 </span>
               </>

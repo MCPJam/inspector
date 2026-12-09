@@ -314,7 +314,7 @@ export function SuiteAutomationRow({
             <DialogHeader>
               <DialogTitle>Schedule</DialogTitle>
               <DialogDescription>
-                Saves immediately — this editor writes as you change it, with
+                Saves changes as you make them, with
                 its own validation.
               </DialogDescription>
             </DialogHeader>

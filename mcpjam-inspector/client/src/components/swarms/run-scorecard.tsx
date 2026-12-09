@@ -71,7 +71,7 @@ export function RunScorecardSection({
                 <th className="py-1 px-2 text-right font-medium">Pending</th>
                 <th
                   className="py-1 pl-2 text-right font-medium"
-                  title="Grading itself broke — not the same as failing the evaluator"
+                  title="The evaluator could not grade this result"
                 >
                   Not graded
                 </th>
