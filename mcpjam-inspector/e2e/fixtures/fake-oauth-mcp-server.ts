@@ -26,6 +26,7 @@ export interface FakeMcpServer {
 
 export interface FakeOAuthMcpServerOptions {
   protocolVersion?: string;
+  omitAuthorizationServerMetadata?: boolean;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
    * is interpolated into `error_description` verbatim, which is how a real
@@ -275,6 +276,10 @@ export async function startFakeOAuthMcpServer(
         url.pathname === "/.well-known/oauth-authorization-server" ||
         url.pathname === "/.well-known/openid-configuration"
       ) {
+        if (options.omitAuthorizationServerMetadata) {
+          sendJson(response, 404, { error: "not_found" });
+          return;
+        }
         sendJson(
           response,
           200,

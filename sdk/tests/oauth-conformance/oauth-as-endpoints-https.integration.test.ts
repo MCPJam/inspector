@@ -5,16 +5,21 @@ import {
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
+import type { McpProtocolVersion } from "../../src/mcp-client-manager/mcp-protocol-version.js";
 import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
 
 const CHECK = "oauth_as_endpoints_https";
 const METADATA = "/.well-known/oauth-authorization-server";
 
-async function runCheck(server: FakeMcpServer, fetchFn?: typeof fetch) {
+async function runCheck(
+  server: FakeMcpServer,
+  fetchFn?: typeof fetch,
+  protocolVersion: McpProtocolVersion = "2025-11-25"
+) {
   try {
     const result = await new OAuthConformanceTest({
       serverUrl: server.serverUrl,
-      protocolVersion: "2025-11-25",
+      protocolVersion,
       registrationStrategy: "dcr",
       auth: { mode: "headless" },
       verification: { profile: { enabled: false } },
@@ -139,6 +144,30 @@ describe("S573: authorization server endpoints use HTTPS", () => {
           "These authorization server URLs must use HTTPS: authorization server metadata URL.",
       },
       httpAttempts: [],
+    });
+  });
+
+  it("fails for the default HTTP endpoints when legacy metadata discovery returns 404", async () => {
+    const protocolVersion = "2025-03-26";
+    const server = await startFakeOAuthMcpServer({
+      protocolVersion,
+      omitAuthorizationServerMetadata: true,
+    });
+
+    const { step, result } = await runCheck(server, undefined, protocolVersion);
+    const discovery = result.steps.find(
+      ({ step }) => step === "received_authorization_server_metadata"
+    );
+    expect(discovery?.httpAttempts.length).toBeGreaterThan(0);
+    expect(
+      discovery?.httpAttempts.map(({ response }) => response?.status)
+    ).toEqual(discovery?.httpAttempts.map(() => 404));
+    expect(step).toMatchObject({
+      status: "failed",
+      error: {
+        message:
+          "These authorization server URLs must use HTTPS: authorization_endpoint, token_endpoint, registration_endpoint.",
+      },
     });
   });
 

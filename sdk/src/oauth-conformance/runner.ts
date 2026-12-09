@@ -1046,6 +1046,10 @@ export class OAuthConformanceTest {
           endpointsHttps = gradeAuthorizationServerEndpoints(
             attempts,
             metadataLandingUrls,
+            wireVersion === "2025-03-26" &&
+              state.currentStep === "received_authorization_server_metadata"
+              ? state.authorizationServerMetadata
+              : undefined,
           );
         }
 

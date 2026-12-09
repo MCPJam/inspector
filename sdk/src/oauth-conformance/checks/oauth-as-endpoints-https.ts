@@ -38,7 +38,8 @@ function nonHttpsEndpoints(
 
 export function gradeAuthorizationServerEndpoints(
   attempts: readonly HttpHistoryEntry[],
-  landingUrls?: ReadonlyMap<string, string>
+  landingUrls?: ReadonlyMap<string, string>,
+  fallbackMetadata?: Record<string, unknown>
 ): Grade {
   for (const { request, response } of attempts) {
     if (!response) continue;
@@ -56,30 +57,12 @@ export function gradeAuthorizationServerEndpoints(
       break;
     }
 
-    const nonHttps = nonHttpsEndpoints(metadata);
-    if (isRecord(metadata.mtls_endpoint_aliases)) {
-      nonHttps.push(
-        ...nonHttpsEndpoints(
-          metadata.mtls_endpoint_aliases,
-          "mtls_endpoint_aliases."
-        )
-      );
-    }
-    if (
-      !isHttps(request.url) ||
-      !isHttps(landingUrls?.get(request.url) ?? request.url)
-    ) {
-      nonHttps.unshift("authorization server metadata URL");
-    }
-    return nonHttps.length
-      ? {
-          status: "failed",
-          error: {
-            message: `These authorization server URLs must use HTTPS: ${nonHttps.join(", ")}.`,
-          },
-        }
-      : { status: "passed" };
+    return gradeMetadata(metadata, [
+      request.url,
+      landingUrls?.get(request.url) ?? request.url,
+    ]);
   }
+  if (fallbackMetadata) return gradeMetadata(fallbackMetadata);
   return {
     status: "skipped",
     skipReason: "could-not-run",
@@ -88,4 +71,27 @@ export function gradeAuthorizationServerEndpoints(
         "Could not verify HTTPS because no authorization server metadata document was obtained.",
     },
   };
+}
+
+function gradeMetadata(
+  metadata: Record<string, unknown>,
+  metadataUrls: readonly string[] = []
+): Grade {
+  const nonHttps = nonHttpsEndpoints(metadata);
+  if (isRecord(metadata.mtls_endpoint_aliases)) {
+    nonHttps.push(
+      ...nonHttpsEndpoints(metadata.mtls_endpoint_aliases, "mtls_endpoint_aliases.")
+    );
+  }
+  if (metadataUrls.some((url) => !isHttps(url))) {
+    nonHttps.unshift("authorization server metadata URL");
+  }
+  return nonHttps.length
+    ? {
+        status: "failed",
+        error: {
+          message: `These authorization server URLs must use HTTPS: ${nonHttps.join(", ")}.`,
+        },
+      }
+    : { status: "passed" };
 }
