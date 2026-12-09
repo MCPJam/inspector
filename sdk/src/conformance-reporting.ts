@@ -14,6 +14,7 @@ import {
   type ConformanceScore,
 } from "./conformance-score.js";
 import { deepJsonSafe } from "./json-safe.js";
+import { OAUTH_TOKEN_VALIDATION_CHECK_ID } from "./oauth-conformance/types.js";
 import { readinessAdvisoryFields } from "./conformance-report-advisories.js";
 import { redactForTelemetry } from "./telemetry-redaction.js";
 import type { ConformanceProfileStamp } from "./conformance-profile.js";
@@ -734,6 +735,7 @@ function createOAuthReport(
   );
   const unscoredIds = new Set(unscoredCheckIds);
   const filtered = unscoredCheckIds.length > 0;
+  unscoredIds.add(OAUTH_TOKEN_VALIDATION_CHECK_ID);
   const scoreOptions = { unscoredCheckIds };
   if ("results" in result) {
     const scores = result.results.map((entry) =>

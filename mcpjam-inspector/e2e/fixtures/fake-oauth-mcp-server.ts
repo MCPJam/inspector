@@ -25,6 +25,7 @@ export interface FakeMcpServer {
 }
 
 export interface FakeOAuthMcpServerOptions {
+  acceptAnyBearerToken?: boolean;
   protocolVersion?: string;
   omitAuthorizationServerMetadata?: boolean;
   /**
@@ -239,7 +240,11 @@ export async function startFakeOAuthMcpServer(
       }
 
       if (url.pathname === "/mcp") {
-        if (request.headers.authorization !== `Bearer ${ACCESS_TOKEN}`) {
+        const authorization = request.headers.authorization;
+        if (
+          authorization !== `Bearer ${ACCESS_TOKEN}` &&
+          !(options.acceptAnyBearerToken && /^Bearer +\S+$/i.test(authorization ?? ""))
+        ) {
           sendJson(
             response,
             401,

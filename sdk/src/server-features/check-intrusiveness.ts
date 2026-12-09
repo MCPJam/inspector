@@ -133,6 +133,10 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-protocol-version-header-mismatch": "side-effecting",
   "modern-method-header-mismatch": "side-effecting",
   "modern-name-header-mismatch": "side-effecting",
+  // Calls one of the operator's tool fixtures (S123).
+  "modern-param-header-mismatch": "side-effecting",
+  // Calls one of the operator's tool fixtures (S120).
+  "modern-param-header-base64-decoded": "side-effecting",
   // Calls one of the operator's tool fixtures (S126).
   "modern-param-header-missing-rejected": "side-effecting",
   "modern-param-header-not-expected-when-absent": "side-effecting",
@@ -241,6 +245,7 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_invalid_client: "side-effecting",
   oauth_invalid_authorize_redirect: "side-effecting",
   oauth_invalid_token: "side-effecting",
+  oauth_token_validated_before_processing: "side-effecting",
   oauth_invalid_redirect: "side-effecting",
   oauth_token_format: "side-effecting",
   oauth_unauthenticated_challenge: "read-only",

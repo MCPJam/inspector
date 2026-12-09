@@ -11,6 +11,16 @@ import {
 } from "../../src/mcp-client-manager/mcp-protocol-version.js";
 import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
 
+/** audit-106 (#8941) is always unscored, so its row adds one pending. */
+function auditPending(result: { steps: Array<{ step: string }> }): number {
+  return result.steps.some(
+    ({ step }) => step === "oauth_token_validated_before_processing",
+  )
+    ? 1
+    : 0;
+}
+
+
 const CHECK = "oauth_as_endpoints_https";
 const METADATA = "/.well-known/oauth-authorization-server";
 
@@ -143,7 +153,7 @@ describe("S573: authorization server endpoints use HTTPS", () => {
           status: "failed",
           pending: true,
         });
-        expect(report.score?.pending).toBe(1);
+        expect(report.score?.pending).toBe(1 + auditPending(result));
       } finally {
         await authorizationServer.close();
       }
@@ -222,7 +232,7 @@ describe("S573: authorization server endpoints use HTTPS", () => {
       status: "skipped",
       skipReason: "could-not-run",
     });
-    expect(toConformanceReport(result).score?.pending).toBe(0);
+    expect(toConformanceReport(result).score?.pending).toBe(auditPending(result));
   });
 
   it("fails for an unused HTTP endpoint even when sign-in fails later", async () => {

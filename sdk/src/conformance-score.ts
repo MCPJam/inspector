@@ -57,6 +57,7 @@ import type {
 import {
   CONFORMANCE_CHECK_METADATA,
   OAUTH_PENDING_CHECK_IDS,
+  OAUTH_TOKEN_VALIDATION_CHECK_ID,
   type ConformanceResult as OAuthConformanceResult,
 } from "./oauth-conformance/types.js";
 
@@ -436,6 +437,7 @@ export function scoreFromOAuthResult(
       unscored.add(step.step);
     }
   }
+  unscored.add(OAUTH_TOKEN_VALIDATION_CHECK_ID);
   if (result.outcome === "not-applicable") {
     // Unscored steps stay pending here too, so the score and a report that
     // marks them pending count them the same way.
