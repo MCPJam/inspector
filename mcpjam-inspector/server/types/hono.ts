@@ -10,6 +10,8 @@ declare module "hono" {
 
   interface ContextVariableMap {
     bridgeCaller?: "local" | "tunnel";
+    /** Set by the mock door's gate for a request with a mock token or no bearer (`routes/web/mock-mcp.ts`). */
+    mockSignInDoor?: "mock-token" | "anonymous";
     guestId?: string;
     /**
      * `Date.now()` when a hosted server check reached the server, before its
