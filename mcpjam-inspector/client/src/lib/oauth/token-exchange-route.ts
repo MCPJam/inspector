@@ -2,6 +2,7 @@ import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-ap
 import { WebApiError } from "@/lib/apis/web/base";
 import { HOSTED_MODE } from "@/lib/config";
 import { readHostedOAuthPendingMarker } from "@/lib/hosted-oauth-callback";
+import { CREDENTIAL_EXPORT_SETTING_HINT } from "@/shared/credential-export-setting";
 import { isPrivateNetworkUrl } from "@/shared/private-address";
 import { isPrivateHost } from "@mcpjam/sdk/browser";
 
@@ -163,6 +164,15 @@ async function canReadSavedSecret(target: SavedSecretTarget): Promise<boolean> {
 export async function readSavedClientSecret(
   target: SavedSecretTarget
 ): Promise<string> {
-  const { clientSecret } = await fetchOAuthClientSecret(target);
-  return clientSecret;
+  try {
+    const { clientSecret } = await fetchOAuthClientSecret(target);
+    return clientSecret;
+  } catch (error) {
+    if (error instanceof WebApiError && error.code === "export_denied") {
+      throw new Error(
+        `Your organization blocks local use of saved credentials. ${CREDENTIAL_EXPORT_SETTING_HINT}`
+      );
+    }
+    throw error;
+  }
 }

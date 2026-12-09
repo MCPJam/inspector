@@ -4,6 +4,8 @@
  * when it can use the token endpoint (see mcp-oauth.test.ts), the browser for
  * a creator whose OAuth server is local, and nowhere for anyone else.
  */
+import { render, screen } from "@testing-library/react";
+import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockDiscoverOAuthServerInfo, mockRunOAuthStateMachine } = vi.hoisted(
@@ -214,8 +216,35 @@ describe("saved-secret token exchange route (local Inspector)", () => {
     expect(calls("/api/web/oauth/client-secret")).toBe(0);
   });
 
+  it("shows the complete export policy guidance on the connection error card", async () => {
+    revealStatus = 403;
+    revealError = {
+      code: "export_denied",
+      error:
+        "Your organization lets only MCPJam-hosted connections use its saved credentials, so they can't be sent to a local app, a browser, or a sandbox. Ask an organization admin to turn on Allow credential export in Organization settings under Security.",
+    };
+
+    const result = await signIn("https://auth.example.com/token");
+
+    expect(result.success).toBe(false);
+    expect(calls("/api/web/oauth/session")).toBe(0);
+    const { ErrorCard } = await import("@/components/ui/error-card");
+    render(
+      createElement(ErrorCard, {
+        error: result.error ?? "",
+        density: "row",
+        open: true,
+      })
+    );
+    expect(
+      screen.getByText(
+        "Your organization blocks local use of saved credentials. Ask an organization admin to turn on Allow credential export in Organization settings under Security."
+      )
+    ).toBeVisible();
+    expect(screen.queryByText("Raw error")).not.toBeInTheDocument();
+  });
+
   it.each([
-    [403, "export_denied", "Your organization does not allow client secret export."],
     [403, "destination_mismatch", "The server URL changed. Re-save the client secret."],
     [500, "internal_error", "Could not load the saved client secret."],
   ])("shows the actual reveal refusal for %s %s", async (status, code, error) => {
