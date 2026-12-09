@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { EvalOutcomeBanner } from "@/components/evals/eval-outcome-banner";
+import { OutcomeBanner } from "@mcpjam/design-system/outcome-banner";
+import { OutcomeIcon } from "@mcpjam/design-system/outcome-icon";
 import { IterationResultBadge } from "../run-result-pages/result-page-parts";
 import {
   Tabs,
@@ -138,7 +139,7 @@ export function TrialScorecardTabs({
         </span>
       </div>
       <TabsContent value="evaluators" className="space-y-4">
-        <EvalOutcomeBanner
+        <OutcomeBanner
           tone={verdictPassed ? "passed" : verdictFailed ? "failed" : "neutral"}
           data-testid="iteration-verdict-band"
           data-verdict={verdict.result}
@@ -212,7 +213,14 @@ export function TrialScorecardTabs({
                         title={status}
                         onClick={() => setSelection({ iterationId, key })}
                       >
-                        <glyph.Icon className={cn("size-4 shrink-0", glyph.cls)} aria-hidden />
+                        {glyph.badgeTone ? (
+                          <OutcomeIcon tone={glyph.badgeTone} />
+                        ) : (
+                          <glyph.Icon
+                            className={cn("size-4 shrink-0", glyph.cls)}
+                            aria-hidden
+                          />
+                        )}
                         <span className="min-w-0 flex-1 truncate text-foreground">
                           {row.label}
                           <span className="ml-2 text-xs font-normal text-muted-foreground">

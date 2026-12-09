@@ -12,17 +12,16 @@ import { expectationOf } from "./case-scorecard-model";
 import { useState } from "react";
 import {
   AlertTriangle,
-  CheckCircle2,
   ChevronRight,
   Circle,
   CircleDashed,
   CircleHelp,
   Loader2,
   MinusCircle,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ResultBadge } from "@mcpjam/design-system/result-badge";
-import { OUTCOME_GLYPHS } from "@/components/evals/eval-outcome-banner";
 import { RoleChip } from "@/components/evals/scorer-role-control";
 import { BUILT_IN_BADGE } from "@/components/evals/runner-checks";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
@@ -32,12 +31,12 @@ import type { JoinedScorecardRow, TrialRowResult } from "./trial-results";
 import { isRequiredRole } from "@mcpjam/sdk/predicates";
 
 type Glyph = {
-  Icon: typeof CheckCircle2;
-  cls: string;
-  badgeTone?: "passed" | "failed";
   /** Read out on hover and by a screen reader; never only a colour. */
   label: string;
-};
+} & (
+  | { badgeTone: "passed" | "failed" }
+  | { badgeTone?: undefined; Icon: LucideIcon; cls: string }
+);
 
 export function resultGlyph(
   result: TrialRowResult,
@@ -45,10 +44,10 @@ export function resultGlyph(
 ): Glyph {
   switch (result.state) {
     case "passed":
-      return { ...OUTCOME_GLYPHS.passed, label: "Passed", badgeTone: "passed" };
+      return { label: "Passed", badgeTone: "passed" };
     case "failed":
       if (role === "required") {
-        return { ...OUTCOME_GLYPHS.failed, label: "Failed", badgeTone: "failed" };
+        return { label: "Failed", badgeTone: "failed" };
       }
       // One advisory glyph. Warn and Report differed only by this icon and
       // its colour, and neither changed the iteration's verdict.

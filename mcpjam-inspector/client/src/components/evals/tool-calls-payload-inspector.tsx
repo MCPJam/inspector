@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { JsonEditor } from "@/components/ui/json-editor";
-import { cn } from "@/lib/utils";
 import { Button } from "@mcpjam/design-system/button";
+import { OutcomeBanner } from "@mcpjam/design-system/outcome-banner";
+import { OutcomeIcon } from "@mcpjam/design-system/outcome-icon";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
-import { EvalOutcomeBanner, OUTCOME_GLYPHS } from "./eval-outcome-banner";
 import {
   resolveToolCallPayloads,
   type ToolCallComparisonOptions,
@@ -168,9 +168,6 @@ export function ToolCallsPayloadInspector({
                 : item.fullRecord
                   ? "Execution succeeded"
                   : undefined);
-          const glyph = issue || item.failed
-            ? OUTCOME_GLYPHS.failed
-            : status ? OUTCOME_GLYPHS.passed : null;
           return (
             <li key={item.key}>
               <button
@@ -183,8 +180,8 @@ export function ToolCallsPayloadInspector({
                 onClick={() => setSelectedKey(item.key)}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-muted"
               >
-                {glyph ? (
-                  <glyph.Icon className={cn("size-4 shrink-0", glyph.cls)} aria-hidden />
+                {status ? (
+                  <OutcomeIcon tone={issue || item.failed ? "failed" : "passed"} />
                 ) : (
                   <span className="size-4 shrink-0" aria-hidden />
                 )}
@@ -259,7 +256,7 @@ function CallInspector({
         ) : null}
       </div>
       {issueHeading ? (
-        <EvalOutcomeBanner
+        <OutcomeBanner
           tone="failed"
           aria-label={issueHeading}
           heading={issueHeading}
