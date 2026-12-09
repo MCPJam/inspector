@@ -1,7 +1,11 @@
-import { parseSseEvents, sseMessagePayloads } from "../../mcp-conformance/raw-capture.js";
+import {
+  parseSseEvents,
+  sseMessagePayloads,
+} from "../../mcp-conformance/raw-capture.js";
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
 import { buildTokenRequestClientAuth } from "../../oauth/state-machines/shared/client-auth.js";
 import { mergeHeadersForAuthServer } from "../../oauth/state-machines/shared/headers.js";
+import { decodeJWT } from "../../oauth/state-machines/shared/jwt.js";
 import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
 import type {
   NormalizedOAuthConformanceConfig,
@@ -61,20 +65,10 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 /** The `aud` of a JWT access token, or undefined for a token MCPJam can't read. */
 export function readTokenAudience(token: string): string[] | undefined {
-  const parts = token.split(".");
-  if (parts.length !== 3 || !parts[1]) return undefined;
-  let claims: Record<string, unknown> | undefined;
-  try {
-    claims = record(
-      JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"))
-    );
-  } catch {
-    return undefined;
-  }
-  const aud = claims?.aud;
+  const aud: unknown = decodeJWT(token)?.aud;
   if (typeof aud === "string") return [aud];
   if (Array.isArray(aud) && aud.every((a) => typeof a === "string")) {
-    return aud as string[];
+    return aud;
   }
   return undefined;
 }

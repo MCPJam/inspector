@@ -486,6 +486,9 @@ describe("readTokenAudience", () => {
     expect(readTokenAudience(jwt({ sub: "x" }))).toBeUndefined();
     expect(readTokenAudience("a.!!!.c")).toBeUndefined();
   });
+  it("returns undefined for a non-string audience entry", () => {
+    expect(readTokenAudience(jwt({ aud: ["a", 1] }))).toBeUndefined();
+  });
 });
 
 describe("OAuthConformanceTest with the token audience check", () => {
