@@ -314,7 +314,8 @@ function InlineSidePanelShell({
     // Docked, the width goes through a variable so the dock can grow from 0
     // on open and shrink back on close, easing the working panel aside
     // instead of snapping it. The card keeps its open width throughout, so
-    // it slides in rather than reflowing.
+    // it slides in rather than reflowing, and carries the 8px gutters as
+    // margins so the dock can reach 0.
     ...(docked
       ? {
           "--ask-dock-w": `${isOpen ? width : 0}px`,
@@ -338,7 +339,7 @@ function InlineSidePanelShell({
         "flex min-h-0 shrink-0 flex-col",
         describeScreen
           ? "border-l border-border/40 bg-background"
-          : !overlay && "bg-sidebar px-2",
+          : !overlay && "bg-sidebar",
         overlay ? "absolute inset-y-0 right-0 z-30" : "relative",
         docked &&
           "w-(--ask-dock-w) overflow-hidden transition-[width,display] transition-discrete duration-300 ease-out starting:w-0 motion-reduce:transition-none",
@@ -374,7 +375,7 @@ function InlineSidePanelShell({
           className={cn(
             "flex min-h-0 flex-1 flex-col overflow-hidden bg-background shadow-chrome-panel",
             docked
-              ? "w-(--ask-card-w) shrink-0"
+              ? "mx-2 w-(--ask-card-w) shrink-0"
               : "animate-in fade-in slide-in-from-right-4 duration-300 ease-out motion-reduce:animate-none",
             overlay && "border-l border-t border-border/60",
           )}
