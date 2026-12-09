@@ -60,6 +60,7 @@ export type {
 } from "./goal-judge.js";
 export type {
   PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
   PlatformGoalLineage,
   PlatformGoalLineageUpdate,
   PlatformGoalSource,
@@ -805,6 +806,14 @@ export interface PlatformChatSessionDetail {
   sessionId: string;
   projectId: string | null;
   origin: string | null;
+  /**
+   * The goal run, and its goal, that produced a goal-run session, in a swarm
+   * run or not; null for any other session. `goalId` is also null when the run
+   * can't be read, so check `goalRunId` to tell the kind of session. Absent on
+   * servers that predate the fields.
+   */
+  goalRunId?: string | null;
+  goalId?: string | null;
   modelId: string | null;
   version: number | null;
   startedAt: number | null;
@@ -4416,6 +4425,12 @@ export interface PlatformGoalRunSession {
   readiness: unknown;
   goalScore: unknown;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;
@@ -4624,6 +4639,12 @@ export interface PlatformJourneyRunSession {
   readiness: unknown;
   goalScore: unknown;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;

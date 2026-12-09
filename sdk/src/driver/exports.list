@@ -923,6 +923,7 @@
 .:mapMcpContentBlocksForModel	not-applicable undocumented
 .:mapObservationsToFindings	not-applicable undocumented
 .:mapOpenAIObservationsToFindings	not-applicable undocumented
+.:markAuthRefreshDeclined	app-internal
 .:markRejectedCalls	app-internal
 .:matchAnyToolCall	python
 .:matchNoToolCalls	python
@@ -2135,6 +2136,7 @@ contract:MAX_AGENT_STEP_TIMEOUT_MS	app-internal
 contract:MAX_ANALYTICS_SLICES	not-applicable undocumented
 contract:MAX_BATCH_CREATE_CASES	app-internal
 contract:MAX_CASE_ASSERTIONS	not-applicable undocumented
+contract:MAX_CHECKED_SCHEMA_BYTES	app-internal
 contract:MAX_CODE_EVALUATORS	not-applicable undocumented
 contract:MAX_CODE_SCRIPTS_TOTAL_BYTES	not-applicable undocumented
 contract:MAX_CODE_SCRIPT_BYTES	app-internal
@@ -2330,6 +2332,7 @@ contract:buildToolPolicySnapshot	app-internal
 contract:canonicalDigest	app-internal
 contract:canonicalJson	app-internal
 contract:capabilityAcceptsCanonicalRole	not-applicable undocumented
+contract:caseCreateSourceSchema	app-internal
 contract:caseIntentSchema	app-internal
 contract:caseIntentUpdateSchema	app-internal
 contract:caseJudgeSettingsSchema	app-internal
@@ -2553,6 +2556,7 @@ contract:iterationErrorScoreDefinition	app-internal
 contract:iterationErrorScoreResult	app-internal
 contract:iterationStatusSchema	not-applicable undocumented
 contract:journeyRunVerdictSummarySchema	not-applicable undocumented
+contract:jsonBytesWithin	app-internal
 contract:judgeCriterionSchema	not-applicable undocumented
 contract:judgeRubricSchema	app-internal
 contract:latencyMeanMs	app-internal
@@ -2646,6 +2650,7 @@ contract:serverFactsPrecheckSchema	not-applicable undocumented
 contract:serverFactsRelatedAssessmentSchema	not-applicable undocumented
 contract:serverFactsServerSchema	not-applicable undocumented
 contract:serverFactsSetupPhaseSchema	not-applicable undocumented
+contract:sessionCaseSourceSchema	app-internal
 contract:sha256Hex	app-internal
 contract:skippedEvaluatorResult	not-applicable undocumented
 contract:skippedScoreResult	app-internal
@@ -3373,6 +3378,7 @@ platform:PLATFORM_FEATURE_KEYS	not-applicable undocumented
 platform:PLATFORM_PERMALINK_ROUTES	app-internal
 platform:PLATFORM_V1_ERROR_CODES	not-applicable undocumented
 platform:PROJECT_DEEP_LINK_PARAM	app-internal
+platform:PROPOSE_EVAL_CASES_SIZE_BUDGET	app-internal
 platform:PlatformApiClient	app-internal
 platform:PlatformApiError	app-internal
 platform:PlatformPermalinkError	not-applicable undocumented
@@ -3413,6 +3419,7 @@ platform:collectStepScreenshots	not-applicable undocumented
 platform:compareEvalRunOperation	app-internal
 platform:comparePublishingPackOperation	app-internal
 platform:compileRecordedAppCaseOperation	app-internal
+platform:compileSessionRead	app-internal
 platform:computeRunTargets	not-applicable undocumented
 platform:connectEvalCheckRepoOperation	app-internal
 platform:connectEvalGithubRepoOperation	app-internal
@@ -3555,6 +3562,7 @@ platform:getSwarmOperation	app-internal
 platform:getSwarmOverviewOperation	app-internal
 platform:getSwarmRunInsightsOperation	app-internal
 platform:getSwarmRunOperation	app-internal
+platform:getToolErrorsOperation	app-internal
 platform:getTraceDestinationOperation	app-internal
 platform:getUserTestingInsightsOperation	not-applicable undocumented
 platform:getUserTestingMetricsOperation	not-applicable undocumented
@@ -3637,6 +3645,7 @@ platform:listTraceDestinationBackfillsOperation	app-internal
 platform:listTraceDestinationsOperation	app-internal
 platform:listUserTestingFindingsOperation	not-applicable undocumented
 platform:listUserTestingSessionsOperation	not-applicable undocumented
+platform:mergeToolErrorPages	app-internal
 platform:nameEnvironmentOperation	app-internal
 platform:noPermalink	not-applicable undocumented
 platform:observeChatSessionBrowserOperation	app-internal
@@ -3651,6 +3660,7 @@ platform:platformRefusalHint	app-internal
 platform:projectResolutionError	app-internal
 platform:promoteImageOperation	app-internal
 platform:proposeEvalCaseOperation	app-internal
+platform:proposeEvalCasesOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
 platform:proposeFindingsOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented
@@ -3659,6 +3669,7 @@ platform:publishingPackEditsSchema	app-internal
 platform:readEvalRunDecisionSummary	not-applicable undocumented
 platform:readServerResourceOperation	app-internal
 platform:readServerSkillFileOperation	app-internal
+platform:readSessionForCase	app-internal
 platform:rebindStudyOperation	app-internal
 platform:rebindUserTestingScenarioOperation	not-applicable undocumented
 platform:recordDirectorySubmissionSnapshotOperation	app-internal
