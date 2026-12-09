@@ -26,10 +26,13 @@ import {
   defaultTaskPhases,
   serveExtensionTasksFixture,
   taskTool,
+  type ExtensionTasksFixtureOptions,
   type TaskPhase,
 } from "../support/extension-tasks-fixture.js";
 
 const ONE_REQUEST: MCPTasksCheckId = "tasks-input-request-key-one-request";
+/** Every input key check: the rows they share run once for each. */
+const INPUT_KEY_CHECKS = [ONE_REQUEST];
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -88,9 +91,11 @@ const neverAsks = (): TaskPhase[] => [WORKING, DONE];
 async function run(
   phases: TaskPhase[],
   checkIds: MCPTasksCheckId[],
-  overrides: Record<string, unknown> = {}
+  overrides: Record<string, unknown> = {},
+  options: ExtensionTasksFixtureOptions = {}
 ): Promise<Map<MCPTasksCheckId, MCPTasksCheckResult>> {
   const fixture = await serveExtensionTasksFixture({
+    ...options,
     tools: {
       [TASK_TOOL_NAME]: taskTool(phases),
       [SYNC_TOOL_NAME]: { mode: "sync", result: { content: [] } },
@@ -222,41 +227,6 @@ describe("tasks-input-request-key-one-request", () => {
     expect(entry?.details).toMatchObject({ key: "name", firstRequest: FIRST.name, laterRequest: OTHER.name });
   });
 
-  it("S1: is not applicable when the task never asks for input", async () => {
-    const entry = (await run(neverAsks(), [ONE_REQUEST])).get(ONE_REQUEST);
-    expect(grade(entry)).toBe("not-applicable");
-    expect(entry?.error?.message).toContain("never asked for input");
-  });
-
-  it("W1: could not run behind a login wall", async () => {
-    const result = await new MCPTasksConformanceTest({
-      url: await loginWall(),
-      mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
-      timeout: 5_000,
-      toolName: TASK_TOOL_NAME,
-      checkIds: [ONE_REQUEST],
-      __newChecks: true,
-    } as never).run();
-    expect(result.checks.map((entry) => [entry.id, grade(entry)])).toEqual([[ONE_REQUEST, "could-not-run"]]);
-    expect(result.checks[0]?.details).toMatchObject({ missingInput: "login" });
-  });
-
-  it("is not applicable behind a login wall when the run is pinned to a 2025 version", async () => {
-    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
-      const result = await new MCPTasksConformanceTest({
-        url: await loginWall(),
-        mcpProtocolVersion: version,
-        timeout: 5_000,
-        toolName: TASK_TOOL_NAME,
-        checkIds: [ONE_REQUEST, "tasks-ttl-shape"],
-        __newChecks: true,
-      } as never).run();
-      const grades = Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]));
-      // The older checks keep the suite's login verdict.
-      expect(grades, version).toEqual({ [ONE_REQUEST]: "not-applicable", "tasks-ttl-shape": "could-not-run" });
-    }
-  });
-
   it("also passes in a group that answers the request, and fails a new request under the answered key", async () => {
     const answers = { inputResponses: ANSWER };
     // This check sends no answers of its own; a check in its group may.
@@ -276,8 +246,46 @@ describe("tasks-input-request-key-one-request", () => {
     expect(entry?.error?.message).toContain("only one tasks/get answer");
   });
 
+});
+
+describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id) => {
+  it("S1: is not applicable when the task never asks for input", async () => {
+    const entry = (await run(neverAsks(), [id])).get(id);
+    expect(grade(entry)).toBe("not-applicable");
+    expect(entry?.error?.message).toContain("never asked for input");
+  });
+
+  it("W1: could not run behind a login wall", async () => {
+    const result = await new MCPTasksConformanceTest({
+      url: await loginWall(),
+      mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
+      timeout: 5_000,
+      toolName: TASK_TOOL_NAME,
+      checkIds: [id],
+      __newChecks: true,
+    } as never).run();
+    expect(result.checks.map((entry) => [entry.id, grade(entry)])).toEqual([[id, "could-not-run"]]);
+    expect(result.checks[0]?.details).toMatchObject({ missingInput: "login" });
+  });
+
+  it("is not applicable behind a login wall when the run is pinned to a 2025 version", async () => {
+    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+      const result = await new MCPTasksConformanceTest({
+        url: await loginWall(),
+        mcpProtocolVersion: version,
+        timeout: 5_000,
+        toolName: TASK_TOOL_NAME,
+        checkIds: [id, "tasks-ttl-shape"],
+        __newChecks: true,
+      } as never).run();
+      const grades = Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]));
+      // The older checks keep the suite's login verdict.
+      expect(grades, version).toEqual({ [id]: "not-applicable", "tasks-ttl-shape": "could-not-run" });
+    }
+  });
+
   it("could not run when the tool makes no task", async () => {
-    const entry = (await run(neverAsks(), [ONE_REQUEST], { toolName: SYNC_TOOL_NAME })).get(ONE_REQUEST);
+    const entry = (await run(neverAsks(), [id], { toolName: SYNC_TOOL_NAME })).get(id);
     expect(grade(entry)).toBe("could-not-run");
     expect(entry?.details).toMatchObject({ missingInput: "tasksProbe" });
   });
@@ -288,7 +296,7 @@ describe("tasks-input-request-key-one-request", () => {
       await runInputRequestKeyChecks({
         wire,
         createdTaskId: wire === "legacy" ? "task-1" : undefined,
-        selected: new Set([ONE_REQUEST]),
+        selected: new Set([id]),
         checks,
         sent: [],
         received: [],
@@ -306,9 +314,9 @@ describe("tasks-input-request-key-one-request", () => {
       toolName: SYNC_TOOL_NAME,
     } as never).run();
     expect(byDefault.checks.length).toBeGreaterThan(0);
-    expect(byDefault.checks.map((entry) => entry.id)).not.toContain(ONE_REQUEST);
+    expect(byDefault.checks.map((entry) => entry.id)).not.toContain(id);
     expect(
-      () => new MCPTasksConformanceTest({ ...config, checkIds: [ONE_REQUEST] } as never)
-    ).toThrow(`Unknown MCP Tasks conformance check id: ${ONE_REQUEST}`);
+      () => new MCPTasksConformanceTest({ ...config, checkIds: [id] } as never)
+    ).toThrow(`Unknown MCP Tasks conformance check id: ${id}`);
   });
 });
