@@ -309,9 +309,10 @@ export function SuiteRunReviewContent({
   );
   const disabledReason =
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
-  // The overview and preflight can format the reset countdown at different times.
-  const hasOtherBlocker =
-    blockedReason && !blockedReason.startsWith(OUT_OF_CREDITS_LABEL);
+  // The overview and preflight may see different credit states while loading.
+  const canRecoverCredits = blockedReason
+    ? blockedReason.startsWith(OUT_OF_CREDITS_LABEL)
+    : Boolean(scopedPreflight?.outOfCreditsReason);
   const launchBlocked =
     Boolean(disabledReason) ||
     matrix?.needsModelChoice === true ||
@@ -697,9 +698,8 @@ export function SuiteRunReviewContent({
               </p>
             )}
           <div className="flex flex-wrap gap-2">
-            {!hasOtherBlocker &&
-              scopedPreflight?.outOfCreditsReason &&
-              scopedPreflight.organizationId &&
+            {canRecoverCredits &&
+              scopedPreflight?.organizationId &&
               !starting && (
                 <CreditRecoveryButton
                   organizationId={scopedPreflight.organizationId}

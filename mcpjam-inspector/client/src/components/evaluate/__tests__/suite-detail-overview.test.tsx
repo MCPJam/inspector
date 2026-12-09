@@ -1729,6 +1729,51 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
     }
   });
 
+  it.each(["suite-page-header", "nav-suite-no-runs"])(
+    "opens the Run sheet from %s when the suite is already out of credits",
+    async (scope) => {
+      const user = userEvent.setup();
+      readRunPreflight.mockReturnValue({
+        disconnected: [],
+        removed: [],
+        refused: [],
+        disabledProviders: [],
+        organizationId: "org-eval",
+        serverName: (ref) => ref,
+      });
+      try {
+        renderSuitePage({
+          runs: [],
+          evalRunsDisabledReason: "Out of MCPJam credits · resets in 1h",
+        });
+
+        const run = within(screen.getByTestId(scope)).getByRole("button", {
+          name: "Run",
+        });
+        expect(run).toBeEnabled();
+        await user.click(run);
+        expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+        expect(
+          screen.getByRole("button", { name: "See credit options" }),
+        ).toBeVisible();
+      } finally {
+        readRunPreflight.mockReset();
+      }
+    },
+  );
+
+  it("keeps Run blocked while another run is in progress, even out of credits", () => {
+    renderSuitePage({
+      replayingRunId: "run-1",
+      evalRunsDisabledReason: "Out of MCPJam credits · resets in 1h",
+    });
+    expect(
+      within(screen.getByTestId("suite-page-header")).getByRole("button", {
+        name: "Run",
+      }),
+    ).toBeDisabled();
+  });
+
   it("offers credit recovery when the suite runs out of credits with the Run sheet open", async () => {
     const onRerun = vi.fn();
     const user = userEvent.setup();
