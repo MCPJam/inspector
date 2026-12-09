@@ -1,0 +1,36 @@
+import { Canvas, Meta } from "@storybook/addon-docs/blocks";
+import * as Stories from "./reasoning-block.stories";
+
+<Meta of={Stories} name="Overview" />
+
+# Reasoning block
+
+The thinking part of an assistant reply.
+
+**Use it** for model reasoning shown above an answer: summaries from OpenAI or
+Anthropic models, or a harness's plan.
+
+**Don't use it** for tool activity (use a tool call group) or for status the
+user has to act on.
+
+While the model thinks, the label shimmers and counts seconds, and the latest
+step blurs in underneath. When it finishes, the block folds to "Thought for
+7s". Opening it lists each step on a rail, titled when the model titled it.
+
+<Canvas of={Stories.Live} />
+
+In light and dark:
+
+<Canvas of={Stories.LightAndDark} />
+
+## Do's and Don'ts
+
+**Do**
+
+- Start the count when the first reasoning token arrives.
+- Keep it folded once done; the answer below is what the reader came for.
+
+**Don't**
+
+- Don't show raw, unsummarized chain of thought.
+- Don't keep a finished block open by default.

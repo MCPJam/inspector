@@ -1,0 +1,40 @@
+import { Canvas, Meta } from "@storybook/addon-docs/blocks";
+import * as Stories from "./tool-call-group.stories";
+
+<Meta of={Stories} name="Overview" />
+
+# Tool call group
+
+The tool calls of one assistant turn, folded into a single row: each tool's
+mark, what is happening now in plain words, and the total time.
+
+**Use it** when a turn makes two or more tool calls in a row, so the answer
+stays the first thing a reader sees.
+
+**Don't use it** for a single call that needs approval (use the approval card),
+for a call that renders an MCP App, or for errors that block the turn (use an
+ErrorCard).
+
+While a call runs, the row names it and its label shimmers. When the turn
+settles, the label swaps to the count and the time. A failed call is counted
+in the label and opens to its error.
+
+<Canvas of={Stories.Live} />
+
+In light and dark:
+
+<Canvas of={Stories.LightAndDark} />
+
+## Do's and Don'ts
+
+**Do**
+
+- Write each call as a short past-tense action on a named thing: "Read
+  ENG-412", not "get_issue".
+- Keep the raw tool name beside it, quieter, for people debugging a server.
+- Put input and output one click away, never open by default.
+
+**Don't**
+
+- Don't group calls across turns or around assistant text.
+- Don't animate rows that were already there; only new rows rise in.
