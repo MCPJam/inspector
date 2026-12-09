@@ -68,7 +68,8 @@ export const PAUSE_COPY: Record<
 > = {
   paused_quota:
     "Paused because the organization reached its eval iteration quota. Resume after the quota resets or upgrade the plan.",
-  paused_auth: "Scheduled runs lost access.",
+  paused_auth:
+    "Scheduled runs lost access. Select Resume to run the schedule with your access.",
   paused_failures:
     "Paused automatically after repeated consecutive failures. Fix the underlying issue, then resume.",
 };

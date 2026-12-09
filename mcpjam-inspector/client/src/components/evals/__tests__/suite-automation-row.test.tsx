@@ -185,6 +185,7 @@ describe("SuiteAutomationRow", () => {
     });
     expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
     expect(screen.queryByText(/select take over/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/ask someone who can edit this suite/i)).toBeInTheDocument();
   });
 
   it("shows only scheduled runs, and never paints an inconclusive one red", () => {
