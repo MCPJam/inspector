@@ -35,6 +35,8 @@ const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
     "Checks the states this task reaches; states it never reaches are not tested.",
   "tasks-update-ack-shape":
     "Choose a task that waits for input, then supply the answers below.",
+  "tasks-input-requests-complete":
+    "Choose a task that waits for input. No answers are sent.",
   "tasks-cancel-ack-shape":
     "Choose a task that stays running long enough to receive cancellation.",
   "tasks-undeclared-creation-refused":

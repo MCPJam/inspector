@@ -18,6 +18,8 @@ export interface TaskCheckContext {
   legacyCreatedTask?: Record<string, unknown>;
   finalTask?: Record<string, unknown>;
   createdTaskId?: string;
+  /** The decoded answer to the creation call, or the error it threw. */
+  creationResult?: unknown;
   noTask: (id: MCPTasksCheckId) => MCPTasksCheckResult;
   selected: Set<MCPTasksCheckId>;
   checks: MCPTasksCheckResult[];

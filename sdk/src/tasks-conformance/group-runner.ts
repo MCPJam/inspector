@@ -70,6 +70,7 @@ import {
   serverConfigForAnswers,
   taskInputAnswersFor,
 } from "./input-required-result.js";
+import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
 export class TaskGroupRunner extends TaskOperations {
@@ -760,6 +761,7 @@ export class TaskGroupRunner extends TaskOperations {
             inputSnapshots,
             repeatedInputKeys,
             createdTaskId,
+            creationResult,
             noTask,
             selected,
             checks,
@@ -882,15 +884,17 @@ export class TaskGroupRunner extends TaskOperations {
       // could not run — `incomplete`, not `failed`. Each one is reported, so
       // the run names what it was asked rather than one stand-in check.
       const results: MCPTasksCheckResult[] = isAuthorizationRefusal(error)
-        ? [...selected].map((id) =>
-            couldNotRun(
-              id,
-              AUTHORIZATION_REQUIRED_MESSAGE,
-              loginRequiredDetails(
-                error,
-                credentialsFromServerConfig(this.config.serverConfig)
+        ? [...selected].map(
+            (id) =>
+              notApplicableOnPinnedVersion(id, this.config.serverConfig) ??
+              couldNotRun(
+                id,
+                AUTHORIZATION_REQUIRED_MESSAGE,
+                loginRequiredDetails(
+                  error,
+                  credentialsFromServerConfig(this.config.serverConfig)
+                )
               )
-            )
           )
         : [...selected].map((id) =>
             failed(

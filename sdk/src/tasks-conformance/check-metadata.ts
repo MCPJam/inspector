@@ -73,6 +73,13 @@ export const CHECK_METADATA: Record<
     description:
       'tasks/update answering a task\'s input_required is acknowledged with an empty result carrying resultType "complete"; the task is not required to reach a terminal status afterwards.',
   },
+  "tasks-input-requests-complete": {
+    id: "tasks-input-requests-complete",
+    category: "lifecycle",
+    title: "Input Requests Listed While Waiting For Input",
+    description:
+      "A task that is waiting for input lists the requests it is waiting on. An input_required task with no inputRequests, or an empty one, fails.",
+  },
   "tasks-ttl-integer-shape": {
     id: "tasks-ttl-integer-shape",
     category: "lifecycle",
