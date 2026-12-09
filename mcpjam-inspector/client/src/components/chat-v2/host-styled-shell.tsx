@@ -34,6 +34,7 @@ export function HostStyledShell({
   children: ReactNode;
 }) {
   const preferenceTheme = usePreferencesStore((state) => state.themeMode);
+  const themePreset = usePreferencesStore((state) => state.themePreset);
   const effectiveTheme = themeMode ?? preferenceTheme;
   const hostStyle = hostSnapshot?.hostStyle ?? DEFAULT_HOST_STYLE.id;
 
@@ -61,6 +62,7 @@ export function HostStyledShell({
                     className,
                   )}
                   data-host-style={hostStyle}
+                  data-theme-preset={themePreset}
                   // Match the existing Playground shell's background resolution.
                   style={getScenarioShellStyle(hostStyle, effectiveTheme)}
                 >
