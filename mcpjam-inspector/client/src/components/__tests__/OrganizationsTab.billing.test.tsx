@@ -995,10 +995,12 @@ describe("OrganizationsTab billing", () => {
       "The prorated difference is added to your next invoice.",
     );
 
+    // Stripe adds the monthly-to-annual proration to the next invoice too.
     fireEvent.click(screen.getByTestId("plan-confirm-interval-annual"));
     expect(dialog).toHaveTextContent(
-      "The new plan is billed today, with credit for unused time on your current plan.",
+      "The prorated difference is added to your next invoice.",
     );
+    expect(dialog).not.toHaveTextContent("billed today");
     fireEvent.click(screen.getByTestId("plan-confirm-interval-monthly"));
 
     fireEvent.click(screen.getByTestId("plan-confirm-cta"));

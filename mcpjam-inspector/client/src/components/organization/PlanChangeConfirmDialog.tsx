@@ -43,9 +43,6 @@ interface PlanChangeConfirmDialogProps {
   /** Confirming updates the subscription in place, with no Stripe page after
    * this dialog. This is how an admin who is not an owner upgrades. */
   updatesInPlace?: boolean;
-  /** The subscription's interval today. Stripe invoices an interval change at
-   * once and adds a same-interval change to the next invoice. */
-  currentInterval?: BillingInterval | null;
   isStarting: boolean;
   onConfirm: () => void;
 }
@@ -104,7 +101,6 @@ export function PlanChangeConfirmDialog({
   seatQuantity,
   isNewSubscription,
   updatesInPlace = false,
-  currentInterval,
   isStarting,
   onConfirm,
 }: PlanChangeConfirmDialogProps) {
@@ -211,11 +207,9 @@ export function PlanChangeConfirmDialog({
             </p>
             {!isNewSubscription ? (
               <p className="text-xs text-muted-foreground">
-                {!updatesInPlace
-                  ? "Stripe prorates the change against your current subscription."
-                  : interval === currentInterval
-                    ? "The prorated difference is added to your next invoice."
-                    : "The new plan is billed today, with credit for unused time on your current plan."}
+                {updatesInPlace
+                  ? "The prorated difference is added to your next invoice."
+                  : "Stripe prorates the change against your current subscription."}
               </p>
             ) : null}
           </div>

@@ -547,7 +547,6 @@ export function useUpgradeCheckout({
           seatQuantity: billingStatus?.stripeSeatQuantity ?? null,
           isNewSubscription: false,
           updatesInPlace: true,
-          currentInterval: billingStatus?.billingInterval,
           isStarting: isStartingPlanChange,
         }
       : null;
