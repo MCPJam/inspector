@@ -5,13 +5,13 @@ import {
   type McpCallSpanFields,
 } from "@mcpjam/sdk";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
-import { clientDenialOf } from "@/shared/tool-approval";
 import { toolOrigin } from "@/shared/tool-origin";
 import {
   toolSkillSpanField,
   type ToolSkillSpanField,
 } from "@/shared/tool-skill";
 import { logger } from "../../utils/logger.js";
+import { emulatedApprovalTraceFields } from "../../utils/emulated-approval-trace.js";
 import { isMrtrSuspendedSignal } from "../../utils/mrtr-hosted-collector.js";
 import { isScopeStepUpSuspendSignal } from "../../utils/scope-step-up-continuation.js";
 import { readToolAuthChallenge } from "./tool-auth-challenges.js";
@@ -42,7 +42,7 @@ export type ToolSpanCall = {
 
 export type ToolSpanFields = McpCallSpanFields &
   ToolSkillSpanField &
-  Pick<EvalTraceSpan, "clientDenial">;
+  Pick<EvalTraceSpan, "clientDenial" | "clientRefused">;
 
 type ToolSpanFieldSource = (call: ToolSpanCall) => ToolSpanFields;
 
@@ -103,13 +103,6 @@ function toolCallSummaryFields(call: ToolSpanCall): ToolSpanFields {
   return rest;
 }
 
-/** MCPJam refused the call because no one could approve it. */
-function clientDenialField(call: ToolSpanCall): ToolSpanFields {
-  return clientDenialOf(call.outcome.result) === "refused"
-    ? { clientDenial: "refused" }
-    : {};
-}
-
 /** The call stopped here to wait for the user; its resume is another span. */
 function pausedField(call: ToolSpanCall): ToolSpanFields {
   const reason = pauseReasonOf(call.outcome.error);
@@ -123,7 +116,7 @@ export const TOOL_SPAN_FIELD_SOURCES: readonly ToolSpanFieldSource[] = [
   // The skill a skill tool addressed, and the server that served it.
   ({ tool, input }) => toolSkillSpanField(tool, input),
   toolCallSummaryFields,
-  clientDenialField,
+  ({ outcome }) => emulatedApprovalTraceFields(outcome.result),
 ];
 
 /** Never throws: a source that fails adds nothing, and the span is written. */

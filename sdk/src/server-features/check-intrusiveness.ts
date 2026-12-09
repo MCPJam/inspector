@@ -140,6 +140,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "progress-values-increase": "side-effecting",
   // Calls the same tool with a progress token (audit-23a).
   "progress-token-from-active-request": "side-effecting",
+  "progress-only-while-in-progress": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",
