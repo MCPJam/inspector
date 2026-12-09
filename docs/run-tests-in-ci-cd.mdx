@@ -24,9 +24,29 @@ icon: "circle-check"
 
 ## Before you start
 
-- Enable GitHub Actions for your repository.
+- GitHub Actions enabled for your repository.
+- For the server health, protocol, and MCP Apps checks: a deployed MCP server with an HTTPS endpoint that accepts unauthenticated requests.
+- For tool tests: Node.js 24 or later on your machine.
+- For hosted evals: an MCPJam account with a saved eval suite.
 
-For the server health, protocol, and MCP Apps checks, deploy an MCP server with an HTTPS endpoint that accepts unauthenticated requests.
+<Note>
+  The server health, protocol, MCP Apps, and hosted eval workflows test a server that is already deployed or saved in MCPJam, not the code in your pull request. Their results on a pull request describe that server. To test your pull request's code, use [Test MCP tool responses](#test-mcp-tool-responses) or [SDK evals in CI](/evaluate/run-evals-in-ci).
+</Note>
+
+### Run on push or on a schedule
+
+Each workflow below runs on pull requests. To also run one on each push to your default branch, on a timer, or both, add those triggers next to `pull_request`. Keep `pull_request` if you [require the job to pass](#block-merges-on-failure): without it the job never runs on a pull request's commits, and the pull request stays blocked.
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * *" # daily at 06:00 UTC
+```
+
+A `push` run starts right away and doesn't wait for a deploy to finish, so it can check the previous deployment. A scheduled run checks whatever is deployed at that time. To check each deployment once it finishes, trigger the workflow from your deploy job instead.
 
 ## Check server health
 
@@ -96,32 +116,11 @@ jobs:
 
 ## Test MCP tool responses
 
-1. Install the MCPJam SDK and the reference server with `npm install --save-dev @mcpjam/sdk @modelcontextprotocol/server-everything`.
-2. [Create the tool test](#create-the-tool-test).
-3. Add the test script with `npm pkg set 'scripts.test:mcp=node --test test/mcp-tools.test.mjs'`.
-4. Save this as `.github/workflows/mcpjam-tests.yml`.
+This test starts a reference MCP server, calls its `echo` tool, and checks the response.
 
-```yaml .github/workflows/mcpjam-tests.yml
-name: MCPJam tool tests
-on: pull_request
-permissions:
-  contents: read
-
-jobs:
-  mcp-tool-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - run: npm ci
-      - run: npm run test:mcp
-```
-
-### Create the tool test
-
-Save this as `test/mcp-tools.test.mjs`. The test starts a reference MCP server, calls its `echo` tool, and checks the response.
+1. If your repository has no `package.json`, run `npm init -y`.
+2. Install the MCPJam SDK and the reference server with `npm install --save-dev @mcpjam/sdk @modelcontextprotocol/server-everything`.
+3. Save this as `test/mcp-tools.test.mjs`:
 
 ```javascript test/mcp-tools.test.mjs
 import assert from "node:assert/strict";
@@ -148,30 +147,64 @@ test("echo returns the input message", async () => {
 });
 ```
 
-To test your own stdio server, replace the launch command and arguments, tool name, inputs, and expected response.
+4. Add the test script with `npm pkg set 'scripts.test:mcp=node --test test/mcp-tools.test.mjs'`.
+5. Run `npm run test:mcp`. The test passes.
+6. Save this as `.github/workflows/mcpjam-tests.yml`:
 
-Run `npm run test:mcp` locally, then commit the test file, `package.json`, and `package-lock.json` with the workflow.
+```yaml .github/workflows/mcpjam-tests.yml
+name: MCPJam tool tests
+on: pull_request
+permissions:
+  contents: read
+
+jobs:
+  mcp-tool-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run test:mcp
+```
+
+7. Commit the test file, `package.json`, `package-lock.json`, and the workflow.
+
+To test your own stdio server, change `command` and `args` to the command that starts your server, `"echo"` to your tool's name, `{ message: "works in CI" }` to its inputs, and the `assert.deepEqual` value to the response you expect.
 
 ## Run a hosted eval suite
 
+The workflow keeps one comment on the pull request and updates it on every push. The comment has a results table and links to the runs in MCPJam. The workflow run's **Summary** has the full report.
+
+<Warning>
+  Every run spends model tokens, paid from your organization's MCPJam credits or its configured provider keys. A workflow that runs on every pull request runs the suite on every push.
+</Warning>
+
 1. Sign in to [MCPJam](https://app.mcpjam.com).
-2. [Create and run an eval suite](/evaluate/run-your-first-eval).
-3. Open [API Keys](https://app.mcpjam.com/settings/api-keys) in MCPJam and click **Create API key**. Name the key, select the organization that owns your suite, and create and copy the key.
-4. In your GitHub repository, open **Settings**, then **Secrets and variables** → **Actions**. Click **New repository secret** and save the key as `MCPJAM_API_KEY`.
-5. Save this as `.github/workflows/mcpjam-evals.yml`. Replace the project and suite names with yours.
+2. [Create and run an eval suite](/evaluate/run-your-first-eval) if you don't have one. Note the project name and the suite name exactly as MCPJam shows them: the workflow finds the suite by name.
+3. Open [API Keys](https://app.mcpjam.com/settings/api-keys) in MCPJam and click **Create API key**.
+4. Name the key, for example `github-ci`. Select the organization that owns your suite, and choose how long the key lasts under **Expires after**.
+5. Create the key and copy it.
+6. In your GitHub repository, open **Settings**, then **Secrets and variables** → **Actions**. Click **New repository secret** and save the key as `MCPJAM_API_KEY`.
+7. Save this as `.github/workflows/mcpjam-evals.yml`. Replace `My project` and `My eval suite` with your names.
 
 ```yaml .github/workflows/mcpjam-evals.yml
 name: MCPJam hosted evals
 on: pull_request
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   mcp-evals:
+    # On pull requests, skip forks and Dependabot, which don't receive your secrets.
     if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]' &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.actor != 'dependabot[bot]' &&
+        github.event.pull_request.user.login != 'dependabot[bot]'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -180,13 +213,39 @@ jobs:
           api-key: ${{ secrets.MCPJAM_API_KEY }}
           project: "My project"
           suite: "My eval suite"
+          comment: true
 ```
+
+<Note>
+  This workflow adds a pull request comment. [Run evals in CI](/evaluate/run-evals-in-ci) covers gates and manual runs.
+
+  The key uses your permissions in that organization. If you lose access, or the key expires, the workflow fails with an authentication error. Create a new key and replace the `MCPJAM_API_KEY` secret.
+</Note>
 
 ## Run the workflow
 
 1. Commit the workflow and open a pull request from a branch in the repository.
 2. On the pull request, open **Checks** and select the job for the workflow you added.
-3. Open the job log to read the test results. For the health check, look for `"status": "ready"`. For hosted evals, open the workflow run’s **Summary** to review failed cases.
+3. Open the job log to read the test results. For the health check, the JSON output's `status` is `ready`; any other status fails the job. For hosted evals, open the workflow run’s **Summary** to review failed cases.
+
+<Check>
+  The job finished and its log shows results. A red job with test results means the setup works and a check failed. A red job with an authentication, connection, or `command not found` error means the setup needs fixing. For hosted evals, the workflow run's **Summary** lists each case. On a pull request run, the pull request also has one MCPJam comment with a results table; if there is no comment, check the job log for a permissions warning. Push and scheduled runs don't comment, so open **Actions** and the run's **Summary** instead.
+</Check>
+
+## Block merges on failure
+
+A failed job blocks a merge only when GitHub requires it. The job appears in GitHub's list only after the workflow has run once.
+
+1. In your repository, open **Settings** → **Branches** (or **Settings** → **Rules** → **Rulesets**).
+2. Add a rule for your default branch.
+3. Turn on **Require status checks to pass before merging** (in a ruleset, **Require status checks to pass**).
+4. Add the job name from the workflow you added, for example `mcp-evals`.
+
+The hosted eval workflow skips pull requests from forks and from Dependabot, because they don't receive your secrets. GitHub counts a skipped required job as passing, so those pull requests can merge without running evals. Review those pull requests by hand, or run the evals on a branch in your repository before merging.
+
+<Warning>
+  A branch in your repository that contains a fork's changes runs that code with your repository's secrets, including `MCPJAM_API_KEY`. The pull request can change `package.json`, install scripts, the workflow file or the eval files. Review those changes before you push the branch.
+</Warning>
 
 ## Good to know
 
