@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "fs";
 import { join, relative, resolve, sep } from "path";
 import { fileURLToPath } from "url";
+import ts from "typescript";
 
 /**
  * Ratchet for PLB-506: every MCPJam account sign-in starts through
@@ -13,17 +14,23 @@ import { fileURLToPath } from "url";
  * (`@/hooks/use-inspector-auth`) instead of AuthKit's `useAuth`.
  *
  * It reads one file at a time and trusts allow-listed files whole, so an
- * AuthKit `useAuth()` result passed to another file, a new `signIn` call
- * inside an allow-listed file, or a name that one file takes from both hooks,
- * gets past it.
+ * AuthKit `useAuth()` result passed to another file or a new `signIn` call
+ * inside an allow-listed file gets past it.
  */
 
 const CLIENT_SRC = resolve(fileURLToPath(import.meta.url), "../../..");
 
 const AUTHKIT_IMPORT =
   /(?:from\s+|import\(\s*)["']@workos-inc\/authkit-(?:react|js)["']/;
-const AUTH_START =
-  /\b(?:signIn|signUp|switchToOrganization|getSignInUrl|getSignUpUrl)\b/;
+const AUTH_START_NAMES = new Set([
+  "signIn",
+  "signUp",
+  "switchToOrganization",
+  "getSignInUrl",
+  "getSignUpUrl",
+]);
+/** Methods that `useInspectorAuth()` wraps behind the HTTP guard. */
+const GUARDED_HOOK_METHODS = new Set(["signIn", "signUp"]);
 /** AuthKit entry points that also hash, and that the guarded hook does not wrap. */
 const UNWRAPPED_AUTH_START =
   /\b(?:switchToOrganization|getSignInUrl|getSignUpUrl)\b/;
@@ -34,21 +41,117 @@ const ALLOWED = new Set([
   "hooks/usePluginServerSignIn.ts",
 ]);
 
-/** Names destructured from `useInspectorAuth()` start sign-in through the guard. */
-const GUARDED_DESTRUCTURE = /\{([^{}]*)\}\s*=\s*useInspectorAuth\(\)/g;
-const COMMENT = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm;
+function isUseInspectorAuthCall(expr: ts.Expression | undefined): boolean {
+  return (
+    expr !== undefined &&
+    ts.isCallExpression(expr) &&
+    ts.isIdentifier(expr.expression) &&
+    expr.expression.text === "useInspectorAuth"
+  );
+}
+
+function isScopeBoundary(node: ts.Node): boolean {
+  return (
+    ts.isBlock(node) ||
+    ts.isFunctionLike(node) ||
+    ts.isCaseBlock(node) ||
+    ts.isForStatement(node) ||
+    ts.isForInStatement(node) ||
+    ts.isForOfStatement(node) ||
+    ts.isCatchClause(node)
+  );
+}
 
 function startsAuthUnguarded(source: string): boolean {
   if (!AUTHKIT_IMPORT.test(source)) return false;
-  let code = source.replace(COMMENT, "");
-  const guarded = [...code.matchAll(GUARDED_DESTRUCTURE)]
-    .flatMap(([, names]) => names.split(",").map((name) => name.trim()))
-    .filter((name) => /^\w+$/.test(name));
-  code = code.replace(GUARDED_DESTRUCTURE, "");
-  for (const name of guarded) {
-    code = code.replace(new RegExp(`(?<![.\\w])${name}\\b`, "g"), "");
-  }
-  return AUTH_START.test(code);
+
+  const sf = ts.createSourceFile(
+    "file.tsx",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+
+  // Stack of lexical scopes: true = bound from useInspectorAuth(), false = other binding.
+  const scopes: Map<string, boolean>[] = [new Map()];
+  let unguarded = false;
+
+  const isGuarded = (name: string): boolean => {
+    for (let i = scopes.length - 1; i >= 0; i--) {
+      const value = scopes[i].get(name);
+      if (value !== undefined) return value;
+    }
+    return false;
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (unguarded) return;
+
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isObjectBindingPattern(node.name) &&
+      isUseInspectorAuthCall(node.initializer)
+    ) {
+      const currentScope = scopes[scopes.length - 1];
+      for (const element of node.name.elements) {
+        const propName = element.propertyName
+          ? ts.isIdentifier(element.propertyName)
+            ? element.propertyName.text
+            : undefined
+          : ts.isIdentifier(element.name)
+            ? element.name.text
+            : undefined;
+        const localName = ts.isIdentifier(element.name)
+          ? element.name.text
+          : undefined;
+
+        if (propName && GUARDED_HOOK_METHODS.has(propName) && localName) {
+          currentScope.set(localName, true);
+          if (element.initializer) visit(element.initializer);
+        } else {
+          visit(element);
+        }
+      }
+      if (node.initializer) visit(node.initializer);
+      return;
+    }
+
+    if (ts.isIdentifier(node) && AUTH_START_NAMES.has(node.text)) {
+      const parent = node.parent;
+      const isPropertyAccessName =
+        ts.isPropertyAccessExpression(parent) && parent.name === node;
+      const isDeclarationName =
+        (ts.isBindingElement(parent) &&
+          (parent.name === node || parent.propertyName === node)) ||
+        (ts.isVariableDeclaration(parent) && parent.name === node) ||
+        (ts.isParameter(parent) && parent.name === node) ||
+        (ts.isFunctionDeclaration(parent) && parent.name === node) ||
+        (ts.isImportSpecifier(parent) &&
+          (parent.name === node || parent.propertyName === node));
+
+      if (isDeclarationName) {
+        scopes[scopes.length - 1].set(node.text, false);
+      }
+
+      if (isPropertyAccessName || isDeclarationName || !isGuarded(node.text)) {
+        unguarded = true;
+        return;
+      }
+    }
+
+    if (isScopeBoundary(node)) {
+      scopes.push(new Map());
+      ts.forEachChild(node, visit);
+      scopes.pop();
+      return;
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  ts.forEachChild(sf, visit);
+  return unguarded;
 }
 
 function sourceFiles(dir: string): string[] {
@@ -104,6 +207,7 @@ describe("WorkOS sign-in guard ratchet (PLB-506)", () => {
       'const { createClient } = await import("@workos-inc/authkit-js");\nawait (await createClient(id)).signIn();',
       'import { useAuth } from "@workos-inc/authkit-react";\nconst { signUp } = useInspectorAuth();\nconst { signIn } = useAuth();\nsignIn();',
       'import { useAuth } from "@workos-inc/authkit-react";\nconst { signIn } = useInspectorAuth();\nconst auth = useAuth();\nauth.signIn();',
+      'import { useAuth } from "@workos-inc/authkit-react";\nfunction Guarded() {\n  const { signIn } = useInspectorAuth();\n  return useCallback(() => signIn(), [signIn]);\n}\nfunction Unguarded() {\n  const { signIn } = useAuth();\n  return signIn();\n}',
     ]) {
       expect(startsAuthUnguarded(sample), sample).toBe(true);
     }
