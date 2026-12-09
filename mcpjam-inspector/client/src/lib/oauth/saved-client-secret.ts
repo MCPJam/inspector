@@ -4,8 +4,9 @@ import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-ap
 import { WebApiError } from "@/lib/apis/web/base";
 import { credentialRefusalMessage } from "@/lib/credential-refusal";
 
-const CREATOR_ONLY_SECRET_MESSAGE =
-  "Only the user who added this server can reveal its client secret.";
+// Older backends return prose instead of a structured error code.
+const LEGACY_CREATOR_ONLY_SECRET_ERROR =
+  /^Only the user who added this server can reveal its client secret\.$/;
 
 export function savedClientSecretCheckError(
   error: unknown,
@@ -14,7 +15,7 @@ export function savedClientSecretCheckError(
   if (error instanceof WebApiError) {
     if (
       error.code === "not_server_creator" ||
-      error.code === CREATOR_ONLY_SECRET_MESSAGE
+      LEGACY_CREATOR_ONLY_SECRET_ERROR.test(error.code)
     ) {
       return new Error(
         "Only the user who added this server can use its saved secret in OAuth checks. Enter test client credentials to continue.",
