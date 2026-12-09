@@ -148,16 +148,32 @@ export async function runTokenAudienceCheck(
     prmResource: input.state.resourceMetadata?.resource,
     resolved: input.state.resourceIndicator,
   });
-  const restore = await input.trackedRequest(
-    refreshRequest(input, refreshToken, ownResource)
-  );
+  let restore: Awaited<ReturnType<TrackedRequestFn>>;
+  try {
+    restore = await input.trackedRequest(
+      refreshRequest(input, refreshToken, ownResource)
+    );
+  } catch {
+    // The row is already graded; the run keeps the probe's refresh token.
+    input.config.signal?.throwIfAborted();
+    return outcome;
+  }
   const body = record(restore.body);
-  if (!restore.ok || typeof body?.access_token !== "string") return outcome;
+  const rotated =
+    typeof body?.refresh_token === "string" && body.refresh_token
+      ? { ...outcome, rotatedRefreshToken: body.refresh_token }
+      : outcome;
+  if (
+    !restore.ok ||
+    typeof body?.access_token !== "string" ||
+    readTokenAudience(body.access_token)?.some(
+      (value) => value === FOREIGN_RESOURCE
+    )
+  ) {
+    return rotated;
+  }
   return {
-    ...outcome,
-    ...(typeof body.refresh_token === "string" && body.refresh_token
-      ? { rotatedRefreshToken: body.refresh_token }
-      : {}),
+    ...rotated,
     restoredTokens: {
       accessToken: body.access_token,
       tokenType:

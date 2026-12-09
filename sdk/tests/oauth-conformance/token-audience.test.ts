@@ -308,7 +308,59 @@ describe("runTokenAudienceCheck", () => {
     });
     // The foreign refresh, then the refresh that restores this server's tokens.
     expect(request).toHaveBeenCalledTimes(2);
-    expect(outcome.restoredTokens).toBeDefined();
+  });
+
+  describe("restoring this server's tokens", () => {
+    const jwt = (claims: object) =>
+      `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.`;
+    const answer = (body: Record<string, unknown>, ok = true) => ({
+      status: ok ? 200 : 400,
+      statusText: "",
+      headers: {},
+      body,
+      ok,
+    });
+    // The probe's refresh gets a token it won't send, so the next request
+    // is the restoring refresh.
+    const probeAnswer = answer({
+      access_token: jwt({ aud: [] }),
+      refresh_token: "probe-rotated",
+    });
+
+    it("keeps the probe's refresh token when the restore gets no answer", async () => {
+      const request = vi
+        .fn<TrackedRequestFn>()
+        .mockResolvedValueOnce(probeAnswer)
+        .mockRejectedValueOnce(new Error("timed out"));
+      const { outcome } = await check({}, "2025-11-25", request);
+      expect(outcome.rotatedRefreshToken).toBe("probe-rotated");
+      expect(outcome.restoredTokens).toBeUndefined();
+    });
+
+    it("keeps a rotated refresh token when the restore has no access token", async () => {
+      const request = vi
+        .fn<TrackedRequestFn>()
+        .mockResolvedValueOnce(probeAnswer)
+        .mockResolvedValueOnce(answer({ refresh_token: "restore-rotated" }));
+      const { outcome } = await check({}, "2025-11-25", request);
+      expect(outcome.rotatedRefreshToken).toBe("restore-rotated");
+      expect(outcome.restoredTokens).toBeUndefined();
+    });
+
+    it("never keeps a restored token issued for the other server", async () => {
+      const request = vi
+        .fn<TrackedRequestFn>()
+        .mockResolvedValueOnce(probeAnswer)
+        .mockResolvedValueOnce(
+          answer({
+            access_token: jwt({ aud: FOREIGN_RESOURCE }),
+            refresh_token: "restore-rotated",
+          })
+        );
+      const { outcome } = await check({}, "2025-11-25", request);
+      expect(outcome.rotatedRefreshToken).toBe("restore-rotated");
+      expect(outcome.restoredTokens).toBeUndefined();
+    });
   });
 
   it("not applicable on 2025-03-26, which has no such rule", async () => {
