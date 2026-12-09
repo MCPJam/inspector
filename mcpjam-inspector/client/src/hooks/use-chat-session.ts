@@ -173,6 +173,7 @@ import {
   GUEST_LOCKED_MODEL_REASON,
   OUT_OF_CREDITS_MODEL_REASON,
   composeAvailableModels,
+  orgKeysDisallowedRow,
 } from "@/components/chat-v2/shared/available-models";
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import {
@@ -3589,24 +3590,33 @@ export function useChatSession(
     (!initialModelId && !environmentModel ? sharedLead : undefined);
   const isUsingOpenCodeDefault = useOpenCodeDefault && !savedSelection && !initialModelId && !environmentModel;
   const selectedModel = useMemo<ModelDefinition>(() => {
+    const lockedModel = (id: string) => {
+      const model = createLockedInitialModel(id);
+      return requireOrgKeys && !isRuntimeAccountModel(id) && !isClaudeWebModelId(id)
+        ? orgKeysDisallowedRow(model)
+        : model;
+    };
     if (savedSelection) {
       const candidates = initialModelId
         ? availableModels.filter((row) => String(row.id) === initialModelId &&
             (!pinnedModelProvider || row.provider === pinnedModelProvider))
         : availableModels;
-      return resolveCompareSelectionRow(savedSelection, candidates, hostedOrgModelConfig) ??
-        { ...createLockedInitialModel(savedSelection.modelId), disabledReason: "The saved model or connection is unavailable. Choose a model again." };
+      const resolved = resolveCompareSelectionRow(savedSelection, candidates, hostedOrgModelConfig);
+      if (resolved) return resolved;
+      return requireOrgKeys && savedSelection.source !== "org"
+        ? lockedModel(savedSelection.modelId)
+        : { ...createLockedInitialModel(savedSelection.modelId), disabledReason: "The saved model or connection is unavailable. Choose a model again." };
     }
     if (environmentModel?.modelId) {
       return resolveModelSelection(availableModels, environmentModel.modelId, null) ??
-        createLockedInitialModel(environmentModel.modelId);
+        lockedModel(environmentModel.modelId);
     }
     const fallback =
       harnessFallback ??
       // A harness host lists the rows it can't run, disabled; none is a
       // default.
       getDefaultModel(
-        selectableModels.length > 0 || harnessId
+        selectableModels.length > 0 || harnessId || requireOrgKeys
           ? selectableModels
           : availableModels,
       ) ??
@@ -3652,7 +3662,7 @@ export function useChatSession(
     if (initialModelId) {
       return (
         resolveAvailableModel(initialModelId) ??
-        createLockedInitialModel(initialModelId)
+        lockedModel(initialModelId)
       );
     }
     if (environmentModel || !selectedModelId || useOpenCodeDefault) return fallback;

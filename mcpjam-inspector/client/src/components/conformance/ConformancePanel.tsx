@@ -34,6 +34,7 @@ import {
 import {
   APPS_CATALOG,
   OAUTH_CATALOG,
+  OAUTH_UNSCORED_CATALOG,
   protocolCatalog,
   shownTasksCatalog,
   useTasksUpdateCheckEnabled,
@@ -764,7 +765,12 @@ export function ConformanceContent({
                           <OAuthStepRow
                             key={`${runVersion}-${step.step}`}
                             step={step}
-                            pending={oauthUnscored.includes(step.step)}
+                            pending={
+                              oauthUnscored.includes(step.step) ||
+                              OAUTH_UNSCORED_CATALOG.some(
+                                ({ id }) => id === step.step,
+                              )
+                            }
                           />
                         ))}
                       </div>
