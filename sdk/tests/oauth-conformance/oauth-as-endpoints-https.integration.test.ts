@@ -14,12 +14,11 @@ import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
 /** audit-106 (#8941) is always unscored, so its row adds one pending. */
 function auditPending(result: { steps: Array<{ step: string }> }): number {
   return result.steps.some(
-    ({ step }) => step === "oauth_token_validated_before_processing",
+    ({ step }) => step === "oauth_token_validated_before_processing"
   )
     ? 1
     : 0;
 }
-
 
 const CHECK = "oauth_as_endpoints_https";
 const METADATA = "/.well-known/oauth-authorization-server";
@@ -232,7 +231,9 @@ describe("S573: authorization server endpoints use HTTPS", () => {
       status: "skipped",
       skipReason: "could-not-run",
     });
-    expect(toConformanceReport(result).score?.pending).toBe(auditPending(result));
+    expect(toConformanceReport(result).score?.pending).toBe(
+      auditPending(result)
+    );
   });
 
   it("fails for an unused HTTP endpoint even when sign-in fails later", async () => {

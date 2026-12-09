@@ -14,7 +14,9 @@ const httpsFailure: StepResult = {
   durationMs: 0,
   logs: [],
   httpAttempts: [],
-  error: { message: "These authorization server URLs must use HTTPS: jwks_uri." },
+  error: {
+    message: "These authorization server URLs must use HTTPS: jwks_uri.",
+  },
 };
 
 /**
@@ -322,7 +324,7 @@ describe("OAuth conformance suite human formatter", () => {
     const singleOutput = formatOAuthConformanceHuman(flow);
     expect(singleOutput).toContain("OAuth conformance: PASSED");
     expect(singleOutput).toContain(
-      "Steps: 0 passed steps, 0 failed steps, 0 skipped steps, 1 unscored failure",
+      "Steps: 0 passed steps, 0 failed steps, 0 skipped steps, 1 unscored failure"
     );
     expect(singleOutput).not.toContain("\nFailure\n");
     expect(singleOutput).toContain("\nUnscored failures\n");
@@ -332,7 +334,7 @@ describe("OAuth conformance suite human formatter", () => {
     expect(suiteOutput).toContain("OAuth conformance suite: PASSED");
     expect(suiteOutput).toContain("PASS DCR");
     expect(suiteOutput).toContain(
-      `Unscored failures\n[DCR] ${httpsFailure.title}: ${httpsFailure.error!.message}`,
+      `Unscored failures\n[DCR] ${httpsFailure.title}: ${httpsFailure.error!.message}`
     );
   });
 
@@ -363,10 +365,12 @@ describe("OAuth conformance suite human formatter", () => {
     };
 
     expect(formatOAuthConformanceHuman(flow)).toContain(
-      "\nFailure\nStep: verify_list_tools",
+      "\nFailure\nStep: verify_list_tools"
     );
     const output = formatOAuthConformanceSuiteHuman(suite);
-    expect(output).toContain("\nFailure details\n\n[DCR]\nStep: verify_list_tools");
+    expect(output).toContain(
+      "\nFailure details\n\n[DCR]\nStep: verify_list_tools"
+    );
     expect(output).toContain("Error: MCP server closed connection");
     expect(output).toContain("\nUnscored failures\n");
     expect(output).not.toContain("Step: oauth_as_endpoints_https");

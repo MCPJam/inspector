@@ -461,9 +461,13 @@ export function scoreFromOAuthResult(
       id: step.step,
       status: step.status,
       ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-      ...(step.error?.message ? { error: { message: step.error.message } } : {}),
+      ...(step.error?.message
+        ? { error: { message: step.error.message } }
+        : {}),
     }))
-    .filter((check) => !isUnrunCheck(check) || !isAlwaysUnscoredOAuthStep(check.id));
+    .filter(
+      (check) => !isUnrunCheck(check) || !isAlwaysUnscoredOAuthStep(check.id)
+    );
   return computeConformanceScore(
     checks,
     // The typed advice channel, read like the protocol suite's readiness.

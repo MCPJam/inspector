@@ -238,7 +238,9 @@ async function parseErrorResponse(response: Response): Promise<Error> {
       `HTTP ${response.status}: OAuth request failed`;
     return new OAuthResponseError(message, parsed.error, parsed.error_uri);
   } catch (error) {
-    return new Error(`HTTP ${response.status}: Invalid OAuth error response: ${body}`);
+    return new Error(
+      `HTTP ${response.status}: Invalid OAuth error response: ${body}`
+    );
   }
 }
 

@@ -187,9 +187,9 @@ export const CONFORMANCE_CHECK_METADATA: Record<
 
 export const OAUTH_PENDING_CHECK_IDS: ReadonlySet<OAuthConformanceCheckId> =
   new Set(
-    (Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]).filter(
-      (id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
-    ),
+    (
+      Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
+    ).filter((id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored)
   );
 
 /**

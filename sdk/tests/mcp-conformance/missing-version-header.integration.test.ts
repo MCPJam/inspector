@@ -56,7 +56,10 @@ interface FakeServerOptions {
   protocolVersion?: string;
   customHeaders?: Record<string, string>;
   /** What the run picks. Defaults to only this check and no advice. */
-  select?: Pick<MCPConformanceConfig, "checkIds" | "categories" | "readinessIds">;
+  select?: Pick<
+    MCPConformanceConfig,
+    "checkIds" | "categories" | "readinessIds"
+  >;
 }
 
 const verdict = (check: MCPCheckResult) =>

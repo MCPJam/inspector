@@ -727,9 +727,9 @@ function createOAuthReport(
   result: OAuthConformanceResult | OAuthConformanceSuiteResult,
   options?: OAuthReportOptions
 ): ConformanceReport {
-  const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds).filter(
-    (id) => !isAlwaysUnscoredOAuthStep(id)
-  );
+  const unscoredCheckIds = scorableOAuthIds(
+    options?.oauthUnscoredCheckIds
+  ).filter((id) => !isAlwaysUnscoredOAuthStep(id));
   const unscoredIds = new Set(unscoredCheckIds);
   const filtered = unscoredCheckIds.length > 0;
   unscoredIds.add(OAUTH_TOKEN_VALIDATION_CHECK_ID);

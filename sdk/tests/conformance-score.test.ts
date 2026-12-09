@@ -810,7 +810,9 @@ describe("suite adapters", () => {
         pending ? true : undefined
       );
       if (pending) {
-        expect(describeConformanceScore(score)).toContain("1 pending (unscored)");
+        expect(describeConformanceScore(score)).toContain(
+          "1 pending (unscored)"
+        );
       }
     }
   );

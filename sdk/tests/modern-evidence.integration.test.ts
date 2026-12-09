@@ -29,7 +29,9 @@ describe("modern-era (2026-07-28) wire evidence", () => {
     manager = undefined;
   });
 
-  async function connectModern(options?: Parameters<typeof serveMultiPageFixtureOnPort>[0]) {
+  async function connectModern(
+    options?: Parameters<typeof serveMultiPageFixtureOnPort>[0]
+  ) {
     served = await serveMultiPageFixtureOnPort(options);
     manager = new MCPClientManager();
     await manager.connectToServer("fixture", {

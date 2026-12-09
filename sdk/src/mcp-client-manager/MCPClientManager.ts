@@ -1633,10 +1633,14 @@ export class MCPClientManager {
                 );
               const toolArgs = (args ?? {}) as ExecuteToolArguments;
               // A wire timeout cancels the request, even when its signal is withheld.
-              const toolCallTimeoutMs = requestOptions?.timeout === undefined
-                ? options.toolCallTimeoutForServer?.(id)
-                : undefined;
-              const toolRequest = { request: requestOptions, toolCallTimeoutMs };
+              const toolCallTimeoutMs =
+                requestOptions?.timeout === undefined
+                  ? options.toolCallTimeoutForServer?.(id)
+                  : undefined;
+              const toolRequest = {
+                request: requestOptions,
+                toolCallTimeoutMs,
+              };
               // Request `_meta` the host attached to this call, if any.
               const metadata = toolCallMetadataOf(callOptions);
               const call = {

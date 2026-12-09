@@ -844,7 +844,11 @@ describe("picking advice with readinessIds", () => {
       seen.requests += 1;
       // A discover result with no server identity, so that advice warns.
       return new Response(
-        JSON.stringify({ jsonrpc: "2.0", id: 9402, result: { capabilities: {} } }),
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 9402,
+          result: { capabilities: {} },
+        }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
     }) as unknown as typeof fetch;

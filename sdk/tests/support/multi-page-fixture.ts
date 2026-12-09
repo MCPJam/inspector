@@ -331,7 +331,9 @@ export function buildMultiPageFixtureServer(
       }
       if (options.holdToolsList) await untilAborted(ctx.mcpReq.signal);
       if (options.toolsListDelayMs !== undefined) {
-        await new Promise((resolve) => setTimeout(resolve, options.toolsListDelayMs));
+        await new Promise((resolve) =>
+          setTimeout(resolve, options.toolsListDelayMs)
+        );
       }
       const cursor = request?.params?.cursor;
       if (cursor === undefined) listings.walks += 1;

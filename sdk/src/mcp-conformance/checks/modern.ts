@@ -3987,8 +3987,10 @@ async function runModernCheck(
       return await runMissingMethodHeaderCheck(ctx);
     case "modern-missing-version-header-rejected":
       // A probe with no answer saw no refusal and no result: no failure.
-      return await couldNotRunOnTimeout(MODERN_CHECK_METADATA[id], ctx.config, () =>
-        runMissingVersionHeaderCheck(ctx, state)
+      return await couldNotRunOnTimeout(
+        MODERN_CHECK_METADATA[id],
+        ctx.config,
+        () => runMissingVersionHeaderCheck(ctx, state)
       );
     case "modern-header-names-case-insensitive":
       return await runHeaderCaseInsensitivityCheck(ctx);
