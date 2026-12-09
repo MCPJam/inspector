@@ -2979,9 +2979,7 @@ export function ServersRedirectRoute() {
 
 export function HomeRoute() {
   const {
-    activeProject,
     activeProjectId,
-    convexProjectId,
     homeOrganizationId,
     isHomeContextResolving,
   } = useAppRouteContext();
@@ -2992,13 +2990,6 @@ export function HomeRoute() {
       // App). Null → the welcome "Get started" state.
       organizationId={homeOrganizationId ?? null}
       projectId={activeProjectId ?? null}
-      shareTarget={
-        activeProject && {
-          projectId: convexProjectId,
-          resourceName: activeProject.name,
-          path: routePaths.home,
-        }
-      }
       isContextLoading={isHomeContextResolving}
     />
   );
@@ -3743,6 +3734,7 @@ export default function App() {
     reconnectServerWithResult,
     reconnectServerForClientSwitch,
     ensureServersReady,
+    signInToMock,
     ensureHostedServerIdsForNames,
     isConnectionPreflightPending,
     syncAgentStatus,
@@ -6947,6 +6939,7 @@ export default function App() {
         <ServerActionsProvider
           actions={{
             ensureServersReady,
+            signInToMock,
             ensureHostedServerIdsForNames,
             runtimeDisconnectServer: handleRuntimeDisconnect,
             reconnectServer: reconnectServerForClientSwitch,

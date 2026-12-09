@@ -252,6 +252,7 @@ import { initXAAIdpKeyPair, setXaaIdpLogger } from "@mcpjam/sdk";
 import { buildHealthMeta } from "./utils/health-payload.js";
 import { injectDocumentConfigScripts } from "./utils/document-head-scripts.js";
 import { createWebReconnectRoutes } from "./services/web-clients/recovery/reconnect-route.js";
+import { mountMockAuthEndpoints } from "./routes/web/mock-auth.js";
 
 // Utility function to extract MCP server config from environment variables
 function getMCPConfigFromEnv() {
@@ -494,6 +495,9 @@ mountLocalSandboxViewHost(app);
 // stops after `initialize` when the app's own headers ride along, so this
 // answers before the global middleware too.
 mountInspectorWebConnectors(app);
+// A mock's sign-in endpoints and discovery documents, ahead of request logging
+// and the origin check: their bodies carry codes and tokens. Mirror in server/app.ts.
+mountMockAuthEndpoints(app);
 
 // Middleware to inject client manager into context
 app.use("*", async (c, next) => {

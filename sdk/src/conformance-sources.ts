@@ -63,14 +63,17 @@ export const PROTOCOL_CHECK_SOURCES = {
   ping: { legacy: `${LEGACY_SPEC}/basic/utilities/ping` },
   "meta-key-prefix-format": bothEras("/basic#_meta"),
   "meta-key-prefix-label-edges": bothEras("/basic/index#_meta"),
+  "meta-key-prefix-label-chars": bothEras("/basic/index#_meta"),
   "logging-set-level": { legacy: `${LEGACY_SPEC}/server/utilities/logging` },
   "logging-capability-declared": bothEras("/server/utilities/logging"),
   "completion-complete": bothEras("/server/utilities/completion"),
   "completions-capability-declared": bothEras("/server/utilities/completion"),
+  "messages-utf8-encoded": bothEras("/basic/transports"),
   "capabilities-consistent": {
     legacy: `${LEGACY_SPEC}/basic/lifecycle#capability-negotiation`,
     modern: `${MODERN_SPEC}/server/discover`,
   },
+  "meta-key-name-edges": bothEras("/basic/index#_meta"),
   "tools-list": bothEras("/server/tools#listing-tools"),
   "tools-input-schemas-valid": bothEras("/server/tools#tool"),
   "tools-x-mcp-header-declarations-valid": {
@@ -168,6 +171,12 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-name-header-mismatch": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
   },
+  "modern-param-header-base64-decoded": {
+    modern: `${MODERN_STREAMABLE_HTTP}#value-encoding`,
+  },
+  "modern-param-header-mismatch": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
@@ -180,6 +189,10 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/basic/patterns/progress#progress-flow`,
   },
   "progress-token-from-active-request": {
+    legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
+    modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
+  },
+  "progress-only-while-in-progress": {
     legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
     modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
   },
@@ -196,6 +209,12 @@ export const PROTOCOL_CHECK_SOURCES = {
     modern: `${MODERN_SPEC}/basic/index#error-codes`,
   },
   "modern-input-requests-known-kinds": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
+  },
+  "modern-server-requests-use-mrtr": {
+    modern: `${MODERN_SPEC}/basic/patterns/mrtr`,
+  },
+  "modern-input-request-keys-unique": {
     modern: `${MODERN_SPEC}/basic/patterns/mrtr#server-requirements-basic-workflow`,
   },
   "modern-removed-methods-not-found": {
@@ -220,6 +239,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "modern-subscription-filter-and-tagging": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#notification-filter`,
+  },
+  "modern-no-requests-on-listen-stream": {
+    modern: `${MODERN_STREAMABLE_HTTP}#receiving-messages`,
   },
   "wire-schema-valid": bothEras("/schema"),
 } as const satisfies Record<MCPCheckId, ConformanceCheckSource>;
@@ -310,6 +332,10 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_invalid_token: {
     legacy: `${LEGACY_AUTHORIZATION}#token-handling`,
     modern: `${MODERN_AUTHORIZATION}#token-handling`,
+  },
+  oauth_token_validated_before_processing: {
+    legacy: `${LEGACY_AUTHORIZATION}#access-token-privilege-restriction`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#access-token-privilege-restriction`,
   },
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),

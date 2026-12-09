@@ -143,6 +143,7 @@ import { createComputerUploadHandler } from "./routes/web/computer-upload.js";
 import { buildHealthMeta } from "./utils/health-payload.js";
 import { injectDocumentConfigScripts } from "./utils/document-head-scripts.js";
 import { createWebReconnectRoutes } from "./services/web-clients/recovery/reconnect-route.js";
+import { mountMockAuthEndpoints } from "./routes/web/mock-auth.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -296,6 +297,9 @@ export async function createHonoApp() {
   // Claude web and ChatGPT web reach the project's server here, before the
   // global middleware too. Mirror of the mount in server/index.ts.
   mountInspectorWebConnectors(app);
+  // A mock's sign-in endpoints and discovery documents, ahead of request logging
+  // and the origin check: their bodies carry codes and tokens. Mirror in server/index.ts.
+  mountMockAuthEndpoints(app);
 
   // Middleware to inject the client manager into context
   app.use("*", async (c, next) => {

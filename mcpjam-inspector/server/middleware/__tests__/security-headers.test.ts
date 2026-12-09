@@ -36,6 +36,7 @@ vi.mock("../../env.js", async (importOriginal) => {
 const {
   DOCUMENT_CONTENT_SECURITY_POLICY,
   DOCUMENT_PERMISSIONS_POLICY,
+  UNFRAMEABLE_DOCUMENT_CONTENT_SECURITY_POLICY,
   buildReportOnlyContentSecurityPolicy,
   documentScriptNonce,
   resetContentSecurityPolicyForTests,
@@ -51,6 +52,7 @@ function createApp(): Hono {
   app.use("*", securityHeadersMiddleware);
   app.get("/", (c) => c.html("<!doctype html><title>app</title>"));
   app.get("/api/data", (c) => c.json({ ok: true }));
+  app.get("/mock-consent", (c) => c.html("<!doctype html><title>app</title>"));
   // Mirrors the SPA document handlers in server/index.ts and server/app.ts:
   // inline scripts written into the document carry the response's nonce.
   app.get("/document", (c) => {
@@ -114,6 +116,17 @@ describe("securityHeadersMiddleware document policies", () => {
     // The pre-existing headers are unchanged.
     expect(res.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("lets no one frame the consent page for mock sign-in", async () => {
+    const res = await createApp().request("/mock-consent?mock=m1&request=r1");
+    expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(res.headers.get("Content-Security-Policy")).toBe(
+      UNFRAMEABLE_DOCUMENT_CONTENT_SECURITY_POLICY,
+    );
+    const enforced = directives(res.headers.get("Content-Security-Policy"));
+    expect(enforced.get("frame-ancestors")).toEqual(["'none'"]);
+    expect(enforced.get("object-src")).toEqual(["'none'"]);
   });
 
   it("keeps base-uri out of the enforcing policy and in the report-only one", async () => {
@@ -263,7 +276,11 @@ describe("securityHeadersMiddleware document policies", () => {
         },
       }),
     });
-    const ctx = { header: vi.fn(), res: upstream } as unknown as Context;
+    const ctx = {
+      header: vi.fn(),
+      req: { path: "/" },
+      res: upstream,
+    } as unknown as Context;
 
     await securityHeadersMiddleware(ctx, async () => {});
 
