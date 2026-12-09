@@ -91,7 +91,7 @@ function ToolMarks({ calls }: { calls: ToolCallGroupItem[] }) {
         <span
           key={index}
           className={cn(
-            "chat-row-enter flex h-5 w-5 items-center justify-center rounded-md border border-primary/20 bg-primary/10",
+            "chat-row-enter chat-mark flex h-5 w-5 items-center justify-center rounded-md border border-primary/25",
             live.has(Icon) && "chat-mark-live",
           )}
           style={{ animationDelay: `${index * 40}ms` }}
