@@ -78,7 +78,7 @@ export async function runTaskConformanceGroups(
   }
   return mergeTasksConformanceResults(
     results,
-    options.checkIds,
+    selected,
     Date.now() - started,
   );
 }
