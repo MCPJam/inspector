@@ -15,7 +15,11 @@
  */
 
 import type { Context } from "hono";
-import { mcpClientFamily } from "@mcpjam/sdk/internal/telemetry";
+import {
+  mcpClientFamily,
+  telemetryActorId,
+} from "@mcpjam/sdk/internal/telemetry";
+import { stableClientVersion } from "../../shared/strict-server-analytics.js";
 import { HOSTED_MODE } from "../config.js";
 import { getRequestLocal } from "../middleware/request-local.js";
 import { captureServerEventForActor } from "./analytics.js";
@@ -34,6 +38,7 @@ export type V1UsageFacts = {
 export type ApiSurface = "mcp" | "cli" | "sdk" | "api";
 
 const SDK_USER_AGENT_TOKEN = "mcpjam-sdk/";
+const SDK_RELEASE_TOKEN = /(?:^|\s)mcpjam-sdk\/(\d{1,4}\.\d{1,4}\.\d{1,4})(?=\s|$)/;
 
 export function isV1Path(path: string): boolean {
   return path === "/api/v1" || path.startsWith("/api/v1/");
@@ -83,6 +88,25 @@ export function recordV1Usage(c: Context, facts: V1UsageFacts): void {
 
   const ctx = c.var.requestLogContext as RequestLogContext | undefined;
   const client = readClientDeclaration(c);
+  const userAgent = c.req.header("user-agent");
+  const surface = resolveSurface(client?.kind, userAgent);
+  const authMethod = c.get("authMethod") ?? "none";
+  const clientVersion = stableClientVersion(
+    surface === "sdk"
+      ? userAgent?.match(SDK_RELEASE_TOKEN)?.[1]
+      : surface === "cli"
+        ? client?.version
+        : undefined,
+  );
+  // The foreign-audience path verifies the subject signature, then leaves
+  // request authorization to the backend. Count only successful requests.
+  const verifiedAuthKitUser =
+    facts.status >= 200 &&
+    facts.status < 300 &&
+    (surface === "cli" || surface === "mcp" || surface === "sdk") &&
+    c.get("analyticsVerifiedAuthKitSubject") === distinctId &&
+    distinctId.startsWith("user_") &&
+    telemetryActorId(distinctId) !== undefined;
   const meta =
     c.var.webErrorMeta?.status === facts.status ? c.var.webErrorMeta : undefined;
   const organizationId = c.get("mcpjamOrganizationId") ?? ctx?.orgId;
@@ -101,8 +125,10 @@ export function recordV1Usage(c: Context, facts: V1UsageFacts): void {
       ...(meta?.code ? { error_code: meta.code } : {}),
       duration_ms: facts.durationMs,
       streamed: facts.streamed,
-      auth_method: c.get("authMethod") ?? "none",
-      surface: resolveSurface(client?.kind, c.req.header("user-agent")),
+      auth_method: authMethod,
+      surface,
+      ...(clientVersion ? { client_version: clientVersion } : {}),
+      ...(verifiedAuthKitUser ? { authkit_user_verified: true } : {}),
       ...(agent ? { mcp_client: agent } : {}),
       is_guest: c.get("authMethod") === "guest",
       ...(organizationId ? { organization_id: organizationId } : {}),

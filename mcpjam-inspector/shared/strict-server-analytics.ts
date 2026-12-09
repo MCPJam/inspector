@@ -21,6 +21,12 @@ import { CHAT_SEND_VALIDATION_REASONS } from "./chat-send-validation-reasons";
 /** Methods a v1 usage event records (`HEAD` is served by the `GET` route). */
 const OPERATION_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
 
+export function stableClientVersion(value: unknown): string | undefined {
+  return typeof value === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(value)
+    ? value
+    : undefined;
+}
+
 const enums: Record<string, readonly string[]> = {
   origin: ["playground", "evals", "api", "scenario"],
   source_type: ["playground", "eval", "api", "direct", "scenario", "swarm"],
@@ -198,6 +204,27 @@ export function rebuildServerAnalytics(
       properties[key] = value;
   }
   if (isV1Operation(input.operation)) properties.operation = input.operation;
+  if (event === "api_v1_request_completed") {
+    const clientVersion = stableClientVersion(input.client_version);
+    if (
+      clientVersion &&
+      (properties.surface === "cli" || properties.surface === "sdk")
+    ) {
+      properties.client_version = clientVersion;
+    }
+    if (
+      input.authkit_user_verified === true &&
+      distinctId.startsWith("user_") &&
+      properties.outcome === "ok" &&
+      (properties.surface === "cli" ||
+        properties.surface === "mcp" ||
+        properties.surface === "sdk") &&
+      (properties.auth_method === "authkit_jwt" ||
+        properties.auth_method === "unverified_passthrough")
+    ) {
+      properties.authkit_user_verified = true;
+    }
+  }
   if (
     event === "api_v1_request_completed" &&
     properties.auth_method === "workos_api_key" &&

@@ -71,6 +71,7 @@ type Auth = Partial<{
   workosUserId: string;
   workosApiKeyId: string;
   analyticsUserId: string;
+  analyticsVerifiedAuthKitSubject: string;
   guestId: string;
   mcpjamOrganizationId: string;
 }>;
@@ -162,6 +163,7 @@ describe("api_v1_request_completed", () => {
     const app = createApp({
       authMethod: "unverified_passthrough",
       analyticsUserId: WORKER_USER,
+      analyticsVerifiedAuthKitSubject: WORKER_USER,
     });
     const res = await app.request("/api/v1/built-in-tools/p_123/definitions?secret=1", {
       headers: {
@@ -185,6 +187,7 @@ describe("api_v1_request_completed", () => {
       outcome: "ok",
       streamed: false,
       auth_method: "unverified_passthrough",
+      authkit_user_verified: true,
       surface: "mcp",
       mcp_client: "claude-code",
       is_guest: false,
@@ -211,11 +214,60 @@ describe("api_v1_request_completed", () => {
         "duration_ms",
         "streamed",
         "auth_method",
+        "authkit_user_verified",
         "surface",
         "mcp_client",
         "is_guest",
       ],
     );
+  });
+
+  it.each([
+    ["cli", "8.0.1", "mcpjam-sdk/12.3.0", "8.0.1"],
+    ["github_action", "7.4.1", "mcpjam-sdk/12.3.0", "7.4.1"],
+    [undefined, undefined, "Private Tool mcpjam-sdk/12.3.0", "12.3.0"],
+    ["cli", "8.0.1-private", "mcpjam-sdk/12.3.0", undefined],
+    [undefined, undefined, "mcpjam-sdk/12.3.0-private", undefined],
+    ["mcp", "2.0.0", "mcpjam-sdk/12.3.0", undefined],
+  ] as const)(
+    "reports only the bounded version for surface %s with declared release %s",
+    async (kind, clientVersion, userAgent, want) => {
+      const app = createApp({
+        authMethod: "authkit_jwt",
+        workosUserId: WORKER_USER,
+        analyticsVerifiedAuthKitSubject: WORKER_USER,
+      });
+      await app.request("/api/v1/built-in-tools/project/definitions", {
+        headers: {
+          "user-agent": userAgent,
+          "x-mcpjam-client": JSON.stringify({ kind, version: clientVersion }),
+        },
+      });
+      const { event, distinctId, properties } = captured();
+      expect(properties.client_version).toBe(want);
+      expect(properties.authkit_user_verified).toBe(true);
+      expect(JSON.stringify(properties)).not.toMatch(/Private Tool|-private/);
+      const { forwarded } = explainTelemetry({ analytics: event, actorId: distinctId, properties });
+      expect(forwarded.client_version).toBe(want);
+    },
+  );
+
+  it.each([
+    { method: "workos_api_key", path: "/built-in-tools/project/definitions" },
+    { method: "workos_agent", path: "/built-in-tools/project/definitions" },
+    { method: "unverified_passthrough", path: "/built-in-tools/project/definitions" },
+    { method: "authkit_jwt", path: "/missing/inaccessible", subject: WORKER_USER },
+  ])("leaves $method on $path outside verified AuthKit successes", async ({
+    method, path, subject,
+  }) => {
+    await createApp({
+      authMethod: method,
+      analyticsUserId: WORKER_USER,
+      analyticsVerifiedAuthKitSubject: subject,
+    }).request(`/api/v1${path}`, {
+      headers: { "user-agent": "mcpjam-sdk/12.3.0" },
+    });
+    expect(captured().properties).not.toHaveProperty("authkit_user_verified");
   });
 
   it("names an unrecognized agent other, never its own text", async () => {
