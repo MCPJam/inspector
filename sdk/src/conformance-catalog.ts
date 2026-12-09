@@ -479,6 +479,11 @@ export const TASKS_CHECK_CATALOG = {
     description:
       'tasks/update answering a task\'s input_required is acknowledged with an empty result carrying resultType "complete"; the task is not required to reach a terminal status afterwards.',
   },
+  "tasks-input-request-key-not-reused": {
+    title: "Answered Input Request Key Not Reused",
+    description:
+      "After the answer to an input request is delivered, the server does not ask a new question under the same key.",
+  },
   "tasks-input-request-key-one-request": {
     title: "Input Request Key Keeps One Request",
     description:

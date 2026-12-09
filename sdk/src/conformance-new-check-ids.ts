@@ -15,6 +15,7 @@ export const NEW_MCP_CHECK_IDS = [] as const satisfies readonly string[];
 
 /** Tasks suite. */
 export const NEW_MCP_TASKS_CHECK_IDS = [
+  "tasks-input-request-key-not-reused",
   "tasks-input-request-key-one-request",
 ] as const satisfies readonly string[];
 
@@ -23,6 +24,7 @@ export const NEW_MCP_TASKS_CHECK_IDS = [
  * Each id here must also be in {@link NEW_MCP_TASKS_CHECK_IDS}.
  */
 export const NEW_MCP_TASKS_TOOL_CHECK_IDS = [
+  "tasks-input-request-key-not-reused",
   "tasks-input-request-key-one-request",
 ] as const satisfies readonly (typeof NEW_MCP_TASKS_CHECK_IDS)[number][];
 

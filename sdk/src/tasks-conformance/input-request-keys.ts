@@ -1,3 +1,4 @@
+import { needsSetupDetails } from "../conformance-input.js";
 import type { MCPServerConfig } from "../mcp-client-manager/index.js";
 import { isTasksExtensionEra } from "../mcp-client-manager/tasks-dispatch.js";
 import type { TaskCheckContext } from "./check-context.js";
@@ -36,6 +37,9 @@ import {
  */
 export const INPUT_KEY_ONE_REQUEST_ID =
   "tasks-input-request-key-one-request" satisfies MCPTasksCheckId;
+
+export const INPUT_KEY_NOT_REUSED_ID =
+  "tasks-input-request-key-not-reused" satisfies MCPTasksCheckId;
 
 export type InputKeyEvent =
   /** A `tasks/get` answer: the task's status and the requests it showed. */
@@ -290,7 +294,109 @@ function oneRequestResult(
   });
 }
 
-const INPUT_KEY_CHECK_IDS: readonly MCPTasksCheckId[] = [INPUT_KEY_ONE_REQUEST_ID];
+function reusedMessage(reused: NonNullable<InputKeyFindings["reused"]>) {
+  return `key ${quote(reused.key)} ${
+    reused.how === "came-back"
+      ? "came back in inputRequests after its answer was delivered and a tasks/get had shown it gone"
+      : "held a new request after its answer was delivered"
+  }. A server must not reuse a key after the response for it was delivered`;
+}
+
+const ANSWERS_REJECTED_MESSAGE =
+  "The server rejected your input answers, so no answer was delivered. Fix the answers in setup, then run again.";
+const ANSWERS_UNMATCHED_MESSAGE =
+  "The prefilled answers did not match any key the task requested.";
+const ANSWERS_MISSING_MESSAGE =
+  "The task asked for input, but this check has no input answers. Add answers in setup, then run again.";
+
+/**
+ * What is still unknown after a run with no reuse in sight: no answer reached
+ * the server, or the task was not seen to its end. `undefined` once an answer
+ * was delivered and the task finished.
+ */
+function answerNotFollowed(
+  id: MCPTasksCheckId,
+  context: TaskCheckContext,
+  { findings, pollError }: InputKeyObservation
+): MCPTasksCheckResult | undefined {
+  const { inputLeg, createdTaskId, operations } = context;
+  if (findings.deliveredKeys.length > 0) {
+    if (findings.ended) return undefined;
+    return couldNotRun(
+      id,
+      pollError === undefined
+        ? `task ${createdTaskId} did not finish within ${operations.config.pollTimeoutMs}ms after the answer was delivered, so it is unknown whether ${findings.deliveredKeys.map(quote).join(", ")} comes back`
+        : `polling task ${createdTaskId} failed after the answer was delivered: ${errorMessage(pollError)}`,
+      { answered: findings.deliveredKeys }
+    );
+  }
+  const requested = inputLeg?.requested ?? findings.keys;
+  if (inputLeg?.outcome === "update-rejected") {
+    // Answers that cannot fit what the task asked for are the caller's setup
+    // to fix; either way no response was delivered, so there is no key to
+    // watch afterwards.
+    return inputLeg.answersProblem
+      ? couldNotRun(id, ANSWERS_REJECTED_MESSAGE, {
+          requested,
+          answered: inputLeg.answered,
+          answersProblem: inputLeg.answersProblem,
+          ...needsSetupDetails("tasksProbe", ANSWERS_REJECTED_MESSAGE),
+        })
+      : couldNotRun(
+          id,
+          `tasks/update was rejected (${inputLeg.code ?? "no code"}: ${
+            inputLeg.message ?? "no message"
+          }), so no answer was delivered; check the configured inputResponses`,
+          { requested, answered: inputLeg.answered }
+        );
+  }
+  if (inputLeg?.outcome === "updated") {
+    return couldNotRun(
+      id,
+      "tasks/update was not acknowledged with a result object, so it is unknown whether the answer was delivered",
+      { requested, answered: inputLeg.answered }
+    );
+  }
+  const message =
+    inputLeg?.outcome === "no-matching-responses"
+      ? ANSWERS_UNMATCHED_MESSAGE
+      : ANSWERS_MISSING_MESSAGE;
+  return couldNotRun(id, message, {
+    requested,
+    ...needsSetupDetails("tasksProbe", message),
+  });
+}
+
+function notReusedResult(
+  context: TaskCheckContext,
+  observation: InputKeyObservation,
+  startedAt: number
+): MCPTasksCheckResult {
+  const id = INPUT_KEY_NOT_REUSED_ID;
+  const { findings } = observation;
+  if (context.wire === "extension" && findings.reused) {
+    return failed(id, Date.now() - startedAt, reusedMessage(findings.reused), {
+      key: findings.reused.key,
+      request: findings.reused.request,
+    });
+  }
+  return (
+    withoutInputRequests(id, context, observation) ??
+    answerNotFollowed(id, context, observation) ??
+    passed(id, Date.now() - startedAt, {
+      answered: findings.deliveredKeys,
+      reads: findings.reads,
+    })
+  );
+}
+
+const INPUT_KEY_CHECKS = {
+  [INPUT_KEY_ONE_REQUEST_ID]: oneRequestResult,
+  [INPUT_KEY_NOT_REUSED_ID]: notReusedResult,
+} satisfies Partial<Record<MCPTasksCheckId, typeof oneRequestResult>>;
+const INPUT_KEY_CHECK_IDS = Object.keys(INPUT_KEY_CHECKS) as Array<
+  keyof typeof INPUT_KEY_CHECKS
+>;
 
 /**
  * A run pinned to a version before the tasks extension cannot reach the
@@ -302,7 +408,7 @@ export function inputKeyCheckOffPinnedVersion(
   id: MCPTasksCheckId,
   serverConfig: MCPServerConfig
 ): MCPTasksCheckResult | undefined {
-  if (!INPUT_KEY_CHECK_IDS.includes(id)) return undefined;
+  if (!INPUT_KEY_CHECK_IDS.some((known) => known === id)) return undefined;
   const pinned = (serverConfig as { mcpProtocolVersion?: unknown })
     .mcpProtocolVersion;
   if (typeof pinned !== "string" || isTasksExtensionEra(pinned)) {
@@ -316,8 +422,11 @@ export function inputKeyCheckOffPinnedVersion(
 
 export async function runInputRequestKeyChecks(context: TaskCheckContext) {
   const { selected, checks } = context;
-  if (!selected.has(INPUT_KEY_ONE_REQUEST_ID)) return;
+  const ids = INPUT_KEY_CHECK_IDS.filter((id) => selected.has(id));
+  if (ids.length === 0) return;
   const startedAt = Date.now();
   const observation = await observeInputKeys(context);
-  checks.push(oneRequestResult(context, observation, startedAt));
+  for (const id of ids) {
+    checks.push(INPUT_KEY_CHECKS[id](context, observation, startedAt));
+  }
 }

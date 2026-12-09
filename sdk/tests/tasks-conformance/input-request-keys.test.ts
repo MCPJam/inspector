@@ -31,8 +31,9 @@ import {
 } from "../support/extension-tasks-fixture.js";
 
 const ONE_REQUEST: MCPTasksCheckId = "tasks-input-request-key-one-request";
+const NOT_REUSED: MCPTasksCheckId = "tasks-input-request-key-not-reused";
 /** Every input key check: the rows they share run once for each. */
-const INPUT_KEY_CHECKS = [ONE_REQUEST];
+const INPUT_KEY_CHECKS = [ONE_REQUEST, NOT_REUSED];
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -318,5 +319,72 @@ describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id
     expect(
       () => new MCPTasksConformanceTest({ ...config, checkIds: [id] } as never)
     ).toThrow(`Unknown MCP Tasks conformance check id: ${id}`);
+  });
+});
+
+describe("tasks-input-request-key-not-reused", () => {
+  const answers = { inputResponses: ANSWER };
+  const result = async (phases: TaskPhase[], overrides: Record<string, unknown> = answers, options?: ExtensionTasksFixtureOptions) =>
+    (await run(phases, [NOT_REUSED], overrides, options)).get(NOT_REUSED);
+
+  it("P1: passes when the answered key never comes back and the task completes", async () => {
+    const entry = await result(defaultTaskPhases());
+    expect([grade(entry), entry?.error?.message]).toEqual(["passed", undefined]);
+    expect(entry?.details).toMatchObject({ answered: ["name"] });
+  });
+
+  it("F1: fails when the task asks a new question under the answered key", async () => {
+    const entry = await result(reusesKey(OTHER));
+    expect(grade(entry)).toBe("failed");
+    expect(entry?.error?.message).toContain('key "name" came back in inputRequests after its answer was delivered');
+    expect(entry?.details).toMatchObject({ key: "name", request: OTHER.name });
+  });
+
+  it("fails when the answered key comes back with the same request", async () => {
+    const entry = await result(reusesKey(FIRST));
+    expect(grade(entry)).toBe("failed");
+    expect(entry?.error?.message).toContain("came back");
+  });
+
+  it("fails when the answered key holds a new request on the next read", async () => {
+    const [waiting, , again, done] = reusesKey(OTHER);
+    const entry = await result([waiting!, again!, done!]);
+    expect(grade(entry)).toBe("failed");
+    expect(entry?.error?.message).toContain('key "name" held a new request after its answer was delivered');
+  });
+
+  it("W2: could not run when the server refuses the answer", async () => {
+    const refused = await result(defaultTaskPhases(), answers, { rejectUpdateWithInvalidParams: true });
+    expect(grade(refused)).toBe("could-not-run");
+    expect(refused?.error?.message).toContain("tasks/update was rejected (-32602");
+    expect(refused?.error?.message).toContain("no answer was delivered");
+    // An answer that cannot fit the request is the setup to fix.
+    const unfit = await result(defaultTaskPhases(), { inputResponses: { name: { action: "accept", content: { name: 7 } } } }, { rejectUpdateWithInvalidParams: true });
+    expect(grade(unfit)).toBe("could-not-run");
+    expect(unfit?.details).toMatchObject({ missingInput: "tasksProbe" });
+  });
+
+  it("could not run when no answers are set up, or none matches a requested key", async () => {
+    const none = await result(defaultTaskPhases(), {});
+    expect(grade(none)).toBe("could-not-run");
+    expect(none?.error?.message).toContain("this check has no input answers");
+    expect(none?.details).toMatchObject({ missingInput: "tasksProbe", requested: ["name"] });
+    const unmatched = await result(defaultTaskPhases(), { inputResponses: { city: ANSWER.name } });
+    expect(grade(unmatched)).toBe("could-not-run");
+    expect(unmatched?.error?.message).toContain("did not match any key");
+  });
+
+  it("could not run when the task does not finish after the answer", async () => {
+    const entry = await result([waits(), WORKING]);
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.error?.message).toContain("did not finish within 1500ms after the answer was delivered");
+  });
+
+  it("takes its own tool and answers as a check override", async () => {
+    const picked = await run(reusesKey(OTHER), [NOT_REUSED], {
+      toolName: SYNC_TOOL_NAME,
+      checkOverrides: { [NOT_REUSED]: { toolName: TASK_TOOL_NAME, inputResponses: ANSWER } },
+    });
+    expect(grade(picked.get(NOT_REUSED))).toBe("failed");
   });
 });
