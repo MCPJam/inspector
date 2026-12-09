@@ -36,6 +36,7 @@ import {
   checkCatalogs,
   nothingPicked,
 } from "./ConformanceCheckPicker";
+import { useNewChecksEnabled } from "./conformance-catalogs";
 
 const STEPS = [
   { id: "target", label: "Choose server and protocol" },
@@ -101,6 +102,7 @@ export function ConformanceSetup({
     initialDefaults?.inputs ?? {},
   );
   const [inputsValid, setInputsValid] = useState(true);
+  const newChecks = useNewChecksEnabled();
   // A draft until Run, so Cancel leaves the page's selection as it was.
   const [serverName, setServerName] = useState(initialServerName);
   const currentServerName = useRef(serverName);
@@ -438,7 +440,10 @@ export function ConformanceSetup({
               <Button
                 disabled={
                   !canContinue ||
-                  nothingPicked(selection, checkCatalogs(effectiveVersion)) ||
+                  nothingPicked(
+                    selection,
+                    checkCatalogs(effectiveVersion, newChecks),
+                  ) ||
                   !inputsValid
                 }
                 onClick={() => {
