@@ -7,7 +7,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FOREIGN_RESOURCE,
   TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
@@ -400,6 +400,29 @@ describe("runTokenAudienceCheck", () => {
       status: "skipped",
       skipReason: "could-not-run",
     });
+  });
+
+  it.each([
+    [502, { error: "server_error" }],
+    [400, "<html>Bad Request</html>"],
+    [200, "<html>Not a token response</html>"],
+  ])("W1: could not run when the token request gets HTTP %i with %j", async (status, body) => {
+    const request = vi.fn<TrackedRequestFn>(async () => ({
+      status,
+      statusText: "",
+      headers: {},
+      body,
+      ok: status === 200,
+    }));
+    const { outcome } = await check({}, "2025-11-25", request);
+    expect(outcome).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      error: {
+        message: `The authorization server did not return a usable token response (HTTP ${status}).`,
+      },
+    });
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("W1: could not run when the token request gets no answer", async () => {

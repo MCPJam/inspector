@@ -178,16 +178,28 @@ export async function runTokenAudienceCheck(
   } catch (error) {
     return noAnswer("The request for a token for another server", error);
   }
-  const body = record(refresh.body) ?? {};
-  if (typeof body.refresh_token === "string" && body.refresh_token) {
+  const body = record(refresh.body);
+  if (typeof body?.refresh_token === "string" && body.refresh_token) {
     rotatedRefreshToken = body.refresh_token;
   }
-  if (!refresh.ok) {
-    const code = typeof body.error === "string" ? `, ${body.error}` : "";
+  if (!refresh.ok || !body) {
+    const code = body?.error;
+    if (
+      refresh.status >= 400 &&
+      refresh.status < 500 &&
+      typeof code === "string" &&
+      code
+    ) {
+      return result(
+        "skipped",
+        "not-applicable",
+        `The authorization server would not issue a token for another server (HTTP ${refresh.status}, ${code}).`
+      );
+    }
     return result(
       "skipped",
-      "not-applicable",
-      `The authorization server would not issue a token for another server (HTTP ${refresh.status}${code}).`
+      "could-not-run",
+      `The authorization server did not return a usable token response (HTTP ${refresh.status}).`
     );
   }
   const foreignToken = body.access_token;
