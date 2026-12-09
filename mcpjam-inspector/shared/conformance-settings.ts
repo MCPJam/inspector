@@ -596,7 +596,11 @@ export function protocolRunOptions(
         )
       : picked?.protocolAdvice;
   const sent = probesForRun(probes, checkIds, pin, readinessIds);
-  const promptOverrides = promptOverridesForRun(probes.promptOverrides, checkIds, newChecks);
+  const promptOverrides = promptOverridesForRun(
+    probes.promptOverrides,
+    checkIds,
+    newChecks,
+  );
   return {
     protocolVersion: pin === "auto" ? undefined : pin,
     ...(checkIds ? { checkIds } : {}),
@@ -648,6 +652,7 @@ export function tasksRunOptions(
     ...(sendsAnswers && probe?.inputResponses
       ? { inputResponses: probe.inputResponses }
       : {}),
+    ...(newChecks ? { newChecks } : {}),
   };
 }
 
@@ -854,12 +859,8 @@ export function conformanceSuiteConfigs(
     pin,
     newChecks,
   );
-  const { checkIds, readinessIds, probes, promptOverrides } = protocolRunOptions(
-    settings.probes,
-    selection,
-    pin,
-    newChecks,
-  );
+  const { checkIds, readinessIds, probes, promptOverrides } =
+    protocolRunOptions(settings.probes, selection, pin, newChecks);
   return {
     selection,
     protocol: protocolSdkFields({
@@ -869,6 +870,8 @@ export function conformanceSuiteConfigs(
       ...protocolProbeFields(probes),
     }),
     apps: selection?.apps ? { checkIds: selection.apps } : {},
-    tasks: tasksSdkFields(tasksRunOptions(settings.probes, selection, newChecks)),
+    tasks: tasksSdkFields(
+      tasksRunOptions(settings.probes, selection, newChecks),
+    ),
   };
 }
