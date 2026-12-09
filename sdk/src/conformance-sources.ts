@@ -336,6 +336,10 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#token-handling`,
     modern: `${MODERN_AUTHORIZATION}#token-handling`,
   },
+  oauth_token_audience_rejected: {
+    legacy: `${LEGACY_AUTHORIZATION}#token-audience-binding-and-validation`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#token-audience-binding-and-validation`,
+  },
   oauth_token_validated_before_processing: {
     legacy: `${LEGACY_AUTHORIZATION}#access-token-privilege-restriction`,
     modern: `${MODERN_AUTHORIZATION}/security-considerations#access-token-privilege-restriction`,
