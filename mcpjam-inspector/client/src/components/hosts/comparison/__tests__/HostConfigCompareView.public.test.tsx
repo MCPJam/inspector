@@ -297,6 +297,25 @@ describe("HostConfigCompareView public mode", () => {
     });
   });
 
+  it("keeps a typed lowercase capability name as a typed search", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter
+        initialEntries={["/embed/host-compare?hosts=preset%3Aclaude%2Cpreset%3Avscode"]}
+      >
+        <HostConfigCompareView projectId={null} isAuthenticated={false} presetOnly />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    const search = screen.getByLabelText("Search client config fields");
+    await user.type(search, "elicitation");
+    await waitFor(() => {
+      expect(screen.getByTestId("location")).toHaveTextContent("capability=elicitation");
+    });
+    // Reading its own URL write back must not swap in the label and pin the row.
+    expect(search).toHaveValue("elicitation");
+  });
+
   it("disables the support filter until a search is entered", async () => {
     const user = userEvent.setup();
 

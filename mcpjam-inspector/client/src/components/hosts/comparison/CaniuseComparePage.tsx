@@ -55,6 +55,7 @@ export function CaniuseComparePage() {
     [subjects],
   );
   const { params, query, updateQuery, updateSelection } = useCompareParams();
+  const capabilityFieldId = capabilityFieldIdFromParams(params);
   const location = useLocation();
   const known = new Set(clients.map(({ hostId }) => hostId));
   const pinnedIds = reconcileHostCompareSelection(
@@ -79,9 +80,9 @@ export function CaniuseComparePage() {
       protocol,
       protocol ? summaries.get(protocol.id)?.slices ?? [] : [],
       query,
-      capabilityFieldIdFromParams(params),
+      capabilityFieldId,
     ),
-    [fields, protocol, summaries, query, params],
+    [fields, protocol, summaries, query, capabilityFieldId],
   );
   const summaryColumn = useMemo(() => caniuseAdoptionColumn(summaries, protocol), [summaries, protocol]);
 
@@ -126,6 +127,7 @@ export function CaniuseComparePage() {
             selected={selected}
             selectedIds={selectedIds}
             query={query}
+            capabilityFieldId={capabilityFieldId}
             updateQuery={updateQuery}
             summaryColumn={summaryColumn}
           />
@@ -164,13 +166,14 @@ function useCompareParams() {
 }
 
 function CaniuseMatrixPanel({
-  fields, matrixFields, selected, selectedIds, query, updateQuery, summaryColumn,
+  fields, matrixFields, selected, selectedIds, query, capabilityFieldId, updateQuery, summaryColumn,
 }: {
   fields: readonly HostConfigFieldDef[];
   matrixFields: readonly HostConfigFieldDef[];
   selected: readonly HostComparisonSubject[];
   selectedIds: readonly string[];
   query: string;
+  capabilityFieldId: string | null;
   updateQuery: (query: string) => void;
   summaryColumn: ReturnType<typeof caniuseAdoptionColumn>;
 }) {
@@ -194,6 +197,7 @@ function CaniuseMatrixPanel({
               searchQuery={query}
               fields={fields}
               preserveQuery
+              capabilityFieldId={capabilityFieldId}
               copyOnShare
               iconOnly
             />
@@ -201,7 +205,7 @@ function CaniuseMatrixPanel({
           {selected.length > 0 && (
             <CaniuseImageShareDialog
               title="Share comparison"
-              url={buildShareComparisonUrl(selectedIds, query, fields, true)}
+              url={buildShareComparisonUrl(selectedIds, query, fields, true, capabilityFieldId)}
               post="Compare MCP client capability support on caniuse.dev"
               filename="caniuse-client-comparison.png"
               draw={drawComparison}

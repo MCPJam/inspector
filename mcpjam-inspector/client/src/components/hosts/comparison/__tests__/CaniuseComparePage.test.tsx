@@ -174,6 +174,27 @@ describe("CaniuseComparePage", () => {
     }
   });
 
+  it.each([
+    ["?hosts=preset:claude-code&capability=mcp-events", "mcp-events", null],
+    ["?hosts=preset:claude-code&q=Events", null, "Events"],
+  ])("keeps %s when copying the comparison link", async (search, capability, q) => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    try {
+      render(
+        <MemoryRouter initialEntries={[`/compare${search}`]}>
+          <CaniuseComparePage />
+        </MemoryRouter>,
+      );
+      await user.click(screen.getByRole("button", { name: "Copy comparison link" }));
+      const params = new URL(writeText.mock.calls[0][0]).searchParams;
+      expect(params.get("capability")).toBe(capability);
+      expect(params.get("q")).toBe(q);
+    } finally {
+      writeText.mockRestore();
+    }
+  });
+
   it("dismisses hero suggestions without clearing or selecting a capability", async () => {
     const user = userEvent.setup();
     render(

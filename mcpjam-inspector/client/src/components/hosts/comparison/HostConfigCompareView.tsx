@@ -205,13 +205,19 @@ export function buildShareComparisonUrl(
   hostIds: ReadonlyArray<string>,
   query: string,
   fields: ReadonlyArray<HostConfigFieldDef>,
-  preserveQuery: boolean
+  preserveQuery: boolean,
+  capabilityFieldId: string | null = null
 ): string {
   const params = new URLSearchParams();
   if (hostIds.length > 0) {
     params.set(HOSTS_QUERY_PARAM, hostIds.join(","));
   }
-  if (preserveQuery) {
+  // A restored `?capability=` row stays one row for the recipient.
+  const restored = fields.find(({ id }) => id === capabilityFieldId);
+  const capability = restored ? getCaniuseCapabilityForField(restored) : null;
+  if (preserveQuery && capability) {
+    params.set(CAPABILITY_QUERY_PARAM, capability.slug);
+  } else if (preserveQuery) {
     if (query) params.set(SEARCH_QUERY_PARAM, query);
   } else {
     writeFieldSearchParams(params, query, fields);
@@ -372,6 +378,8 @@ export function HostConfigCompareView({
     capabilityFieldIdFromParams(searchParams)
   );
   const fieldSearchQueryRef = useRef(fieldSearchQuery);
+  // The URL this view last wrote, so reading it back restores nothing.
+  const writtenSearchParamsRef = useRef<string | null>(null);
   const [viewMode, setViewMode] = useState<CompareViewMode>(() =>
     getInitialCompareViewMode()
   );
@@ -427,6 +435,9 @@ export function HostConfigCompareView({
 
   useEffect(() => {
     // Typing writes the URL too; only a navigation changes the query here.
+    const written = writtenSearchParamsRef.current;
+    writtenSearchParamsRef.current = null;
+    if (searchParams.toString() === written) return;
     const nextQuery = fieldSearchQueryFromParams(searchParams);
     if (nextQuery === fieldSearchQueryRef.current) return;
     fieldSearchQueryRef.current = nextQuery;
@@ -509,6 +520,7 @@ export function HostConfigCompareView({
 
     writeFieldSearchParams(next, fieldSearchQuery, compareFields);
     if (next.toString() === searchParams.toString()) return;
+    writtenSearchParamsRef.current = next.toString();
     setSearchParams(next, { replace: true });
   }, [
     compareFields,
@@ -1442,6 +1454,7 @@ export function ShareComparisonDialog({
   searchQuery,
   fields,
   preserveQuery = false,
+  capabilityFieldId = null,
   copyOnShare = false,
   iconOnly = false,
 }: {
@@ -1449,6 +1462,7 @@ export function ShareComparisonDialog({
   searchQuery: string;
   fields: ReadonlyArray<HostConfigFieldDef>;
   preserveQuery?: boolean;
+  capabilityFieldId?: string | null;
   copyOnShare?: boolean;
   iconOnly?: boolean;
 }) {
@@ -1457,8 +1471,15 @@ export function ShareComparisonDialog({
   const [tooltipOpen, setTooltipOpen] = useState(false);
 
   const shareUrl = useMemo(
-    () => buildShareComparisonUrl(selectedHostIds, searchQuery, fields, preserveQuery),
-    [selectedHostIds, searchQuery, fields, preserveQuery]
+    () =>
+      buildShareComparisonUrl(
+        selectedHostIds,
+        searchQuery,
+        fields,
+        preserveQuery,
+        capabilityFieldId
+      ),
+    [selectedHostIds, searchQuery, fields, preserveQuery, capabilityFieldId]
   );
 
   const handleCopy = useCallback(async () => {
