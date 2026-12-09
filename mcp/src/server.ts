@@ -92,6 +92,8 @@ export interface PlatformToolContext {
   callerClientName?: string;
   /** Counts a guest mint failure; it never reaches the Platform API. */
   onGuestMintFailed?: () => void;
+  /** Record an upstream HTTP status for this RPC without changing its result. */
+  onPlatformStatus?: (id: number | string, status: number) => void;
   /**
    * Whether this request runs as an ANONYMOUS guest: no bearer at all (a guest
    * is minted on first use), or a verified guest-issuer token.
@@ -267,6 +269,9 @@ async function buildServer(
     ...(callerUserAgent ? { callerUserAgent } : {}),
     ...(caller?.clientName ? { callerClientName: caller.clientName } : {}),
     ...(caller ? { onGuestMintFailed: caller.onGuestMintFailed } : {}),
+    ...(server instanceof ToolOutcomeServer
+      ? { onPlatformStatus: (id: number | string, status: number) => server.recordPlatformStatus(id, status) }
+      : {}),
     isGuestSession,
     features,
   };

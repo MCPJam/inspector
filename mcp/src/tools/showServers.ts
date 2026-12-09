@@ -29,7 +29,14 @@ export function registerShowServersTool(
       inputSchema: showServersOperation.inputSchema,
       annotations: operationAnnotations(showServersOperation),
     },
-    async (input) => runPlatformOperation(context, showServersOperation, input),
+    async (input, ctx) =>
+      runPlatformOperation(
+        context,
+        showServersOperation,
+        input,
+        undefined,
+        ctx?.mcpReq.id
+      ),
     // Widgets off (`PLATFORM_WIDGETS_ENABLED`): the tool still registers, as a
     // plain tool returning the same payload. Dropping it outright would remove
     // a name hosts and agents already call, which is a bigger change than the

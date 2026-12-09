@@ -333,11 +333,17 @@ describe("worker usage events", () => {
     }
   );
 
-  it("counts tool validation and Platform API errors inside HTTP 200", async () => {
+  it.each([
+    [401, "UNAUTHORIZED", "auth"],
+    [404, "NOT_FOUND", "not_found"],
+    [422, "FEATURE_NOT_SUPPORTED", "client"],
+    [503, "INTERNAL_ERROR", "server"],
+    [418, "noncanonical-code", "client"],
+  ])("counts validation and classifies a Platform API %i (%s) inside HTTP 200", async (status, code, statusClass) => {
     const { captured, ctx, settle } = harness();
     const sensitive = "analytics-test-private-input";
     const projectRequests = mockListProjects(
-      Response.json({ error: { code: "NOT_FOUND", message: sensitive } }, { status: 404 })
+      Response.json({ error: { code, message: sensitive } }, { status })
     );
     const token = await authkitToken();
     for (const args of [{ organizationId: { private: sensitive } }, {}]) {
@@ -354,10 +360,63 @@ describe("worker usage events", () => {
     expect(captured.map(({ event }) => event)).toEqual([
       "mcp_tool_call_completed", "mcp_tool_call_completed",
     ]);
-    expect(captured.map(({ properties }) => [properties.outcome, properties.error_category]))
-      .toEqual([["error", "dispatch"], ["error", "platform_api"]]);
+    expect(captured.map(({ properties }) => properties)).toMatchObject([
+      { outcome: "error", error_category: "validation" },
+      { outcome: "error", error_category: "platform_api", platform_status_class: statusClass },
+    ]);
     expect(JSON.stringify(captured)).not.toContain(sensitive);
   });
+
+  it.each(["legacy", "modern"])(
+    "counts a disconnected tool call once on %s HTTP",
+    async (era) => {
+      const { captured, ctx, settle } = harness();
+      const abort = new AbortController();
+      let finishProject!: (response: Response) => void;
+      const projectResponse = new Promise<Response>((resolve) => {
+        finishProject = resolve;
+      });
+      let projectStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        projectStarted = resolve;
+      });
+      const fallback = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation((target, init) => {
+        if (!String(target).startsWith("https://app.example.test/api/v1/projects")) {
+          return fallback(target, init);
+        }
+        projectStarted();
+        return projectResponse;
+      });
+      const modern = era === "modern";
+      const request = mcpRequest("tools/call", {
+        name: "list_projects",
+        arguments: {},
+        ...(modern ? {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        } : {}),
+      }, await authkitToken());
+      if (modern) {
+        request.headers.set("mcp-protocol-version", "2026-07-28");
+        request.headers.set("mcp-method", "tools/call");
+        request.headers.set("mcp-name", "list_projects");
+      }
+      const response = worker.fetch(new Request(request, { signal: abort.signal }), makeEnv(), ctx);
+      await started;
+      abort.abort(new DOMException("Client timed out", "TimeoutError"));
+      finishProject(Response.json({ items: [] }));
+      const result = await response;
+      await result.body?.cancel();
+      await settle();
+      expect(captured).toMatchObject([{
+        event: "mcp_tool_call_completed",
+        properties: { tool_name: "list_projects", outcome: "abandoned" },
+      }]);
+    }
+  );
 
   it("records a guest mint failure as a tool outcome and an auth rejection", async () => {
     const { captured, ctx, settle } = harness();

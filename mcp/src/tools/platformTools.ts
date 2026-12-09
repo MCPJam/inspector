@@ -173,6 +173,7 @@ import {
   getServerAccountOperation,
   deleteServerAccountOperation,
   PlatformApiClient,
+  isPlatformApiError,
   readServerResourceOperation,
   listServerSkillsOperation,
   getServerSkillOperation,
@@ -286,6 +287,7 @@ import {
   tagPlatformWidgetPayload,
   type PlatformWidgetView,
 } from "../shared/platform-widgets.js";
+import type { ServerContext } from "@modelcontextprotocol/server";
 import type { PlatformToolContext } from "../server.js";
 import type { SessionToolRegistrar } from "./sessionToolRegistrar.js";
 import {
@@ -910,12 +912,13 @@ export function registerPlatformCatalogTools(
           MCP_INPUT_SCHEMAS[operation.name] ?? operation.inputSchema,
         annotations: operationAnnotations(operation),
       },
-      async (input) =>
+      async (input, ctx) =>
         runPlatformOperation(
           context,
           operation,
           input,
-          MCP_RESULT_PROJECTIONS[operation.name]
+          MCP_RESULT_PROJECTIONS[operation.name],
+          ctx?.mcpReq.id
         ),
       view ? platformWidgetUi(context, operation, view) : undefined
     );
@@ -943,9 +946,13 @@ export function platformWidgetUi(
         prefersBorder: true,
       },
     },
-    callback: async (input: unknown) =>
-      runPlatformOperation(context, operation, input, (payload) =>
-        tagPlatformWidgetPayload(view, payload)
+    callback: async (input: unknown, ctx?: ServerContext) =>
+      runPlatformOperation(
+        context,
+        operation,
+        input,
+        (payload) => tagPlatformWidgetPayload(view, payload),
+        ctx?.mcpReq.id
       ),
   };
 }
@@ -954,7 +961,8 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
   context: PlatformToolContext,
   operation: PlatformOperation<TInput, TOutput>,
   input: TInput,
-  transformPayload?: (payload: TOutput) => object
+  transformPayload?: (payload: TOutput) => object,
+  requestId?: string | number
 ) {
   // Resolve the bearer: the verified token for an authed session, or a
   // lazily-minted guest token for an anonymous one. Minting happens here (on
@@ -1020,6 +1028,9 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
       permalinks
     );
   } catch (error) {
+    if (requestId !== undefined && isPlatformApiError(error)) {
+      context.onPlatformStatus?.(requestId, error.status);
+    }
     return toolError(
       describeOperationError(error),
       errorStructuredContent(error)
