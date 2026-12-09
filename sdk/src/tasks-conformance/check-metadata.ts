@@ -104,7 +104,7 @@ export const CHECK_METADATA: Record<
   "tasks-input-request-keys-unique": {
     id: "tasks-input-request-keys-unique",
     category: "lifecycle",
-    title: "Input Request Keys Are Unique",
+    title: "Input Request Keys Stay Unique For The Whole Task",
     description:
       "Each key in a task's inputRequests is used for one request over the task's lifetime. It never holds a different request, and it never comes back after its answer is delivered.",
   },
