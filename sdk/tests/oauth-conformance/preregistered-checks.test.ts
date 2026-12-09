@@ -290,6 +290,19 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
   });
 });
 
+it("does not blame a check that failed after sign-in when the callback count never arrived", async () => {
+  // The harness hands over a code with no count, as a relay that drops it does.
+  const { result } = await runFlow({ protocolVersion: "2025-11-25", acceptAnyBearerToken: true });
+
+  expect(result.steps.find((step) => step.step === "received_authorization_code")?.status).toBe("passed");
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)?.status).toBe("failed");
+  expect(result.steps.find((step) => step.step === "oauth_authorization_response_single_code")).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    error: { message: "The client could not see the callback URL to check for repeated code parameters." },
+  });
+});
+
 it("grades token refusals when anonymous initialize negotiates to protected tools/list", async () => {
   const { result, mcpRequests } = await runFlow({
     anonymousInitialize: true,

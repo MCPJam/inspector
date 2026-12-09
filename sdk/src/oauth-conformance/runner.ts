@@ -1343,7 +1343,15 @@ export class OAuthConformanceTest {
             ? "Client credentials do not use an authorization callback."
             : undefined,
         codeParameterCount: callbackCodeParameterCount,
-        earlierStepFailed: steps.some((step) => step.status === "failed"),
+        // Only a failure that stopped sign-in: a check that failed after the
+        // callback is not why the count is missing.
+        earlierStepFailed:
+          steps.some((step) => step.status === "failed") &&
+          !steps.some(
+            (step) =>
+              step.step === "received_authorization_code" &&
+              step.status === "passed",
+          ),
       });
       steps.push({
         ...buildStepResult(
