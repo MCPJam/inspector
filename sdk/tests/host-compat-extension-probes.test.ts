@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   bundledHostCompatCatalog,
   getCatalogHost,
@@ -94,6 +94,23 @@ describe("catalog extensionProbeResults", () => {
     expect(claudeResults([{ ...partialSkills, runUrl }])).toEqual([
       { ...partialSkills, runUrl: null },
     ]);
+  });
+
+  it("reads a run link in browsers without URL.canParse", () => {
+    const NativeURL = URL;
+    vi.stubGlobal(
+      "URL",
+      function LegacyURL(url: string | URL, base?: string | URL) {
+        return new NativeURL(url, base);
+      },
+    );
+    try {
+      expect(URL.canParse).toBeUndefined();
+      expect(proberRunUrl(partialSkills.runUrl)).toBe(partialSkills.runUrl);
+      expect(proberRunUrl("not a url")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("accepts a beta result that names its flag", () => {

@@ -81,8 +81,15 @@ export const PROBER_RUN_HOSTS: ReadonlyArray<string> = [
  * href.
  */
 export function proberRunUrl(value: unknown): string | null {
-  if (typeof value !== "string" || !URL.canParse(value)) return null;
-  const url = new URL(value);
+  if (typeof value !== "string") return null;
+  // Not `URL.canParse`: caniuse.dev runs this in browsers (Safari < 17) that
+  // lack it, and a throw here would take the whole matrix down.
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
   const onProber =
     url.protocol === "https:" &&
     url.port === "" &&
