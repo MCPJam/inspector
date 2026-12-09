@@ -401,11 +401,12 @@ export function HostConfigCompareView({
     const written = writtenSearchParamsRef.current;
     writtenSearchParamsRef.current = null;
     if (searchParams.toString() === written) return;
+    // `?q=Message` and `?capability=…-message` share text but not the row.
+    setCapabilityFieldId(capabilityFieldIdFromParams(searchParams));
     const nextQuery = fieldSearchQueryFromParams(searchParams);
     if (nextQuery === fieldSearchQueryRef.current) return;
     fieldSearchQueryRef.current = nextQuery;
     setFieldSearchQuery(nextQuery);
-    setCapabilityFieldId(capabilityFieldIdFromParams(searchParams));
   }, [searchParams]);
   const handleFieldSearchQueryChange = useCallback((query: string) => {
     fieldSearchQueryRef.current = query;
