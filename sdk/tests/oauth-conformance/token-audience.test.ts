@@ -374,6 +374,33 @@ describe("runTokenAudienceCheck", () => {
     }
   );
 
+  it("could not run when the probe is rejected for insufficient scope", async () => {
+    let mcpRequests = 0;
+    const { outcome } = await check(
+      { audienceBoundTokens: "enforced" },
+      "2025-11-25",
+      async (request) => {
+        if (request.url.endsWith("/token") || ++mcpRequests === 1) {
+          return tracked(request);
+        }
+        return {
+          status: 403,
+          statusText: "Forbidden",
+          headers: {
+            "WWW-Authenticate": 'Bearer error="insufficient_scope"',
+          },
+          body: {},
+          ok: false,
+        };
+      }
+    );
+    expect(outcome).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(mcpRequests).toBe(2);
+  });
+
   it("could not run when the answer to the other server's token is a JSON-RPC error", async () => {
     let calls = 0;
     const { outcome } = await check(

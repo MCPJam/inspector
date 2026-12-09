@@ -3,8 +3,12 @@ import {
   sseMessagePayloads,
 } from "../../mcp-conformance/raw-capture.js";
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
+import { parseInsufficientScopeChallenge } from "../../oauth/state-machines/shared/challenges.js";
 import { buildTokenRequestClientAuth } from "../../oauth/state-machines/shared/client-auth.js";
-import { mergeHeadersForAuthServer } from "../../oauth/state-machines/shared/headers.js";
+import {
+  mergeHeadersForAuthServer,
+  normalizeResponseHeaders,
+} from "../../oauth/state-machines/shared/headers.js";
 import { decodeJWT } from "../../oauth/state-machines/shared/jwt.js";
 import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
 import type {
@@ -251,6 +255,18 @@ export async function runTokenAudienceCheck(
     );
   } catch (error) {
     return noAnswer("The MCP request with the other server's token", error);
+  }
+  if (
+    probe.status === 403 &&
+    parseInsufficientScopeChallenge(
+      normalizeResponseHeaders(probe.headers)["www-authenticate"]
+    ).isInsufficientScope
+  ) {
+    return result(
+      "skipped",
+      "could-not-run",
+      "The server rejected the request for insufficient scope, so MCPJam can't tell if it checks the token's audience."
+    );
   }
   if (isRejection(probe.status)) return result("passed");
   if (probe.ok && hasJsonRpcResult(probe.body)) {
