@@ -113,7 +113,7 @@ export type EvalTraceSpan = {
   evidenceStatus?: "complete" | "incomplete";
   /** MCPJam refused the call because no one could approve it: not the server's answer. */
   clientDenial?: "refused";
-  /** The emulated engine blocked the call at approval; display attribution only. */
+  /** Inspector recorded a client refusal at the approval gate. */
   clientRefused?: true;
 } & McpCallSpanFields &
   ToolSkillSpanField;
