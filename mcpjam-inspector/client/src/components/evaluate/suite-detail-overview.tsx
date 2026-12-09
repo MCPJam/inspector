@@ -822,7 +822,8 @@ export function SuiteDetailOverview({
             onRunReviewClose?.();
           }}
           onStart={onRerun}
-          onEditSettings={readOnlyConfig ? undefined : onEditSuite}
+          onEditSettings={openSettings}
+          configLocked={configLocked}
           disabledReason={runBlockedReason}
         />
       )}

@@ -4,6 +4,7 @@ import { ORG_KEY_MISSING_MESSAGE } from "@/shared/org-key-surfaces";
 import { CHOOSE_ORG_JUDGE_MODEL } from "@/components/evals/judge-model-picker";
 import { navigateApp, routePaths } from "@/lib/app-navigation";
 import { getProviderDisplayName } from "@/lib/provider-registry";
+import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import { AccountPreflightNotices } from "./suite-run-account-preflight";
 import { PreflightNotice } from "./preflight-notice";
 import { ORG_MODEL_PICKER_BLOCKED, ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
@@ -33,9 +34,12 @@ export function OrgProviderSetupNotice({
         )
       }
     >
-      <p className="font-semibold">{ORG_PROVIDER_SETUP_REQUIRED}</p>
-      {!manageModels && <p>{ASK_ORG_ADMIN} to set up a provider.</p>}
-      <p>Then choose organization models for the run and judge.</p>
+      <p className="font-semibold">
+        {manageModels
+          ? ORG_PROVIDER_SETUP_REQUIRED
+          : "This suite needs an organization AI provider"}
+      </p>
+      {!manageModels && <p>{ASK_ORG_ADMIN} to add one.</p>}
     </PreflightNotice>
   );
 }
@@ -45,11 +49,13 @@ export function RunPreflightNotices({
   preflight,
   disabled = false,
   onEditSettings,
+  configLocked = false,
 }: {
   preflight: RunPreflightState;
   disabled?: boolean;
   /** Where an environment's launch refusal is fixed. */
   onEditSettings?: () => void;
+  configLocked?: boolean;
 }) {
   const { removed, refused, disabledProviders, serverName } = preflight;
   const orgConfigProblems = (preflight.orgConfigProblems ?? []).filter(
@@ -110,9 +116,15 @@ export function RunPreflightNotices({
                 tone="error"
                 action={action}
               >
-                <p>{message}</p>
-                {/* A missing Cursor key's sentence already says who adds it, and where. */}
-                {!action && message !== ORG_KEY_MISSING_MESSAGE && (
+                <p>
+                  {message === CHOOSE_ORG_JUDGE_MODEL && !action && !configLocked
+                    ? "Choose an organization judge model in suite settings."
+                    : message}
+                </p>
+                {message === CHOOSE_ORG_JUDGE_MODEL && configLocked && (
+                  <p>{CI_OWNED_REASON_COPY}</p>
+                )}
+                {!action && message !== CHOOSE_ORG_JUDGE_MODEL && message !== ORG_KEY_MISSING_MESSAGE && (
                   <p>{ASK_ORG_ADMIN} if no organization model fits.</p>
                 )}
               </PreflightNotice>

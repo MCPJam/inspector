@@ -8,7 +8,7 @@ import { shouldQueryProjectId, useProjectServers } from "@/hooks/useProjects";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { useHostList } from "@/hooks/useClients";
 import { useAvailableModels } from "@/hooks/use-available-models";
-import { evalModelRows } from "@/lib/org-keys-model-target";
+import { orgSelectionTarget, selectableOrgEvalModelRows } from "@/lib/org-keys-model-target";
 import {
   loadedOrgModelConfig,
   useHostedOrgModelConfig,
@@ -41,6 +41,7 @@ import {
 import { isMCPJamProvidedModel } from "@/shared/types";
 import {
   allModelsOutOfCredits,
+  judgeModelOptions,
   OUT_OF_CREDITS_MODEL_REASON,
 } from "@/components/chat-v2/shared/available-models";
 import { getEffectiveSuiteServers } from "../evals/helpers";
@@ -72,6 +73,7 @@ export type RunPreflight = {
    * Absent when there are none.
    */
   orgConfigProblems?: string[];
+  orgModelsLoading?: boolean;
 } & AccountPreflight;
 
 export type RunPreflightState = RunPreflight & {
@@ -110,6 +112,7 @@ export function runPreflight(input: {
   /** The loaded model picker offers no selectable organization model. */
   noOrgModels?: boolean;
   modelPickerCanReplace?: boolean;
+  judgePickerCanReplace?: boolean;
   /** Absent while loading: no provider reads as disabled. */
   orgConfig?: PreflightOrgConfig;
   /** The suite's judge, when grading is required for this launch. */
@@ -146,8 +149,7 @@ export function runPreflight(input: {
       orgConfig,
       input.models,
       input.judge,
-      input.noOrgModels,
-      input.modelPickerCanReplace,
+      input,
     );
     return {
       disconnected,
@@ -476,6 +478,7 @@ export function useSuiteRunPreflight({
   const { hosts } = useHostList({ isAuthenticated, projectId });
   const {
     availableModels,
+    modelSelectionsSupported,
     outOfCreditsReason,
     pending: modelsPending,
   } = useAvailableModels({
@@ -510,13 +513,24 @@ export function useSuiteRunPreflight({
     serverRefs: planned?.serverRefs,
   });
   const loadedOrgConfig = loadedOrgModelConfig(orgConfig);
-  const visibleOrgConfig = loadedOrgConfig && {
+  const requiresOrgKeys = Boolean(loadedOrgConfig && orgRequiresOwnKeys(loadedOrgConfig));
+  const orgModelsLoading = requiresOrgKeys && modelsPending === true;
+  const visibleOrgConfig = !orgModelsLoading && loadedOrgConfig ? {
     ...loadedOrgConfig,
     harnessKeys,
-  };
-  const noOrgModels =
-    modelsPending === false &&
-    !availableModels.some((model) => model.orgProvider?.id && !model.disabled);
+  } : undefined;
+  const targetAvailable = requiresOrgKeys &&
+    selectableOrgEvalModelRows(availableModels).some((row) =>
+      orgSelectionTarget(row, "evalTarget"),
+    );
+  const judgePickerCanReplace = requiresOrgKeys &&
+    judgeModelOptions(availableModels, {
+      currentModelId: "",
+      managedDefaultModelId: "",
+      requireOrgKeys: true,
+      selectionsSupported: modelSelectionsSupported,
+    }).models.some((row) => !row.disabled);
+  const noOrgModels = requiresOrgKeys && !targetAvailable;
   const preflight = runPreflight({
     ...targets,
     refused: environment.refusals,
@@ -526,13 +540,8 @@ export function useSuiteRunPreflight({
     knownOnly: Boolean(planned ?? suite.environmentIds?.length),
     availableModelIds: availableModels.map((model) => String(model.id)),
     noOrgModels,
-    modelPickerCanReplace:
-      editableModels === true &&
-      Boolean(visibleOrgConfig && orgRequiresOwnKeys(visibleOrgConfig)) &&
-      modelsPending === false &&
-      evalModelRows(availableModels, [], true).some(
-        (model) => model.orgProvider?.id && !model.disabled,
-      ),
+    modelPickerCanReplace: editableModels === true && targetAvailable,
+    judgePickerCanReplace,
     // Pending reads as loading: nothing is judged before the policy is known.
     orgConfig: visibleOrgConfig,
     judge: preflightJudgeOf(suite),
@@ -559,6 +568,7 @@ export function useSuiteRunPreflight({
       : {};
   return {
     ...preflight,
+    orgModelsLoading,
     ...accounts,
     ...environmentServerNames,
     outOfCreditsReason: creditsReasonFor(targets.models),
@@ -574,7 +584,7 @@ export function useSuiteRunPreflight({
               visibleOrgConfig,
               modelsForEnvironments(environmentIds),
               preflightJudgeOf(suite),
-              noOrgModels,
+              { noOrgModels, judgePickerCanReplace },
             ),
         }),
     serverName: (ref) =>
@@ -689,6 +699,7 @@ export function connectOutcome(
 export function hasBlockingPreflight(preflight?: RunPreflight): boolean {
   return Boolean(
     preflight?.removed.length ||
+    preflight?.orgModelsLoading ||
     preflight?.refused.length ||
     preflight?.orgConfigProblems?.length || preflight?.accountProblems?.length,
   );

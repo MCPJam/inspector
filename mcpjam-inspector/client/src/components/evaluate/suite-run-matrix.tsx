@@ -522,6 +522,7 @@ export function ConfiguredSuiteRunReview(
           new Set(availableModels.map((model) => String(model.id))),
         )
       : seedRunMatrix(suite, environments),
+    isLoading ? undefined : new Set(hosts.map((host) => host.hostId)),
   );
   const group = withoutSetups
     ? (pickedGroup ?? seedSuiteRunGroup(suite, groups))

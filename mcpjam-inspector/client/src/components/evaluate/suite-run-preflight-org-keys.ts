@@ -353,17 +353,22 @@ function azureDeploymentProblem(
  * gets no deployment problem, since adding a deployment wouldn't let it run.
  * No problems while the config is unknown.
  */
+type OrgPickerAvailability = {
+  noOrgModels?: boolean;
+  modelPickerCanReplace?: boolean;
+  judgePickerCanReplace?: boolean;
+};
+
 export function orgConfigProblemsOf(
   orgConfig: PreflightOrgConfig | undefined,
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
-  noOrgModels = false,
-  modelPickerCanReplace = false,
+  availability?: OrgPickerAvailability,
 ): string[] {
   if (!orgConfig) return [];
   const policy = orgRequiresOwnKeys(orgConfig);
   const problems = new Set(
-    policy ? orgKeyProblemsOf(orgConfig, models, judge, noOrgModels, modelPickerCanReplace) : [],
+    policy ? orgKeyProblemsOf(orgConfig, models, judge, availability) : [],
   );
   for (const model of models) {
     if (policy && orgKeyProblemsOf(orgConfig, [model]).length > 0) continue;
@@ -393,9 +398,12 @@ export function orgKeyProblemsOf(
   orgConfig: PreflightOrgConfig,
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
-  noOrgModels = false,
-  modelPickerCanReplace = false,
-) {
+  {
+    noOrgModels,
+    modelPickerCanReplace = false,
+    judgePickerCanReplace = modelPickerCanReplace,
+  }: OrgPickerAvailability = {},
+): string[] {
   const problems = new Set<string>();
   const emulatedModelProblems = new Set<string>();
   for (const model of models) {
@@ -439,14 +447,16 @@ export function orgKeyProblemsOf(
   const judgeProblem = judge ? orgKeyJudgeProblem(orgConfig, judge) : null;
   // An emulated target and its judge have the same first step when the
   // pickers have no organization models. Harnesses can need a specific key.
-  if (noOrgModels && judgeProblem && emulatedModelProblems.size) {
-    return [
-      ORG_PROVIDER_SETUP_REQUIRED,
-      ...[...problems].filter((problem) => !emulatedModelProblems.has(problem)),
-    ];
+  if (noOrgModels && emulatedModelProblems.size) {
+    for (const problem of emulatedModelProblems) problems.delete(problem);
+    problems.add(ORG_PROVIDER_SETUP_REQUIRED);
+    if (judgeProblem && !judgePickerCanReplace) return [...problems];
   }
   if (judgeProblem) {
-    problems.add(modelPickerCanReplace ? CHOOSE_ORG_JUDGE_MODEL : judgeProblem);
+    if (judgePickerCanReplace) problems.add(CHOOSE_ORG_JUDGE_MODEL);
+    else if (noOrgModels && judgeProblem === CHOOSE_ORG_JUDGE_MODEL) {
+      problems.add(ORG_PROVIDER_SETUP_REQUIRED);
+    } else problems.add(judgeProblem);
   }
   return [...problems];
 }
