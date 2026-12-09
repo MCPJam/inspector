@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: dependency-intake-${{ github.event.pull_request.number }}-${{ github.event_name }}
-  cancel-in-progress: true
+  group: dependency-intake-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
   intake:
