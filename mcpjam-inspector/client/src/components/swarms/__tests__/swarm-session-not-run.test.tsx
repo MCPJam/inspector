@@ -24,6 +24,11 @@ const CODE_ONLY_FAILURES = [
     code: "native_harness_trial_exhausted",
     guidance: "Switch to MCPJam Harness or ask an owner to upgrade the plan.",
   },
+  {
+    code: "persona_approval_unavailable",
+    guidance:
+      "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
+  },
 ];
 
 describe("threadNeverRan", () => {

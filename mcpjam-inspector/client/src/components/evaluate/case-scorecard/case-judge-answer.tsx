@@ -2,7 +2,11 @@
 
 import { useContext, type ReactNode } from "react";
 import type { EvalIteration, EvalSuiteRun } from "@/components/evals/types";
-import { resolveIterationJudge } from "@/components/evals/goal-completion-presentation";
+import {
+  goalJudgeIsRequired,
+  goalJudgeNeedsOrgModel,
+  resolveIterationJudge,
+} from "@/components/evals/goal-completion-presentation";
 import {
   ModelDisplayNamesContext,
   modelDisplayName,
@@ -14,10 +18,10 @@ import {
   judgeAnswerState,
   type JudgeAnswerState,
 } from "./judge-answer-row";
-import { isRequiredRole } from "@mcpjam/sdk/predicates";
 
 type JudgedIteration = {
   _id?: string;
+  status?: EvalIteration["status"];
   suiteRunId?: string | null;
   iterationNumber?: number;
   testCaseSnapshot?: { caseKey?: string } | null;
@@ -33,28 +37,25 @@ export function caseJudgeAnswerState(input: {
 }): JudgeAnswerState {
   const { run } = input;
   const judgeConfig = run?.configSnapshot?.judgeConfig?.goalCompletion;
+  // The judge grades completed iterations only, so another status never
+  // waits on it and a failed grading run does not offer a retry for it.
+  const status = input.iteration?.status;
+  const graded = status === undefined || status === "completed";
   return judgeAnswerState({
     hidden: input.hidden,
     isQuickRun: input.isQuickRun,
     judgeEnabledOnSuite: judgeConfig?.enabled !== false,
     skippedForCase: input.skippedForCase,
-    runJudgeStatus: run?.goalCompletionStatus,
+    runJudgeStatus: graded ? run?.goalCompletionStatus : undefined,
+    needsOrgModel: graded && goalJudgeNeedsOrgModel(run),
     judgeCase: resolveIterationJudge(input.iteration, run ? [run] : []),
     threshold:
       run?.goalCompletion?.threshold ??
       judgeConfig?.threshold ??
       GOAL_COMPLETION_DEFAULTS.threshold,
-    // Either spelling: storage said `"gating"` before the rename and says
-    // `"required"` after it, and this row renders both old and new runs.
-    gating: isRequiredRole(judgeConfig?.role),
+    gating: goalJudgeIsRequired(run),
   });
 }
-
-/** The judge grades these; it never writes evidence for the other statuses. */
-const JUDGED_STATUSES: ReadonlySet<EvalIteration["status"]> = new Set([
-  "completed",
-  "failed",
-]);
 
 /**
  * Whether this trial's User value still waits on the goal judge: the judge
@@ -62,10 +63,8 @@ const JUDGED_STATUSES: ReadonlySet<EvalIteration["status"]> = new Set([
  */
 export function awaitingJudgeEvidence(input: {
   answer: JudgeAnswerState;
-  iterationStatus: EvalIteration["status"];
   run: Pick<EvalSuiteRun, "goalCompletionStageFanout"> | null | undefined;
 }): boolean {
-  if (!JUDGED_STATUSES.has(input.iterationStatus)) return false;
   if (input.answer.kind === "judging") return true;
   return (
     input.answer.kind === "scored" &&
@@ -114,7 +113,9 @@ export function CaseJudgeAnswer({
       state={state}
       {...(modelUsed ? { model: modelDisplayName(modelUsed, models) } : {})}
       onRetry={
-        canRequest ? () => requestGoalCompletion(undefined, true) : undefined
+        canRequest && state.kind !== "needsOrgModel"
+          ? () => requestGoalCompletion(undefined, true)
+          : undefined
       }
       onOpenSuiteSettings={onOpenSuiteSettings}
     >
