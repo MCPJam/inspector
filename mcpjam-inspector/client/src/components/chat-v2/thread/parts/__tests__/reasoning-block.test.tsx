@@ -46,6 +46,7 @@ it("folds when done and opens to every step", () => {
   render(<ReasoningBlock text={TEXT} state="done" durationMs={7200} />);
   const toggle = screen.getByRole("button", { name: "Thought for 7s" });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle.className).not.toMatch(/muted-foreground/);
   expect(screen.queryByText("Finding the loop")).toBeNull();
   fireEvent.click(toggle);
   expect(screen.getByText("Finding the loop")).toBeVisible();

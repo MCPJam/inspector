@@ -68,7 +68,7 @@ function LiveStep({ step }: { step: ReasoningStep | undefined }) {
   return (
     <p
       key={step.title ?? step.body.slice(0, 24)}
-      className="chat-text-swap line-clamp-2 text-xs leading-relaxed text-muted-foreground"
+      className="chat-text-swap line-clamp-2 text-xs leading-relaxed text-foreground/75"
     >
       {step.title ? (
         <span className="font-medium text-foreground/80">{step.title}</span>
@@ -96,7 +96,7 @@ function StepList({ steps }: { steps: ReasoningStep[] }) {
             <p className="font-medium text-foreground">{step.title}</p>
           )}
           {step.body && (
-            <p className="whitespace-pre-wrap text-muted-foreground">
+            <p className="whitespace-pre-wrap text-foreground/75">
               {step.body}
             </p>
           )}
@@ -142,7 +142,7 @@ export function ReasoningBlock({
         disabled={streaming || steps.length === 0}
         aria-expanded={streaming ? undefined : expanded}
         onClick={() => setOpen((value) => !value)}
-        className="group inline-flex items-center gap-1.5 rounded-md py-0.5 text-muted-foreground transition-colors enabled:hover:text-foreground disabled:cursor-default"
+        className="group inline-flex items-center gap-1.5 rounded-md py-0.5 text-foreground/75 transition-colors enabled:hover:text-foreground disabled:cursor-default"
       >
         {streaming ? (
           <ThinkingLabel

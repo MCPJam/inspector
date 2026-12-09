@@ -63,6 +63,10 @@ it("opens to each call and then to a call's payloads", () => {
   fireEvent.click(row);
   expect(row).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByText(/"q": "login"/).closest("[inert]")).toBeNull();
+  // Muted tokens fall below 4.5:1 at this size, so labels use the
+  // reading foreground.
+  for (const label of ["Input", "Output", "Used 2 tools", "Searched issues"])
+    expect(screen.getAllByText(label)[0].className).not.toMatch(/muted-foreground/);
 });
 
 it("renders nothing without calls", () => {

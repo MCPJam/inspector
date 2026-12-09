@@ -108,7 +108,7 @@ function Payload({ label, value }: { label: string; value: unknown }) {
     typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-foreground/75">
         {label}
       </span>
       <pre className="max-h-48 overflow-auto rounded-md bg-muted/40 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground/90">
@@ -161,11 +161,11 @@ function ToolCallRow({
         <span className="min-w-0 flex-1 truncate text-foreground">
           {call.summary}
         </span>
-        <span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground sm:inline">
+        <span className="hidden shrink-0 font-mono text-[11px] text-foreground/75 sm:inline">
           {call.toolName}
         </span>
         {call.durationMs !== undefined && call.status !== "running" && (
-          <span className="chat-text-swap shrink-0 tabular-nums text-[11px] text-muted-foreground">
+          <span className="chat-text-swap shrink-0 tabular-nums text-[11px] text-foreground/75">
             {formatToolDuration(call.durationMs)}
           </span>
         )}
@@ -224,7 +224,7 @@ export function ToolCallGroup({
           <span
             key={label}
             className={cn(
-              "chat-text-swap inline-block max-w-full truncate align-bottom text-muted-foreground",
+              "chat-text-swap inline-block max-w-full truncate align-bottom text-foreground/75",
               running && "reasoning-shimmer-text chat-shimmer-brand",
             )}
           >
@@ -232,7 +232,7 @@ export function ToolCallGroup({
           </span>
         </span>
         {!running && totalMs > 0 && (
-          <span className="chat-text-swap shrink-0 tabular-nums text-xs text-muted-foreground">
+          <span className="chat-text-swap shrink-0 tabular-nums text-xs text-foreground/75">
             {formatToolDuration(totalMs)}
           </span>
         )}
