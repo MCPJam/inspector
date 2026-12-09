@@ -124,12 +124,13 @@ for (const method of ["GET", "POST"]) {
 
 test("verified promotion reaches the fixed workflow once", async () => {
   const ts = (Math.floor(Date.now() / 1000) - 1) + ".000001";
-  const submit = () => fetch(origin + "/api/release/bot", { method: "POST",
+  const submit = (action) => fetch(origin + "/api/release/bot", { method: "POST",
     headers: { authorization: "Bearer " + botToken, "content-type": "application/json" },
-    body: JSON.stringify({ ts })
+    body: JSON.stringify({ ts, action })
   });
-  const first = await submit();
+  assert.equal((await submit()).status, 400);
+  const first = await submit("promote");
   assert.equal(first.status, 200, output);
   assert.match((await first.json()).message, /deploy-mcp-prod.yml dispatched/);
-  assert.equal((await submit()).status, 409);
+  assert.equal((await submit("promote")).status, 409);
 });
