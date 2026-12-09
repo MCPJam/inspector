@@ -387,6 +387,9 @@ describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id
       const grades = Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]));
       // The older checks keep the suite's login verdict.
       expect(grades, version).toEqual({ [id]: "not-applicable", "tasks-ttl-shape": "could-not-run" });
+      expect(result.checks.find((entry) => entry.id === id)?.error?.message, version).toBe(
+        "check applies to the extension wire only"
+      );
     }
   });
 

@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 // this file gives them test-only ids. Nothing outside this file sees them.
 vi.mock("../../../sdk/src/conformance-new-check-ids", () => ({
   NEW_MCP_CHECK_IDS: ["test-new-protocol-check"],
-  NEW_MCP_TASKS_CHECK_IDS: ["test-new-tasks-check", "test-new-tasks-tool-check"],
+  NEW_MCP_TASKS_CHECK_IDS: [
+    "test-new-tasks-check",
+    "test-new-tasks-tool-check",
+  ],
   NEW_MCP_TASKS_TOOL_CHECK_IDS: ["test-new-tasks-tool-check"],
   NEW_MCP_APPS_CHECK_IDS: ["test-new-apps-check"],
   NEW_OAUTH_CHECK_IDS: ["test-new-oauth-check"],
@@ -134,9 +137,9 @@ describe("withoutTaskAnswersCheck", () => {
 describe("what a run sends", () => {
   it("sends a new protocol check's prompt pick only when on", () => {
     expect(promptOverridesForRun(PROBES.promptOverrides)).toEqual({});
-    expect(promptOverridesForRun(PROBES.promptOverrides, undefined, true)).toEqual(
-      PROBES.promptOverrides,
-    );
+    expect(
+      promptOverridesForRun(PROBES.promptOverrides, undefined, true),
+    ).toEqual(PROBES.promptOverrides);
     expect(
       protocolRunOptions(PROBES, undefined, "auto").promptOverrides,
     ).toBeUndefined();

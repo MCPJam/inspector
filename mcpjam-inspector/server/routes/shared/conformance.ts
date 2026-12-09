@@ -275,9 +275,11 @@ export async function runAppsConformance({
   protocolVersion,
   newChecks,
   ...serverConfig
-}: MCPAppsConformanceConfig & ConformanceDeadlineInput & NewChecksInput & {
-  protocolVersion?: McpProtocolVersion;
-}): Promise<{ result: MCPAppsConformanceResult }> {
+}: MCPAppsConformanceConfig &
+  ConformanceDeadlineInput &
+  NewChecksInput & {
+    protocolVersion?: McpProtocolVersion;
+  }): Promise<{ result: MCPAppsConformanceResult }> {
   return runWithinConformanceDeadline(serverConfig, async (signal) => {
     const test = new MCPAppsConformanceTest({
       ...pinSuiteVersion(serverConfig, protocolVersion),
@@ -335,7 +337,8 @@ export async function runTasksConformance({
   newChecks,
   ...serverConfig
 }: MCPTasksConformanceConfig &
-  ConformanceDeadlineInput & NewChecksInput & {
+  ConformanceDeadlineInput &
+  NewChecksInput & {
     protocolVersion?: McpProtocolVersion;
   }): Promise<{ result: MCPTasksConformanceResult }> {
   const deadline = createConformanceDeadline(serverConfig);
