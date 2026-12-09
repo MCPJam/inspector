@@ -74,7 +74,7 @@ To set it up by hand, save this as `.github/workflows/mcpjam-conformance.yml` an
   - `protocol`: applies to every MCP server.
   - `apps`: add `--suite apps` only if your server exposes MCP Apps (`_meta.ui`).
   - `tasks`: add `--suite tasks` only if your server declares the `tasks` capability.
-  - Add `--protocol-version` (for example, `--protocol-version "2025-11-25"`) to pin a specific MCP protocol revision.
+  - Add `--protocol-version` to pin a specific MCP protocol revision instead of negotiating the server's default.
 - **OAuth servers**: Interactive OAuth logins expire and cannot refresh in CI; use the [OAuth refresh-token workflow](#oauth-server-refresh-token) below, or see [CLI authentication examples](/cli/ci#authentication) for headless auto-consent OAuth.
 
 ```yaml .github/workflows/mcpjam-conformance.yml
@@ -138,7 +138,7 @@ jobs:
 
 ### OAuth server (refresh token)
 
-When your server uses OAuth 2.1 with an interactive login or consent page, headless OAuth (`--auth-mode headless`) cannot complete in CI. Instead, obtain a refresh token once locally and let `server doctor` exchange it on each run (`--refresh-token` authenticates `server doctor`, `--suite apps`, and `--suite tasks`; `conformance run --suite protocol` currently requires a bearer `--access-token`):
+When your server uses OAuth 2.1 with an interactive login or consent page, headless OAuth (`--auth-mode headless`) cannot complete in CI. Instead, obtain a refresh token once locally and let `server doctor` exchange it on each run. Although `conformance run` accepts `--refresh-token`, in `@mcpjam/cli@7.1.0` the refresh token is only exchanged during version negotiation (and in the `apps`/`tasks` suites)—the `protocol` suite does not receive the exchanged bearer token and gets `401` on protected servers, so use `--access-token` for `--suite protocol`.
 
 1. Run `npx -y @mcpjam/cli@7.1.0 oauth login --url https://mcp.example.com/mcp --format json` locally and complete the sign-in flow.
 2. Under **Settings** → **Secrets and variables** → **Actions**, save `.credentials.refreshToken` as `MCP_REFRESH_TOKEN` and `.credentials.clientId` as `MCP_CLIENT_ID`. If your OAuth client is confidential, also save its secret as `MCP_CLIENT_SECRET`.
@@ -186,7 +186,7 @@ jobs:
 
 If your MCP server is not deployed publicly, check out the repository, build and start the server inside the runner job, wait until it accepts HTTP requests, and point the CLI at `http://localhost:<port>/mcp`. Replace `npm run build`, `npm start`, and `http://localhost:3001/mcp` with your server’s commands and URL.
 
-```yaml .github/workflows/mcpjam-conformance.yml
+```yaml .github/workflows/mcpjam-local-server.yml
 name: MCPJam checks (local server)
 on: pull_request
 permissions:
