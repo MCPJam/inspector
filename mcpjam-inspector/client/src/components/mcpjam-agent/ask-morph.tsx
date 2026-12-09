@@ -43,7 +43,13 @@ const canFly = () =>
 // Runs inside the open/close `set`, so the trigger and the dock re-render
 // already knowing a flight is under way.
 let triggerEl: HTMLElement | null = null;
-let opened: { rect: DOMRect; fill: string; edge: string } | null = null;
+let opened: {
+  rect: DOMRect;
+  inset: number;
+  gap: number;
+  fill: string;
+  edge: string;
+} | null = null;
 
 /** Ref for the header Ask button the flight starts from and returns to. */
 export function registerAskTrigger(el: HTMLElement | null) {
@@ -60,7 +66,14 @@ useAgentPanelStore.subscribe((state, previous) => {
     const rect = triggerEl?.getBoundingClientRect();
     if (!triggerEl || !rect?.width) return;
     const style = getComputedStyle(triggerEl);
-    opened = { rect, fill: style.backgroundColor, edge: style.borderColor };
+    const row = triggerEl.parentElement;
+    opened = {
+      rect,
+      inset: window.innerWidth - rect.right,
+      gap: row ? parseFloat(getComputedStyle(row).columnGap) || 0 : 0,
+      fill: style.backgroundColor,
+      edge: style.borderColor,
+    };
   }
   useAskMorph.setState({ phase: state.isOpen ? "opening" : "closing" });
 });
@@ -127,23 +140,23 @@ export function AskMorphLayer({
         width: width - gutter * 2,
         height: ASK_TITLE_HEIGHT,
       };
-      // Closing widens the header by the dock's width, carrying the
-      // right-anchored button with it.
-      const now = triggerEl?.getBoundingClientRect();
+      // The button returns to the same distance from the viewport's right
+      // edge it left from, since the header is still narrowed by the dock.
       const start =
-        !opening && triggerEl && now?.width
+        !opening && opened && triggerEl
           ? {
+              ...opened,
               rect: new DOMRect(
-                now.left + width,
-                now.top,
-                now.width,
-                now.height,
+                window.innerWidth - opened.inset - opened.rect.width,
+                opened.rect.top,
+                opened.rect.width,
+                opened.rect.height,
               ),
               fill: getComputedStyle(triggerEl).backgroundColor,
               edge: getComputedStyle(triggerEl).borderColor,
             }
           : opened;
-      if (!start) {
+      if (!start || !triggerEl) {
         useAskMorph.setState({ phase: "idle" });
         return;
       }
@@ -164,10 +177,37 @@ export function AskMorphLayer({
         toFrame(title, "1rem 1rem 0 0", cardFill, "transparent", 12),
       ];
       if (!opening) frames.reverse();
-      const fade = [{ opacity: 0 }, { opacity: 1 }];
+      // The label waits until the flying button is wide enough to hold it.
+      const fade = [
+        { opacity: 0 },
+        { opacity: 0, offset: 0.35 },
+        { opacity: 1 },
+      ];
       if (!opening) fade.reverse();
+      // The header button collapses as the dock grows, so its neighbours
+      // slide over with the header instead of jumping when it hides.
+      const slot: Keyframe = {
+        width: `${start.rect.width}px`,
+        minWidth: "0px",
+        marginLeft: "0px",
+        paddingLeft: "10px",
+        paddingRight: "10px",
+        borderWidth: "1px",
+      };
+      const gone: Keyframe = {
+        width: "0px",
+        minWidth: "0px",
+        marginLeft: `${-start.gap}px`,
+        paddingLeft: "0px",
+        paddingRight: "0px",
+        borderWidth: "0px",
+      };
       const animations = [
         dock.animate(opening ? [shut, open] : [open, shut], timing),
+        triggerEl.animate(opening ? [slot, gone] : [gone, slot], {
+          ...timing,
+          fill: "forwards",
+        }),
         ghost.animate(frames, { ...timing, fill: "both" }),
         labelRef.current?.animate(fade, { ...timing, fill: "both" }),
       ];

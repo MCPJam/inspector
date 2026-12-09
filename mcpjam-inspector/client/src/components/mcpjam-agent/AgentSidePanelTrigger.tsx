@@ -80,8 +80,8 @@ export function AgentSidePanelTrigger() {
             "gap-1.5 px-2.5",
             // In the docked layout the button becomes the panel's title row
             // while the panel is open.
-            morph === "closing" && "invisible",
-            morph !== null && morph !== "closing" && isOpen && "hidden",
+            morph !== null && morph !== "idle" && "invisible overflow-hidden",
+            morph === "idle" && isOpen && "hidden",
           )}
         >
           <MessageCircle className="h-4 w-4" aria-hidden data-chrome-icon />
