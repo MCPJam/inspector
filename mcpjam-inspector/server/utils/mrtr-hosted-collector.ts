@@ -49,6 +49,7 @@ import {
   createContinuation,
   encodeResumeState,
   decodeResumeState,
+  resumeStateSuspendedAt,
   finalizeContinuation,
   markContinuationWireStarted,
   releaseContinuation,
@@ -81,7 +82,12 @@ import {
  */
 export class MrtrSuspendedSignal extends Error {
   readonly code = "MRTR_SUSPENDED";
-  constructor(readonly continuationId: string, readonly round: number) {
+  constructor(
+    readonly continuationId: string,
+    readonly round: number,
+    readonly operationId?: string,
+    readonly inputRequests?: MrtrInputRequestDisplay[],
+  ) {
     super(`MRTR operation suspended at round ${round} (${continuationId}).`);
     this.name = "MrtrSuspendedSignal";
     Object.setPrototypeOf(this, new.target.prototype);
@@ -654,7 +660,7 @@ export function createHostedMrtrCollector(
       deps.schemaDisplayMaxBytes,
       deps.selectFormSchema,
     );
-    const resumeState = encode(state);
+    const resumeState = encode(state, undefined, now());
     const continuationId = mintId();
     // Resolve the fingerprint now (post-connect) if it was deferred.
     const bindingFingerprint =
@@ -716,7 +722,12 @@ export function createHostedMrtrCollector(
       }),
     );
 
-    throw new MrtrSuspendedSignal(continuationId, state.round);
+    throw new MrtrSuspendedSignal(
+      continuationId,
+      state.round,
+      state.opId,
+      displays,
+    );
   };
 }
 
@@ -757,6 +768,7 @@ export interface ResumeMrtrDeps {
   bearer: BearerSource;
   submission: MrtrResumePayload;
   bindingFingerprint: string;
+  apiForm?: true;
   /**
    * Drives exactly one retry leg. Injected so the primitive is testable without
    * a live MCP server; the route wires this over `resumeInputRequiredOperation`
@@ -765,6 +777,8 @@ export interface ResumeMrtrDeps {
   driveLeg: (
     state: MrtrOperationState,
     responses: InputResponses,
+    /** When the operation paused for this round, if its blob says. */
+    paused?: { suspendedAt?: number },
   ) => Promise<MrtrLegResult<unknown>>;
   /** Prepare authorized wire-only input before the exactly-once fence. No effects here.
    * Rechecked under the exact live pre-wire lease/version after asynchronous admission.
@@ -1033,6 +1047,13 @@ export async function resumeMrtrContinuationLeg(
   let state: MrtrOperationState;
   try {
     state = decode(cs.resumeState);
+    if (deps.apiForm &&
+        (state.opId !== cs.operationId || state.method !== cs.operationMethod ||
+          !Number.isSafeInteger(state.round) ||
+          state.round < cs.round || state.round > cs.maxRounds ||
+          state.maxRounds !== cs.maxRounds)) {
+      throw new Error("The saved form operation does not match its checkpoint.");
+    }
   } catch (err) {
     await finalize({
       continuationId,
@@ -1158,7 +1179,7 @@ export async function resumeMrtrContinuationLeg(
   }
 
   // Exactly-once fence: persist BEFORE a side-effecting wire leaves.
-  if (cs.sideEffecting) {
+  if (cs.sideEffecting || deps.apiForm) {
     const marked = await markWireStarted({
       continuationId,
       leaseId,
@@ -1195,7 +1216,15 @@ export async function resumeMrtrContinuationLeg(
     leg = await deps.driveLeg(
       state,
       prepared?.responses ?? (responses as InputResponses),
+      { suspendedAt: resumeStateSuspendedAt(cs.resumeState) },
     );
+    // Only advance after a definite upstream response. The same durable wire
+    // fence covers every automatic leg. SDK state keeps the actual retry count.
+    while (deps.apiForm && leg.status === "input_required" &&
+           leg.state.requestState !== undefined &&
+           Object.keys(leg.state.pendingInputRequests).length === 0) {
+      leg = await deps.driveLeg(leg.state, {});
+    }
   } catch (err) {
     const reason = err instanceof Error ? err.message : "resume leg failed";
     if (cs.sideEffecting) {
@@ -1221,11 +1250,20 @@ export async function resumeMrtrContinuationLeg(
   }
 
   if (leg.status === "complete") {
+    let apiInputResultJson: string | undefined;
+    if (deps.apiForm) {
+      try {
+        apiInputResultJson = JSON.stringify(leg.result ?? null);
+      } catch {
+        return postWireLocalFailure("The tool result could not be saved.", "api_form_result_encoding_failed");
+      }
+    }
     const fin = await finalize({
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
       status: "completed",
+      ...(apiInputResultJson === undefined ? {} : { apiInputResultJson }),
     });
     // The leg COMPLETED: for a side-effecting op the tool definitively ran, so a
     // finalize failure is a durability failure, not an execution failure.
@@ -1236,9 +1274,11 @@ export async function resumeMrtrContinuationLeg(
 
   // Another round: re-suspend the SAME logical operation at round + 1.
   const nextState = leg.state;
+  // State-only legs consume wire rounds, but callers answer only form rounds.
+  const nextRound = deps.apiForm ? round + 1 : nextState.round;
   let nextBlob: string;
   try {
-    nextBlob = encode(nextState);
+    nextBlob = encode(nextState, undefined, Date.now());
   } catch (err) {
     return postWireLocalFailure(
       err instanceof Error ? err.message : "resumeState encode error",
@@ -1261,12 +1301,22 @@ export async function resumeMrtrContinuationLeg(
     );
   }
 
+  if (deps.apiForm &&
+      (displays.length === 0 || displays.some((item) => item.mode !== "form"))) {
+    return postWireLocalFailure("The tool requested an unsupported input.", "api_form_unsupported_round");
+  }
   const rs = await resuspend({
     continuationId,
     leaseId,
     expectedStateVersion: stateVersion,
-    round: nextState.round,
+    round: nextRound,
     resumeState: nextBlob,
+    ...(deps.apiForm ? { pendingInputRequests: displays.map((item) => ({
+      key: item.key,
+      mode: "form" as const,
+      message: item.message,
+      requestedSchema: item.requestedSchema,
+    })) } : {}),
   });
   // Same post-wire rule as the finalize path: the leg already went out (the
   // server answered with another `input_required`), so a side-effecting op that
@@ -1281,7 +1331,7 @@ export async function resumeMrtrContinuationLeg(
       serverName: deps.serverName,
       method: cs.operationMethod,
       operationLabel: operationLabel(nextState),
-      round: nextState.round,
+      round: nextRound,
       displays,
       expiresAt: rs.expiresAt,
       chatSessionId: cs.chatSessionId,
@@ -1290,7 +1340,7 @@ export async function resumeMrtrContinuationLeg(
 
   return {
     outcome: "input_required",
-    round: nextState.round,
+    round: nextRound,
     displays,
     expiresAt: rs.expiresAt,
   };

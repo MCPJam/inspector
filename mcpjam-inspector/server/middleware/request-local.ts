@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import type { ChatSendTelemetry } from "../utils/chat-send-telemetry.js";
 import type {
   AgentRegistrationCaller,
   AgentRegistrationClaims,
@@ -19,6 +20,7 @@ import type {
  * stays immediate.
  */
 export interface RequestLocalMap {
+  chatSendTelemetry: ChatSendTelemetry;
   /** Successful project authorization, usable only with this request's bearer. */
   authorizedProject: {
     projectId: string;
@@ -29,9 +31,8 @@ export interface RequestLocalMap {
   turnAuthorizationBearer: () => Promise<string>;
   workosApiKeyValidation: unknown;
   /**
-   * The backend-issued token an `sk_` key was exchanged for
-   * (`MCPJAM_TOKEN_EXCHANGE`). Present, it is this request's Convex bearer and
-   * replaces acting-as; absent, the old path runs.
+   * The backend-issued token for an exchanged API key. When present, it is
+   * the Convex bearer for this request.
    */
   exchangedConvexBearer: { token: string; expiresAt: number };
   /**

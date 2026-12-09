@@ -904,6 +904,7 @@ export {
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
+  RETIRED_MCP_READINESS_IDS,
 } from "./mcp-conformance/types.js";
 export type {
   MCPCheckEra,
@@ -928,6 +929,7 @@ export {
 export type {
   MCPOAuthReadinessId,
   OAuthConformanceCheckId,
+  OAuthInsufficientScopeProbe,
 } from "./oauth-conformance/types.js";
 
 // The shared verdict vocabulary and the score built on it. Both are pure data
@@ -1100,6 +1102,7 @@ export {
   scanXMcpHeaderDeclarations,
   stripXMcpHeaderAnnotations,
 } from "./mcp-client-manager/mcp-header-mirror.js";
+export { absentParamHeaderDeclarations } from "./conformance-absent-param-header.js";
 export type {
   DecodedMcpHeaderValue,
   McpHeaderAssessment,

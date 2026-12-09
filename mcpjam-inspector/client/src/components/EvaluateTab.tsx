@@ -1001,7 +1001,7 @@ function EvaluateTabContent({
           "invalid_request",
           `Suite "${suiteDisplayName(
             entry.suite,
-          )}" is managed by CI — ${CI_OWNED_REASON_COPY}. Running and deleting it are still available.`,
+          )}": ${CI_OWNED_REASON_COPY} You can still run or delete it.`,
         );
       }
       return entry;

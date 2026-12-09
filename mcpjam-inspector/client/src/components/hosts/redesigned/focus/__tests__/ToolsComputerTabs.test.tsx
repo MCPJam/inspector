@@ -201,6 +201,20 @@ describe("ToolsTab", () => {
       screen.getByRole("combobox", { name: "Browser profile" }),
     ).toBeDisabled();
   });
+  it("keeps personal browser settings available while client settings are read-only", () => {
+    render(
+      <BrowserTab
+        projectId="project-1"
+        draft={emptyHostConfigInputV2({ builtInToolIds: ["browser"] })}
+        onDraftChange={vi.fn()}
+        readOnly
+        showPersonalSettings
+      />,
+    );
+    expect(screen.getByRole("switch", { name: "Browser" })).toBeDisabled();
+    expect(screen.getByText("Your browser")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Playground" })).toBeEnabled();
+  });
   it("removes inherited local Browser without changing hosted tools", () => {
     const draft = { ...emptyHostConfigInputV2({ builtInToolIds: ["browser", "web_search"] }), localBrowserEnabled: true };
     const onDraftChange = vi.fn();

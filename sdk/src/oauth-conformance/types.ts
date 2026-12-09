@@ -18,8 +18,10 @@ import type {
 import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata.js";
 
 // ── Conformance-only check identifiers ────────────────────────────────
-// These are post-flow validation checks that do NOT belong in OAuthFlowStep
+// These are validation checks that do NOT belong in OAuthFlowStep
 // (the interactive debugger state machine never enters these states).
+
+export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
 
 export type OAuthConformanceCheckId =
   | "verify_profile_shape"
@@ -31,19 +33,23 @@ export type OAuthConformanceCheckId =
   | "oauth_invalid_client"
   | "oauth_invalid_authorize_redirect"
   | "oauth_invalid_token"
+  | typeof OAUTH_TOKEN_VALIDATION_CHECK_ID
   | "oauth_invalid_redirect"
   | "oauth_token_format"
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
-  | "oauth_stale_session_rejection";
+  | "oauth_as_endpoints_https"
+  | "oauth_stale_session_rejection"
+  | "oauth_insufficient_scope_403"
+  | "oauth_refresh_token_rotation";
 
 /** A step in a conformance result: either a real flow step or a post-flow check. */
 export type ConformanceStepId = OAuthFlowStep | OAuthConformanceCheckId;
 
 export const CONFORMANCE_CHECK_METADATA: Record<
   OAuthConformanceCheckId,
-  OAuthStepInfo
+  OAuthStepInfo & { alwaysUnscored?: true }
 > = {
   verify_profile_shape: {
     title: "Profile response",
@@ -97,9 +103,17 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_invalid_token: {
     title: "OAuth Check: Invalid Access Token",
     summary:
-      "Send an MCP request with an invalid bearer token and check for HTTP 401 with a WWW-Authenticate: Bearer challenge.",
+      "Check whether an invalid access token is refused with HTTP 401 and a WWW-Authenticate: Bearer challenge.",
     teachableMoments: [
       "A protected resource must include a Bearer challenge in its WWW-Authenticate header when it rejects an invalid access token (RFC 6750 §3).",
+    ],
+  },
+  [OAUTH_TOKEN_VALIDATION_CHECK_ID]: {
+    title: "OAuth Check: Validate Access Tokens Before Processing",
+    summary:
+      "Check whether the server refuses a protected request with an invalid access token instead of returning a result.",
+    teachableMoments: [
+      "Validate the access token before processing protected requests.",
     ],
   },
   oauth_invalid_redirect: {
@@ -134,6 +148,15 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "RFC 9728 §5.1 requires the Bearer challenge to carry an absolute resource_metadata URL; a relative or missing value breaks discovery.",
     ],
   },
+  oauth_as_endpoints_https: {
+    title: "OAuth Check: Authorization Server Endpoints Use HTTPS",
+    alwaysUnscored: true,
+    summary:
+      "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
+    teachableMoments: [
+      "Serve authorization server metadata and all advertised authorization server endpoints over HTTPS.",
+    ],
+  },
   oauth_stale_session_rejection: {
     title: "OAuth Check: Stale Session Rejection",
     summary:
@@ -142,7 +165,45 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "The Streamable HTTP transport requires a stale or unknown session id to fail with a clean 4xx (404 preferred), not crash the server with a 500.",
     ],
   },
+  oauth_insufficient_scope_403: {
+    title: "OAuth Check: Insufficient Scope Returns 403",
+    summary:
+      "The server answers 403 Forbidden, not 401, when a valid token lacks the scope a tool needs.",
+    teachableMoments: [
+      "MCP servers must answer 403 Forbidden when a valid token's scopes do not cover the request. A 401 tells the client its token is invalid, so it signs in again instead of asking for the missing scope.",
+    ],
+  },
+  oauth_refresh_token_rotation: {
+    title: "OAuth Check: Refresh Token Rotation",
+    summary:
+      "Each time your server renews a sign-in, it gives a new refresh token.",
+    teachableMoments: [
+      "For public clients, authorization servers must rotate refresh tokens (OAuth 2.1 §4.3.1): every refresh returns a new refresh token, so a stolen one stops working once either side uses it.",
+      "MCPJam checks that a new refresh token comes back. It doesn't test that the old one stops working, because reusing it can make the server cancel the new one too.",
+    ],
+  },
 };
+
+export const OAUTH_PENDING_CHECK_IDS: ReadonlySet<OAuthConformanceCheckId> =
+  new Set(
+    (Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]).filter(
+      (id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
+    ),
+  );
+
+/**
+ * The tool and scope for `oauth_insufficient_scope_403`. The check refreshes
+ * the run's token without `scope`, then calls `toolName` with the narrower
+ * token. Both are needed; with either one missing the check is skipped as
+ * not applicable. No metadata says which tool needs which scope, so the user
+ * names them.
+ */
+export interface OAuthInsufficientScopeProbe {
+  toolName?: string;
+  /** The scope to leave out. The tool must need it. */
+  scope?: string;
+  arguments?: Record<string, unknown>;
+}
 
 export type OAuthRegistrationStrategy =
   | RegistrationStrategy2025_03_26
@@ -225,6 +286,8 @@ export interface OAuthConformanceConfig {
   stepTimeout?: number;
   verification?: OAuthVerificationConfig;
   oauthConformanceChecks?: boolean;
+  /** See {@link OAuthInsufficientScopeProbe}. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
   /** Report only this advice. Absent ⇒ all of it; empty ⇒ none. */
   readinessIds?: MCPOAuthReadinessId[];
   /** Optional callback for progress messages during the OAuth flow. */
@@ -341,6 +404,8 @@ export interface NormalizedOAuthConformanceConfig {
   stepTimeout: number;
   verification: OAuthVerificationConfig;
   oauthConformanceChecks: boolean;
+  /** Trimmed; blank fields are dropped. See {@link OAuthInsufficientScopeProbe}. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
   /** See {@link OAuthConformanceConfig.readinessIds}. */
   readinessIds?: MCPOAuthReadinessId[];
   onProgress: (message: string) => void;
@@ -348,6 +413,7 @@ export interface NormalizedOAuthConformanceConfig {
 
 export interface TrackedRequestOptions {
   redirect?: RequestRedirect;
+  readBody?: (response: Response) => Promise<string>;
 }
 
 export type TrackedRequestFn = (

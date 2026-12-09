@@ -1247,6 +1247,13 @@ export type {
   McpCallFactsReader,
   McpCallTarget,
 } from "./mcp-client-manager/mcp-call-target.js";
+// What one tool call cost (user wait, requests, task), for its span.
+export { toolCallSpanFields } from "./mcp-client-manager/tool-call-summary.js";
+export type {
+  ToolCallMeter,
+  ToolCallSummary,
+  ToolCallSummarySpanFields,
+} from "./mcp-client-manager/tool-call-summary.js";
 // Request `_meta` a host attaches to one model tool call, and whether MCPJam's
 // engines send trace context on a host's tool calls. Root entry only.
 export {
@@ -1542,6 +1549,7 @@ export {
   READINESS_ERAS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   canRunConformance,
   isHttpServerConfig,
 } from "./mcp-conformance/index.js";
@@ -1685,6 +1693,7 @@ export type {
   OAuthConformanceSuiteDefaults,
   OAuthConformanceSuiteFlow,
   OAuthConformanceSuiteResult,
+  OAuthInsufficientScopeProbe,
   OAuthVerificationConfig,
   StepResult,
   VerificationResult,
