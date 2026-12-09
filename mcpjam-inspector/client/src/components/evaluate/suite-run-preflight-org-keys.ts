@@ -21,6 +21,7 @@ import {
   classifyModelIdProvider,
   isRuntimeAccountModel,
 } from "@/shared/model-provider";
+import { claudeWebOrgKeysRefusal } from "@/shared/claude-web-models";
 import { isMCPJamProvidedModel } from "@/shared/types";
 import { orgRequiresOwnKeys } from "@/shared/org-ai-key-policy";
 import {
@@ -136,6 +137,10 @@ export type PreflightJudge =
  * sentence as the judge picker's unset trigger and the backend's refusal.
  */
 export { CHOOSE_ORG_JUDGE_MODEL };
+export const ORG_PROVIDER_SETUP_REQUIRED = "Set up an AI provider to run this suite";
+/** Blocks launch with recovery shown directly in the run model picker. */
+export const ORG_MODEL_PICKER_BLOCKED = Symbol("organization model picker blocked");
+export type OrgConfigProblem = string | typeof ORG_MODEL_PICKER_BLOCKED;
 
 /**
  * Whether a connection matching `predicate` is usable under the policy:
@@ -349,15 +354,22 @@ function azureDeploymentProblem(
  * gets no deployment problem, since adding a deployment wouldn't let it run.
  * No problems while the config is unknown.
  */
+type OrgPickerAvailability = {
+  noOrgModels?: boolean;
+  modelPickerCanReplace?: boolean;
+  judgePickerCanReplace?: boolean;
+};
+
 export function orgConfigProblemsOf(
   orgConfig: PreflightOrgConfig | undefined,
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
-): string[] {
+  availability?: OrgPickerAvailability,
+): OrgConfigProblem[] {
   if (!orgConfig) return [];
   const policy = orgRequiresOwnKeys(orgConfig);
   const problems = new Set(
-    policy ? orgKeyProblemsOf(orgConfig, models, judge) : [],
+    policy ? orgKeyProblemsOf(orgConfig, models, judge, availability) : [],
   );
   for (const model of models) {
     if (policy && orgKeyProblemsOf(orgConfig, [model]).length > 0) continue;
@@ -379,17 +391,34 @@ export function orgConfigProblemsOf(
 
 /**
  * Every required dependency of a launch that can't run on the organization's
- * providers, once each: each model (a harness client's first: its vendor
- * key, a harness with no organization-key path, else the vendor it needs),
- * then the judge.
+ * providers, once each: each model (Claude web, on a claude.ai account,
+ * first; then a harness client's: its vendor key, a harness with no
+ * organization-key path, else the vendor it needs), then the judge.
  */
 export function orgKeyProblemsOf(
   orgConfig: PreflightOrgConfig,
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
-): string[] {
-  const problems = new Set<string>();
+  {
+    noOrgModels,
+    modelPickerCanReplace = false,
+    judgePickerCanReplace = modelPickerCanReplace,
+  }: OrgPickerAvailability = {},
+): OrgConfigProblem[] {
+  const problems = new Set<OrgConfigProblem>();
+  const emulatedModelProblems = new Set<string>();
   for (const model of models) {
+    // A Claude web client, or a claude.ai model, runs on a claude.ai account,
+    // never on an organization's key: the same rule the Playground reads.
+    const claudeWeb = claudeWebOrgKeysRefusal({
+      requireOrgKeys: true,
+      modelId: model.model,
+      harnessId: model.harness,
+    });
+    if (claudeWeb) {
+      problems.add(claudeWeb);
+      continue;
+    }
     // Before the sentinel skip below: Cursor Auto names no model, and the
     // key decides it all the same.
     if (model.harness && orgKeyHarnessName(model.harness)) {
@@ -411,10 +440,25 @@ export function orgKeyProblemsOf(
     const problem =
       orgKeyHarnessProblem(orgConfig, model, model.model) ??
       orgKeyModelProblem(orgConfig, model, model.model);
-    if (problem) problems.add(problem);
+    if (problem) {
+      problems.add(modelPickerCanReplace && !model.harness ? ORG_MODEL_PICKER_BLOCKED : problem);
+      if (!model.harness) emulatedModelProblems.add(problem);
+    }
   }
   const judgeProblem = judge ? orgKeyJudgeProblem(orgConfig, judge) : null;
-  if (judgeProblem) problems.add(judgeProblem);
+  // An emulated target and its judge have the same first step when the
+  // pickers have no organization models. Harnesses can need a specific key.
+  if (noOrgModels && emulatedModelProblems.size) {
+    for (const problem of emulatedModelProblems) problems.delete(problem);
+    problems.add(ORG_PROVIDER_SETUP_REQUIRED);
+    if (judgeProblem && !judgePickerCanReplace) return [...problems];
+  }
+  if (judgeProblem) {
+    if (judgePickerCanReplace) problems.add(CHOOSE_ORG_JUDGE_MODEL);
+    else if (noOrgModels && judgeProblem === CHOOSE_ORG_JUDGE_MODEL) {
+      problems.add(ORG_PROVIDER_SETUP_REQUIRED);
+    } else problems.add(judgeProblem);
+  }
   return [...problems];
 }
 

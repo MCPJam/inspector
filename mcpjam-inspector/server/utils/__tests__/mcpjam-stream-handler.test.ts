@@ -2066,7 +2066,7 @@ describe("mcpjam-stream-handler", () => {
       const turnTrace = onConversationComplete.mock.calls[0]![1];
       const span = turnTrace.spans.find((s: any) => s.id === "backend-tool-call-1");
       if (!planned) {
-        expect(executeTool.mock.calls[0]).toEqual(["srv", "echo_meta", {}, undefined]);
+        expect(executeTool.mock.calls[0]![3]).not.toHaveProperty("metadata");
         expect(span).not.toHaveProperty("traceparent");
         return;
       }
@@ -2090,6 +2090,97 @@ describe("mcpjam-stream-handler", () => {
       );
     },
   );
+
+  it("sends an approved MCP call the saved tool span's ids", async () => {
+    const manager = new MCPClientManager();
+    vi.spyOn(manager, "listTools").mockResolvedValue({
+      tools: [{ name: "echo_meta", inputSchema: { type: "object" } }],
+    } as never);
+    const executeTool = vi.fn(async () => ({
+      content: [{ type: "text", text: "ok" }],
+    }));
+    vi.spyOn(manager, "executeTool").mockImplementation(executeTool as never);
+    vi.mocked(executeToolCallsFromMessages).mockImplementation(
+      async (messages: any[], options: any) => {
+        if (
+          !options.filterToolCall({
+            toolCallId: "call-1",
+            toolName: "echo_meta",
+          })
+        )
+          return [];
+        const result = await options.tools.echo_meta.execute(
+          {},
+          { toolCallId: "call-1", messages },
+        );
+        const toolResultMessage = {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call-1",
+              toolName: "echo_meta",
+              output: { type: "json", value: result },
+              result,
+            },
+          ],
+        };
+        messages.push(toolResultMessage);
+        return [toolResultMessage] as any;
+      },
+    );
+    const approvalId = mintToolApprovalId({
+      call: { toolCallId: "call-1", toolName: "echo_meta", input: {} },
+      binding: toolApprovalBindingFor({ chatSessionId: "cs_1" }),
+    })!;
+    const onConversationComplete = vi.fn();
+    await handleMCPJamFreeChatModel({
+      messages: [
+        { role: "user", content: "call echo_meta" },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call-1",
+              toolName: "echo_meta",
+              input: {},
+            },
+            { type: "tool-approval-request", approvalId, toolCallId: "call-1" },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            { type: "tool-approval-response", approvalId, approved: true },
+          ],
+        },
+      ] as any,
+      modelId: "openai/gpt-5-mini",
+      systemPrompt: "",
+      tools: (await manager.getToolsForAiSdk(["srv"])) as any,
+      mcpClientManager: {
+        getAllToolsMetadata: vi.fn().mockReturnValue({ echo_meta: {} }),
+      } as any,
+      chatSessionId: "cs_1",
+      toolTraceContext: { chatSessionId: "cs_1", scheme: "turn" },
+      onConversationComplete,
+    });
+    await lastExecution;
+
+    const turnTrace = onConversationComplete.mock.calls[0]![1];
+    const seed: TraceIdSeed = { scheme: "turn", turnId: turnTrace.turnId };
+    const value = `00-${await deriveTraceId("cs_1", seed)}-${await deriveSpanId("cs_1", seed, "backend-tool-call-1")}-01`;
+    expect(executeTool.mock.calls[0]![3]).toEqual(
+      expect.objectContaining({ metadata: { traceparent: value } }),
+    );
+    expect(
+      turnTrace.spans.find((s: any) => s.id === "backend-tool-call-1"),
+    ).toMatchObject({
+      category: "tool",
+      traceparent: value,
+    });
+  });
 
   // Browser-rendered MCP App eval PR 14: the hosted eval runner's widget
   // render hook rides `onToolResult` and must complete BEFORE the next

@@ -361,6 +361,21 @@ describe("MCPClientManager", () => {
       );
     }, 10000);
 
+    it("adds admission wait to the hard timeout but still reports the server timeout", async () => {
+      const startedAt = Date.now();
+      await expect(
+        manager.connectToServer("queued-timeout", {
+          command: process.execPath,
+          args: ["-e", "setInterval(() => {}, 1000);"],
+          stderr: "pipe",
+          timeout: 200,
+          admissionWaitMs: 600,
+        })
+      ).rejects.toThrow(/timed out/);
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(750);
+      expect(manager.getServerConfig("queued-timeout")?.timeout).toBe(200);
+    }, 10000);
+
     it("keeps draining stderr after startup for noisy stdio servers", async () => {
       await manager.connectToServer("stderr-flood", {
         command: process.execPath,
@@ -663,6 +678,35 @@ describe("MCPClientManager", () => {
     }, 10000);
   });
 
+
+  it("lets a Streamable HTTP handshake outwait the normal connect cap when queued", async () => {
+    const server = await startMockStreamableHttpServer();
+    const manager = new MCPClientManager();
+    try {
+      await manager.connectToServer("queued-http", {
+        url: server.url,
+        mcpProtocolVersion: "2025-06-18",
+        disableSseFallback: true,
+        timeout: 1000,
+        admissionWaitMs: 3500,
+        baseFetch: async (input, init) => {
+          if (
+            typeof init?.body === "string" &&
+            JSON.parse(init.body).method === "initialize"
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 3200));
+            init.signal?.throwIfAborted();
+          }
+          return fetch(input, init);
+        },
+      });
+      expect(manager.getConnectionStatus("queued-http")).toBe("connected");
+    } finally {
+      await manager.disconnectAllServers();
+      server.server.closeAllConnections();
+      await server.stop();
+    }
+  }, 10_000);
 
   describe("error handling", () => {
     let manager: MCPClientManager;

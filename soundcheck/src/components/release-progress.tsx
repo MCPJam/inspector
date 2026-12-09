@@ -51,8 +51,9 @@ const TESTS_PREFIX = "tests / ";
  * lands in the unknown-append list below.
  *
  * Order follows release.yml: the tests, preflight and every build start
- * together; `verified` passes once the tests and preflight have, and only
- * then do the backend deploy, npm publish and webapp deploy start.
+ * together; `verified` passes once the tests and preflight have, and the
+ * backend deploy starts. `ready` passes once every build has too, and only
+ * then do npm, PyPI, the webapp and the GitHub release go out.
  */
 const JOB_ORDER = [
   TESTS_ROW,
@@ -63,6 +64,7 @@ const JOB_ORDER = [
   "build-mac / build-mac",
   "build-windows / make-windows",
   "build-packages",
+  "ready",
   "deploy-backend-prod",
   "publish-packages",
   "deploy-webapp / deploy",

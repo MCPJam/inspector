@@ -21,14 +21,25 @@
  *   mcpjam cloud mocks run open --mock "docs (mock)"
  *   mcpjam cloud mocks run reset --mock "docs (mock)" --run-id <id> --expected-epoch 1
  *   mcpjam cloud mocks run close --mock "docs (mock)" --run-id <id>
+ *
+ * For a mock that asks for sign-in, list its sign-ins, expire an access token
+ * (your own run sign-in's without --sign-in) to check that the next call
+ * refreshes it, or end a sign-in so its client signs in again:
+ *
+ *   mcpjam cloud mocks sign-ins list --mock "docs (mock)"
+ *   mcpjam cloud mocks sign-ins expire --mock "docs (mock)" [--sign-in <id>]
+ *   mcpjam cloud mocks sign-ins end --mock "docs (mock)" --sign-in <id>
  */
 import { readFileSync } from "node:fs";
 import type { Command } from "commander";
 import {
   closeMockRunOperation,
   createMockServerOperation,
+  endMockSignInOperation,
+  expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   getMockServerOperation,
+  listMockSignInsOperation,
   openMockRunOperation,
   patchMockServerOperation,
   refreshMockServerOperation,
@@ -177,7 +188,7 @@ export function registerMocksCommands(cloud: Command): void {
           "Read a mock in bounded pages: with no selector its summary and a page of changes; --family lists names (--search narrows); --name reads one entry; --path reads one field, a long string in chunks. Continue with --cursor",
         )
         .requiredOption("--mock <id-or-name>", "Mock server ID or name")
-        .option("--version <n>", "The version to read (default: the head)")
+        .option("--mock-version <n>", "The version to read (default: the head)")
         .option("--family <family>", `The kind of entry: ${FAMILIES.join(", ")}`)
         .option("--name <name>", "Read exactly this entry (with --family)")
         .option("--path <path>", 'A path inside the entry, dotted ("inputSchema.properties") or a JSON list of keys')
@@ -188,7 +199,7 @@ export function registerMocksCommands(cloud: Command): void {
     getMockServerOperation,
     (
       options: MockOptions & {
-        version?: string;
+        mockVersion?: string;
         family?: string;
         name?: string;
         path?: string;
@@ -199,7 +210,7 @@ export function registerMocksCommands(cloud: Command): void {
     ) => ({
       project: options.project,
       mock: options.mock,
-      version: parseIntegerOption(options.version, "--version", { min: 1 }),
+      version: parseIntegerOption(options.mockVersion, "--mock-version", { min: 1 }),
       family: familyOf(options.family),
       name: options.name,
       path: pathOf(options.path),
@@ -218,7 +229,7 @@ export function registerMocksCommands(cloud: Command): void {
         )
         .requiredOption("--mock <id-or-name>", "Mock server ID or name")
         .requiredOption("--expected-version <n>", "The head version you read (see `mocks get`)")
-        .option("--family <family>", `With --name, the entry's kind: ${FAMILIES.join(", ")}. Leave both out for a server-wide setting`)
+        .option("--family <family>", `With --name, the entry's kind: ${FAMILIES.join(", ")}. Leave both out for a server-wide setting, such as auth.faults`)
         .option("--name <name>", "The entry to change, exactly as a client sees it")
         .option("--path <path>", 'The path inside the entry, dotted ("description") or a JSON list of keys')
         .option("--value <json>", "The new value, as JSON")
@@ -293,14 +304,14 @@ export function registerMocksCommands(cloud: Command): void {
         .command("open")
         .description("Open a test run of a mock and print its URL, epoch and expiry. A run lasts 24 hours")
         .requiredOption("--mock <id-or-name>", "Mock server ID or name")
-        .option("--version <n>", "The version to pin (default: the head)")
+        .option("--mock-version <n>", "The version to pin (default: the head)")
         .option("--platform-run-id <id>", "The test or evaluation run this belongs to"),
     ),
     openMockRunOperation,
-    (options: MockOptions & { version?: string; platformRunId?: string }) => ({
+    (options: MockOptions & { mockVersion?: string; platformRunId?: string }) => ({
       project: options.project,
       mock: options.mock,
-      version: parseIntegerOption(options.version, "--version", { min: 1 }),
+      version: parseIntegerOption(options.mockVersion, "--mock-version", { min: 1 }),
       platformRunId: options.platformRunId,
     }),
   );
@@ -336,6 +347,55 @@ export function registerMocksCommands(cloud: Command): void {
       project: options.project,
       mock: options.mock,
       runId: options.runId,
+    }),
+  );
+
+  const signIns = mocks
+    .command("sign-ins")
+    .description("Sign-ins to a mock that asks for sign-in.");
+
+  bindOperation(
+    addProjectOption(
+      signIns
+        .command("list")
+        .description("List a mock's sign-ins: your own, or everyone's when you can edit the mock")
+        .requiredOption("--mock <id-or-name>", "Mock server ID or name"),
+    ),
+    listMockSignInsOperation,
+    (options: MockOptions) => ({ project: options.project, mock: options.mock }),
+  );
+
+  bindOperation(
+    addProjectOption(
+      signIns
+        .command("expire")
+        .description(
+          "Expire a sign-in's access token, so the next call refreshes it. The sign-in goes on. Without --sign-in, your own run sign-in",
+        )
+        .requiredOption("--mock <id-or-name>", "Mock server ID or name")
+        .option("--sign-in <id>", "The sign-in's ID, from sign-ins list"),
+    ),
+    expireMockSignInOperation,
+    (options: MockOptions & { signIn?: string }) => ({
+      project: options.project,
+      mock: options.mock,
+      signIn: options.signIn,
+    }),
+  );
+
+  bindOperation(
+    addProjectOption(
+      signIns
+        .command("end")
+        .description("End a sign-in: its client has to sign in again. Your own, or anyone's when you can edit the mock")
+        .requiredOption("--mock <id-or-name>", "Mock server ID or name")
+        .requiredOption("--sign-in <id>", "The sign-in's ID, from sign-ins list"),
+    ),
+    endMockSignInOperation,
+    (options: MockOptions & { signIn: string }) => ({
+      project: options.project,
+      mock: options.mock,
+      signIn: options.signIn,
     }),
   );
 

@@ -10,6 +10,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, createHmac } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { Hono } from "hono";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
 
@@ -83,6 +84,8 @@ async function upstreamFetch(_url: string | URL, init?: RequestInit) {
   if (body.method !== "tools/call") return new Response(null, { status: 202 });
   if (body.params?.name === "slow_write")
     await new Promise((resolve) => setTimeout(resolve, 70_000));
+  if (body.params?.name === "timeout_probe")
+    await delay(250, undefined, { signal: init?.signal });
   return Response.json({
     jsonrpc: "2.0",
     id: body.id,
@@ -240,6 +243,29 @@ describe("session envelopes on the native forwarding route", () => {
     expect((await call(1)).status).toBe(409);
     expect(control.prepared).toHaveLength(0);
     expect(toolCalls()).toHaveLength(0);
+  });
+
+  it("binds the tool timeout separately from connection and discovery deadlines", async () => {
+    const toolCallTimeoutMs = 50;
+    control.boundDigest = sessionPolicyDigest(
+      "srv-a", policy, undefined, undefined, undefined, undefined, toolCallTimeoutMs,
+    );
+    const timed = sealHarnessSessionEnvelope({
+      handle: sessionHandle(),
+      serverId: "srv-a",
+      policy,
+      toolCallTimeoutMs,
+    });
+    expect((await call(1)).status).toBe(409);
+    await post({ id: 2, method: "tools/list" }, timed);
+    const pending = post(
+      { id: 3, method: "tools/call", params: { name: "timeout_probe", arguments: {} } },
+      timed,
+    );
+    expect((await pending).status).toBe(409);
+    expect(upstream.timeouts).toEqual([300_000, 300_000]);
+    expect(upstream.signals[1]?.reason?.name).toBe("TimeoutError");
+    expect(upstream.signals[0]?.reason?.name).not.toBe("TimeoutError");
   });
 
   it("refuses a handle the backend did not sign, or one for another server", async () => {
