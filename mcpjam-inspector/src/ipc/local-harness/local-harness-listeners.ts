@@ -1,6 +1,7 @@
 import { dialog, ipcMain, safeStorage } from "electron";
 import type { BrowserWindow } from "electron";
 import log from "electron-log";
+import { HARNESS_DESCRIPTORS, LOCAL_HARNESS_IDS } from "../../../shared/harness-descriptors";
 
 /**
  * The privileged half of "choose the folder Claude Code may work in".
@@ -25,7 +26,7 @@ export function registerLocalHarnessListeners(
   getServerOrigin: () => string | null,
   getSessionToken: () => string | null,
 ): void {
-  ipcMain.handle("local-harness:pick-workspace", async (event) => {
+  ipcMain.handle("local-harness:pick-workspace", async (event, authorization: unknown, harnessId: unknown) => {
     const mainWindow = getMainWindow();
     if (!mainWindow || event.sender.id !== mainWindow.webContents.id) {
       log.warn(
@@ -34,9 +35,14 @@ export function registerLocalHarnessListeners(
       );
       throw new Error("Refusing a workspace pick from an untrusted renderer");
     }
+    if (typeof authorization !== "string" || !/^Bearer \S+$/.test(authorization)) {
+      throw new Error("Sign in to choose a folder for this client");
+    }
+    const harness = LOCAL_HARNESS_IDS.find((id) => id === harnessId);
+    if (!harness) throw new Error("Unknown local client");
 
     const result = await dialog.showOpenDialog(mainWindow, {
-      title: "Choose the folder Claude Code may work in",
+      title: `Choose the folder ${HARNESS_DESCRIPTORS[harness].displayName} may work in`,
       // Directories only, exactly one. A file is not a workspace, and two
       // workspaces is not a thing the grant model has a shape for.
       properties: ["openDirectory", "createDirectory"],
@@ -58,14 +64,16 @@ export function registerLocalHarnessListeners(
       new URL("/api/mcp/local-harness/workspace-grant", origin).toString(),
       {
         method: "POST",
+        redirect: "error",
         headers: {
           "content-type": "application/json",
+          authorization,
           // Same-origin by construction — this IS the app talking to its own
           // server — and the route re-checks it inside the handler.
           origin,
-          ...(sessionToken ? { "X-MCP-Session-Auth": sessionToken } : {}),
+          ...(sessionToken ? { "X-MCP-Session-Auth": `Bearer ${sessionToken}` } : {}),
         },
-        body: JSON.stringify({ path: chosen }),
+        body: JSON.stringify({ path: chosen, harnessId: harness }),
       },
     );
     if (!response.ok) {

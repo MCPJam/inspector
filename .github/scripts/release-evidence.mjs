@@ -74,6 +74,23 @@ async function activeEvidenceRun({ github, owner, repo, sha }) {
   return data.workflow_runs.find((run) => ACTIVE.has(run.status)) ?? null;
 }
 
+/** How long a release on GitHub's macOS runners waits for main's evidence run. */
+export const GITHUB_MACOS_EVIDENCE_WAIT_MS = 150 * 60 * 1000;
+
+/**
+ * How long a release whose macOS legs run on `macosRunner` waits for main's
+ * evidence run before running the gate itself. GitHub's own macOS runners
+ * (`macos-*`, and empty, which the conformance workflow reads as
+ * `macos-latest`) run five jobs at once for the whole organization, so a
+ * second copy of the legs would queue behind the run it duplicates, and
+ * waiting is faster. Other runners have no such cap: there the release runs
+ * its own legs at once, which takes about ten minutes, instead of waiting for
+ * a run that may itself be queued behind GitHub's cap.
+ */
+export function evidenceWaitMs(macosRunner) {
+  return /^macos-/.test(macosRunner || "macos-latest") ? GITHUB_MACOS_EVIDENCE_WAIT_MS : 0;
+}
+
 /**
  * The id of the run whose evidence covers `name`, or null. With `sha`, waits
  * up to `timeoutMs` while an evidence run for that commit is still going:

@@ -1,0 +1,230 @@
+/**
+ * Public `/api/v1` session review: the review queue of an eval run, notes on
+ * sessions, and findings. The backend holds the flag, the membership checks and
+ * the rule that only a member in the app accepts or dismisses a finding; what
+ * an agent writes here is marked with the channel it came through.
+ */
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
+import { resolveAgentSurface } from "../../utils/agent-attribution.js";
+import { readJsonObjectBody } from "./adapter.js";
+import { requireProjectIdArg } from "./convex-id-param.js";
+import { v1Resource } from "./envelope.js";
+import {
+  gatedReadError,
+  gatedWriteError,
+  publicDoc,
+} from "./gated-feature-errors.js";
+import {
+  deleteNote,
+  editNote,
+  readAcceptedFindings,
+  readNotes,
+  readQueue,
+  readRunFindings,
+  writeFindings,
+  writeNote,
+} from "./review-io.js";
+
+const review = new Hono();
+
+const text = z.string().trim().min(1);
+const index = z.number().int().min(0);
+const noteBody = z.strictObject({
+  sessionId: text,
+  kind: z.enum(["note", "nothing_to_note"]).optional(),
+  anchor: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("session") }),
+    z.strictObject({
+      kind: z.literal("turn"),
+      turnId: text.optional(),
+      promptIndex: index,
+    }),
+    z.strictObject({
+      kind: z.literal("tool"),
+      toolCallId: text.optional(),
+      toolName: text,
+      promptIndex: index.optional(),
+    }),
+    z.strictObject({
+      kind: z.literal("missing"),
+      promptIndex: index.optional(),
+      expected: text,
+    }),
+  ]),
+  body: z.string().max(2000),
+});
+const noteEditBody = z.strictObject({ body: z.string().max(2000) });
+const proposeBody = z.strictObject({
+  findings: z
+    .array(
+      z.strictObject({
+        title: z.string().trim().min(1).max(200),
+        definition: z.string().max(1000).optional(),
+        noteIds: z.array(text).optional(),
+        sessionIds: z.array(text).optional(),
+      }),
+    )
+    .min(1)
+    .max(20),
+});
+const notesQuery = z.object({ session: text.optional(), run: text.optional() });
+const findingsQuery = z.object({
+  run: text.optional(),
+  status: z.literal("accepted").optional(),
+});
+
+function projectIdOf(c: Context): string {
+  const projectId = c.req.param("projectId") ?? "";
+  requireProjectIdArg(projectId, "v1.review");
+  return projectId;
+}
+
+function exactlyOne(a: unknown, b: unknown, message: string): void {
+  if ((a === undefined) === (b === undefined)) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, message);
+  }
+}
+
+/** Rows of another project are not this project's, whatever the path asked. */
+const inProject = (projectId: string) => (row: Record<string, unknown>) =>
+  row.projectId === undefined || row.projectId === projectId;
+
+// GET /v1/projects/:projectId/eval-runs/:runId/review-queue
+review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
+  const projectId = projectIdOf(c);
+  try {
+    return v1Resource(
+      c,
+      await readQueue(c, c.req.param("runId") ?? "", projectId),
+    );
+  } catch (error) {
+    throw gatedReadError(error, "Eval run", "v1.review");
+  }
+});
+
+// GET /v1/projects/:projectId/session-notes?session= or ?run=
+review.get("/projects/:projectId/session-notes", async (c) => {
+  const projectId = projectIdOf(c);
+  const query = parseWithSchema(notesQuery, c.req.query());
+  exactlyOne(
+    query.session,
+    query.run,
+    "Give exactly one of `session` and `run`.",
+  );
+  try {
+    const rows = await readNotes(
+      c,
+      query.session !== undefined
+        ? { sessionId: query.session }
+        : { runId: query.run! },
+      projectId,
+    );
+    return v1Resource(c, {
+      notes: rows.filter(inProject(projectId)).map(publicDoc),
+    });
+  } catch (error) {
+    throw gatedReadError(error, "Session", "v1.review");
+  }
+});
+
+// POST /v1/projects/:projectId/session-notes
+review.post("/projects/:projectId/session-notes", async (c) => {
+  const projectId = projectIdOf(c);
+  const body = parseWithSchema(noteBody, await readJsonObjectBody(c));
+  try {
+    const written = await writeNote(c, {
+      ...body,
+      viaClient: resolveAgentSurface(c),
+      projectId,
+    });
+    return v1Resource(c, { id: String(written) }, 201);
+  } catch (error) {
+    throw gatedWriteError(error, "Session note");
+  }
+});
+
+// PATCH /v1/projects/:projectId/session-notes/:noteId
+review.patch("/projects/:projectId/session-notes/:noteId", async (c) => {
+  const projectId = projectIdOf(c);
+  const body = parseWithSchema(noteEditBody, await readJsonObjectBody(c));
+  const noteId = c.req.param("noteId") ?? "";
+  try {
+    await editNote(c, {
+      noteId,
+      body: body.body,
+      viaClient: resolveAgentSurface(c),
+      projectId,
+    });
+    return v1Resource(c, { id: noteId, updated: true });
+  } catch (error) {
+    throw gatedWriteError(error, "Session note");
+  }
+});
+
+// DELETE /v1/projects/:projectId/session-notes/:noteId
+review.delete("/projects/:projectId/session-notes/:noteId", async (c) => {
+  const projectId = projectIdOf(c);
+  const noteId = c.req.param("noteId") ?? "";
+  try {
+    await deleteNote(c, {
+      noteId,
+      viaClient: resolveAgentSurface(c),
+      projectId,
+    });
+    return v1Resource(c, { id: noteId, removed: true });
+  } catch (error) {
+    throw gatedWriteError(error, "Session note");
+  }
+});
+
+// POST /v1/projects/:projectId/eval-runs/:runId/review-findings
+review.post(
+  "/projects/:projectId/eval-runs/:runId/review-findings",
+  async (c) => {
+    const projectId = projectIdOf(c);
+    const body = parseWithSchema(proposeBody, await readJsonObjectBody(c));
+    try {
+      const ids = await writeFindings(c, {
+        runId: c.req.param("runId") ?? "",
+        findings: body.findings,
+        viaClient: resolveAgentSurface(c),
+        projectId,
+      });
+      return v1Resource(c, { findingIds: ids }, 201);
+    } catch (error) {
+      throw gatedWriteError(error, "Review finding");
+    }
+  },
+);
+
+// GET /v1/projects/:projectId/review-findings?run= or ?status=accepted
+review.get("/projects/:projectId/review-findings", async (c) => {
+  const projectId = projectIdOf(c);
+  const query = parseWithSchema(findingsQuery, c.req.query());
+  exactlyOne(
+    query.run,
+    query.status,
+    "Give exactly one of `run` and `status=accepted`.",
+  );
+  try {
+    if (query.run !== undefined) {
+      const { suggestions, findings } = await readRunFindings(
+        c,
+        query.run,
+        projectId,
+      );
+      return v1Resource(c, {
+        suggestions,
+        findings: findings.filter(inProject(projectId)).map(publicDoc),
+      });
+    }
+    const findings = await readAcceptedFindings(c, projectId);
+    return v1Resource(c, { findings: findings.map(publicDoc) });
+  } catch (error) {
+    throw gatedReadError(error, "Review finding", "v1.review");
+  }
+});
+
+export default review;

@@ -11,6 +11,7 @@
 
 import { promptTurnsToSteps } from "@/shared/steps";
 import { computeIterationResult } from "../../evals/pass-criteria";
+import { summarizeQuickRunExecution } from "../../evals/quick-run-summary";
 import type {
   CompareRunRecord,
   EvalIteration,
@@ -224,6 +225,24 @@ export function trialVerdict(trial: SelectedTrial): TrialVerdict {
   }
 
   const record = trial.record;
+  if (record.quickRunExecutionSummary) {
+    const aggregate = summarizeQuickRunExecution(
+      record.quickRunExecutionSummary,
+    );
+    if (aggregate.result === "passed") {
+      return { word: "Passed", tone: "success" };
+    }
+    if (aggregate.result === "failed") {
+      return { word: "Failed", tone: "destructive" };
+    }
+    if (aggregate.result === "left_recording") {
+      return { word: "Left the recording", tone: "muted" };
+    }
+    if (aggregate.status === "running") {
+      return { word: "Running", tone: "pending" };
+    }
+    return { word: "No verdict", tone: "muted" };
+  }
   if (record.status === "running") {
     return { word: "Running", tone: "pending" };
   }

@@ -47,6 +47,19 @@ export type SdkRunEntryPoint = (typeof SDK_RUN_ENTRY_POINTS)[number];
 const SDK_RUN_OUTCOMES = ["passed", "failed", "errored", "aborted"] as const;
 export type SdkRunOutcome = (typeof SDK_RUN_OUTCOMES)[number];
 
+/**
+ * Which SDK ran: `typescript`, or `python` when the Python SDK's driver sent
+ * the event. The driver sets it from its handshake (`driver.hello`).
+ */
+const SDK_LANGUAGES = ["typescript", "python"] as const;
+export type SdkLanguage = (typeof SDK_LANGUAGES)[number];
+let sdkLanguage: SdkLanguage = "typescript";
+
+/** Marks this process's events as coming from `language`'s SDK. */
+export function setSdkLanguage(language: SdkLanguage): void {
+  sdkLanguage = language;
+}
+
 function oneOf<T extends string>(
   allowed: readonly T[],
   value: unknown
@@ -70,21 +83,35 @@ function versionProperty(value: unknown) {
     : {};
 }
 
+/** An allowlisted `sdk_language`, or nothing. Never fails the event it rides on. */
+function languageProperty(value: unknown) {
+  return oneOf(SDK_LANGUAGES, value) ? { sdk_language: value } : {};
+}
+
 function conformanceRunProperties(value: unknown) {
-  const { run_source, suite, mode, sdk_version } = telemetryRecord(value);
+  const { run_source, suite, mode, sdk_version, sdk_language } =
+    telemetryRecord(value);
   if (!oneOf(SDK_CONFORMANCE_RUN_SOURCES, run_source)) return null;
   return {
     run_source,
     ...(oneOf(CONFORMANCE_SUITES, suite) ? { suite } : {}),
     ...(mode === "single" || mode === "suite" ? { mode } : {}),
     ...versionProperty(sdk_version),
+    ...languageProperty(sdk_language),
   };
 }
 
 /** Every field is required and checked; one bad field drops the event. */
 function runCompletedProperties(value: unknown) {
-  const { entry_point, outcome, sdk_version, is_ci, duration_ms, iterations } =
-    telemetryRecord(value);
+  const {
+    entry_point,
+    outcome,
+    sdk_version,
+    is_ci,
+    duration_ms,
+    iterations,
+    sdk_language,
+  } = telemetryRecord(value);
   if (
     !oneOf(SDK_RUN_ENTRY_POINTS, entry_point) ||
     !oneOf(SDK_RUN_OUTCOMES, outcome) ||
@@ -102,11 +129,13 @@ function runCompletedProperties(value: unknown) {
     is_ci,
     duration_ms,
     ...(iterations === undefined ? {} : { iterations }),
+    ...languageProperty(sdk_language),
   };
 }
 
 function runProperties(value: unknown) {
-  const { iterations, concurrency, sdk_version } = telemetryRecord(value);
+  const { iterations, concurrency, sdk_version, sdk_language } =
+    telemetryRecord(value);
   if (
     typeof iterations !== "number" ||
     !Number.isInteger(iterations) ||
@@ -118,7 +147,12 @@ function runProperties(value: unknown) {
     concurrency > 1024
   )
     return null;
-  return { iterations, concurrency, ...versionProperty(sdk_version) };
+  return {
+    iterations,
+    concurrency,
+    ...versionProperty(sdk_version),
+    ...languageProperty(sdk_language),
+  };
 }
 
 /** Rebuild retries too: no library-added properties or old opt-out state escape. */
@@ -197,6 +231,7 @@ export function captureSdkRun(iterations: unknown, concurrency: unknown): void {
       iterations,
       concurrency,
       sdk_version: readSdkVersion(),
+      sdk_language: sdkLanguage,
       $insert_id: randomUUID(),
     },
   });
@@ -224,6 +259,7 @@ export async function captureConformanceRun(
     suite: run.suite,
     mode: run.mode,
     sdk_version: readSdkVersion(),
+    sdk_language: sdkLanguage,
   });
 }
 
@@ -257,6 +293,7 @@ export function startSdkRunTelemetry(
         ...(options.iterations === undefined
           ? {}
           : { iterations: options.iterations }),
+        sdk_language: sdkLanguage,
       });
     },
   };

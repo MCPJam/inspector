@@ -32,6 +32,7 @@ export async function executeStepsWithClientControls(
   browser: BrowserSessionContext,
   options: ClientControlOptions,
 ): ReturnType<typeof executeSteps> {
+  params = { ...params, abortSignal: options.signal ?? params.abortSignal };
   // A harness host answers questions through its own proxy, not this runner.
   if (!options.eligible) params = { ...params, repliesAnsweredElsewhere: true };
   const decisions = options.eligible ? createClientDecisionLog() : undefined;

@@ -78,7 +78,7 @@ A table of what grades each iteration, ordered by the stage of the user value ch
 
 ## Time and retry limits
 
-An empty field shows the platform default and reads "inheriting the platform default". A value above the platform ceiling, or above a lower ceiling your organization sets, is refused at save, naming the field and the bound. Send `null` for `settings.executionBudgets` to reset every limit to the platform defaults. API values are in milliseconds, except retries.
+Empty timeout and retry fields inherit the platform default. If a timeout or retry count exceeds the platform ceiling or a lower ceiling set by your organization, the save fails and names the field and its limit. Send `null` for `settings.executionBudgets` to reset all limits. The API measures timeouts in milliseconds.
 
 | On screen | API field | Default | Notes |
 | --- | --- | --- | --- |
@@ -87,6 +87,7 @@ An empty field shows the platform default and reads "inheriting the platform def
 | Per-iteration timeout | `settings.executionBudgets.iterationTimeoutMs` | 10 minutes | One iteration. An iteration that runs out of time fails alone; the rest keep going. 30 seconds to 2 hours. |
 | Whole-run timeout | `settings.executionBudgets.runTimeoutMs` | 30 minutes | A backstop for the whole run. 1 minute to 12 hours. |
 | Model call retries | `settings.executionBudgets.turnRetries` | 2 | Retries of one model call. Never applied to a live stream. 0 to 5. |
+| Max concurrent cases | `settings.executionBudgets.maxConcurrentCases` | No case limit | Enter a whole number from 1 to 100. All client and model pairs in one suite launch share the limit. Clear the field to remove it. |
 
 ## Read and change settings
 

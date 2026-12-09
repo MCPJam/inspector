@@ -128,6 +128,7 @@ vi.mock("@mcpjam/sdk", async () => {
     MCPClientManager: vi.fn().mockImplementation(function (_servers, options) {
       emitConstructorRpcLogMock(options?.rpcLogger);
       return {
+        setElicitationCallback: vi.fn(),
         disconnectAllServers: disconnectAllServersMock,
         listTools: managerListToolsMock,
         readResource: managerReadResourceMock,
@@ -254,6 +255,7 @@ vi.mock("../../../utils/computers/cloud-skill-tools.js", async () => {
 
 import { convertToModelMessages } from "ai";
 import { createWebTestApp, postJson } from "./helpers/test-app.js";
+import { WebClientTurnRefusedError } from "../../../services/web-clients/web-client-harness-turn.js";
 import {
   acquirePlaygroundHarnessBox,
   playgroundCredentialRefusal,
@@ -2134,6 +2136,68 @@ describe("web routes — chat-v2 hosted mode", () => {
           hostModelId: "cursor/auto",
         })
       );
+    });
+  });
+
+  describe("hosted ChatGPT web", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("returns local app guidance and preserves protocol logs when the runtime refuses the turn", async () => {
+      vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+      fetchHostRuntimeConfigMock.mockResolvedValue({
+        ok: true,
+        config: {
+          harness: "chatgpt-web",
+          modelId: "chatgpt-web/default",
+          selectedServerIds: ["server-1"],
+        },
+      });
+      emitConstructorRpcLogMock.mockImplementation((rpcLogger) => {
+        rpcLogger?.({
+          direction: "send",
+          serverId: "server-1",
+          message: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        });
+      });
+      const message =
+        "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
+      handleMCPJamFreeChatModelMock.mockRejectedValueOnce(
+        new WebClientTurnRefusedError("surface-unsupported", message),
+      );
+      const { app, token } = createWebTestApp();
+
+      const response = await postJson(
+        app,
+        "/api/web/chat-v2",
+        {
+          projectId: "project-1",
+          selectedServerIds: ["server-1"],
+          hostId: "host-chatgpt",
+          chatSessionId: "chat-chatgpt-1",
+          messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+          model: { id: "chatgpt-web/default", provider: "chatgpt-web" },
+        },
+        token,
+      );
+
+      expect(handleMCPJamFreeChatModelMock).toHaveBeenCalledWith(
+        expect.objectContaining({ harness: "chatgpt-web" }),
+      );
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        code: "FEATURE_NOT_SUPPORTED",
+        message,
+        details: { reason: "HARNESS_UNAVAILABLE", kind: "surface-unsupported" },
+        _rpcLogs: [
+          expect.objectContaining({
+            serverId: "server-1",
+            direction: "send",
+            message: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+          }),
+        ],
+      });
     });
   });
 

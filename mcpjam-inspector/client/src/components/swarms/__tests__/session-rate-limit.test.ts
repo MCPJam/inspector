@@ -3,6 +3,12 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ERROR_CATALOG } from "@mcpjam/sdk/browser";
+import { humanizeSwarmAttemptError } from "@/shared/swarm-attempt-error";
+import {
+  SPONSORSHIP_REJECTED_MESSAGE,
+  SPONSORSHIP_UNCONFIRMED_MESSAGE,
+  SWARM_SPONSORSHIP_REJECTED_CODE,
+} from "@/shared/swarm-sponsorship";
 import {
   describeProviderRateLimit,
   describeSwarmAttemptFailure,
@@ -78,6 +84,24 @@ describe("describeProviderRateLimit", () => {
 });
 
 describe("describeSwarmAttemptFailure", () => {
+  it.each([SPONSORSHIP_REJECTED_MESSAGE, SPONSORSHIP_UNCONFIRMED_MESSAGE])(
+    "preserves the recorded billing guidance after a sponsorship rejection",
+    (message) => {
+      expect(
+        describeSwarmAttemptFailure(
+          message,
+          SWARM_SPONSORSHIP_REJECTED_CODE,
+          "Your provider",
+        ),
+      ).toMatchObject({
+        title: "Couldn't complete the session",
+        oneLine: message,
+        nextSteps: [],
+        rawMessage: message,
+        rawCode: SWARM_SPONSORSHIP_REJECTED_CODE,
+      });
+    },
+  );
   it("uses calm copy for rerunnable authentication and preserves diagnostics", () => {
     expect(describeSwarmAttemptFailure("Sign in again.", "xaa_reauth_required", "Anthropic")).toMatchObject({
       severity: "info", oneLine: "Sign in again.", rawMessage: "Sign in again.", rawCode: "xaa_reauth_required",
@@ -106,11 +130,68 @@ describe("describeSwarmAttemptFailure", () => {
     });
     expect(JSON.stringify(error)).not.toContain("New error class");
   });
-  it("retains a failure's humanized meaning and machine code", () => {
-    const error = describeSwarmAttemptFailure("Runner stopped.", "execution_failed", "Your provider");
-    expect(error.title).toBe("Session failed");
-    expect(error.oneLine).toBe("Runner stopped.");
-    expect(error.rawCode).toBe("execution_failed");
+  it("keeps an unclassified runner error in the diagnostics", () => {
+    const error = describeSwarmAttemptFailure(
+      "Runner stopped.",
+      "execution_failed",
+      "Your provider",
+    );
+    expect(error).toMatchObject({
+      title: "Couldn't complete the session",
+      oneLine: "Try running the session again.",
+      rawMessage: "Runner stopped.",
+      rawCode: "execution_failed",
+    });
+  });
+
+  it.each([
+    [
+      "spend_budget_reached",
+      "An owner or admin must raise the organization spend budget.",
+      "Ask an owner or admin to raise it.",
+    ],
+    [
+      "ORGANIZATION_SPEND_BUDGET_REACHED",
+      "Organization budget exceeded.",
+      "Ask an owner or admin to raise it.",
+    ],
+    [
+      "native_harness_trial_exhausted",
+      "This organization has used its 20 free native harness turns.",
+      "Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+    ],
+  ])("gives a recovery specific to %s", (code, message, recovery) => {
+    const card = describeSwarmAttemptFailure(message, code, "Your provider");
+
+    expect(card.oneLine).toContain(recovery);
+    expect(card.oneLine).not.toMatch(/try running the session again|top up/i);
+    expect(card.rawMessage).toBe(message);
+    expect(card.rawCode).toBe(code);
+  });
+
+  it("does not invent technical details for a missing error", () => {
+    expect(
+      describeSwarmAttemptFailure(null, null, "Your provider"),
+    ).toMatchObject({
+      title: "Couldn't complete the session",
+      rawMessage: "",
+    });
+  });
+
+  it("keeps the named tool visible after the runner stores the diagnosis", () => {
+    const stored = humanizeSwarmAttemptError(
+      "Model tried to call unavailable tool 'list_products' (provider_empty_response)",
+    );
+    const card = describeSwarmAttemptFailure(
+      stored.message,
+      stored.code,
+      "Your provider",
+    );
+
+    expect(card.oneLine).toBe(
+      "The model called `list_products`, which was unavailable in this step.",
+    );
+    expect(card.rawCode).toBe("provider_empty_response");
   });
   it("scopes unfinished-turn guidance to the view and preserves raw details", () => {
     const rawMessage =
@@ -287,6 +368,18 @@ describe("describeSwarmAttemptFailure held credits", () => {
       "Anthropic",
     );
     expect(busy.title).not.toBe("Credits temporarily held");
+  });
+
+  it("keeps a stack after the busy sentence out of the one-liner", () => {
+    const busy = describeSwarmAttemptFailure(
+      "MCPJam is temporarily busy reserving spending capacity.\n    at reserveSpend (convex/spending.ts:42:7)\n    at runAttempt (convex/swarm.ts:310:12)",
+      "execution_failed",
+      "Anthropic",
+    );
+    expect(busy.oneLine).toBe(
+      "MCPJam is temporarily busy reserving spending capacity. Retry this attempt.",
+    );
+    expect(busy.oneLine).not.toMatch(/reserveSpend|convex\//);
   });
 });
 

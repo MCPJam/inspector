@@ -443,6 +443,9 @@ export class TaskGroupRunner extends TaskOperations {
                 }
               }
               const stepDurationMs = Date.now() - stepStartedAt;
+              let declaredProbe:
+                | Awaited<ReturnType<TaskOperations["toolMakesTaskWhenDeclared"]>>
+                | undefined;
               if (creation.outcome === "created") {
                 checks.push(
                   failed(
@@ -558,6 +561,31 @@ export class TaskGroupRunner extends TaskOperations {
                     `the undeclared tools/call was rejected with -32021 on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`,
                     { tool: probeTool.name, outcome: creation.outcome, httpStatus: creation.httpStatus }
                   )
+                );
+              } else if (
+                creation.outcome === "answered" &&
+                (declaredProbe ??= await this.toolMakesTaskWhenDeclared(
+                  manager,
+                  serverId,
+                  probeTool.name,
+                  createdTaskId !== undefined,
+                  sent,
+                  received
+                )).outcome !== "task"
+              ) {
+                // A plain answer only shows the server kept a task back if the
+                // tool makes one when the extension IS declared (catalog T4.W1).
+                // Arguments that do not fit the tool come first: that is the
+                // setup to fix, not the tool to change.
+                checks.push(
+                  badArgs("tasks-undeclared-creation-refused") ??
+                    couldNotRun(
+                      "tasks-undeclared-creation-refused",
+                      declaredProbe.outcome === "errored"
+                        ? `the declared tools/call that checks whether ${JSON.stringify(probeTool.name)} makes a task did not complete (${declaredProbe.message}), so it is unknown whether the server kept a task back`
+                        : `${JSON.stringify(probeTool.name)} never makes a task, even with the tasks extension declared, so there was no task for the server to keep from an undeclared client; pass --tool-name (SDK: toolName) with a tool that creates a task`,
+                      { tool: probeTool.name, outcome: creation.outcome }
+                    )
                 );
               } else {
                 checks.push(

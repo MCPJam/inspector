@@ -8,12 +8,14 @@ import {
   PROTOCOL_VERSION_ERAS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   type MCPCheckCategory,
   type MCPCheckEra,
   type MCPCheckId,
   type MCPConformanceConfig,
   type MCPReadinessId,
   type NormalizedMCPConformanceConfig,
+  type RetiredMCPReadinessId,
 } from "./types.js";
 import {
   isKnownProtocolVersion,
@@ -93,7 +95,10 @@ function dropRemovedCheckIds(
 function resolveRetiredCheckIds(
   checkIds: MCPConformanceConfig["checkIds"],
   readinessIds: MCPConformanceConfig["readinessIds"],
-): { checkIds?: MCPCheckId[]; readinessIds?: MCPReadinessId[] } {
+): {
+  checkIds?: MCPCheckId[];
+  readinessIds?: MCPConformanceConfig["readinessIds"];
+} {
   const retired = (checkIds ?? []).filter((id) =>
     Object.hasOwn(RETIRED_MCP_CHECK_IDS, id),
   ) as (keyof typeof RETIRED_MCP_CHECK_IDS)[];
@@ -121,9 +126,32 @@ function resolveRetiredCheckIds(
   };
 }
 
+/**
+ * Advice picks without the retired advice ids, and the checks those ids now
+ * stand for. The checks run on top of whatever checks or categories were
+ * picked, so the caller's own selection is left as it is.
+ */
+function resolveRetiredReadinessIds(
+  readinessIds: MCPConformanceConfig["readinessIds"],
+): { readinessIds?: MCPReadinessId[]; retiredAdviceCheckIds: MCPCheckId[] } {
+  const retired = (readinessIds ?? []).filter(
+    (id): id is RetiredMCPReadinessId =>
+      Object.hasOwn(RETIRED_MCP_READINESS_IDS, id),
+  );
+  return {
+    readinessIds: readinessIds?.filter(
+      (id): id is MCPReadinessId =>
+        !Object.hasOwn(RETIRED_MCP_READINESS_IDS, id),
+    ),
+    retiredAdviceCheckIds: [
+      ...new Set(retired.map((id) => RETIRED_MCP_READINESS_IDS[id])),
+    ],
+  };
+}
+
 /** Unlike check ids, an empty list stays empty: it means no advice at all. */
 function normalizeReadinessIds(
-  readinessIds: MCPConformanceConfig["readinessIds"]
+  readinessIds: MCPReadinessId[] | undefined
 ): MCPReadinessId[] | undefined {
   if (readinessIds === undefined) {
     return undefined;
@@ -170,7 +198,16 @@ function normalizeProtocolVersion(
 
 function normalizeToolProbe(
   probe: MCPConformanceConfig["inputRequiredProbe"],
-  optionName: "inputRequiredProbe" | "logProbe" | "logLevelFilteringProbe"
+  optionName:
+    | "inputRequiredProbe"
+    | "progressProbe"
+    | "logProbe"
+    | "loggingCapabilityProbe"
+    | "absentParamHeaderProbe"
+    | "streamNotificationsProbe"
+    | "serverRequestsProbe"
+    | "inputRequestKeysProbe"
+    | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
     return undefined;
@@ -306,6 +343,40 @@ function normalizeFixtures(
   return { toolCalls, promptGets };
 }
 
+function normalizePromptOverrides(
+  overrides: MCPConformanceConfig["promptOverrides"],
+): NormalizedMCPConformanceConfig["promptOverrides"] {
+  if (!overrides) return undefined;
+  return Object.fromEntries(
+    Object.entries(overrides).map(([checkId, override]) => {
+      // A null entry from untyped input gets the same error as a blank name.
+      if (
+        !override ||
+        typeof override !== "object" ||
+        typeof override.promptName !== "string" ||
+        !override.promptName.trim()
+      ) {
+        throw new Error(
+          `MCP conformance promptOverrides.${checkId} requires a non-empty promptName`,
+        );
+      }
+      const promptName = override.promptName;
+      const args = assertFixtureArgumentsContainer(
+        override.arguments,
+        `promptOverrides.${checkId}`,
+      );
+      for (const [key, value] of Object.entries(args ?? {})) {
+        if (typeof value !== "string") {
+          throw new Error(
+            `MCP conformance promptOverrides.${checkId}.arguments.${key} must be a string (prompt arguments are Record<string, string>), got ${typeof value}`,
+          );
+        }
+      }
+      return [checkId, { promptName, ...(args ? { arguments: args } : {}) }];
+    }),
+  ) as NormalizedMCPConformanceConfig["promptOverrides"];
+}
+
 export function normalizeMCPConformanceConfig(
   config: MCPConformanceConfig,
 ): NormalizedMCPConformanceConfig {
@@ -325,12 +396,13 @@ export function normalizeMCPConformanceConfig(
   }
 
   const categories = normalizeCategories(config.categories);
-  const picks = resolveRetiredCheckIds(
+  const retiredChecks = resolveRetiredCheckIds(
     dropRemovedCheckIds(config.checkIds),
     config.readinessIds,
   );
-  const checkIds = normalizeCheckIds(picks.checkIds);
-  const readinessIds = normalizeReadinessIds(picks.readinessIds);
+  const advice = resolveRetiredReadinessIds(retiredChecks.readinessIds);
+  const checkIds = normalizeCheckIds(retiredChecks.checkIds);
+  const readinessIds = normalizeReadinessIds(advice.readinessIds);
   const { protocolVersion, era } = normalizeProtocolVersion(
     config.protocolVersion,
   );
@@ -343,6 +415,9 @@ export function normalizeMCPConformanceConfig(
     checkTimeout: config.checkTimeout ?? 30_000,
     categories,
     checkIds,
+    ...(advice.retiredAdviceCheckIds.length > 0
+      ? { retiredAdviceCheckIds: advice.retiredAdviceCheckIds }
+      : {}),
     ...(readinessIds ? { readinessIds } : {}),
     fetchFn: withAbortSignalFetch(config.fetchFn ?? http1Fetch, config.signal),
     clientName: config.clientName?.trim() || "mcpjam-sdk-conformance",
@@ -352,7 +427,28 @@ export function normalizeMCPConformanceConfig(
       config.inputRequiredProbe,
       "inputRequiredProbe",
     ),
+    progressProbe: normalizeToolProbe(config.progressProbe, "progressProbe"),
     logProbe: normalizeLogProbe(config.logProbe),
+    loggingCapabilityProbe: normalizeToolProbe(
+      config.loggingCapabilityProbe,
+      "loggingCapabilityProbe",
+    ),
+    absentParamHeaderProbe:
+      config.absentParamHeaderProbe === null
+        ? null
+        : normalizeToolProbe(config.absentParamHeaderProbe, "absentParamHeaderProbe"),
+    streamNotificationsProbe: normalizeToolProbe(
+      config.streamNotificationsProbe,
+      "streamNotificationsProbe",
+    ),
+    serverRequestsProbe: normalizeToolProbe(
+      config.serverRequestsProbe,
+      "serverRequestsProbe",
+    ),
+    inputRequestKeysProbe: normalizeToolProbe(
+      config.inputRequestKeysProbe,
+      "inputRequestKeysProbe",
+    ),
     ...(config.logLevelFilteringProbe
       ? {
           logLevelFilteringProbe: normalizeLogProbe(
@@ -362,5 +458,6 @@ export function normalizeMCPConformanceConfig(
         }
       : {}),
     fixtures: normalizeFixtures(config.fixtures),
+    promptOverrides: normalizePromptOverrides(config.promptOverrides),
   };
 }

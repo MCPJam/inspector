@@ -37,6 +37,7 @@ import {
   type OAuthConformanceConfig,
   type MCPOAuthReadinessId,
   type OAuthConformanceProfile,
+  type OAuthInsufficientScopeProbe,
   type OpenAISubmissionMode,
 } from "@mcpjam/sdk";
 import type { ConformanceProbes } from "./conformance-probes.js";
@@ -52,7 +53,7 @@ import {
   type OAuthConformanceSession,
 } from "../../services/conformance-oauth-sessions.js";
 import { createStreamingPinnedFetch } from "../../utils/pinned-fetch.js";
-import { mockTransportOf } from "../../utils/mock-servers.js";
+import { mockSignInAddressOf, mockTransportOf } from "../../utils/mock-servers.js";
 import { http1Fetch } from "@mcpjam/sdk/internal/network-proxy";
 import {
   bindCredentialHeaders,
@@ -182,9 +183,9 @@ export interface ResolvedHttpConfig extends ConformanceDeadlineInput {
   checkTimeout?: number;
 }
 
-/** Why the sign-in checks refuse a mock: it has no sign-in of its own to grade. */
+/** Why the sign-in checks refuse a mock that asks for no sign-in: there is nothing of its own to grade. */
 export const MOCK_HAS_NO_OAUTH =
-  "OAuth checks grade a real server's sign-in, and a mock server has none. Run them on the server the mock is based on.";
+  "OAuth checks grade a server's sign-in, and this mock server has none. Add sign-in to the mock, or run them on the server the mock is based on.";
 
 export class UnsupportedTransportError extends Error {
   readonly code = "unsupportedTransport" as const;
@@ -196,7 +197,8 @@ export function assertHttpSupported(
   config: MCPServerConfig,
 ): void {
   const support = canRunConformance(suite, config);
-  if (suite === "oauth" && mockTransportOf(config)) {
+  // A mock with sign-in is graded at its hosted address, over the network.
+  if (suite === "oauth" && mockTransportOf(config) && !mockSignInAddressOf(config)) {
     throw new UnsupportedTransportError(MOCK_HAS_NO_OAUTH);
   }
   if (!support.supported) {
@@ -358,6 +360,8 @@ export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   oauthProfile?: OAuthConformanceProfile;
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds?: MCPOAuthReadinessId[];
+  /** The tool and scope for `oauth_insufficient_scope_403`. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
   /**
    * Hosted only: the caller starting the run (`principalKey`). Only that
    * caller can then deliver its code or read its result. Local runs omit it.
@@ -419,6 +423,9 @@ export async function startOAuthConformance(
     // The runner only reaches them once the happy path passes end to end.
     oauthConformanceChecks: true,
     ...(input.readinessIds ? { readinessIds: input.readinessIds } : {}),
+    ...(input.insufficientScopeProbe
+      ? { insufficientScopeProbe: input.insufficientScopeProbe }
+      : {}),
     // The OAuth suite dials URLs it DISCOVERS — authorization, token,
     // registration and metadata endpoints all come out of the target's own
     // documents — so the profile URL it was handed is the one address here that

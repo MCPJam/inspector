@@ -144,6 +144,17 @@ export async function runReadChecks(context: TaskCheckContext) {
           resultCall
         )
       );
+    } else if (wire === "extension" && graded.status === "cancelled") {
+      // tasks.md:331: a cancelled task comes back with its status and nothing
+      // else. The result and error rules are for completed and failed tasks
+      // (:330, :332), so there is no payload to grade (catalog T7.S1).
+      checks.push(
+        notApplicable(
+          "tasks-inline-result",
+          "the task ended cancelled, which carries no result or error to check",
+          { status: graded.status }
+        )
+      );
     } else if (wire === "extension") {
       // The inline result is the tools/call result, and the error a JSON-RPC
       // error: each is graded against the schema, not just for presence.

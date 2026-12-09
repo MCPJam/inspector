@@ -1,5 +1,7 @@
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import { describeEvalIterationError } from "@/lib/eval-iteration-error";
 import { IterationErrorCards } from "./code-grading/script-failure-cards";
+import { IterationRecordingSummary } from "./iteration-recording-summary";
 import { parseCodeEvaluatorLogs } from "./code-grading/code-evaluator-score-logs";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import { useAction, useQuery } from "convex/react";
@@ -52,7 +54,10 @@ import {
   type TraceViewModeTabsAppearance,
   type TraceViewMode,
 } from "./trace-view-mode-tabs";
-import { PreviewHeaderSlot } from "./preview/preview-header-slot";
+import {
+  PreviewHeaderSlot,
+  usePreviewHeaderHoisted,
+} from "./preview/preview-header-slot";
 import { BrowserArtifactsView } from "./browser-artifacts-view";
 import {
   MessageSquare,
@@ -78,6 +83,7 @@ import { formatConvexBlobLoadError } from "@/lib/convex-action-error";
 import { Alert, AlertDescription, AlertTitle } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import {
+  countModelSteps,
   isModelFree,
   normalizeSteps,
   promptTurnsToSteps,
@@ -638,16 +644,9 @@ export function IterationDetails({
     [iteration, testCase],
   );
 
-  const estimatedDurationMs = useMemo(
-    () =>
-      Math.max(
-        iteration.updatedAt - (iteration.startedAt ?? iteration.createdAt),
-        0,
-      ),
-    [iteration.updatedAt, iteration.startedAt, iteration.createdAt],
-  );
   const traceStartedAtMs = iteration.startedAt ?? iteration.createdAt;
-  const traceEndedAtMs = iteration.updatedAt;
+  const traceEndedAtMs = iterationFinishedAt(iteration);
+  const estimatedDurationMs = Math.max(traceEndedAtMs - traceStartedAtMs, 0);
 
   // Aggregate expected tools across turns for display (snapshot wins over draft case).
   const expectedToolCalls = resolveDisplayExpectedToolCalls(
@@ -805,6 +804,7 @@ export function IterationDetails({
     : tabShown[activeTab]
       ? activeTab
       : defaultTraceMode;
+  const traceTabsHoisted = usePreviewHeaderHoisted();
   const previewTraceToolbar =
     layoutMode === "full" &&
     (scorecard || (hasTrace && !loading && !error)) ? (
@@ -829,7 +829,13 @@ export function IterationDetails({
           scorecardActive={previewTraceMode === "scorecard"}
           onSelectScorecard={() => setPreviewTraceMode("scorecard")}
           appearance={traceTabAppearance}
-          className="w-full"
+          className={cn(
+            "w-full",
+            !traceTabsHoisted && "rounded-none border-x-0",
+            !traceTabsHoisted &&
+              previewTraceMode === "timeline" &&
+              "trace-tabs-flush relative z-10",
+          )}
         />
       </PreviewHeaderSlot>
     ) : null;
@@ -853,13 +859,18 @@ export function IterationDetails({
           actualToolCalls,
           extractToolErrors(blob ?? undefined),
         ),
-        { isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest },
+        {
+          argumentMatching:
+            iteration.testCaseSnapshot?.matchOptions?.argumentMatching,
+          isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest,
+        },
       ),
     [
       expectedToolCalls,
       actualToolCalls,
       blob,
       iteration.testCaseSnapshot?.isNegativeTest,
+      iteration.testCaseSnapshot?.matchOptions?.argumentMatching,
     ],
   );
 
@@ -1097,6 +1108,10 @@ export function IterationDetails({
       ),
     [snapshotSteps, iteration.metadata, blobEnvelope],
   );
+  const persistedStepResults =
+    (iteration.metadata as StepReplayMetadata | undefined)?.stepResults;
+  const hasPersistedStepResults =
+    Array.isArray(persistedStepResults) && persistedStepResults.length > 0;
 
   const predicatesSection =
     gateRows && gateRows.length > 0 ? (
@@ -1197,6 +1212,8 @@ export function IterationDetails({
         "flex flex-col",
         layoutMode === "full" && "min-h-0 flex-1",
         layoutMode === "full" ? "gap-1" : "gap-1.5",
+        // Directly under the tabs, the tab strip's bottom border is the trace's top divider.
+        "[.trace-tabs-flush+&]:-mt-[13px]",
       )}
       data-testid="iteration-trace-section"
     >
@@ -1256,8 +1273,10 @@ export function IterationDetails({
                   : undefined
               }
               steps={snapshotSteps}
+              evaluateIterationEvidence
               stepPresentation={scorecard ? "scorecard" : "legacy"}
-              stepResults={scorecard ? stepReplayRows : undefined}
+              stepResults={stepReplayRows}
+              stepResultsAuthoritative={hasPersistedStepResults}
               verdictWord={scorecard ? trialVerdictWord : undefined}
               stepStatusById={
                 stepStatusById.size > 0 ? stepStatusById : undefined
@@ -1267,6 +1286,18 @@ export function IterationDetails({
               iterationResult={iteration.result}
               expectedToolCalls={expectedToolCalls}
               actualToolCalls={actualToolCalls}
+              toolCallComparisonOptions={
+                // The flat call list cannot reliably separate model turns
+                // from each other or from a pinned setup call.
+                countModelSteps(snapshotSteps) > 1 ||
+                snapshotSteps.some(({ kind }) => kind === "toolCall") ||
+                iteration.testCaseSnapshot?.probeConfig
+                  ? null
+                  : {
+                      ...iteration.testCaseSnapshot?.matchOptions,
+                      isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest,
+                    }
+              }
               iterationCost={iterationCostContext(iteration, executionEngine)}
             />
         )}
@@ -1325,6 +1356,11 @@ export function IterationDetails({
         iteration={iteration}
         fallback={iterationError}
         onEditScripts={onEditScripts}
+      />
+      <IterationRecordingSummary
+        iteration={iteration}
+        steps={snapshotSteps}
+        className={layoutMode === "full" ? "shrink-0 px-3" : undefined}
       />
 
       {!hasTrace && !scorecard && !isProbe && (

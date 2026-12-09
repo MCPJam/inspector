@@ -76,7 +76,7 @@ describe("JudgeRubricEditor", () => {
     });
     const error = container.querySelector("[data-criterion-error]");
     expect(error?.textContent).toContain("unique");
-    expect(error?.textContent).toContain("cites them in its reasons");
+    expect(error?.textContent).toContain("cites them in its explanations");
   });
 
   it("refuses an id the backend's pattern would reject", () => {
@@ -107,7 +107,7 @@ describe("JudgeRubricEditor", () => {
     expect(
       screen.getByRole("button", { name: "Add criterion" }),
     ).toBeDisabled();
-    expect(screen.getByText(/25 of 25 — at the limit/)).toBeTruthy();
+    expect(screen.getByText(/25 of 25 \(limit reached\)/)).toBeTruthy();
   });
 
   it("drafts undefined when the last criterion is removed", async () => {

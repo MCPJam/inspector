@@ -555,3 +555,19 @@ describe("Events rollout navigation", () => {
     },
   );
 });
+
+describe("Climb nav item", () => {
+  const titlesUnder = (flags: Record<string, boolean>) =>
+    filterByFeatureFlags(navigationSections, flags)
+      .find((section) => section.id === "measure")
+      ?.items.map((item) => item.title);
+
+  it("sits right after Sessions under Measure, only with climbs-enabled", () => {
+    const on = titlesUnder({
+      "unified-sessions-enabled": true,
+      "climbs-enabled": true,
+    });
+    expect(on?.[on.indexOf("Sessions") + 1]).toBe("Climb");
+    expect(titlesUnder({ "climbs-enabled": false })).not.toContain("Climb");
+  });
+});

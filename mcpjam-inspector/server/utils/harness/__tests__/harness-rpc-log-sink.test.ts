@@ -155,6 +155,35 @@ describe("enqueue + batched flush", () => {
     });
   });
 
+  it("keeps a truncated frame's id, method and ledger entry id, even when they come after a huge params", async () => {
+    configure();
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // The MCP TypeScript SDK writes `id` last, after the arguments.
+    enqueueHarnessRpcLog({
+      serverId: "srv-a",
+      direction: "send",
+      loggedAt: "t",
+      message: {
+        _mcpjamLedgerEntryId: "entry-1",
+        method: "tools/call",
+        params: { name: "draw", arguments: { scene: "x".repeat(40_000) } },
+        jsonrpc: "2.0",
+        id: 7,
+      },
+    });
+    await flushHarnessRpcLogs();
+
+    expect(lastFetchBody(fetchMock).entries[0].message).toMatchObject({
+      _truncated: true,
+      _mcpjamLedgerEntryId: "entry-1",
+      method: "tools/call",
+      jsonrpc: "2.0",
+      id: 7,
+    });
+  });
+
   // A cycle used to be caught by the `JSON.stringify` that sized the frame. The
   // probe never serializes, so it has to reach the same verdict on its own —
   // otherwise a cyclic frame would reach the flush and throw there.

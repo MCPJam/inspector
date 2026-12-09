@@ -2,11 +2,12 @@ import { FIXED_TIME, PROJECT_ID } from "./app-data";
 import type { AppFixture } from "./app-network";
 export const ORGANIZATION_ID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const userId = "cccccccccccccccccccccccccccccccc";
+export const WORKOS_USER_ID = "user_visual";
 const token =
   [
     { alg: "none" },
     {
-      sub: "user_visual",
+      sub: WORKOS_USER_ID,
       sid: "session_visual",
       exp: 4102444800,
       iat: 1768478400,
@@ -197,7 +198,7 @@ export const memberFixture: AppFixture = {
       authentication_method: "Password",
       user: {
         object: "user",
-        id: "user_visual",
+        id: WORKOS_USER_ID,
         first_name: "Visual",
         last_name: "Pilot",
         email: "visual@example.invalid",

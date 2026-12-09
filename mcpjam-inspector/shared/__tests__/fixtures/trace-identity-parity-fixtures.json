@@ -1,0 +1,130 @@
+{
+  "__readme": [
+    "Shared ground truth for the OTLP ids an exported chat turn carries:",
+    "convex/lib/openInference/traceIdentity.ts here, and the copy a later change",
+    "adds to the Inspector so it can derive the ids a turn will export under.",
+    "Neither side may import the other, so each runs its own module against",
+    "these vectors.",
+    "",
+    "A trace id is the first 32 hex characters of SHA-256(traceSeed), a span id",
+    "the first 16 of SHA-256(spanSeed), each seed UTF-8 encoded.",
+    "A `position` seed is the turn's promptIndex; it is how every row exported",
+    "before turn identity, and every eval row, is keyed. A `turn` seed is",
+    "`turn:` plus the row's turnId; it is how a chat row the backend marked",
+    "with traceIdentity \"turn\" is keyed."
+  ],
+  "vectors": [
+    {
+      "name": "position 0",
+      "chatSessionId": "cs_golden_1",
+      "seed": {
+        "scheme": "position",
+        "promptIndex": 0
+      },
+      "traceSeed": "cs_golden_1:trace:0",
+      "traceId": "f6c3dbd900003fb8440f50eba63142d0",
+      "spans": [
+        {
+          "localSpanId": "step",
+          "spanSeed": "cs_golden_1:span:0:step",
+          "spanId": "09c95a8c65f050e1"
+        },
+        {
+          "localSpanId": "tool-call_w",
+          "spanSeed": "cs_golden_1:span:0:tool-call_w",
+          "spanId": "769947bd78a38198"
+        }
+      ]
+    },
+    {
+      "name": "position 1",
+      "chatSessionId": "cs_golden_1",
+      "seed": {
+        "scheme": "position",
+        "promptIndex": 1
+      },
+      "traceSeed": "cs_golden_1:trace:1",
+      "traceId": "05bfc1034e396aece4ecb5c887fe8209",
+      "spans": [
+        {
+          "localSpanId": "step",
+          "spanSeed": "cs_golden_1:span:1:step",
+          "spanId": "ad76a44415c7d005"
+        }
+      ]
+    },
+    {
+      "name": "turn, first run",
+      "chatSessionId": "cs_golden_1",
+      "seed": {
+        "scheme": "turn",
+        "turnId": "trace_turn_1700000000000_abc123"
+      },
+      "traceSeed": "cs_golden_1:trace:turn:trace_turn_1700000000000_abc123",
+      "traceId": "0314779cfdca14a9f7277cd4e3c053b5",
+      "spans": [
+        {
+          "localSpanId": "step",
+          "spanSeed": "cs_golden_1:span:turn:trace_turn_1700000000000_abc123:step",
+          "spanId": "71082e594466b34e"
+        },
+        {
+          "localSpanId": "tool-call_w",
+          "spanSeed": "cs_golden_1:span:turn:trace_turn_1700000000000_abc123:tool-call_w",
+          "spanId": "f6a66155ff235b33"
+        }
+      ]
+    },
+    {
+      "name": "turn, second run",
+      "chatSessionId": "cs_golden_1",
+      "seed": {
+        "scheme": "turn",
+        "turnId": "trace_turn_1700000005000_def456"
+      },
+      "traceSeed": "cs_golden_1:trace:turn:trace_turn_1700000005000_def456",
+      "traceId": "e666118a144fa616d070a302701bd352",
+      "spans": [
+        {
+          "localSpanId": "step",
+          "spanSeed": "cs_golden_1:span:turn:trace_turn_1700000005000_def456:step",
+          "spanId": "3bc229f77f7b2902"
+        }
+      ]
+    },
+    {
+      "name": "turn, hosted event run",
+      "chatSessionId": "event-trigger-trg_1",
+      "seed": {
+        "scheme": "turn",
+        "turnId": "event-run-run_1"
+      },
+      "traceSeed": "event-trigger-trg_1:trace:turn:event-run-run_1",
+      "traceId": "1fde67ef6b4592395755133cc3f78293",
+      "spans": [
+        {
+          "localSpanId": "backend-tool-call_1",
+          "spanSeed": "event-trigger-trg_1:span:turn:event-run-run_1:backend-tool-call_1",
+          "spanId": "40b5e34c1ad83563"
+        }
+      ]
+    },
+    {
+      "name": "turn, non-ASCII ids hash as UTF-8",
+      "chatSessionId": "cs_ünï",
+      "seed": {
+        "scheme": "turn",
+        "turnId": "turn-✓"
+      },
+      "traceSeed": "cs_ünï:trace:turn:turn-✓",
+      "traceId": "c96c45adb07fd171b378e3f0ea387b9c",
+      "spans": [
+        {
+          "localSpanId": "prompt-0-step-0",
+          "spanSeed": "cs_ünï:span:turn:turn-✓:prompt-0-step-0",
+          "spanId": "ab38c8d811fd0ca9"
+        }
+      ]
+    }
+  ]
+}

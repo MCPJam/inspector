@@ -7,6 +7,8 @@ import {
   type AuthChallengeSignal,
 } from "@mcpjam/sdk";
 import { readAuthChallenge } from "../../utils/connection-effective-auth.js";
+import { replacedAuthChallengeOf } from "../../utils/auth-challenge-replacements.js";
+import { isScopeStepUpSuspendSignal } from "../../utils/scope-step-up-continuation.js";
 import { SetupAttribution, describeSetupFailure } from "./run-setup-signals.js";
 
 // ── mid-run sign-in challenges ───────────────────────────────────────────────
@@ -75,10 +77,20 @@ export function routeErrorAuthChallenge(
   return undefined;
 }
 
+/** The challenge a chat call was paused on, from its suspend signal's event. */
+function suspendedAuthChallenge(error: unknown): unknown {
+  if (!isScopeStepUpSuspendSignal(error)) return undefined;
+  const event = (error as { event?: { kind?: unknown } }).event;
+  return event?.kind === "scope_step_up_required"
+    ? { ...event, source: "http_403_insufficient_scope" }
+    : event;
+}
+
 /**
- * The sign-in challenge a tool call carries: from the error it threw, or from
- * the result it completed with. `undefined` for anything else, including an
- * ordinary `isError` result.
+ * The sign-in challenge a tool call carries: from the error it threw (a chat
+ * pause included), or from the result it completed with, including one the
+ * chat sign-in handler wrote in place of the server's. `undefined` for
+ * anything else, including an ordinary `isError` result.
  */
 export function readToolAuthChallenge(outcome: {
   error?: unknown;
@@ -86,18 +98,27 @@ export function readToolAuthChallenge(outcome: {
 }): AuthChallengeSignal | undefined {
   const signal =
     outcome.error !== undefined
-      ? (readAuthChallenge(outcome.error) ??
+      ? (suspendedAuthChallenge(outcome.error) ??
+        readAuthChallenge(outcome.error) ??
         routeErrorAuthChallenge(outcome.error))
-      : parseToolResultAuthChallenge(outcome.result);
+      : (replacedAuthChallengeOf(outcome.result) ??
+        parseToolResultAuthChallenge(outcome.result));
   // Re-read through the wire narrower, so every field is capped the same way
   // whichever path produced it.
   return signal ? parseAuthChallengeSignal(signal) : undefined;
 }
 
 export function toolAuthChallengeRemediation(
-  challenge: Pick<AuthChallengeSignal, "source">,
+  challenge: Pick<AuthChallengeSignal, "source" | "error" | "requiredScope">,
 ): string {
-  return challenge.source === "http_403_insufficient_scope"
+  const stepUp = challenge.source === "http_403_insufficient_scope" || challenge.error === "insufficient_scope";
+  // A step-up names the scope it is missing (a mock with sign-in always does).
+  const scopes = challenge.requiredScope?.split(" ").filter(Boolean) ?? [];
+  if (stepUp && scopes.length > 0) {
+    const named = scopes.map((scope) => `"${scope}"`).join(", ");
+    return `Sign in to this server again in the eval environment and grant ${named}, then run again. Evals never sign in on their own.`;
+  }
+  return stepUp
     ? "Reconnect this server with OAuth in the eval environment and grant the scope it asked for, then run again. Evals never sign in on their own."
     : "Connect this server with OAuth in the eval environment, then run again. Evals never sign in on their own.";
 }

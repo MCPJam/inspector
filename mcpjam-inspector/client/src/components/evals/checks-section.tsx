@@ -1,6 +1,10 @@
 import { PAPER_FIELD_STYLES } from "./paper-field-styles";
 import { DeclaredSchemaFields } from "./declared-schema-fields";
-import { DecisionCheckFields } from "./decision-check-fields";
+import {
+  DECISION_CHECK_KINDS,
+  DecisionCheckFields,
+} from "./decision-check-fields";
+import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 /**
  * Authoring UI for the deterministic predicate gate ("Checks" in user-facing
@@ -373,7 +377,7 @@ export function ChecksSection({
             <p className="text-xs italic text-muted-foreground/70">
               {emptyStateText ??
                 `No checks set${
-                  !readOnly ? " — every case passes by default." : "."
+                  !readOnly ? ". Every case passes by default." : "."
                 }`}
             </p>
           )
@@ -447,17 +451,18 @@ export function AddCheckMenu({
   noun?: string;
   placeholder?: string;
 }) {
+  const [open, setOpen] = useState(false);
+  const syntheticMonitorsEnabled = useFeatureFlagEnabled("synthetic-monitors");
+  const recordedCases = useEvalRecordedCasesEnabled();
   if (globalGatesMenu) {
     return <AddGlobalGateMenu onAdd={onAdd} />;
   }
 
-  const [open, setOpen] = useState(false);
-  const syntheticMonitorsEnabled = useFeatureFlagEnabled("synthetic-monitors");
   const kinds = filterKindsForMenu(
     KIND_ORDER,
     !!syntheticMonitorsEnabled,
     allowedKinds,
-  );
+  ).filter((kind) => recordedCases || !DECISION_CHECK_KINDS.has(kind));
   return (
     <div className="flex items-center gap-2">
       <Select
@@ -649,7 +654,7 @@ export function CheckRow({
           ) : null}
           {legacyScenarioGate ? (
             <p className="text-[11px] text-muted-foreground">
-              Scenario {noun} — use Move to Steps to edit inline in the flow.
+              Scenario {noun}. Use Move to Steps to edit inline in the flow.
             </p>
           ) : null}
         </div>
@@ -1111,7 +1116,7 @@ function CheckFields({
           predicate={predicate}
           field="maxBytes"
           label="Max result size in bytes (strictly under)"
-          hint="Measured on what the server returned, before we cap the text we store. Bytes, not tokens — a budget has to be graded on a measurement."
+          hint="Measures bytes, not tokens, in the server response before storage limits are applied."
           onChange={onChange}
           availableTools={availableTools}
           readOnly={readOnly}
@@ -1334,7 +1339,7 @@ function CheckFields({
           <code>annotations.destructiveHint</code>. You assert the prompt is
           read-only by adding this check; the server&rsquo;s own annotation
           decides the rest. Reports an error when no tool declares annotations
-          at all &mdash; nothing was stated, so nothing can be checked.
+          at all because there is nothing to check.
         </div>
       );
   }
@@ -3381,8 +3386,7 @@ function ToolOrderFields({
         readOnly={readOnly}
       />
       <p className="text-[11px] text-muted-foreground">
-        Vacuously true when the second tool is never called &mdash; the rule has
-        nothing to violate.
+        Passes when the second tool is never called.
       </p>
     </div>
   );
@@ -3944,7 +3948,7 @@ export function CaseChecksSection({
         {suiteScenarioAsserts.length > 0 ? (
           <p className="text-[11px] text-warning">
             Suite defaults include {suiteScenarioAsserts.length} scenario
-            assertion{suiteScenarioAsserts.length === 1 ? "" : "s"} — review in
+            assertion{suiteScenarioAsserts.length === 1 ? "" : "s"}. Review in
             Suite settings.
           </p>
         ) : null}
@@ -3952,7 +3956,7 @@ export function CaseChecksSection({
           <div className="rounded-md border border-border/50 bg-muted/20 p-2.5 space-y-2">
             <p className="text-[11px] text-muted-foreground">
               {caseScenarioAsserts.length} scenario assertion
-              {caseScenarioAsserts.length === 1 ? "" : "s"} here — move to Steps
+              {caseScenarioAsserts.length === 1 ? "" : "s"} here. Move to Steps
               for inline assertions.
             </p>
             {onAppendScenarioToSteps ? (
@@ -4081,7 +4085,7 @@ export function CaseChecksSection({
               </span>
               <span>
                 Suite has no default assertions. This case has{" "}
-                <strong className="font-semibold">no assertions</strong> — it
+                <strong className="font-semibold">no assertions</strong>. It
                 will always pass on the assertions axis. Switch to Replace or
                 Extend to author case-specific assertions.
               </span>
@@ -4089,7 +4093,7 @@ export function CaseChecksSection({
           )
         ) : (
           <div className="rounded-md border border-border/40 bg-background p-3 text-xs text-muted-foreground">
-            {`${suiteDefaults.length} assertion${suiteDefaults.length === 1 ? "" : "s"} inherited from suite — view defaults on the suite settings page.`}
+            {`${suiteDefaults.length} assertion${suiteDefaults.length === 1 ? "" : "s"} inherited from suite. View defaults in Suite settings.`}
           </div>
         )
       ) : null}

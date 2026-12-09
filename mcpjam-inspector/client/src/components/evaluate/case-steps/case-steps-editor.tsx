@@ -38,6 +38,7 @@ import { assertionSummary } from "./assertion-summary";
 import { CaseAfterRun } from "./case-after-run";
 import { RepliesSection } from "./replies-section";
 import { ActionCard, AssertionEditor, PromptBox } from "./case-step-body";
+import { AgentStepCard } from "./agent-step-card";
 import {
   addAnything,
   addAssertionAt,
@@ -101,9 +102,11 @@ export interface CaseStepsEditorProps {
 /** `steps` is what the plan was counted on; a reload under the dialog drops it. */
 type PendingRemove = DeleteActionPlan & { stepId: string; steps: TestStep[] };
 
-/** A widget check added after an Interact step checks its view; else pick one. */
+/** A widget check added after an Interact or Agent step checks its view; else pick one. */
 const viewOf = (step: TestStep | undefined) =>
-  step?.kind === "interact" ? step.toolName : "";
+  step?.kind === "interact" || step?.kind === "agent"
+    ? (step.toolName ?? "")
+    : "";
 
 export function CaseStepsEditor({
   draft,
@@ -285,7 +288,14 @@ export function CaseStepsEditor({
                     }
                   />
                 ) : step.kind === "agent" ? (
-                  <p className="text-sm text-foreground">{step.instruction}</p>
+                  <AgentStepCard
+                    step={step}
+                    availableTools={availableTools}
+                    readOnly={readOnly}
+                    onChange={(next) =>
+                      edit((current) => updateStep(current, next))
+                    }
+                  />
                 ) : (
                   <ActionCard
                     step={step}
@@ -356,6 +366,7 @@ export function CaseStepsEditor({
               <EvalAddDrawer
                 triggerLabel="Add actions or assertions"
                 allowRouteChecks
+                agentSteps
                 className={ADD_WIDE}
                 authorableKinds={suite.authorableKinds}
                 onSelect={(choice) => {

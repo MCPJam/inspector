@@ -4,7 +4,7 @@ import { useDescribeFlow } from "@/lib/mcpjam-agent/describe-flow";
 import { MessageCircle } from "lucide-react";
 import { useAgentPanelStore } from "@/stores/agent-panel/agent-panel-store";
 import { isPlatformAgentEnabled } from "@/lib/runtime-config";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 
 export function DescribeCaseWorkspace({
@@ -15,6 +15,7 @@ export function DescribeCaseWorkspace({
   onAsk,
   onSave,
   saveDisabled,
+  assertionBlockReason,
 }: {
   title: string;
   onTitleChange: (title: string) => void;
@@ -24,7 +25,9 @@ export function DescribeCaseWorkspace({
   onAsk: () => void;
   onSave: () => void;
   saveDisabled: boolean;
+  assertionBlockReason?: string | null;
 }) {
+  const assertionBlockId = useId();
   const scope = useDescribeSurface((s) => s.scope);
   const sessionId = useAgentPanelStore((s) => s.activeSessionId);
   const flow = useDescribeFlow((s) =>
@@ -85,9 +88,17 @@ export function DescribeCaseWorkspace({
                   size="sm"
                   onClick={onSave}
                   disabled={saveDisabled}
+                  aria-describedby={
+                    assertionBlockReason ? assertionBlockId : undefined
+                  }
                 >
                   Save case
                 </Button>
+                {assertionBlockReason ? (
+                  <p id={assertionBlockId} className="text-sm text-destructive">
+                    {assertionBlockReason}
+                  </p>
+                ) : null}
               </div>
             </>
           )}

@@ -29,13 +29,15 @@ export const SUITE_SETTINGS_GROUPS = [
     label: "Time & retry limits",
     // Ordered by how the clocks NEST — turn inside tool call inside iteration
     // inside run — so a reader scanning down moves outward, and the retry
-    // count that multiplies the innermost sits last.
+    // count that multiplies the innermost follows them. The case limit, which
+    // spans every run of a Run all, sits last.
     rows: [
       "turnTimeoutMs",
       "toolCallTimeoutMs",
       "iterationTimeoutMs",
       "runTimeoutMs",
       "turnRetries",
+      "maxConcurrentCases",
     ],
   },
   { id: "triggers", label: "Triggers", rows: ["schedule", "githubChecks"] },

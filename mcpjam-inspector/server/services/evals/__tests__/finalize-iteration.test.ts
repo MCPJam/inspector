@@ -22,6 +22,7 @@ vi.mock("../../../utils/mcp-app-widget-capture.js", () => ({
 }));
 
 import {
+  buildIterationFinishParams,
   finalizeEvalIteration as finalizeEvalIterationWithStatus,
   type FinalizeEvalIterationParams,
 } from "../finalize-iteration.js";
@@ -101,6 +102,74 @@ afterEach(() => {
 });
 
 describe("finalizeEvalIteration", () => {
+  test("preserves authored associations through finish-param span copying and fanout", async () => {
+    const { client, calls } = makeClient({});
+    const authoredPrompt: ModelMessage = {
+      role: "user",
+      content: "authored prompt",
+    };
+    const secondPrompt: ModelMessage = {
+      role: "user",
+      content: "second authored prompt",
+    };
+    const span: EvalTraceSpan = {
+      id: "follow-up-span",
+      name: "follow-up",
+      category: "step",
+      startMs: 1,
+      endMs: 2,
+      promptIndex: 2,
+    };
+    const traceMessagePromptIndices = new Map<ModelMessage, number>([
+      [authoredPrompt, 0],
+      [secondPrompt, 1],
+    ]);
+    const capturedSpanPromptIndices = new Map([[span, 0]]);
+    const finishParams = buildIterationFinishParams({
+      iterationId: "iter1",
+      passed: true,
+      evaluation: {
+        toolsCalled: [],
+        missing: [],
+        unexpected: [],
+        argumentMismatches: [],
+        promptSummaries: [],
+      },
+      usage: usageZero,
+      messages: [authoredPrompt, secondPrompt],
+      traceMessagePromptIndices,
+      spans: [span],
+      capturedSpanPromptIndices,
+      status: "completed",
+      startedAt: 1,
+      iterationMetadataBase: {},
+    });
+
+    expect(finishParams.spans?.[0]).toBe(span);
+    expect(finishParams.capturedSpanPromptIndices?.get(finishParams.spans![0]!))
+      .toBe(0);
+    await finalizeEvalIteration({ convexClient: client, ...finishParams });
+
+    const turns = calls
+      .filter((call) => call.ref === "testSuites:appendEvalTurnTrace")
+      .map((call) => call.args.turn);
+    expect(turns).toEqual([
+      expect.objectContaining({
+        promptIndex: 0,
+        spans: [expect.objectContaining({ id: "follow-up-span", promptIndex: 0 })],
+        sessionMessages: [expect.objectContaining({ content: "authored prompt" })],
+      }),
+      expect.objectContaining({
+        promptIndex: 1,
+        spans: [],
+        sessionMessages: [
+          expect.objectContaining({ content: "authored prompt" }),
+          expect.objectContaining({ content: "second authored prompt" }),
+        ],
+      }),
+    ]);
+  });
+
   test("early-returns when iterationId is absent", async () => {
     const { client, calls } = makeClient({});
     await finalizeEvalIteration({
@@ -111,6 +180,30 @@ describe("finalizeEvalIteration", () => {
       messages,
     });
     expect(calls).toHaveLength(0);
+  });
+
+  test("writes each call as the iteration row accepts it, leaving grading-only fields out", async () => {
+    const { client, calls } = makeClient({});
+    // A web client call read back from the log sink, as the grader sees it.
+    const sinkCopy = {
+      toolName: "draw",
+      arguments: { _truncated: true },
+      toolCallId: "e1",
+      inexactArguments: true,
+    };
+    await finalizeEvalIteration({
+      convexClient: client,
+      iterationId: "iter1",
+      passed: true,
+      toolsCalled: [sinkCopy, { toolName: "read_me", arguments: {} }],
+      usage: usageZero,
+      messages,
+    });
+    const update = calls.find((call) => call.ref === "testSuites:updateTestIteration");
+    expect(update?.args.actualToolCalls).toEqual([
+      { toolName: "draw", arguments: { _truncated: true }, toolCallId: "e1" },
+      { toolName: "read_me", arguments: {} },
+    ]);
   });
 
   test("skips update when the iteration is already cancelled", async () => {
