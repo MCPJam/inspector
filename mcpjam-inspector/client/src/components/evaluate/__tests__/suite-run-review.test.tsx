@@ -176,6 +176,44 @@ describe("suite run review", () => {
     ]);
     expect(suite.environmentIds).toEqual(["env-sonnet", "env-opus"]);
   });
+  it("distinguishes unnamed render setups without displaying their models", async () => {
+    const onStart = vi.fn();
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[
+          {
+            ...cases[0],
+            steps: [
+              {
+                kind: "toolCall",
+                id: "step",
+                serverName: "Widget",
+                toolName: "render",
+                arguments: {},
+              },
+            ],
+          },
+        ]}
+        environments={environments}
+        hostNamesById={names}
+        onStart={onStart}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Claude #1")).toBeVisible();
+    expect(screen.getByText("Claude #2")).toBeVisible();
+    expect(screen.queryByText(/sonnet|opus/i)).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("checkbox", { name: "Claude #1" }));
+    expect(screen.getByRole("checkbox", { name: "Claude #2" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Start run" }));
+    expect(onStart).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentIds: ["env-opus"] }),
+      expect.anything(),
+    );
+  });
+
   it("launches selected targets with a validated one-off iteration count", async () => {
     const user = userEvent.setup();
     const start = vi.fn();
@@ -216,6 +254,20 @@ describe("suite run review", () => {
       { iterationOverride: 4, throwOnFailure: true },
     );
     expect(close).toHaveBeenCalledOnce();
+  });
+  it("waits for a check of an uncertain write before running again", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    render(
+      <SuiteRunReview suite={suite} cases={cases} environments={environments}
+        hostNamesById={names} onStart={start} onClose={vi.fn()} uncertainWrites={["create_item"]} />,
+    );
+    expect(screen.getByText("Running again can repeat create_item.")).toBeVisible();
+    const startRun = screen.getByRole("button", { name: "Start run" });
+    expect(startRun).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "I checked my server. Run it again." }));
+    await user.click(startRun);
+    expect(start).toHaveBeenCalledOnce();
   });
   it("reopens with the iteration count of the last started run", async () => {
     const user = userEvent.setup();

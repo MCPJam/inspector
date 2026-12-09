@@ -137,6 +137,10 @@ import {
   type FeatureFrameTap,
   type FeatureObserver,
 } from "./feature-observer.js";
+import {
+  PromptResponseObserver,
+  type RawPromptResultCapture,
+} from "./prompt-response-observer.js";
 import type { MCPServerReplayConfig } from "../eval-reporting-types.js";
 
 import {
@@ -588,6 +592,7 @@ export class MCPClientManager {
   private readonly defaultLogJsonRpc: boolean;
   private readonly defaultRpcLogger?: RpcLogger;
   private readonly featureObserver?: FeatureObserver;
+  private readonly promptResponseObserver = new PromptResponseObserver();
   private readonly defaultHttpLogger?: HttpExchangeLogger;
   /** See `baseFetch` on `MCPClientManagerOptions`. */
   private readonly defaultBaseFetch?: typeof fetch;
@@ -1562,6 +1567,8 @@ export class MCPClientManager {
        * what `toolTaskSeamOptionsFor` returns for it.
        */
       tasks?: ToolTaskSeamOptions;
+      /** Override the tools/call deadline in ms without changing discovery. */
+      toolCallTimeoutForServer?: (serverId: string) => number;
       /**
        * Rewrite `description` on named tools. Description ONLY — name,
        * input schema, and `_meta` stay byte-identical. Applied in the
@@ -1603,6 +1610,11 @@ export class MCPClientManager {
                   options.toolCallCancellation
                 );
               const toolArgs = (args ?? {}) as ExecuteToolArguments;
+              // A wire timeout cancels the request, even when its signal is withheld.
+              const toolCallTimeoutMs = requestOptions?.timeout === undefined
+                ? options.toolCallTimeoutForServer?.(id)
+                : undefined;
+              const toolRequest = { request: requestOptions, toolCallTimeoutMs };
               // Request `_meta` the host attached to this call, if any.
               const metadata = toolCallMetadataOf(callOptions);
               const call = {
@@ -1613,7 +1625,7 @@ export class MCPClientManager {
               return runMeteredToolCall(call, async (meter, tasks) => {
                 const callPlain = () =>
                   this.executeTool(id, name, toolArgs, {
-                    request: requestOptions,
+                    ...toolRequest,
                     meter,
                     ...(metadata ? { metadata } : {}),
                   });
@@ -1638,9 +1650,7 @@ export class MCPClientManager {
                       callPlain,
                       callEligible: () =>
                         this.executeTool(id, name, toolArgs, {
-                          ...(requestOptions
-                            ? { request: requestOptions }
-                            : {}),
+                          ...toolRequest,
                           ...(metadata ? { metadata } : {}),
                           meter,
                           allowTaskResult: true,
@@ -1755,6 +1765,7 @@ export class MCPClientManager {
         // modern tool even though its profile asks to send no cancellation.
         request = {
           ...request,
+          toolCallTimeoutMs: undefined,
           request: {
             ...request.request,
             signal: undefined,
@@ -1797,7 +1808,7 @@ export class MCPClientManager {
     const operation = async (signal?: AbortSignal) => {
       await this.ensureConnected(serverId, signal);
       const client = this.getClientOrThrow(serverId);
-      const mergedOptions = this.withProgressHandler(serverId, request.request);
+      const mergedOptions = this.withToolCallOptions(serverId, request);
       const callParams = this.withTaskEligibilityDeclaration(
         serverId,
         request,
@@ -2106,22 +2117,31 @@ export class MCPClientManager {
   async getPrompt(
     serverId: string,
     params: GetPromptParams,
-    options?: ClientRequestOptions
+    options?: ClientRequestOptions & {
+      rawResponseCapture?: RawPromptResultCapture;
+    }
   ) {
+    const { rawResponseCapture, ...requestOptions } = options ?? {};
     const mrtrCollect = this.resolveMrtrCollector(serverId);
     if (mrtrCollect) {
       return this.getPromptWithInputRequired(
         serverId,
         params,
-        options,
-        mrtrCollect
+        requestOptions,
+        mrtrCollect,
+        rawResponseCapture,
       );
     }
     return this.runRetryableReadOperation(
       serverId,
-      options,
+      requestOptions,
       (client) =>
-        client.getPrompt(params, this.withProgressHandler(serverId, options)),
+        this.promptResponseObserver.request(serverId, rawResponseCapture, () =>
+          client.getPrompt(
+            params,
+            this.withProgressHandler(serverId, requestOptions),
+          ),
+        ),
       authChallengeOperationKey("prompts/get", params.name)
     );
   }
@@ -3616,6 +3636,17 @@ export class MCPClientManager {
     );
   }
 
+  private transportTapFor(serverId: string): FeatureFrameTap {
+    const featureTap = this.featureTapFor(serverId);
+    return {
+      observe: (direction, message) => {
+        this.promptResponseObserver.observe(serverId, direction, message);
+        featureTap?.observe(direction, message);
+      },
+      setProtocolVersion: (version) => featureTap?.setProtocolVersion(version),
+    };
+  }
+
   private async connectViaStdio(
     serverId: string,
     client: ManagedMcpClient,
@@ -3648,7 +3679,7 @@ export class MCPClientManager {
                   serverId,
                   logger,
                   underlying,
-                  this.featureTapFor(serverId)
+                  this.transportTapFor(serverId)
                 )
               : underlying
           )
@@ -3841,7 +3872,7 @@ export class MCPClientManager {
                       serverId,
                       logger,
                       guarded,
-                      this.featureTapFor(serverId)
+                      this.transportTapFor(serverId)
                     )
                   : guarded
               )
@@ -4039,7 +4070,7 @@ export class MCPClientManager {
                     serverId,
                     logger,
                     sseTransport,
-                    this.featureTapFor(serverId)
+                    this.transportTapFor(serverId)
                   )
                 : sseTransport
             )
@@ -5131,6 +5162,7 @@ export class MCPClientManager {
       typeof value === "object" &&
       ("request" in value ||
         "retry" in value ||
+        "toolCallTimeoutMs" in value ||
         "respectCancellationPolicy" in value ||
         "allowTaskResult" in value ||
         "metadata" in value ||
@@ -5150,6 +5182,16 @@ export class MCPClientManager {
       request: options,
       task: taskOptions,
     };
+  }
+
+  private withToolCallOptions(serverId: string, request: ExecuteToolRequest) {
+    const options = request.request;
+    return this.withProgressHandler(
+      serverId,
+      request.toolCallTimeoutMs === undefined
+        ? options
+        : { ...options, timeout: request.toolCallTimeoutMs }
+    );
   }
 
   // ===========================================================================
@@ -5243,7 +5285,7 @@ export class MCPClientManager {
           const legSetupSignal = baseOptions?.signal ? signal : stopSignal ?? signal;
           await this.ensureConnected(serverId, legSetupSignal);
           const client = this.getClientOrThrow(serverId);
-          const mergedOptions = this.withProgressHandler(serverId, baseOptions);
+          const mergedOptions = this.withToolCallOptions(serverId, request);
           // Caller-supplied headers win: an explicit override is a deliberate
           // act, and the debugger must be able to send a deliberately wrong
           // header to exercise a server's -32020.
@@ -5411,7 +5453,8 @@ export class MCPClientManager {
     serverId: string,
     params: GetPromptParams,
     options: ClientRequestOptions | undefined,
-    collect: MrtrInputCollector
+    collect: MrtrInputCollector,
+    rawResponseCapture?: RawPromptResultCapture,
   ): Promise<GetPromptResult> {
     // Prompts have no helper-only semantics to preserve, so the leg goes
     // through the explicit-schema `requestWithSchema` seam directly — which
@@ -5427,14 +5470,21 @@ export class MCPClientManager {
             req,
             leg,
             () =>
-              client.requestWithSchema(
-                req as Request,
-                withInputRequired(defaultResultSchemaForMethod("prompts/get")),
-                {
-                  ...this.withProgressHandler(serverId, options),
-                  allowInputRequired: true,
-                }
-              ) as Promise<GetPromptResult | InputRequiredResult>
+              this.promptResponseObserver.request(
+                serverId,
+                rawResponseCapture,
+                () =>
+                  client.requestWithSchema(
+                    req as Request,
+                    withInputRequired(
+                      defaultResultSchemaForMethod("prompts/get"),
+                    ),
+                    {
+                      ...this.withProgressHandler(serverId, options),
+                      allowInputRequired: true,
+                    },
+                  ) as Promise<GetPromptResult | InputRequiredResult>,
+              )
           ),
         authChallengeOperationKey("prompts/get", params.name)
       );

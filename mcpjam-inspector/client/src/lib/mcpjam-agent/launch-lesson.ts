@@ -175,6 +175,7 @@ export function launchLessonSession({
       id: sessionId,
       title: `Tour: ${tour.title}`,
       ts: Date.now(),
+      ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
     });
   } catch {
     // Recents pill just won't show this session's friendly title.

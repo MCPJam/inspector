@@ -42,6 +42,7 @@ import { ServerWithName } from "@/hooks/use-app-state";
 import { exportServerApi } from "@/lib/apis/mcp-export-api";
 import { ErrorCard } from "@/components/ui/error-card";
 import { MockMarker } from "./mock/MockMarker";
+import { isMockRow } from "@/state/mock-sign-in";
 import {
   SERVER_CARD_CLASS_NAME,
   SERVER_CARD_INTERACTIVE_CLASS_NAME,
@@ -406,7 +407,12 @@ export function ServerConnectionCard({
   };
 
   const getSwitchReconnectOptions = () => {
-    if (server.useOAuth === true && !server.oauthTokens) {
+    // A mock learns it needs sign-in only when it connects, and turning its
+    // row on is the person asking to sign in.
+    if (
+      isMockRow(server) ||
+      (server.useOAuth === true && !server.oauthTokens)
+    ) {
       return { allowInteractiveOAuthFlow: true };
     }
 

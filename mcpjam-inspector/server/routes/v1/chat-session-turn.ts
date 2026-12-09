@@ -104,6 +104,15 @@ import {
  * check is the friendly error.
  */
 import { skippedServerDetails } from "../../utils/server-refusal.js";
+import {
+  chatSendIdempotencyKey,
+  markChatSendCompleted,
+  markChatSendRejected,
+  markChatSendSchemaRejected,
+  markThrownChatSendRejection,
+  recordChatSendIntent,
+  recordUnreadableChatSend,
+} from "../../utils/chat-send-telemetry.js";
 import { emitPluginServersUnavailable } from "../../utils/plugin-server-isolation.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Hono } from "hono";
@@ -287,14 +296,7 @@ const turnSchema = z
      * attempt. A per-attempt key deduplicates nothing: the lease would see a
      * new key on the retry and run (and bill) the turn a second time.
      */
-    idempotencyKey: z
-      .string()
-      .min(1)
-      .max(200)
-      // Printable ASCII only: the key crosses a Convex arg boundary and is
-      // echoed into logs, and a control character there is a correctness
-      // problem the caller can fix if we tell them at the boundary.
-      .regex(/^[\x20-\x7E]+$/, "idempotencyKey must be printable ASCII"),
+    idempotencyKey: chatSendIdempotencyKey,
     message: z
       .string()
       .min(1)
@@ -832,7 +834,12 @@ function capToolCalls(tools: ToolSet, maxToolCalls: number): ToolSet {
 // ── The route ───────────────────────────────────────────────────────────────
 
 export function registerChatSessionTurnRoute(router: Hono): void {
-  router.post("/chat-sessions/messages", (c) => handleTurn(c));
+  router.post("/chat-sessions/messages", (c) =>
+    handleTurn(c).catch((error: unknown) => {
+      markThrownChatSendRejection(c, error);
+      throw error;
+    }),
+  );
   registerApiApprovals(router, handleTurn);
   registerApiTurnInputs(router, (c, resume) => handleTurn(c, undefined, resume));
 }
@@ -854,7 +861,24 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     );
   }
 
-  const body = parseWithSchema(turnSchema, savedTurn ? JSON.parse(savedTurn.resumeRequestJson) : await readJsonObjectBody(c));
+  let input: unknown;
+  if (savedTurn) input = JSON.parse(savedTurn.resumeRequestJson);
+  else {
+    try {
+      input = await readJsonObjectBody(c);
+    } catch (error) {
+      recordUnreadableChatSend(c);
+      throw error;
+    }
+  }
+  recordChatSendIntent(c, input);
+  let body: TurnBody;
+  try {
+    body = parseWithSchema(turnSchema, input);
+  } catch (error) {
+    markChatSendSchemaRejected(c, turnSchema, input);
+    throw error;
+  }
   const interactive = body.interactionMode === "durable";
   if (interactive && (!body.hostId || body.browser || body.environmentId || c.get("authMethod") !== "workos_api_key"))
     return v1Error(c, "FEATURE_NOT_SUPPORTED", "Durable tool approvals require a saved hosted client and its project API key.");
@@ -863,6 +887,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     !body.sessionId && !body.environmentId &&
     body.serverIds === undefined && !body.hostId
   ) {
+    markChatSendRejected(c, "first_turn_target_required");
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
@@ -905,6 +930,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     const configuring = existing.apiConfigState === "unconfigured";
     const sent = CONFIG_FIELDS.filter((field) => body[field] !== undefined);
     if (sent.length > 0 && !configuring && !savedTurn) {
+      markChatSendRejected(c, "config_on_continuation");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -998,6 +1024,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     // rule — and a session that reaches this guard therefore either pins a
     // target the caller chose deliberately, or pins nothing and is refused here.
     if (!pins.environmentId && !pins.serverIds && !body.hostId) {
+      markChatSendRejected(c, "host_target_required");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1013,6 +1040,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     }
   } else {
     if (!body.projectId) {
+      markChatSendRejected(c, "project_required");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1203,6 +1231,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       // recorded and spend nothing: the transcript and trace reads serve the
       // content, and re-running would bill a second time for an answer that
       // already exists.
+      markChatSendCompleted(c, lease.sessionId ?? body.sessionId);
       return v1Resource(c, {
         sessionId: lease.sessionId ?? body.sessionId ?? null,
         turnId: lease.turnId,
@@ -1290,6 +1319,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       allowed,
     );
     if (selected.length === 0 && pins.serverIds?.length !== 0) {
+      markChatSendRejected(c, "no_servers_selected");
       throw new WebRouteError(
         400,
         ErrorCode.VALIDATION_ERROR,
@@ -1309,6 +1339,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         target.resolvedEnvironment?.host.runtimeConfig.modelId ??
         target.host?.runtimeConfig.modelId;
       if (typeof fallback !== "string" || !fallback.trim()) {
+        markChatSendRejected(c, "model_required");
         throw new WebRouteError(
           400,
           ErrorCode.VALIDATION_ERROR,
@@ -1791,6 +1822,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     // A harness would merge two of a server's tool names, so its calls could
     // not be attributed. Web chat refuses the same turn the same way.
     if (prepared instanceof HarnessToolNameCollisionError) {
+      markChatSendRejected(c, "tool_name_collision");
       return v1Error(c, "VALIDATION_ERROR", prepared.message);
     }
     toolListing.end();
@@ -2428,6 +2460,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
 
     turnSucceeded =
       persisted.outcome === "saved" || persisted.outcome === "duplicate";
+    if (turnSucceeded) markChatSendCompleted(c, sessionDocId);
     return v1Resource(c, {
       // May be null ONLY when the persist did not land — the caller then knows
       // from `persisted.outcome` that there is nothing to read back yet, which

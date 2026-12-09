@@ -35,7 +35,7 @@ import { convexErrMessage } from "@/lib/convex-error";
 import { getMcpServerDisplayName } from "@/lib/mcp-server-display-name";
 import {
   classifyModelIdProvider,
-  isRuntimeAccountModel,
+  isVendorAccountModel,
 } from "@/shared/model-provider";
 import { isMCPJamProvidedModel } from "@/shared/types";
 import {
@@ -47,6 +47,7 @@ import { normalizeSuiteServerRefs } from "../evals/use-eval-handlers";
 import type { EvalCase, EvalSuite } from "../evals/types";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import type { EnsureServersReadyResult } from "@/hooks/use-server-state";
+import { onlyModelFreeCases } from "@/lib/evals/case-run-steps";
 
 export type RunPreflight = {
   /** Servers the browser has not connected: Start still tries to connect them. */
@@ -150,7 +151,7 @@ export function runPreflight(input: {
     if (
       !provider ||
       provider === "none" ||
-      isRuntimeAccountModel(model) ||
+      isVendorAccountModel(model) ||
       isMCPJamProvidedModel(model, provider) ||
       input.availableModelIds?.includes(model)
     )
@@ -226,6 +227,7 @@ export function preflightTargets({
   serverRefs?: readonly string[];
 }): { serverRefs: string[]; models: PreflightModel[] } {
   const environmentIds = suite.environmentIds ?? [];
+  const modelFree = onlyModelFreeCases(cases);
   // Without planned cells, a suite without environments keeps its own launch:
   // an SDK suite's servers and models are what its CI ran, a legacy suite's
   // are its own.
@@ -234,8 +236,10 @@ export function preflightTargets({
   if (!targets && !environmentIds.length)
     return {
       serverRefs: normalizeSuiteServerRefs(getEffectiveSuiteServers(suite)),
-      models: cases.flatMap((item) => item.models ?? []),
+      models: modelFree ? [] : cases.flatMap((item) => item.models ?? []),
     };
+  const resolvedServerRefs = [...(serverRefs ?? environmentServerRefs)];
+  if (modelFree) return { serverRefs: resolvedServerRefs, models: [] };
   // A cell runs its own model, else its client's, each with the selection
   // saved for it: an organization model and MCPJam's model of the same id are
   // told apart only by that selection.
@@ -278,7 +282,7 @@ export function preflightTargets({
       },
     ];
   });
-  return { serverRefs: [...(serverRefs ?? environmentServerRefs)], models };
+  return { serverRefs: resolvedServerRefs, models };
 }
 
 /**

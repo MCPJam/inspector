@@ -184,10 +184,12 @@ export function TrialScorecardRow({
       row.narrative && !row.narrative.stale ? row.narrative.text : null;
     const recorded = [...(reason ? [reason] : []), ...evidence];
     const actual =
-      narrative ??
-      (recorded.length
-        ? recorded.join("\n")
-        : value || "No observation recorded.");
+      row.provenance === "judge" && row.result.state === "pending"
+        ? "Waiting for the judge."
+        : (narrative ??
+          (recorded.length
+            ? recorded.join("\n")
+            : value || "No observation recorded."));
     return (
       <li
         className={cn(

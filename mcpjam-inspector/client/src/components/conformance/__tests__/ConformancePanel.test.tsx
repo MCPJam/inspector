@@ -2304,34 +2304,47 @@ describe("ConformanceTab", () => {
     await runToCompletion();
     expect(mockRunTasks).toHaveBeenCalledTimes(1);
 
-    onSaveServerDefaults.mockRejectedValueOnce(
-      new Error("[Request ID: abc] Server Error"),
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    });
+    const settings = within(screen.getByText("Default Checks").closest("section")!);
+    const tasksBox = () => settings.getByLabelText("Run Tasks");
+    const tasksHeader = () => settings.getByText("Tasks").closest("button")!;
+    expect(tasksHeader()).toHaveTextContent(
+      /(^|\D)[1-9]\d*\/\d+ checks selected/,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    await waitFor(() => expect(screen.queryByText("Counting checks")).toBeNull());
-    fireEvent.click(screen.getByRole("checkbox", { name: "Run Tasks" }));
+    const savedCount = tasksHeader().textContent;
+    expect(tasksBox()).toBePartiallyChecked();
 
-    // A fixed message, not the raw backend error; the box goes back.
-    await waitFor(() =>
-      expect(error).toHaveBeenCalledWith(
-        "Could not save the default checks and inputs. Try again.",
-      ),
-    );
-    // Once the save settles, the boxes show what is saved again. The Tasks
-    // checks that need a tool stay unchecked, so the count shows the others.
-    // The restored picks list the server's tools again first, so the count
-    // is held back ("Counting checks") for a moment before it lands.
-    const tasksHeader = () =>
-      screen.getByRole("button", {
-        name: /^Tasks.*(checks selected|Counting checks)$/,
-      });
-    await waitFor(
+    let rejectSave!: (error: Error) => void;
+    onSaveServerDefaults.mockImplementationOnce(
       () =>
-        expect(tasksHeader()).toHaveTextContent(
-          /(^|\D)[1-9]\d*\/\d+ checks selected/,
-        ),
-      { timeout: 5000 },
+        new Promise<void>((_, reject) => {
+          rejectSave = reject;
+        }),
     );
+    fireEvent.click(tasksBox());
+    expect(tasksBox()).toHaveAttribute("aria-checked", "false");
+
+    // The restored editor lists tools again. Hold that request open so the
+    // test can distinguish the rollback from the count becoming ready.
+    let finishListing!: () => void;
+    mockListTools.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishListing = () => resolve({ tools: [] });
+        }),
+    );
+    await act(async () => {
+      rejectSave(new Error("[Request ID: abc] Server Error"));
+    });
+    expect(error).toHaveBeenCalledWith(
+      "Could not save the default checks and inputs. Try again.",
+    );
+    expect(tasksBox()).toBePartiallyChecked();
+    expect(tasksHeader()).toHaveTextContent("Counting checks");
+    await act(async () => finishListing());
+    expect(tasksHeader().textContent).toBe(savedCount);
 
     // Run again does not use the change that was never saved.
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -2426,7 +2439,7 @@ describe("ConformanceTab", () => {
             annotations: { readOnlyHint: true },
             inputSchema: {
               type: "object",
-              properties: { message: { type: "string" } },
+              properties: { message: { type: "string", "x-mcp-header": "Message" } },
             },
           },
           {
@@ -2442,9 +2455,9 @@ describe("ConformanceTab", () => {
     });
 
     /** Setup on 2026-07-28, where the checks that call a tool run. */
-    async function toStep2(pin = "2026-07-28") {
+    async function toStep2(pin = "2026-07-28", catalogVersion = pin) {
       const user = userEvent.setup();
-      const alpha = createHttpServer({ name: "alpha" });
+      const alpha = createHttpServer({ name: "alpha", initializationInfo: catalogVersion === "auto" ? undefined : { protocolVersion: catalogVersion } });
       render(
         <ConformanceTab
           server={alpha}
@@ -2484,8 +2497,8 @@ describe("ConformanceTab", () => {
         suite: "Protocol",
         field: "Tool that emits logs",
         row: "Logs Require A Log Level",
-        missing: "3 optional checks need input",
-        ready: "1 optional check needs input",
+        missing: "10 optional checks need input",
+        ready: "7 optional checks need input",
       },
       {
         suite: "Tasks",
@@ -2608,7 +2621,7 @@ describe("ConformanceTab", () => {
         else
           expect(
             within(header).getByText(
-              inputBadge("1 optional check needs input"),
+              inputBadge("7 optional checks need input"),
             ),
           ).toBeInTheDocument();
       },
@@ -2641,6 +2654,66 @@ describe("ConformanceTab", () => {
       );
     });
 
+    it("sends the progress check's own tool, picked from every tool", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const progress = screen.getByRole("combobox", {
+        name: "Tool that reports progress",
+      });
+      await user.click(progress);
+      // Any tool may report progress: the list is not limited to tools with
+      // an output schema, as the output check's is.
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "Not set",
+        "echo·read-only",
+        "weather·read-only",
+        "delete_row·may modify data",
+      ]);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() =>
+        expect(mockRunProtocol).toHaveBeenCalledWith(
+          "alpha",
+          expect.objectContaining({
+            probes: { progressProbe: { toolName: "echo" } },
+          }),
+        ),
+      );
+    });
+
+    it("sends the progress tool even with the output check left out", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool to check output" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that reports progress" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Run Tool Output Schema Honored" }),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      expect(mockRunProtocol.mock.calls[0]![1].probes).toEqual({
+        progressProbe: { toolName: "echo" },
+      });
+    });
+
     it("asks under the check which tool to call, and runs with it", async () => {
       const user = userEvent.setup();
       setupSuccessfulRunMocks();
@@ -2650,6 +2723,10 @@ describe("ConformanceTab", () => {
       expect(
         screen.getByRole("combobox", { name: "Tool that asks for input" }),
       ).toBeInTheDocument();
+      // Two checks call it, each again on every retry: not "once".
+      expect(
+        screen.getAllByText(/^Called once by each check that uses it/),
+      ).not.toHaveLength(0);
       // The log level shows only once a tool is picked.
       expect(
         screen.queryByRole("combobox", { name: "Log level to request" }),
@@ -2829,14 +2906,22 @@ describe("ConformanceTab", () => {
       });
       expect(header).toHaveAttribute("aria-expanded", "false");
       expect(
-        within(header).getByText(inputBadge("4 optional checks need input")),
+        within(header).getByText(inputBadge("12 optional checks need input")),
       ).toBeInTheDocument();
       // The protocol suite runs without these tools, so the badge says so.
       expect(within(header).getByText("optional").tagName).toBe("EM");
 
       fireEvent.click(header);
-      // Four protocol checks, the log advice, and eleven Tasks checks.
-      expect(screen.getAllByText("Needs input")).toHaveLength(16);
+      // Twelve protocol checks, the log advice, and eleven Tasks checks.
+      expect(screen.getAllByText("Needs input")).toHaveLength(24);
+      const absentHeader = screen.getByRole("checkbox", {
+        name: "Run No Mcp-Param Header for Absent Arguments",
+      });
+      expect(absentHeader).toBeDisabled();
+      await user.click(screen.getByRole("combobox", { name: /Tool with an optional header argument/ }));
+      expect(screen.getByRole("option", { name: toolOption("echo", "read-only") })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: toolOption("weather", "read-only") })).toBeNull();
+      await user.keyboard("{Escape}");
       await waitFor(() =>
         expect(
           screen.getByRole("combobox", { name: "Tool that emits logs" }),
@@ -2849,10 +2934,11 @@ describe("ConformanceTab", () => {
         screen.getByRole("option", { name: toolOption("echo", "read-only") }),
       );
 
-      expect(screen.getAllByText("Input set")).toHaveLength(3);
-      expect(screen.getAllByText("Needs input")).toHaveLength(13);
+      expect(screen.getAllByText("Input set")).toHaveLength(4);
+      expect(screen.getAllByText("Needs input")).toHaveLength(20);
+      expect(absentHeader).toBeDisabled();
       expect(
-        within(header).getByText(inputBadge("2 optional checks need input")),
+        within(header).getByText(inputBadge("9 optional checks need input")),
       ).toBeInTheDocument();
     });
 
@@ -2861,7 +2947,7 @@ describe("ConformanceTab", () => {
       setupSuccessfulRunMocks();
       await toStep2();
 
-      // Four protocol checks still need a tool: the count leaves them out,
+      // Twelve protocol checks still need a tool: the count leaves them out,
       // so the suite's box shows a dash.
       const header = screen.getByRole("button", {
         name: /^Protocol.*checks selected$/,
@@ -2869,7 +2955,7 @@ describe("ConformanceTab", () => {
       const [, picked, total] = header
         .textContent!.match(/(\d+)\/(\d+) checks selected/)!
         .map(Number);
-      expect(picked).toBe(total! - 4);
+      expect(picked).toBe(total! - 12);
       const suiteBox = screen.getByRole("checkbox", { name: "Run Protocol" });
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
@@ -2887,7 +2973,7 @@ describe("ConformanceTab", () => {
 
       // The box toggles: the dash leaves the suite out, and selecting all
       // again shakes the needs-input tag as it comes back.
-      const badge = inputBadge("4 optional checks need input");
+      const badge = inputBadge("12 optional checks need input");
       expect(within(header).getByText(badge)).not.toHaveClass(
         "animate-needs-input-shake",
       );
@@ -2897,7 +2983,7 @@ describe("ConformanceTab", () => {
       expect(within(header).queryByText(/needs? input/)).toBeNull();
       fireEvent.click(suiteBox);
       expect(header).toHaveTextContent(
-        `${total! - 4}/${total} checks selected`,
+        `${total! - 12}/${total} checks selected`,
       );
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
       expect(within(header).getByText(badge)).toHaveClass(
@@ -2918,7 +3004,7 @@ describe("ConformanceTab", () => {
       expect(logsCheck).toHaveAttribute("data-state", "checked");
       expect(logsCheck).toBeEnabled();
       expect(header).toHaveTextContent(
-        `${total! - 2}/${total} checks selected`,
+        `${total! - 9}/${total} checks selected`,
       );
       expect(suiteBox).toHaveAttribute("data-state", "indeterminate");
 
@@ -2930,6 +3016,16 @@ describe("ConformanceTab", () => {
         checkIds?: string[];
       };
       expect(checkIds).toBeUndefined();
+    });
+
+    it("accepts a modern tool name when the connected catalog uses a legacy version", async () => {
+      mockListTools.mockResolvedValue({ tools: [{ name: "legacy_tool" }] });
+      await toStep2("2026-07-28", "2025-11-25");
+      fireEvent.click(screen.getByRole("button", { name: /^Protocol.*checks selected$/ }));
+      const input = screen.getByLabelText("Tool with an optional header argument");
+      fireEvent.change(input, { target: { value: "modern_tool" } });
+      expect(input).toHaveValue("modern_tool");
+      expect(screen.getByRole("checkbox", { name: "Run No Mcp-Param Header for Absent Arguments" })).toBeEnabled();
     });
 
     it("shades the output check when no tool declares an output schema", async () => {
@@ -2957,6 +3053,9 @@ describe("ConformanceTab", () => {
         name: "Run Tool Output Schema Honored",
       });
       expect(box).toBeChecked();
+      const absentHeader = screen.getByRole("checkbox", { name: "Run No Mcp-Param Header for Absent Arguments" });
+      expect(absentHeader).toBeChecked();
+      expect(absentHeader.closest("label")!.parentElement).toHaveClass("opacity-50");
       const row = box.closest("label")!.parentElement!;
       expect(row).toHaveClass("opacity-50");
       await user.hover(within(row).getByText("Tool Output Schema Honored"));
@@ -2964,24 +3063,24 @@ describe("ConformanceTab", () => {
         "No tool on this server declares an output schema, so this check does not apply.",
       );
       expect(
-        within(header).getByText(inputBadge("3 optional checks need input")),
+        within(header).getByText(inputBadge("10 optional checks need input")),
       ).toBeInTheDocument();
     });
 
-    it("asks for logging and output tools on Auto, where modern checks do not run", async () => {
+    it("asks for logging, output and progress tools on Auto, where modern checks do not run", async () => {
       await toStep2("auto");
       const header = screen.getByRole("button", {
         name: /^Protocol.*checks selected$/,
       });
-      // Auto negotiates a 2025 revision. S005 and the output schema rule run
+      // Auto negotiates a 2025 revision. S005, the output schema rule and the progress checks run
       // there and each needs its tool.
       expect(
-        within(header).getByText(inputBadge("2 optional checks need input")),
+        within(header).getByText(inputBadge("5 optional checks need input")),
       ).toBeInTheDocument();
       fireEvent.click(header);
       // Tasks needs its tool on Auto as before; the logging and output checks
-      // add two more.
-      expect(screen.getAllByText("Needs input")).toHaveLength(13);
+      // and the progress checks add five more.
+      expect(screen.getAllByText("Needs input")).toHaveLength(16);
       expect(
         screen.getByRole("combobox", {
           name: "Tool that emits logs for Logging capability declared",
@@ -2993,10 +3092,57 @@ describe("ConformanceTab", () => {
       expect(
         screen.getByRole("combobox", { name: "Tool to check output" }),
       ).toBeInTheDocument();
+      expect(
+        screen.getByRole("combobox", { name: "Tool that reports progress" }),
+      ).toBeInTheDocument();
       // The tools only 2026-07-28 checks call are still not asked for.
       expect(
         screen.queryByRole("combobox", { name: "Tool that asks for input" }),
       ).toBeNull();
+    });
+
+    it("judges the stream notifications check by its own tool, not the shared one", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          {
+            name: "plain",
+            annotations: { readOnlyHint: true },
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+      // The shared tool still lacks its required argument.
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that emits logs" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Stream Notifications Belong To The Request/,
+      });
+      expect(row).toHaveTextContent("Needs input");
+
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that emits logs for Stream Notifications Belong To The Request",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("plain", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Input set");
     });
 
     it.each(["auto", "2025-03-26"])(
@@ -3010,7 +3156,7 @@ describe("ConformanceTab", () => {
         });
         if (pin === "2025-03-26") {
           expect(
-            within(header).getByText(inputBadge("1 optional check needs input")),
+            within(header).getByText(inputBadge("4 optional checks need input")),
           ).toBeInTheDocument();
         }
         fireEvent.click(header);
@@ -3064,7 +3210,7 @@ describe("ConformanceTab", () => {
           screen.getByRole("checkbox", { name: "Run Tool Output Schema Honored" }),
         ).toBeDisabled();
         expect(
-          within(header).getByText(inputBadge("2 optional checks need input")),
+          within(header).getByText(inputBadge("5 optional checks need input")),
         ).toBeInTheDocument();
         expect(
           screen.getByRole("combobox", { name: "Tool to check output" }),
@@ -3425,6 +3571,9 @@ describe("ConformanceTab", () => {
         screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
       );
       fireEvent.click(
+        screen.getByRole("checkbox", { name: "Run Stream Notifications Belong To The Request" }),
+      );
+      fireEvent.click(
         screen.getByRole("checkbox", { name: "Run Log Level Filtering" }),
       );
       expect(
@@ -3439,6 +3588,9 @@ describe("ConformanceTab", () => {
       );
       expect(mockRunProtocol.mock.calls[0]![1].checkIds).not.toContain(
         "logging-capability-declared",
+      );
+      expect(mockRunProtocol.mock.calls[0]![1].checkIds).not.toContain(
+        "modern-stream-notifications-relate-to-request",
       );
     });
 
@@ -3479,6 +3631,9 @@ describe("ConformanceTab", () => {
       fireEvent.click(
         screen.getByRole("checkbox", { name: "Run Logging capability declared" }),
       );
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Run Stream Notifications Belong To The Request" }),
+      );
       expect(
         screen.getByRole("combobox", { name: "Tool that emits logs" }),
       ).toHaveTextContent("echo");
@@ -3495,6 +3650,9 @@ describe("ConformanceTab", () => {
       expect(sent.probes).toEqual({ logProbe: { toolName: "echo" } });
       expect(sent.checkIds).not.toContain("modern-logs-require-log-level");
       expect(sent.checkIds).not.toContain("logging-capability-declared");
+      expect(sent.checkIds).not.toContain(
+        "modern-stream-notifications-relate-to-request",
+      );
       expect(sent.readinessIds).toContain("readiness-log-level-filtering");
       expect(sent.readinessIds).not.toContain("readiness-session-termination");
     });
@@ -3591,6 +3749,257 @@ describe("ConformanceTab", () => {
       });
     });
 
+    // The "use the shared tool" box inside the same field as a check's own
+    // dropdown: S501 and S500 each have one.
+    const inheritBoxOf = (combobox: HTMLElement) => {
+      const name = "Use the shared tool that asks for input";
+      let node = combobox.parentElement;
+      while (node && !within(node).queryByRole("checkbox", { name }))
+        node = node.parentElement;
+      return within(node!).getByRole("checkbox", { name });
+    };
+
+    it("gives S501 its own input tool next to the shared one, and sends both", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const shared = screen.getByRole("combobox", {
+        name: "Tool that asks for input",
+      });
+      await user.click(shared);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      // S501's own field starts on the shared tool.
+      const own = screen.getByRole("combobox", {
+        name: "Tool that asks for input for Server Asks For Input Inside Its Answer",
+      });
+      const inherit = inheritBoxOf(own);
+      expect(inherit).toBeChecked();
+      expect(own).toHaveTextContent("echo");
+      await user.click(own);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      expect(inherit).not.toBeChecked();
+      // The other input checks keep the shared tool.
+      expect(shared).toHaveTextContent("echo");
+
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      expect(mockRunProtocol.mock.calls[0]![1].probes).toMatchObject({
+        inputRequiredProbe: { toolName: "echo" },
+        serverRequestsProbe: { toolName: "weather" },
+      });
+    });
+
+    it("marks S501 by its own tool, not the shared one", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          { name: "weather", annotations: { readOnlyHint: true } },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+
+      // The shared tool still needs its required argument.
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that asks for input" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Server Asks For Input Inside Its Answer/,
+      });
+      expect(row).toHaveTextContent("Needs input");
+
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that asks for input for Server Asks For Input Inside Its Answer",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Input set");
+    });
+
+    it("marks S501 by its own tool when only that tool needs an argument", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          { name: "weather", annotations: { readOnlyHint: true } },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that asks for input" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Server Asks For Input Inside Its Answer/,
+      });
+      expect(row).toHaveTextContent("Input set");
+
+      // S501's own tool still needs its required argument.
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that asks for input for Server Asks For Input Inside Its Answer",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Needs input");
+    });
+
+    it("marks S500 by its own tool, not the shared one", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          { name: "weather", annotations: { readOnlyHint: true } },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+
+      // The shared tool still needs its required argument.
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that asks for input" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Input Request Keys Are Unique/,
+      });
+      expect(row).toHaveTextContent("Needs input");
+
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that asks for input for Input Request Keys Are Unique",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Input set");
+    });
+
+    it("marks S500 by its own tool when only that tool needs an argument", async () => {
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "echo",
+            annotations: { readOnlyHint: true },
+            inputSchema: {
+              type: "object",
+              properties: { projectId: { type: "string" } },
+              required: ["projectId"],
+            },
+          },
+          { name: "weather", annotations: { readOnlyHint: true } },
+        ],
+      });
+      const user = userEvent.setup();
+      await openProtocolChecks();
+
+      await user.click(
+        screen.getByRole("combobox", { name: "Tool that asks for input" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      const row = screen.getByRole("button", {
+        name: /^Input Request Keys Are Unique/,
+      });
+      expect(row).toHaveTextContent("Input set");
+
+      // S500's own tool still needs its required argument.
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that asks for input for Input Request Keys Are Unique",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      expect(row).toHaveTextContent("Needs input");
+    });
+
+    it("gives S500 its own input tool next to the shared one, and sends both", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      await openProtocolChecks();
+
+      const shared = screen.getByRole("combobox", {
+        name: "Tool that asks for input",
+      });
+      await user.click(shared);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      // S500's own field starts on the shared tool.
+      const own = screen.getByRole("combobox", {
+        name: "Tool that asks for input for Input Request Keys Are Unique",
+      });
+      const inherit = inheritBoxOf(own);
+      expect(inherit).toBeChecked();
+      expect(own).toHaveTextContent("echo");
+      await user.click(own);
+      await user.click(
+        screen.getByRole("option", { name: toolOption("weather", "read-only") }),
+      );
+      expect(inherit).not.toBeChecked();
+      // The shared tool and S501's own field stay as they were.
+      expect(shared).toHaveTextContent("echo");
+      const s501 = screen.getByRole("combobox", {
+        name: "Tool that asks for input for Server Asks For Input Inside Its Answer",
+      });
+      expect(s501).toHaveTextContent("echo");
+      expect(inheritBoxOf(s501)).toBeChecked();
+
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      const sent = mockRunProtocol.mock.calls[0]![1].probes;
+      expect(sent).toMatchObject({
+        inputRequiredProbe: { toolName: "echo" },
+        inputRequestKeysProbe: { toolName: "weather" },
+      });
+      expect(sent).not.toHaveProperty("serverRequestsProbe");
+    });
+
     it("drops and brings back the advice with the suite's box", async () => {
       const user = userEvent.setup();
       await openProtocolChecks();
@@ -3607,7 +4016,7 @@ describe("ConformanceTab", () => {
       });
       expect(advice).toHaveAttribute("data-state", "checked");
 
-      // Two protocol checks still need a tool, so the box shows a dash. A
+      // Nine protocol checks still need a tool, so the box shows a dash. A
       // click leaves the suite out, advice included; the next picks it all
       // back and shakes the needs-input tag.
       expect(suite).toHaveAttribute("data-state", "indeterminate");
@@ -3619,7 +4028,7 @@ describe("ConformanceTab", () => {
       expect(advice).toHaveAttribute("data-state", "checked");
       expect(advice).toBeEnabled();
       expect(
-        screen.getByText(inputBadge("2 optional checks need input")),
+        screen.getByText(inputBadge("9 optional checks need input")),
       ).toHaveClass("animate-needs-input-shake");
     });
   });

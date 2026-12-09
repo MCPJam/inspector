@@ -204,7 +204,7 @@ export function SuggestedFromRunCard({
       ) : null}
 
       <p className="text-muted-foreground">
-        No assertion covers Response yet — tool results and latency are not
+        No assertion covers Response yet. Tool results and latency are not
         gradable in this release.
       </p>
     </section>
@@ -272,7 +272,7 @@ export function SuggestionRow({
         data-key={suggestion.key}
         data-accepted="yes"
       >
-        Added — run again to grade it; this run is not re-graded.
+        Added for future runs. Run again to grade the new assertion.
       </li>
     );
   }
@@ -325,7 +325,7 @@ export function SuggestionRow({
         )}
       >
         {lonely
-          ? "1 of 1 — run more to be sure"
+          ? "1 of 1. Run more to be sure."
           : `held in ${suggestion.stability.held} of ${
               suggestion.stability.of
             } ${measurementUnitLabel("trial", suggestion.stability.of)}`}
