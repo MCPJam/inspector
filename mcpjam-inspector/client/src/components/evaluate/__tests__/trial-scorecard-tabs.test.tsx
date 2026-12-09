@@ -129,13 +129,6 @@ function renderInspector(
   );
 }
 
-const optionFor = (stage: string) =>
-  screen
-    .getAllByTestId("evaluator-result-option")
-    .find((option) =>
-      option.getAttribute("data-result-key")?.startsWith(`${stage}:`),
-    )!;
-
 describe("TrialScorecard inspector and chain views", () => {
   it("includes persisted suite code evaluators in selectable results and the required tally", () => {
     renderInspector({ iteration: iterationWithCodeEvaluator() });
@@ -219,29 +212,6 @@ describe("TrialScorecard inspector and chain views", () => {
       "The stored code evaluator result could not be matched to its definition.",
     );
     expect(detail).not.toHaveTextContent("Pass threshold 1");
-  });
-
-  it("does not list an unrestricted route placeholder as a required evaluator", () => {
-    const checksOnlySteps = [
-      steps[0],
-      {
-        id: "a-check",
-        kind: "assert" as const,
-        assertion: { type: "noToolErrors" },
-      },
-    ];
-    renderInspector({
-      authored: { steps: checksOnlySteps, toolsChoice: "unset" },
-      steps: checksOnlySteps,
-    });
-
-    expect(
-      screen
-        .getAllByTestId("evaluator-result-option")
-        .some((option) =>
-          option.getAttribute("data-result-key")?.startsWith("selection:route"),
-        ),
-    ).toBe(false);
   });
 
   it("shows joined evaluator results by default and opens the selected detail", async () => {
@@ -368,16 +338,28 @@ describe("TrialScorecard inspector and chain views", () => {
     );
   });
 
-  it("shows that no specific route is required without changing the verdict", () => {
+  it("shows an unrestricted route only in the chain without changing the verdict", async () => {
+    const user = userEvent.setup();
     const checksOnlySteps: TestStep[] = [steps[0], evaluatorSteps[2]];
     renderInspector({
       authored: { ...authored, steps: checksOnlySteps },
       steps: checksOnlySteps,
     });
 
-    expect(optionFor("selection")).toHaveTextContent("No specific route required");
+    expect(
+      screen
+        .getAllByTestId("evaluator-result-option")
+        .some((option) =>
+          option.getAttribute("data-result-key")?.startsWith("selection:route"),
+        ),
+    ).toBe(false);
     expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
       "Passed",
+    );
+    await user.click(screen.getByRole("tab", { name: "User-value chain" }));
+    await user.click(screen.getByTestId("user-value-stage-selection"));
+    expect(screen.getByTestId("user-value-stage-detail")).toHaveTextContent(
+      "No specific route required",
     );
   });
 
