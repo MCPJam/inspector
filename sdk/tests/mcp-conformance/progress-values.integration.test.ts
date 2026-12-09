@@ -627,7 +627,9 @@ describe("S304 when the call outlasts the deadline", () => {
     });
 
     expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("asked to be called back after 1000 ms");
+    expect(check.error?.message).toContain(
+      "asked to be called back after 1000 ms"
+    );
     expect(check.details).toMatchObject({ progressValues: [1, 2] });
     expect(sent.filter((entry) => entry.method === "GET")).toHaveLength(0);
   });

@@ -191,7 +191,10 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
     params: { projectId: string; mockId: string },
     options?: Options
   ): Promise<PlatformMockSignIns> {
-    const path = mocksPath(params.projectId, `/${encodeURIComponent(params.mockId)}/sign-ins`);
+    const path = mocksPath(
+      params.projectId,
+      `/${encodeURIComponent(params.mockId)}/sign-ins`
+    );
     return this.request("GET", path, {}, options);
   }
 
@@ -217,7 +220,10 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
     params: { projectId: string; mockId: string; signInId?: string },
     options?: Options
   ): Promise<PlatformMockSignInExpired> {
-    const signIn = params.signInId === undefined ? "mine" : encodeURIComponent(params.signInId);
+    const signIn =
+      params.signInId === undefined
+        ? "mine"
+        : encodeURIComponent(params.signInId);
     const path = mocksPath(
       params.projectId,
       `/${encodeURIComponent(params.mockId)}/sign-ins/${signIn}/expire`

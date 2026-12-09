@@ -41,23 +41,36 @@ function bearer(input: MockChallengeInput, error: string | undefined): string {
   return `Bearer ${params.flatMap(([key, value]) => (value ? [`${key}=${quote(value)}`] : [])).join(", ")}`;
 }
 
-function http(status: 401 | 403, input: MockChallengeInput, error?: string): MockHttpChallenge {
-  const body = { error: error ?? "invalid_token", ...(input.description && { error_description: input.description }) };
+function http(
+  status: 401 | 403,
+  input: MockChallengeInput,
+  error?: string
+): MockHttpChallenge {
+  const body = {
+    error: error ?? "invalid_token",
+    ...(input.description && { error_description: input.description }),
+  };
   return { status, wwwAuthenticate: bearer(input, error), body };
 }
 
 /** The 401 for a request with no token (no error code, as RFC 6750 asks) or one the mock refuses (`invalid_token`). */
-export function unauthorizedChallenge(input: MockChallengeInput & { invalidToken?: boolean }): MockHttpChallenge {
+export function unauthorizedChallenge(
+  input: MockChallengeInput & { invalidToken?: boolean }
+): MockHttpChallenge {
   return http(401, input, input.invalidToken ? "invalid_token" : undefined);
 }
 
 /** The 403 for a token that lacks scopes. `scopes` names those the call needs plus those granted. */
-export function insufficientScopeChallenge(input: MockChallengeInput): MockHttpChallenge {
+export function insufficientScopeChallenge(
+  input: MockChallengeInput
+): MockHttpChallenge {
   return http(403, input, "insufficient_scope");
 }
 
 /** A tool result that asks for sign-in or more scopes, with the challenge as a one-item list. */
-export function toolResultChallenge(input: MockChallengeInput & { description: string }) {
+export function toolResultChallenge(
+  input: MockChallengeInput & { description: string }
+) {
   return {
     content: [{ type: "text" as const, text: input.description }],
     isError: true as const,

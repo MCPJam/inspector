@@ -21,7 +21,8 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 // These are post-flow validation checks that do NOT belong in OAuthFlowStep
 // (the interactive debugger state machine never enters these states).
 
-export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
+export const OAUTH_TOKEN_VALIDATION_CHECK_ID =
+  "oauth_token_validated_before_processing";
 
 export type OAuthConformanceCheckId =
   | "verify_profile_shape"

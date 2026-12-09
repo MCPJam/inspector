@@ -62,7 +62,12 @@ async function runFlow({
   const resourceMetadataUrl = `${authServerUrl}/.well-known/oauth-protected-resource/mcp`;
   const redirectUrl = "http://127.0.0.1:3333/callback";
   const registrationRequests: string[] = [];
-  const mcpRequests: { authorization: string | null; method: string; protocolVersion: string | null; body: Record<string, unknown> }[] = [];
+  const mcpRequests: {
+    authorization: string | null;
+    method: string;
+    protocolVersion: string | null;
+    body: Record<string, unknown>;
+  }[] = [];
   const clientId = "registered-client";
   const clientSecret = "registered-secret";
   let preflightAborted = false;
@@ -82,10 +87,16 @@ async function runFlow({
       });
       const invalidToken = authorization === "Bearer invalid-access-token";
       if (invalidToken && invalidTokenGatewayStatus) {
-        return new Response("Gateway unavailable", { status: invalidTokenGatewayStatus });
+        return new Response("Gateway unavailable", {
+          status: invalidTokenGatewayStatus,
+        });
       }
       if (anonymousJsonError && !authorization) {
-        return jsonResponse({ jsonrpc: "2.0", id: body.id, error: { code: -32001, message: "Authorization required" } });
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id: body.id,
+          error: { code: -32001, message: "Authorization required" },
+        });
       }
       if (headers.get("Mcp-Session-Id")) {
         return jsonResponse({ error: "unknown_session" }, 404);
@@ -93,8 +104,10 @@ async function runFlow({
       if (omitInvalidTokenChallenge && invalidToken) {
         return new Response(null, { status: 401 });
       }
-      const sseReply = body.method === "tools/list" ? anonymousToolsListSse :
-        body.method === "initialize" && anonymousInitializeSse;
+      const sseReply =
+        body.method === "tools/list"
+          ? anonymousToolsListSse
+          : body.method === "initialize" && anonymousInitializeSse;
       if (sseReply && (!authorization || (invalidToken && sseReply === true))) {
         const isPreflight = mcpRequests.length === 1;
         const encoder = new TextEncoder();
@@ -103,24 +116,45 @@ async function runFlow({
           id: body.id,
           ...(sseReply === "error"
             ? { error: { code: -32000, message: "Authorization required" } }
-            : { result: body.method === "tools/list" ? { tools: [] } : {
-                protocolVersion: resolveInitializeProtocolVersion(protocolVersion),
-                serverInfo: { name: "mock-server", version: "1.0.0" },
-                capabilities: {},
-              } }),
+            : {
+                result:
+                  body.method === "tools/list"
+                    ? { tools: [] }
+                    : {
+                        protocolVersion:
+                          resolveInitializeProtocolVersion(protocolVersion),
+                        serverInfo: { name: "mock-server", version: "1.0.0" },
+                        capabilities: {},
+                      },
+              }),
         };
-        return new Response(new ReadableStream({
-          start(controller) {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(reply)}\n\n`));
-            init?.signal?.addEventListener("abort", () => {
-              if (isPreflight) preflightAborted = true;
-              controller.error(init.signal?.reason);
-            }, { once: true });
-          },
-        }), { headers: { "Content-Type": "text/event-stream" } });
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify(reply)}\n\n`)
+              );
+              init?.signal?.addEventListener(
+                "abort",
+                () => {
+                  if (isPreflight) preflightAborted = true;
+                  controller.error(init.signal?.reason);
+                },
+                { once: true }
+              );
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } }
+        );
       }
-      const anonymousRequest = anonymous || (anonymousInitialize && !authorization && body.method === "initialize");
-      if (!anonymousRequest && authorization !== "Bearer access-token" && !(acceptAnyBearerToken && /^Bearer .+/i.test(authorization ?? ""))) {
+      const anonymousRequest =
+        anonymous ||
+        (anonymousInitialize && !authorization && body.method === "initialize");
+      if (
+        !anonymousRequest &&
+        authorization !== "Bearer access-token" &&
+        !(acceptAnyBearerToken && /^Bearer .+/i.test(authorization ?? ""))
+      ) {
         return new Response(null, {
           status: 401,
           headers: {
@@ -130,48 +164,65 @@ async function runFlow({
       }
       if (invalidToken && invalidTokenSse) {
         const encoder = new TextEncoder();
-        return new Response(new ReadableStream({
-          start(controller) {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} })}\n\n`));
-          },
-        }), { headers: { "Content-Type": "text/event-stream" } });
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} })}\n\n`
+                )
+              );
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } }
+        );
       }
-      return jsonResponse({
-        jsonrpc: "2.0",
-        id: body.id,
-        result:
-          body.method === "tools/list"
-            ? { tools: [] }
-            : {
-                protocolVersion:
-                  resolveInitializeProtocolVersion(protocolVersion),
-                serverInfo: { name: "mock-server", version: "1.0.0" },
-                capabilities: {},
-              },
-      }, invalidToken ? invalidTokenResultStatus : 200);
+      return jsonResponse(
+        {
+          jsonrpc: "2.0",
+          id: body.id,
+          result:
+            body.method === "tools/list"
+              ? { tools: [] }
+              : {
+                  protocolVersion:
+                    resolveInitializeProtocolVersion(protocolVersion),
+                  serverInfo: { name: "mock-server", version: "1.0.0" },
+                  capabilities: {},
+                },
+        },
+        invalidToken ? invalidTokenResultStatus : 200
+      );
     }
 
     if (url === resourceMetadataUrl) {
-      return anonymous ? jsonResponse({ error: "not_found" }, 404) : jsonResponse({
-        resource: serverUrl,
-        authorization_servers: [authServerUrl],
-      });
+      return anonymous
+        ? jsonResponse({ error: "not_found" }, 404)
+        : jsonResponse({
+            resource: serverUrl,
+            authorization_servers: [authServerUrl],
+          });
     }
 
     if (url === `${authServerUrl}/.well-known/oauth-authorization-server`) {
-      return anonymous ? jsonResponse({ error: "not_found" }, 404) : jsonResponse({
-        issuer: authServerUrl,
-        authorization_endpoint: `${authServerUrl}/authorize`,
-        token_endpoint: `${authServerUrl}/token`,
-        ...(advertiseRegistration
-          ? { registration_endpoint: `${authServerUrl}/register` }
-          : {}),
-        response_types_supported: ["code"],
-        grant_types_supported: ["authorization_code", "client_credentials"],
-        token_endpoint_auth_methods_supported: ["client_secret_post", "none"],
-        code_challenge_methods_supported: ["S256"],
-        client_id_metadata_document_supported: true,
-      });
+      return anonymous
+        ? jsonResponse({ error: "not_found" }, 404)
+        : jsonResponse({
+            issuer: authServerUrl,
+            authorization_endpoint: `${authServerUrl}/authorize`,
+            token_endpoint: `${authServerUrl}/token`,
+            ...(advertiseRegistration
+              ? { registration_endpoint: `${authServerUrl}/register` }
+              : {}),
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "client_credentials"],
+            token_endpoint_auth_methods_supported: [
+              "client_secret_post",
+              "none",
+            ],
+            code_challenge_methods_supported: ["S256"],
+            client_id_metadata_document_supported: true,
+          });
     }
 
     if (url === DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL) {
@@ -225,15 +276,24 @@ async function runFlow({
       redirectUrl,
       fetchFn,
       oauthConformanceChecks,
-      ...(anonymousToolsListSse || anonymousInitializeSse ? { stepTimeout: 100 } : {}),
+      ...(anonymousToolsListSse || anonymousInitializeSse
+        ? { stepTimeout: 100 }
+        : {}),
     },
     {
       completeHeadlessAuthorization: async () => ({ code: "auth-code" }),
-      ...(negotiatedVersion ? { resolveAuthenticatedVersion: async () => negotiatedVersion } : {}),
+      ...(negotiatedVersion
+        ? { resolveAuthenticatedVersion: async () => negotiatedVersion }
+        : {}),
     }
   );
 
-  return { result: await test.run(), registrationRequests, mcpRequests, preflightAborted };
+  return {
+    result: await test.run(),
+    registrationRequests,
+    mcpRequests,
+    preflightAborted,
+  };
 }
 
 const VALIDATION = "oauth_token_validated_before_processing";
@@ -246,46 +306,74 @@ const validationCases = [
 ] as const;
 
 describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
-  it.each(validationCases)("$caseId grades the validation probe as $status", async ({ fixture, status }) => {
-    const { result, mcpRequests } = await runFlow({ protocolVersion, ...fixture });
-    const validation = result.steps.find((step) => step.step === VALIDATION);
-    const rejectionFormat = result.steps.find((step) => step.step === REJECTION_FORMAT);
-    expect(validation).toMatchObject({ status });
-    const probeRequests = mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token");
-
-    if (status === "skipped") {
-      expect(validation?.skipReason).toBe("not-applicable");
-      expect(probeRequests).toEqual([]);
-      return;
-    }
-
-    expect(probeRequests).toEqual([
-      expect.objectContaining({
-        method: "POST",
-        protocolVersion: protocolVersion === "2025-03-26" ? null : protocolVersion,
-        body: expect.objectContaining({
-          jsonrpc: "2.0",
-          method: protocolVersion === "2026-07-28" ? "tools/list" : "initialize",
-        }),
-      }),
-    ]);
-    expect(mcpRequests.findIndex(({ authorization }) => authorization === "Bearer access-token")).toBeLessThan(mcpRequests.indexOf(probeRequests[0]));
-    if (status === "failed") {
-      expect(validation?.error?.message).toBe("The server returned a JSON-RPC result for a request with an invalid access token.");
-      // The run still fails: an answer that is not HTTP 401 breaks the scored check.
-      expect(rejectionFormat).toMatchObject({
-        status: "failed",
-        error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
+  it.each(validationCases)(
+    "$caseId grades the validation probe as $status",
+    async ({ fixture, status }) => {
+      const { result, mcpRequests } = await runFlow({
+        protocolVersion,
+        ...fixture,
       });
-      expect(result.outcome).toBe("failed");
-      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 1, pending: 1 });
-      expect(toConformanceReport(result).groups[0].cases).toContainEqual(
-        expect.objectContaining({ id: VALIDATION, status: "failed", pending: true }),
+      const validation = result.steps.find((step) => step.step === VALIDATION);
+      const rejectionFormat = result.steps.find(
+        (step) => step.step === REJECTION_FORMAT
       );
-    } else {
-      expect(rejectionFormat?.status).toBe("passed");
+      expect(validation).toMatchObject({ status });
+      const probeRequests = mcpRequests.filter(
+        ({ authorization }) => authorization === "Bearer invalid-access-token"
+      );
+
+      if (status === "skipped") {
+        expect(validation?.skipReason).toBe("not-applicable");
+        expect(probeRequests).toEqual([]);
+        return;
+      }
+
+      expect(probeRequests).toEqual([
+        expect.objectContaining({
+          method: "POST",
+          protocolVersion:
+            protocolVersion === "2025-03-26" ? null : protocolVersion,
+          body: expect.objectContaining({
+            jsonrpc: "2.0",
+            method:
+              protocolVersion === "2026-07-28" ? "tools/list" : "initialize",
+          }),
+        }),
+      ]);
+      expect(
+        mcpRequests.findIndex(
+          ({ authorization }) => authorization === "Bearer access-token"
+        )
+      ).toBeLessThan(mcpRequests.indexOf(probeRequests[0]));
+      if (status === "failed") {
+        expect(validation?.error?.message).toBe(
+          "The server returned a JSON-RPC result for a request with an invalid access token."
+        );
+        // The run still fails: an answer that is not HTTP 401 breaks the scored check.
+        expect(rejectionFormat).toMatchObject({
+          status: "failed",
+          error: {
+            message:
+              "The server answered the invalid access token with HTTP 200; expected HTTP 401.",
+          },
+        });
+        expect(result.outcome).toBe("failed");
+        expect(scoreFromOAuthResult(result)).toMatchObject({
+          failed: 1,
+          pending: 1,
+        });
+        expect(toConformanceReport(result).groups[0].cases).toContainEqual(
+          expect.objectContaining({
+            id: VALIDATION,
+            status: "failed",
+            pending: true,
+          })
+        );
+      } else {
+        expect(rejectionFormat?.status).toBe("passed");
+      }
     }
-  });
+  );
 });
 
 it("grades token refusals when anonymous initialize negotiates to protected tools/list", async () => {
@@ -295,18 +383,33 @@ it("grades token refusals when anonymous initialize negotiates to protected tool
   });
 
   expect(result.protocolVersion).toBe("2026-07-28");
-  expect(mcpRequests[0]).toMatchObject({ authorization: null, body: { method: "initialize" } });
-  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("passed");
-  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)?.status).toBe("passed");
+  expect(mcpRequests[0]).toMatchObject({
+    authorization: null,
+    body: { method: "initialize" },
+  });
+  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe(
+    "passed"
+  );
+  expect(
+    result.steps.find((step) => step.step === REJECTION_FORMAT)?.status
+  ).toBe("passed");
   const anonymousToolsList = mcpRequests.findIndex(
     ({ authorization, protocolVersion, body }) =>
-      authorization === null && protocolVersion === "2026-07-28" && body.method === "tools/list",
+      authorization === null &&
+      protocolVersion === "2026-07-28" &&
+      body.method === "tools/list"
   );
   expect(anonymousToolsList).toBeGreaterThan(0);
   expect(anonymousToolsList).toBeLessThan(
-    mcpRequests.findIndex(({ authorization }) => authorization === "Bearer invalid-access-token"),
+    mcpRequests.findIndex(
+      ({ authorization }) => authorization === "Bearer invalid-access-token"
+    )
   );
-  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toEqual([
+  expect(
+    mcpRequests.filter(
+      ({ authorization }) => authorization === "Bearer invalid-access-token"
+    )
+  ).toEqual([
     expect.objectContaining({
       protocolVersion: "2026-07-28",
       body: expect.objectContaining({ method: "tools/list", id: 999 }),
@@ -320,17 +423,29 @@ it("skips audit-106 but still grades the 401 check when the open SSE preflight t
     anonymousInitializeSse: true,
   });
 
-  expect(mcpRequests[0]).toMatchObject({ authorization: null, body: { method: "initialize" } });
+  expect(mcpRequests[0]).toMatchObject({
+    authorization: null,
+    body: { method: "initialize" },
+  });
   expect(preflightAborted).toBe(true);
   expect(result.steps.find((step) => step.step === VALIDATION)).toMatchObject({
     status: "skipped",
     skipReason: "not-applicable",
   });
-  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({
+  expect(
+    result.steps.find((step) => step.step === REJECTION_FORMAT)
+  ).toMatchObject({
     status: "failed",
-    error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
+    error: {
+      message:
+        "The server answered the invalid access token with HTTP 200; expected HTTP 401.",
+    },
   });
-  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
+  expect(
+    mcpRequests.filter(
+      ({ authorization }) => authorization === "Bearer invalid-access-token"
+    )
+  ).toHaveLength(1);
 });
 
 it("skips audit-106 but still grades the 401 check when negotiated tools/list is public over an open event stream", async () => {
@@ -345,30 +460,63 @@ it("skips audit-106 but still grades the 401 check when negotiated tools/list is
     status: "skipped",
     skipReason: "not-applicable",
   });
-  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({
+  expect(
+    result.steps.find((step) => step.step === REJECTION_FORMAT)
+  ).toMatchObject({
     status: "failed",
-    error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
+    error: {
+      message:
+        "The server answered the invalid access token with HTTP 200; expected HTTP 401.",
+    },
   });
-  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
+  expect(
+    mcpRequests.filter(
+      ({ authorization }) => authorization === "Bearer invalid-access-token"
+    )
+  ).toHaveLength(1);
 });
 
 // Lazy OAuth: initialize works with no token, and sign-in is still offered.
 // A signed-in client sends its token on every request, so a fake token must
 // still get HTTP 401 there.
 it.each([
-  { name: "refuses", acceptAnyBearerToken: false, rejection: "passed", outcome: "passed" },
-  { name: "accepts", acceptAnyBearerToken: true, rejection: "failed", outcome: "failed" },
-] as const)("grades the 401 check on a lazy OAuth server that $name a fake token", async ({ acceptAnyBearerToken, rejection, outcome }) => {
-  const { result, mcpRequests } = await runFlow({ anonymousInitialize: true, acceptAnyBearerToken });
+  {
+    name: "refuses",
+    acceptAnyBearerToken: false,
+    rejection: "passed",
+    outcome: "passed",
+  },
+  {
+    name: "accepts",
+    acceptAnyBearerToken: true,
+    rejection: "failed",
+    outcome: "failed",
+  },
+] as const)(
+  "grades the 401 check on a lazy OAuth server that $name a fake token",
+  async ({ acceptAnyBearerToken, rejection, outcome }) => {
+    const { result, mcpRequests } = await runFlow({
+      anonymousInitialize: true,
+      acceptAnyBearerToken,
+    });
 
-  expect(result.steps.find((step) => step.step === VALIDATION)).toMatchObject({
-    status: "skipped",
-    skipReason: "not-applicable",
-  });
-  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)?.status).toBe(rejection);
-  expect(result.outcome).toBe(outcome);
-  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
-});
+    expect(result.steps.find((step) => step.step === VALIDATION)).toMatchObject(
+      {
+        status: "skipped",
+        skipReason: "not-applicable",
+      }
+    );
+    expect(
+      result.steps.find((step) => step.step === REJECTION_FORMAT)?.status
+    ).toBe(rejection);
+    expect(result.outcome).toBe(outcome);
+    expect(
+      mcpRequests.filter(
+        ({ authorization }) => authorization === "Bearer invalid-access-token"
+      )
+    ).toHaveLength(1);
+  }
+);
 
 it("runs both token checks when negotiated tools/list returns an anonymous SSE error with HTTP 200", async () => {
   const { result, mcpRequests } = await runFlow({
@@ -379,17 +527,34 @@ it("runs both token checks when negotiated tools/list returns an anonymous SSE e
 
   expect(result.protocolVersion).toBe("2026-07-28");
   for (const id of [VALIDATION, REJECTION_FORMAT]) {
-    expect(result.steps.find((step) => step.step === id)?.status).toBe("passed");
+    expect(result.steps.find((step) => step.step === id)?.status).toBe(
+      "passed"
+    );
   }
-  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
+  expect(
+    mcpRequests.filter(
+      ({ authorization }) => authorization === "Bearer invalid-access-token"
+    )
+  ).toHaveLength(1);
 });
 
 it("fails validation and still grades the rejection format when a 401 carries a result", async () => {
-  const { result } = await runFlow({ acceptAnyBearerToken: true, invalidTokenResultStatus: 401 });
-  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("failed");
-  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({
+  const { result } = await runFlow({
+    acceptAnyBearerToken: true,
+    invalidTokenResultStatus: 401,
+  });
+  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe(
+    "failed"
+  );
+  expect(
+    result.steps.find((step) => step.step === REJECTION_FORMAT)
+  ).toMatchObject({
     status: "failed",
-    error: { message: expect.stringContaining("omitted the WWW-Authenticate: Bearer challenge") },
+    error: {
+      message: expect.stringContaining(
+        "omitted the WWW-Authenticate: Bearer challenge"
+      ),
+    },
   });
 });
 
@@ -397,9 +562,15 @@ it("grades the flow when a request without a token gets HTTP 200 with a JSON-RPC
   const { result, mcpRequests } = await runFlow({ anonymousJsonError: true });
   expect(result.outcome).toBe("passed");
   for (const id of [VALIDATION, REJECTION_FORMAT]) {
-    expect(result.steps.find((step) => step.step === id)?.status).toBe("passed");
+    expect(result.steps.find((step) => step.step === id)?.status).toBe(
+      "passed"
+    );
   }
-  expect(mcpRequests.filter(({ authorization }) => authorization === "Bearer invalid-access-token")).toHaveLength(1);
+  expect(
+    mcpRequests.filter(
+      ({ authorization }) => authorization === "Bearer invalid-access-token"
+    )
+  ).toHaveLength(1);
 });
 
 it("does not mistake an HTTP gateway failure for a token refusal", async () => {
@@ -407,18 +578,31 @@ it("does not mistake an HTTP gateway failure for a token refusal", async () => {
   expect(result.steps.find((step) => step.step === VALIDATION)).toMatchObject({
     status: "skipped",
     skipReason: "could-not-run",
-    error: { message: "The response did not show whether the server validated the access token." },
+    error: {
+      message:
+        "The response did not show whether the server validated the access token.",
+    },
   });
-  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)).toMatchObject({
+  expect(
+    result.steps.find((step) => step.step === REJECTION_FORMAT)
+  ).toMatchObject({
     status: "failed",
-    error: { message: "The server answered the invalid access token with HTTP 502; expected HTTP 401." },
+    error: {
+      message:
+        "The server answered the invalid access token with HTTP 502; expected HTTP 401.",
+    },
   });
   expect(result.outcome).toBe("failed");
 });
 
 it("records a JSON-RPC result on an event stream without waiting for it to close", async () => {
-  const { result } = await runFlow({ acceptAnyBearerToken: true, invalidTokenSse: true });
-  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("failed");
+  const { result } = await runFlow({
+    acceptAnyBearerToken: true,
+    invalidTokenSse: true,
+  });
+  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe(
+    "failed"
+  );
 });
 
 it("leaves client_credentials incomplete on invalid_grant", async () => {
@@ -427,7 +611,9 @@ it("leaves client_credentials incomplete on invalid_grant", async () => {
     invalidClientError: "invalid_grant",
   });
   expect(result.outcome).toBe("incomplete");
-  expect(result.steps.find((step) => step.step === "oauth_invalid_client")).toMatchObject({
+  expect(
+    result.steps.find((step) => step.step === "oauth_invalid_client")
+  ).toMatchObject({
     status: "skipped",
     skipReason: "could-not-run",
   });
@@ -435,7 +621,9 @@ it("leaves client_credentials incomplete on invalid_grant", async () => {
 
 it("fails the run when only the invalid-token response lacks a Bearer challenge", async () => {
   const { result } = await runFlow({ omitInvalidTokenChallenge: true });
-  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("passed");
+  expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe(
+    "passed"
+  );
   const failures = result.steps.filter((step) => step.status === "failed");
   expect(failures.map((step) => step.step)).toEqual(["oauth_invalid_token"]);
   expect(result.outcome).toBe("failed");

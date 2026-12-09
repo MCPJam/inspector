@@ -289,7 +289,8 @@ it.each(["utf8", "latin1"] as const)(
             id: ID,
             status: "failed",
             error: {
-              message: "The server sent invalid UTF-8 in its reply to server/discover.",
+              message:
+                "The server sent invalid UTF-8 in its reply to server/discover.",
             },
             details: { method: "server/discover" },
           }

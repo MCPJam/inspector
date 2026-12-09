@@ -1,14 +1,29 @@
-import { drainFrames, isEventStream, parseSseEvents } from "../../mcp-conformance/raw-capture.js";
+import {
+  drainFrames,
+  isEventStream,
+  parseSseEvents,
+} from "../../mcp-conformance/raw-capture.js";
 import { parseBearerChallenges } from "../../oauth/state-machines/shared/challenges.js";
-import { OAUTH_TOKEN_VALIDATION_CHECK_ID as VALIDATION, type NormalizedOAuthConformanceConfig, type StepResult, type TrackedRequestFn } from "../types.js";
+import {
+  OAUTH_TOKEN_VALIDATION_CHECK_ID as VALIDATION,
+  type NormalizedOAuthConformanceConfig,
+  type StepResult,
+  type TrackedRequestFn,
+} from "../types.js";
 import { buildUnauthenticatedMcpRequest } from "./oauth-server-obligations.js";
 
-type Verdict = Pick<StepResult, "step" | "status" | "skipReason" | "durationMs" | "error">;
+type Verdict = Pick<
+  StepResult,
+  "step" | "status" | "skipReason" | "durationMs" | "error"
+>;
 const REQUEST_ID = 999;
 const REJECTION_FORMAT = "oauth_invalid_token";
 const MAX_REDIRECTS = 20;
 
-function isProbeReply(message: unknown, requestId: unknown): message is { result?: unknown; error?: unknown } {
+function isProbeReply(
+  message: unknown,
+  requestId: unknown
+): message is { result?: unknown; error?: unknown } {
   return (
     typeof message === "object" &&
     message !== null &&
@@ -19,15 +34,27 @@ function isProbeReply(message: unknown, requestId: unknown): message is { result
   );
 }
 
-function hasProbeResult(body: unknown, headers: Headers, requestId: unknown): boolean {
+function hasProbeResult(
+  body: unknown,
+  headers: Headers,
+  requestId: unknown
+): boolean {
   const replies =
     typeof body === "string" && isEventStream(headers.get("content-type") ?? "")
-      ? parseSseEvents(body).filter((event) => event.terminated).map((event) => event.json)
+      ? parseSseEvents(body)
+          .filter((event) => event.terminated)
+          .map((event) => event.json)
       : [body];
-  return replies.some((reply) => isProbeReply(reply, requestId) && "result" in reply);
+  return replies.some(
+    (reply) => isProbeReply(reply, requestId) && "result" in reply
+  );
 }
 
-function probeRedirectUrl(url: string, status: number, headers: Headers): string | undefined {
+function probeRedirectUrl(
+  url: string,
+  status: number,
+  headers: Headers
+): string | undefined {
   if (status !== 307 && status !== 308) return;
   const location = headers.get("location");
   if (!location || !URL.canParse(location, url)) return;
@@ -38,15 +65,22 @@ function probeRedirectUrl(url: string, status: number, headers: Headers): string
     target.protocol !== source.protocol ||
     target.username ||
     target.password
-  ) return;
+  )
+    return;
   target.hash = "";
   return target.href;
 }
 
 // Streamable HTTP may keep the connection open after replying. Keep the
 // original text as evidence, but stop reading as soon as the probe is answered.
-async function readMcpProbeResponse(response: Response, requestId: unknown): Promise<string> {
-  if (!response.body || !isEventStream(response.headers.get("content-type") ?? "")) {
+async function readMcpProbeResponse(
+  response: Response,
+  requestId: unknown
+): Promise<string> {
+  if (
+    !response.body ||
+    !isEventStream(response.headers.get("content-type") ?? "")
+  ) {
     return response.text();
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -59,7 +93,13 @@ async function readMcpProbeResponse(response: Response, requestId: unknown): Pro
       text += value;
       const drained = drainFrames(rest + value);
       rest = drained.rest;
-      if (drained.frames.some(({ json }) => isProbeReply(json, requestId) && ("result" in json || "error" in json))) {
+      if (
+        drained.frames.some(
+          ({ json }) =>
+            isProbeReply(json, requestId) &&
+            ("result" in json || "error" in json)
+        )
+      ) {
         await reader.cancel();
         return text;
       }
@@ -88,7 +128,7 @@ async function readMcpProbeResponse(response: Response, requestId: unknown): Pro
 export async function runInvalidTokenChecks(
   config: NormalizedOAuthConformanceConfig,
   trackedRequest: TrackedRequestFn,
-  recheckAnonymousAccess = false,
+  recheckAnonymousAccess = false
 ): Promise<Verdict[]> {
   const startedAt = Date.now();
   const request = buildUnauthenticatedMcpRequest(config);
@@ -99,7 +139,7 @@ export async function runInvalidTokenChecks(
     step: Verdict["step"],
     status: Verdict["status"],
     message?: string,
-    skipReason?: Verdict["skipReason"],
+    skipReason?: Verdict["skipReason"]
   ): Verdict {
     return {
       step,
@@ -113,7 +153,12 @@ export async function runInvalidTokenChecks(
   const notARejection = (message: string) =>
     verdict(REJECTION_FORMAT, "skipped", message, "not-applicable");
   const publicRequest = () =>
-    verdict(VALIDATION, "skipped", "This request is available without an access token.", "not-applicable");
+    verdict(
+      VALIDATION,
+      "skipped",
+      "This request is available without an access token.",
+      "not-applicable"
+    );
   let anonymous = false;
   if (recheckAnonymousAccess) {
     try {
@@ -122,7 +167,10 @@ export async function runInvalidTokenChecks(
         readBody: (response) => readMcpProbeResponse(response, open.body.id),
       });
       config.signal?.throwIfAborted();
-      anonymous = reply.status >= 200 && reply.status < 300 && hasProbeResult(reply.body, new Headers(reply.headers), open.body.id);
+      anonymous =
+        reply.status >= 200 &&
+        reply.status < 300 &&
+        hasProbeResult(reply.body, new Headers(reply.headers), open.body.id);
     } catch {
       config.signal?.throwIfAborted();
     }
@@ -135,13 +183,18 @@ export async function runInvalidTokenChecks(
     let url = request.url;
     const visited = new Set([startUrl.href]);
     for (;;) {
-      response = await trackedRequest({ ...request, url }, {
-        redirect: "manual",
-        readBody: (response) => readMcpProbeResponse(response, REQUEST_ID),
-      });
+      response = await trackedRequest(
+        { ...request, url },
+        {
+          redirect: "manual",
+          readBody: (response) => readMcpProbeResponse(response, REQUEST_ID),
+        }
+      );
       const headers = new Headers(response.headers);
       returnedResult = hasProbeResult(response.body, headers, REQUEST_ID);
-      const next = returnedResult ? undefined : probeRedirectUrl(url, response.status, headers);
+      const next = returnedResult
+        ? undefined
+        : probeRedirectUrl(url, response.status, headers);
       if (!next || visited.has(next) || visited.size > MAX_REDIRECTS) break;
       visited.add(next);
       url = next;
@@ -152,7 +205,12 @@ export async function runInvalidTokenChecks(
     return [
       anonymous
         ? publicRequest()
-        : verdict(VALIDATION, "skipped", `The server's response could not be read: ${detail}`, "could-not-run"),
+        : verdict(
+            VALIDATION,
+            "skipped",
+            `The server's response could not be read: ${detail}`,
+            "could-not-run"
+          ),
       notARejection("No token refusal was available to check."),
     ];
   }
@@ -161,7 +219,9 @@ export async function runInvalidTokenChecks(
   const headers = new Headers(response.headers);
   const body: unknown = response.body;
 
-  const challenges = parseBearerChallenges(headers.get("www-authenticate") ?? undefined);
+  const challenges = parseBearerChallenges(
+    headers.get("www-authenticate") ?? undefined
+  );
   const challenge = challenges.length > 0;
   const invalidTokenError =
     status >= 400 &&
@@ -171,22 +231,43 @@ export async function runInvalidTokenChecks(
         body !== null &&
         "error" in body &&
         body.error === "invalid_token"));
-  const refused = !returnedResult && (status === 401 || (status === 403 && challenge) || invalidTokenError);
+  const refused =
+    !returnedResult &&
+    (status === 401 || (status === 403 && challenge) || invalidTokenError);
 
   return [
     anonymous
       ? publicRequest()
       : returnedResult
-        ? verdict(VALIDATION, "failed", "The server returned a JSON-RPC result for a request with an invalid access token.")
+        ? verdict(
+            VALIDATION,
+            "failed",
+            "The server returned a JSON-RPC result for a request with an invalid access token."
+          )
         : refused
           ? verdict(VALIDATION, "passed")
-          : verdict(VALIDATION, "skipped", "The response did not show whether the server validated the access token.", "could-not-run"),
+          : verdict(
+              VALIDATION,
+              "skipped",
+              "The response did not show whether the server validated the access token.",
+              "could-not-run"
+            ),
     status === 401
       ? challenge
         ? verdict(REJECTION_FORMAT, "passed")
-        : verdict(REJECTION_FORMAT, "failed", "MCP server rejected the invalid token with HTTP 401 but omitted the WWW-Authenticate: Bearer challenge")
+        : verdict(
+            REJECTION_FORMAT,
+            "failed",
+            "MCP server rejected the invalid token with HTTP 401 but omitted the WWW-Authenticate: Bearer challenge"
+          )
       : status >= 300 && status < 400
-        ? notARejection("The server redirected the request, so there is no token refusal to check.")
-        : verdict(REJECTION_FORMAT, "failed", `The server ${refused ? "refused" : "answered"} the invalid access token with HTTP ${status}; expected HTTP 401.`),
+        ? notARejection(
+            "The server redirected the request, so there is no token refusal to check."
+          )
+        : verdict(
+            REJECTION_FORMAT,
+            "failed",
+            `The server ${refused ? "refused" : "answered"} the invalid access token with HTTP ${status}; expected HTTP 401.`
+          ),
   ];
 }

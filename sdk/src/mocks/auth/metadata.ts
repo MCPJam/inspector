@@ -38,7 +38,10 @@ export function mockAuthUrls(origin: string, mockId: string): MockAuthUrls {
 }
 
 /** RFC 9728 protected resource metadata. */
-export function protectedResourceMetadata(settings: MockAuthSettings, urls: MockAuthUrls): Record<string, unknown> {
+export function protectedResourceMetadata(
+  settings: MockAuthSettings,
+  urls: MockAuthUrls
+): Record<string, unknown> {
   return {
     resource: urls.resource,
     authorization_servers: [urls.issuer],
@@ -66,10 +69,19 @@ export function authorizationServerMetadata(
     ...(options.revocation && { revocation_endpoint: urls.revoke }),
     scopes_supported: settings.scopes.map((scope) => scope.name),
     response_types_supported: ["code"],
-    grant_types_supported: ["authorization_code", ...(tokens.refreshTokens ? ["refresh_token"] : [])],
+    grant_types_supported: [
+      "authorization_code",
+      ...(tokens.refreshTokens ? ["refresh_token"] : []),
+    ],
     code_challenge_methods_supported: ["S256"],
-    token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
-    ...(registration.clientIdMetadataDocuments && { client_id_metadata_document_supported: true }),
+    token_endpoint_auth_methods_supported: [
+      "none",
+      "client_secret_basic",
+      "client_secret_post",
+    ],
+    ...(registration.clientIdMetadataDocuments && {
+      client_id_metadata_document_supported: true,
+    }),
     authorization_response_iss_parameter_supported: true,
   };
 }

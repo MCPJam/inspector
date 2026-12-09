@@ -6,11 +6,21 @@ import {
 } from "@modelcontextprotocol/client";
 import { isRequestTimeoutError } from "../../conformance-timeout.js";
 import { UTF8_CHECK } from "./messages-utf8.js";
-import { META_KEY_PREFIX_CHECK, pingForMetadata, withRecordedMetaPrefixes } from "./meta-key-prefix-format.js";
-import { META_PREFIX_LABEL_EDGES_CHECK, gradeMetaPrefixLabelEdges } from "./meta-prefix-label-edges.js";
+import {
+  META_KEY_PREFIX_CHECK,
+  pingForMetadata,
+  withRecordedMetaPrefixes,
+} from "./meta-key-prefix-format.js";
+import {
+  META_PREFIX_LABEL_EDGES_CHECK,
+  gradeMetaPrefixLabelEdges,
+} from "./meta-prefix-label-edges.js";
 import { DECLARED_LIST_ANSWERED_CHECK } from "./declared-list-answered.js";
 import { META_PREFIX_CHECK, gradeMetaPrefixes } from "./meta-prefix.js";
-import { META_KEY_NAME_CHECK, withRecordedMetaKeys } from "./meta-key-name-edges.js";
+import {
+  META_KEY_NAME_CHECK,
+  withRecordedMetaKeys,
+} from "./meta-key-name-edges.js";
 import type { ObservedWireMessage } from "../wire-observations.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { LoggingMessageNotificationMethod } from "../../mcp-client-manager/notification-handlers.js";

@@ -30,7 +30,12 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
-import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode, withRecordedMetadata } from "./checks/core.js";
+import {
+  CORE_CHECKS,
+  httpRpcErrorCode,
+  rpcErrorCode,
+  withRecordedMetadata,
+} from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
   MODERN_CHECK_METADATA,
@@ -447,10 +452,14 @@ async function runClientChecks(
           readListing("tools", listTools),
           readListing("prompts", listPrompts),
           readListing("resources", listResources),
-          safeListResourceTemplates({ manager, serverId }, config.signal, (error) => {
-            listingErrors.set("resourceTemplates", error);
-            unlisted.push("resourceTemplates");
-          }),
+          safeListResourceTemplates(
+            { manager, serverId },
+            config.signal,
+            (error) => {
+              listingErrors.set("resourceTemplates", error);
+              unlisted.push("resourceTemplates");
+            }
+          ),
         ]);
 
         config.signal?.throwIfAborted();

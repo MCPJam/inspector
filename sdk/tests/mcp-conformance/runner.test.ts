@@ -67,18 +67,15 @@ describe("MCPConformanceTest", () => {
           check.id !== PROMPT_AUDIO_MIME_CHECK
             ? "passed"
             : "skipped";
-        expect([check.id, check.status]).toEqual([
-          check.id,
-          expectedStatus,
-        ]);
+        expect([check.id, check.status]).toEqual([check.id, expectedStatus]);
       }
       expect(
-        result.checks.find((check) => check.id === LOGGING_CAPABILITY_CHECK),
+        result.checks.find((check) => check.id === LOGGING_CAPABILITY_CHECK)
       ).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
       // The output-schema check runs on this revision, lists the tools, and
       // finds that none declares an outputSchema.
       expect(
-        result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
+        result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK)
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
       // The mock sends no prefixed metadata keys.
       for (const id of [META_PREFIX_CHECK, "meta-key-prefix-label-edges"]) {
@@ -98,7 +95,7 @@ describe("MCPConformanceTest", () => {
       // No prompt is selected, so the embedded resource URI check is a setup
       // gap: it could not run, but it does not hold the verdict back.
       expect(
-        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK),
+        result.checks.find((check) => check.id === PROMPT_RESOURCE_URI_CHECK)
       ).toMatchObject({
         status: "skipped",
         skipReason: "could-not-run",
@@ -120,7 +117,7 @@ describe("MCPConformanceTest", () => {
       }
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
-        result.readiness.every((item) => item.severity === "warning"),
+        result.readiness.every((item) => item.severity === "warning")
       ).toBe(true);
       // The mock's dashboard tool carries a valid _meta.ui key, and its
       // replies are UTF-8.
@@ -164,7 +161,7 @@ describe("MCPConformanceTest", () => {
         (check) =>
           appliesToThisServer(check.id) &&
           !result.profile?.pendingCheckIds?.includes(check.id) &&
-          check.skipReason !== "could-not-run",
+          check.skipReason !== "could-not-run"
       ).length;
       expect(score.applicable).toBe(legacyScored);
     } finally {
@@ -194,7 +191,7 @@ describe("MCPConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status]),
+        result.checks.map((check) => [check.id, check.status])
       );
 
       expect(result.passed).toBe(true);
@@ -254,7 +251,7 @@ describe("MCPConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status]),
+        result.checks.map((check) => [check.id, check.status])
       );
 
       expect(result.passed).toBe(true);

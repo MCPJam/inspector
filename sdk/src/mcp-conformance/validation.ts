@@ -398,18 +398,21 @@ export function normalizeMCPConformanceConfig(
     absentParamHeaderProbe:
       config.absentParamHeaderProbe === null
         ? null
-        : normalizeToolProbe(config.absentParamHeaderProbe, "absentParamHeaderProbe"),
+        : normalizeToolProbe(
+            config.absentParamHeaderProbe,
+            "absentParamHeaderProbe"
+          ),
     streamNotificationsProbe: normalizeToolProbe(
       config.streamNotificationsProbe,
       "streamNotificationsProbe"
     ),
     serverRequestsProbe: normalizeToolProbe(
       config.serverRequestsProbe,
-      "serverRequestsProbe",
+      "serverRequestsProbe"
     ),
     inputRequestKeysProbe: normalizeToolProbe(
       config.inputRequestKeysProbe,
-      "inputRequestKeysProbe",
+      "inputRequestKeysProbe"
     ),
     ...(config.logLevelFilteringProbe
       ? {

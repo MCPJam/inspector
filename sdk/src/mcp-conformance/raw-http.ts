@@ -148,7 +148,13 @@ export async function walkToolsList(options: {
     const payload = jsonRpcResult(result);
     const pageTools = payload?.tools;
     if (!Array.isArray(pageTools)) {
-      return { tools, termination, pagesRead, malformedPage: true, failedPageStatus: result.status };
+      return {
+        tools,
+        termination,
+        pagesRead,
+        malformedPage: true,
+        failedPageStatus: result.status,
+      };
     }
     for (const entry of pageTools) {
       // Entries come off the wire and can be anything; a non-object one is

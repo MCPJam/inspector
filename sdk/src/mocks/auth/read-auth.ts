@@ -87,12 +87,18 @@ export interface MockAuthSection {
 
 type Filled<T> = { [K in keyof T]-?: Exclude<T[K], undefined> };
 type Section = MockAuthSection;
-type Client = NonNullable<NonNullable<Section["registration"]>["preregistered"]>[number];
+type Client = NonNullable<
+  NonNullable<Section["registration"]>["preregistered"]
+>[number];
 
 /** A mock's sign-in settings, every default filled in. */
-export type MockAuthSettings = Filled<Omit<Section, "scopes" | "registration" | "tokens" | "copiedFrom">> & {
+export type MockAuthSettings = Filled<
+  Omit<Section, "scopes" | "registration" | "tokens" | "copiedFrom">
+> & {
   scopes: Filled<Section["scopes"][number]>[];
-  registration: Filled<Omit<NonNullable<Section["registration"]>, "preregistered">> & {
+  registration: Filled<
+    Omit<NonNullable<Section["registration"]>, "preregistered">
+  > & {
     preregistered: (Client & Pick<Filled<Client>, "authMethod">)[];
   };
   tokens: Filled<NonNullable<Section["tokens"]>>;
@@ -103,7 +109,9 @@ export type MockAuthSettings = Filled<Omit<Section, "scopes" | "registration" | 
  * The sign-in settings of a parsed definition, or undefined when it has no
  * `auth` section: the mock asks for no sign-in.
  */
-export function readMockAuth(definition: unknown): MockAuthSettings | undefined {
+export function readMockAuth(
+  definition: unknown
+): MockAuthSettings | undefined {
   const auth = (definition as { auth?: unknown } | null | undefined)?.auth;
   if (typeof auth !== "object" || auth === null) return undefined;
   const a = auth as Section;
@@ -119,12 +127,17 @@ export function readMockAuth(definition: unknown): MockAuthSettings | undefined 
     registration: {
       dynamic: reg.dynamic ?? true,
       clientIdMetadataDocuments: reg.clientIdMetadataDocuments ?? true,
-      preregistered: (reg.preregistered ?? []).map((client) => ({ ...client, authMethod: client.authMethod ?? "none" })),
+      preregistered: (reg.preregistered ?? []).map((client) => ({
+        ...client,
+        authMethod: client.authMethod ?? "none",
+      })),
     },
     tokens: {
-      accessTokenSeconds: tokens.accessTokenSeconds ?? MOCK_AUTH_LIMITS.defaultAccessTokenSeconds,
+      accessTokenSeconds:
+        tokens.accessTokenSeconds ?? MOCK_AUTH_LIMITS.defaultAccessTokenSeconds,
       refreshTokens: tokens.refreshTokens ?? true,
-      refreshTokenDays: tokens.refreshTokenDays ?? MOCK_AUTH_LIMITS.defaultRefreshTokenDays,
+      refreshTokenDays:
+        tokens.refreshTokenDays ?? MOCK_AUTH_LIMITS.defaultRefreshTokenDays,
     },
     faults: a.faults ?? [],
     ...(a.copiedFrom && { copiedFrom: a.copiedFrom }),
@@ -132,7 +145,10 @@ export function readMockAuth(definition: unknown): MockAuthSettings | undefined 
 }
 
 /** The granted scopes plus everything they imply, transitively. Undeclared names are kept. */
-export function expandMockScopes(settings: MockAuthSettings, granted: readonly string[]): string[] {
+export function expandMockScopes(
+  settings: MockAuthSettings,
+  granted: readonly string[]
+): string[] {
   const implies = new Map(settings.scopes.map((s) => [s.name, s.implies]));
   const out = new Set<string>();
   const queue = [...granted];
@@ -145,14 +161,19 @@ export function expandMockScopes(settings: MockAuthSettings, granted: readonly s
 }
 
 /** What a call to `tool` needs: `"public"`, its listed scopes, or else the base scopes. */
-export function mockToolRule(settings: MockAuthSettings, tool: string): MockAuthToolRule {
+export function mockToolRule(
+  settings: MockAuthSettings,
+  tool: string
+): MockAuthToolRule {
   const own = Object.prototype.hasOwnProperty.call(settings.tools, tool);
   return own ? (settings.tools[tool] as MockAuthToolRule) : settings.baseScopes;
 }
 
 /** The scopes that spare every call the version allows a step-up: the base scopes and every non-public tool's. */
 export function mockScopesNeeded(settings: MockAuthSettings): string[] {
-  const rules = Object.values(settings.tools).filter((rule) => rule !== "public");
+  const rules = Object.values(settings.tools).filter(
+    (rule) => rule !== "public"
+  );
   return [...new Set([...settings.baseScopes, ...rules.flat()])];
 }
 
@@ -169,7 +190,9 @@ export function missingMockScopes(
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (typeof value !== "object" || value === null) return JSON.stringify(value);
-  const entries = Object.entries(value).filter(([, item]) => item !== undefined);
+  const entries = Object.entries(value).filter(
+    ([, item]) => item !== undefined
+  );
   entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
 }
@@ -178,7 +201,9 @@ function canonical(value: unknown): string {
  * A stable text of how a mock asks for sign-in: its settings without
  * `copiedFrom`, or `"none"`. Two versions ask the same way when their keys match.
  */
-export function mockAuthSettingsKey(settings: MockAuthSettings | undefined): string {
+export function mockAuthSettingsKey(
+  settings: MockAuthSettings | undefined
+): string {
   if (!settings) return "none";
   const { copiedFrom: _copiedFrom, ...effective } = settings;
   return canonical(effective);

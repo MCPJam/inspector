@@ -19,7 +19,10 @@ function jsonResponse(
   });
 }
 
-function createMcpInitializeResponse(protocolVersion: string, id?: string | number): Response {
+function createMcpInitializeResponse(
+  protocolVersion: string,
+  id?: string | number
+): Response {
   return jsonResponse({
     jsonrpc: "2.0",
     id,
@@ -1352,7 +1355,11 @@ describe("OAuthConformanceTest", () => {
           const { id, method }: { id: string | number; method: string } =
             JSON.parse(String(init?.body));
           return method === "tools/list"
-            ? jsonResponse({ jsonrpc: "2.0", id, result: { tools: [], resultType: "complete" } })
+            ? jsonResponse({
+                jsonrpc: "2.0",
+                id,
+                result: { tools: [], resultType: "complete" },
+              })
             : createMcpInitializeResponse("2025-06-18", id);
         }
         return new Response(null, { status: 404 });

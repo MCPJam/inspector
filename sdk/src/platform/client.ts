@@ -6806,9 +6806,7 @@ export class PlatformApiClient extends ExportDestinationClient {
     }
     const timeoutHandle = setTimeout(
       () =>
-        controller.abort(
-          new Error(`Request timed out after ${timeoutMs}ms`)
-        ),
+        controller.abort(new Error(`Request timed out after ${timeoutMs}ms`)),
       timeoutMs
     );
 
