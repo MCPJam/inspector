@@ -113,6 +113,24 @@ describe("release critical path", () => {
     expect(jobs.finalize.needs).toEqual(expect.arrayContaining(["deploy-webapp", "deploy-slack-app"]));
   });
 
+  it("waits for a green staging deploy only before the webapp deploy", () => {
+    // Staging deploys the same webapp to Railway. npm, Docker, PyPI, the
+    // desktop apps and the backend never waited on it for anything it checks,
+    // so a slow or starved staging deploy holds back only the webapp.
+    const { jobs } = workflow("release");
+    expect(jobs.verified.needs).not.toContain("staging");
+    expect(String(jobs.verified.if)).not.toContain("staging");
+    const dependents = Object.entries(jobs)
+      .filter(([, job]: [string, any]) => [job.needs ?? []].flat().includes("staging"))
+      .map(([name]) => name);
+    expect(dependents).toEqual(["deploy-webapp"]);
+    const gate = String(jobs["deploy-webapp"].if).replace(/\s+/g, " ");
+    expect(gate).toContain("(fromJSON(inputs.skip_verify) || needs.staging.result == 'success')");
+    // A release that deploys no webapp has nothing for staging to gate.
+    expect(String(jobs.staging.if)).toContain("fromJSON(inputs.deploy_webapp)");
+    expect(String(jobs.staging.if)).toContain("!fromJSON(inputs.skip_verify)");
+  });
+
   it("builds the Docker image while the gates run, and tags it only once npm has the version", () => {
     const { jobs } = workflow("release");
     expect(jobs["docker-release"].needs).toBe("preflight");

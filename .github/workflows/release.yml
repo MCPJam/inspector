@@ -16,17 +16,17 @@ name: Release
 #   1. Verify    `tests` + `build-and-test` run the full test suite and build on
 #                this exact commit. PRs run only the tests their diff can affect
 #                (.github/scripts/ci-scope.mjs), so this is where every test
-#                runs. `staging` waits for Deploy Staging to pass on this commit
-#                (or a later `main` commit containing it),
-#                `preflight` works out what to publish, and `verified` passes
-#                only when all four did.
+#                runs. `preflight` works out what to publish, and `verified`
+#                passes only when all three did.
 #   2. Build     npm packages, Docker image, desktop apps, and the local harness
 #                conformance evidence the release contract needs. These start
 #                with step 1 instead of after it, because they ship nothing.
 #   3. Publish   npm (`publish-packages`), Docker (`docker-publish`), the evals
 #                GitHub Action (`publish-evals-action`).
 #   4. Deploy    only what Start release asked for: backend prod, webapp, then the
-#                Slack app and hosted template that depend on them.
+#                Slack app and hosted template that depend on them. The webapp
+#                also waits for `staging`: Deploy Staging green on this commit
+#                (or a later `main` commit containing it).
 #   5. Finish    `finalize` tags the commit and publishes the GitHub release;
 #                `announce-start` / `announce-finish` post to Slack.
 #
@@ -139,28 +139,29 @@ jobs:
   # The gate between building and shipping: passes only when preflight did and,
   # unless skip_verify, the full suite and build passed on this commit.
   # `!cancelled()` because `tests` and `build-and-test` are skipped on purpose
-  # under skip_verify.
+  # under skip_verify. Staging is not part of it: it deploys the webapp, so
+  # only `deploy-webapp` waits for it.
   verified:
-    needs: [preflight, staging, tests, build-and-test]
+    needs: [preflight, tests, build-and-test]
     if: >-
       !cancelled() &&
       needs.preflight.result == 'success' &&
       (fromJSON(inputs.skip_verify) ||
-       (needs.staging.result == 'success' &&
-        needs.tests.result == 'success' &&
+       (needs.tests.result == 'success' &&
         needs.build-and-test.result == 'success'))
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     permissions: {}
     steps:
-      - run: echo "Preflight passed, and staging, the full suite and build passed or skip_verify is set."
+      - run: echo "Preflight passed, and the full suite and build passed or skip_verify is set."
 
-  # Deploy Staging runs on every push to `main` and takes 10-17 minutes, so
-  # this waits for it beside the tests and builds instead of before them.
-  # Behind `skip_verify`, like the tests: all three answer "has this SHA been
-  # exercised before it ships". Skipping it also skips what `deploy-webapp`'s
-  # `require_staging_green: false` relies on, so a skip_verify release that
-  # also deploys the webapp ships a SHA no staging run has smoked.
+  # Deploy Staging runs on every push to `main` and takes 10-17 minutes. It
+  # deploys the same webapp this release deploys to production, so it gates
+  # `deploy-webapp` and nothing else: npm, Docker, PyPI, the desktop apps and
+  # the backend never wait for it. The npm package has its own packed smoke
+  # (`build-packages`) and the full suite. A release that deploys no webapp
+  # skips this job. Behind `skip_verify`, like the tests, so a skip_verify
+  # release that deploys the webapp ships a SHA no staging run has smoked.
   #
   # A staging deploy never cancels a running one, but a newer push replaces
   # a pending one, and `main` takes merges every few minutes, so this
@@ -177,7 +178,7 @@ jobs:
   # (`checkVersionCommit`). So a green run on its parent counts as well, and
   # the release doesn't wait for staging to deploy the same code again.
   staging:
-    if: ${{ !fromJSON(inputs.skip_verify) && (inputs.trigger_sha == '' || inputs.trigger_sha == github.sha) }}
+    if: ${{ fromJSON(inputs.deploy_webapp) && !fromJSON(inputs.skip_verify) && (inputs.trigger_sha == '' || inputs.trigger_sha == github.sha) }}
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 50
     permissions:
@@ -1234,8 +1235,11 @@ jobs:
 
   # The production deploy itself lives in deploy-webapp.yml so it can also be
   # dispatched on its own — a release is not the only reason to ship or roll
-  # back the webapp. `require_staging_green` is false here because preflight
-  # already gated this exact SHA on a green staging run.
+  # back the webapp. `require_staging_green` is false here because this job
+  # waits for `staging`, which accepts a green run on this commit's parent or
+  # a later commit, where deploy-webapp.yml's own check wants this exact SHA.
+  # Staging deploys the same webapp to Railway, so it gates this deploy and
+  # nothing else.
   #
   # It waits for the backend (never ship a webapp that calls a function
   # production does not have) and for the packed npm build and its smoke, but
@@ -1249,6 +1253,7 @@ jobs:
     needs:
       - preflight
       - verified
+      - staging
       - build-packages
       - deploy-backend-prod
     if: |
@@ -1256,6 +1261,7 @@ jobs:
       fromJSON(inputs.deploy_webapp) &&
       needs.preflight.result == 'success' &&
       needs.verified.result == 'success' &&
+      (fromJSON(inputs.skip_verify) || needs.staging.result == 'success') &&
       needs.build-packages.result == 'success' &&
       (
         !fromJSON(inputs.deploy_backend_prod) ||
