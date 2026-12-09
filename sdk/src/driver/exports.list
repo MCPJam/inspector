@@ -2821,6 +2821,8 @@ events:usableDeliveryModes	not-applicable undocumented
 events:validateEventPayload	app-internal
 events:verificationEnvelopeSchema	not-applicable undocumented
 events:verifyWebhookDelivery	not-applicable undocumented
+host-compat:EXTENSION_KEYS	app-internal
+host-compat:EXTENSION_SUPPORT_LEVELS	app-internal
 host-compat:HostCompatBridge	python
 host-compat:MCP_APPS_CHATGPT	app-internal
 host-compat:MCP_APPS_CLAUDE	app-internal
@@ -2842,6 +2844,7 @@ host-compat:detectHostCompatBridgeFromMeta	python
 host-compat:evaluateAllHosts	python
 host-compat:evaluateHostCompat	python
 host-compat:evaluateMarketHosts	app-internal
+host-compat:extensionProbeResultSchema	app-internal
 host-compat:fetchHostCompatCatalog	app-internal
 host-compat:getCatalogHost	app-internal
 host-compat:getCatalogHosts	app-internal
