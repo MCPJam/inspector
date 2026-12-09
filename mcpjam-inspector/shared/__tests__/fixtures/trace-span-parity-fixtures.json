@@ -375,6 +375,40 @@
       }
     },
     {
+      "label": "MCP tool span that paused for a sign-in",
+      "value": {
+        "id": "backend-tool-call_p",
+        "name": "get_my_orders",
+        "category": "tool",
+        "startMs": 1000,
+        "endMs": 1200,
+        "status": "ok",
+        "toolCallId": "call_p",
+        "toolName": "get_my_orders",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "authChallenge": { "kind": "http_401", "status": 401 },
+        "pause": { "reason": "sign_in", "paused": true }
+      }
+    },
+    {
+      "label": "MCP tool span repeated after the sign-in, with the wait",
+      "value": {
+        "id": "backend-tool-call_p",
+        "name": "get_my_orders",
+        "category": "tool",
+        "startMs": 50,
+        "endMs": 900,
+        "status": "ok",
+        "toolCallId": "call_p",
+        "toolName": "get_my_orders",
+        "toolOrigin": "mcp",
+        "serverId": "server-1",
+        "mcpRequestCount": 1,
+        "pause": { "reason": "sign_in", "resumed": true, "waitMs": 48211 }
+      }
+    },
+    {
       "label": "skill-tool span naming the skill and the MCP server that served it",
       "value": {
         "id": "span-skill-1",

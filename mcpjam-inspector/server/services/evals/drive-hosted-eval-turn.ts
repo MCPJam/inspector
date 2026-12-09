@@ -1,5 +1,6 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
 import { bindEvalModelToolApprovals, withEvalNativeModelApprovals } from "./model-tool-approvals";
+import { engineSpansOnRunClock, mergeHostedEvalSpans } from "./hosted-eval-spans";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { createConvexEvidenceReadTransport } from "../../utils/harness/harness-evidence-reader.js";
 import { expandPersistedRequestPayloads } from "@/shared/live-chat-trace";
@@ -97,6 +98,7 @@ import {
   wrapToolSetForEvalTrace,
 } from "./eval-trace-capture";
 import type { ToolPolicyGate } from "./tool-policy-gate";
+import { trackTurnCalls, type IterationCalls } from "./cancelled-turn-calls";
 import type { UsageTotals } from "./types";
 import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { harnessFailureEvidenceOf } from "../../utils/harness/harness-provider-error.js";
@@ -115,7 +117,7 @@ type ToolCall = {
 
 export type HostedEvalTurnOutcome =
   | { kind: "completed" }
-  /** Abort fired (between callbacks or mid-engine); record nothing. */
+  /** Abort fired (between callbacks or mid-engine); keeps dispatched calls. */
   | { kind: "cancelled" }
   /** Turn failed; the runner records the iteration with this error. */
   | {
@@ -442,6 +444,8 @@ export interface DriveHostedEvalTurnParams {
     evidenceHadHole?: { value: boolean };
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
+    /** Every turn's dispatched calls, read for uncertain writes on a stop. */
+    iterationCalls?: IterationCalls;
     committedNativeCheckpointAttemptId?: string;
     cursorReplay?: {
       attemptId?: string;
@@ -704,6 +708,18 @@ export async function driveHostedEvalTurn(
     promptIndex
   ] ??= []);
   const promptToolsBaseline = promptToolsCalled.length;
+  const turnCalls =
+    acc.iterationCalls?.turn() ?? trackTurnCalls(params.mcpClientManager);
+  // A cancelled turn keeps the calls it dispatched. The iteration names its
+  // uncertain writes when it records the stop.
+  const cancelledTurn = (): HostedEvalTurnOutcome => {
+    promptToolsCalled.splice(
+      promptToolsBaseline,
+      Infinity,
+      ...turnCalls.stopped().calls,
+    );
+    return { kind: "cancelled" };
+  };
 
   // Built inside the pre-turn try below; `{}` until then so the failure
   // mapper can always call `sinks.onTurnFailure?.()` safely.
@@ -803,7 +819,7 @@ export async function driveHostedEvalTurn(
       logger.debug(
         `[evals] backend iteration${logSuffix} aborted due to cancellation`,
       );
-      return { kind: "cancelled" };
+      return cancelledTurn();
     }
 
     acc.capturedSpans.push(...traceCtx.recordedSpans);
@@ -1114,10 +1130,12 @@ export async function driveHostedEvalTurn(
       // A web client's site draws its own App, so MCPJam never renders a
       // second copy that could act on the server (D12).
       onToolCall: (event) => {
+        turnCalls.call(event);
         if (!vendorDrawsApps) browser.noteToolCallInput(event);
         sinks.onToolCall?.(event);
       },
       onToolResult: async (event) => {
+        turnCalls.result(event);
         await sinks.onToolResult?.(event);
         if (!vendorDrawsApps) await browser.handleEngineToolResult(event);
       },
@@ -1163,9 +1181,9 @@ export async function driveHostedEvalTurn(
   // aborted run as a verdict failure.
   if (cancelledMidTurn()) {
     logger.debug(
-      `[evals] backend iteration${logSuffix} aborted mid-turn; skipping record`,
+      `[evals] backend iteration${logSuffix} aborted mid-turn; keeping its calls`,
     );
-    return { kind: "cancelled" };
+    return cancelledTurn();
   }
 
   // Drain per-turn outputs into the iteration-level accumulators BEFORE the
@@ -1185,7 +1203,10 @@ export async function driveHostedEvalTurn(
   // one looked right.
   // Native SDK harnesses index a turn starting with one input message. The
   // trace starts that same message after all earlier prompts and results.
-  const engineSpans = (turnResult.turnTrace?.spans ?? []).map((span) =>
+  const engineSpans = engineSpansOnRunClock(
+    turnResult.turnTrace,
+    params.runStartedAt,
+  ).map((span) =>
     nativeSdkHarness
       ? {
           ...span,
@@ -1199,7 +1220,8 @@ export async function driveHostedEvalTurn(
         }
       : span,
   );
-  const turnSpans = [...traceCtx.recordedSpans, ...engineSpans];
+  // Each call once: the engine's span stays, the driver's copy goes.
+  const turnSpans = mergeHostedEvalSpans(traceCtx.recordedSpans, engineSpans);
   // The turn's OWN messages: the engine returns the full transcript, and
   // reconciling against all of it would try to match this turn's evidence
   // to earlier turns' calls. ONE slice, consumed by the reconciler, the
