@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 62 checks of v2026-12-08.2", () => {
+  it("scores exactly the 63 checks of v2026-12-08.3", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -52,8 +52,10 @@ describe("conformance profile manifest", () => {
     // v2026-12-07.3 the Audit-5 metadata prefix label check.
     // v2026-12-08.1 the Audit-7 metadata key name check.
     // v2026-12-08.2 the S500 input request keys are unique check.
-    expect(PROFILE.version).toBe("2026-12-08.2");
-    expect(PROFILE.scored).toHaveLength(62);
+    // v2026-12-08.3 the S123 Mcp-Param header mismatch check.
+    expect(PROFILE.version).toBe("2026-12-08.3");
+    expect(PROFILE.scored).toHaveLength(63);
+    expect(PROFILE.scored).toContain("modern-param-header-mismatch");
     expect(PROFILE.scored).toContain("progress-values-increase");
     expect(PROFILE.scored).toContain("meta-key-prefix-format");
     expect(PROFILE.scored).toContain("meta-key-prefix-label-edges");

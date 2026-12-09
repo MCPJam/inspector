@@ -171,6 +171,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-name-header-mismatch": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
   },
+  "modern-param-header-mismatch": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
