@@ -268,7 +268,7 @@ export function ConformanceAdvice({ groups }: { groups: AdviceGroup[] }) {
         <span className="text-sm font-semibold">Additional enhancements</span>
         {items.length > 0 ? (
           <span className="rounded-full bg-info/10 px-1.5 py-px text-xs font-medium tabular-nums text-info">
-            {items.length}
+            {items.length} suggested
           </span>
         ) : null}
         {passed.length > 0 ? (

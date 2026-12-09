@@ -488,7 +488,7 @@ describe("ConformanceTab", () => {
       name: /^Additional enhancements/,
     });
     expect(advice).toHaveAttribute("aria-expanded", "false");
-    expect(within(advice).getByText("1")).toBeInTheDocument();
+    expect(within(advice).getByText("1 suggested")).toBeInTheDocument();
     fireEvent.click(advice);
     const row = screen.getByText("Deprecated Feature Use").closest("li")!;
     expect(row).toHaveTextContent(
