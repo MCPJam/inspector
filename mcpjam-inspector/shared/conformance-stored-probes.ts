@@ -49,9 +49,15 @@ export type StoredConformanceProbes = Partial<
   tasksOverrides?: StoredTasksOverrides;
 };
 
-// JSON strings preserve tool-defined keys that Convex object fields cannot hold.
+/**
+ * JSON strings preserve tool-defined keys that Convex object fields cannot hold.
+ * `tasksOverrides` is sent only when `newChecks` is true (the
+ * `conformance-new-checks` flag): without it the field is left out, so the
+ * backend keeps what it has and one that does not know the field still saves.
+ */
 export function encodeStoredProbes(
   inputs: ConformanceProbes,
+  newChecks = false,
 ): StoredConformanceProbes {
   const stored: StoredConformanceProbes = {};
   for (const key of STORED_PROBE_KEYS) {
@@ -70,6 +76,7 @@ export function encodeStoredProbes(
   }
   // Always sent, so a save with no picks clears the stored ones.
   stored.promptOverrides = encodeStoredPromptOverrides(inputs.promptOverrides);
+  if (!newChecks) return stored;
   stored.tasksOverrides = {};
   for (const [checkId, probe] of Object.entries(inputs.tasksOverrides ?? {})) {
     // The backend refuses a blank tool: a check with no tool chosen yet is
@@ -87,8 +94,10 @@ export function encodeStoredProbes(
   }
   return stored;
 }
+/** Saved `tasksOverrides` are read only when `newChecks` is true. */
 export function decodeStoredProbes(
   stored: StoredConformanceProbes = {},
+  newChecks = false,
 ): ConformanceProbes | Error {
   const inputs: ConformanceProbes = {};
   const parseObject = (text: string): Record<string, unknown> => {
@@ -118,7 +127,7 @@ export function decodeStoredProbes(
     // A check id this build does not know is kept, so saving does not erase it.
     const tasksOverrides: Record<string, ConformanceProbe> = {};
     for (const [checkId, probe] of Object.entries(
-      stored.tasksOverrides ?? {},
+      (newChecks && stored.tasksOverrides) || {},
     )) {
       tasksOverrides[checkId] = {
         toolName: probe.toolName,

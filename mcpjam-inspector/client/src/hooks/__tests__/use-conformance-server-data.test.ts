@@ -2,6 +2,12 @@ import { act, renderHook } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { convexToJson } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+const { enabledFlags } = vi.hoisted(() => ({
+  enabledFlags: new Set<string>(),
+}));
+vi.mock("posthog-js/react", () => ({
+  useFeatureFlagEnabled: (key: string) => enabledFlags.has(key),
+}));
 const { client, save, queries } = vi.hoisted(() => ({
   client: { query: vi.fn() },
   save: vi.fn(),
@@ -28,6 +34,8 @@ const row = {
 describe("useConformanceServerData", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    enabledFlags.clear();
+    enabledFlags.add("conformance-new-checks");
     queries.mockReturnValue({});
     client.query.mockResolvedValue(row);
     save.mockResolvedValue("settings_1");
@@ -158,6 +166,45 @@ describe("useConformanceServerData", () => {
         inputResponses: {},
       },
     });
+  });
+  it("without the new checks flag, leaves tasksOverrides out of the save and ignores saved ones", async () => {
+    enabledFlags.clear();
+    client.query.mockResolvedValue({
+      ...row,
+      defaultInputs: {
+        ...row.defaultInputs,
+        tasksOverrides: { "tasks-inline-result": { toolName: "saved" } },
+      },
+    });
+    queries.mockReturnValue({
+      "proj_1:srv_1": {
+        ...row,
+        defaultInputs: {
+          ...row.defaultInputs,
+          tasksOverrides: { "tasks-inline-result": { toolName: "saved" } },
+        },
+      },
+    });
+    const { result } = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      expect((await result.current.loadDefaults("alpha")).inputs).toEqual(
+        inputs,
+      );
+    });
+    expect(result.current.inputsByServer.alpha).toEqual(inputs);
+    await act(async () => {
+      await result.current.saveDefaults!("alpha", {}, {
+        ...inputs,
+        tasksOverrides: { "tasks-inline-result": { toolName: "local" } },
+      });
+    });
+    expect(save.mock.calls[0][0].defaultInputs).toEqual({
+      ...row.defaultInputs,
+      promptOverrides: {},
+    });
+    expect(save.mock.calls[0][0].defaultInputs).not.toHaveProperty(
+      "tasksOverrides",
+    );
   });
   it("saves each Tasks check's own tool to Convex, loads it back and reloads it in a new browser", async () => {
     const json = { filter: { $gt: 5 }, año: 2026 };
