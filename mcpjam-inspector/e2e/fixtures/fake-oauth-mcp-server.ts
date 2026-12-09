@@ -1,4 +1,5 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import https, { type ServerOptions } from "node:https";
 import { once } from "node:events";
 
 export interface FakeMcpRequestRecord {
@@ -27,6 +28,7 @@ export interface FakeOAuthMcpServerOptions {
   acceptAnyBearerToken?: boolean;
   protocolVersion?: string;
   tokenResponseHeaders?: Record<string, string>;
+  omitAuthorizationServerMetadata?: boolean;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
    * is interpolated into `error_description` verbatim, which is how a real
@@ -72,6 +74,7 @@ export interface FakeOAuthMcpServerOptions {
    * Omitted by default, matching servers that don't send it.
    */
   authorizationResponseIss?: boolean;
+  https?: Pick<ServerOptions, "cert" | "key">;
   /**
    * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
    * Omitted by default: the challenge names only `resource_metadata`.
@@ -205,10 +208,14 @@ export async function startFakeOAuthMcpServer(
   const issuedCodes = new Map<string, number>();
   let codesIssued = 0;
 
-  const server = http.createServer(
+  const scheme = options.https ? "https" : "http";
+  const createServer = options.https
+    ? https.createServer.bind(https, options.https)
+    : http.createServer;
+  const server = createServer(
     async (request: IncomingMessage, response: ServerResponse) => {
       const host = request.headers.host;
-      const origin = `http://${host}`;
+      const origin = `${scheme}://${host}`;
       const url = new URL(request.url ?? "/", origin);
       const rawBody = await readRequestBody(request);
       const parsedBody = parseBody(rawBody, request.headers["content-type"]);
@@ -284,6 +291,10 @@ export async function startFakeOAuthMcpServer(
         url.pathname === "/.well-known/oauth-authorization-server" ||
         url.pathname === "/.well-known/openid-configuration"
       ) {
+        if (options.omitAuthorizationServerMetadata) {
+          sendJson(response, 404, { error: "not_found" });
+          return;
+        }
         sendJson(
           response,
           200,
@@ -415,7 +426,7 @@ export async function startFakeOAuthMcpServer(
     throw new Error("Fake OAuth MCP server did not receive a TCP address");
   }
 
-  const origin = `http://127.0.0.1:${address.port}`;
+  const origin = `${scheme}://127.0.0.1:${address.port}`;
   return {
     origin,
     serverUrl: `${origin}/mcp`,

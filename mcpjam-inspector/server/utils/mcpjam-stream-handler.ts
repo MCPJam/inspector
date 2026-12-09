@@ -1246,6 +1246,7 @@ export interface MCPJamHandlerOptions
    * Absent ⇒ today's unpoliced bare-token path, byte-identical.
    */
   harnessToolPolicy?: Record<string, ToolPolicySnapshot>;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
   /**
    * HOST-EXECUTED harness delivery only (Codex): the same per-call executor an
    * emulated Playground turn wraps its MCP tools with (OpenAI plugin forms on

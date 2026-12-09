@@ -188,8 +188,7 @@ export function TraceRawView({
               <code className="font-mono text-foreground">{t.name}</code>
               {t.description ? (
                 <span className="text-muted-foreground">
-                  {" "}
-                  — {t.description}
+                  : {t.description}
                 </span>
               ) : null}
             </li>

@@ -112,17 +112,19 @@ it.each([
 
       const rows = result.steps.filter(({ step }) => step === checkId);
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ status, pending: true });
+      expect(rows[0]?.status).toBe(status);
       expect(rows[0]?.skipReason).toBe(
         "skipReason" in scenario ? scenario.skipReason : undefined
       );
       if ("message" in scenario)
         expect(rows[0]?.error?.message).toBe(scenario.message);
-      expect(
-        toConformanceReport(result).groups[0]?.cases.find(
-          ({ id }) => id === checkId
-        )
-      ).toMatchObject({ status, pending: true });
+      // Always unscored: reported pending once it grades; a skipped row is
+      // left out of the pending count.
+      const reportCase = toConformanceReport(result).groups[0]?.cases.find(
+        ({ id }) => id === checkId
+      );
+      expect(reportCase?.status).toBe(status);
+      expect(reportCase?.pending).toBe(status === "skipped" ? undefined : true);
     } finally {
       await server.close();
     }

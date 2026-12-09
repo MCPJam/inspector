@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { scoreFromOAuthResult } from "../../src/conformance-score.js";
+import {
+  isAlwaysUnscoredOAuthStep,
+  scoreFromOAuthResult,
+} from "../../src/conformance-score.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
@@ -280,15 +283,30 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
         error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
       });
       expect(result.outcome).toBe("failed");
-      // audit-106 is pending, plus any row the runner stamped pending (S091).
-      const stamped = result.steps.filter((step) => step.pending).length;
-      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 1, pending: 1 + stamped });
+      // audit-106 is pending, plus each always-unscored check that graded.
+      const alwaysUnscored = result.steps.filter(
+        ({ step, status }) => isAlwaysUnscoredOAuthStep(step) && status !== "skipped",
+      ).length;
+      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 1, pending: 1 + alwaysUnscored });
       expect(toConformanceReport(result).groups[0].cases).toContainEqual(
         expect.objectContaining({ id: VALIDATION, status: "failed", pending: true }),
       );
     } else {
       expect(rejectionFormat?.status).toBe("passed");
     }
+  });
+});
+
+it("does not blame a check that failed after sign-in when the callback count never arrived", async () => {
+  // The harness hands over a code with no count, as a relay that drops it does.
+  const { result } = await runFlow({ protocolVersion: "2025-11-25", acceptAnyBearerToken: true });
+
+  expect(result.steps.find((step) => step.step === "received_authorization_code")?.status).toBe("passed");
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)?.status).toBe("failed");
+  expect(result.steps.find((step) => step.step === "oauth_authorization_response_single_code")).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    error: { message: "The client could not see the callback URL to check for repeated code parameters." },
   });
 });
 

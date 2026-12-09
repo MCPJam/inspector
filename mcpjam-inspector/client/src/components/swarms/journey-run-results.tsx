@@ -638,7 +638,7 @@ export function SwarmLiveStreamPane({
           {autoFollowing ? (
             <span
               className="rounded-full border border-border/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
-              title="Following the run — pick a session to stay on it"
+              title="Following the run. Select a session to stay on it."
               data-testid="swarm-live-pane-following"
             >
               Following
@@ -767,7 +767,7 @@ export function SwarmLiveStreamPane({
           data-testid="swarm-live-pane-span-error"
         >
           <AlertTriangle className="size-3 shrink-0" aria-hidden />
-          {persisted.spanError} — {SPAN_LOAD_FAILURE_CONSEQUENCE}.
+          {persisted.spanError}; {SPAN_LOAD_FAILURE_CONSEQUENCE}.
         </div>
       ) : null}
 

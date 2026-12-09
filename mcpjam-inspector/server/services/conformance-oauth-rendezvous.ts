@@ -75,7 +75,13 @@ const createRef = makeFunctionReference<
 >("conformanceOAuthRendezvous:create");
 const submitCodeRef = makeFunctionReference<
   "mutation",
-  { sessionId: string; code: string; state?: string; iss?: string },
+  {
+    sessionId: string;
+    code: string;
+    state?: string;
+    iss?: string;
+    codeParameterCount?: number;
+  },
   { ok: boolean; reason?: string }
 >("conformanceOAuthRendezvous:submitCode");
 const cancelRef = makeFunctionReference<
@@ -199,25 +205,40 @@ export async function createRendezvous(
  * row, another user's row, an expired window and a finished run — the same
  * cases the in-memory flow answers 404. One retry on a transport error, safe
  * because the first code wins.
+ *
+ * The callback's code count rides along for the one-code check. A backend
+ * that does not know the field yet refuses the whole call, and production
+ * Convex redacts why, so it cannot be told from a transport error. The retry
+ * therefore always goes without the count: sign-in still completes and the
+ * check reports that it could not run.
  */
 export async function submitRendezvousCode(
   bearer: string,
-  input: { sessionId: string; code: string; state?: string; iss?: string },
+  input: {
+    sessionId: string;
+    code: string;
+    state?: string;
+    iss?: string;
+    codeParameterCount?: number;
+  },
 ): Promise<"accepted" | "gone"> {
-  const submit = () =>
+  const submit = (withCount: boolean) =>
     withDeadline((signal) =>
       userClient(bearer, signal).mutation(submitCodeRef, {
         sessionId: input.sessionId,
         code: input.code,
         ...(input.state !== undefined ? { state: input.state } : {}),
         ...(input.iss !== undefined ? { iss: input.iss } : {}),
+        ...(withCount && input.codeParameterCount !== undefined
+          ? { codeParameterCount: input.codeParameterCount }
+          : {}),
       }),
     );
   let result: { ok: boolean; reason?: string };
   try {
-    result = await submit();
+    result = await submit(true);
   } catch {
-    result = await submit();
+    result = await submit(false);
   }
   return result.ok ? "accepted" : "gone";
 }
@@ -331,6 +352,7 @@ async function pollForCode(
       code?: string;
       state?: string;
       iss?: string;
+      codeParameterCount?: number;
     } | null;
     try {
       const polled = await serviceRoute<{
@@ -362,6 +384,9 @@ async function pollForCode(
         code: row.code,
         ...(row.state !== undefined ? { state: row.state } : {}),
         ...(row.iss !== undefined ? { iss: row.iss } : {}),
+        ...(row.codeParameterCount !== undefined
+          ? { codeParameterCount: row.codeParameterCount }
+          : {}),
       });
       // Only after the run has the code: a lost ack just leaves it for the
       // expiry cron to scrub.
