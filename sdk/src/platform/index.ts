@@ -417,6 +417,7 @@ export type {
   PlatformGoalJudge,
   PlatformGoalJudgeWrite,
   PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
   PlatformGoalLineage,
   PlatformGoalLineageUpdate,
   PlatformGoalSource,

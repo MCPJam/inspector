@@ -1168,7 +1168,14 @@ export {
   stampScorerRollupIdentities,
 } from "./scorer-rollup.js";
 
-export { caseSourceSchema, type CaseSource } from "./case-source.js";
+export {
+  caseCreateSourceSchema,
+  caseSourceSchema,
+  sessionCaseSourceSchema,
+  type CaseCreateSource,
+  type CaseSource,
+  type SessionCaseSource,
+} from "./case-source.js";
 export {
   buildStageAuthoredCase,
   type StageCaseSource,

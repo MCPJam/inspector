@@ -2331,6 +2331,7 @@ contract:buildToolPolicySnapshot	app-internal
 contract:canonicalDigest	app-internal
 contract:canonicalJson	app-internal
 contract:capabilityAcceptsCanonicalRole	not-applicable undocumented
+contract:caseCreateSourceSchema	app-internal
 contract:caseIntentSchema	app-internal
 contract:caseIntentUpdateSchema	app-internal
 contract:caseJudgeSettingsSchema	app-internal
@@ -2648,6 +2649,7 @@ contract:serverFactsPrecheckSchema	not-applicable undocumented
 contract:serverFactsRelatedAssessmentSchema	not-applicable undocumented
 contract:serverFactsServerSchema	not-applicable undocumented
 contract:serverFactsSetupPhaseSchema	not-applicable undocumented
+contract:sessionCaseSourceSchema	app-internal
 contract:sha256Hex	app-internal
 contract:skippedEvaluatorResult	not-applicable undocumented
 contract:skippedScoreResult	app-internal
@@ -3415,6 +3417,7 @@ platform:collectStepScreenshots	not-applicable undocumented
 platform:compareEvalRunOperation	app-internal
 platform:comparePublishingPackOperation	app-internal
 platform:compileRecordedAppCaseOperation	app-internal
+platform:compileSessionRead	app-internal
 platform:computeRunTargets	not-applicable undocumented
 platform:connectEvalCheckRepoOperation	app-internal
 platform:connectEvalGithubRepoOperation	app-internal
@@ -3663,6 +3666,7 @@ platform:publishingPackEditsSchema	app-internal
 platform:readEvalRunDecisionSummary	not-applicable undocumented
 platform:readServerResourceOperation	app-internal
 platform:readServerSkillFileOperation	app-internal
+platform:readSessionForCase	app-internal
 platform:rebindStudyOperation	app-internal
 platform:rebindUserTestingScenarioOperation	not-applicable undocumented
 platform:recordDirectorySubmissionSnapshotOperation	app-internal

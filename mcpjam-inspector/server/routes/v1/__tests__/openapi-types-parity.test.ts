@@ -179,6 +179,7 @@ const PAIRS: Readonly<Record<string, string>> = {
   Goal: "PlatformGoal",
   GoalSource: "PlatformGoalSource",
   FrozenGoal: "PlatformFrozenGoal",
+  FrozenGoalCriterion: "PlatformFrozenGoalCriterion",
   GoalArchived: "PlatformGoalArchived",
   Swarm: "PlatformSwarm",
   SwarmArchived: "PlatformSwarmArchived",
