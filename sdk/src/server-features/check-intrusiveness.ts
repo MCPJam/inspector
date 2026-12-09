@@ -250,10 +250,12 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_token_validated_before_processing: "side-effecting",
   oauth_invalid_redirect: "side-effecting",
   oauth_token_format: "side-effecting",
+  oauth_token_response_no_store: "side-effecting",
   oauth_authorization_response_single_code: "side-effecting",
   oauth_authorization_response_single_state: "side-effecting",
   oauth_unauthenticated_challenge: "read-only",
   oauth_resource_metadata_challenge: "read-only",
+  oauth_as_metadata_status: "read-only",
   oauth_as_endpoints_https: "read-only",
   // Sends a made-up Mcp-Session-Id.
   oauth_stale_session_rejection: "side-effecting",
@@ -261,6 +263,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_insufficient_scope_403: "side-effecting",
   // Spends the run's refresh token on a refresh.
   oauth_refresh_token_rotation: "side-effecting",
+  // Spends the run's refresh token on a refresh for another server.
+  oauth_token_audience_rejected: "side-effecting",
 } as const satisfies Record<OAuthConformanceCheckId, DirectoryIntrusiveness>;
 
 export const CHECK_INTRUSIVENESS: Readonly<

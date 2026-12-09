@@ -12,12 +12,24 @@ import {
 import { computeConformanceScore, scoreFromOAuthResult } from "../src/conformance-score.js";
 import { toConformanceReport } from "../src/conformance-reporting.js";
 import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
-import type { ConformanceResult } from "../src/oauth-conformance/types.js";
+import {
+  OAUTH_PENDING_CHECK_IDS,
+  type ConformanceResult,
+} from "../src/oauth-conformance/types.js";
 import { MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
 import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
 import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 
 const PROFILE = conformanceProfile("mcp-protocol");
+
+it("keeps newly shipped OAuth checks out of the score", () => {
+  expect([...OAUTH_PENDING_CHECK_IDS]).toEqual(
+    expect.arrayContaining([
+      "oauth_authorization_response_single_code",
+      "oauth_token_response_no_store",
+    ]),
+  );
+});
 
 it.each([
   ...(["oauth_authorization_response_single_code", "oauth_authorization_response_single_state"] as const)
