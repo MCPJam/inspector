@@ -3367,7 +3367,7 @@ export function useServerState({
             });
             if (notRetried) toast.info(notRetried);
           }
-          notifyOAuthConnectionsChanged();
+          if (!isServerSideProjectCallback) notifyOAuthConnectionsChanged();
           if (!suppressSuccessToast) toast.success("Account connected");
           return;
         }
