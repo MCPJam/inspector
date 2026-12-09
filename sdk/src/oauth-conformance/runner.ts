@@ -6,7 +6,6 @@ import {
 } from "../openai-profile/capture.js";
 import { randomInt } from "node:crypto";
 import { decideConformanceOutcome } from "../conformance-outcome.js";
-import { PENDING_OAUTH_CHECK_IDS } from "../conformance-profile.js";
 import {
   DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL,
   getConformanceAuthCodeDynamicRegistrationMetadata,
@@ -58,6 +57,7 @@ import {
   TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
 } from "./checks/oauth-token-audience.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
+import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
 import { oauthReadiness } from "./readiness.js";
 import {
   buildUnauthenticatedMcpRequest,
@@ -69,6 +69,7 @@ import type { HttpServerConfig } from "../mcp-client-manager/index.js";
 import { withEphemeralClient, listTools } from "../operations.js";
 import {
   CONFORMANCE_CHECK_METADATA,
+  OAUTH_PENDING_CHECK_IDS,
   OAUTH_TOKEN_VALIDATION_CHECK_ID,
   type ConformanceStepId,
   type ClientCredentialsResult,
@@ -206,6 +207,10 @@ function isConformanceCheckId(
   step: ConformanceStepId,
 ): step is OAuthConformanceCheckId {
   return step in CONFORMANCE_CHECK_METADATA;
+}
+
+function isScoredOAuthStep({ step }: StepResult): boolean {
+  return !isConformanceCheckId(step) || !OAUTH_PENDING_CHECK_IDS.has(step);
 }
 
 function resolveStepInfo(step: ConformanceStepId): OAuthStepInfo {
@@ -430,7 +435,7 @@ export function deriveOAuthRunOutcome(input: {
   const verdict = decideConformanceOutcome(
     input.steps
       .filter(
-        (step) => !step.pending && step.step !== OAUTH_TOKEN_VALIDATION_CHECK_ID,
+        (step) => isScoredOAuthStep(step) && step.step !== OAUTH_TOKEN_VALIDATION_CHECK_ID,
       )
       .map((step) => ({
         id: step.step,
@@ -459,19 +464,15 @@ function buildSummary(
 
   if (outcome === "incomplete") {
     const unrun = steps.filter(
-      (step) =>
-        step.status === "skipped" &&
-        step.skipReason === "could-not-run" &&
-        !step.pending,
+      (step) => step.status === "skipped" && step.skipReason === "could-not-run",
     );
     return `OAuth conformance incomplete for ${config.serverUrl}: ${unrun.length} applicable step(s) could not run (${unrun
       .map((step) => step.step)
       .join(", ")}), so the run does not establish conformance`;
   }
 
-  const firstFailure = steps.find(
-    (step) => step.status === "failed" && !step.pending,
-  );
+  const failedSteps = steps.filter((step) => step.status === "failed");
+  const firstFailure = failedSteps[0];
   if (!firstFailure) {
     return `OAuth conformance failed for ${config.serverUrl}`;
   }
@@ -555,6 +556,8 @@ export class OAuthConformanceTest {
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
     let callbackCodeParameterCount: number | undefined;
+    let endpointsHttps: ReturnType<typeof gradeAuthorizationServerEndpoints> | undefined;
+    const metadataLandingUrls = new Map<string, string>();
     /** Set when the probe was challenged with a non-401 (a 403 + Bearer). */
     let nonCompliantChallengeStatus = false;
 
@@ -663,6 +666,13 @@ export class OAuthConformanceTest {
             body,
           };
           historyEntry.duration = Date.now() - historyEntry.timestamp;
+          if (
+            historyEntry.step === "request_authorization_server_metadata" &&
+            response.url &&
+            response.url !== request.url
+          ) {
+            metadataLandingUrls.set(request.url, response.url);
+          }
 
           return {
             status: response.status,
@@ -1046,6 +1056,20 @@ export class OAuthConformanceTest {
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
         activeCollector = undefined;
 
+        if (
+          this.config.oauthConformanceChecks &&
+          startStep === "request_authorization_server_metadata"
+        ) {
+          endpointsHttps = gradeAuthorizationServerEndpoints(
+            attempts,
+            metadataLandingUrls,
+            wireVersion === "2025-03-26" &&
+              state.currentStep === "received_authorization_server_metadata"
+              ? state.authorizationServerMetadata
+              : undefined,
+          );
+        }
+
         if (state.currentStep === startStep) {
           const message = state.error || `Step ${startStep} did not advance`;
           const failure = buildStepResult(
@@ -1365,6 +1389,21 @@ export class OAuthConformanceTest {
     }
 
     if (this.config.oauthConformanceChecks) {
+      const checkId = "oauth_as_endpoints_https";
+      if (notApplicableReason) {
+        steps.push(buildSkippedStepResult(
+          checkId,
+          "not-applicable",
+          "The MCP server does not use OAuth.",
+        ));
+      } else {
+        const grade = endpointsHttps ?? gradeAuthorizationServerEndpoints([]);
+        steps.push({
+          ...buildStepResult(checkId, grade.status, 0, [], [], grade.error),
+          ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
+        });
+      }
+
       const grade = gradeAuthorizationResponseCode({
         notApplicableMessage: notApplicableReason
           ? "The server did not require sign-in, so there was no authorization callback."
@@ -1372,7 +1411,15 @@ export class OAuthConformanceTest {
             ? "Client credentials do not use an authorization callback."
             : undefined,
         codeParameterCount: callbackCodeParameterCount,
-        earlierStepFailed: steps.some((step) => step.status === "failed"),
+        // Only a failure that stopped sign-in: a check that failed after the
+        // callback is not why the count is missing.
+        earlierStepFailed:
+          steps.some((step) => step.status === "failed") &&
+          !steps.some(
+            (step) =>
+              step.step === "received_authorization_code" &&
+              step.status === "passed",
+          ),
       });
       steps.push({
         ...buildStepResult(
@@ -1383,9 +1430,6 @@ export class OAuthConformanceTest {
           [],
           grade.error,
         ),
-        ...(PENDING_OAUTH_CHECK_IDS.has(AUTHORIZATION_RESPONSE_SINGLE_CODE)
-          ? { pending: true }
-          : {}),
         ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
       });
     }
@@ -1480,12 +1524,6 @@ export class OAuthConformanceTest {
         verificationStep.skipReason = "could-not-run";
         verificationStep.error = { message: versionVerificationGap };
       }
-    }
-    // Unscored checks keep their row and evidence but stay out of the verdict
-    // and the score. Stamp every row here, fallbacks included, so a stored
-    // result keeps the grading it had when it was produced.
-    for (const step of steps) {
-      if (PENDING_OAUTH_CHECK_IDS.has(step.step)) step.pending = true;
     }
     const gradingConfig = { ...this.config, protocolVersion: wireVersion };
     const derived = deriveOAuthRunOutcome({
@@ -1797,7 +1835,7 @@ export class OAuthConformanceTest {
       }
     }
 
-    let summary = buildSummary(gradingConfig, steps, outcome);
+    let summary = buildSummary(gradingConfig, steps.filter(isScoredOAuthStep), outcome);
     if (negotiatedVersion && negotiatedVersion !== this.config.protocolVersion) {
       summary += ` Login began with ${this.config.protocolVersion}. The authenticated server negotiated ${negotiatedVersion}.`;
     } else if (this.deps.resolveAuthenticatedVersion && !negotiatedVersion) {

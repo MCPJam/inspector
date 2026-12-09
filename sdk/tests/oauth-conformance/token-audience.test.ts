@@ -18,6 +18,7 @@ import {
 } from "../../src/oauth-conformance/checks/oauth-token-audience.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
+import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
 import { normalizeOAuthConformanceConfig } from "../../src/oauth-conformance/validation.js";
 import type { OAuthFlowState } from "../../src/oauth/state-machines/types.js";
 import type { TrackedRequestFn } from "../../src/oauth-conformance/types.js";
@@ -784,12 +785,12 @@ describe("OAuthConformanceTest with the token audience check", () => {
       // S572 is unscored: the row and its evidence stay, but a Fail neither
       // changes the run's verdict nor lowers the score. Compare with the same
       // run against a server that refuses the foreign token.
-      expect(step?.pending).toBe(true);
+      expect(isAlwaysUnscoredOAuthStep("oauth_token_audience_rejected")).toBe(true);
       const enforced = await startHttps({ audienceBoundTokens: "enforced" });
       const baseline = await run(enforced.server, version, {
         fetchFn: enforced.fetchFn,
       });
-      expect(baseline.step).toMatchObject({ status: "passed", pending: true });
+      expect(baseline.step).toMatchObject({ status: "passed" });
       expect(result.outcome).toBe(baseline.result.outcome);
       expect(result.passed).toBe(baseline.result.passed);
       const report = toConformanceReport(result);
@@ -797,6 +798,11 @@ describe("OAuthConformanceTest with the token audience check", () => {
       expect(report.score?.failed).toBe(baselineReport.score?.failed);
       expect(report.score?.passed).toBe(baselineReport.score?.passed);
       expect(report.score?.pending).toBe(baselineReport.score?.pending);
+      expect(
+        baselineReport.groups
+          .flatMap((group) => group.cases)
+          .find((entry) => entry.id === "oauth_token_audience_rejected")
+      ).toMatchObject({ status: "passed", pending: true });
       expect(
         report.groups
           .flatMap((group) => group.cases)

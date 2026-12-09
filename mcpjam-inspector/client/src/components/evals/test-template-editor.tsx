@@ -5024,7 +5024,7 @@ export function TestTemplateEditor({
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {readOnly
                       ? "Managed in code. Update this test in your repository."
-                      : "Synced from CI — the next CI report may overwrite manual edits."}
+                      : "Synced from CI. Edit the test in your repository to keep changes."}
                   </p>
                 ) : null}
                 {/*
@@ -5408,7 +5408,7 @@ export function TestTemplateEditor({
                       </TooltipTrigger>
                       <TooltipContent variant="muted" side="top" sideOffset={6}>
                         {liveRecordMode
-                          ? "Live record mode — click widgets to interact (no grading)"
+                          ? "Live recording without grading. Click widgets to interact."
                           : "Record: open a live playground to click widgets"}
                       </TooltipContent>
                     </Tooltip>
@@ -6275,8 +6275,7 @@ export function TestTemplateEditor({
                       </div>
                     ) : (
                       <div className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">
-                        Start typing a prompt — the conversation will build
-                        here.
+                        Start typing a prompt to build the conversation here.
                       </div>
                     )}
                   </>
@@ -6509,7 +6508,7 @@ export function TestTemplateEditor({
                     </div>
                   ) : (
                     <div className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">
-                      Start typing a prompt — the conversation will build here.
+                      Start typing a prompt to build the conversation here.
                     </div>
                   )
                 }
