@@ -711,8 +711,8 @@ describe("mcp-oauth hosted callback sessions", () => {
       const result = await resultPromise;
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain(
-        "Requested resource was not included in the authorization request"
+      expect(result.error).toBe(
+        "Sign-in could not finish. Reconnect from the server card to try again."
       );
       expect(
         onTraceUpdate.mock.calls.some(([trace]) =>

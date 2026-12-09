@@ -349,12 +349,18 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       const map = new Map(action.servers.map((s) => [s.id, s]));
       const updated: AppState["servers"] = {};
       for (const [name, server] of Object.entries(state.servers)) {
+        const agentInfo = map.get(name);
         const inFlight = server.connectionStatus === "connecting";
-        if (inFlight) {
+        // The agent has no connection to report when OAuth fails before it
+        // receives a credential. Keep the callback's error on the server card.
+        const oauthFailed =
+          server.connectionStatus === "failed" &&
+          server.lastOAuthTrace &&
+          (!agentInfo || agentInfo.status === "disconnected");
+        if (inFlight || oauthFailed) {
           updated[name] = server;
           continue;
         }
-        const agentInfo = map.get(name);
         if (agentInfo) {
           updated[name] = {
             ...server,

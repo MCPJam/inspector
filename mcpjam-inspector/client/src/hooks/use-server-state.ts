@@ -1047,8 +1047,9 @@ export function useServerState({
   const removedAtOpTokenRef = useRef(new Map<string, number>());
 
   const failPendingOAuthConnection = useCallback(
-    (errorMessage: string, oauthTrace?: OAuthTrace) => {
-      const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
+    (errorMessage: string, oauthTrace?: OAuthTrace, serverName?: string) => {
+      const pendingServerName =
+        serverName ?? localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
       if (pendingServerName) {
         dispatch({
           type: "CONNECT_FAILURE",
@@ -3280,12 +3281,6 @@ export function useServerState({
           localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
         }
 
-        if (!result.success && onlyStoresCredential(hostedCallbackContext)) {
-          if (!suppressErrorToast) {
-            toast.error(result.error ?? "Could not connect the account");
-          }
-          return;
-        }
         if (result.success && onlyStoresCredential(hostedCallbackContext)) {
           markOnboardingSignInCompleted(hostedCallbackContext?.pluginSignIn);
           const settledServerName =
@@ -3632,8 +3627,17 @@ export function useServerState({
             ? (error as { oauthTrace?: OAuthTrace }).oauthTrace
             : undefined;
         const failedServerName =
-          failPendingOAuthConnection(errorMessage, oauthTrace) ??
-          pendingServerName;
+          failPendingOAuthConnection(
+            errorMessage,
+            oauthTrace,
+            hostedCallbackContext?.surface === "project" &&
+              checkProjectOAuthAccess(
+                hostedCallbackContext,
+                oauthAccessRef.current,
+              ) === "allow"
+              ? hostedCallbackContext.serverName
+              : undefined,
+          ) ?? pendingServerName;
         if (failedServerName) {
           cancelPendingChatScopeStepUpForCallback(
             failedServerName,

@@ -1649,7 +1649,6 @@ interface HostedOAuthSessionProgressResponse {
   status?: "pending" | "running" | "succeeded" | "failed";
   updatedAt?: number;
   completedAt?: number;
-  lastError?: string;
   error?: string;
   oauthTrace?: OAuthTrace;
 }
@@ -3288,9 +3287,7 @@ export async function completeHostedOAuthCallback(
                   resolveTerminalProgressFailure as TerminalProgressFailureResolver
                 )({
                   message:
-                    progress.lastError ||
-                    progress.error ||
-                    "OAuth callback failed",
+                    "Sign-in could not finish. Reconnect from the server card to try again.",
                   oauthTrace: progress.oauthTrace,
                 });
               }

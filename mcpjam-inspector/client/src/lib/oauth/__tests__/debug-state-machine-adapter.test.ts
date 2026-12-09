@@ -9,6 +9,7 @@ import {
   type InspectorOAuthStateMachineConfig,
 } from "../debug-state-machine-adapter";
 import { authFetch } from "@/lib/session-token";
+import { WebApiError } from "@/lib/apis/web/base";
 
 const createOAuthStateMachineSpy = vi.fn(() => ({
   proceedToNextStep: vi.fn(),
@@ -160,28 +161,34 @@ describe("Inspector OAuth adapter pre-registered client secret", () => {
     });
   });
 
-  it("degrades to no secret when the server has no Convex mapping", async () => {
+  it("stops when the saved server has no Convex mapping", async () => {
     tryResolveProjectServer.mockReturnValue(null);
 
     const config = buildMachineConfig({ hasClientSecret: true });
-    const creds = await config.loadPreregisteredCredentials(loaderInput);
-
-    expect(creds.clientSecret).toBeUndefined();
-    expect(creds.clientId).toBe("client_abc");
+    await expect(config.loadPreregisteredCredentials(loaderInput)).rejects.toThrow(
+      "Could not find the saved OAuth settings",
+    );
     expect(fetchOAuthClientSecret).not.toHaveBeenCalled();
   });
 
-  it("degrades to no secret when the secret fetch fails", async () => {
+  it("explains a secret refusal and allows a later retry", async () => {
     tryResolveProjectServer.mockReturnValue({
       projectId: "proj_1",
       serverId: "srv_1",
     });
-    fetchOAuthClientSecret.mockRejectedValue(new Error("boom"));
+    fetchOAuthClientSecret
+      .mockRejectedValueOnce(
+        new WebApiError(403, "not_server_creator", "Permission denied"),
+      )
+      .mockResolvedValueOnce({ clientSecret: "test-credential" });
 
     const config = buildMachineConfig({ hasClientSecret: true });
-    const creds = await config.loadPreregisteredCredentials(loaderInput);
-
-    expect(creds.clientSecret).toBeUndefined();
+    await expect(config.loadPreregisteredCredentials(loaderInput)).rejects.toThrow(
+      "Enter test client credentials to continue.",
+    );
+    expect(await config.loadPreregisteredCredentials(loaderInput)).toMatchObject({
+      clientSecret: "test-credential",
+    });
   });
 
   it("memoizes a successful fetch across loader invocations", async () => {

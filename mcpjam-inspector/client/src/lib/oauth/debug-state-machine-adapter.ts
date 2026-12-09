@@ -25,6 +25,7 @@ import { reportCaught } from "@/lib/error-reporting";
 import { HOSTED_MODE } from "@/lib/config";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-api";
+import { savedClientSecretCheckError } from "./saved-client-secret";
 import { sanitizeStepError } from "./trace-redaction";
 import { errorPageTitle, looksLikeErrorPage } from "@/shared/error-page";
 
@@ -300,19 +301,21 @@ function createHostedClientSecretResolver({
     if (!pending) {
       const resolved = tryResolveProjectServer(serverName);
       if (!resolved) {
-        return Promise.resolve(undefined);
+        return Promise.reject(
+          new Error("Could not find the saved OAuth settings. Reopen the project and try again."),
+        );
       }
       pending = fetchOAuthClientSecret({
         projectId: resolved.projectId,
         serverId: resolved.serverId,
       })
         .then((result) => result.clientSecret)
-        .catch(() => {
-          // Degrade to an unauthenticated token request rather than aborting
-          // the flow; the resulting 401 stays visible in the HTTP history.
-          // Clear the memo so a later retry can re-attempt the fetch.
+        .catch((error) => {
           pending = undefined;
-          return undefined;
+          throw savedClientSecretCheckError(
+            error,
+            "Could not load the saved client secret. Try this step again.",
+          );
         });
     }
     return pending;

@@ -778,6 +778,30 @@ describe("useServerState hosted OAuth callback guards", () => {
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
+  it("reports callback refusal on the pinned server without a legacy pending name", async () => {
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      initiatingUserId: "user_1",
+      projectId: "ws_1",
+      serverId: "srv_asana",
+      serverName: "asana",
+      serverUrl: "https://mcp.asana.com/sse",
+      accessScope: "project_member",
+      returnPath: "#servers",
+      connectionIntent: { kind: "add" },
+    });
+    const error =
+      "Sign-in could not finish. Reconnect from the server card to try again.";
+    mockHandleOAuthCallback.mockResolvedValue({ success: false, error });
+    const dispatch = vi.fn();
+    renderHostedServerState(dispatch);
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "CONNECT_FAILURE", name: "asana", error }),
+      ),
+    );
+  });
+
   it("completes hosted project OAuth callbacks through the backend path", async () => {
     writeHostedOAuthPendingMarker({
       surface: "project",

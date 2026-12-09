@@ -1,6 +1,31 @@
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-api";
+import { WebApiError } from "@/lib/apis/web/base";
+import { credentialRefusalMessage } from "@/lib/credential-refusal";
+
+const CREATOR_ONLY_SECRET_MESSAGE =
+  "Only the user who added this server can reveal its client secret.";
+
+export function savedClientSecretCheckError(
+  error: unknown,
+  retryMessage: string,
+): Error {
+  if (error instanceof WebApiError) {
+    if (
+      error.code === "not_server_creator" ||
+      error.code === CREATOR_ONLY_SECRET_MESSAGE
+    ) {
+      return new Error(
+        "Only the person who added this server can use its saved secret in OAuth checks. Enter test client credentials to continue.",
+      );
+    }
+    if (error.code === "export_denied") {
+      return new Error(credentialRefusalMessage({ kind: "export_denied" }));
+    }
+  }
+  return new Error(retryMessage);
+}
 
 /** A saved secret, with the project and server it was fetched for. */
 export interface SavedClientSecret {
@@ -25,20 +50,18 @@ export async function loadSavedClientSecret(
   server: ServerWithName
 ): Promise<SavedClientSecret | undefined> {
   if (!server.hasClientSecret) return undefined;
-  const loadFailed = new Error(
-    "Couldn't load the saved client secret. Run the checks again."
-  );
+  const retryMessage = "Couldn't load the saved client secret. Run the checks again.";
   // Project serialization keeps `hasClientSecret` while blanking the secret,
   // so a flagged server with no project mapping has no secret to send.
   const resolved = tryResolveProjectServer(server.name);
-  if (!resolved) throw loadFailed;
+  if (!resolved) throw new Error(retryMessage);
   try {
     const { clientSecret } = await fetchOAuthClientSecret(resolved, {
       signal: AbortSignal.timeout(SAVED_CLIENT_SECRET_TIMEOUT_MS),
     });
     return { clientSecret, ...resolved };
-  } catch {
-    throw loadFailed;
+  } catch (error) {
+    throw savedClientSecretCheckError(error, retryMessage);
   }
 }
 

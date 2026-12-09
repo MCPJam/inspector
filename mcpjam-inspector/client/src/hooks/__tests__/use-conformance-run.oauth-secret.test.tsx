@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useConformanceRun } from "../use-conformance-run";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import { WebApiError } from "@/lib/apis/web/base";
 
 const api = vi.hoisted(() => ({
   startOAuthConformance: vi.fn(),
@@ -143,6 +144,29 @@ describe("useConformanceRun OAuth client secret", () => {
         error: "Couldn't load the saved client secret. Run the checks again.",
       }),
     );
+    expect(api.startOAuthConformance).not.toHaveBeenCalled();
+  });
+
+  it("shows the member how to continue when stored credentials are creator-only", async () => {
+    secrets.fetchOAuthClientSecret.mockRejectedValue(
+      new WebApiError(
+        403,
+        "Only the user who added this server can reveal its client secret.",
+        "Permission denied",
+      ),
+    );
+    const view = renderHook(() =>
+      useConformanceRun({ server: makeServer(true), deferOAuthAuthorization: true }),
+    );
+
+    await act(async () => {
+      await view.result.current.runAll();
+    });
+
+    expect(view.result.current.oauth).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("Enter test client credentials to continue."),
+    });
     expect(api.startOAuthConformance).not.toHaveBeenCalled();
   });
 
