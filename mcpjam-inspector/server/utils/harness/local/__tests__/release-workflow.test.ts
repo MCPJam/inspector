@@ -144,6 +144,17 @@ describe("release critical path", () => {
     expect(jobs.finalize.needs).toEqual(expect.arrayContaining(["deploy-webapp", "deploy-slack-app"]));
   });
 
+  it("decides whether to wait for main's evidence run from the runner its own macOS legs use", () => {
+    const { jobs } = workflow("release");
+    const find = jobs["local-harness-evidence-lookup"].steps.find((step: any) => step.id === "find");
+    const runner = find.env.MACOS_RUNNER;
+    expect(runner).toContain("vars.RELEASE_MACOS_RUNNER");
+    for (const job of ["local-harness-evidence", "local-harness-evidence-permitted"]) {
+      expect(jobs[job].with.macos_runner, job).toBe(runner);
+    }
+    expect(find.with.script).toContain("timeoutMs = evidenceWaitMs(process.env.MACOS_RUNNER)");
+  });
+
   it("waits for a green staging deploy only before the webapp deploy", () => {
     // Staging deploys the same webapp to Railway. npm, Docker, PyPI, the
     // desktop apps and the backend never waited on it for anything it checks,

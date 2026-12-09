@@ -431,10 +431,12 @@ jobs:
   # for THIS commit's Inspector layer × every pack the build may select, on
   # every advertised platform. The evidence run
   # (local-harness-release-evidence.yml) usually produced it while staging
-  # deployed this commit: this job finds that run, waiting for it while it
-  # is still going, or any earlier one whose conformance inputs digest is
-  # this commit's. Finding none, the two calls below run conformance here, as
-  # every release used to.
+  # deployed this commit: this job finds that run, or any earlier one whose
+  # conformance inputs digest is this commit's. Finding none, the two calls
+  # below run conformance here, as every release used to. It waits for a run
+  # that is still going only when this release's macOS legs would run on
+  # GitHub's macOS runners (`evidenceWaitMs`); on Blacksmith they don't queue,
+  # so running them here is faster than waiting.
   local-harness-evidence-lookup:
     needs: preflight
     if: ${{ fromJSON(needs.preflight.outputs.build_inspector_artifacts) }}
@@ -461,10 +463,12 @@ jobs:
         env:
           PACKS: ${{ needs.preflight.outputs.local_harness_packs_key }}
           FRESH: ${{ inputs.fresh_conformance }}
+          # The label the two conformance calls below get as `macos_runner`.
+          MACOS_RUNNER: ${{ vars.RELEASE_MACOS_RUNNER || 'blacksmith-6vcpu-macos-latest' }}
         with:
           script: |
             const workspace = process.env.GITHUB_WORKSPACE;
-            const { findReleaseEvidence, releaseEvidenceName } =
+            const { evidenceWaitMs, findReleaseEvidence, releaseEvidenceName } =
               await import(`${workspace}/.github/scripts/release-evidence.mjs`);
             // The wait below polls for up to 150 min on a token whose quota
             // every run in the repo shares, so a rate limit waits for the
@@ -483,18 +487,22 @@ jobs:
               core.setOutput("run_id", "");
               return;
             }
-            // An evidence run that is still going is almost always waiting
-            // for the same few macOS runners a second copy would need, so
-            // the release waits for it rather than doubling the queue. Every
-            // leg has its own timeout, so the run always ends; cancelling it
-            // ends the wait at once. The cap is under the job's timeout, so a
-            // run that somehow never ends still leaves the gate to run here.
-            // A run that hasn't started yet isn't waited for: the release
-            // cancels it and runs the gate itself.
+            // On GitHub's macOS runners, an evidence run that is still going
+            // is almost always waiting for the same few runners a second copy
+            // would need, so the release waits for it rather than doubling
+            // the queue. Every leg has its own timeout, so the run always
+            // ends; cancelling it ends the wait at once. The cap is under the
+            // job's timeout, so a run that somehow never ends still leaves the
+            // gate to run here. On any other macOS runner the wait is zero:
+            // finished evidence is still reused, and otherwise the legs run
+            // here at once. A run that hasn't started yet is never waited
+            // for: the release cancels it and runs the gate itself.
+            const timeoutMs = evidenceWaitMs(process.env.MACOS_RUNNER);
+            core.info(`macOS legs run on ${process.env.MACOS_RUNNER}; waiting up to ${timeoutMs / 60000} min for an evidence run in progress.`);
             const found = await findReleaseEvidence({
               github, ...context.repo, name, sha: context.sha,
               cancelRun: (run_id) => github.rest.actions.cancelWorkflowRun({ ...context.repo, run_id }),
-              timeoutMs: 150 * 60 * 1000, log: (line) => core.info(line),
+              timeoutMs, log: (line) => core.info(line),
             });
             core.info(found.reason);
             core.setOutput("run_id", found.runId === null ? "" : String(found.runId));
