@@ -1,5 +1,6 @@
 import { parseSseEvents, sseMessagePayloads } from "../../mcp-conformance/raw-capture.js";
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
+import { buildTokenRequestClientAuth } from "../../oauth/state-machines/shared/client-auth.js";
 import { mergeHeadersForAuthServer } from "../../oauth/state-machines/shared/headers.js";
 import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
 import type {
@@ -153,6 +154,11 @@ export async function runTokenAudienceCheck(
     prmResource: state.resourceMetadata?.resource,
     resolved: state.resourceIndicator,
   });
+  const clientAuth = buildTokenRequestClientAuth({
+    clientId: state.clientId,
+    clientSecret: state.clientSecret,
+    tokenEndpointAuthMethod: state.tokenEndpointAuthMethod,
+  });
   let refresh: Awaited<ReturnType<TrackedRequestFn>>;
   try {
     refresh = await input.trackedRequest({
@@ -160,18 +166,17 @@ export async function runTokenAudienceCheck(
       url:
         state.authorizationServerMetadata?.token_endpoint ??
         new URL("/token", state.authorizationServerUrl).toString(),
-      headers: mergeHeadersForAuthServer(config.customHeaders, {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-      }),
+      headers: {
+        ...mergeHeadersForAuthServer(config.customHeaders, {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        }),
+        ...clientAuth.headers,
+      },
       body: {
         grant_type: "refresh_token",
         refresh_token: state.refreshToken,
-        client_id: state.clientId,
-        ...(state.clientSecret &&
-        state.tokenEndpointAuthMethod === "client_secret_post"
-          ? { client_secret: state.clientSecret }
-          : {}),
+        ...clientAuth.bodyParams,
         resource: FOREIGN_RESOURCE,
       },
     });
