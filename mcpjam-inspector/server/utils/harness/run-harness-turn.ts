@@ -421,6 +421,7 @@ export const HARNESS_EMPTY_VISIBLE_OUTPUT_TEXT =
  * selected id with no live config is skipped.
  */
 export async function buildHarnessProxyMcpJsonFromManager(args: {
+  toolCallTimeoutForServer?: MCPJamHandlerOptions["toolCallTimeoutForServer"];
   caseToolScope?: (serverId: string) => CaseToolScope | undefined;
   refuseUnattendedTools?: true;
   manager: MCPJamHandlerOptions["mcpClientManager"];
@@ -490,6 +491,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   if (configured.length > 0 && strategy.plane === "web-authorized" && args.session) {
     const sessionInputs = await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
       caseToolScope: args.caseToolScope,
+      toolCallTimeoutForServer: args.toolCallTimeoutForServer,
       refuseUnattendedTools: args.refuseUnattendedTools,
       ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
@@ -538,6 +540,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         proxyUrl: url,
         // The sealed profile carries connection behavior and the tool policy together.
         sealedProxyToken: sealHarnessProxyToken({
+          toolCallTimeoutMs: args.toolCallTimeoutForServer?.(id),
           caseToolScope: args.caseToolScope?.(id),
           refuseUnattendedTools: args.refuseUnattendedTools,
           turn: args.proxyTurn,
@@ -1869,6 +1872,7 @@ export async function runHarnessTurn(
         session,
         ...(session && harnessAdapter.fingerprintsMcpConfig ? { fingerprintedSession: true } : {}),
         manager: mcpClientManager,
+        toolCallTimeoutForServer: options.toolCallTimeoutForServer,
         selectedServerIds: selectedServers ?? [],
         unavailableServerIds: options.unavailableServerIds,
         authHeader,
@@ -2078,6 +2082,7 @@ export async function runHarnessTurn(
                 modelVisibleMcpToolResults,
                 includeAppOnly: respectToolVisibility === false,
                 tasks,
+                toolCallTimeoutForServer: options.toolCallTimeoutForServer,
               },
             })
           : { tools: {}, keyToServerId: {}, toolRegistry: new Map() };
@@ -2826,6 +2831,7 @@ export async function runHarnessTurn(
           localMcpPlane = await localPrepared.bindMcpPlane({
             manager: mcpClientManager, serverIds: selectedServers ?? [], turnId,
             toolPolicy: harnessToolPolicy, evidence: localEvidence?.evidence, failureReporter,
+            toolCallTimeoutForServer: options.toolCallTimeoutForServer,
             caseApproval: caseApproval && (async (call) => {
               if (!caseApproval.applies(call.serverId, call.toolName)) return;
               if (call.invocationId === null) return "refused";
@@ -3099,6 +3105,7 @@ export async function runHarnessTurn(
         if (!confirmed || !harnessMcpProxy || (harnessAdapter.fingerprintsMcpConfig && !lane?.laneId))
           throw new Error("Native forwarding was not confirmed.");
         nativeForwarding = await prepareNativeForwarding({ ...confirmed, expiresAt, turnId: turnRunId, promptIndex, strategy: harnessMcpProxy, authHeader, policies: harnessToolPolicy, writer,
+          toolCallTimeoutForServer: options.toolCallTimeoutForServer,
           correlationKey: forwardingRuntime?.correlationKey, tasks, attributeToolCall: harnessAdapter.attributeToolCall,
           ...(lane ? { session: { owner: lane.owner, leaseId: lane.leaseId, turnId } } : {}),
           ...(lane && !harnessAdapter.fingerprintsMcpConfig

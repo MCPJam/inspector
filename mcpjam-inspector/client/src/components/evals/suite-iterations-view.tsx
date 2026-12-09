@@ -3327,7 +3327,7 @@ export function SuiteIterationsView({
               <BudgetSettingRow
                 settingKey="toolCallTimeoutMs"
                 label="Per-tool-call timeout"
-                hint="How long one MCP request may take. A host-pinned per-server override still wins over this."
+                hint="Applies to each tool call when set. A per-server client override takes priority, and the turn timeout can end the call sooner."
                 unit="seconds"
                 unitMs={1_000}
                 bounds={EXECUTION_BUDGET_DRAFT_BOUNDS.toolCallTimeoutMs}

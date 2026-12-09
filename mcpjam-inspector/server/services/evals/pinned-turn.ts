@@ -66,6 +66,7 @@ export interface RunPinnedTurnParams {
   promptIndex: number;
   toolPolicyGate?: ToolPolicyGate | null;
   expectedQuestions?: number;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
 }
 
 export interface PinnedTurnResult {
@@ -262,7 +263,14 @@ export async function runPinnedTurn(
             } }
           : {}),
       },
-      () => mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args),
+      () => {
+        const timeout = params.toolCallTimeoutForServer?.(resolvedServerKey);
+        return timeout === undefined
+          ? mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args)
+          : mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args, {
+              request: { timeout },
+            });
+      },
     );
     const isError =
       !!rawResult &&

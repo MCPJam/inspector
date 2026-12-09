@@ -1567,6 +1567,8 @@ export class MCPClientManager {
        * what `toolTaskSeamOptionsFor` returns for it.
        */
       tasks?: ToolTaskSeamOptions;
+      /** Override the tools/call deadline in ms without changing discovery. */
+      toolCallTimeoutForServer?: (serverId: string) => number;
       /**
        * Rewrite `description` on named tools. Description ONLY — name,
        * input schema, and `_meta` stay byte-identical. Applied in the
@@ -1608,6 +1610,10 @@ export class MCPClientManager {
                   options.toolCallCancellation
                 );
               const toolArgs = (args ?? {}) as ExecuteToolArguments;
+              const toolCallTimeoutMs = options.toolCallTimeoutForServer?.(id);
+              const toolRequestOptions = toolCallTimeoutMs === undefined
+                ? requestOptions
+                : { ...requestOptions, timeout: toolCallTimeoutMs };
               // Request `_meta` the host attached to this call, if any.
               const metadata = toolCallMetadataOf(callOptions);
               const call = {
@@ -1618,7 +1624,7 @@ export class MCPClientManager {
               return runMeteredToolCall(call, async (meter, tasks) => {
                 const callPlain = () =>
                   this.executeTool(id, name, toolArgs, {
-                    request: requestOptions,
+                    request: toolRequestOptions,
                     meter,
                     ...(metadata ? { metadata } : {}),
                   });
@@ -1643,8 +1649,8 @@ export class MCPClientManager {
                       callPlain,
                       callEligible: () =>
                         this.executeTool(id, name, toolArgs, {
-                          ...(requestOptions
-                            ? { request: requestOptions }
+                          ...(toolRequestOptions
+                            ? { request: toolRequestOptions }
                             : {}),
                           ...(metadata ? { metadata } : {}),
                           meter,
