@@ -73,10 +73,7 @@ import {
 import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
-import {
-  inputKeyCheckOffPinnedVersion,
-  runInputRequestKeyChecks,
-} from "./input-request-keys.js";
+import { runInputRequestKeyChecks } from "./input-request-keys.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
@@ -916,11 +913,6 @@ export class TaskGroupRunner extends TaskOperations {
               error
             )
           );
-      for (const [index, check] of results.entries()) {
-        results[index] =
-          inputKeyCheckOffPinnedVersion(check.id, this.config.serverConfig) ??
-          check;
-      }
       for (const check of results) {
         if (isTasksToolCheck(check.id) && this.config.toolName)
           check.details = { ...check.details, toolName: this.config.toolName };
