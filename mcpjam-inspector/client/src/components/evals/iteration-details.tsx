@@ -1148,7 +1148,7 @@ export function IterationDetails({
     const hasScores = Boolean(scores?.length || integrity);
     const hideJudgeRows = reviewActive && judgeHidden;
     const refusal =
-      !scorecard && !hideJudgeRows
+      evaluatorLibraryEnabled && !scorecard && !hideJudgeRows
         ? readCustomJudgeRetryRefusal(iteration.metadata)
         : undefined;
     if (!hasScores && !refusal) return null;
