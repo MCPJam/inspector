@@ -207,9 +207,10 @@ export async function createRendezvous(
  * because the first code wins.
  *
  * The callback's code count rides along for the one-code check. A backend
- * that does not know the field yet refuses the whole call, so that retry goes
- * without the count: sign-in still completes and the check reports that it
- * could not run.
+ * that does not know the field yet refuses the whole call, and production
+ * Convex redacts why, so it cannot be told from a transport error. The retry
+ * therefore always goes without the count: sign-in still completes and the
+ * check reports that it could not run.
  */
 export async function submitRendezvousCode(
   bearer: string,
@@ -236,11 +237,8 @@ export async function submitRendezvousCode(
   let result: { ok: boolean; reason?: string };
   try {
     result = await submit(true);
-  } catch (error) {
-    const fieldRefused =
-      error instanceof Error &&
-      error.message.includes("ArgumentValidationError");
-    result = await submit(!fieldRefused);
+  } catch {
+    result = await submit(false);
   }
   return result.ok ? "accepted" : "gone";
 }

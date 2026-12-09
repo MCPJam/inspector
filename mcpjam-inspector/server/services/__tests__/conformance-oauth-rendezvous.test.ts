@@ -372,20 +372,13 @@ describe("any replica: the browser's calls", () => {
       }),
     ).toBe("accepted");
     expect(mutation).toHaveBeenCalledTimes(2);
-    // The same call again: a transport error says nothing about the count.
-    expect(mutation.mock.calls[1][1]).toEqual({
-      sessionId: "s",
-      code: "c",
-      codeParameterCount: 2,
-    });
   });
 
   it("sends the code without its count to a backend that refuses the field", async () => {
     mutation
+      // What production Convex sends when its validator refuses a field.
       .mockRejectedValueOnce(
-        new Error(
-          "ArgumentValidationError: Object contains extra field `codeParameterCount` that is not in the validator.",
-        ),
+        new Error("[Request ID: 182db601667cf972] Server Error"),
       )
       .mockResolvedValueOnce({ ok: true });
     expect(
