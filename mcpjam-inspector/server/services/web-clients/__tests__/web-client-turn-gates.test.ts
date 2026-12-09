@@ -200,17 +200,12 @@ describe("the run's tool policy on a web turn", { timeout: 90_000 }, () => {
 });
 
 describe("settings the vendor's app can't honor", { timeout: 90_000 }, () => {
-  it("refuses ChatGPT web on the hosted browser before any browser opens, so recovery never retries it", async () => {
+  it("runs ChatGPT web on the hosted browser, which types after the plugin's mention", async () => {
     hostedTurns.on = true;
     const openBrowser = vi.spyOn(environment, "openBrowser");
-    const failure = await runHarnessTurn(options({ harness: "chatgpt-web" }), "none").catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(WebClientTurnRefusedError);
-    expect(failure).toMatchObject({
-      kind: "surface-unsupported",
-      message: "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.",
-    });
-    expect(openBrowser).not.toHaveBeenCalled();
-    expect(vendor.sends).toEqual([]);
+    const outcome = await runHarnessTurn(options({ harness: "chatgpt-web" }), "none").catch((error: unknown) => error);
+    expect(outcome).not.toBeInstanceOf(WebClientTurnRefusedError);
+    expect(openBrowser).toHaveBeenCalled();
   });
 
   it("refuses a turn that asks for approval before the page is driven, with the gate's reason", async () => {

@@ -1072,6 +1072,22 @@ describe("the hosted driver", () => {
     ]);
   });
 
+  it("types at the end of a field, after what it holds, so ChatGPT keeps its plugin's mention", async () => {
+    const send = vi.fn(async (_command: BrowserAgentCommand) => executed());
+    const driver = createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.chatgpt });
+    await driver.typeAtEnd!("#prompt-textarea", "say hello");
+    expect(send.mock.calls.map(([command]) => command)).toEqual([
+      {
+        op: "act",
+        verb: "press",
+        target: { selector: "#prompt-textarea" },
+        value: "ControlOrMeta+End",
+        observeAfter: "none",
+      },
+      { op: "act", verb: "type", value: "say hello", observeAfter: "none" },
+    ]);
+  });
+
   it("reports a key press whose element is missing as not found", async () => {
     const send = vi.fn(
       async (_command: BrowserAgentCommand): Promise<BrowserAgentResult> => ({

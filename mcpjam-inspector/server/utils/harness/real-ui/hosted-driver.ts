@@ -114,6 +114,13 @@ export function createHostedPageDriver(
     click: (selector) => act("click", selector),
     type: (selector, text) => act("type", selector, text),
     press: (key, selector) => act("press", selector, key),
+    async typeAtEnd(selector, text) {
+      // The key focuses the field and puts the caret after everything in
+      // it; typing with no target then goes in there, keeping what came
+      // before it, such as ChatGPT's plugin mention.
+      await act("press", selector, "ControlOrMeta+End");
+      await act("type", undefined, text);
+    },
     async readText(selector) {
       // The element's `innerText`, found by Playwright's engine in the
       // browser: the same element and text the Playwright driver reads.
