@@ -30,7 +30,9 @@ import {
 import { ArrowLeft, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
-import { CHROME_PANEL_RADIUS, CHROME_PANEL_TOP } from "@/lib/app-chrome-frame";
+import { CHROME_PANEL_RADIUS } from "@/lib/app-chrome-frame";
+import { flushSync } from "react-dom";
+import { focusAskTrigger } from "./ask-focus";
 import {
   useEvalAgentScopes,
   newEvalChat,
@@ -162,7 +164,8 @@ export function AgentSidePanel({
   );
 
   const handleClose = useCallback(() => {
-    setOpen(false);
+    flushSync(() => setOpen(false));
+    focusAskTrigger();
   }, [setOpen]);
 
   const body = useMemo<ReactNode>(() => {
@@ -279,6 +282,8 @@ function InlineSidePanelShell({
   children,
 }: InlineSidePanelShellProps) {
   const draggingRef = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const docked = !describeScreen && !overlay;
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -286,6 +291,7 @@ function InlineSidePanelShell({
       const handle = event.currentTarget;
       handle.setPointerCapture(event.pointerId);
       draggingRef.current = true;
+      setDragging(true);
 
       const onPointerMove = (moveEvent: PointerEvent) => {
         if (!draggingRef.current) return;
@@ -295,6 +301,7 @@ function InlineSidePanelShell({
       const onPointerUp = (upEvent: PointerEvent) => {
         if (!draggingRef.current) return;
         draggingRef.current = false;
+        setDragging(false);
         handle.releasePointerCapture(upEvent.pointerId);
         window.removeEventListener("pointermove", onPointerMove);
         window.removeEventListener("pointerup", onPointerUp);
@@ -307,22 +314,23 @@ function InlineSidePanelShell({
     [onWidthChange, onWidthCommit],
   );
 
-  const style: CSSProperties = {
-    width: `${width}px`,
+  const style: CSSProperties & Record<`--${string}`, string> = {
+    // Docked, the width goes through a variable so the dock can grow from 0
+    // on open and shrink back on close, easing the working panel aside
+    // instead of snapping it. The card keeps its open width throughout, so
+    // it slides in rather than reflowing, and carries the 8px gutters as
+    // margins so the dock can reach 0.
+    ...(docked
+      ? {
+          "--ask-dock-w": `${isOpen ? width : 0}px`,
+          "--ask-card-w": `${width - 16}px`,
+        }
+      : { width: `${width}px` }),
     maxWidth: "calc(100% - 24px)",
     // Keep the panel mounted even when closed so an in-flight stream isn't
     // canceled by toggling the trigger. `display: none` is enough to drop it
     // out of the flex layout without unmounting `useChat`.
     display: isOpen ? undefined : "none",
-    // Docked beside the working panel, the card starts where that panel
-    // starts and shares its top radius, so the two read as one frame.
-    // An overlay moves its top edge instead of padding down, so the header
-    // above it stays clickable.
-    ...(describeScreen
-      ? {}
-      : overlay
-        ? { top: `var(${CHROME_PANEL_TOP}, 0px)` }
-        : { paddingTop: `var(${CHROME_PANEL_TOP}, 0px)` }),
   };
   const cardRadius = `var(${CHROME_PANEL_RADIUS}, 0px)`;
 
@@ -335,8 +343,11 @@ function InlineSidePanelShell({
         "flex min-h-0 shrink-0 flex-col",
         describeScreen
           ? "border-l border-border/40 bg-background"
-          : !overlay && "bg-sidebar px-2",
+          : !overlay && "bg-sidebar",
         overlay ? "absolute inset-y-0 right-0 z-30" : "relative",
+        docked &&
+          "w-(--ask-dock-w) overflow-hidden transition-[width,display] transition-discrete duration-300 ease-out starting:w-0 motion-reduce:transition-none",
+        dragging && "transition-none",
       )}
       style={style}
     >
@@ -367,6 +378,9 @@ function InlineSidePanelShell({
           data-slot="agent-side-panel-card"
           className={cn(
             "flex min-h-0 flex-1 flex-col overflow-hidden bg-background shadow-chrome-panel",
+            docked
+              ? "mx-2 w-(--ask-card-w) shrink-0"
+              : "animate-in fade-in slide-in-from-right-4 duration-300 ease-out motion-reduce:animate-none",
             overlay && "border-l border-t border-border/60",
           )}
           style={{

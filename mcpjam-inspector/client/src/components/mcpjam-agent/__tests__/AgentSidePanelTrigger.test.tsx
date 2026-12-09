@@ -16,6 +16,22 @@ it.each(["home", "servers", "chat", "settings", "tools", "evals"])("offers Ask M
   fireEvent.click(screen.getByRole("button", { name: "Ask MCPJam" }));
   expect(useAgentPanelStore.getState().isOpen).toBe(true);
 });
+it("moves focus into the panel when Ask opens it", () => {
+  route.tab = "home";
+  const panel = document.createElement("aside");
+  panel.dataset.slot = "agent-side-panel";
+  panel.append(document.createElement("textarea"));
+  document.body.append(panel);
+  try {
+    render(<AgentSidePanelTrigger />);
+    const ask = screen.getByRole("button", { name: "Ask MCPJam" });
+    ask.focus();
+    fireEvent.click(ask);
+    expect(document.activeElement).toBe(panel.querySelector("textarea"));
+  } finally {
+    panel.remove();
+  }
+});
 it("opens general chat in Evaluate outside Describe", () => {
   route.tab = "evaluate";
   useAgentPanelStore.setState({ activeSessionId: "eval-old", activeSessionProjectId: "p" });
