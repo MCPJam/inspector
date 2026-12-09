@@ -17,7 +17,7 @@ export function savedClientSecretCheckError(
       error.code === CREATOR_ONLY_SECRET_MESSAGE
     ) {
       return new Error(
-        "Only the person who added this server can use its saved secret in OAuth checks. Enter test client credentials to continue.",
+        "Only the user who added this server can use its saved secret in OAuth checks. Enter test client credentials to continue.",
       );
     }
     if (error.code === "export_denied") {
