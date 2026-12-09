@@ -85,7 +85,11 @@ beforeEach(() => {
 describe("API key scope views", () => {
   it("shows organization scope and owner controls in personal settings", () => {
     render(<ApiKeysRoute />);
-    expect(screen.getByText("Acme")).toBeInTheDocument();
+    const inventory = within(screen.getByRole("table", { name: "Your keys" }));
+    expect(
+      inventory.getByRole("columnheader", { name: "Organization" }),
+    ).toBeInTheDocument();
+    expect(inventory.getByRole("cell", { name: "Acme" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Revoke CI" }),
     ).toBeInTheDocument();
@@ -96,7 +100,21 @@ describe("API key scope views", () => {
   });
   it("shows user attribution and key controls for organization admins", () => {
     render(<ApiKeysRoute organization={ORG} isAdmin />);
-    expect(screen.getByText("Alex · alex@example.com")).toBeInTheDocument();
+    const inventory = within(
+      screen.getByRole("table", { name: "Organization keys" }),
+    );
+    expect(
+      inventory.getByRole("columnheader", { name: "Owner" }),
+    ).toBeInTheDocument();
+    expect(
+      inventory.getByRole("columnheader", { name: "Expiry" }),
+    ).toBeInTheDocument();
+    expect(
+      inventory.getByRole("cell", { name: "Alex · alex@example.com" }),
+    ).toBeInTheDocument();
+    expect(
+      inventory.getByRole("cell", { name: "sk_…123" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Revoke CI" }),
     ).toBeInTheDocument();
