@@ -28,4 +28,6 @@ export const NEW_MCP_APPS_CHECK_IDS = [
 ] as const satisfies readonly string[];
 
 /** OAuth suite. Each id must also be a key of `CONFORMANCE_CHECK_METADATA`. */
-export const NEW_OAUTH_CHECK_IDS = [] as const satisfies readonly string[];
+export const NEW_OAUTH_CHECK_IDS = [
+  "oauth_iss_advertised_when_sent",
+] as const satisfies readonly string[];
