@@ -546,7 +546,7 @@ export async function handleJsonRpc(
             targetServerId,
             toolName,
             toolArguments,
-            { request: { signal: options.signal, timeout: options.toolCallTimeoutMs },
+            { request: { signal: options.signal }, toolCallTimeoutMs: options.toolCallTimeoutMs,
               ...(options.respectToolCancellationPolicy ? { respectCancellationPolicy: true } : {}),
               ...(metadata === undefined ? {} : { metadata }), },
           );

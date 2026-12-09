@@ -40,7 +40,7 @@ export function evalWidgetServerCall(
       const timeout = toolCallTimeoutForServer?.(serverId);
       return timeout === undefined
         ? manager.executeTool(serverId, name, input)
-        : manager.executeTool(serverId, name, input, { request: { timeout } });
+        : manager.executeTool(serverId, name, input, { toolCallTimeoutMs: timeout });
     });
 }
 

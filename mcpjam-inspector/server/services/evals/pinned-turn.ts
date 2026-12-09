@@ -268,7 +268,7 @@ export async function runPinnedTurn(
         return timeout === undefined
           ? mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args)
           : mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args, {
-              request: { timeout },
+              toolCallTimeoutMs: timeout,
             });
       },
     );

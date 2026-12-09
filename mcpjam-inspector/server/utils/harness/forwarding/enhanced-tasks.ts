@@ -27,10 +27,8 @@ export async function enhancedTaskCall(args: {
   const call = async (eligible: boolean) => {
     const result = await args.manager.executeTool(args.serverId, toolName, input, {
       ...(eligible ? { allowTaskResult: true } : {}),
-      request: {
-        signal: args.signal,
-        ...(args.toolCallTimeoutMs !== undefined ? { timeout: args.toolCallTimeoutMs } : {}),
-      },
+      request: { signal: args.signal },
+      toolCallTimeoutMs: args.toolCallTimeoutMs,
       ...(metadata === undefined ? {} : { metadata }),
     });
     await args.settle?.({
