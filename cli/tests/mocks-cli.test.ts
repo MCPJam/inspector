@@ -59,6 +59,10 @@ function stubFetch(): Captured[] {
     if (key === `POST ${ROOT}/${mock}/runs`) return Response.json(fixture.run, { status: 201 });
     if (key === `POST ${ROOT}/${mock}/runs/run-1/reset`) return Response.json(fixture.reset);
     if (key === `POST ${ROOT}/${mock}/runs/run-1/close`) return Response.json(fixture.closed);
+    if (key === `POST ${ROOT}/${mock}/sign-ins/mine/expire`) return Response.json(fixture.signInExpired);
+    if (key === `POST ${ROOT}/${mock}/sign-ins/signin-1/expire`) return Response.json(fixture.signInExpired);
+    if (key === `GET ${ROOT}/${mock}/sign-ins`) return Response.json(fixture.signIns);
+    if (key === `POST ${ROOT}/${mock}/sign-ins/signin-2/end`) return Response.json(fixture.signInEnded);
     if (url.pathname.endsWith("/mock-forwarding-policy")) return Response.json(POLICY);
     throw new Error(`unexpected ${key}`);
   }) as typeof fetch;
@@ -148,6 +152,30 @@ test("policy reads and sets the workspace's setting", async () => {
   await run(["policy", "set"], ["--forwarding", "allow"]);
   assert.deepEqual(requests.map((r) => [r.method, r.body]), [["GET", undefined], ["PUT", { forwarding: "allow" }]]);
   await assert.rejects(run(["policy", "set"], ["--forwarding", "maybe"]), (error: unknown) => error instanceof CliError && error.code === "USAGE_ERROR");
+});
+
+test("sign-ins expire sends the caller's own sign-in route and prints what REST answers", async () => {
+  const requests = stubFetch();
+  assert.deepEqual(withoutProject(await run(["sign-ins", "expire"], ["--mock", "markets (mock)"])), fixture.signInExpired);
+  assert.deepEqual(requests.map((r) => [r.method, r.path.replace(ROOT, ""), r.body]), [["POST", `/${mock}/sign-ins/mine/expire`, {}]]);
+  await assert.rejects(run(["sign-ins", "expire"], []), (error: unknown) => error instanceof Error);
+});
+
+test("sign-ins expire --sign-in sends that sign-in's route", async () => {
+  const requests = stubFetch();
+  assert.deepEqual(withoutProject(await run(["sign-ins", "expire"], ["--mock", "markets (mock)", "--sign-in", "signin-1"])), fixture.signInExpired);
+  assert.deepEqual(requests.map((r) => [r.method, r.path.replace(ROOT, ""), r.body]), [["POST", `/${mock}/sign-ins/signin-1/expire`, {}]]);
+});
+
+test("sign-ins list and end send the mock's sign-in routes and print what REST answers", async () => {
+  const requests = stubFetch();
+  assert.deepEqual(withoutProject(await run(["sign-ins", "list"], ["--mock", "markets (mock)"])), fixture.signIns);
+  assert.deepEqual(withoutProject(await run(["sign-ins", "end"], ["--mock", "markets (mock)", "--sign-in", "signin-2"])), fixture.signInEnded);
+  assert.deepEqual(requests.map((r) => [r.method, r.path.replace(ROOT, ""), r.body]), [
+    ["GET", `/${mock}/sign-ins`, undefined],
+    ["POST", `/${mock}/sign-ins/signin-2/end`, {}],
+  ]);
+  await assert.rejects(run(["sign-ins", "end"], ["--mock", "markets (mock)"]), (error: unknown) => error instanceof Error);
 });
 
 test("run open, reset and close send the run's route and print what REST answers", async () => {

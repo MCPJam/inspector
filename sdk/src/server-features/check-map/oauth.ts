@@ -21,15 +21,19 @@ export const OAUTH_CHECK_FEATURES = {
   // Open redirect protection at the authorization endpoint is OAuth 2.0
   // security guidance with no catalog row of its own.
   oauth_invalid_authorize_redirect: "excluded",
-  oauth_invalid_token: ["auth.token-validation"],
+  // A made-up token does not exercise audience validation.
+  oauth_invalid_token: "excluded",
+  oauth_token_validated_before_processing: "excluded",
   // Redirect URI matching at the token endpoint is OAuth 2.0 itself.
   oauth_invalid_redirect: "excluded",
   // Token response fields are OAuth 2.0 itself.
   oauth_token_format: "excluded",
+  oauth_authorization_response_single_code: "excluded",
   // A 401 with a Bearer challenge shows the server protects requests; the
   // resource_metadata parameter is graded by the next check.
   oauth_unauthenticated_challenge: ["auth.oauth"],
   oauth_resource_metadata_challenge: ["auth.resource-metadata-challenge"],
+  oauth_as_endpoints_https: "excluded",
   oauth_stale_session_rejection: ["transport-behavior.session-expiry"],
   // Grades the status code alone. `auth.step-up` also needs the
   // `insufficient_scope` challenge and its scopes, which this never reads.

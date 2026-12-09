@@ -1497,7 +1497,7 @@ async function runJourneyFanOut(
                 ? { runtimeKind: "desktop-browser" as const }
                 : {}),
               signal: attemptSignal,
-              timeoutMs: runDeadline.budgetMs,
+              timeoutMs: runDeadline.remainingMs(),
             });
             if (provisioned.ok) {
               attemptSandbox = provisioned.sandbox;
@@ -1555,23 +1555,25 @@ async function runJourneyFanOut(
                 errorMessage: failure.errorMessage,
                 errorCode: failure.errorCode,
               });
-              await reportRunAttempt(convexHttpUrl, bearer, {
-                projectId,
-                runId,
-                hostId,
-                ...(targetId ? { targetId } : {}),
-                sessionIdx,
-                status: failure.status,
-                chatSessionId,
-                errorCode: failure.errorCode,
-                errorMessage: failure.errorMessage,
-              }).catch((err) => {
+              try {
+                await reportRunAttempt(convexHttpUrl, await getBearer(), {
+                  projectId,
+                  runId,
+                  hostId,
+                  ...(targetId ? { targetId } : {}),
+                  sessionIdx,
+                  status: failure.status,
+                  chatSessionId,
+                  errorCode: failure.errorCode,
+                  errorMessage: failure.errorMessage,
+                });
+              } catch (err) {
                 logger.error(
                   "[swarm.runner] failed to report sandbox-failure terminal",
                   err,
                   { runId, targetId, sessionIdx },
                 );
-              });
+              }
               // Same terminal accounting as every other exit, so attempts that
               // died at provisioning aren't invisible to duration metrics.
               logEvent("attempt.finish", {

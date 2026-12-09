@@ -36,7 +36,7 @@ export function systemToolsToAssertable(
       name: tool.key,
       description: ["System tool (runs in harness)", tool.description]
         .filter(Boolean)
-        .join(" — "),
+        .join(": "),
       ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
       source: "system" as const,
     }))

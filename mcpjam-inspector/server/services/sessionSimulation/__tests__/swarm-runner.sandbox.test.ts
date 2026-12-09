@@ -1659,7 +1659,7 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
         expect(startWorkspace).toHaveBeenCalledWith(
           expect.objectContaining({ hasClientDecisions: true }),
         );
-        expect(decisions).toEqual([true, false]);
+        expect(decisions).toEqual([true, "denied"]);
         expect(performClientAction).toHaveBeenCalledTimes(2);
         const [terminal] = terminalReports();
         expect(terminal.status, String(terminal.errorMessage)).toBe("succeeded");
@@ -2154,6 +2154,7 @@ describe("swarm attempt box — the attempt's signal", () => {
       result: {
         ok: false,
         status: 503,
+        resource: "desktop",
         error: "The gateway is temporarily unavailable.",
       },
       errorCode: "sandbox_error",
@@ -2214,6 +2215,54 @@ describe("swarm attempt box — the attempt's signal", () => {
       }),
     );
     expect(JSON.stringify(terminalReports())).not.toMatch(/capacity/i);
+  });
+
+  it("finishes the fourth Claude Code session when sandbox capacity stays full", async () => {
+    vi.useFakeTimers();
+    personaDrivesOneTurn();
+    const startedAt = Date.now();
+    const provision = provisionJourneySandboxMock.getMockImplementation()!;
+    provisionJourneySandboxMock.mockImplementation(async (args) =>
+      args.sessionIdx === 3
+        ? {
+            ok: false,
+            status: 503,
+            code: "at_capacity",
+            retryAfterMs: 30_000,
+            error: "The sandbox pool is full.",
+          }
+        : provision(args),
+    );
+
+    const run = startJourneyRun({
+      ...baseOpts({ harness: "claude-code", builtInToolIds: [] }, 4),
+      getBearer: async () =>
+        Date.now() - startedAt >= 60_000 ? "renewed-token" : "initial-token",
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const whileWaiting = terminalReports();
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    const afterCapacityBudget = terminalReports();
+    await vi.runAllTimersAsync();
+    await run;
+
+    expect(whileWaiting.map(({ status }) => status)).toEqual([
+      "succeeded",
+      "succeeded",
+      "succeeded",
+    ]);
+    expect(afterCapacityBudget).toHaveLength(4);
+    expect(afterCapacityBudget[3]).toMatchObject({
+      sessionIdx: 3,
+      status: "failed",
+      errorCode: "sandbox_at_capacity",
+      errorMessage: expect.stringMatching(/at capacity.*try/i),
+    });
+    expect(reportAttemptMock).toHaveBeenCalledWith(
+      "https://convex.site",
+      "renewed-token",
+      expect.objectContaining({ sessionIdx: 3, status: "failed" }),
+    );
   });
 });
 

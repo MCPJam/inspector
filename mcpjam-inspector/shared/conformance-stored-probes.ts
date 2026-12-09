@@ -16,6 +16,9 @@ import {
 const STORED_PROBE_KEYS = [
   ...PROBE_KEYS,
   "loggingCapabilityProbe",
+  "streamNotificationsProbe",
+  "serverRequestsProbe",
+  "inputRequestKeysProbe",
   "insufficientScopeProbe",
 ] as const;
 

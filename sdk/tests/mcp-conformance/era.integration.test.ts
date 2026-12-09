@@ -187,10 +187,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
 
     // Exit gate: no false failures, no crash.
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // These checks need setup this fixture does not give: the -32021 path and
-    // S132 need an `inputRequiredProbe`, both logging checks need a `logProbe`
-    // naming a tool that actually logs, and the prompt checks need a
-    // selected prompt. They are gray "Not run" at no cost. A
+    // These checks need setup this fixture does not give: the -32021 path,
+    // S132, S500 and S501 need an `inputRequiredProbe`, the logging checks and
+    // S494 need a `logProbe` naming a tool that actually logs, the prompt
+    // checks need a selected prompt, and the progress checks need a
+    // `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -201,9 +202,15 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .sort(),
     ).toEqual([
       "logging-capability-declared",
+      "modern-input-request-keys-unique",
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
+      "modern-server-requests-use-mrtr",
+      "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
+      "progress-only-while-in-progress",
+      "progress-token-from-active-request",
+      "progress-values-increase",
       "prompt-audio-data-base64",
       "prompt-audio-mime-type-valid",
       "prompt-embedded-resource-mime-type",
@@ -274,6 +281,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     for (const id of [
       "modern-subscription-ack-precedes-notifications",
       "modern-subscription-filter-and-tagging",
+      "modern-no-requests-on-listen-stream",
     ] as const) {
       expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
     }
@@ -326,10 +334,11 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     }).run();
 
     expect(result.checks.filter((c) => c.status === "failed")).toEqual([]);
-    // These checks need setup this fixture does not give: the -32021 path and
-    // S132 need an `inputRequiredProbe`, both logging checks need a `logProbe`
-    // naming a tool that actually logs, and the prompt checks need a
-    // selected prompt. They are gray "Not run" at no cost. A
+    // These checks need setup this fixture does not give: the -32021 path,
+    // S132, S500 and S501 need an `inputRequiredProbe`, the logging checks and
+    // S494 need a `logProbe` naming a tool that actually logs, the prompt
+    // checks need a selected prompt, and the progress checks need a
+    // `progressProbe`. They are gray "Not run" at no cost. A
     // graceful subscription close is server-initiated and cannot be induced
     // by a client-side probe, so it has nothing to test here.
     expect(result.outcome).toBe("passed");
@@ -340,9 +349,15 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
         .sort(),
     ).toEqual([
       "logging-capability-declared",
+      "modern-input-request-keys-unique",
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
+      "modern-server-requests-use-mrtr",
+      "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
+      "progress-only-while-in-progress",
+      "progress-token-from-active-request",
+      "progress-values-increase",
       "prompt-audio-data-base64",
       "prompt-audio-mime-type-valid",
       "prompt-embedded-resource-mime-type",

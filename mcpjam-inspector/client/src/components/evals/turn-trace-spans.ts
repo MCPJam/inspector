@@ -7,23 +7,20 @@ import { rebaseTraceSpans } from "@/shared/live-chat-trace";
 import { fetchArtifact } from "@/lib/artifact-urls";
 
 /**
- * The run of a call after a question or sign-in. The timeline does not draw
- * it yet: it would be a new row, which needs its own design. An approved
- * call keeps the row it always had. The Raw tab and export still show it.
+ * The timeline omits pending approvals and non-approval resumed spans.
+ * An approved call still shows its execution row. Raw and export keep all spans.
  */
-export function isHiddenResumedSpan(span: unknown): boolean {
+export function isHiddenTimelineSpan(span: unknown): boolean {
   if (typeof span !== "object" || span === null || !("pause" in span)) {
     return false;
   }
   const { pause } = span;
-  return (
-    typeof pause === "object" &&
-    pause !== null &&
-    "resumed" in pause &&
-    pause.resumed === true &&
-    "reason" in pause &&
-    pause.reason !== "approval"
-  );
+  if (typeof pause !== "object" || pause === null || !("reason" in pause)) {
+    return false;
+  }
+  return pause.reason === "approval"
+    ? "paused" in pause && pause.paused === true
+    : "resumed" in pause && pause.resumed === true;
 }
 
 /**

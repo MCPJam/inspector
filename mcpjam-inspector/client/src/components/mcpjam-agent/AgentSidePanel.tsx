@@ -187,6 +187,7 @@ export function AgentSidePanel({
             onSessionStart={handleSessionStart}
             onResumeSession={handleResumeSession}
             ready={Boolean(projectId)}
+            projectId={projectId}
           />
         </div>
       </div>

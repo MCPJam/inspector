@@ -1450,6 +1450,31 @@ describe("createEvalSuiteOperation", () => {
     expect(body.tests[0]).toMatchObject({ inputAnswers, toolApprovals });
   });
 
+  it("sends a case's failOnToolError to the suite", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+    const input = createEvalSuiteOperation.inputSchema.parse({
+      name: "Recovers",
+      servers: ["echo"],
+      model: "anthropic/claude-haiku-4.5",
+      cases: [
+        {
+          title: "recovers from a tool error",
+          steps: [{ id: "s1", kind: "prompt", prompt: "try it" }],
+          failOnToolError: false,
+        },
+      ],
+    });
+    await createEvalSuiteOperation.execute(input, { client });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([target, init]) =>
+        String(target).endsWith("/eval-suites") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+    const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
+    expect(body.tests[0].failOnToolError).toBe(false);
+  });
+
   it("refuses a case that sets both `checks` and `predicates`", async () => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
     const gate = { mode: "replace", list: [] };
@@ -2494,6 +2519,9 @@ describe("operation catalog consistency", () => {
     open_mock_run: { mock: "m" },
     reset_mock_run: { mock: "m", runId: "r", expectedEpoch: 1 },
     close_mock_run: { mock: "m", runId: "r" },
+    list_mock_sign_ins: { mock: "m" },
+    expire_mock_sign_in: { mock: "m" },
+    end_mock_sign_in: { mock: "m", signIn: "s" },
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
     get_review_queue: { run: "r" },
@@ -3120,6 +3148,8 @@ describe("operation catalog consistency", () => {
       "open_mock_run",
       "reset_mock_run",
       "close_mock_run",
+      "expire_mock_sign_in",
+      "end_mock_sign_in",
       "set_mock_forwarding_policy",
       // Session review notes and findings, and a climb's start, stop and rounds.
       "add_session_note",

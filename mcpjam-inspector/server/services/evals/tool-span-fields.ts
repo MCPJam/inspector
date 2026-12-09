@@ -4,12 +4,14 @@ import {
   type MCPClientManager,
   type McpCallSpanFields,
 } from "@mcpjam/sdk";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { toolOrigin } from "@/shared/tool-origin";
 import {
   toolSkillSpanField,
   type ToolSkillSpanField,
 } from "@/shared/tool-skill";
 import { logger } from "../../utils/logger.js";
+import { emulatedApprovalTraceFields } from "../../utils/emulated-approval-trace.js";
 import { isMrtrSuspendedSignal } from "../../utils/mrtr-hosted-collector.js";
 import { isScopeStepUpSuspendSignal } from "../../utils/scope-step-up-continuation.js";
 import { readToolAuthChallenge } from "./tool-auth-challenges.js";
@@ -38,7 +40,9 @@ export type ToolSpanCall = {
   traceparent?: string;
 };
 
-export type ToolSpanFields = McpCallSpanFields & ToolSkillSpanField;
+export type ToolSpanFields = McpCallSpanFields &
+  ToolSkillSpanField &
+  Pick<EvalTraceSpan, "clientDenial" | "clientRefused">;
 
 type ToolSpanFieldSource = (call: ToolSpanCall) => ToolSpanFields;
 
@@ -112,6 +116,7 @@ export const TOOL_SPAN_FIELD_SOURCES: readonly ToolSpanFieldSource[] = [
   // The skill a skill tool addressed, and the server that served it.
   ({ tool, input }) => toolSkillSpanField(tool, input),
   toolCallSummaryFields,
+  ({ outcome }) => emulatedApprovalTraceFields(outcome.result),
 ];
 
 /** Never throws: a source that fails adds nothing, and the span is written. */

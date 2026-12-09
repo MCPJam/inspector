@@ -74,11 +74,59 @@ export interface PlatformClimbRound {
   settledAt?: number;
 }
 
+/** The reader's own sign-in to the mock: the one MCPJam's hosted runs use. */
+export interface PlatformClimbYourSignIn {
+  state: "live" | "none" | "ended";
+  identity?: { kind: string; name: string; email?: string };
+  /** Scopes the head version needs that the sign-in does not grant. */
+  missingScopes: string[];
+  /** The real-server account live calls use, when the mock makes live calls. */
+  realAccount?: {
+    name: string | null;
+    serverName: string;
+    state: "ok" | "removed" | "needs-reconnect" | "none";
+  };
+  /** Why an ended sign-in ended, e.g. `refresh-refused`. */
+  endedReason?: string;
+  lastUsedAt?: number;
+}
+
+/** How the mock's head version asks for sign-in. */
+export interface PlatformClimbMockSignIn {
+  ask: string;
+  challenge: string;
+  scopes: { name: string; description: string; implies: string[] }[];
+  /** Each tool's rule: `public`, or the scopes it needs. */
+  tools: { name: string; rule: "public" | string[] }[];
+  registration: Record<string, unknown>;
+  tokens: Record<string, unknown>;
+  /** Where each copied value came from, by its path in the section. */
+  sources: Record<string, string>;
+  notMocked: string[];
+  /** Faults that are on. A round is refused while any is. */
+  faultsOn: string[];
+  /** The section differs from the baseline round's version's. A round is refused while it does. */
+  differsFromBaseline: boolean;
+  liveCallTools: string[];
+  yours: PlatformClimbYourSignIn;
+}
+
+/** The mock a climb read shows: the one asked for, else the latest round's. */
+export interface PlatformClimbMock {
+  id: string;
+  name: string;
+  headVersion: number;
+  /** Absent when the mock asks for no sign-in. */
+  signIn?: PlatformClimbMockSignIn;
+}
+
 /** A climb, the baseline run's numbers for each target (by target key), and its rounds in order. */
 export interface PlatformClimbRead {
   climb: PlatformClimb;
   baseline: Record<string, unknown>;
   rounds: PlatformClimbRound[];
+  /** Null before any round when no mock was asked for; absent from an older platform. */
+  mock?: PlatformClimbMock | null;
 }
 
 export interface PlatformClimbStarted {

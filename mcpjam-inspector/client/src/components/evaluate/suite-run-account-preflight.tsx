@@ -1,7 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
 import { Button } from "@mcpjam/design-system/button";
-import { buildProjectServerPath, navigateApp } from "@/lib/app-navigation";
+import {
+  buildProjectServerPath,
+  navigateApp,
+  routePaths,
+} from "@/lib/app-navigation";
+import { useServerActionsOptional } from "@/state/server-actions-context";
+import type { MockRunSignInRefusal } from "@/shared/mock-sign-in-refusal";
 import { PreflightNotice } from "./preflight-notice";
 import type { RemoteServer } from "@/hooks/useProjects";
 import {
@@ -41,6 +47,8 @@ export type AccountPreflight = {
   accountsFor?: (
     refs: readonly string[],
   ) => Pick<AccountPreflight, "accountProblems" | "runsAs" | "serverNames" | "sharedServers" | "sharedServerName">;
+  /** The real server a mock of the project was made from. */
+  realServerOf?: (mockId: string) => string | undefined;
 };
 
 /**
@@ -76,11 +84,18 @@ export function useSuiteAccountPreflight({
   const runRefs = plannedRefs ?? getEffectiveSuiteServers(suite);
   const namesFor = (refs: readonly string[]) =>
     runServerNames(refs, projectServers);
+  const realServerOf = (mockId: string) =>
+    projectServers?.find((server) => server._id === mockId)?.mock
+      ?.baseServerId ?? undefined;
   if (!view) {
     const serverNames = namesFor(runRefs);
     return serverNames.length
-      ? { serverNames, accountsFor: (refs) => ({ serverNames: namesFor(refs) }) }
-      : {};
+      ? {
+          serverNames,
+          accountsFor: (refs) => ({ serverNames: namesFor(refs) }),
+          realServerOf,
+        }
+      : { realServerOf };
   }
   const serverName = serverNameFrom(projectServers);
   const accountsFor = (refs: readonly string[]) => {
@@ -100,7 +115,7 @@ export function useSuiteAccountPreflight({
       sharedServerName: serverName,
     };
   };
-  return { ...accountsFor(runRefs), accountsFor };
+  return { ...accountsFor(runRefs), accountsFor, realServerOf };
 }
 
 /**
@@ -186,6 +201,7 @@ export function AccountPreflightNotices({
         problem.kind === "needs_reconnect" ? (
           <PreflightNotice
             key={`reconnect:${problem.connectionId}`}
+            tone="error"
             action={
               <Button
                 variant="secondary"
@@ -202,20 +218,20 @@ export function AccountPreflightNotices({
               </Button>
             }
           >
-            <p className="text-destructive">
+            <p>
               {problem.serverName} {problem.accountName} needs reconnect.
             </p>
           </PreflightNotice>
         ) : (
-          <PreflightNotice key={`removed:${problem.serverId}`}>
-            <p className="text-destructive">
+          <PreflightNotice key={`removed:${problem.serverId}`} tone="error">
+            <p>
               An account chosen for {problem.serverName} was removed. Choose
               again in the suite's settings.{" "}
               {onEditSettings ? (
                 <Button
                   variant="link"
                   size="sm"
-                  className="h-auto p-0 text-xs"
+                  className="h-auto p-0 text-sm text-foreground underline"
                   disabled={disabled}
                   onClick={onEditSettings}
                 >
@@ -227,5 +243,92 @@ export function AccountPreflightNotices({
         ),
       )}
     </div>
+  );
+}
+
+/**
+ * A launch refused because the person's sign-in to a mock is missing, lacks a
+ * scope, or uses a real-server account that can't be used. The backend's
+ * sentence says which; the action fixes it: Sign in, Sign in again, or the
+ * real server's page to reconnect or connect its account. Start again after.
+ */
+export function MockSignInPreflightNotice({
+  refusal,
+  message,
+  realServerId,
+  disabled = false,
+}: {
+  refusal: MockRunSignInRefusal;
+  message: string;
+  /** The real server the mock was made from, where its account is fixed. */
+  realServerId?: string;
+  disabled?: boolean;
+}) {
+  const signInToMock = useServerActionsOptional()?.signInToMock;
+  const [signingIn, setSigningIn] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const server = refusal.serverName ?? "the real server";
+  const fixesAccount =
+    refusal.code === "MOCK_REAL_ACCOUNT_UNAVAILABLE" &&
+    refusal.account !== "removed";
+  const signIn = async () => {
+    if (!signInToMock) return;
+    setSigningIn(true);
+    setFailure(null);
+    try {
+      const result = await signInToMock(refusal.mockId);
+      if (result.kind === "error" || result.kind === "reauth_required")
+        setFailure(result.error);
+    } catch (error) {
+      console.warn("[Set up run] Mock sign-in failed.", error);
+      setFailure(
+        `Couldn't start the sign-in to ${refusal.mockName}. Try again.`,
+      );
+    } finally {
+      setSigningIn(false);
+    }
+  };
+  const action = fixesAccount ? (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={disabled}
+      aria-label={
+        refusal.account === "none" ? undefined : `Reconnect ${server}`
+      }
+      // The real server's page, where its Authorization tab connects or
+      // reconnects the account.
+      onClick={() =>
+        navigateApp(
+          realServerId
+            ? buildProjectServerPath(realServerId)
+            : routePaths.servers,
+        )
+      }
+    >
+      {refusal.account === "none" ? `Connect ${server}` : "Reconnect"}
+    </Button>
+  ) : signInToMock ? (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={disabled || signingIn}
+      aria-label={`Sign in to ${refusal.mockName}${refusal.code === "MOCK_SIGN_IN_REQUIRED" ? "" : " again"}`}
+      onClick={() => void signIn()}
+    >
+      {refusal.code === "MOCK_SIGN_IN_REQUIRED" ? "Sign in" : "Sign in again"}
+    </Button>
+  ) : undefined;
+  return (
+    <PreflightNotice action={action}>
+      <p className="text-destructive" data-testid="preflight-mock-sign-in">
+        {message}
+      </p>
+      {failure ? (
+        <p role="alert" className="text-destructive">
+          {failure}
+        </p>
+      ) : null}
+    </PreflightNotice>
   );
 }

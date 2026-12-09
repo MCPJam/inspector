@@ -46,6 +46,10 @@ import { PlatformApiError } from "./errors.js";
 import { asciiJson, clientDeclarationHeaders } from "./client-declaration.js";
 import { readSdkVersion } from "../sdk-version.js";
 import type {
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+} from "./goal-lineage.js";
+import type {
   PlatformScenarioSummary,
   PlatformScenarioDetail,
   PlatformGoal,
@@ -596,6 +600,12 @@ function withFileSyncMarker(body: Record<string, unknown>): {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/**
+ * The least a generation request that searches the product's docs waits:
+ * the search adds time before the first model call, and a client that gives
+ * up does not stop the calls it started. Longer client timeouts still win.
+ */
+const DOCS_SEARCH_GENERATION_TIMEOUT_MS = 200_000;
 
 type QueryParams = Record<string, string | number | undefined>;
 
@@ -605,6 +615,12 @@ type QueryParams = Record<string, string | number | undefined>;
  */
 function pageQuery(params: { cursor?: string; limit?: number }): QueryParams {
   return { cursor: params.cursor, limit: params.limit };
+}
+
+function docsSearchWait(searchDocs: boolean | undefined) {
+  return searchDocs === true
+    ? { minTimeoutMs: DOCS_SEARCH_GENERATION_TIMEOUT_MS }
+    : {};
 }
 
 type RequestOptions = {
@@ -4382,7 +4398,7 @@ export class PlatformApiClient extends ExportDestinationClient {
       hostIds?: string[];
       /** Omitted: the managed defaults. */
       judge?: PlatformGoalJudgeWrite;
-    },
+    } & PlatformGoalLineage,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, ...body } = params;
@@ -4416,7 +4432,7 @@ export class PlatformApiClient extends ExportDestinationClient {
       setupWrites?: boolean;
       /** Fields named are changed; `null` clears the judge to the defaults. */
       judge?: PlatformGoalJudgeWrite | null;
-    },
+    } & PlatformGoalLineageUpdate,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, goalId, ...body } = params;
@@ -4463,6 +4479,8 @@ export class PlatformApiClient extends ExportDestinationClient {
       environmentId?: string;
       goalCount?: number;
       description?: string;
+      /** Search the product's public docs first; waits at least 200 s. */
+      searchDocs?: boolean;
     },
     options?: RequestOptions
   ): Promise<PlatformGenerationDrafts> {
@@ -4470,7 +4488,7 @@ export class PlatformApiClient extends ExportDestinationClient {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/goals/generate`,
-      { body },
+      { body, ...docsSearchWait(params.searchDocs) },
       options
     );
   }
@@ -5415,6 +5433,8 @@ export class PlatformApiClient extends ExportDestinationClient {
       personaCount?: number;
       description?: string;
       existingPersonas?: Array<{ name: string; role: string }>;
+      /** Search the product's public docs first; waits at least 200 s. */
+      searchDocs?: boolean;
     },
     options?: RequestOptions
   ): Promise<PlatformGenerationDrafts> {
@@ -5422,7 +5442,7 @@ export class PlatformApiClient extends ExportDestinationClient {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/personas/generate`,
-      { body },
+      { body, ...docsSearchWait(params.searchDocs) },
       options
     );
   }
@@ -6677,9 +6697,12 @@ export class PlatformApiClient extends ExportDestinationClient {
       declareLaunch?: boolean;
       /** Told a successful answer's status, for a route where it is the answer. */
       onStatus?: (status: number) => void;
+      /** Wait at least this long for THIS request, whatever the client default. */
+      minTimeoutMs?: number;
     },
     options?: RequestOptions
   ): Promise<T> {
+    const timeoutMs = Math.max(this.timeoutMs, init.minTimeoutMs ?? 0);
     const url = resolvePlatformRequestUrl(`${this.baseUrl}${path}`);
     for (const [name, value] of Object.entries(init.query ?? {})) {
       if (value !== undefined) {
@@ -6748,9 +6771,9 @@ export class PlatformApiClient extends ExportDestinationClient {
     const timeoutHandle = setTimeout(
       () =>
         controller.abort(
-          new Error(`Request timed out after ${this.timeoutMs}ms`)
+          new Error(`Request timed out after ${timeoutMs}ms`)
         ),
-      this.timeoutMs
+      timeoutMs
     );
 
     // BOTH THE FETCH AND THE BODY READ ARE INSIDE THIS `try`, and that is the
@@ -6779,7 +6802,7 @@ export class PlatformApiClient extends ExportDestinationClient {
         const aborted = controller.signal.aborted;
         throw new PlatformApiError(
           aborted
-            ? `Request to ${path} timed out after ${this.timeoutMs}ms`
+            ? `Request to ${path} timed out after ${timeoutMs}ms`
             : `Failed to reach the MCPJam API at ${url.origin}: ${errorMessage(
                 error
               )}`,
@@ -6798,7 +6821,7 @@ export class PlatformApiClient extends ExportDestinationClient {
         if (externalSignal?.aborted) throw error;
         if (controller.signal.aborted) {
           throw new PlatformApiError(
-            `Request to ${path} timed out after ${this.timeoutMs}ms`,
+            `Request to ${path} timed out after ${timeoutMs}ms`,
             "TIMEOUT",
             { status: 0, endpoint: path, cause: error }
           );
