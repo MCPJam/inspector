@@ -12,24 +12,39 @@ import {
 import { computeConformanceScore, scoreFromOAuthResult } from "../src/conformance-score.js";
 import { toConformanceReport } from "../src/conformance-reporting.js";
 import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
-import type { ConformanceResult } from "../src/oauth-conformance/types.js";
+import {
+  OAUTH_PENDING_CHECK_IDS,
+  type ConformanceResult,
+} from "../src/oauth-conformance/types.js";
 import { MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
 import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
 import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 
 const PROFILE = conformanceProfile("mcp-protocol");
 
+it("keeps newly shipped OAuth checks out of the score", () => {
+  expect([...OAUTH_PENDING_CHECK_IDS]).toEqual(
+    expect.arrayContaining([
+      "oauth_authorization_response_single_code",
+      "oauth_token_response_no_store",
+    ]),
+  );
+});
+
 it.each([
-  { status: "failed", pending: true },
-  { status: "passed", pending: true },
-  { status: "skipped", pending: undefined },
-] as const)("keeps S091 ($status) out of the OAuth score and verdict", ({ status, pending }) => {
+  ...(["oauth_authorization_response_single_code", "oauth_authorization_response_single_state"] as const)
+    .flatMap((checkId) => [
+      { checkId, status: "failed", pending: true },
+      { checkId, status: "passed", pending: true },
+      { checkId, status: "skipped", pending: undefined },
+    ] as const),
+])("keeps $checkId ($status) out of the OAuth score and verdict", ({ checkId, status, pending }) => {
   const evidence = { title: "", summary: "", durationMs: 0, logs: [], httpAttempts: [] };
   const steps: ConformanceResult["steps"] = [
     { ...evidence, step: "request_without_token", status: "passed" },
     {
       ...evidence,
-      step: "oauth_authorization_response_single_code",
+      step: checkId,
       status,
       ...(status === "skipped" ? { skipReason: "could-not-run" as const } : {}),
     },
