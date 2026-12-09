@@ -1,5 +1,6 @@
 import { useBrowserChatHandoff } from "@/lib/browser-shell/chat-handoff";
 import { useState } from "react";
+import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
 import { useConversationTargetRestoration } from "../use-conversation-target-restoration";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { generateId } from "ai";
@@ -12,6 +13,7 @@ import {
   vi,
 } from "vitest";
 import { useChatSession } from "../use-chat-session";
+import { OTHER_CHAT_UNKNOWN_TURN_NOTICE, UNKNOWN_TURN_NOTICE, useStoppedTurnSendBlock } from "../use-harness-approval-stop";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { useHarnessWorkdirStore } from "@/stores/harness-workdir-store";
 import { useUiToolsRegistry } from "@/lib/webmcp/ui-tools-registry";
@@ -23,6 +25,8 @@ import { toast } from "sonner";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
 
 const mockState = vi.hoisted(() => ({
+  stoppedTurnBlocksSend: undefined as boolean | undefined,
+  stoppedTurnInOtherChat: false as boolean | undefined,
   appState: null as any,
   sendMessage: vi.fn(),
   stop: vi.fn(),
@@ -63,6 +67,7 @@ const mockState = vi.hoisted(() => ({
   selectedModelId: "anthropic/claude-haiku-4.5",
   selectedModelSelection: undefined as ModelSelection | undefined,
   persistedModelInitialized: undefined as boolean | undefined,
+  includeHaiku55: false,
 }));
 vi.mock("@/state/app-state-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/app-state-context")>()),
@@ -79,6 +84,11 @@ async function resolveConfig<T>(value: T | (() => T | Promise<T>)) {
 const guestModel = {
   id: "anthropic/claude-haiku-4.5",
   name: "Claude Haiku 4.5",
+  provider: "anthropic" as const,
+};
+const haiku55 = {
+  id: "anthropic/claude-haiku-5.5",
+  name: "Claude Haiku 5.5",
   provider: "anthropic" as const,
 };
 const gatedAnthropicModel = {
@@ -128,6 +138,7 @@ vi.mock("@/components/chat-v2/shared/model-helpers", () => ({
     allowedHostedModel,
     allowedOpenAiModel,
     guestModel,
+    ...(mockState.includeHaiku55 ? [haiku55] : []),
   ]),
   buildAvailableModelsFromOrgConfig: vi.fn(() => [
     orgOpenAiModel,
@@ -249,7 +260,12 @@ vi.mock("convex/react", async () =>
   useConvexAuth: () => mockState.convexAuth,
   // useChatSession reads the credit balance (to lock free models at 0
   // credits); no balance in these tests → outOfCredits resolves false.
-  useQuery: () => undefined,
+  useQuery: (name: string) => {
+    if (name === "users:getCurrentUser") return { isAnonymous: false };
+    if (name === "harnessApprovalCancellation:stoppedTurnBlocksSend") return mockState.stoppedTurnBlocksSend;
+    if (name === "harnessApprovalCancellation:stoppedTurnInOtherChat") return mockState.stoppedTurnInOtherChat;
+    return undefined;
+  },
 }));
 
 vi.mock("@ai-sdk/react", async () => {
@@ -357,11 +373,14 @@ describe("useChatSession hosted mode", () => {
     mockState.buildServerRequest.mockReset();
     mockState.getAccessToken.mockReset();
     mockState.appState = null;
+    mockState.stoppedTurnBlocksSend = undefined;
+    mockState.stoppedTurnInOtherChat = false;
     mockState.getAccessToken.mockResolvedValue("access-token");
     mockState.getGuestBearerToken.mockReset();
     mockState.getGuestBearerToken.mockResolvedValue("guest-token");
     mockState.selectedModelId = "anthropic/claude-haiku-4.5";
     mockState.selectedModelSelection = undefined;
+    mockState.includeHaiku55 = false;
     mockState.latestOnData = undefined;
     mockState.latestOnToolCall = undefined;
     mockState.addToolOutput.mockReset();
@@ -676,6 +695,72 @@ describe("useChatSession hosted mode", () => {
     expect(lastTransportOptions.body()).toMatchObject({
       hostedMrtrVersion: 1,
     });
+  });
+
+  it("gives a send its widget context and servers only once it is admitted", async () => {
+    // Two sends meet in hosted preparation when the first was cancelled
+    // (PLB-472): the cancelled one's refusal must not touch the next one's.
+    const releases: Array<() => void> = [];
+    const ensureServerIds = vi.fn(
+      (names: string[]) =>
+        new Promise<Array<{ serverName: string; serverId: string }>>(
+          (resolve) => {
+            releases.push(() =>
+              resolve(
+                names.map((name) => ({
+                  serverName: name,
+                  serverId: `${name}-id`,
+                })),
+              ),
+            );
+          },
+        ),
+    );
+    const { result, unmount } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        hostedContext: {
+          projectId: "project-1",
+          selectedServerIds: ["server-id-1"],
+          ensureServerIds,
+        },
+      }),
+    );
+    const context = (toolCallId: string) => [
+      { toolCallId, context: { structuredContent: { from: toolCallId } } },
+    ];
+    let cancelled = false;
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = result.current.sendMessage({
+        text: "first",
+        widgetModelContext: context("call-first"),
+        isCurrent: () => !cancelled,
+      });
+    });
+    cancelled = true;
+    act(() => {
+      second = result.current.sendMessage({
+        text: "second",
+        widgetModelContext: context("call-second"),
+      });
+    });
+
+    await act(async () => {
+      releases[0]();
+      expect(await first).toBe(false);
+    });
+    await act(async () => {
+      releases[1]();
+      expect(await second).toBe(true);
+    });
+
+    await waitFor(() => expect(mockState.authFetch).toHaveBeenCalledOnce());
+    const body = JSON.parse(mockState.authFetch.mock.calls[0][1].body);
+    expect(body.widgetModelContext).toEqual(context("call-second"));
+    expect(body.selectedServerIds).toEqual(["server-1-id"]);
+    unmount();
   });
 
   it("includes chatSessionId in the hosted transport body", async () => {
@@ -1031,6 +1116,95 @@ describe("useChatSession hosted mode", () => {
     expect(result.current.selectedModel).toMatchObject({ id: oldId, disabled: true });
   });
 
+  it("opens OpenCode on verified Haiku 4.5 instead of another client's unverified Haiku 5.5", () => {
+    mockState.includeHaiku55 = true;
+    mockState.selectedModelId = haiku55.id;
+    const choice = {
+      modelId: haiku55.id,
+      source: "hosted",
+      fallback: { provider: "none", model: "none" },
+    } as const;
+    mockState.selectedModelSelection = choice;
+    const { result, rerender } = renderHook(({ picked }) => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", hostId: "opencode-host" },
+      harnessModelTarget: { harnessId: "opencode" },
+      preferredModelId: guestModel.id,
+      pickedModelSelection: picked ? choice : undefined,
+    }), { initialProps: { picked: false } });
+
+    expect(result.current.selectedModel.id).toBe(guestModel.id);
+    expect(result.current.isSelectedModelResolved).toBe(true);
+    expect(result.current.isUsingOpenCodeDefault).toBe(true);
+    mockState.selectedModelSelection = undefined;
+    rerender({ picked: false });
+    expect(result.current.selectedModel.id).toBe(guestModel.id);
+    expect(result.current.isSelectedModelResolved).toBe(true);
+    expect(result.current.isUsingOpenCodeDefault).toBe(true);
+
+    rerender({ picked: true });
+    expect(result.current.selectedModel.id).toBe(haiku55.id);
+    expect(result.current.isUsingOpenCodeDefault).toBe(false);
+  });
+
+  it("does not resolve a shared Haiku 5.5 preference when OpenCode inherits a Haiku 4.5 model ID", () => {
+    mockState.includeHaiku55 = true;
+    mockState.selectedModelId = haiku55.id;
+    const selection = {
+      modelId: haiku55.id,
+      source: "hosted",
+      fallback: { provider: "none", model: "none" },
+    } as const;
+    mockState.selectedModelSelection = selection;
+    const { result } = renderHook(() => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", executionTarget: { kind: "environment", environmentId: "env-a" } },
+      harnessModelTarget: { harnessId: "opencode" },
+      preferredModelId: guestModel.id,
+      selectionIntent: "inherit",
+      inheritedEnvironmentModel: { modelId: guestModel.id },
+    }));
+    expect(result.current.selectedModel.id).toBe(guestModel.id);
+    expect(result.current.selectedModelIds).toEqual([haiku55.id]);
+    expect(result.current.hasPickedModel).toBe(false);
+    expect(result.current.isSelectedModelResolved).toBe(false);
+  });
+
+  it("sends an OpenCode temperature edit on the verified default without picking a model", () => {
+    mockState.stoppedTurnBlocksSend = false;
+    mockState.includeHaiku55 = true;
+    mockState.selectedModelId = haiku55.id;
+    mockState.selectedModelSelection = {
+      modelId: haiku55.id,
+      source: "hosted",
+      fallback: { provider: "none", model: "none" },
+    };
+    const { result, rerender } = renderHook(({ hostId }) => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", hostId },
+      harnessModelTarget: { harnessId: "opencode" },
+      preferredModelId: guestModel.id,
+      selectionIntent: "inherit",
+    }), {
+      initialProps: { hostId: "opencode-host" },
+      wrapper: ({ children }) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>,
+    });
+
+    expect(lastTransportOptions.body().model.id).toBe(guestModel.id);
+    expect(lastTransportOptions.body()).not.toHaveProperty("modelSelection");
+    act(() => result.current.setTemperature(0.9, true));
+    expect(lastTransportOptions.body()).toMatchObject({
+      model: { id: guestModel.id },
+      modelSelection: { modelId: guestModel.id, source: "hosted", settings: { temperature: 0.9 } },
+    });
+    expect(result.current.hasPickedModel).toBe(false);
+    expect(result.current.isUsingOpenCodeDefault).toBe(true);
+
+    rerender({ hostId: "other-opencode-host" });
+    expect(lastTransportOptions.body()).not.toHaveProperty("modelSelection");
+    expect(lastTransportOptions.body()).not.toHaveProperty("temperature");
+  });
+
   it.each(["claude-code", "codex", "copilot-cli", "cursor", "opencode"])(
     "asks to prepare a new %s chat's computer",
     (harnessId) => {
@@ -1052,6 +1226,110 @@ describe("useChatSession hosted mode", () => {
       unmount();
     },
   );
+
+  it("blocks the composer and programmatic sends until the stopped turn is released", async () => {
+    const { result, rerender } = renderHook(() => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", hostId: "host-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {
+      wrapper: ({ children }) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>,
+    });
+    expect(result.current.submitBlocked).toBe(true);
+    const send = result.current.sendMessage;
+    const body = lastTransportOptions.body;
+    mockState.stoppedTurnBlocksSend = true;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toContain("MCPJam couldn't confirm whether the last action completed");
+    expect(result.current.inputDisabled).toBe(true);
+    mockState.authFetch.mockClear();
+    await expect(send({ text: "try again" })).resolves.toBe(false);
+    await expect(result.current.addToolApprovalResponse({ id: "mjfg1:{}", approved: true })).resolves.toBe(false);
+    expect(body).toThrow("MCPJam couldn't confirm whether the last action completed");
+    expect(mockState.authFetch).not.toHaveBeenCalled();
+
+    mockState.stoppedTurnBlocksSend = false;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toBeNull();
+    expect(result.current.submitBlocked).toBe(false);
+    expect(body).not.toThrow();
+  });
+
+  it("blocks a fresh chat while another chat's stopped write has an unknown result", async () => {
+    mockState.stoppedTurnBlocksSend = false;
+    mockState.stoppedTurnInOtherChat = true;
+    const { result, rerender } = renderHook(() => useChatSession({
+      selectedServers: [],
+      hostedContext: { projectId: "project-1", hostId: "host-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "codex" },
+    }), {
+      wrapper: ({ children }) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>,
+    });
+    expect(result.current.stoppedTurnSendBlock).toBe(OTHER_CHAT_UNKNOWN_TURN_NOTICE);
+    expect(result.current.submitBlocked).toBe(true);
+    mockState.authFetch.mockClear();
+    await expect(result.current.sendMessage({ text: "retry the write" })).resolves.toBe(false);
+    await expect(result.current.addToolApprovalResponse({ id: "mjfg1:{}", approved: true })).resolves.toBe(false);
+    expect(mockState.authFetch).not.toHaveBeenCalled();
+
+    mockState.stoppedTurnBlocksSend = true;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toBe(UNKNOWN_TURN_NOTICE);
+    mockState.stoppedTurnBlocksSend = false;
+    // A resubscribing read keeps the last known warning.
+    mockState.stoppedTurnInOtherChat = undefined;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toBe(OTHER_CHAT_UNKNOWN_TURN_NOTICE);
+    mockState.stoppedTurnInOtherChat = false;
+    rerender();
+    expect(result.current.stoppedTurnSendBlock).toBeNull();
+    expect(result.current.submitBlocked).toBe(false);
+  });
+
+  it("keeps the known Stop check during an auth pause only for the same member and chat", () => {
+    const owner = { projectId: "project-1", chatSessionId: "chat-1", harnessId: "claude-code" } as const;
+    const { result, rerender } = renderHook(
+      ({ member, subject }: { member?: boolean; subject: string }) =>
+        useStoppedTurnSendBlock(owner, member, subject),
+      { initialProps: { member: true, subject: "actor" } },
+    );
+    expect(result.current.reason).toContain("Checking");
+    mockState.stoppedTurnBlocksSend = false;
+    rerender({ member: true, subject: "actor" });
+    expect(result.current.reason).toBeNull();
+    mockState.stoppedTurnBlocksSend = undefined;
+    rerender({ member: undefined, subject: "actor" });
+    expect(result.current.reason).toBeNull();
+    rerender({ member: undefined, subject: "different-actor" });
+    expect(result.current.reason).toContain("Checking");
+  });
+
+  it("keeps the draft when a stopped turn blocks a send during server preparation", async () => {
+    mockState.stoppedTurnBlocksSend = false;
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "toast-id");
+    onTestFinished(() => toastError.mockRestore());
+    let resolveServers!: (value: Array<{ serverId: string }>) => void;
+    const ensureServerIds = vi.fn(() => new Promise<Array<{ serverId: string }>>((resolve) => {
+      resolveServers = resolve;
+    }));
+    const { result, rerender } = renderHook(() => useChatSession({
+      selectedServers: ["server-1"],
+      hostedContext: { projectId: "project-1", hostId: "host-1", selectedServerIds: [], ensureServerIds },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {
+      wrapper: ({ children }) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>,
+    });
+    let dispatched!: Promise<boolean>;
+    act(() => { dispatched = result.current.sendMessage({ text: "unsent draft" }); });
+    expect(ensureServerIds).toHaveBeenCalledWith(["server-1"]);
+    mockState.stoppedTurnBlocksSend = true;
+    rerender();
+    mockState.authFetch.mockClear();
+    resolveServers([{ serverId: "server-id-1" }]);
+    expect(await act(async () => await dispatched)).toBe(false);
+    expect(toastError).toHaveBeenCalledWith(result.current.stoppedTurnSendBlock);
+    expect(mockState.authFetch).not.toHaveBeenCalled();
+  });
 
   it("asks nothing for a chat on MCPJam's own agent", () => {
     const { result, unmount } = renderHook(() =>

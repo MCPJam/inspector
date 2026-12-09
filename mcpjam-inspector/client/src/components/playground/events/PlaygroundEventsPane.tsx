@@ -1,7 +1,8 @@
 import { useAuth } from "@workos-inc/authkit-react";
 import { toast } from "sonner";
 import { useState } from "react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth } from "convex/react";
+import { getFunctionName } from "convex/server";
 import { Plus } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Textarea } from "@mcpjam/design-system/textarea";
@@ -14,7 +15,12 @@ import {
   DialogTitle,
 } from "@mcpjam/design-system/dialog";
 import { EventTriggersTab } from "@/components/EventTriggersTab";
-import { EVENT_TRIGGERS_API } from "@/lib/apis/event-triggers-api";
+import {
+  EVENT_TRIGGERS_API,
+  type EventTriggerRow,
+} from "@/lib/apis/event-triggers-api";
+import { useSoftQuery } from "@/hooks/use-soft-query";
+import { useEventsAccess } from "@/hooks/use-events-access";
 import { useCurrentSearchParam } from "@/lib/app-navigation";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import { simulationDataFromSchema } from "@/components/events/event-utils";
@@ -43,6 +49,7 @@ export function PlaygroundEventsPane() {
         <Button
           variant="ghost"
           size="sm"
+          disabled={runtime.subscriptionStatusUnavailable}
           onClick={() => {
             setAdding(true);
           }}
@@ -52,7 +59,13 @@ export function PlaygroundEventsPane() {
         </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        {runtime.bindings.length === 0 ? (
+        {runtime.subscriptionStatusUnavailable ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            Couldn't load event subscriptions. Reload the page to try again.
+          </p>
+        ) : null}
+        {runtime.bindings.length === 0 &&
+        !runtime.subscriptionStatusUnavailable ? (
           <p className="py-3 text-xs text-muted-foreground">
             Connect a server event to see how your agent responds.
           </p>
@@ -94,7 +107,9 @@ export function PlaygroundEventsPane() {
             {runtime.feed.error}
           </p>
         ) : null}
-        <BackgroundRules projectId={runtime.projectId} />
+        {(!runtime.hosted || runtime.accessScope === "project") && (
+          <BackgroundRules projectId={runtime.projectId} hosted={runtime.hosted} />
+        )}
       </div>
       {runtime.bindings.length > 0 ? (
         <p className="border-t p-3 text-[11px] text-muted-foreground">
@@ -102,13 +117,13 @@ export function PlaygroundEventsPane() {
           the agent is busy are skipped.
         </p>
       ) : null}
-      {adding ? (
+      {runtime.enabled && adding ? (
         <AddPlaygroundEvent
           runtime={runtime}
           onClose={() => setAdding(false)}
         />
       ) : null}
-      {selected ? (
+      {runtime.enabled && selected ? (
         <BindingDialog
           key={`${selected.binding.id}:${selected.mode}`}
           {...selected}
@@ -240,18 +255,26 @@ function BindingDialog({
   );
 }
 
-function BackgroundRules({ projectId }: { projectId: string | null }) {
+function BackgroundRules({
+  projectId,
+  hosted,
+}: {
+  projectId: string | null;
+  hosted: boolean;
+}) {
   const { isAuthenticated } = useConvexAuth();
   const { user } = useAuth();
-  const isMember = isAuthenticated && !!user;
+  const signedIn = isAuthenticated && !!user;
+  const { data: access } = useEventsAccess(!hosted && signedIn ? projectId : null);
+  const isMember = signedIn && (hosted || access?.scope === "project");
   const legacy = useCurrentSearchParam("background") === "1";
   const triggerId = useCurrentSearchParam("triggerId");
-  const rows = useQuery(
-    EVENT_TRIGGERS_API.list,
+  const { data: rows, error } = useSoftQuery<EventTriggerRow[]>(
+    getFunctionName(EVENT_TRIGGERS_API.list),
     projectId && isMember ? { projectId } : "skip",
   );
   const [open, setOpen] = useState(legacy);
-  if (!rows?.length && !legacy) return null;
+  if (!isMember || error || (!rows?.length && !legacy)) return null;
   return (
     <>
       <Button

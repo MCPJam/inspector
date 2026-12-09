@@ -530,6 +530,160 @@ describe("tokens and step-up", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Options for conformance QA
+// ---------------------------------------------------------------------------
+
+describe("conformance QA options", () => {
+  /** Sign in with an auto-approving server: authorize → code → token. */
+  async function signInAutoApproved(server: LazyAuthServer, scope: string) {
+    const { authorizeUrl, clientId, pkce } = await prepareAuthorization(
+      server,
+      { scope }
+    );
+    const authorize = await fetch(authorizeUrl, { redirect: "manual" });
+    expect(authorize.status).toBe(302);
+    const location = new URL(authorize.headers.get("location") ?? "");
+    expect(`${location.origin}${location.pathname}`).toBe(REDIRECT_URI);
+    expect(location.searchParams.get("state")).toBe("state-123");
+    const token = await postForm(`${server.origin}/token`, {
+      grant_type: "authorization_code",
+      code: location.searchParams.get("code") ?? "",
+      redirect_uri: REDIRECT_URI,
+      client_id: clientId,
+      code_verifier: pkce.verifier,
+    });
+    expect(token.status).toBe(200);
+    return { clientId, body: token.body };
+  }
+
+  it("autoApprove: /authorize redirects back with a code, and a refresh can narrow the scope", async () => {
+    const server = await start({ mode: "http401", autoApprove: true });
+    const { clientId, body } = await signInAutoApproved(
+      server,
+      "orders:read orders:write"
+    );
+    expect(body.scope).toBe("orders:read orders:write");
+
+    const narrowed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: body.refresh_token as string,
+      client_id: clientId,
+      scope: "orders:read",
+    });
+    expect(narrowed.status).toBe(200);
+    expect(narrowed.body.scope).toBe("orders:read");
+    const cancel = await callTool(
+      server,
+      "cancel_order",
+      { order_id: "ord_1001" },
+      narrowed.body.access_token as string
+    );
+    expect(cancel.status).toBe(403);
+  });
+
+  it("insufficientScopeStatus 401: a valid token without the scope gets 401", async () => {
+    const server = await start({
+      mode: "http401",
+      insufficientScopeStatus: 401,
+    });
+    const token = server.mintAccessToken(["orders:read"]);
+    const cancel = await callTool(
+      server,
+      "cancel_order",
+      { order_id: "ord_1001" },
+      token
+    );
+    expect(cancel.status).toBe(401);
+    expect(cancel.wwwAuthenticate).toBe(
+      `Bearer error="insufficient_scope", scope="orders:write", resource_metadata="${server.resourceMetadataUrl}"`
+    );
+  });
+
+  it("issueRefreshTokens false: the token answer has no refresh_token", async () => {
+    const server = await start({
+      mode: "http401",
+      autoApprove: true,
+      issueRefreshTokens: false,
+    });
+    const { body } = await signInAutoApproved(server, "orders:read");
+    expect(body.access_token).toBeTruthy();
+    expect(body).not.toHaveProperty("refresh_token");
+  });
+
+  it("rotates refresh tokens by default: a refresh returns a new one and spends the old one", async () => {
+    const server = await start({ mode: "http401", autoApprove: true });
+    const { clientId, body } = await signInAutoApproved(server, "orders:read");
+    const first = body.refresh_token as string;
+    const refreshed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.refresh_token).toBeTruthy();
+    expect(refreshed.body.refresh_token).not.toBe(first);
+    const reused = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(reused.status).toBe(400);
+  });
+
+  it("rotateRefreshTokens false: a refresh returns the same refresh token, still valid", async () => {
+    const server = await start({
+      mode: "http401",
+      autoApprove: true,
+      rotateRefreshTokens: false,
+    });
+    const { clientId, body } = await signInAutoApproved(
+      server,
+      "orders:read orders:write"
+    );
+    const first = body.refresh_token as string;
+    const narrowed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+      scope: "orders:read",
+    });
+    expect(narrowed.status).toBe(200);
+    expect(narrowed.body.refresh_token).toBe(first);
+    // The kept token still holds the whole original grant.
+    const again = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(again.status).toBe(200);
+    expect(again.body.scope).toBe("orders:read orders:write");
+    expect(again.body.refresh_token).toBe(first);
+  });
+
+  it("scopeOnEveryRequest: a valid token without the scope is refused at initialize", async () => {
+    const server = await start({
+      mode: "http401",
+      scopeOnEveryRequest: "orders:write",
+    });
+    const params = {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "t", version: "1" },
+    };
+    const narrow = server.mintAccessToken(["orders:read"]);
+    expect((await rpc(server.url, "initialize", params, narrow)).status).toBe(
+      403
+    );
+    const full = server.mintAccessToken(["orders:read", "orders:write"]);
+    expect((await rpc(server.url, "initialize", params, full)).status).toBe(
+      200
+    );
+    // No token is unchanged: `initialize` stays public.
+    expect((await rpc(server.url, "initialize", params)).status).toBe(200);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Metadata and the OAuth flow
 // ---------------------------------------------------------------------------
 

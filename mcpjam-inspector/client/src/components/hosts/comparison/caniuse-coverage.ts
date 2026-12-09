@@ -4,6 +4,7 @@ import type {
   HostConfigFieldDef,
 } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLevel } from "./caniuse-capability-catalog";
+import { fieldExtensionEvidence } from "./caniuse-extension-probes";
 import { NOT_SUPPORTED } from "@/lib/host-config-field-schema";
 
 const BASELINE = "preset:mcpjam";
@@ -45,7 +46,7 @@ export function capabilityResults(
           ? "unsupported"
           : value != null && value !== ""
             ? "supported"
-            : "unknown";
+            : "untested";
       return { subject, status } as const;
     }
     if (
@@ -59,10 +60,14 @@ export function capabilityResults(
           : "unsupported"
         : value === NOT_SUPPORTED
           ? "unsupported"
-          : "unknown";
+          : "untested";
       return { subject, status } as const;
     }
-    return { subject, status: getCaniuseSupportLevel(field, subject.config) };
+    return {
+      subject,
+      status: getCaniuseSupportLevel(field, subject.config),
+      evidence: fieldExtensionEvidence(field, subject.config),
+    };
   });
   return { rows, reporting, eventsMode };
 }
@@ -78,9 +83,10 @@ export function capabilityCoverage(
     slice,
   );
   const { reporting, eventsMode } = results;
-  const rows = results.rows.map(({ subject, status }) => ({
-    subject,
-    status: status === "neutral" ? ("unsupported" as const) : status,
+  const rows = results.rows.map((row) => ({
+    subject: row.subject,
+    status: row.status === "neutral" ? ("unsupported" as const) : row.status,
+    evidence: "evidence" in row ? row.evidence : null,
   }));
   // Provenance identifies clients we've probed. An individual capability
   // can still have no published result for a client in that cohort.
@@ -90,7 +96,7 @@ export function capabilityCoverage(
   );
   const probed = probedRows.length;
   const full = probedRows.filter(({ status }) => status === "supported").length;
-  const published = probedRows.filter(({ status }) => status !== "unknown").length;
+  const published = probedRows.filter(({ status }) => status !== "untested").length;
   return {
     rows,
     probedRows,
@@ -98,6 +104,7 @@ export function capabilityCoverage(
     probed,
     published,
     unpublished: probed - published,
+    protocolVersion: field.id === PROTOCOL ? slice || "" : null,
     reporting,
     eventsMode,
     score: published ? Math.round((full / probed) * 100) : null,
@@ -106,6 +113,17 @@ export function capabilityCoverage(
 
 export type CapabilityCoverage = ReturnType<typeof capabilityCoverage>;
 
+export function capabilityClientAction({ reporting, protocolVersion, eventsMode }: CapabilityCoverage) {
+  if (reporting) return "report a value";
+  if (protocolVersion !== null) {
+    return protocolVersion ? "support this protocol version" : "list a supported version";
+  }
+  if (eventsMode) {
+    return eventsMode === "any" ? "support at least one delivery mode" : `support ${eventsMode} delivery`;
+  }
+  return "fully support this capability";
+}
+
 export function eventsSupportSummary({ full, probed, eventsMode }: CapabilityCoverage) {
   const mode = eventsMode === "any" ? "at least one delivery mode" : `${eventsMode} delivery`;
   return `${full} of ${probed} probed clients have confirmed support for ${mode}.`;
@@ -113,7 +131,7 @@ export function eventsSupportSummary({ full, probed, eventsMode }: CapabilityCov
 
 export function caniuseTitle(field: HostConfigFieldDef) {
   if (field.id === PROTOCOL) return "Protocol versions";
-  if (field.id === EVENTS) return "MCP Events";
+  if (field.id === EVENTS) return "Event delivery";
   if (field.id === "capabilities.uiExtension") return "MCP Apps";
   return field.label;
 }

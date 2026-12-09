@@ -72,8 +72,8 @@ export function RunInsightsSidebarSummary({
       : null;
   const ariaLabel = interactive
     ? trailingText
-      ? `${RUN_DETAIL_OVERVIEW_SIDEBAR_LABEL} — show in main panel — ${trailingText}`
-      : `${RUN_DETAIL_OVERVIEW_SIDEBAR_LABEL} — show in main panel`
+      ? `${RUN_DETAIL_OVERVIEW_SIDEBAR_LABEL}: show in main panel, ${trailingText}`
+      : `${RUN_DETAIL_OVERVIEW_SIDEBAR_LABEL}: show in main panel`
     : undefined;
   return (
     <div

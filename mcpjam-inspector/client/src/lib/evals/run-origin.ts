@@ -216,9 +216,9 @@ export const RUN_ORIGIN_META: Record<RunOrigin, RunOriginMeta> = {
   },
 };
 
-const DECLARED_SUFFIX = " — declared by the launching client";
+const DECLARED_SUFFIX = ", declared by the launching client";
 const VERIFIED_SUFFIX =
-  " — verified from the credential the run authenticated with";
+  ", verified from the credential used for this run";
 
 /**
  * The tooltip for one origin, saying whether it is a claim or a proof.

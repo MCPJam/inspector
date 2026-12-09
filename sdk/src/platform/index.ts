@@ -7,6 +7,11 @@
  * `check:platform-runtime-safety` guard). Consumed by the MCP worker
  * (Cloudflare), the CLI, and SDK users.
  */
+export type {
+  ChatTurnInputResponse,
+  PlatformChatTurnInputState,
+} from "./chat-turn-approval-types.js";
+
 export {
   PLATFORM_V1_ERROR_CODES,
   PlatformApiError,
@@ -199,6 +204,11 @@ export type {
 export type { PlatformSessionExportObjectPart } from "./session-export-types.js";
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
+export * from "./mock-sign-in-operations.js";
+export * from "./review-operations.js";
+export type * from "./review-types.js";
+export * from "./climb-operations.js";
+export type * from "./climb-types.js";
 export type * from "./mock-types.js";
 export * from "./swarm-run-read-operations.js";
 export type * from "./swarm-run-read-types.js";
@@ -402,6 +412,10 @@ export type {
   PlatformGoal,
   PlatformGoalJudge,
   PlatformGoalJudgeWrite,
+  PlatformFrozenGoal,
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+  PlatformGoalSource,
   PlatformJourneyRun,
   PlatformGoalRun,
   PlatformJourneyRunAttempt,
@@ -802,6 +816,7 @@ export {
   readServerSkillFileOperation,
   runEvalCaseOperation,
   runEvalSuiteOperation,
+  submitClimbRoundOperation,
   setEvalSuiteEnvironmentsOperation,
   setEvalSuiteScheduleOperation,
   showServersOperation,

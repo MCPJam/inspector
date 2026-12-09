@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { EnsureServersReadyResult } from "@/hooks/use-server-state";
+import type { OAuthResult } from "@/state/oauth-orchestrator";
 
 export interface ServerActions {
   /**
@@ -12,6 +13,12 @@ export interface ServerActions {
     serverNames: string[],
     options?: { automatic?: boolean },
   ) => Promise<EnsureServersReadyResult>;
+  /**
+   * Sign in to a mock again at its hosted address, with every scope,
+   * replacing the person's stored sign-in. May hand the page to the sign-in.
+   * Absent where no app shell provides it.
+   */
+  signInToMock?: (mockId: string) => Promise<OAuthResult>;
   /**
    * Flip a server's runtime state to "disconnected" WITHOUT going through
    * the delete-server side effect that `handleDisconnect` does in local

@@ -8,6 +8,7 @@ import {
   type HostCompatEvaluation,
 } from "./evaluator.js";
 import { hostConfigFieldsToImageSupport } from "./image-support.js";
+import type { ExtensionProbeResult } from "./extension-probe-result.js";
 import type { HostCompatToolsInput } from "./server-requirements.js";
 import { withToolResultAuthChallengeFindings } from "./tool-auth-compatibility.js";
 import type {
@@ -80,6 +81,11 @@ type HostCatalogMetadata = {
     light?: Record<string, string>;
     dark?: Record<string, string>;
   };
+  /**
+   * MCP extension probe results, at most one per extension. Absent or missing
+   * an extension means no completed run: readers show "Untested".
+   */
+  extensionProbeResults?: ExtensionProbeResult[];
 };
 
 /**
@@ -208,6 +214,7 @@ function hostConfigFromCatalogHost(
     imageSupport: _imageSupport,
     compatibilityEvidence: _compatibilityEvidence,
     styleVariablesByTheme: _styleVariablesByTheme,
+    extensionProbeResults: _extensionProbeResults,
     ...config
   } = host;
   // The rest object is a real host config that callers save back through

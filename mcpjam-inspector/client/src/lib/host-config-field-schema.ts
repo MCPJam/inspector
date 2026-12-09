@@ -11,6 +11,10 @@
  */
 
 import type { McpUiStyleVariableKey } from "@modelcontextprotocol/ext-apps/app-bridge";
+import type {
+  ExtensionKey,
+  ExtensionProbeResult,
+} from "@mcpjam/sdk/host-compat";
 import {
   getMcpToolResultImageRenderPlacement,
   isMcpDirectContentImageVisible,
@@ -85,7 +89,15 @@ export const HOST_CONFIG_SECTIONS: ReadonlyArray<HostConfigSection> = [
  * than in the comparison component) so the field schema can declare enum→level
  * maps; `support-level.ts` re-exports this type for its consumers.
  */
-export type SupportLevel = "supported" | "partial" | "neutral" | "unsupported";
+export type SupportLevel =
+  | "supported"
+  | "partial"
+  | "neutral"
+  | "unsupported"
+  /** Works only with a vendor flag or preview turned on (extension probes). */
+  | "beta"
+  /** No reading yet. Never "Not supported": nobody has measured it. */
+  | "untested";
 
 /**
  * Discriminated render hint. The matrix translates this into a pill
@@ -134,6 +146,11 @@ export type HostConfigFieldKind =
    * Matrix renders a caniuse-style support chip; non-empty values still expand.
    */
   | { kind: "capability" }
+  /**
+   * One MCP extension probe result (`ExtensionProbeResult`, Kestral KES-1314)
+   * from the catalog. Absent reads as untested, never as unsupported.
+   */
+  | { kind: "extension-probe"; extension: ExtensionKey }
   /** Object/Record. Matrix shows `N keys ›` summary; click to expand. */
   | { kind: "object"; itemNoun?: string };
 
@@ -1224,7 +1241,7 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     id: "capabilities.skillsExtension",
     section: "protocol",
     subsection: "Client capabilities supported",
-    label: "Skills over MCP",
+    label: "Skills over MCP (advertised)",
     path: `clientCapabilities.extensions.${MCP_SKILLS_EXTENSION_ID}`,
     description:
       "Server-served Agent Skills (skills/list, skills/get) with mandatory digest verification.",
@@ -1563,6 +1580,8 @@ export type HostConfigDtoWithCatalogFacts = HostConfigDtoV2 & {
     light?: Record<string, string>;
     dark?: Record<string, string>;
   };
+  /** MCP extension probe results, at most one per extension. */
+  extensionProbeResults?: ExtensionProbeResult[];
 };
 
 export interface HostComparisonSubject {

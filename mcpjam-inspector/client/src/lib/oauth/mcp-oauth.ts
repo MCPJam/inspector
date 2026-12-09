@@ -56,7 +56,6 @@ import {
   normalizeImportHostedOAuthTokens,
   type ImportHostedOAuthTokensRequest,
 } from "@/lib/apis/hosted-oauth-import-tokens-api";
-import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-api";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import { captureServerDetailModalOAuthResume } from "@/lib/server-detail-modal-resume";
 import { captureCurrentReturnPath } from "@/lib/app-navigation";
@@ -206,6 +205,7 @@ interface OAuthRoutingConfig {
 
 interface StoredOAuthFlowSession {
   version: 1;
+  usesSavedClientSecret?: boolean;
   protocolVersion: OAuthProtocolVersion;
   registrationStrategy: OAuthRegistrationStrategy;
   /**
@@ -1539,6 +1539,13 @@ export interface MCPOAuthOptions {
    * check rejects those servers here too. Off = strict exact issuer match.
    */
   allowPathScopedIssuer?: boolean;
+  /**
+   * Request every scope discovery finds in `scopes_supported` (the protected
+   * resource's, else the authorization server's), in place of a challenge's
+   * scope or `scopes`. Set only for a mock's sign-in, which must cover every
+   * scope the mock declares.
+   */
+  requestEverySupportedScope?: boolean;
   onTraceUpdate?: (trace: OAuthTrace) => void;
   /**
    * Called with the authorization request's `state` right before the browser
@@ -1800,9 +1807,10 @@ async function createHostedOAuthSessionIfNeeded(input: {
   configuredResourceUrl?: string;
   /** Concrete version resolved for this flow before leaving the page. */
   protocolVersion: OAuthProtocolVersion;
+  usesSavedClientSecret?: boolean;
   shouldContinue?: () => boolean;
 }): Promise<string | undefined> {
-  if (!HOSTED_MODE) {
+  if (!HOSTED_MODE && !input.usesSavedClientSecret) {
     return undefined;
   }
 
@@ -1810,17 +1818,17 @@ async function createHostedOAuthSessionIfNeeded(input: {
   if (
     !pendingMarker?.projectId ||
     !pendingMarker.serverId ||
-    !matchesHostedOAuthServerIdentity(
-      {
-        serverName: pendingMarker.serverName,
-        serverUrl: pendingMarker.serverUrl,
-      },
-      {
-        serverName: input.serverName,
-        serverUrl: input.serverUrl,
-      }
-    )
+    (input.usesSavedClientSecret
+      ? pendingMarker.surface !== "project" ||
+        pendingMarker.serverName !== input.serverName ||
+        pendingMarker.serverUrl !== input.serverUrl
+      : !matchesHostedOAuthServerIdentity(pendingMarker, input))
   ) {
+    if (input.usesSavedClientSecret) {
+      throw new Error(
+        "Could not load the saved OAuth settings. Reopen the project and try again."
+      );
+    }
     return undefined;
   }
 
@@ -1869,7 +1877,7 @@ async function createHostedOAuthSessionIfNeeded(input: {
       oauthResourceUrl,
       clientInformation: {
         clientId,
-        ...(input.state.clientSecret
+        ...(!input.usesSavedClientSecret && input.state.clientSecret
           ? { clientSecret: input.state.clientSecret }
           : {}),
       },
@@ -1899,7 +1907,8 @@ async function createHostedOAuthSessionIfNeeded(input: {
   if (
     !response.ok ||
     !result?.success ||
-    typeof result.sessionId !== "string"
+    typeof result.sessionId !== "string" ||
+    !result.sessionId
   ) {
     throw new Error(
       result?.error || `OAuth session failed (${response.status})`
@@ -1977,7 +1986,6 @@ export interface MCPOAuthProviderConvexBinding {
   serverId: string;
   oauthResourceUrl?: string;
   kind: "generic" | "registry";
-  hasClientSecret?: boolean;
   registryServerId?: string;
   useRegistryOAuthProxy?: boolean;
 }
@@ -1990,7 +1998,6 @@ export class MCPOAuthProvider implements OAuthClientProvider {
   private customClientSecret?: string;
   private convexBinding?: MCPOAuthProviderConvexBinding;
   private runtimeClientSecret?: string;
-  private storedClientSecretPromise?: Promise<string | undefined>;
 
   constructor(
     serverName: string,
@@ -2022,9 +2029,7 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     // with a secret would tell the server to expect no creds at the token
     // endpoint and the SDK would honor that hint on later exchanges,
     // silently dropping the secret and producing `invalid_client`.
-    const hasSecret = Boolean(
-      this.customClientSecret || this.convexBinding?.hasClientSecret
-    );
+    const hasSecret = Boolean(this.customClientSecret);
     return {
       client_name: `MCPJam - ${this.serverName}`,
       client_uri: "https://github.com/mcpjam/inspector",
@@ -2081,33 +2086,9 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     return value;
   }
 
-  private async loadStoredClientSecret(): Promise<string | undefined> {
-    if (this.customClientSecret) {
-      return this.customClientSecret;
-    }
-    if (this.runtimeClientSecret) {
-      return this.runtimeClientSecret;
-    }
-    if (!this.convexBinding?.hasClientSecret) {
-      return undefined;
-    }
-    if (!this.storedClientSecretPromise) {
-      this.storedClientSecretPromise = fetchOAuthClientSecret({
-        projectId: this.convexBinding.projectId,
-        serverId: this.convexBinding.serverId,
-      })
-        .then((result) => result.clientSecret)
-        .catch((error) => {
-          this.storedClientSecretPromise = undefined;
-          throw error;
-        });
-    }
-    return this.storedClientSecretPromise;
-  }
-
   async clientInformation() {
     const storedClientInformation = this.readStoredClientInformation();
-    const clientSecret = await this.loadStoredClientSecret();
+    const clientSecret = this.customClientSecret || this.runtimeClientSecret;
 
     // If custom client ID is provided, use it
     if (this.customClientId) {
@@ -2497,7 +2478,6 @@ const oauthBindingStorage = {
 function buildConvexBindingForServer(input: {
   serverName: string;
   oauthResourceUrl?: string;
-  hasClientSecret?: boolean;
   registryServerId?: string;
   useRegistryOAuthProxy?: boolean;
 }): MCPOAuthProviderConvexBinding | undefined {
@@ -2507,8 +2487,6 @@ function buildConvexBindingForServer(input: {
   if (resolved) {
     const isRegistry =
       !!input.registryServerId && input.useRegistryOAuthProxy === true;
-    const hasClientSecret =
-      input.hasClientSecret ?? previousBinding?.hasClientSecret;
     const binding: MCPOAuthProviderConvexBinding = {
       projectId: resolved.projectId,
       serverId: resolved.serverId,
@@ -2516,7 +2494,6 @@ function buildConvexBindingForServer(input: {
         ? { oauthResourceUrl: input.oauthResourceUrl }
         : {}),
       kind: isRegistry ? "registry" : "generic",
-      ...(hasClientSecret ? { hasClientSecret: true } : {}),
       ...(isRegistry
         ? {
             registryServerId: input.registryServerId,
@@ -2544,7 +2521,6 @@ function createMCPOAuthProvider(input: {
   serverUrl: string;
   clientId?: string;
   clientSecret?: string;
-  hasClientSecret?: boolean;
   oauthConfig: {
     resourceUrl?: string;
     registryServerId?: string;
@@ -2559,7 +2535,6 @@ function createMCPOAuthProvider(input: {
     buildConvexBindingForServer({
       serverName: input.serverName,
       oauthResourceUrl: input.oauthConfig.resourceUrl,
-      hasClientSecret: input.clientSecret ? true : input.hasClientSecret,
       registryServerId: input.oauthConfig.registryServerId,
       useRegistryOAuthProxy: input.oauthConfig.useRegistryOAuthProxy,
     }),
@@ -2773,12 +2748,21 @@ export async function initiateOAuth(
     );
 
   try {
+    // A local flow with an explicitly supplied secret and no project can
+    // still run locally. Saved project secrets never enter the provider.
+    const pendingProject = !HOSTED_MODE ? readHostedOAuthPendingMarker() : null;
+    const usesSavedClientSecret =
+      !HOSTED_MODE &&
+      options.hasClientSecret === true &&
+      (!options.clientSecret ||
+        (pendingProject?.surface === "project" &&
+          pendingProject.serverName === options.serverName &&
+          pendingProject.serverUrl === options.serverUrl));
     const provider = createMCPOAuthProvider({
       serverName: options.serverName,
       serverUrl: options.serverUrl,
       clientId: options.clientId,
-      clientSecret: options.clientSecret,
-      hasClientSecret: options.hasClientSecret,
+      clientSecret: usesSavedClientSecret ? undefined : options.clientSecret,
       oauthConfig: {
         resourceUrl: options.resourceUrl,
         registryServerId: options.registryServerId,
@@ -2905,6 +2889,9 @@ export async function initiateOAuth(
       },
       clientIdMetadataUrl: DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL,
       customScopes: requestedScope,
+      ...(options.requestEverySupportedScope
+        ? { emulation: { scopeRequest: { mode: "all-supported" } } }
+        : {}),
       customHeaders: options.customHeaders,
       // SEP-2350 step-up: honor a caller-supplied (same-origin validated)
       // protected-resource-metadata URL from the challenge instead of deriving
@@ -2963,6 +2950,7 @@ export async function initiateOAuth(
           authorizationUrl: redirectedAuthorizationUrl,
           configuredResourceUrl: oauthResourceUrl,
           protocolVersion,
+          usesSavedClientSecret,
           shouldContinue: control?.shouldContinue,
         });
         assertCurrent();
@@ -2970,6 +2958,7 @@ export async function initiateOAuth(
         assertCurrent();
         saveOAuthFlowSession(options.serverName, {
           version: 1,
+          ...(usesSavedClientSecret ? { usesSavedClientSecret: true } : {}),
           protocolVersion,
           registrationStrategy,
           allowPathScopedIssuer: options.allowPathScopedIssuer,
@@ -3676,6 +3665,12 @@ export async function handleOAuthCallback(
     const storedSession = loadOAuthFlowSession(serverName);
     previousTrace = loadOAuthTraceFromSession(serverName);
     clearOAuthTraceSession(serverName);
+
+    if (storedSession?.usesSavedClientSecret) {
+      throw new Error(
+        "Could not restore OAuth sign-in. Return to the server and reconnect."
+      );
+    }
 
     if (storedSession) {
       // 2R-iss: validate CSRF `state` + RFC 9207 `iss` before redeeming the

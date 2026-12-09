@@ -10,7 +10,8 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import type {
-  MCPCheckSkipReason, MCPCheckEra, MCPCheckResult } from "../types.js";
+  MCPCheckSkipReason, MCPCheckEra, MCPCheckId, MCPCheckResult } from "../types.js";
+import { CHECK_ERAS, CHECK_FIRST_PROTOCOL_VERSION } from "../types.js";
 
 type CheckMetadata = Pick<
   MCPCheckResult,
@@ -180,6 +181,28 @@ export function listErrorResult(
 }
 
 /**
+ * A list check on a server whose capabilities are known and leave out
+ * `capability`. The client does not list what the server did not declare (it
+ * returns an empty list without sending the request), so there is nothing to
+ * grade: not applicable. Undefined when the capability is declared, or when
+ * the capabilities are unknown and the check runs as before. A server that
+ * serves the feature anyway is Capabilities Consistent's to fail.
+ */
+export function undeclaredCapabilityResult(
+  check: CheckMetadata,
+  capabilities: Record<string, unknown> | undefined,
+  capability: "tools" | "prompts" | "resources"
+): MCPCheckResult | undefined {
+  if (capabilities === undefined || capabilities[capability] !== undefined) {
+    return undefined;
+  }
+  return notApplicableResult(
+    check,
+    `Server does not advertise the ${capability} capability`
+  );
+}
+
+/**
  * The list managers turn a "method not found" answer into an empty list,
  * whether it came as a JSON-RPC error or as an HTTP refusal such as a 501
  * "Not implemented". For a capability the server declared, either one is a
@@ -217,4 +240,28 @@ export function eraSkipMessage(
 ): string {
   const pin = protocolVersion ?? "default";
   return `Not applicable to the ${era} era (run pinned to ${pin})`;
+}
+
+/**
+ * Why `id` does not apply to a run, or `undefined` when it does. The era
+ * decides first ({@link CHECK_ERAS}). A rule younger than its era
+ * ({@link CHECK_FIRST_PROTOCOL_VERSION}) also needs a run version at or after
+ * the rule. `protocolVersion` is the pin or the negotiated version. Revisions
+ * are dates, so one MCPJam does not list, such as 2024-11-05, still orders
+ * correctly. With no version the era decides alone.
+ */
+export function notApplicableMessage(
+  id: MCPCheckId,
+  era: MCPCheckEra,
+  protocolVersion: string | undefined,
+): string | undefined {
+  if (!CHECK_ERAS[id].includes(era)) {
+    return eraSkipMessage(era, protocolVersion);
+  }
+  const firstVersion = CHECK_FIRST_PROTOCOL_VERSION[id];
+  return firstVersion !== undefined &&
+    protocolVersion !== undefined &&
+    protocolVersion < firstVersion
+    ? `This check applies from protocol version ${firstVersion} onward.`
+    : undefined;
 }

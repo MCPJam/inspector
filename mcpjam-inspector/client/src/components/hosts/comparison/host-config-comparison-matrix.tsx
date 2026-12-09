@@ -27,6 +27,7 @@ import {
 import { CompactMatrixRows, CompactClientName, CompactVerifiedDate, revealFocusedCell, type MatrixSummaryColumn } from "./compact-matrix-rows";
 import { StackedMatrixResults } from "./stacked-matrix-results";
 import { SupportChip } from "./support-chip";
+import { ExtensionProbeCell } from "./caniuse-extension-cell";
 import { PRESET_HOST_ID_PREFIX } from "./host-compare-presets";
 import { buildHostVerifySearch } from "../host-verify-deep-link";
 import {
@@ -667,9 +668,10 @@ function FieldCell({
   if (
     value === undefined &&
     kind.kind !== "tri-state" &&
-    kind.kind !== "capability"
+    kind.kind !== "capability" &&
+    kind.kind !== "extension-probe"
   ) {
-    if (stacked) return <SupportChip level="unknown" label="No result" />;
+    if (stacked) return <SupportChip level="untested" label="No result" />;
     return (
       <span className="text-xs text-muted-foreground">
         {compact && <span className="sr-only">No result</span>}
@@ -727,6 +729,9 @@ function FieldCell({
         </span>
       );
     }
+
+    case "extension-probe":
+      return <ExtensionProbeCell field={field} subject={subject} />;
 
     case "number":
       return (

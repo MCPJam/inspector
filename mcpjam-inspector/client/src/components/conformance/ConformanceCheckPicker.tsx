@@ -7,12 +7,11 @@
  * flow, so its checks follow the suite's checkbox. The protocol suite's
  * advice (no points) can be listed under its checks and picked the same way.
  *
- * A check still missing its input shows unchecked, locked while picked. The
- * pick is kept: the run still sends it, so the result says it was not run for
- * want of input, and it runs once the input is set. A suite's box toggles
- * between every check and none: it shows a dash while every check is picked
- * but some wait on input, and selecting all shakes the needs-input tag as it
- * appears, to point at what is left.
+ * A check still missing its input usually shows unchecked and locked while
+ * picked; its editor can instead leave the row checked so it can be deselected.
+ * A suite's box toggles between every check and none: it shows a dash while
+ * every check is picked but some wait on input, and selecting all shakes the
+ * needs-input tag as it appears, to point at what is left.
  */
 
 import { useState, type ReactNode } from "react";
@@ -31,7 +30,8 @@ import {
 import {
   APPS_CATALOG,
   OAUTH_ADVICE_CATALOG,
-  OAUTH_CATALOG,
+  OAUTH_SCORABLE_CATALOG,
+  OAUTH_UNSCORED_CATALOG,
   TASKS_ADVICE_CATALOG,
   TASKS_CATALOG,
   protocolAdviceCatalog,
@@ -179,17 +179,18 @@ export function withOAuthStep(
   id: string,
   scored: boolean,
 ): ConformanceSelection {
+  if (OAUTH_UNSCORED_CATALOG.some((entry) => entry.id === id)) return selection;
   // Checking a box while the flow is off turns it on with only that check
   // counting, as the other suites' rows do.
   const unscored = new Set(
     selection.oauth === false
-      ? OAUTH_CATALOG.map((entry) => entry.id)
+      ? OAUTH_SCORABLE_CATALOG.map((entry) => entry.id)
       : (selection.oauthUnscored ?? []),
   );
   if (scored) unscored.delete(id);
   else unscored.add(id);
   // Nothing left counting: the flow would run for no score, so leave it out.
-  if (OAUTH_CATALOG.every((entry) => unscored.has(entry.id))) {
+  if (OAUTH_SCORABLE_CATALOG.every((entry) => unscored.has(entry.id))) {
     return withOAuthSuite(selection, false);
   }
   const next: ConformanceSelection = { ...selection, oauth: true };
@@ -207,8 +208,10 @@ export function ConformanceCheckPicker({
   showAdvice = false,
   renderCheckExtra,
   renderSuiteExtra,
+  renderOAuthCheckExtra,
   checkInputStatus,
   checkNotApplicable,
+  allowMissingDeselect,
   inputsSettling = false,
 }: {
   versionPin: ProtocolVersionPin;
@@ -234,11 +237,15 @@ export function ConformanceCheckPicker({
     opened: boolean,
   ) => ReactNode;
   renderSuiteExtra?: (suite: CheckSuite) => ReactNode;
+  /** What an OAuth check shows under it: the inputs it reads, if any. */
+  renderOAuthCheckExtra?: (checkId: string, opened: boolean) => ReactNode;
   /** Whether a check that needs an input (a tool to call) has it. */
   checkInputStatus?: (
     suite: CheckSuite,
     checkId: string,
   ) => "missing" | "set" | undefined;
+  /** Whether a picked check missing input can be deselected from its row. */
+  allowMissingDeselect?: (suite: CheckSuite, checkId: string) => boolean;
   /**
    * Why a check has nothing to test on this server, if so. The row is shaded
    * with the reason as a tooltip; it stays picked, so it runs once it applies.
@@ -368,6 +375,11 @@ export function ConformanceCheckPicker({
               }}
               isPicked={(id) => picked.has(id)}
               needsInput={(id) => inputStatus?.(id) === "missing"}
+              allowMissingDeselect={
+                allowMissingDeselect
+                  ? (id) => allowMissingDeselect(suite, id)
+                  : undefined
+              }
               onCheckChange={(id, value) =>
                 onChange(withPicked(selection, suite, catalog, [id], value))
               }
@@ -390,7 +402,8 @@ export function ConformanceCheckPicker({
         <SuiteChecks
           title={SUITE_COPY.oauth.title}
           description={SUITE_COPY.oauth.description}
-          catalog={OAUTH_CATALOG}
+          catalog={OAUTH_SCORABLE_CATALOG}
+          unscoredCatalog={OAUTH_UNSCORED_CATALOG}
           countLabel={countLabel}
           defaultOpen={defaultOpen}
           onSuiteChange={(value) =>
@@ -403,6 +416,11 @@ export function ConformanceCheckPicker({
             onChange(withOAuthStep(selection, id, value))
           }
           listNote=". They run together as one sign-in flow, so an unchecked check still runs but does not count toward the score."
+          renderExtra={
+            renderOAuthCheckExtra
+              ? (entry, opened) => renderOAuthCheckExtra(entry.id, opened)
+              : undefined
+          }
           advice={oauthAdvice.prop}
         />
       </div>
@@ -419,11 +437,13 @@ function SuiteChecks({
   title,
   description,
   catalog,
+  unscoredCatalog,
   countLabel,
   defaultOpen,
   onSuiteChange,
   isPicked,
   needsInput,
+  allowMissingDeselect,
   onCheckChange,
   listNote = ".",
   suiteExtra,
@@ -437,12 +457,14 @@ function SuiteChecks({
   title: string;
   description: string;
   catalog: CatalogEntry[];
+  unscoredCatalog?: CatalogEntry[];
   countLabel: (picked: number, total: number) => string;
   defaultOpen: boolean;
   onSuiteChange: (picked: boolean) => void;
   isPicked?: (id: string) => boolean;
   /** A check or advice still missing its input, so it will not run. */
   needsInput?: (id: string) => boolean;
+  allowMissingDeselect?: (id: string) => boolean;
   onCheckChange?: (id: string, picked: boolean) => void;
   listNote?: string;
   suiteExtra?: ReactNode;
@@ -470,12 +492,15 @@ function SuiteChecks({
   const missing = (id: string) => Boolean(needsInput?.(id));
   const picked = (id: string) => Boolean(isPicked?.(id));
   // A picked check missing its input shows unchecked and is locked until the
-  // input is set. Unpicked, its box still works, so it can be opted in; its
-  // tool field shows once picked, or while its row is open.
+  // input is set, unless the caller lets it be deselected from the row.
   const shownPicked = (isRowPicked?: (id: string) => boolean) =>
-    isRowPicked && ((id: string) => isRowPicked(id) && !missing(id));
+    isRowPicked &&
+    ((id: string) =>
+      isRowPicked(id) && (!missing(id) || Boolean(allowMissingDeselect?.(id))));
   const lockedIn = (isRowPicked?: (id: string) => boolean) => (id: string) =>
-    Boolean(isRowPicked?.(id)) && missing(id);
+    Boolean(isRowPicked?.(id)) &&
+    missing(id) &&
+    !allowMissingDeselect?.(id);
   const pickedCount = catalog.filter(
     (entry) => picked(entry.id) && !missing(entry.id),
   ).length;
@@ -572,6 +597,14 @@ function SuiteChecks({
             renderTag={renderTag}
             notApplicableReason={notApplicableReason}
           />
+          {unscoredCatalog?.length ? (
+            <div className="border-t border-border/60">
+              <CatalogList
+                catalog={unscoredCatalog}
+                heading="Runs with OAuth without counting toward the score."
+              />
+            </div>
+          ) : null}
           {advice ? (
             <div className="border-t border-border/60">
               <CatalogList
