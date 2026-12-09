@@ -95,7 +95,7 @@ import { useConformanceRun } from "@/hooks/use-conformance-run";
 import { checkConformanceConnection } from "@/lib/apis/conformance-connection-api";
 import { toast } from "@/lib/toast";
 import { MCP_TASKS_CHECK_IDS, TASKS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
-import { OAUTH_CATALOG } from "../conformance-catalogs";
+import { oauthCatalog } from "../conformance-catalogs";
 import { ConformanceTab } from "../ConformanceTab";
 import { useConformanceRunRequest } from "../conformance-run-request";
 import {
@@ -2098,10 +2098,15 @@ describe("ConformanceTab", () => {
     expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
   });
 
-  it("runs an unchecked OAuth check but leaves it out of the score", async () => {
-    const left = OAUTH_CATALOG[0]!;
+  // S091's check is in the main list, so the new-checks flag does not change it.
+  it.each([
+    ["off", false],
+    ["on", true],
+  ])("runs an unchecked OAuth check but leaves it out of the score, with the new-checks flag %s", async (_label, newChecks) => {
+    if (newChecks) enabledFlags.add("conformance-new-checks");
+    const left = oauthCatalog()[0]!;
     const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
-    const pending = OAUTH_CATALOG.find((entry) =>
+    const pending = oauthCatalog().find((entry) =>
       entry.id === "oauth_authorization_response_single_code"
     )!;
     setupSuccessfulRunMocks({
@@ -2162,7 +2167,7 @@ describe("ConformanceTab", () => {
     );
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     await continueSetup();
-    const scorableCount = OAUTH_CATALOG.filter((entry) => !entry.alwaysUnscored).length;
+    const scorableCount = oauthCatalog().filter((entry) => !entry.alwaysUnscored).length;
     expect(screen.getByRole("button", {
       name: new RegExp(`^OAuth.*${scorableCount}/${scorableCount} checks selected$`),
     })).toBeInTheDocument();
@@ -5756,6 +5761,136 @@ describe("ConformanceTab", () => {
     expect(scoredRow).not.toHaveTextContent("unscored");
     fireEvent.click(scoredRow!);
     expect(screen.getByText("pong missing")).toHaveClass("text-red-600");
+  });
+
+  it("badges a suite whose only finished check is unscored as unscored, not incomplete", async () => {
+    setupSuccessfulRunMocks({
+      protocol: createProtocolResult({
+        passed: false,
+        outcome: "incomplete",
+        checks: [
+          {
+            id: "wire-schema-valid",
+            category: "protocol",
+            title: "Wire schema is valid",
+            description: "Schema check.",
+            status: "passed",
+            durationMs: 1,
+          },
+        ],
+        profile: {
+          profileId: "mcp-protocol",
+          profileVersion: "1",
+          manifestDigest: "digest",
+          checkerVersion: "1",
+          pendingCheckIds: ["wire-schema-valid"],
+        },
+      }),
+    });
+
+    render(<ConformanceTab server={createHttpServer()} />);
+    await runToCompletion();
+
+    const header = suiteHeader("protocol");
+    expect(within(header).getByText("UNSCORED")).toBeDefined();
+    expect(within(header).queryByText("INCOMPLETE")).toBeNull();
+  });
+
+  it.each([
+    [
+      "a 401",
+      { authorizationRequired: true, statusCode: 401 },
+      "Incomplete. 1 check could not run because sign-in failed. Reconnect the server and run again.",
+    ],
+    [
+      "a timeout",
+      { timedOut: true, timeoutMs: 30000 },
+      "Incomplete. 1 check could not run because the server did not answer in time. 1 more could not run.",
+    ],
+  ])(
+    "reads a run of only unscored checks as incomplete when %s stopped one",
+    async (_cause, details, verdict) => {
+      const unscored = (id: string, more: object) => ({
+        id,
+        category: "protocol" as const,
+        title: id,
+        description: "Unscored check.",
+        durationMs: 0,
+        ...more,
+      });
+      const stopped = { status: "skipped", skipReason: "could-not-run" };
+      setupSuccessfulRunMocks({
+        protocol: createProtocolResult({
+          passed: false,
+          outcome: "incomplete",
+          checks: [
+            unscored("wire-schema-valid", { status: "passed" }),
+            unscored("unscored-stopped", { ...stopped, details }),
+            ...("timedOut" in details
+              ? [unscored("unscored-unrun", stopped)]
+              : []),
+          ] as MCPConformanceResult["checks"],
+          profile: {
+            profileId: "mcp-protocol",
+            profileVersion: "1",
+            manifestDigest: "digest",
+            checkerVersion: "1",
+            pendingCheckIds: [
+              "wire-schema-valid",
+              "unscored-stopped",
+              "unscored-unrun",
+            ],
+          },
+        }),
+      });
+
+      render(<ConformanceTab server={createHttpServer()} />);
+      await runToCompletion();
+
+      expect(screen.getByText(verdict)).toBeDefined();
+      expect(screen.queryByText(/^Finished\./)).toBeNull();
+      const header = suiteHeader("protocol");
+      expect(within(header).getByText("INCOMPLETE")).toBeDefined();
+      expect(within(header).queryByText("UNSCORED")).toBeNull();
+    },
+  );
+
+  it("reads a run of only unscored checks as finished when each passed or failed", async () => {
+    const unscored = (id: string, status: "passed" | "failed") => ({
+      id,
+      category: "protocol" as const,
+      title: id,
+      description: "Unscored check.",
+      status,
+      durationMs: 1,
+    });
+    setupSuccessfulRunMocks({
+      protocol: createProtocolResult({
+        passed: false,
+        outcome: "incomplete",
+        checks: [
+          unscored("wire-schema-valid", "passed"),
+          unscored("unscored-failed", "failed"),
+        ] as MCPConformanceResult["checks"],
+        profile: {
+          profileId: "mcp-protocol",
+          profileVersion: "1",
+          manifestDigest: "digest",
+          checkerVersion: "1",
+          pendingCheckIds: ["wire-schema-valid", "unscored-failed"],
+        },
+      }),
+    });
+
+    render(<ConformanceTab server={createHttpServer()} />);
+    await runToCompletion();
+
+    expect(
+      screen.getByText(
+        "Finished. No check in this run is scored.",
+      ),
+    ).toBeDefined();
+    expect(within(suiteHeader("protocol")).getByText("UNSCORED")).toBeDefined();
   });
 
   it("badges an incomplete tasks run distinctly from a passing one", async () => {
