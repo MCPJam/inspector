@@ -5734,7 +5734,14 @@ export function TestTemplateEditor({
                       availableTools={assertableTools}
                       suiteServers={effectiveSuiteServers}
                       projectServers={projectServers}
-                      isNegativeTest={currentTestCase.isNegativeTest}
+                      isNegativeTest={
+                        hasUnsavedChanges
+                          ? workspaceIsNegative
+                          : currentTestCase.isNegativeTest
+                      }
+                      query={
+                        hasUnsavedChanges ? undefined : currentTestCase.query
+                      }
                       toolsChoice={simpleToolsChoice}
                       onToolsChoiceChange={setSimpleToolsChoice}
                       stashedTools={simpleStashedTools}

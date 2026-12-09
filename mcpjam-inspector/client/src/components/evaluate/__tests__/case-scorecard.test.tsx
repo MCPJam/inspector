@@ -368,6 +368,31 @@ describe("CaseScorecard — the judge", () => {
     expect(screen.queryByTestId("case-judge-rubric-hint")).toBeNull();
   });
 
+  it.each([
+    ["a saved negative flag", { isNegativeTest: true }],
+    ["a saved request", { query: "Show the order dashboard" }],
+  ])("grades a pinned tool call with %s, as Run Setup does", (_, saved) => {
+    renderCard({
+      input: {
+        ...baseInput,
+        ...saved,
+        steps: [
+          {
+            id: "echo",
+            kind: "toolCall",
+            serverName: "Fixture",
+            toolName: "echo",
+            arguments: {},
+          },
+        ],
+      },
+    });
+    expect(screen.getByTestId("case-judge-block")).toHaveAttribute(
+      "data-runs",
+      "yes",
+    );
+  });
+
   it("says what the judge will grade against, and what it will use", () => {
     renderCard();
     expect(screen.getByTestId("case-judge-rubric-hint")).toHaveAttribute(

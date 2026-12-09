@@ -6,7 +6,7 @@
 import { getEffectiveSuiteServers } from "@/components/evals/helpers";
 import { stripTimestampSuffix } from "@/components/evals/suite-overview-presentation";
 import { authorablePredicateKinds } from "@/components/evals/suite-scorer-table-model";
-import type { EvalSuite } from "@/components/evals/types";
+import type { EvalCase, EvalSuite } from "@/components/evals/types";
 import type { SuiteCapabilities } from "@/hooks/use-suite-capabilities";
 import type { Predicate } from "@/shared/eval-matching";
 import {
@@ -23,6 +23,7 @@ export function caseStepsScorecard(
   draft: CaseStepsDraft,
   suite: EvalSuite,
   judgePolicy: JudgePolicy,
+  saved?: Pick<EvalCase, "query" | "isNegativeTest">,
 ): CaseScorecard {
   return buildCaseScorecard({
     steps: draft.steps,
@@ -34,6 +35,8 @@ export function caseStepsScorecard(
     suiteDefaultPredicates: (suite.defaultPredicates ?? []) as Predicate[],
     suppressedSuiteStandardCheckIds: draft.suppressedSuiteStandardCheckIds,
     expectedOutput: draft.expectedOutput,
+    query: saved?.query,
+    isNegativeTest: saved?.isNegativeTest,
     judgeConfigOverride: draft.judgeConfigOverride,
     suiteJudgeConfig: suite.judgeConfig,
     judgePolicy,

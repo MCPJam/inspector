@@ -123,7 +123,10 @@ export type CaseSpineProps = {
   onRetryTools?: () => void;
   suiteServers?: string[];
   projectServers?: RemoteServer[];
+  /** The negative flag Run Setup grades by; also seeds the tools question. */
   isNegativeTest?: boolean;
+  /** The saved case's stored request, which Run Setup grades. */
+  query?: string;
   toolsChoice?: ToolsChoice;
   onToolsChoiceChange?: (next: ToolsChoice) => void;
   stashedTools?: SimpleCaseTool[];
@@ -183,6 +186,7 @@ export function CaseSpine({
   suiteServers = [],
   projectServers,
   isNegativeTest,
+  query,
   toolsChoice: controlledToolsChoice,
   onToolsChoiceChange,
   stashedTools: controlledStashedTools,
@@ -319,6 +323,8 @@ export function CaseSpine({
         suppressedSuiteStandardCheckIds,
         snapshotPredicates,
         expectedOutput,
+        query,
+        isNegativeTest,
         judgeConfigOverride,
         suiteJudgeConfig,
         judgePolicy: capabilities?.judges?.goalCompletion.policy,
@@ -336,6 +342,8 @@ export function CaseSpine({
       suppressedSuiteStandardCheckIds,
       snapshotPredicates,
       expectedOutput,
+      query,
+      isNegativeTest,
       judgeConfigOverride,
       capabilities?.judges?.goalCompletion.policy,
       suiteJudgeConfig,

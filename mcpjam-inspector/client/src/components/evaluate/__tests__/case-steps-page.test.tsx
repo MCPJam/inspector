@@ -293,6 +293,31 @@ describe("CaseStepsPage", () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
+  it("grades a saved render case by its stored request, as Run Setup does", async () => {
+    state.cases = [
+      {
+        ...storedCase,
+        query: "Show the order dashboard",
+        expectedOutput: "",
+        steps: [
+          {
+            id: "call",
+            kind: "toolCall",
+            serverName: "Fixture",
+            toolName: "echo",
+            arguments: {},
+          },
+        ],
+      },
+    ];
+    renderPage();
+    await screen.findByRole("textbox", { name: "Expected outcome" });
+    expect(
+      screen.getByText(/the judge grades it after the run/i),
+    ).toBeVisible();
+    expect(screen.queryByText(/no AI grading/i)).toBeNull();
+  });
+
   it.each([
     ["out of credits", { runOutOfCreditsReason: () => "Out of credits." }],
     ["a step to fix", {}],

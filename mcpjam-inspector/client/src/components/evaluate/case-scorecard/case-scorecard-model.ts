@@ -393,6 +393,13 @@ export type CaseScorecardInput = {
    */
   snapshotPredicates?: Predicate[];
   expectedOutput?: string;
+  /**
+   * The saved case's stored request and negative flag. Run Setup grades a
+   * saved case by these, so the judge row reads them too; a draft's save
+   * re-derives both from its steps.
+   */
+  query?: string;
+  isNegativeTest?: boolean;
   judgeConfigOverride?: EvalJudgeConfigOverride;
   suiteJudgeConfig?: EvalJudgeConfig;
   judgePolicy?: GoalJudgePolicy;
