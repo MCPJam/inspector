@@ -67,6 +67,8 @@ export interface McpjamAgentHeroProps {
    * or `projectId`.
    */
   ready?: boolean;
+  /** Project new chats belong to. The recent pill only offers this project's chats. */
+  projectId?: string | null;
   className?: string;
 }
 
@@ -76,6 +78,7 @@ export function McpjamAgentHero({
   onResumeSession,
   suggestedPrompts = DEFAULT_SUGGESTED_PROMPTS,
   ready = true,
+  projectId,
   className,
 }: McpjamAgentHeroProps) {
   const [value, setValue] = useState("");
@@ -102,8 +105,14 @@ export function McpjamAgentHero({
   }, [ready]);
 
   const latestRecent = useMemo<RecentMcpjamAgentSession | undefined>(
-    () => recentSessions[0],
-    [recentSessions]
+    () =>
+      projectId
+        ? recentSessions.find(
+            // Eval chats only open inside Evaluate, so the pill skips them.
+            (s) => s.projectId === projectId && !s.id.startsWith("eval-")
+          )
+        : undefined,
+    [recentSessions, projectId]
   );
 
   const handleSubmit = useCallback(
@@ -120,6 +129,7 @@ export function McpjamAgentHero({
         id: sessionId,
         title,
         ts: Date.now(),
+        ...(projectId ? { projectId } : {}),
       });
       track("mcpjam_agent_submit", {
         location: "mcpjam_agent_hero",
@@ -130,7 +140,7 @@ export function McpjamAgentHero({
       setValue("");
       onSessionStart(sessionId, trimmed);
     },
-    [onSessionStart, ready, surface]
+    [onSessionStart, projectId, ready, surface]
   );
 
   const onSuggestedClick = useCallback(

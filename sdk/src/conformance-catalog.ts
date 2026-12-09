@@ -266,6 +266,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-base64-decoded": {
+    title: "Base64 Mcp-Param Header Decoded",
+    description:
+      "A Base64 Mcp-Param header (=?base64?…?=) is decoded before the server compares it with the body, so a correctly encoded value is accepted.",
+  },
+  "modern-param-header-mismatch": {
+    title: "Mcp-Param Header Mismatch",
+    description:
+      "An Mcp-Param header disagreeing with the body argument is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
   "modern-param-header-missing-rejected": {
     title: "Missing Mcp-Param Header Rejected",
     description:
@@ -315,6 +325,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Input Requests Known Kinds",
     description:
       "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
+  },
+  "modern-server-requests-use-mrtr": {
+    title: "Server Asks For Input Inside Its Answer",
+    description:
+      "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
+  "modern-input-request-keys-unique": {
+    title: "Input Request Keys Are Unique",
+    description:
+      "When a tool needs input, each question in the server's input_required answer has its own key, never one used twice.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",

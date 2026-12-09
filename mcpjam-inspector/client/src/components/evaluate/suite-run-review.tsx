@@ -1,6 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { convexErrMessage } from "@/lib/convex-error";
-import { runsOnMcpjamInstead, suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
+import {
+  launchReasonOf,
+  runsOnMcpjamInstead,
+  suiteOnMcpjamUrl,
+} from "@/lib/eval-launch-reason";
 import {
   aiLaunchRefusalOf,
   type AiLaunchProblem,
@@ -41,7 +45,10 @@ import {
 import type { CaseLaunchTarget } from "./case-workspace/pending-case-launches";
 import { reasoningEffortLabel } from "@/components/effort/effort-control";
 import { RunsAsLine } from "./suite-runs-as";
-import { scopeAccountPreflight } from "./suite-run-account-preflight";
+import {
+  MockSignInPreflightNotice,
+  scopeAccountPreflight,
+} from "./suite-run-account-preflight";
 import { ServerLabel } from "../evals/account-picker";
 import { SharedServerAccountRows } from "../evals/shared-account-pickers";
 import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
@@ -230,6 +237,16 @@ export function SuiteRunReviewContent({
   const modeOption = mode === "frozen" ? { mode } : {};
   const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // A refused sign-in to a mock shows as a notice with its fix, not as `error`.
+  const [mockSignIn, setMockSignIn] = useState<Omit<
+    Parameters<typeof MockSignInPreflightNotice>[0],
+    "disabled" | "realServerId"
+  > | null>(null);
+  const showFailure = (message: string, failure: unknown) => {
+    const refusal = launchReasonOf(failure).mockSignIn;
+    setMockSignIn(refusal ? { refusal, message } : null);
+    setError(refusal ? null : message);
+  };
   // The backend's launch refusal under the org's AI key policy lists every
   // dependency that can't run on the organization's providers.
   const [launchProblems, setLaunchProblems] = useState<AiLaunchProblem[]>([]);
@@ -239,6 +256,7 @@ export function SuiteRunReviewContent({
   // fresh try.
   useEffect(() => {
     setError(null);
+    setMockSignIn(null);
     setLaunchProblems([]);
     setCloudOnly(false);
   }, [iterations, selected, runAccounts, mode, matrix?.signature]);
@@ -319,8 +337,9 @@ export function SuiteRunReviewContent({
           modeOption,
         );
       } catch (failure) {
-        setError(
+        showFailure(
           convexErrMessage(failure, "Could not prepare this run. Try again."),
+          failure,
         );
       } finally {
         lock.current = false;
@@ -329,6 +348,7 @@ export function SuiteRunReviewContent({
     }
     setStarting(true);
     setError(null);
+    setMockSignIn(null);
     setLaunchProblems([]);
     setCloudOnly(false);
     try {
@@ -358,9 +378,10 @@ export function SuiteRunReviewContent({
       setLaunchProblems(refusal?.problems ?? []);
       // A suite only MCPJam's runners can run: link to it there.
       setCloudOnly(runsOnMcpjamInstead(failure));
-      setError(
+      showFailure(
         refusal?.message ??
           convexErrMessage(failure, "Could not start this run. Try again."),
+        failure,
       );
     } finally {
       lock.current = false;
@@ -534,6 +555,15 @@ export function SuiteRunReviewContent({
               }
             />
           )}
+          {mockSignIn ? (
+            <MockSignInPreflightNotice
+              {...mockSignIn}
+              realServerId={scopedPreflight?.realServerOf?.(
+                mockSignIn.refusal.mockId,
+              )}
+              disabled={starting}
+            />
+          ) : null}
           <RunIterationControl
             value={iterations}
             onChange={setIterations}

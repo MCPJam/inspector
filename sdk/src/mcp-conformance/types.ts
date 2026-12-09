@@ -100,6 +100,8 @@ export const MCP_CHECK_IDS = [
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
+  "modern-param-header-mismatch",
+  "modern-param-header-base64-decoded",
   "modern-param-header-missing-rejected",
   "modern-param-header-not-expected-when-absent",
   "progress-values-increase",
@@ -113,6 +115,8 @@ export const MCP_CHECK_IDS = [
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
   "modern-input-requests-known-kinds",
+  "modern-server-requests-use-mrtr",
+  "modern-input-request-keys-unique",
   "modern-removed-methods-not-found",
   "modern-resource-not-found-invalid-params",
   // SEP-2164's other half: the right error CODE and a non-ambiguous answer are
@@ -272,6 +276,22 @@ export interface MCPConformanceConfig {
    */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /**
+   * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
+   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   */
+  serverRequestsProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
+   * Tool for S500 (`modern-input-request-keys-unique`); absent ⇒ use
+   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   */
+  inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
    * Same shape and the same opt-in rules. Absent ⇒ the advice uses `logProbe`.
@@ -360,6 +380,16 @@ export interface NormalizedMCPConformanceConfig {
   absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
+  serverRequestsProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /** See {@link MCPConformanceConfig.inputRequestKeysProbe}. */
+  inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;
