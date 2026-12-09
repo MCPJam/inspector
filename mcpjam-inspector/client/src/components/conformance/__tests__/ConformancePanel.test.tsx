@@ -2101,6 +2101,9 @@ describe("ConformanceTab", () => {
   it("runs an unchecked OAuth check but leaves it out of the score", async () => {
     const left = OAUTH_CATALOG[0]!;
     const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
+    const pending = OAUTH_CATALOG.find((entry) =>
+      entry.id === "oauth_authorization_response_single_code"
+    )!;
     setupSuccessfulRunMocks({
       oauth: createOAuthResult({
         passed: false,
@@ -2135,6 +2138,15 @@ describe("ConformanceTab", () => {
             logs: [],
             httpAttempts: [],
           },
+          {
+            step: "oauth_authorization_response_single_code",
+            title: pending.title,
+            summary: "…",
+            status: "failed",
+            durationMs: 1,
+            logs: [],
+            httpAttempts: [],
+          },
         ],
       }),
     });
@@ -2150,6 +2162,10 @@ describe("ConformanceTab", () => {
     );
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     await continueSetup();
+    const scorableCount = OAUTH_CATALOG.filter((entry) => !entry.alwaysUnscored).length;
+    expect(screen.getByRole("button", {
+      name: new RegExp(`^OAuth.*${scorableCount}/${scorableCount} checks selected$`),
+    })).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: /^OAuth.*checks selected$/ }),
     );
@@ -2160,6 +2176,7 @@ describe("ConformanceTab", () => {
     expect(
       screen.queryByRole("checkbox", { name: `Run ${httpsTitle}` }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: `Run ${pending.title}` })).toBeNull();
     fireEvent.click(
       screen.getByRole("checkbox", { name: `Run ${left.title}` }),
     );
@@ -2184,6 +2201,8 @@ describe("ConformanceTab", () => {
     expect(screen.getByText("metadata URL must use HTTPS")).toHaveClass(
       "text-muted-foreground",
     );
+    const pendingRow = screen.getByText(pending.title).closest("button")!;
+    expect(within(pendingRow).getByText("unscored")).toBeInTheDocument();
     const row = screen.getByText(left.title).closest("button")!;
     expect(within(row).getByText("unscored")).toBeInTheDocument();
     // Its failure is reported, not counted: grey, not red. It shows once open.

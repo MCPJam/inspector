@@ -36,6 +36,7 @@ export type OAuthConformanceCheckId =
   | typeof OAUTH_TOKEN_VALIDATION_CHECK_ID
   | "oauth_invalid_redirect"
   | "oauth_token_format"
+  | "oauth_authorization_response_single_code"
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
@@ -131,6 +132,12 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     teachableMoments: [
       "Token responses should include a usable bearer token, token type, and expiration metadata.",
     ],
+  },
+  oauth_authorization_response_single_code: {
+    title: "OAuth Check: One Authorization Code",
+    alwaysUnscored: true,
+    summary: "Check that the OAuth callback does not repeat the code parameter.",
+    teachableMoments: [],
   },
   oauth_unauthenticated_challenge: {
     title: "OAuth Check: Unauthenticated Request Challenge",
