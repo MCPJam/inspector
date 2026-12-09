@@ -627,6 +627,7 @@ export function useAppState({
     activeProjectServersFlat: projectState.activeProjectServersFlat,
     activeMcpProfile: activeHost?.mcpProfile,
     activeHostConfig: activeHost,
+    activeHostId: selectedHost?.hostId,
     requestSignIn,
     logger,
   });
