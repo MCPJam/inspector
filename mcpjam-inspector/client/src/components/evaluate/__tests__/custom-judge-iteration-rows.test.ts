@@ -68,6 +68,43 @@ function savedVerdict(judge: Record<string, unknown>) {
 }
 
 describe("custom judge rows on an iteration", () => {
+  it("shows a cap refusal and labels the prior score without showing it as current", () => {
+    const [row] = customJudgeIterationRows(
+      iteration({
+        ...projected(0.9, "Old projected reason"),
+        customJudgesVerdict: savedVerdict({ status: "error" }),
+        customJudgesRetryRefusal: {
+          code: "custom_judge_cap_reached",
+          judgeIds: [answersId],
+          priorVerdict: savedVerdict({ status: "scored", value: 0.9 }),
+        },
+      }),
+    );
+    expect(row?.result).toEqual({
+      state: "error",
+      source: "modelVerdict",
+      reason: expect.stringMatching(/spending limit.*\nPrior score: 0\.90\./),
+    });
+  });
+
+  it("labels a verified reused result as such", () => {
+    const [row] = customJudgeIterationRows(
+      iteration({
+        ...projected(0.9, "Projected reason"),
+        customJudgesVerdict: savedVerdict({
+          status: "scored",
+          value: 0.9,
+          reusedFromJobId: "original-job",
+        }),
+      }),
+    );
+    expect(row?.result).toMatchObject({
+      state: "passed",
+      value: 0.9,
+      reason: "Reused prior result.\nProjected reason",
+    });
+  });
+
   it("shows the projected row over the saved verdict, with the verdict's origin", () => {
     const rows = customJudgeIterationRows(
       iteration({
@@ -262,5 +299,31 @@ describe("custom judge rows on an iteration", () => {
     expect(
       hostedCustomJudgeScorerIds(projected(0.9, "Projected")),
     ).toEqual(new Set([`judge:custom:${answersId}`]));
+  });
+
+  it("hides only refused platform judges from Score rows", () => {
+    const adjacent: ScoreDefinition = {
+      ...answersDefinition,
+      scorerId: "judge:custom:other",
+    };
+    const explicit: ScoreDefinition = {
+      ...answersDefinition,
+      scorerId: "judge:custom:sdk",
+      idSource: "explicit",
+    };
+    const metadata = {
+      evaluationConfig: buildEvaluationConfigSnapshot([
+        answersDefinition,
+        adjacent,
+        explicit,
+      ]),
+      customJudgesRetryRefusal: {
+        code: "custom_judge_cap_reached",
+        judgeIds: [answersId, "sdk"],
+      },
+    };
+    expect(hostedCustomJudgeScorerIds(metadata, "refused")).toEqual(
+      new Set([answersDefinition.scorerId]),
+    );
   });
 });

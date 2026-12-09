@@ -84,6 +84,29 @@ const baseProps = {
 };
 
 describe("GoalCompletionCard", () => {
+  it("retries a refused custom judge with the run's existing settings", async () => {
+    const onRun = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        iterations={[makeIteration({
+          metadata: {
+            customJudgesRetryRefusal: {
+              code: "score_lookup_failed",
+              judgeIds: ["custom"],
+            },
+          },
+        })]}
+        onRun={onRun}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Retry unfinished judges" }));
+
+    expect(onRun).toHaveBeenCalledExactlyOnceWith({ scope: "failed" }, true);
+  });
+
   it("offers a Run judge control before any run", () => {
     render(<GoalCompletionCard {...baseProps} onRun={vi.fn()} />);
     expect(screen.getByText("LLM as Judge")).toBeInTheDocument();

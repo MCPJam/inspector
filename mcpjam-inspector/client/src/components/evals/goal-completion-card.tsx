@@ -3,6 +3,7 @@ import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
 import { cn } from "@/lib/utils";
+import { readCustomJudgeRetryRefusal } from "./custom-judge-retry-refusal";
 import type { ModelDefinition } from "@/shared/types";
 import type { EvalIteration, EvalJudgeConfig, EvalSuiteRun } from "./types";
 import type { GoalCompletionRequestArgs } from "./use-goal-completion";
@@ -88,6 +89,9 @@ export function GoalCompletionCard({
   onAddProvider,
 }: GoalCompletionCardProps) {
   const completedRun = run.status === "completed";
+  const hasUnfinishedCustomJudges = iterations.some((iteration) =>
+    readCustomJudgeRetryRefusal(iteration.metadata),
+  );
 
   // Seed inputs from (in order): persisted run override → suite snapshot →
   // managed defaults. This way reopening a run with an override pre-populates
@@ -315,17 +319,21 @@ export function GoalCompletionCard({
             {headerSubtitle}
           </span>
         </div>
-        {error || failedGeneration ? (
+        {hasUnfinishedCustomJudges || error || failedGeneration ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="h-7 gap-1 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => handleRun(true)}
+            onClick={() =>
+              hasUnfinishedCustomJudges
+                ? onRun({ scope: "failed" }, true)
+                : handleRun(true)
+            }
             disabled={!completedRun || inFlight || judgeUnset}
           >
             <RotateCw className="h-3 w-3" />
-            Retry
+            {hasUnfinishedCustomJudges ? "Retry unfinished judges" : "Retry"}
           </Button>
         ) : null}
       </header>

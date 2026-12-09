@@ -1130,11 +1130,12 @@ export function IterationDetails({
   // render evidence the score rows do not, and an SDK run that predates
   // scoring has predicates and no scores at all.
   const scoresSection = (() => {
-    const hidden = evaluatorLibraryEnabled
-      ? null
-      : hostedCustomJudgeScorerIds(iteration.metadata);
+    const hidden = hostedCustomJudgeScorerIds(
+      iteration.metadata,
+      evaluatorLibraryEnabled ? "refused" : "all",
+    );
     const scores = parseIterationScores(iteration.metadata)?.filter(
-      ({ scorerId }) => !hidden?.has(scorerId),
+      ({ scorerId }) => !hidden.has(scorerId),
     );
     const integrity = parseScoreIntegrity(iteration.metadata);
     // Rendered when there are scores OR when the backend flagged a downgrade.
