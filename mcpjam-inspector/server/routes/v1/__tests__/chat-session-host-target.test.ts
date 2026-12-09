@@ -2483,6 +2483,33 @@ describe("environment-normalized API compatibility", () => {
     }
   });
 
+  it("names the rule a refused send broke", async () => {
+    const rejected = vi.spyOn(chatSendTelemetry, "markChatSendRejected");
+    const schema = vi.spyOn(chatSendTelemetry, "markChatSendSchemaRejected");
+    const thrown = vi.spyOn(chatSendTelemetry, "markThrownChatSendRejection");
+    try {
+      const { projectId: _omitted, ...noTarget } = firstTurn();
+      expect((await turn({ ...noTarget, projectId: PROJECT })).status).toBe(400);
+      expect(rejected).toHaveBeenCalledWith(expect.anything(), "first_turn_target_required");
+
+      expect((await turn({ ...firstTurn({ serverIds: [] }), message: "" })).status).toBe(400);
+      expect(schema).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ message: "" }),
+      );
+
+      const { projectId: _project, ...noProject } = firstTurn({ serverIds: [] });
+      expect((await turn(noProject)).status).toBe(400);
+      expect(rejected).toHaveBeenCalledWith(expect.anything(), "project_required");
+      expect(thrown).toHaveBeenCalled();
+    } finally {
+      rejected.mockRestore();
+      schema.mockRestore();
+      thrown.mockRestore();
+    }
+  });
+
   it("refuses an older backend before selecting a runtime", async () => {
     backend.chatEnvironments = false;
     const response = await turn(firstTurn({ serverIds: ["srv_1"] }));

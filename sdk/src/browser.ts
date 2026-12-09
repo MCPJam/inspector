@@ -904,6 +904,7 @@ export {
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
+  RETIRED_MCP_READINESS_IDS,
 } from "./mcp-conformance/types.js";
 export type {
   MCPCheckEra,
@@ -1101,6 +1102,7 @@ export {
   scanXMcpHeaderDeclarations,
   stripXMcpHeaderAnnotations,
 } from "./mcp-client-manager/mcp-header-mirror.js";
+export { absentParamHeaderDeclarations } from "./conformance-absent-param-header.js";
 export type {
   DecodedMcpHeaderValue,
   McpHeaderAssessment,

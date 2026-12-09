@@ -205,7 +205,7 @@ export function TraceViewModeTabs({
         onSelectBrowser?.();
       }}
       className={tabClass(browserActive)}
-      title="Replay the recorded app interactions — video, filmstrip & render checks"
+      title="Replay the recorded app interactions with video, a filmstrip, and render checks"
       data-testid="trace-viewer-browser-tab"
     >
       <Monitor className={iconClassName} />

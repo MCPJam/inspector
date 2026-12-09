@@ -298,6 +298,44 @@ describe("eval-edit operation execution", () => {
     expect(patch?.body).toEqual({ import: null });
   });
 
+  it("carries failOnToolError through create_eval_case, create_eval_cases and update_eval_case", async () => {
+    const { client, calls } = makeClient();
+    const steps = [{ id: "s1", kind: "prompt" as const, prompt: "hi" }];
+    await createEvalCaseOperation.execute(
+      createEvalCaseOperation.inputSchema.parse({
+        suite: "s1",
+        title: "Recovers",
+        steps,
+        failOnToolError: false,
+      }),
+      { client }
+    );
+    await createEvalCasesOperation.execute(
+      createEvalCasesOperation.inputSchema.parse({
+        suite: "s1",
+        cases: [{ title: "Recovers", steps, failOnToolError: false }],
+      }),
+      { client }
+    );
+    await updateEvalCaseOperation.execute(
+      { suite: "s1", case: "c2", failOnToolError: true },
+      { client }
+    );
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts[0]?.body?.failOnToolError).toBe(false);
+    expect(posts[1]?.body?.cases?.[0]?.failOnToolError).toBe(false);
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      failOnToolError: true,
+    });
+    expect(
+      createEvalCaseOperation.inputSchema.safeParse({
+        suite: "s1",
+        title: "x",
+        failOnToolError: "false",
+      }).success
+    ).toBe(false);
+  });
+
   it("carries a case's replies to a server's question on create and update, null clearing them", async () => {
     const { client, calls } = makeClient();
     const inputAnswers = [
