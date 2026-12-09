@@ -235,34 +235,38 @@ describe("EvalModelChoices — organization requires its own keys", () => {
     });
   });
 
-  it("tracks the model chosen for Client default even when it is already a target", async () => {
-    const value = { includeClientDefaults: true, explicitTargets: [orgSonnet] };
-    const onChange = vi.fn();
-    render(
-      <EvalModelChoices
-        harnessTargets={[]}
-        inheritedModel={null}
-        value={value}
-        onChange={(next, edit) =>
-          onChange(replaceRunModelSelection(value, next, edit))
-        }
-        disabled={false}
-        testId="choices"
-        availableModels={ORG_MODELS}
-        requireOrgKeys
-      />,
-    );
-    const user = userEvent.setup();
-    await user.click(
-      screen.getByRole("button", { name: "Choose an organization model" }),
-    );
-    await user.click(screen.getByRole("option", { name: /Claude Sonnet 4\.5/ }));
-    expect(onChange).toHaveBeenLastCalledWith({
-      includeClientDefaults: false,
-      explicitTargets: [orgSonnet],
-      inheritedReplacementKey: modelTargetKey(orgSonnet),
-    });
-  });
+  it.each(["claude-sonnet-4-5", orgSonnet.modelId])(
+    "tracks the model chosen for Client default when %s is already a target",
+    async (id) => {
+      const row = { ...ORG_MODELS[0], id, nativeModelId: "claude-sonnet-4-5" };
+      const value = { includeClientDefaults: true, explicitTargets: [orgSonnet] };
+      const onChange = vi.fn();
+      render(
+        <EvalModelChoices
+          harnessTargets={[]}
+          inheritedModel={null}
+          value={value}
+          onChange={(next, edit) =>
+            onChange(replaceRunModelSelection(value, next, edit))
+          }
+          disabled={false}
+          testId="choices"
+          availableModels={[row]}
+          requireOrgKeys
+        />,
+      );
+      const user = userEvent.setup();
+      await user.click(
+        screen.getByRole("button", { name: "Choose an organization model" }),
+      );
+      await user.click(screen.getByRole("option", { name: /Claude Sonnet 4\.5/ }));
+      expect(onChange).toHaveBeenLastCalledWith({
+        includeClientDefaults: false,
+        explicitTargets: [orgSonnet],
+        inheritedReplacementKey: modelTargetKey(orgSonnet),
+      });
+    },
+  );
 
   it("saves a bare-id org row from Add model with its org selection", async () => {
     const onChange = vi.fn();

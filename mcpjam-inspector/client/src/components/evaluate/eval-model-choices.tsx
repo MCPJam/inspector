@@ -23,7 +23,7 @@ import type { HarnessModelTarget } from "@/lib/harness-model-locks";
 import { modelTarget } from "@/lib/model-target";
 import {
   evalModelRows,
-  pickedModelTarget,
+  orgSelectionTarget,
   resolveEvalModelChoice,
 } from "@/lib/org-keys-model-target";
 import {
@@ -154,6 +154,9 @@ export function EvalModelChoices({
       target: target as ModelTarget | undefined,
     })),
   ];
+  const pickTarget = (model: ModelDefinition): ModelTarget =>
+    (requireOrgKeys ? orgSelectionTarget(model, "evalTarget") : undefined) ??
+    { modelId: String(model.id) };
   const emit = (
     next: ModelSelection,
     picked?: ModelDefinition,
@@ -176,7 +179,7 @@ export function EvalModelChoices({
     const remaining = targets.filter(
       (target) => inherited || modelTargetKey(target) !== key,
     );
-    const target = model ? pickedModelTarget(model, requireOrgKeys) : undefined;
+    const target = model ? pickTarget(model) : undefined;
     emit(
       {
         includeClientDefaults: inherited ? false : value.includeClientDefaults,
@@ -397,7 +400,7 @@ export function EvalModelChoices({
               ...value,
               explicitTargets: [
                 ...targets,
-                pickedModelTarget(model, requireOrgKeys),
+                pickTarget(model),
               ],
             },
             model,
