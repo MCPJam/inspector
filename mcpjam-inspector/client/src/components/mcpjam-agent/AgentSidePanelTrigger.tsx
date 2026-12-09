@@ -7,6 +7,7 @@ import { useDescribeSurface } from "@/lib/mcpjam-agent/describe-surface";
  * Header sparkle button that toggles the MCPJam Agent side panel.
  */
 import { useCallback } from "react";
+import { flushSync } from "react-dom";
 import { MessageCircle } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
@@ -26,6 +27,14 @@ const SHORTCUT_LABEL =
     ? "⌘\\"
     : "Ctrl+\\";
 
+function focusPanel() {
+  const panel = document.querySelector('[data-slot="agent-side-panel"]');
+  const target =
+    panel?.querySelector<HTMLElement>("textarea:not(:disabled)") ??
+    panel?.querySelector<HTMLElement>('[aria-label="Close MCPJam Agent"]');
+  target?.focus();
+}
+
 export function AgentSidePanelTrigger() {
   const isOpen = useAgentPanelStore((s) => s.isOpen);
   const toggle = useAgentPanelStore((s) => s.toggle);
@@ -43,19 +52,24 @@ export function AgentSidePanelTrigger() {
         tab: activeTab,
       });
     }
-    if (context) openEvalChat(context);
-    else {
-      const sessionId = useAgentPanelStore.getState().activeSessionId;
-      if (
-        next &&
-        sessionId &&
-        (sessionId.startsWith("eval-") ||
-          useEvalAgentScopes.getState().scopes[sessionId])
-      ) {
-        useAgentPanelStore.getState().setActiveSession(null, null);
+    // Ask turns inert once open, so commit the open panel now and hand it
+    // focus instead of dropping focus to the page.
+    flushSync(() => {
+      if (context) openEvalChat(context);
+      else {
+        const sessionId = useAgentPanelStore.getState().activeSessionId;
+        if (
+          next &&
+          sessionId &&
+          (sessionId.startsWith("eval-") ||
+            useEvalAgentScopes.getState().scopes[sessionId])
+        ) {
+          useAgentPanelStore.getState().setActiveSession(null, null);
+        }
+        toggle();
       }
-      toggle();
-    }
+    });
+    if (next) focusPanel();
   }, [activeTab, describeScope, isOpen, toggle]);
 
   if (!isPlatformAgentEnabled()) return null;
