@@ -264,11 +264,14 @@ it("deduplicates an unpadded App image also recorded as a raw MCP image", async 
       context: {
         toolOutput: {
           content: [{ type: "image", mimeType: "image/png", data: "AQI" }],
+          structuredContent: { data: "AQI=" },
         },
       },
     }),
   }).score(context);
   const parts = mocks.generate.mock.calls[0][0].messages[0].content;
+  expect(parts[0].text).toContain('"structuredContent":{"data":"AQI="}');
+  expect(parts[0].text).not.toContain('"mimeType":"image/png","data":"AQI"');
   expect(
     parts.filter((part: { type: string }) => part.type === "image")
   ).toEqual([

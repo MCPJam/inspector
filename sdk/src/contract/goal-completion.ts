@@ -184,13 +184,76 @@ export function validateJudgeRubric(rubric: JudgeRubric): void {
   }
 }
 
+const INLINE_MEDIA_TYPES = new Set([
+  "image", "image_url", "input_image", "audio", "input_audio", "video", "file", "input_file",
+]);
+
+function mediaRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function inlineDataUri(value: string): RegExpExecArray | null {
+  return /^data:([^;,]+);base64,([A-Za-z0-9+/=\r\n]+)$/.exec(value);
+}
+
+function imageReferenceKey(mediaType: string, data: string): string {
+  const flat = data.replace(/[\r\n]/g, "");
+  const padding = flat.endsWith("==") ? 2 : flat.endsWith("=") ? 1 : 0;
+  return `${mediaType}:${flat.slice(0, flat.length - padding)}`;
+}
+
+function inlineMediaField(record: Record<string, unknown>) {
+  if (typeof record.type !== "string" || !INLINE_MEDIA_TYPES.has(record.type)) {
+    return;
+  }
+  const source = mediaRecord(record.source);
+  const audio = mediaRecord(record.input_audio);
+  const data = mediaRecord(record.data);
+  const imageUrl = mediaRecord(record.image_url);
+  if (
+    record.type === "file" &&
+    typeof record.mediaType === "string" &&
+    record.mediaType.startsWith("image/") &&
+    data?.type === "data"
+  ) {
+    return {
+      key: "data",
+      nested: "data",
+      payload: data.data,
+      mime: record.mediaType,
+    };
+  }
+  if (![
+    "data", "source", "image", "image_url", "file_data", "url", "file_url",
+    "audio", "input_audio", "video",
+  ].some((key) => key in record)) return;
+
+  const mime =
+    record.mimeType ?? record.mediaType ?? source?.media_type ??
+    (audio?.format === "wav" ? "audio/wav" :
+      audio?.format === "mp3" ? "audio/mpeg" : undefined);
+  const fields = [
+    { key: "data", payload: record.data },
+    { key: "source", nested: "data", payload: source?.data },
+    { key: "image", payload: record.image },
+    { key: "image_url", nested: "url", payload: imageUrl?.url },
+    { key: "image_url", payload: record.image_url },
+    { key: "file_data", payload: record.file_data },
+    { key: "input_audio", nested: "data", payload: audio?.data },
+  ];
+  const field = fields.find(({ payload }) => payload != null);
+  return { ...(field ?? { key: "data", payload: undefined }), mime };
+}
+
 /** JSON escapes preserve the full content while preventing forged delimiters. */
 function evidenceJson(
   value: unknown,
   imageReferences?: ReadonlyMap<string, string>
 ): string {
   try {
-    const serialized = JSON.stringify(value, (key, item: unknown) => {
+    const serialized = JSON.stringify(value, (_key, item: unknown) => {
       if (typeof item === "number" && !Number.isFinite(item)) {
         throw new Error("Non-finite evidence number");
       }
@@ -201,16 +264,38 @@ function evidenceJson(
       ) {
         throw new Error("Non-JSON evidence");
       }
-      if (imageReferences?.size && typeof item === "string") {
-        const uri = /^data:image\/[^;,]+;base64,([A-Za-z0-9+/=\r\n]+)$/.exec(
-          item
-        );
-        if (uri || key === "data" || key === "file_data" || key === "image") {
-          const payload = (uri?.[1] ?? item)
-            .replace(/[\r\n]/g, "")
-            .replace(/=+$/, "");
-          const sourceId = imageReferences.get(payload);
-          if (sourceId) return `[Recorded image: ${sourceId}]`;
+      if (imageReferences?.size) {
+        if (typeof item === "string") {
+          const uri = inlineDataUri(item);
+          if (uri?.[1].startsWith("image/")) {
+            const reference = imageReferences.get(
+              imageReferenceKey(uri[1], uri[2])
+            );
+            if (reference) return `[Recorded image: ${reference}]`;
+          }
+        } else {
+          const record = mediaRecord(item);
+          const field = record && inlineMediaField(record);
+          if (
+            record && field && typeof field.mime === "string" &&
+            field.mime.startsWith("image/") && typeof field.payload === "string"
+          ) {
+            const reference = imageReferences.get(
+              imageReferenceKey(field.mime, field.payload)
+            );
+            if (reference) {
+              const replacement = `[Recorded image: ${reference}]`;
+              return {
+                ...record,
+                [field.key]: field.nested
+                  ? {
+                      ...mediaRecord(record[field.key]),
+                      [field.nested]: replacement,
+                    }
+                  : replacement,
+              };
+            }
+          }
         }
       }
       return item;
@@ -270,7 +355,7 @@ export function buildGoalJudgeRequest(
   const imageReferences = new Map(
     artifacts
       .filter((artifact) => artifact.modality === "image")
-      .map(({ data, sourceId }) => [data.replace(/=+$/, ""), sourceId])
+      .map(({ data, mediaType, sourceId }) => [imageReferenceKey(mediaType, data), sourceId])
   );
   const prompt = `# Grading threshold\n${threshold}\n# Authored task and grading instructions\n<AUTHORED_GRADING>\n${evidenceJson(
     authored
@@ -486,10 +571,7 @@ export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
   const artifacts: JudgeArtifact[] = [];
   const seen = new Set<string>();
   const add = (sourceId: string, payload: unknown, mime?: unknown) => {
-    const uri =
-      typeof payload === "string"
-        ? /^data:([^;,]+);base64,([A-Za-z0-9+/=\r\n]+)$/.exec(payload)
-        : null;
+    const uri = typeof payload === "string" ? inlineDataUri(payload) : null;
     const mediaType = uri?.[1] ?? mime;
     const data = uri?.[2] ?? payload;
     if (
@@ -536,57 +618,9 @@ export function collectInlineJudgeArtifacts(value: unknown): JudgeArtifact[] {
       item.forEach((child, i) => visit(child, `${path}[${i}]`));
       return;
     }
-    const record = item as Record<string, any>;
-    if (
-      record.type === "file" &&
-      typeof record.mediaType === "string" &&
-      record.mediaType.startsWith("image/") &&
-      record.data?.type === "data"
-    ) {
-      add(path, record.data.data, record.mediaType);
-    } else if (
-      [
-        "image",
-        "image_url",
-        "input_image",
-        "audio",
-        "input_audio",
-        "video",
-        "file",
-        "input_file",
-      ].includes(record.type) &&
-      [
-        "data",
-        "source",
-        "image",
-        "image_url",
-        "file_data",
-        "url",
-        "file_url",
-        "audio",
-        "input_audio",
-        "video",
-      ].some((key) => key in record)
-    ) {
-      add(
-        path,
-        record.data ??
-          record.source?.data ??
-          record.image ??
-          record.image_url?.url ??
-          record.image_url ??
-          record.file_data ??
-          record.input_audio?.data,
-        record.mimeType ??
-          record.mediaType ??
-          record.source?.media_type ??
-          (record.input_audio?.format === "wav"
-            ? "audio/wav"
-            : record.input_audio?.format === "mp3"
-              ? "audio/mpeg"
-              : undefined)
-      );
-    }
+    const record = item as Record<string, unknown>;
+    const field = inlineMediaField(record);
+    if (field) add(path, field.payload, field.mime);
     for (const [key, child] of Object.entries(record))
       visit(child, `${path}.${key}`);
   };
