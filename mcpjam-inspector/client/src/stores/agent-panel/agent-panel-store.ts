@@ -69,11 +69,19 @@ export function clampAgentPanelWidth(
   );
 }
 
-interface LoadedState {
+interface PanelSnapshot {
   isOpen: boolean;
   width: number;
   activeSessionId: string | null;
   activeSessionProjectId: string | null;
+}
+
+interface LoadedState extends PanelSnapshot {
+  /**
+   * Project of the last session change any tab wrote. Set even when that
+   * change cleared the session, so other tabs can ignore it by project.
+   */
+  sessionScopeProjectId: string | null;
 }
 
 function loadPersisted(): LoadedState {
@@ -82,6 +90,7 @@ function loadPersisted(): LoadedState {
     width: AGENT_PANEL_DEFAULT_WIDTH,
     activeSessionId: null,
     activeSessionProjectId: null,
+    sessionScopeProjectId: null,
   };
   if (!isWindowAvailable()) return fallback;
   let raw: string | null;
@@ -112,14 +121,15 @@ function loadPersisted(): LoadedState {
       // as a cross-project pointer (we don't know its project) and drop it
       // rather than hydrate it against the wrong project.
       activeSessionId: sessionProjectId ? sessionId : null,
-      activeSessionProjectId: sessionProjectId,
+      activeSessionProjectId: sessionId ? sessionProjectId : null,
+      sessionScopeProjectId: sessionProjectId,
     };
   } catch {
     return fallback;
   }
 }
 
-function persist(state: LoadedState): void {
+function persist(state: PanelSnapshot): void {
   if (!isWindowAvailable()) return;
   try {
     window.localStorage.setItem(
@@ -136,6 +146,18 @@ function persist(state: LoadedState): void {
   }
 }
 
+// Panel open state and width are written without this tab's session view,
+// which may have hidden a session another tab owns.
+function persistView(isOpen: boolean, width: number): void {
+  const stored = loadPersisted();
+  persist({
+    isOpen,
+    width,
+    activeSessionId: stored.activeSessionId,
+    activeSessionProjectId: stored.sessionScopeProjectId,
+  });
+}
+
 const initial = loadPersisted();
 
 export const useAgentPanelStore = create<AgentPanelState>((set, get) => ({
@@ -145,21 +167,18 @@ export const useAgentPanelStore = create<AgentPanelState>((set, get) => ({
   activeSessionProjectId: initial.activeSessionProjectId,
   setOpen: (next) => {
     if (get().isOpen === next) return;
-    const current = get();
-    persist({ ...current, isOpen: next });
+    persistView(next, get().width);
     set({ isOpen: next });
   },
   toggle: () => {
     const next = !get().isOpen;
-    const current = get();
-    persist({ ...current, isOpen: next });
+    persistView(next, get().width);
     set({ isOpen: next });
   },
   setWidth: (next) => {
     const clamped = clampAgentPanelWidth(next);
     if (get().width === clamped) return;
-    const current = get();
-    persist({ ...current, width: clamped });
+    persistView(get().isOpen, clamped);
     set({ width: clamped });
   },
   setActiveSession: (id, projectId) => {
@@ -174,9 +193,12 @@ export const useAgentPanelStore = create<AgentPanelState>((set, get) => ({
       return;
     }
     persist({
-      ...current,
+      isOpen: current.isOpen,
+      width: current.width,
       activeSessionId: nextId,
-      activeSessionProjectId: nextProjectId,
+      // A clear keeps the cleared session's project so tabs on other
+      // projects ignore it.
+      activeSessionProjectId: nextProjectId ?? current.activeSessionProjectId,
     });
     set({
       activeSessionId: nextId,
@@ -207,8 +229,8 @@ if (isWindowAvailable()) {
     // A tab on another project must not replace this tab's open chat.
     const keepSession =
       current.activeSessionId !== null &&
-      next.activeSessionProjectId !== null &&
-      next.activeSessionProjectId !== current.activeSessionProjectId;
+      next.sessionScopeProjectId !== null &&
+      next.sessionScopeProjectId !== current.activeSessionProjectId;
     const session = keepSession ? current : next;
     if (
       current.isOpen === next.isOpen &&

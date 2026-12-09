@@ -77,4 +77,56 @@ describe("agent panel store across tabs", () => {
       activeSessionProjectId: "project-b",
     });
   });
+
+  it("keeps another tab's chat in storage when this tab resizes after dropping it", () => {
+    useAgentPanelStore.getState().setActiveSession("chat-a", "project-a");
+    useAgentPanelStore.getState().dropForeignSession();
+
+    useAgentPanelStore.getState().setWidth(500);
+    useAgentPanelStore.getState().setOpen(false);
+
+    expect(persisted()).toMatchObject({
+      isOpen: false,
+      width: 500,
+      activeSessionId: "chat-a",
+      activeSessionProjectId: "project-a",
+    });
+  });
+
+  it("keeps this tab's chat when another project's tab starts a new chat", () => {
+    useAgentPanelStore.getState().setActiveSession("chat-a", "project-a");
+
+    writeFromOtherTab({
+      activeSessionId: null,
+      activeSessionProjectId: "project-b",
+    });
+
+    expect(useAgentPanelStore.getState().activeSessionId).toBe("chat-a");
+  });
+
+  it("follows a new chat started in another tab on the same project", () => {
+    useAgentPanelStore.getState().setActiveSession("chat-a", "project-a");
+
+    writeFromOtherTab({
+      activeSessionId: null,
+      activeSessionProjectId: "project-a",
+    });
+
+    expect(useAgentPanelStore.getState()).toMatchObject({
+      activeSessionId: null,
+      activeSessionProjectId: null,
+    });
+  });
+
+  it("records the cleared chat's project when this tab starts a new chat", () => {
+    useAgentPanelStore.getState().setActiveSession("chat-a", "project-a");
+
+    useAgentPanelStore.getState().setActiveSession(null, null);
+
+    expect(useAgentPanelStore.getState().activeSessionProjectId).toBeNull();
+    expect(persisted()).toMatchObject({
+      activeSessionId: null,
+      activeSessionProjectId: "project-a",
+    });
+  });
 });
