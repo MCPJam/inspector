@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "ai";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { Server } from "@modelcontextprotocol/server";
-import { MCPClientManager } from "@mcpjam/sdk";
+import { connectionKey, MCPClientManager } from "@mcpjam/sdk";
 import type { Predicate, ToolErrorRecord } from "@/shared/eval-matching";
 import type { TestStep } from "@/shared/steps";
 import {
@@ -227,6 +227,7 @@ describe("the authored Evaluate tool timeout", () => {
       alpha: Number.NaN,
       beta: 2_000,
     });
+    expect(toolCallTimeoutForServer?.(connectionKey("beta", "a".repeat(32)))).toBe(2_000);
 
     const pinnedResult = await runCase(
       [pinned("alpha", "lookup"), pinned("beta", "lookup")],

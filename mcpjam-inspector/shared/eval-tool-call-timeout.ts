@@ -1,4 +1,5 @@
 import type { ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import { parseConnectionKey } from "./connection-key";
 
 export type ToolCallTimeoutForServer = (serverId: string) => number;
 
@@ -13,7 +14,10 @@ export function evalToolCallTimeoutForServer(
   }
 
   return (serverId) => {
-    const override = requestTimeoutByServerId?.[serverId];
+    const { serverKey } = parseConnectionKey(serverId);
+    const direct = requestTimeoutByServerId?.[serverId];
+    if (isRequestTimeoutMs(direct)) return direct;
+    const override = requestTimeoutByServerId?.[serverKey];
     return isRequestTimeoutMs(override) ? override : timeout;
   };
 }
