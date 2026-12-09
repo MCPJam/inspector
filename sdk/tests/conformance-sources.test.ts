@@ -7,10 +7,19 @@ import {
   TASKS_CHECK_SOURCES,
   conformanceCheckSourceUrl,
 } from "../src/conformance-sources.js";
-import { CHECK_ERAS, MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
-import { MCP_APPS_CHECK_IDS } from "../src/apps-conformance/types.js";
-import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
+import { CHECK_ERAS } from "../src/mcp-conformance/types.js";
 import { CONFORMANCE_CHECK_METADATA } from "../src/oauth-conformance/types.js";
+
+import {
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
+} from "../src/conformance-new-checks.js";
+
+// The records cover the checks behind the `conformance-new-checks` flag too.
+const MCP_CHECK_IDS = visibleMcpCheckIds(true);
+const MCP_APPS_CHECK_IDS = visibleMcpAppsCheckIds(true);
+const MCP_TASKS_CHECK_IDS = visibleMcpTasksCheckIds(true);
 
 const SUITES = {
   protocol: PROTOCOL_CHECK_SOURCES,

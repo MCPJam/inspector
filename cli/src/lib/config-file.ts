@@ -8,9 +8,11 @@ import {
   isKnownProtocolVersion,
   MCP_APPS_SELECTABLE_CHECK_IDS,
   MCP_CHECK_CATEGORIES,
-  MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSIONS,
+  NEW_MCP_APPS_CHECK_IDS,
+  visibleMcpCheckIds,
 } from "@mcpjam/sdk";
+import { newChecksEnabled } from "./new-checks-flag.js";
 import { usageError } from "./output.js";
 import {
   VALID_PROTOCOL_VERSIONS,
@@ -192,7 +194,11 @@ export function validateFixtures(value: unknown, label: string): void {
 function validateProtocolRun(run: JsonObject, label: string): void {
   validateOptionalString(run.label, `${label}.label`);
   validateEnumArray(run.categories, MCP_CHECK_CATEGORIES, `${label}.categories`);
-  validateEnumArray(run.checkIds, MCP_CHECK_IDS, `${label}.checkIds`);
+  validateEnumArray(
+    run.checkIds,
+    visibleMcpCheckIds(newChecksEnabled()),
+    `${label}.checkIds`,
+  );
   validateFixtures(run.fixtures, `${label}.fixtures`);
   if (run.protocolVersion !== undefined) {
     if (
@@ -272,7 +278,14 @@ function validateAppsTarget(value: unknown, label: string): void {
 
 function validateAppsRun(run: JsonObject, label: string): void {
   validateOptionalString(run.label, `${label}.label`);
-  validateEnumArray(run.checkIds, MCP_APPS_SELECTABLE_CHECK_IDS, `${label}.checkIds`);
+  validateEnumArray(
+    run.checkIds,
+    [
+      ...MCP_APPS_SELECTABLE_CHECK_IDS,
+      ...(newChecksEnabled() ? NEW_MCP_APPS_CHECK_IDS : []),
+    ],
+    `${label}.checkIds`,
+  );
 }
 
 export function loadOAuthSuiteConfig(
