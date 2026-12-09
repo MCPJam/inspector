@@ -661,6 +661,7 @@ async function handle(c: any) {
           : call?.signal;
         const dispatch = () => handleJsonRpc(serverId, body, manager, "adapter", {
           caseApproval: proxyCaseToolApproval(sealed, claims, boundTurnId),
+          ...(boundTurnId ? { proxyDenialScope: { plane: "hosted", turnId: boundTurnId } } : {}),
           ...(signal ? { signal } : {}),
           respectToolCancellationPolicy: true,
           downstreamProtocolVersion: downstreamProtocolVersionOf(body),

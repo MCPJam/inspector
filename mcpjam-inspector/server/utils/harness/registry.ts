@@ -1377,7 +1377,9 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
       startupTimeoutMs,
       nativeMcpServers: mcpJson.mcpServers,
       caseApprovalTools,
-      ...(forwardingMcpJson ? { correlateNativeMcp: true } : {}),
+      ...(forwardingMcpJson || Object.values(mcpJson.mcpServers).some(({ headers }) => headers?.["X-MCPJam-Proxy-Token"])
+        ? { correlateNativeMcp: true }
+        : {}),
     }),
 };
 

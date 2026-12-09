@@ -32,7 +32,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 59 checks of v2026-12-08.1", () => {
+  it("scores exactly the 63 checks of v2026-12-08.3", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -48,14 +48,22 @@ describe("conformance profile manifest", () => {
     // v2026-12-06.10 the S147 input required only on supported requests check;
     // v2026-12-06.11 the S494 stream notifications belong to the request check.
     // v2026-12-07.1 the S304 progress values increase check.
-    // v2026-12-08.1 the S048 missing MCP-Protocol-Version header check.
-    expect(PROFILE.version).toBe("2026-12-08.1");
-    expect(PROFILE.scored).toHaveLength(59);
+    // v2026-12-07.2 the Audit-4 metadata key prefix format check.
+    // v2026-12-07.3 the Audit-5 metadata prefix label check.
+    // v2026-12-08.1 the Audit-7 metadata key name check.
+    // v2026-12-08.2 the S500 input request keys are unique check.
+    // v2026-12-08.3 the S048 missing MCP-Protocol-Version header check.
+    expect(PROFILE.version).toBe("2026-12-08.3");
+    expect(PROFILE.scored).toHaveLength(63);
     expect(PROFILE.scored).toContain("modern-missing-version-header-rejected");
     expect(PROFILE.scored).toContain("progress-values-increase");
+    expect(PROFILE.scored).toContain("meta-key-prefix-format");
+    expect(PROFILE.scored).toContain("meta-key-prefix-label-edges");
+    expect(PROFILE.scored).toContain("meta-key-name-edges");
     expect(PROFILE.scored).toContain(
       "modern-stream-notifications-relate-to-request"
     );
+    expect(PROFILE.scored).toContain("modern-input-request-keys-unique");
     expect(PROFILE.scored).toContain("prompt-audio-mime-type-valid");
     expect(PROFILE.scored).toContain("prompt-audio-data-base64");
     expect(PROFILE.scored).toContain("error-response-echoes-request-id");
@@ -89,7 +97,13 @@ describe("conformance profile manifest", () => {
     expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
       "completions-capability-declared",
       "late-cancellation-tolerated",
+      "messages-utf8-encoded",
+      "meta-key-prefix-label-chars",
       "modern-no-server-requests-on-stream",
+      "modern-param-header-not-expected-when-absent",
+      "modern-server-requests-use-mrtr",
+      "progress-only-while-in-progress",
+      "progress-token-from-active-request",
     ]);
   });
 

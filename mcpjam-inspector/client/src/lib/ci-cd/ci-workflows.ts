@@ -24,11 +24,17 @@ function yamlString(value: string): string {
 }
 
 /** GitHub withholds secrets from fork and Dependabot pull requests. */
-const SAME_REPO_GUARD = [
-  "    if: >-",
-  "      github.event.pull_request.head.repo.full_name == github.repository &&",
-  "      github.actor != 'dependabot[bot]'",
-];
+function pullRequestAccessStep(check: string, secret: string): string[] {
+  return [
+    "      - name: Check pull request access",
+    "        if: >-",
+    "          github.event.pull_request.head.repo.full_name != github.repository ||",
+    "          github.actor == 'dependabot[bot]'",
+    "        run: |",
+    `          echo "::error::Couldn't run ${check}. This workflow doesn't use ${secret} on fork or Dependabot pull requests. Run the check from a branch in this repository."`,
+    "          exit 1",
+  ];
+}
 
 export function buildEvalsWorkflow({
   projectId,
@@ -45,10 +51,10 @@ export function buildEvalsWorkflow({
     "",
     "jobs:",
     "  mcp-evals:",
-    ...SAME_REPO_GUARD,
     "    runs-on: ubuntu-latest",
     "    timeout-minutes: 60",
     "    steps:",
+    ...pullRequestAccessStep("evals", EVALS_API_KEY_SECRET),
     "      - uses: MCPJam/inspector/actions/evals@evals-v1",
     "        with:",
     `          api-key: \${{ secrets.${EVALS_API_KEY_SECRET} }}`,
@@ -81,6 +87,9 @@ export function buildConformanceWorkflow({
   protocolVersion?: McpProtocolVersion;
   tokenHeader: ServerTokenHeader | null;
 }): CiWorkflow {
+  const fileName = tokenHeader
+    ? "mcpjam-conformance-authenticated.yml"
+    : "mcpjam-conformance.yml";
   const tokenArgs =
     tokenHeader === "Authorization"
       ? [`--access-token "$${SERVER_TOKEN_SECRET}"`]
@@ -95,17 +104,19 @@ export function buildConformanceWorkflow({
     "--format human",
   ];
   const yaml = [
-    "name: MCPJam conformance",
+    tokenHeader
+      ? "name: MCPJam conformance (authenticated)"
+      : "name: MCPJam conformance",
     "on: pull_request",
     "permissions: {}",
     "",
     "jobs:",
-    "  mcp-conformance:",
-    // Fork and Dependabot pull requests get no secrets, so only a protected
-    // server's job skips them.
-    ...(tokenHeader ? SAME_REPO_GUARD : []),
+    tokenHeader ? "  mcp-conformance-authenticated:" : "  mcp-conformance:",
     "    runs-on: ubuntu-latest",
     "    steps:",
+    ...(tokenHeader
+      ? pullRequestAccessStep("conformance", SERVER_TOKEN_SECRET)
+      : []),
     `      - uses: ${SETUP_NODE_ACTION}`,
     "        with:",
     "          node-version: '24'",
@@ -122,13 +133,21 @@ export function buildConformanceWorkflow({
           `          ${SERVER_TOKEN_SECRET}: \${{ secrets.${SERVER_TOKEN_SECRET} }}`,
         ]
       : []),
-    "        run: >-",
-    ...args.map((arg) => `          ${arg}`),
+    ...(tokenHeader
+      ? [
+          "        run: |-",
+          `          if [ -z "$${SERVER_TOKEN_SECRET}" ]; then`,
+          `            echo "::error::Couldn't run conformance. Add ${SERVER_TOKEN_SECRET} to GitHub Actions secrets."`,
+          "            exit 1",
+          "          fi",
+          `          ${args.join(" ")}`,
+        ]
+      : ["        run: >-", ...args.map((arg) => `          ${arg}`)]),
     "",
   ].join("\n");
   return {
-    path: ".github/workflows/mcpjam-conformance.yml",
-    fileName: "mcpjam-conformance.yml",
+    path: `.github/workflows/${fileName}`,
+    fileName,
     yaml,
   };
 }

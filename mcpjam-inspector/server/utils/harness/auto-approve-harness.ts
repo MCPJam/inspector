@@ -6,6 +6,7 @@ import type {
 } from "@ai-sdk/harness";
 import {
   caseApprovalBlockedResult,
+  type ClientDenial,
   RECORDED_APPROVAL_DENIAL,
   PERSONA_APPROVAL_DENIAL,
   SYNTHETIC_SESSION_APPROVAL_DENIAL,
@@ -34,6 +35,7 @@ export type NativeRequestDecision =
 
 type Answer = Exclude<NativeRequestDecision, { kind: "ask" }>;
 type ApprovalRequest = { approvalId: string; toolCallId: string };
+export type OnClientDenial = (toolCallId: string, decision: ClientDenial, reason?: string) => void;
 
 /** The runtime words a refused call's result as the user's rejection; the
  *  turn reports what happened instead. */
@@ -64,6 +66,7 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
   settings: {
     pendingApprovalIds?: ReadonlySet<string>;
     onAnswer?: (approvalId: string, answer: Answer) => void;
+    onClientDenial?: OnClientDenial;
   } = {},
 ): T {
   const pendingApprovalIds = settings.pendingApprovalIds ?? new Set<string>();
@@ -109,8 +112,10 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
                     throw new Error(
                       "Runtime cannot answer its native approval request",
                     );
-                  if (answer.kind === "deny" && (answer.unanswered || answer.authored))
+                  if (answer.kind === "deny" && (answer.unanswered || answer.authored)) {
                     refusals.set(toolCallId, answer);
+                    settings.onClientDenial?.(toolCallId, answer.authored ? "denied" : "refused", answer.reason);
+                  }
                   await control.submitToolApproval({
                     approvalId,
                     approved: answer.kind === "approve",
@@ -211,6 +216,7 @@ export function withAnsweredNativeRequests<T extends HarnessV1>(
   answer: Answer,
   settings: {
     onAnswer?: (approvalId: string) => void;
+    onClientDenial?: OnClientDenial;
     pendingApprovalIds?: ReadonlySet<string>;
     /** Sees the call's input too: some runtimes name the server only there. */
     covers?: (toolName: string | undefined, input: unknown) => boolean;
@@ -224,6 +230,7 @@ export function withAnsweredNativeRequests<T extends HarnessV1>(
     {
       pendingApprovalIds: settings.pendingApprovalIds,
       onAnswer: (approvalId) => settings.onAnswer?.(approvalId),
+      onClientDenial: settings.onClientDenial,
     },
   );
 }
@@ -237,6 +244,7 @@ export function withAnsweredNativeRequests<T extends HarnessV1>(
 export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
   tools: T,
   authorize?: (name: string, input: unknown, options: ToolExecutionOptions<unknown>) => Promise<boolean | "denied">,
+  onClientDenial?: OnClientDenial,
 ): T {
   const out: Record<string, unknown> = { ...tools };
   for (const [name, tool] of Object.entries(tools)) {
@@ -255,9 +263,9 @@ export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
           options.abortSignal?.throwIfAborted();
           return execute(input, options);
         }
-        return answer === "denied"
-          ? personaDeniedCallResult()
-          : refusedCallResult();
+        if (answer === "denied") return personaDeniedCallResult();
+        onClientDenial?.(options.toolCallId, "refused");
+        return refusedCallResult();
       },
     };
   }

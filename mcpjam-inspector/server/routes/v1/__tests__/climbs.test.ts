@@ -127,6 +127,53 @@ describe("climb routes", () => {
     expect(calls(mocks.query, "climbs:get")).toEqual([{ climbId: "climb1" }]);
   });
 
+  it("reads a climb with the mock asked for and its sign-in", async () => {
+    const mock = {
+      id: "m1",
+      name: "Acme Orders mock",
+      headVersion: 3,
+      signIn: {
+        faultsOn: [],
+        differsFromBaseline: false,
+        yours: { state: "none", missingScopes: [] },
+      },
+    };
+    queries["climbs:get"] = ({ mockId }) => ({
+      climb: climbDoc(),
+      baseline: {},
+      rounds: [],
+      mock: mockId ? mock : null,
+    });
+    expect(
+      (await json(request("GET", `${BASE}/climbs/climb1?mock=m1`))).mock,
+    ).toEqual(mock);
+    expect(
+      (await json(request("GET", `${BASE}/climbs/climb1`))).mock,
+    ).toBeNull();
+    expect(calls(mocks.query, "climbs:get")).toEqual([
+      { climbId: "climb1", mockId: "m1" },
+      { climbId: "climb1" },
+    ]);
+    expect((await request("GET", `${BASE}/climbs/climb1?mock=`)).status).toBe(
+      400,
+    );
+  });
+
+  it("refuses a mock that is not of the climb's server with the backend's message", async () => {
+    queries["climbs:get"] = () => {
+      throw new ConvexError({
+        code: "CLIMB_MOCK_NOT_OF_SERVER",
+        message:
+          "A round runs on a mock of the climb's server in the same project.",
+      });
+    };
+    const response = await request("GET", `${BASE}/climbs/climb1?mock=m9`);
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(await json(response))).toContain(
+      "CLIMB_MOCK_NOT_OF_SERVER",
+    );
+  });
+
   it("does not show a climb of another project", async () => {
     queries["climbs:get"] = () => ({
       climb: climbDoc({ projectId: OTHER }),
