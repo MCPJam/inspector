@@ -10,6 +10,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FOREIGN_RESOURCE,
+  TOKEN_AUDIENCE_403_WARNING,
   TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
   hasJsonRpcResult,
   readTokenAudience,
@@ -444,6 +445,26 @@ describe("runTokenAudienceCheck", () => {
       });
     }
   );
+
+  it.each([
+    [401, undefined],
+    [403, [TOKEN_AUDIENCE_403_WARNING]],
+  ] as const)("passes a %i refusal, warning when it is not 401", async (status, warnings) => {
+    let mcpRequests = 0;
+    const { outcome } = await check(
+      { audienceBoundTokens: "enforced" },
+      "2025-11-25",
+      async (request) => {
+        if (request.url.endsWith("/token") || ++mcpRequests === 1) {
+          return tracked(request);
+        }
+        return { status, statusText: "", headers: {}, body: {}, ok: false };
+      }
+    );
+    expect(outcome.status).toBe("passed");
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.warnings).toEqual(warnings);
+  });
 
   it.each([401, 403])("could not run when the probe gets %i for insufficient scope", async (status) => {
     let mcpRequests = 0;

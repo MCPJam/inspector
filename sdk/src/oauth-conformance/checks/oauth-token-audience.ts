@@ -58,6 +58,7 @@ export interface TokenAudienceCheckOutcome {
   skipReason?: StepResult["skipReason"];
   durationMs: number;
   error?: StepResult["error"];
+  warnings?: StepResult["warnings"];
   /** A new refresh token from the refresh, for the run to keep. */
   rotatedRefreshToken?: string;
   /** Tokens for this server from a refresh after the probe, for the run to keep. */
@@ -79,6 +80,9 @@ export function readTokenAudience(token: string): string[] | undefined {
   }
   return undefined;
 }
+
+export const TOKEN_AUDIENCE_403_WARNING =
+  "The server refused the other server's token with HTTP 403. The MCP spec asks for HTTP 401 when a token is invalid, and a token issued for another server is invalid; 403 is for insufficient scope.";
 
 function isRejection(status: number): boolean {
   return status === 401 || status === 403;
@@ -340,7 +344,16 @@ async function probeTokenAudience(
       "The server rejected the request for insufficient scope, so MCPJam can't tell if it checks the token's audience."
     );
   }
-  if (isRejection(probe.status)) return result("passed");
+  if (probe.status === 401) return result("passed");
+  // The server did reject the token, which is what this row grades, so it
+  // passes. Token Handling still asks for 401: "Invalid or expired tokens
+  // MUST receive a HTTP 401 response." 403 is for insufficient scope.
+  if (probe.status === 403) {
+    return {
+      ...result("passed"),
+      warnings: [TOKEN_AUDIENCE_403_WARNING],
+    };
+  }
   if (probe.ok && hasJsonRpcResult(probe.body)) {
     return result(
       "failed",
