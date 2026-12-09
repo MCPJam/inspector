@@ -16,8 +16,10 @@ export function focusAgentPanel() {
   target?.focus();
 }
 
+// Describe shows its own Ask beside the case, so closing returns there first.
 export function focusAskTrigger() {
-  document
-    .querySelector<HTMLElement>('[data-slot="ask-trigger-slot"] button')
-    ?.focus();
+  (
+    document.querySelector<HTMLElement>('[data-slot="describe-ask"]') ??
+    document.querySelector<HTMLElement>('[data-slot="ask-trigger-slot"] button')
+  )?.focus();
 }

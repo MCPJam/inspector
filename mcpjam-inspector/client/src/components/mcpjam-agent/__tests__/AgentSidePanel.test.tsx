@@ -214,6 +214,25 @@ it("pauses an active generation on close and does not resume automatically on re
   );
 });
 
+it("returns focus to Describe's own Ask when it is showing", () => {
+  narrow = false;
+  useAgentPanelStore.setState({ isOpen: true, activeSessionId: null, activeSessionProjectId: null });
+  const slot = document.createElement("div");
+  slot.dataset.slot = "ask-trigger-slot";
+  slot.append(document.createElement("button"));
+  const describeAsk = document.createElement("button");
+  describeAsk.dataset.slot = "describe-ask";
+  document.body.append(slot, describeAsk);
+  try {
+    render(<AgentSidePanel projectId="p" organizationId={null} activeTab="servers" />);
+    fireEvent.click(screen.getByRole("button", { name: "Close MCPJam Agent" }));
+    expect(document.activeElement).toBe(describeAsk);
+  } finally {
+    slot.remove();
+    describeAsk.remove();
+  }
+});
+
 it("returns focus to Ask when the panel closes", () => {
   narrow = false;
   useAgentPanelStore.setState({ isOpen: true, activeSessionId: null, activeSessionProjectId: null });
