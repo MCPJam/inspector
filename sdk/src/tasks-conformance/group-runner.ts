@@ -886,7 +886,11 @@ export class TaskGroupRunner extends TaskOperations {
       const results: MCPTasksCheckResult[] = isAuthorizationRefusal(error)
         ? [...selected].map(
             (id) =>
-              notApplicableOnPinnedVersion(id, this.config.serverConfig) ??
+              notApplicableOnPinnedVersion(
+                id,
+                this.config.serverConfig,
+                error
+              ) ??
               couldNotRun(
                 id,
                 AUTHORIZATION_REQUIRED_MESSAGE,

@@ -90,7 +90,7 @@ it("uses the shared insufficient-scope tool over a local one", () => {
   expect(mergeConformanceInputs({}, local)).toEqual({});
 });
 
-it("uses the Tasks picks saved with the server over local ones, and local ones only while none are saved", () => {
+it("with the new checks flag, uses the Tasks picks saved with the server over local ones, and local ones only while none are saved", () => {
   const tasksProbe = { toolName: "job" };
   const local: ConformanceProbes = {
     tasksOverrides: { "tasks-inline-result": { toolName: "local" } },
@@ -99,11 +99,18 @@ it("uses the Tasks picks saved with the server over local ones, and local ones o
     tasksProbe,
     tasksOverrides: { "tasks-ttl-shape": { toolName: "saved" } },
   };
-  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
+  expect(mergeConformanceInputs(shared, local, true)).toEqual(shared);
   // Nothing saved yet: picks an older build kept in the browser carry over.
-  expect(mergeConformanceInputs({ tasksProbe }, local)).toEqual({
+  expect(mergeConformanceInputs({ tasksProbe }, local, true)).toEqual({
     tasksProbe,
     ...local,
   });
-  expect(mergeConformanceInputs({ tasksProbe }, {})).toEqual({ tasksProbe });
+  expect(mergeConformanceInputs({ tasksProbe }, {}, true)).toEqual({
+    tasksProbe,
+  });
+  // Without the flag the picks on this browser win.
+  expect(mergeConformanceInputs(shared, local)).toEqual({
+    tasksProbe,
+    ...local,
+  });
 });

@@ -76,9 +76,5 @@ export async function runTaskConformanceGroups(
     }
     if (!isActive()) return undefined;
   }
-  return mergeTasksConformanceResults(
-    results,
-    selected,
-    Date.now() - started,
-  );
+  return mergeTasksConformanceResults(results, selected, Date.now() - started);
 }
