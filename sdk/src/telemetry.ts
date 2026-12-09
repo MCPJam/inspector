@@ -338,9 +338,19 @@ async function sendOnce(
   }
 }
 
-/** Let the driver's already-started, time-bounded sends settle before exit. */
+/** Flush the queue and already-started sends within the driver's exit budget. */
 export async function drainSdkTelemetry(): Promise<void> {
-  await Promise.allSettled(inFlightSends);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.allSettled([...inFlightSends, shutdownSdkTelemetry()]),
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, CONFORMANCE_SEND_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function flushSdkTelemetry(): Promise<void> {
