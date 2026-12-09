@@ -82,6 +82,28 @@ export function sseMessages(body: string): Record<string, unknown>[] {
     .filter(isRecord);
 }
 
+/**
+ * The JSON-RPC code a refused listen carried. Off a 200 the client decodes
+ * it; on another HTTP status (a 404 beside -32601) only the body has it.
+ */
+export function listenRefusalCode(
+  error: unknown,
+  body: string
+): number | undefined {
+  const decoded = errorCode(error);
+  if (decoded !== undefined) return decoded;
+  try {
+    const reply: unknown = JSON.parse(body);
+    const refusal = isRecord(reply) ? reply.error : undefined;
+    return isRecord(refusal) && typeof refusal.code === "number"
+      ? refusal.code
+      : undefined;
+  } catch {
+    // Not one JSON document (an SSE stream, or no body): no code to read.
+    return undefined;
+  }
+}
+
 export async function listenCarriesNoProgressOrLog(
   context: TaskCheckContext
 ): Promise<MCPTasksCheckResult> {
@@ -248,7 +270,7 @@ export async function listenCarriesNoProgressOrLog(
       details
     );
   if ("error" in opened) {
-    const code = errorCode(opened.error);
+    const code = listenRefusalCode(opened.error, streamBody?.text ?? "");
     if (code === METHOD_NOT_FOUND)
       return notApplicable(
         ID,

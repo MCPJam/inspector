@@ -11,7 +11,10 @@ import type {
   MCPTasksCheckId,
   MCPTasksCheckResult,
 } from "../../src/tasks-conformance/index.js";
-import { sseMessages } from "../../src/tasks-conformance/listen-stream-check.js";
+import {
+  listenRefusalCode,
+  sseMessages,
+} from "../../src/tasks-conformance/listen-stream-check.js";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   EXTENSION_PROTOCOL_VERSION,
@@ -243,6 +246,17 @@ describe("sseMessages", () => {
     expect(sseMessages('{"jsonrpc":"2.0","error":{"code":-32601}}')).toEqual(
       []
     );
+  });
+});
+
+describe("listenRefusalCode", () => {
+  it("reads the code off the decoded error, else off a JSON error body", () => {
+    const body =
+      '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"x"}}';
+    expect(listenRefusalCode({ code: -32603 }, body)).toBe(-32603);
+    expect(listenRefusalCode(new Error("HTTP 404"), body)).toBe(-32601);
+    expect(listenRefusalCode(new Error("HTTP 404"), "")).toBeUndefined();
+    expect(listenRefusalCode(new Error("x"), "data: {}\n\n")).toBeUndefined();
   });
 });
 
