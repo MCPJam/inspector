@@ -402,7 +402,7 @@ describe("formatRunDisclosureSummary — executionAbsence kinds render distingui
     ).toBe(true);
     expect(
       detail.some((line) =>
-        /Redaction: credential-shaped\. This is not a DLP system \(not DLP\)/.test(
+        /Redaction: credential-shaped\. Some sensitive data can still be recorded\. not DLP/.test(
           line,
         ),
       ),

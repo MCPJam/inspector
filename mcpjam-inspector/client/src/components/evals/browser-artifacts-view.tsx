@@ -84,7 +84,7 @@ const STATUS_DESCRIPTION: Record<
 > = {
   rendered: undefined,
   bridge_timeout:
-    "Couldn't connect to the app. The bridge handshake timed out. Try running it again.",
+    "Couldn't connect to the app before the timeout. Try running it again.",
   blank_screenshot: "The app rendered a blank view. Check the console for errors.",
   mount_failed: "Failed to mount the app in the browser.",
   render_error: "Render error during mount.",

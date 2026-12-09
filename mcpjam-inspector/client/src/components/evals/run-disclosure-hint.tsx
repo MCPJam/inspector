@@ -211,7 +211,7 @@ export function describeRunDisclosureDetail(
     `Redaction: ${disclosure.capture.redaction.kind}` +
       (disclosure.capture.redaction.isDlp
         ? ""
-        : `. This is not a DLP system (${disclosure.capture.redaction.limitation})`),
+        : `. Some sensitive data can still be recorded. ${disclosure.capture.redaction.limitation}`),
   );
   // A separate question from at-rest redaction. Older backends omit it, and
   // then no line is shown rather than a guess.
