@@ -1,12 +1,14 @@
-import type {
-  ConformanceResult,
-  OAuthConformanceSuiteResult,
-  StepResult,
+import {
+  OAUTH_PENDING_CHECK_IDS,
+  type ConformanceResult,
+  type OAuthConformanceSuiteResult,
+  type StepResult,
 } from "./types.js";
 
 const BODY_SNIPPET_LIMIT = 140;
 const SENSITIVE_OAUTH_KEYS =
   "access_token|refresh_token|client_secret|id_token|code|code_verifier|accessToken|refreshToken|clientSecret|idToken|codeVerifier";
+const PENDING_CHECK_IDS: ReadonlySet<StepResult["step"]> = OAUTH_PENDING_CHECK_IDS;
 
 type BodySummary =
   | {
@@ -157,7 +159,21 @@ function summarizeBody(
 }
 
 function findFailureStep(result: ConformanceResult): StepResult | undefined {
-  return result.steps.find((step) => step.status === "failed");
+  return result.steps.find(
+    (step) => step.status === "failed" && !PENDING_CHECK_IDS.has(step.step),
+  );
+}
+
+function formatPendingFailures(
+  result: ConformanceResult,
+  prefix = "",
+): string[] {
+  return result.steps
+    .filter((step) => step.status === "failed" && PENDING_CHECK_IDS.has(step.step))
+    .map(
+      (step) =>
+        `${prefix}${step.title}${step.error?.message ? `: ${step.error.message}` : ""}`,
+    );
 }
 
 function deriveHint(
@@ -300,6 +316,11 @@ export function formatOAuthConformanceHuman(
     lines.push("", "Verification", ...verificationLines);
   }
 
+  const pendingFailures = formatPendingFailures(result);
+  if (pendingFailures.length > 0) {
+    lines.push("", "Unscored failures", ...pendingFailures);
+  }
+
   return lines.join("\n");
 }
 
@@ -352,6 +373,13 @@ export function formatOAuthConformanceSuiteHuman(
               : [`Summary: ${failure.summary}`];
       lines.push("", `[${failure.label}]`, ...detailLines);
     }
+  }
+
+  const pendingFailures = result.results.flatMap((flow) =>
+    formatPendingFailures(flow, `[${flow.label}] `),
+  );
+  if (pendingFailures.length > 0) {
+    lines.push("", "Unscored failures", ...pendingFailures);
   }
 
   return lines.join("\n");
