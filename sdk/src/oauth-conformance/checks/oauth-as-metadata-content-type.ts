@@ -8,8 +8,10 @@
 // is an alternative, and a document found only there is not graded here.
 //
 // Grades the content type alone, on the response discovery already
-// recorded: no extra request. A missing document (every metadata URL 404)
-// is the metadata status check's finding, so it is not graded twice.
+// recorded: no extra request. The content type is graded only on an
+// HTTP 200 reply. Any other reply (every metadata URL 404, a 201, a 5xx,
+// a timeout) means this check could not run: the status itself is the
+// metadata status check's finding, so it is not graded twice.
 // Parameters such as `; charset=utf-8` are allowed and the media type is
 // compared case-insensitively (RFC 9110 §8.3.1).
 
@@ -30,7 +32,7 @@ const NOT_REQUIRED_2025_03_26 =
 const AUTH_NOT_REQUIRED =
   "The server does not require authorization, so there is no authorization server metadata to check.";
 const NO_METADATA =
-  "Every authorization server metadata URL returned HTTP 404, so there is no metadata response to check.";
+  "Every authorization server metadata URL returned HTTP 404, so there is no metadata response to check. Serve the metadata with HTTP 200 and run again.";
 const OIDC_ONLY =
   "The authorization server metadata came from OpenID Connect Discovery, not RFC 8414, so this rule does not apply.";
 const COULD_NOT_RUN =
@@ -118,6 +120,11 @@ export function gradeAuthorizationServerMetadataContentType(
 
   if (document && kindByUrl.get(document.request.url) === "oidc") {
     result.error = { message: OIDC_ONLY };
+  } else if (document && document.response?.status !== 200) {
+    result.skipReason = "could-not-run";
+    result.error = {
+      message: `The authorization server returned its metadata with HTTP ${document.response?.status}, so its Content-Type was not checked. Return HTTP 200 and run again.`,
+    };
   } else if (document) {
     const mediaType = metadataMediaType(document.response?.headers);
     if (mediaType === "application/json") {
@@ -133,6 +140,7 @@ export function gradeAuthorizationServerMetadataContentType(
       };
     }
   } else if (allMissing) {
+    result.skipReason = "could-not-run";
     result.error = { message: NO_METADATA };
   } else {
     result.skipReason = "could-not-run";

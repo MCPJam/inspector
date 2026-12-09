@@ -6,7 +6,10 @@ import {
   type FakeOAuthMcpServerOptions,
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
-import { scoreFromOAuthResult } from "../../src/conformance-score.js";
+import {
+  isAlwaysUnscoredOAuthStep,
+  scoreFromOAuthResult,
+} from "../../src/conformance-score.js";
 import {
   deriveOAuthRunOutcome,
   OAuthConformanceTest,
@@ -161,8 +164,15 @@ describe("oauth_as_metadata_content_type", () => {
     });
     const passingScore = scoreFromOAuthResult(passing.result);
     const failingScore = scoreFromOAuthResult(failing.result);
-    // Pending: audit-106, S573 (oauth_as_endpoints_https) and this row.
-    expect(failingScore.pending).toBe(3);
+    expect(isAlwaysUnscoredOAuthStep(ID)).toBe(true);
+    // Each always-unscored row that graded (this one among them), plus audit-106.
+    expect(failingScore.pending).toBe(
+      failing.result.steps.filter(
+        ({ step, status }) =>
+          (isAlwaysUnscoredOAuthStep(step) && status !== "skipped") ||
+          step === "oauth_token_validated_before_processing"
+      ).length
+    );
     expect(counts(failingScore)).toEqual(counts(passingScore));
     expect(failing.result.outcome).toBe(passing.result.outcome);
     expect(failing.result.passed).toBe(passing.result.passed);
@@ -284,17 +294,17 @@ describe("oauth_as_metadata_content_type", () => {
     });
   });
 
-  it("S2 on 2025-06-18: skips, since every RFC 8414 URL is 404 and there is no response to check", async () => {
+  it("S2 on 2025-06-18: warns, since every RFC 8414 URL is 404 and there is no response to check", async () => {
     const server = await startOAuth({
       authorizationServerMetadataPath: "openid-only",
     });
     const { row } = await run(server, "2025-06-18");
     expect(row).toMatchObject({
       status: "skipped",
-      skipReason: "not-applicable",
+      skipReason: "could-not-run",
       error: {
         message:
-          "Every authorization server metadata URL returned HTTP 404, so there is no metadata response to check.",
+          "Every authorization server metadata URL returned HTTP 404, so there is no metadata response to check. Serve the metadata with HTTP 200 and run again.",
       },
     });
     // 2025-06-18 tries RFC 8414 only; OIDC is never asked.
@@ -315,6 +325,32 @@ describe("oauth_as_metadata_content_type", () => {
       },
     });
   });
+
+  it.each(["application/json", "text/html"])(
+    "warns, not grades, metadata sent with HTTP 201 as %s",
+    async (contentType) => {
+      const server = await startOAuth({
+        authorizationServerMetadataResponse: { status: 201, contentType },
+      });
+      const { row, result } = await run(server, "2025-06-18");
+      expect(row).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        error: {
+          message:
+            "The authorization server returned its metadata with HTTP 201, so its Content-Type was not checked. Return HTTP 200 and run again.",
+        },
+        http: { request: { url: server.origin + OAUTH }, response: { status: 201 } },
+      });
+      // Discovery still used the 201 document; the status is S098's finding.
+      expect(
+        result.steps.find(
+          ({ step }) => step === "received_authorization_server_metadata"
+        )?.status
+      ).toBe("passed");
+      expectDiscovery(server, [OAUTH]);
+    }
+  );
 
   it("warns when a gateway error leaves no metadata response to read", async () => {
     let server!: FakeMcpServer;
