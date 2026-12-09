@@ -101,6 +101,31 @@ describe("S573: authorization server endpoints use HTTPS", () => {
     }
   });
 
+  it("fails when the transport only reports the HTTP landing URL", async () => {
+    const certificate = mintTestCertificate();
+    const server = await startFakeOAuthMcpServer({ https: certificate });
+    const fetchFixture = trustingFetch(certificate);
+    const { step } = await runCheck(server, async (input, init) => {
+      const response = await fetchFixture(input, init);
+      if (input !== `${server.origin}${METADATA}`) return response;
+
+      const metadataResponse = new Response(response.body, response);
+      Object.defineProperty(metadataResponse, "url", {
+        value: new URL(`http://127.0.0.1${METADATA}`).href,
+      });
+      return metadataResponse;
+    });
+
+    expect(step).toMatchObject({
+      status: "failed",
+      error: {
+        message:
+          "These authorization server URLs must use HTTPS: authorization server metadata URL.",
+      },
+      httpAttempts: [],
+    });
+  });
+
   it("fails for an unused HTTP endpoint even when sign-in fails later", async () => {
     const certificate = mintTestCertificate();
     const server = await startFakeOAuthMcpServer({

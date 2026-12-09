@@ -656,7 +656,8 @@ export class OAuthConformanceTest {
           historyEntry.duration = Date.now() - historyEntry.timestamp;
           if (
             historyEntry.step === "request_authorization_server_metadata" &&
-            response.redirected
+            response.url &&
+            response.url !== request.url
           ) {
             metadataLandingUrls.set(request.url, response.url);
           }
