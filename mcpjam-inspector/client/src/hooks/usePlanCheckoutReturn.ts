@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "@/lib/toast";
 import { useOrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
 import { UPGRADE_RETURN_PARAM } from "@/hooks/use-upgrade-checkout";
@@ -20,15 +20,30 @@ export const PLAN_CHECKOUT_SUCCESS_MESSAGE =
 const PLAN_CHECKOUT_TOAST_ID = "plan-checkout-return";
 
 /**
- * What the URL says about a plan checkout this page load returned from:
- * nothing, a checkout started at a limit wall (whose `upgrade=return` marker
- * `UpgradeReturnFlow` owns and confirms), or any other checkout.
+ * Consume the plan checkout this page load returned from, once: clear its
+ * marker so a reload says nothing, post the pending message, and return the
+ * organization to confirm. Returns `null` for no checkout, and for one started
+ * at a limit wall, whose `upgrade=return` marker `UpgradeReturnFlow` owns and
+ * confirms once billing shows it. Safe to call twice: the second call finds
+ * the marker gone.
  */
-function readPlanCheckoutReturn(): "limit_wall" | "other" | null {
+function takePlanCheckoutReturn(organizationId: string | null): string | null {
   if (typeof window === "undefined") return null;
   const params = new URLSearchParams(window.location.search);
   if (params.get(PLAN_CHECKOUT_RETURN_PARAM) !== "success") return null;
-  return params.get(UPGRADE_RETURN_PARAM) === "return" ? "limit_wall" : "other";
+  params.delete(PLAN_CHECKOUT_RETURN_PARAM);
+  const search = params.toString();
+  // Kept, not nulled: the router stores its key, index and caller state here.
+  window.history.replaceState(
+    window.history.state,
+    "",
+    window.location.pathname +
+      (search ? `?${search}` : "") +
+      window.location.hash,
+  );
+  if (params.get(UPGRADE_RETURN_PARAM) === "return") return null;
+  toast.info(PLAN_CHECKOUT_PENDING_MESSAGE, { id: PLAN_CHECKOUT_TOAST_ID });
+  return organizationId;
 }
 
 /**
@@ -41,42 +56,20 @@ function readPlanCheckoutReturn(): "limit_wall" | "other" | null {
  * whichever page started it.
  */
 export function usePlanCheckoutReturn(organizationId: string | null): void {
-  // Read during render: the limit wall strips its own `upgrade=return` marker
-  // in a child effect, which runs before this hook's.
-  const [checkoutReturn] = useState(readPlanCheckoutReturn);
-  // The organization whose checkout is pending, pinned at the return so that
-  // navigating to another, already-paid organization cannot confirm it.
-  const [pendingOrgId, setPendingOrgId] = useState<string | null>(null);
-  const handledReturnRef = useRef(false);
+  // Taken during the first render: the limit wall strips its own
+  // `upgrade=return` marker in a child effect, which would run before any
+  // effect here. The organization is pinned at the return so that navigating
+  // to another, already-paid organization cannot confirm it.
+  const [pendingOrgId, setPendingOrgId] = useState(() =>
+    takePlanCheckoutReturn(organizationId),
+  );
   const billingStatus = useOrganizationBillingStatus(pendingOrgId);
-
-  useEffect(() => {
-    if (!checkoutReturn) return;
-    if (!handledReturnRef.current) {
-      handledReturnRef.current = true;
-      const params = new URLSearchParams(window.location.search);
-      params.delete(PLAN_CHECKOUT_RETURN_PARAM);
-      const search = params.toString();
-      // Kept, not nulled: the router stores its key, index and caller state here.
-      window.history.replaceState(
-        window.history.state,
-        "",
-        window.location.pathname +
-          (search ? `?${search}` : "") +
-          window.location.hash,
-      );
-      // `UpgradeReturnFlow` confirms a limit-wall upgrade once billing shows it.
-      if (checkoutReturn === "limit_wall") return;
-      toast.info(PLAN_CHECKOUT_PENDING_MESSAGE, { id: PLAN_CHECKOUT_TOAST_ID });
-      setPendingOrgId(organizationId);
-      return;
-    }
-    if (!pendingOrgId || !billingStatus || billingStatus.plan === "free") {
-      return;
-    }
+  // Adjusted during render: clearing the pin ends the check on this pass, and
+  // the fixed toast id makes a repeated call update the same toast.
+  if (pendingOrgId && billingStatus && billingStatus.plan !== "free") {
     setPendingOrgId(null);
     toast.success(PLAN_CHECKOUT_SUCCESS_MESSAGE, {
       id: PLAN_CHECKOUT_TOAST_ID,
     });
-  }, [checkoutReturn, organizationId, pendingOrgId, billingStatus]);
+  }
 }

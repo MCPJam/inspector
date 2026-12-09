@@ -318,6 +318,45 @@ describe("eval launch server preflight", () => {
       });
     });
 
+    it("counts the iteration count the source ran with when the resume names none", async () => {
+      readSourceRun = () => ({
+        suiteId: "suite-1",
+        configSnapshot: { tests: [{ runs: 1 }, { runs: 1 }] },
+      });
+      readResumeSelection = () => ({
+        caseIds: Array.from({ length: 31 }, (_, i) => `case-${i}`),
+        totalCaseCount: 31,
+      });
+      const failure = await launch(disconnected(), {
+        resumeFromRunId: "run-stopped",
+      }).catch((error) => error);
+
+      // 31 cases at the source's one iteration, not the suite's ten.
+      expect(failure).toMatchObject({ code: "SERVER_UNREACHABLE" });
+    });
+
+    it("returns the run a keyed retry started even after its source is gone", async () => {
+      readSourceRun = () => null;
+      const fallback = mocks.query.getMockImplementation()!;
+      mocks.query.mockImplementation(async (name: unknown, args: unknown) =>
+        name === "testSuites:findSuiteRunByIdempotencyKey"
+          ? { runId: "run-1" }
+          : fallback(name, args),
+      );
+      mocks.mutation.mockImplementation(async (name: string) =>
+        name === "testSuites:startTestSuiteRun"
+          ? { runId: "run-1", testCases: [], deduped: true, status: "running" }
+          : null,
+      );
+
+      const prepared = await launch(disconnected(), {
+        resumeFromRunId: "run-stopped",
+        idempotencyKey: "resume-1",
+      });
+
+      expect(prepared).toMatchObject({ runId: "run-1", deduped: true });
+    });
+
     it("leaves a source with no selection to the backend's refusal instead of counting the whole suite", async () => {
       readResumeSelection = () => null;
       const failure = await launch(disconnected(), {
@@ -387,6 +426,7 @@ describe("eval launch server preflight", () => {
     it.each([
       ["inline tests", { tests: [tenCallCase("inline")] }],
       ["a snapshot refresh", { refreshSnapshot: true }],
+      ["caseIds", { caseIds: ["case-3"] }],
     ])(
       "refuses a resume beside %s before anything is written",
       async (_label, overrides) => {

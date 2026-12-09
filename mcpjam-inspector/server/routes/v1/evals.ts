@@ -212,7 +212,9 @@ import {
   authorEvalSuite,
   createConvexClients,
   evalLaunchWritesSuite,
+  readResumeSource,
   resolveServerIdsOrThrow,
+  resumeKeyAlreadyStarted,
   type PreparedEvalRun,
   type RunEvalsRequest,
 } from "../shared/evals.js";
@@ -1751,13 +1753,43 @@ async function readResumeSourceRun(
 }
 
 /**
+ * The servers a run connected, read from its frozen snapshot, or none when the
+ * snapshot binds no server ids.
+ */
+function snapshotServerSelection(run: RunDoc): {
+  serverIds?: string[];
+  serverNames?: string[];
+} {
+  const bindings = run.configSnapshot?.environment?.serverBindings;
+  const resolved = (Array.isArray(bindings) ? bindings : []).flatMap(
+    (binding: {
+      serverName?: unknown;
+      projectServerId?: unknown;
+      workspaceServerId?: unknown;
+    }) => {
+      const id = binding?.projectServerId ?? binding?.workspaceServerId;
+      return typeof id === "string" && typeof binding.serverName === "string"
+        ? [{ id, name: binding.serverName }]
+        : [];
+    },
+  );
+  return resolved.length > 0
+    ? {
+        serverIds: resolved.map(({ id }) => id),
+        serverNames: resolved.map(({ name }) => name),
+      }
+    : {};
+}
+
+/**
  * The target a resume that names none runs on, picked the way the backend's
  * `resumeTargetOf` picks it: the source run's environment, launched like an
  * ephemeral one when the suite no longer lists it, or the source run's host
  * while it is one of several still attached or the source launch named it.
  * A host run whose host the suite no longer runs on is refused. This route
  * connects the run's servers before the backend sees the launch, so it has to
- * agree.
+ * agree. A default-host resume connects the servers the source run connected,
+ * which the suite's saved selection may no longer name.
  */
 function resumeTargetFor(
   suite: SuiteDoc,
@@ -1766,6 +1798,8 @@ function resumeTargetFor(
   environmentId?: string;
   ephemeralEnvironment?: true;
   namedHostId?: string;
+  serverIds?: string[];
+  serverNames?: string[];
 } {
   const environmentId = sourceRun.configSnapshot?.environmentRef?.environmentId;
   if (environmentId) {
@@ -1787,7 +1821,7 @@ function resumeTargetFor(
         { reason: "RESUME_HOST_UNAVAILABLE", environmentIds },
       );
     }
-    return {};
+    return snapshotServerSelection(sourceRun);
   }
   const hostIds: string[] = Array.isArray(suite.hostAttachments)
     ? suite.hostAttachments.map((host: { namedHostId: unknown }) =>
@@ -4510,6 +4544,8 @@ async function launchEvalRun(params: {
     tests: PublicInlineTest[];
     suiteId?: string;
     caseIds?: string[];
+    resumeFromRunId?: string;
+    idempotencyKey?: string;
     accounts?: z.infer<typeof runAccountsSchema>;
     matchOptionsOverride?: MatchOptionsInput;
   };
@@ -4586,7 +4622,20 @@ async function launchEvalRun(params: {
     connectionId: accountId,
   }));
   const { convexClient } = createConvexClients(convexAuthToken);
-  const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds;
+  // A resume runs only its source's unfinished cases, and the backend checks
+  // the plan against that selection, so the plan covers the same cases.
+  const accountCaseIds =
+    params.accountSource?.caseIds ??
+    body.caseIds ??
+    (body.resumeFromRunId && body.suiteId
+      ? (
+          await readResumeSource(convexClient, {
+            runId: body.resumeFromRunId,
+            suiteId: body.suiteId,
+            idempotencyKey: body.idempotencyKey,
+          })
+        )?.caseIds
+      : undefined);
   const plan = body.suiteId
     ? await loadEvalRunAccountPlan(convexClient, {
         suiteId: body.suiteId,
@@ -4940,23 +4989,35 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
     !body.hosts?.length &&
     body.ephemeralEnvironment !== true
   ) {
-    Object.assign(
-      body,
-      resumeTargetFor(
-        await readSuiteInProject(
-          convexAuthToken,
-          projectId,
-          body.suiteId,
-          "preflight",
-        ),
-        await readResumeSourceRun(
-          convexAuthToken,
-          projectId,
-          body.suiteId,
-          body.resumeFromRunId,
-        ),
-      ),
+    const suiteId = body.suiteId;
+    const suite = await readSuiteInProject(
+      convexAuthToken,
+      projectId,
+      suiteId,
+      "preflight",
     );
+    const sourceRun = await readResumeSourceRun(
+      convexAuthToken,
+      projectId,
+      suiteId,
+      body.resumeFromRunId,
+    ).catch(async (error: unknown) => {
+      // The backend returns a keyed retry's run before it reads the source,
+      // so a source deleted since the first launch must not refuse it here.
+      if (
+        error instanceof WebRouteError &&
+        error.details?.reason === "RESUME_SOURCE_NOT_FOUND" &&
+        (await resumeKeyAlreadyStarted(
+          createConvexClient(convexAuthToken),
+          body.idempotencyKey,
+          suiteId,
+        ))
+      ) {
+        return undefined;
+      }
+      throw error;
+    });
+    if (sourceRun) Object.assign(body, resumeTargetFor(suite, sourceRun));
   }
 
   const { suite, environmentId, environmentLaunch, serverIds, serverNames } =
