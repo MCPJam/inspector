@@ -9,7 +9,8 @@ import {
   type ProjectEnvironmentView,
 } from "@/hooks/useProjectEnvironments";
 import { useProjectServerAttachments } from "@/hooks/useViews";
-import { shouldQueryProjectId } from "@/hooks/useProjects";
+import { shouldQueryProjectId, useProjectServers } from "@/hooks/useProjects";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { useEvalComposeCapable } from "@/components/environment-composer/use-eval-compose-capable";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { ServerPicker } from "@/components/hosts/server-picker";
@@ -36,7 +37,10 @@ import {
 } from "@mcpjam/sdk/browser";
 import { environmentsForModelCell } from "@/lib/reasoning-effort-selection";
 import { MAX_SUITE_ENVIRONMENTS } from "@/components/project-environments/environment-picker";
-import { isModelFree, promptTurnsToSteps } from "@/shared/steps";
+import { isModelFree } from "@/shared/steps";
+import { caseStepsForRun, onlyModelFreeCases } from "@/lib/evals/case-run-steps";
+import { getEffectiveSuiteServers } from "../evals/helpers";
+import { normalizeSuiteServerRefs } from "../evals/use-eval-handlers";
 import type { EvalCase, EvalServerAttachment, EvalSuite } from "../evals/types";
 import { EvalTargetMatrix } from "./eval-target-matrix";
 import {
@@ -51,7 +55,7 @@ import {
   SuiteRunReviewContent,
   type SuiteRunReviewProps,
 } from "./suite-run-review";
-import { useSuiteRunPreflight } from "./suite-run-preflight";
+import { runPreflight, useSuiteRunPreflight } from "./suite-run-preflight";
 import { SuiteRunVenues } from "./suite-run-venues";
 import { useLocalHarnessEvalVenues } from "./use-local-harness-eval-venues";
 import { asLocalHarnessClientId, type LocalHarnessClientId } from "@/lib/local-harness-consent";
@@ -133,12 +137,7 @@ export function suiteCaseModels(
   const targets: ModelTarget[] = [];
   let promptCaseWithoutModel = false;
   for (const testCase of cases) {
-    const steps = Array.isArray(testCase.steps)
-      ? testCase.steps
-      : promptTurnsToSteps(
-          Array.isArray(testCase.promptTurns) ? testCase.promptTurns : [],
-        );
-    if (isModelFree(steps)) continue;
+    if (isModelFree(caseStepsForRun(testCase))) continue;
     if (!testCase.models?.length) promptCaseWithoutModel = true;
     for (const entry of testCase.models ?? []) {
       const modelId = (entry.selection?.modelId ?? entry.model)?.trim();
@@ -458,6 +457,36 @@ export function ConfiguredSuiteRunReview(
   // models. The suite itself is never changed.
   const withoutSetups = !suite.environmentIds?.length;
   const sdkSuite = withoutSetups && suite.source === "sdk";
+  const modelFree = onlyModelFreeCases(cases);
+  const legacyRenderSuite = modelFree && withoutSetups && !sdkSuite;
+  const { servers: projectServers } = useProjectServers({
+    projectId: legacyRenderSuite ? projectId : null,
+    isAuthenticated,
+  });
+  const appState = useOptionalSharedAppState();
+  const legacyServers = legacyRenderSuite
+    ? normalizeSuiteServerRefs(getEffectiveSuiteServers(suite))
+    : [];
+  const legacyServersUsable =
+    legacyServers.length > 0 &&
+    !legacyServers.includes(DELETED_SERVER) &&
+    !runPreflight({
+      serverRefs: legacyServers,
+      servers: appState?.servers ?? {},
+      projectServers,
+      models: [],
+    }).removed.length;
+  const attachedSetupNeedsModel = environments.some(
+    (environment) =>
+      suite.environmentIds?.includes(environment.environmentId) &&
+      !environment.modelId?.trim() &&
+      !hosts.find((host) => host.hostId === environment.hostId)?.modelId?.trim(),
+  );
+  // Environment launch still requires a configured model, even when a case
+  // doesn't use it. Keep the one-run override for setups missing that model.
+  const useSavedSetup =
+    modelFree &&
+    (withoutSetups ? legacyServersUsable : !attachedSetupNeedsModel);
   const { serverAttachments: groups, isLoading: groupsLoading } =
     useProjectServerAttachments({
       isAuthenticated,
@@ -497,7 +526,7 @@ export function ConfiguredSuiteRunReview(
     (id) =>
       !environments.some((environment) => environment.environmentId === id),
   );
-  const plan = unresolved
+  const plan = unresolved || useSavedSetup
     ? []
     : planRunMatrix(suite, environments, selections, {
         lossless,
@@ -547,9 +576,9 @@ export function ConfiguredSuiteRunReview(
     ...reviewProps,
     preflight: useSuiteRunPreflight({
       ...reviewProps,
-      ...(!withoutSetups
+      ...(!useSavedSetup && !withoutSetups
         ? { planned: plannedPreflight(plan, environments) }
-        : (!capable && !pending) || ownLaunch
+        : useSavedSetup || (!capable && !pending) || ownLaunch
           ? {}
           : runInSaved
             ? {
@@ -587,9 +616,22 @@ export function ConfiguredSuiteRunReview(
               }),
     }),
   };
+  if (useSavedSetup) {
+    return (
+      <SuiteRunReviewContent
+        {...props}
+        disabledReason={
+          props.disabledReason ??
+          (unresolved
+            ? "Some suite environments are unavailable. Check suite settings."
+            : null)
+        }
+      />
+    );
+  }
   // Older deployments retain their launch path until they support model overrides.
-  if (!capable && !pending) return <SuiteRunReviewContent {...props} />;
-  if (ownLaunch) return <SuiteRunReviewContent {...props} />;
+  if ((!capable && !pending) || ownLaunch)
+    return <SuiteRunReviewContent {...props} />;
   const loadingSetups =
     withoutSetups &&
     (capabilities === undefined ||

@@ -21,6 +21,8 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 // These are post-flow validation checks that do NOT belong in OAuthFlowStep
 // (the interactive debugger state machine never enters these states).
 
+export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
+
 export type OAuthConformanceCheckId =
   | "verify_profile_shape"
   | "verify_profile_stable"
@@ -31,6 +33,7 @@ export type OAuthConformanceCheckId =
   | "oauth_invalid_client"
   | "oauth_invalid_authorize_redirect"
   | "oauth_invalid_token"
+  | typeof OAUTH_TOKEN_VALIDATION_CHECK_ID
   | "oauth_invalid_redirect"
   | "oauth_token_format"
   // Server-side spec obligations (HP-17 findings 3/4/5).
@@ -99,9 +102,17 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_invalid_token: {
     title: "OAuth Check: Invalid Access Token",
     summary:
-      "Send an MCP request with an invalid bearer token and check for HTTP 401 with a WWW-Authenticate: Bearer challenge.",
+      "Check whether an invalid access token is refused with HTTP 401 and a WWW-Authenticate: Bearer challenge.",
     teachableMoments: [
       "A protected resource must include a Bearer challenge in its WWW-Authenticate header when it rejects an invalid access token (RFC 6750 §3).",
+    ],
+  },
+  [OAUTH_TOKEN_VALIDATION_CHECK_ID]: {
+    title: "OAuth Check: Validate Access Tokens Before Processing",
+    summary:
+      "Check whether the server refuses a protected request with an invalid access token instead of returning a result.",
+    teachableMoments: [
+      "Validate the access token before processing protected requests.",
     ],
   },
   oauth_invalid_redirect: {
@@ -382,6 +393,7 @@ export interface NormalizedOAuthConformanceConfig {
 
 export interface TrackedRequestOptions {
   redirect?: RequestRedirect;
+  readBody?: (response: Response) => Promise<string>;
 }
 
 export type TrackedRequestFn = (

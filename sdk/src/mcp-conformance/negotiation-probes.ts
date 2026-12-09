@@ -24,8 +24,8 @@ export interface NegotiationProbeHold {
   readonly discovery?: RawHttpResult;
   /** True when the exchange was held instead of recorded. */
   hold(exchange: RawExchange): boolean;
-  /** Record or drop what was held, then stop holding. */
-  settle(era: MCPCheckEra): void;
+  /** Record held encoding evidence, plus schema evidence if the era is modern. */
+  settle(era?: MCPCheckEra): void;
 }
 
 export function createNegotiationProbeHold(
@@ -47,8 +47,11 @@ export function createNegotiationProbeHold(
       return true;
     },
     settle(era) {
-      if (era === "modern") {
-        for (const exchange of held) recorder.recordExchange(exchange);
+      for (const exchange of held) {
+        // Even a rejected discovery speaks JSON-RPC. Its encoding applies
+        // across revisions, but its schema does not belong to a legacy run.
+        if (era === "modern") recorder.recordExchange(exchange);
+        else recorder.recordEncoding("server/discover", exchange.response);
       }
       held = [];
       active = false;

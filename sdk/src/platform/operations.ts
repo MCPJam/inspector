@@ -46,6 +46,11 @@ import type { PlatformSessionBrowserOperationResult } from "./types.js";
  * product catalog unchanged.
  */
 import { z } from "zod";
+import {
+  goalLineageCreateInputShape,
+  goalLineageUpdateInputShape,
+  pickGoalLineage,
+} from "./goal-lineage.js";
 import { stableStringifyJson } from "../widget-runtime/json-utils.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
@@ -159,6 +164,11 @@ import {
   openMockRunOperation,
   resetMockRunOperation,
 } from "./mock-run-operations.js";
+import {
+  endMockSignInOperation,
+  expireMockSignInOperation,
+  listMockSignInsOperation,
+} from "./mock-sign-in-operations.js";
 import {
   addSessionNoteOperation,
   getReviewQueueOperation,
@@ -5336,6 +5346,12 @@ const evalCaseInput = z.object({
     .passthrough()
     .optional()
     .describe("Per-case system prompt / temperature / tool-choice overrides."),
+  failOnToolError: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether a tool call that returns an error fails the case. On unless set to false; set false when the agent may recover from a tool error."
+    ),
   matchOptions: z
     .record(z.string(), z.any())
     .optional()
@@ -5652,6 +5668,12 @@ const caseFieldsShape = {
     .optional()
     .describe(
       "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording. On an update, replaces the list; pass null to clear it."
+    ),
+  failOnToolError: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether a tool call that returns an error fails the case. On unless set to false; set false when the agent may recover from a tool error."
     ),
 } as const;
 
@@ -13681,6 +13703,7 @@ const createGoalInput = z.object({
     .describe(
       "The goal-completion judge that grades each session against the goal. Omit it for the managed defaults (enabled, automatic, the default judge model)."
     ),
+  ...goalLineageCreateInputShape,
   idempotencyKey: z.string().trim().min(1).max(200).optional(),
 });
 
@@ -13726,6 +13749,7 @@ export const createGoalOperation: PlatformOperation<
           ? { environmentIds: input.environmentIds }
           : {}),
         ...(input.judge !== undefined ? { judge: input.judge } : {}),
+        ...pickGoalLineage(input),
       },
       {
         signal,
@@ -13759,6 +13783,7 @@ const updateGoalInput = goalSelectorInput.extend({
     .describe(
       "Only the judge fields you pass change; a new model drops the stored selection unless it names the same model. null clears the judge back to the managed defaults."
     ),
+  ...goalLineageUpdateInputShape,
 });
 
 export type UpdateGoalInput = z.infer<typeof updateGoalInput>;
@@ -13803,6 +13828,7 @@ export const updateGoalOperation: PlatformOperation<
           ? { setupWrites: input.setupWrites }
           : {}),
         ...(input.judge !== undefined ? { judge: input.judge } : {}),
+        ...pickGoalLineage(input),
       },
       { signal }
     );
@@ -16022,7 +16048,19 @@ const generationGroundingInput = z.object({
   journeyCount: z.number().int().min(1).max(5).optional(),
 });
 
+/**
+ * On by default for the operations, so the CLI, the hosted MCP server and the
+ * public agent ask for it; the deprecated `generate_journeys` does not.
+ */
+const searchDocsInput = z
+  .boolean()
+  .optional()
+  .describe(
+    "Search the product's public docs and ground the drafts in them (default true). Drafts then list their source pages, and the response says which evidence was used. Pass false to draft from the tool list only, which is faster."
+  );
+
 const generatePersonasInput = generationGroundingInput.extend({
+  searchDocs: searchDocsInput,
   personaCount: z
     .number()
     .int()
@@ -16050,7 +16088,7 @@ export const generatePersonasOperation: PlatformOperation<
   name: "generate_personas",
   title: "Draft MCPJam personas with a model",
   description:
-    "Draft candidate personas grounded in what the project's servers actually do. Nothing is saved; create_persona saves a draft. Runs a model. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
+    "Draft candidate personas grounded in what the project's servers actually do. Nothing is saved; create_persona saves a draft. A goal draft may carry sources (the docs pages it is based on, each a url) and possibleGap; create_goal accepts both, and the saved goal keeps them. Runs a model. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -16081,6 +16119,7 @@ export const generatePersonasOperation: PlatformOperation<
         ...(input.existingPersonas?.length
           ? { existingPersonas: input.existingPersonas }
           : {}),
+        searchDocs: input.searchDocs !== false,
       },
       { signal }
     );
@@ -16101,6 +16140,7 @@ const generateJourneysInput = generationGroundingInput.extend({
 });
 
 const generateGoalsInput = generationGroundingInput.extend({
+  searchDocs: searchDocsInput,
   persona: z
     .object({
       name: z.string().min(1),
@@ -16135,7 +16175,7 @@ export const generateGoalsOperation: PlatformOperation<
   name: "generate_goals",
   title: "Draft MCPJam goals with a model",
   description:
-    "Draft candidate goals for a persona, grounded in the project's servers. Nothing is saved; create_goal saves a draft. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
+    "Draft candidate goals for a persona, grounded in the project's servers. Nothing is saved; create_goal saves a draft. A draft may carry sources (the docs pages it is based on, each a url) and possibleGap; create_goal accepts both, and the saved goal keeps them. Included with MCPJam; no customer credits consumed; subject to usage limits: a per-minute burst limit and the organization's daily generation quota. A refusal is RATE_LIMITED with a retry time; topping up credits does not lift it. Exactly one of environmentId or serverAttachmentId.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -16165,6 +16205,7 @@ export const generateGoalsOperation: PlatformOperation<
           : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(goalDraftCount !== undefined ? { goalCount: goalDraftCount } : {}),
+        searchDocs: input.searchDocs !== false,
       },
       { signal }
     );
@@ -19684,6 +19725,9 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
+  endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   // Session review: read what an eval run did, write notes and findings.

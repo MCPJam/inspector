@@ -1,4 +1,5 @@
 import { API_ENDPOINTS } from "@/components/evals/constants";
+import { readMockRunSignInRefusal } from "@/shared/mock-sign-in-refusal";
 import type { TestStep } from "@/shared/steps";
 import { isHostedMode, runByMode } from "@/lib/apis/mode-client";
 import { attachToolMetadata } from "@/lib/apis/tool-metadata";
@@ -422,6 +423,9 @@ async function postEvalRequest<TResponse>(
     if (typeof details?.rule === "string") {
       (error as Error & { rule?: string }).rule = details.rule;
     }
+    // A mock whose sign-in the person must fix, so the sheet can offer Sign in.
+    const mockSignIn = readMockRunSignInRefusal(details);
+    if (mockSignIn) Object.assign(error, { mockSignIn });
     throw error;
   }
 

@@ -20,45 +20,36 @@ const climbs = (projectId: string, tail = "") =>
 export abstract class ClimbClient extends ReviewClient {
   /** Start a climb from a finished eval run, on one of the servers that run used. */
   startClimb(
-    params: {
-      projectId: string;
-      runId: string;
-      serverId: string;
-      targets?: PlatformClimbTargetRequest[];
-    },
+    params: { projectId: string; runId: string; serverId: string; targets?: PlatformClimbTargetRequest[] },
     options?: Options
   ): Promise<PlatformClimbStarted> {
     const { projectId, ...body } = params;
     return this.request("POST", climbs(projectId), { body }, options);
   }
 
+  /** Read a climb; `mockId` names the mock whose sign-in it shows, else the latest round's. */
   getClimb(
-    params: { projectId: string; climbId: string },
+    params: { projectId: string; climbId: string; mockId?: string },
     options?: Options
   ): Promise<PlatformClimbRead> {
+    const path = climbs(
+      params.projectId,
+      `/${encodeURIComponent(params.climbId)}`
+    );
     return this.request(
       "GET",
-      climbs(params.projectId, `/${encodeURIComponent(params.climbId)}`),
-      {},
+      path,
+      params.mockId ? { query: { mock: params.mockId } } : {},
       options
     );
   }
 
-  listClimbs(
-    params: { projectId: string },
-    options?: Options
-  ): Promise<{ climbs: PlatformClimb[] }> {
+  listClimbs(params: { projectId: string }, options?: Options): Promise<{ climbs: PlatformClimb[] }> {
     return this.request("GET", climbs(params.projectId), {}, options);
   }
 
-  stopClimb(
-    params: { projectId: string; climbId: string },
-    options?: Options
-  ): Promise<{ stopped: true }> {
-    const path = climbs(
-      params.projectId,
-      `/${encodeURIComponent(params.climbId)}/stop`
-    );
+  stopClimb(params: { projectId: string; climbId: string }, options?: Options): Promise<{ stopped: true }> {
+    const path = climbs(params.projectId, `/${encodeURIComponent(params.climbId)}/stop`);
     return this.request("POST", path, { body: {} }, options);
   }
 
@@ -68,11 +59,6 @@ export abstract class ClimbClient extends ReviewClient {
     options?: Options
   ): Promise<PlatformClimbRoundSubmitted> {
     const { projectId, climbId, ...body } = params;
-    return this.request(
-      "POST",
-      climbs(projectId, `/${encodeURIComponent(climbId)}/rounds`),
-      { body },
-      options
-    );
+    return this.request("POST", climbs(projectId, `/${encodeURIComponent(climbId)}/rounds`), { body }, options);
   }
 }

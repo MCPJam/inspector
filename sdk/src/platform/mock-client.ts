@@ -16,6 +16,9 @@ import type {
   PlatformMockRefresh,
   PlatformMockRun,
   PlatformMockRunClosed,
+  PlatformMockSignInEnded,
+  PlatformMockSignInExpired,
+  PlatformMockSignIns,
   PlatformMockWritten,
 } from "./mock-types.js";
 
@@ -179,6 +182,45 @@ export abstract class MockServerClient extends DirectoryReviewerAttemptClient {
     const path = mocksPath(
       projectId,
       `/${encodeURIComponent(mockId)}/runs/${encodeURIComponent(runId)}/close`
+    );
+    return this.request("POST", path, { body: {} }, options);
+  }
+
+  /** The mock's sign-ins you can see: your own, or everyone's when you can edit the mock. */
+  listMockSignIns(
+    params: { projectId: string; mockId: string },
+    options?: Options
+  ): Promise<PlatformMockSignIns> {
+    const path = mocksPath(params.projectId, `/${encodeURIComponent(params.mockId)}/sign-ins`);
+    return this.request("GET", path, {}, options);
+  }
+
+  /** End a sign-in: your own, or anyone's when you can edit the mock. Repeating it is safe. */
+  endMockSignIn(
+    params: { projectId: string; mockId: string; signInId: string },
+    options?: Options
+  ): Promise<PlatformMockSignInEnded> {
+    const { projectId, mockId, signInId } = params;
+    const path = mocksPath(
+      projectId,
+      `/${encodeURIComponent(mockId)}/sign-ins/${encodeURIComponent(signInId)}/end`
+    );
+    return this.request("POST", path, { body: {} }, options);
+  }
+
+  /**
+   * Expire a sign-in's access token, so the next call has to refresh it:
+   * `signInId`, or without it your own run sign-in for the mock, the one
+   * MCPJam's hosted runs use.
+   */
+  expireMockSignIn(
+    params: { projectId: string; mockId: string; signInId?: string },
+    options?: Options
+  ): Promise<PlatformMockSignInExpired> {
+    const signIn = params.signInId === undefined ? "mine" : encodeURIComponent(params.signInId);
+    const path = mocksPath(
+      params.projectId,
+      `/${encodeURIComponent(params.mockId)}/sign-ins/${signIn}/expire`
     );
     return this.request("POST", path, { body: {} }, options);
   }

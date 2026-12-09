@@ -30,7 +30,7 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
-import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode } from "./checks/core.js";
+import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode, withRecordedMetadata } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
   MODERN_CHECK_METADATA,
@@ -45,6 +45,7 @@ import {
 } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
+import { withRecordedUtf8 } from "./checks/messages-utf8.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
 import { withRecordedResultTypes } from "./checks/result-type.js";
 import { withRecordedInputRequiredMethods } from "./checks/input-required-methods.js";
@@ -263,7 +264,7 @@ const METHOD_NOT_FOUND = -32601;
 async function safeListResourceTemplates(
   ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
   signal?: AbortSignal,
-  onFailed?: () => void
+  onFailed?: (error: unknown) => void
 ): Promise<string[]> {
   try {
     // Conformance is a raw-evidence surface: bypass the SEP-2549 response
@@ -283,7 +284,7 @@ async function safeListResourceTemplates(
     // sends it with HTTP 404, and words like "unsupported" also fit an
     // unrelated HTTP failure.
     if ((rpcErrorCode(error) ?? httpRpcErrorCode(error)) !== METHOD_NOT_FOUND) {
-      onFailed?.();
+      onFailed?.(error);
     }
     return [];
   }
@@ -446,9 +447,10 @@ async function runClientChecks(
           readListing("tools", listTools),
           readListing("prompts", listPrompts),
           readListing("resources", listResources),
-          safeListResourceTemplates({ manager, serverId }, config.signal, () =>
-            unlisted.push("resourceTemplates")
-          ),
+          safeListResourceTemplates({ manager, serverId }, config.signal, (error) => {
+            listingErrors.set("resourceTemplates", error);
+            unlisted.push("resourceTemplates");
+          }),
         ]);
 
         config.signal?.throwIfAborted();
@@ -479,6 +481,7 @@ async function runClientChecks(
           initializationInfo,
           connectDurationMs,
           listingErrors,
+          recorder,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
           promptArguments: Object.fromEntries(
@@ -576,6 +579,7 @@ async function runClientChecks(
         },
       };
     }
+    negotiationProbes.settle();
     // Refused for credentials on an Auto run: the connection that would have
     // negotiated the era never completed, so the era is UNKNOWN — not the
     // legacy default. Gating against that default would report the other
@@ -784,10 +788,7 @@ export class MCPConformanceTest {
       void captureConformanceRun("sdk", { suite: "protocol", mode: "single" });
     const startedAt = Date.now();
     const selectedCheckIds = buildCheckSelection(this.config);
-    // ONE record for the whole run, opened before the first byte moves. The
-    // raw families run concurrently and each builds its own requests, so
-    // "everything this run observed" only exists if something collects it —
-    // which is what the wire-schema check reads.
+    // The schema and metadata checks share one record across all families.
     const recorder = new WireObservationRecorder();
     const clientRun = await runClientChecks(
       this.config,
@@ -854,9 +855,7 @@ export class MCPConformanceTest {
       if (advice) rawReadiness.push(advice);
     }
 
-    // LAST, and deliberately not inside the `Promise.all` above: its subject is
-    // everything the other families made the server say, so it has to run after
-    // all of them or it would grade a partial record and call it complete.
+    // Wait for every family so the schema check sees the whole record.
     const wireSchema = await runWireSchemaCheck(
       rawContext,
       rawSelection,
@@ -872,8 +871,18 @@ export class MCPConformanceTest {
     }
     const wireVersion =
       rawContext.config.protocolVersion ?? MODERN_WIRE_VERSION;
+    // Only a completed connect has a surface.
+    const connected = clientRun.surface !== undefined;
     const checks = [
-      ...clientRun.checks,
+      ...withRecordedMetadata(
+        clientRun.checks,
+        recorder.observations,
+        clientRun.config.protocolVersion
+      ).map((check) =>
+        clientRun.versionRefused
+          ? check
+          : withRecordedUtf8(check, recorder, connected)
+      ),
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,

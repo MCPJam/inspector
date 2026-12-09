@@ -203,7 +203,8 @@ import {
   emitToolOutputError,
 } from "../chat-stream-chunks.js";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
-import { approvalAnswerOf, clientDenialOf, clientDenialResultOf, needsApprovalFor, RECORDED_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { approvalAnswerOf, caseApprovalBlockedResult, clientDenialOf, type ClientDenial, needsApprovalFor, RECORDED_APPROVAL_DENIAL, refusedCallResult } from "@/shared/tool-approval";
+import { clientDenialResultOf, withoutClientDenial } from "./proxy-denial-receipt.js";
 import { caseToolInvocationId, consumeCaseToolDecision, type CaseToolScope } from "./case-tool-decision";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
@@ -1409,6 +1410,11 @@ export async function runHarnessTurn(
     // which shows the raw result and projects for the model alone. Claimed once
     // per tool result and then dropped, so the map cannot outgrow the turn.
     const hostExecutedRawResults = new Map<string, unknown>();
+    const localClientDenials = new Map<string, ReturnType<typeof caseApprovalBlockedResult>>();
+    const nativePersonaDenials = new Set<string>();
+    const rememberClientDenial = (callId: string, decision: ClientDenial, reason?: string) => {
+      localClientDenials.set(callId, decision === "refused" ? refusedCallResult(reason) : caseApprovalBlockedResult(decision));
+    };
     const retainedResourceSources = new Map<string, RetainedResourcePresentation>();
     const retainedResourceRefusals = new Set<string>();
     const drainOpenToolCalls = new Set<string>();
@@ -2039,6 +2045,7 @@ export async function runHarnessTurn(
                   },
                 }),
               } : caseApproval),
+              onClientDenial: rememberClientDenial,
               // The plugin executor an emulated turn wraps its tools with:
               // a server's OpenAI form reaches the composer card, and an App
               // result becomes an owned model App with its own context.
@@ -3392,6 +3399,7 @@ export async function runHarnessTurn(
         harnessRuntime = withServerSkillCommandGate(harnessRuntime, {
           ...commandGate,
           pendingApprovals: approvalContinuations,
+          onClientDenial: rememberClientDenial,
           log: { harness: harnessAdapter.id, turnId },
         });
       }
@@ -3434,9 +3442,10 @@ export async function runHarnessTurn(
                 return nativeCaseApprovalAnswer(await caseApproval.decide(decision));
               }
               const answer = await savedApprovalDriver?.(decision);
+              if (answer === "denied") nativePersonaDenials.add(request.toolCallId);
               return answer === true ? APPROVE_NATIVE_REQUEST : answer === "denied" ? DENIED_BY_PERSONA : DENY_UNANSWERED;
-            }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver") })
-          : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson });
+            }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver"), onClientDenial: rememberClientDenial })
+          : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson, onClientDenial: rememberClientDenial });
       }
       // MCPJam's server-executed tools. The harness forwards each as a tool spec
       // to the runtime; when the runtime calls one it pauses, the agent runs the
@@ -3499,7 +3508,7 @@ export async function runHarnessTurn(
                   invocationId: execution.toolCallId,
                   signal: execution.abortSignal ?? effectiveAbortSignal,
                 });
-              }))
+              }), rememberClientDenial)
             : ownHostTools,
           serverSkills,
           commandGate,
@@ -4461,20 +4470,6 @@ export async function runHarnessTurn(
               nativePresentations.set(toolCallId, { result: hostPresentation, metadata: { mcpjam: { resultPresentation: true } } });
             }
             const runtimeOutput = errorEvent ? harnessToolErrorText(part) : modelOutput;
-            // Claude Code hands a denial back as an error carrying the marked
-            // result's JSON text; the marked result is what the call returned.
-            const output = (hasRawHostExecuted ? undefined : clientDenialResultOf(runtimeOutput)) ??
-              (errorEvent || !hasRawHostExecuted ? runtimeOutput : rawHostExecuted);
-            const clientDenial = clientDenialOf(output);
-            const caseDenied = clientDenial === "denied";
-            // Surface tool failures the harness reports so eval/trace consumers
-            // that key off isError classify them correctly.
-            const outputError = errorEvent ? undefined : harnessToolOutputError(output);
-            const isError = !caseDenied && (
-              errorEvent || outputError !== undefined ||
-              (part as { isError?: unknown }).isError === true ||
-              (part as { error?: unknown }).error != null ||
-              (isCallToolResult(output) && output.isError === true));
             // Result-only resumes retain the saved MCP identity even when the
             // runtime echoes an unqualified tool name.
             const resultToolName = String(
@@ -4496,6 +4491,25 @@ export async function runHarnessTurn(
                 ? { serverId: historicalCall.serverId, toolName: historicalCall.toolName }
                 : {}),
             };
+            const localDenial = localClientDenials.get(toolCallId);
+            localClientDenials.delete(toolCallId);
+            const deniedByPersona = nativePersonaDenials.delete(toolCallId);
+            const verifiedDenial = localDenial ?? (!hasRawHostExecuted && meta.serverId
+              ? clientDenialResultOf(runtimeOutput, {
+                  plane: localMcpPlane ? "local" : "hosted",
+                  turnId, toolCallId, serverId: meta.serverId, toolName: meta.toolName,
+                })
+              : undefined);
+            const output = verifiedDenial ?? withoutClientDenial(errorEvent || !hasRawHostExecuted ? runtimeOutput : rawHostExecuted);
+            const clientDenial = clientDenialOf(verifiedDenial);
+            const caseDenied = clientDenial === "denied";
+            const outputError = errorEvent ? undefined : harnessToolOutputError(output);
+            const isError = !caseDenied && (
+              clientDenial === "refused" ||
+              errorEvent || outputError !== undefined ||
+              (part as { isError?: unknown }).isError === true ||
+              (part as { error?: unknown }).error != null ||
+              (isCallToolResult(output) && output.isError === true));
             // A tool call the MCP proxy blocked on policy, recognised only when
             // THIS run sealed a policy for that server, and only ever with the
             // verdict that snapshot already holds — a server echoing the block
@@ -4604,20 +4618,9 @@ export async function runHarnessTurn(
                 harnessAdapter.id === "claude-code"
                 ? claudeNativeMcpContentResult(output)
                 : rawNativeResult;
-              await onToolResult?.({
-                toolCallId,
-                toolName: meta.toolName,
-                output,
-                ...(appResult !== undefined ? { rawResult: appResult } : {}),
-                isError,
-                ...(clientDenial ? { notDispatched: true as const } : {}),
-                stepIndex,
-                promptIndex,
-                serverId: meta.serverId,
-              });
               // Record a tool span for the turn trace (cumulative; snapshotted
               // into each onStepFinish and the final PersistedTurnTrace.spans).
-              capturedSpans.push({
+              const toolSpan: EvalTraceSpan = {
                 id: crypto.randomUUID(),
                 name: meta.toolName,
                 category: "tool",
@@ -4631,6 +4634,7 @@ export async function runHarnessTurn(
                 stepIndex,
                 status: isError ? "error" : "ok",
                 ...(clientDenial === "refused" ? { clientDenial } : {}),
+                ...(deniedByPersona ? { clientRefused: true } : {}),
                 toolCallId,
                 toolName: meta.toolName,
                 toolOrigin:
@@ -4651,6 +4655,21 @@ export async function runHarnessTurn(
                 ...(toolMeta.get(toolCallId)?.skill
                   ? { skill: toolMeta.get(toolCallId)!.skill }
                   : {}),
+              };
+              capturedSpans.push(toolSpan);
+              await onToolResult?.({
+                toolCallId,
+                toolName: meta.toolName,
+                output,
+                ...(appResult !== undefined ? { rawResult: withoutClientDenial(appResult) } : {}),
+                isError,
+                ...(clientDenial ? { notDispatched: true as const } : {}),
+                ...(toolSpan.clientRefused || toolSpan.clientDenial === "refused"
+                  ? { refusalSpan: toolSpan }
+                  : {}),
+                stepIndex,
+                promptIndex,
+                serverId: meta.serverId,
               });
             }
             // `!policyBlock` for the SAME reason the result and span above
@@ -4665,7 +4684,7 @@ export async function runHarnessTurn(
             pendingResults.push({
               toolCallId,
               toolName: meta.toolName,
-              output: hasRawHostExecuted && !errorEvent ? modelOutput : output,
+              output: hasRawHostExecuted && !errorEvent ? withoutClientDenial(modelOutput) : output,
               isError,
               caseDenied,
               ...(meta.serverId ? { serverId: meta.serverId } : {}),

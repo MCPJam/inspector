@@ -327,6 +327,14 @@ describe("thread App authenticated transport", () => {
       handle.instanceToken,
     );
   });
+  it("marks only a coded host answer as recorded by the host, never an unreadable gateway page", async () => {
+    fetch.mockResolvedValueOnce(response({ code: "INVOCATION_OUTCOME_UNKNOWN" }, 409));
+    await expect(createThreadAppApi(scope).invoke(handle, signal(), vi.fn())).rejects.toMatchObject({ code: "INVOCATION_OUTCOME_UNKNOWN", fromHost: true });
+    fetch.mockResolvedValueOnce(new Response("<html>504 Gateway Timeout</html>", { status: 504 }));
+    const unreadable = await createThreadAppApi(scope).invoke(handle, signal(), vi.fn()).catch((error: unknown) => error);
+    expect(unreadable).toMatchObject({ code: "INSTANCE_RESPONSE_INVALID" });
+    expect((unreadable as { fromHost?: true }).fromHost).toBeUndefined();
+  });
   it("keeps one App-call operation through approval and response retry", async () => {
     fetch
       .mockResolvedValueOnce(

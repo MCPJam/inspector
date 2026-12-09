@@ -52,6 +52,7 @@ import type { MCPAppsConformanceResult } from "./apps-conformance/types.js";
 import type { MCPTasksConformanceResult } from "./tasks-conformance/types.js";
 import {
   CONFORMANCE_CHECK_METADATA,
+  OAUTH_TOKEN_VALIDATION_CHECK_ID,
   type ConformanceResult as OAuthConformanceResult,
 } from "./oauth-conformance/types.js";
 
@@ -418,13 +419,13 @@ export function scoreFromOAuthResult(
     unscoredCheckIds?: readonly string[];
   }
 ): ConformanceScore {
-  const unscored = scorableOAuthIds(options?.unscoredCheckIds);
+  const unscored = new Set(scorableOAuthIds(options?.unscoredCheckIds));
+  unscored.add(OAUTH_TOKEN_VALIDATION_CHECK_ID);
   if (result.outcome === "not-applicable") {
     // Unscored steps stay pending here too, so the score and a report that
     // marks them pending count them the same way.
-    const unscoredIds = new Set(unscored);
     const pending = result.steps.filter((step) =>
-      unscoredIds.has(step.step)
+      unscored.has(step.step)
     ).length;
     return scoreFromCounts(
       {
@@ -456,6 +457,6 @@ export function scoreFromOAuthResult(
         tier: warning.specStrength === "MAY" ? "may" : "should",
       })),
     result.protocolVersion,
-    unscored.length > 0 ? { pendingCheckIds: [...unscored] } : undefined
+    { pendingCheckIds: [...unscored] }
   );
 }

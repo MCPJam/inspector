@@ -50,10 +50,20 @@ import type {
   SuiteScriptsInput,
 } from "../contract/code-evaluators.js";
 import type { PlatformGoalJudge } from "./goal-judge.js";
+import type {
+  PlatformFrozenGoal,
+  PlatformGoalLineage,
+} from "./goal-lineage.js";
 export type {
   PlatformGoalJudge,
   PlatformGoalJudgeWrite,
 } from "./goal-judge.js";
+export type {
+  PlatformFrozenGoal,
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+  PlatformGoalSource,
+} from "./goal-lineage.js";
 import type {
   JudgeRubric,
   JudgeEvidenceManifest,
@@ -2469,6 +2479,11 @@ export interface PlatformEvalCaseBase {
   inputAnswers?: InputAnswer[];
   /** What the run decides when the model calls a tool that needs approval. */
   toolApprovals?: ToolApproval[];
+  /**
+   * Whether a tool call that returns an error fails the case. False only
+   * when the case turned it off.
+   */
+  failOnToolError?: boolean;
   createdAt: number | null;
   updatedAt: number | null;
 }
@@ -4215,7 +4230,8 @@ export interface PlatformTunnelClosed {
 // execution count is `iterations` — what the UI's Iterations stepper has
 // always written.
 
-export interface PlatformGoal {
+/** Lineage fields (`judgeNote`, `sources`, `possibleGap`) appear when set. */
+export interface PlatformGoal extends PlatformGoalLineage {
   id: string;
   projectId: string;
   name: string;
@@ -4305,6 +4321,8 @@ export interface PlatformGoalRun {
   }>;
   createdAt: number;
   lastHeartbeatAt?: number;
+  /** The goal as this run launched it. Detail read only. */
+  frozenGoal?: PlatformFrozenGoal;
   /** Common insights envelope (detail response only; lists stay compact).
    * Absent on servers deployed before the envelope existed. */
   insights?: PlatformInsightsEnvelope;
