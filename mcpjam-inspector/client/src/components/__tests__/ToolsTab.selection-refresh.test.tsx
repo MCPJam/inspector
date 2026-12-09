@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getTaskCapabilities } from "@/lib/apis/mcp-tasks-api";
 import { ToolsTab } from "../ToolsTab";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
 
@@ -68,13 +69,22 @@ async function refreshWithoutSelectedTool({
   nextCursor,
   beforeRefresh,
   refreshFails = false,
+  taskSupport,
 }: {
   selected?: string;
   nextCursor?: string;
   beforeRefresh?: () => void;
   refreshFails?: boolean;
+  taskSupport?: "optional";
 } = {}) {
-  mockListTools.mockResolvedValueOnce({ tools: [tool(selected)] });
+  mockListTools.mockResolvedValueOnce({
+    tools: [
+      {
+        ...tool(selected),
+        ...(taskSupport ? { execution: { taskSupport } } : {}),
+      },
+    ],
+  });
   render(
     <ToolsTab
       serverConfig={{ command: "node" } as MCPServerConfig}
@@ -115,10 +125,104 @@ describe("ToolsTab selection across a list refresh", () => {
     expect(screen.getByText("No selection")).toBeInTheDocument();
   });
 
+  it("keeps skipped inputs but enables new defaults after a schema refresh", async () => {
+    const initial = {
+      type: "object",
+      properties: { status: { type: "string", default: "closed" } },
+    };
+    mockListTools
+      .mockResolvedValueOnce({
+        tools: [{ ...tool("search"), inputSchema: initial }],
+      })
+      .mockResolvedValueOnce({
+        tools: [
+          {
+            ...tool("search"),
+            inputSchema: {
+              ...initial,
+              properties: {
+                ...initial.properties,
+                sort: { type: "string", default: "newest" },
+              },
+            },
+          },
+        ],
+      });
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
+    render(
+      <ToolsTab serverConfig={{ command: "node" }} serverName="test-server" />,
+    );
+    fireEvent.click(await screen.findByText("search"));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "skip" }));
+    fireEvent.click(screen.getByTitle("Refresh tools"));
+
+    expect(await screen.findByDisplayValue("newest")).toBeEnabled();
+    expect(screen.getByDisplayValue("closed")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(mockExecuteToolApi.mock.lastCall?.slice(0, 3)).toEqual([
+      "test-server",
+      "search",
+      { sort: "newest" },
+    ]);
+  });
+
   it("keeps a selected tool that a paged list may hold on a later page", async () => {
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
     await refreshWithoutSelectedTool({ nextCursor: "page-2" });
     expect(screen.getByText("old-tool")).toBeInTheDocument();
     expect(screen.queryByText("No selection")).not.toBeInTheDocument();
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run).toBeEnabled();
+    fireEvent.click(run);
+    await waitFor(() =>
+      expect(mockExecuteToolApi.mock.lastCall?.slice(0, 3)).toEqual([
+        "test-server",
+        "old-tool",
+        {},
+      ]),
+    );
+  });
+
+  it("keeps requested legacy task execution when the selected tool moves to a later page", async () => {
+    vi.mocked(getTaskCapabilities).mockResolvedValueOnce({
+      wire: "legacy",
+      toolCalls: true,
+      list: false,
+      cancel: false,
+      update: false,
+      inlineResult: false,
+    });
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
+    await refreshWithoutSelectedTool({
+      nextCursor: "page-2",
+      taskSupport: "optional",
+      beforeRefresh: () => {
+        fireEvent.click(
+          screen.getByRole("checkbox", { name: "Execute as task" }),
+        );
+        const ttl = screen.getByTitle("TTL in milliseconds");
+        fireEvent.change(ttl, { target: { value: "10000" } });
+        fireEvent.blur(ttl);
+      },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(mockExecuteToolApi).toHaveBeenLastCalledWith(
+      "test-server",
+      "old-tool",
+      {},
+      { ttl: 10_000 },
+      undefined,
+    );
   });
 
   it("keeps a removed tool selected while its call runs, then disables it", async () => {
