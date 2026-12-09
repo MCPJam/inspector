@@ -20,6 +20,7 @@ import {
 import {
   notApplicableSubtitle,
   OverallScoreCard,
+  onlyUnscoredChecks,
   SUITE_COPY,
   SuiteRow,
   VerdictBadge,
@@ -75,9 +76,12 @@ export type {
 function SuiteBadge({
   state,
   notApplicable = false,
+  unscored = false,
 }: {
   state: SuiteState;
   notApplicable?: boolean;
+  /** Its checks finished, and none counts toward the score. */
+  unscored?: boolean;
 }) {
   if (state.status === "running") {
     return <VerdictBadge label="RUNNING" tone="neutral" spinning />;
@@ -98,6 +102,7 @@ function SuiteBadge({
       return <VerdictBadge label="FAILED" tone="danger" />;
     }
     if (state.verdict === "incomplete") {
+      if (unscored) return <VerdictBadge label="UNSCORED" tone="neutral" />;
       return <VerdictBadge label="INCOMPLETE" tone="warning" />;
     }
     return <VerdictBadge label="PASSED" tone="success" />;
@@ -163,7 +168,13 @@ function SuiteSection({
             ? state.unavailableReason
             : description
       }
-      badge={<SuiteBadge state={state} notApplicable={appliedToNothing} />}
+      badge={
+        <SuiteBadge
+          state={state}
+          notApplicable={appliedToNothing}
+          unscored={onlyUnscoredChecks(score)}
+        />
+      }
       score={
         score && score.score !== null
           ? {

@@ -26,13 +26,17 @@ export function ShownCheckRows({
   pendingIds?: ReadonlySet<string>;
 }) {
   const newChecks = useNewChecksEnabled();
-  return withoutHiddenChecks(checks, newChecks).map((check) => (
-    <CheckRow
-      key={`${runVersion}-${check.id}`}
-      check={check}
-      pending={pendingIds?.has(check.id) ?? false}
-    />
-  ));
+  return (
+    <>
+      {withoutHiddenChecks(checks, newChecks).map((check) => (
+        <CheckRow
+          key={`${runVersion}-${check.id}`}
+          check={check}
+          pending={pendingIds?.has(check.id) ?? false}
+        />
+      ))}
+    </>
+  );
 }
 
 /** The OAuth run's steps, without the ones `conformance-new-checks` hides. */
@@ -47,16 +51,20 @@ export function ShownOAuthStepRows({
   unscored: readonly string[];
 }) {
   const newChecks = useNewChecksEnabled();
-  return steps
-    .filter((step) => !isHiddenCheckId(step.step, newChecks))
-    .map((step) => (
-      <OAuthStepRow
-        key={`${runVersion}-${step.step}`}
-        step={step}
-        pending={
-          unscored.includes(step.step) ||
-          oauthUnscoredCatalog(true).some(({ id }) => id === step.step)
-        }
-      />
-    ));
+  return (
+    <>
+      {steps
+        .filter((step) => !isHiddenCheckId(step.step, newChecks))
+        .map((step) => (
+          <OAuthStepRow
+            key={`${runVersion}-${step.step}`}
+            step={step}
+            pending={
+              unscored.includes(step.step) ||
+              oauthUnscoredCatalog(true).some(({ id }) => id === step.step)
+            }
+          />
+        ))}
+    </>
+  );
 }
