@@ -29,7 +29,9 @@ const readBody = (request: http.IncomingMessage): Promise<string> =>
     request.on("error", reject);
   });
 
-export async function startOAuthFixture(): Promise<{
+export async function startOAuthFixture(options: {
+  authorizationResponse?: "one" | "duplicate" | "plain" | "no-redirect";
+} = {}): Promise<{
   url: string;
   close: () => Promise<void>;
 }> {
@@ -61,6 +63,7 @@ export async function startOAuthFixture(): Promise<{
 
   route = async (req, res) => {
     const host = `http://${req.headers.host ?? ""}`;
+    const target = new URL(req.url ?? "/", host);
     const raw = await readBody(req);
     const contentType = String(req.headers["content-type"] ?? "");
     // The mock reads `Authorization` by its canonical name.
@@ -76,6 +79,29 @@ export async function startOAuthFixture(): Promise<{
       headers,
       body: raw && contentType.includes("json") ? JSON.parse(raw) : raw,
     };
+    if (options.authorizationResponse === "plain") {
+      if (target.pathname === "/mcp") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
+      } else {
+        res.writeHead(404).end();
+      }
+      return;
+    }
+    if (options.authorizationResponse && target.pathname === "/authorize") {
+      if (options.authorizationResponse === "no-redirect") {
+        res.writeHead(200, { "content-type": "text/html" }).end("<html>Sign in</html>");
+        return;
+      }
+      const callback = new URL(target.searchParams.get("redirect_uri")!);
+      callback.searchParams.set("state", target.searchParams.get("state")!);
+      callback.searchParams.append("code", "test-code");
+      if (options.authorizationResponse === "duplicate") {
+        callback.searchParams.append("code", "test-code");
+      }
+      res.writeHead(302, { location: callback.href }).end();
+      return;
+    }
     const answer = await mock.executor(request);
     res.writeHead(answer.status, answer.headers);
     res.end(answer.body === undefined ? "" : JSON.stringify(answer.body));

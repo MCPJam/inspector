@@ -7,6 +7,7 @@ import {
   partitionByStamp,
   unscoredCheckIds,
   CONFORMANCE_CHECKER_VERSION,
+  PENDING_OAUTH_CHECK_IDS,
   type ConformanceProfile,
 } from "../src/conformance-profile.js";
 import { computeConformanceScore } from "../src/conformance-score.js";
@@ -15,6 +16,12 @@ import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
 import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 
 const PROFILE = conformanceProfile("mcp-protocol");
+
+it("keeps newly shipped OAuth checks out of the score", () => {
+  expect([...PENDING_OAUTH_CHECK_IDS]).toEqual([
+    "oauth_authorization_response_single_code",
+  ]);
+});
 
 function passed(id: string): OutcomeCheckLike {
   return { id, status: "passed" };

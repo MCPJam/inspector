@@ -30,7 +30,9 @@ import type { MCPTasksCheckId } from "./tasks-conformance/types.js";
 
 /** The spec section a check tests, per era it runs in. At least one is set. */
 export type ConformanceCheckSource =
-  { legacy: string; modern?: string } | { legacy?: string; modern: string };
+  ({ legacy: string; modern?: string } | { legacy?: string; modern: string }) & {
+    "2025-03-26"?: string;
+  };
 
 const LEGACY_SPEC = "https://modelcontextprotocol.io/specification/2025-11-25";
 const MODERN_SPEC = "https://modelcontextprotocol.io/specification/2026-07-28";
@@ -320,6 +322,10 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),
+  oauth_authorization_response_single_code: {
+    ...everyEra("https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-3.1"),
+    "2025-03-26": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-12#section-3.1",
+  },
   oauth_unauthenticated_challenge: {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
@@ -395,9 +401,12 @@ export function conformanceCheckSourceUrl(
   ) {
     return undefined;
   }
-  const source =
+  const source: ConformanceCheckSource | null =
     CONFORMANCE_CHECK_SOURCES[checkId as ConformanceSourcedCheckId];
   if (!source) return undefined;
+  if (protocolVersion === "2025-03-26" && source[protocolVersion]) {
+    return source[protocolVersion];
+  }
   const era = eraOf(protocolVersion);
   if (era === "legacy") return source.legacy ?? source.modern;
   return source.modern ?? source.legacy;
