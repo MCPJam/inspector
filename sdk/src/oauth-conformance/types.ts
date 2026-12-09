@@ -44,6 +44,7 @@ export type OAuthConformanceCheckId =
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
+  | "oauth_as_metadata_status"
   | "oauth_as_endpoints_https"
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
@@ -159,6 +160,12 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     teachableMoments: [
       "RFC 9728 §5.1 requires the Bearer challenge to carry an absolute resource_metadata URL; a relative or missing value breaks discovery.",
     ],
+  },
+  oauth_as_metadata_status: {
+    title: "Authorization Server Metadata Status",
+    alwaysUnscored: true,
+    summary: "Check that the authorization server returns HTTP 200 with its discovery metadata.",
+    teachableMoments: [],
   },
   oauth_as_endpoints_https: {
     title: "OAuth Check: Authorization Server Endpoints Use HTTPS",
