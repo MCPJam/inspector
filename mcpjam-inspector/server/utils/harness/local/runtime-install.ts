@@ -1554,7 +1554,7 @@ async function performInstall(args: {
         // fifo in the archive is refused here rather than written and then
         // rejected by the digest — extraction is where a link would do its
         // damage, so it never touches the disk.
-        const type = (entry as { type?: string }).type;
+        const { type } = entry;
         if (type !== "File" && type !== "Directory") return false;
         return !path.split("/").includes("..");
       },

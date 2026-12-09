@@ -58,7 +58,7 @@ import { chatgptMessages, chatgptReply, chatgptToolCalls, chatgptUserPrompt } fr
 const ORIGIN = "https://chatgpt.com";
 /** ChatGPT web stays off the hosted browser; a hosted turn is refused before it opens one, too. */
 export const CHATGPT_HOSTED_REFUSAL =
-  "MCPJam can't use chatgpt.com in the hosted browser yet. Run this client from the local app.";
+  "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
 
 const STOP = 'button[aria-label="Stop generating"], button[aria-label="Stop streaming"], [data-testid="stop-button"]';
 /** Shown once the composer holds text; the empty composer shows Start Voice. */

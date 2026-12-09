@@ -90,6 +90,11 @@ on:
         value: ${{ jobs.codex-summarize.outputs.conformance_version }}
   workflow_dispatch:
     inputs:
+      harnesses:
+        description: Comma-separated harnesses to test (empty runs all).
+        required: false
+        type: string
+        default: ""
       published_pack_version:
         description: Pinned published version to verify (empty builds source).
         required: false
