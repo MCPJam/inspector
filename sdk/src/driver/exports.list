@@ -70,6 +70,7 @@
 .:CONFORMANCE_CHECKER_VERSION	not-applicable undocumented
 .:CONFORMANCE_CHECK_METADATA	not-applicable undocumented
 .:CONFORMANCE_CHECK_SOURCES	not-applicable undocumented
+.:CONFORMANCE_NEW_CHECKS_FLAG	app-internal
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
 .:CONFORMANCE_SUITE_KINDS	not-applicable undocumented
@@ -282,6 +283,12 @@
 .:MrtrUnsupportedElicitationModeError	not-applicable undocumented
 .:NEGATIVE_TEST_MODES	not-applicable undocumented
 .:NEGATIVE_TEST_MODE_DETAILS	not-applicable undocumented
+.:NEW_CONFORMANCE_CHECK_IDS	app-internal
+.:NEW_MCP_APPS_CHECK_IDS	app-internal
+.:NEW_MCP_CHECK_IDS	app-internal
+.:NEW_MCP_TASKS_CHECK_IDS	app-internal
+.:NEW_MCP_TASKS_TOOL_CHECK_IDS	app-internal
+.:NEW_OAUTH_CHECK_IDS	app-internal
 .:NEXT_ACTION_BY_FAILURE_CATEGORY	not-applicable undocumented
 .:NOT_REQUESTED_OBSERVATIONS	not-applicable undocumented
 .:NO_TOOL_PATH_KEY	not-applicable undocumented
@@ -858,6 +865,7 @@
 .:isMusePolicyCorpusVerified	not-applicable undocumented
 .:isMuseReadinessResult	python
 .:isNegativeTestMode	not-applicable undocumented
+.:isNewCheckId	app-internal
 .:isNonRetryableMarkedError	app-internal
 .:isNormalizedError	app-internal
 .:isOpenAIPolicyCorpusVerified	not-applicable undocumented
@@ -885,6 +893,7 @@
 .:isUnreachableTargetFailure	not-applicable undocumented
 .:isUnrunCheck	not-applicable undocumented
 .:isUnsupportedResultType	app-internal
+.:isVisibleCheckId	app-internal
 .:issueAccessToken	app-internal
 .:issueAuthorizationCode	app-internal
 .:issueIdJag	app-internal
@@ -1272,6 +1281,10 @@
 .:verifySkillMarkdown	app-internal
 .:verifyXaaJwt	app-internal
 .:violated	not-applicable undocumented
+.:visibleCheckIds	app-internal
+.:visibleMcpAppsCheckIds	app-internal
+.:visibleMcpCheckIds	app-internal
+.:visibleMcpTasksCheckIds	app-internal
 .:wilsonInterval	not-applicable undocumented
 .:withDirectoryFlowDefaults	app-internal
 .:withDisposableManager	not-applicable undocumented
@@ -1282,6 +1295,7 @@
 .:withToolCallMetadata	app-internal
 .:withUniqueToolCallIds	app-internal
 .:withXaaEnterprisePolicy	not-applicable undocumented
+.:withoutHiddenCheckIds	app-internal
 .:withoutStructuredContentRule	app-internal
 .:withoutXaaEnterprisePolicy	not-applicable undocumented
 .:xmldomParseXml	app-internal
@@ -1371,6 +1385,7 @@ browser:CLIENT_SECRET_MASK	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_CHECKER_VERSION	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_CHECK_METADATA	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_CHECK_SOURCES	not-applicable JavaScript runtime entry point
+browser:CONFORMANCE_NEW_CHECKS_FLAG	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_PROFILE_IDS	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_SUITE_KINDS	not-applicable JavaScript runtime entry point
@@ -1486,6 +1501,12 @@ browser:MUSE_TOOL_CLASSES	not-applicable JavaScript runtime entry point
 browser:ModelSelectionValidationError	not-applicable JavaScript runtime entry point
 browser:NEGATIVE_TEST_MODES	not-applicable JavaScript runtime entry point
 browser:NEGATIVE_TEST_MODE_DETAILS	not-applicable JavaScript runtime entry point
+browser:NEW_CONFORMANCE_CHECK_IDS	not-applicable JavaScript runtime entry point
+browser:NEW_MCP_APPS_CHECK_IDS	not-applicable JavaScript runtime entry point
+browser:NEW_MCP_CHECK_IDS	not-applicable JavaScript runtime entry point
+browser:NEW_MCP_TASKS_CHECK_IDS	not-applicable JavaScript runtime entry point
+browser:NEW_MCP_TASKS_TOOL_CHECK_IDS	not-applicable JavaScript runtime entry point
+browser:NEW_OAUTH_CHECK_IDS	not-applicable JavaScript runtime entry point
 browser:NOT_REQUESTED_OBSERVATIONS	not-applicable JavaScript runtime entry point
 browser:OAUTH_CHECK_INTRUSIVENESS	not-applicable JavaScript runtime entry point
 browser:OAUTH_CHECK_SOURCES	not-applicable JavaScript runtime entry point
@@ -1774,6 +1795,7 @@ browser:isMusePolicyCorpusVerified	not-applicable JavaScript runtime entry point
 browser:isMuseReadinessResult	not-applicable JavaScript runtime entry point
 browser:isNegativeTestMode	not-applicable JavaScript runtime entry point
 browser:isNeverDialableHost	not-applicable JavaScript runtime entry point
+browser:isNewCheckId	not-applicable JavaScript runtime entry point
 browser:isNormalizedError	not-applicable JavaScript runtime entry point
 browser:isOpenAIPolicyCorpusVerified	not-applicable JavaScript runtime entry point
 browser:isOpenAIReadinessResult	not-applicable JavaScript runtime entry point
@@ -1801,6 +1823,7 @@ browser:isUnrunCheck	not-applicable JavaScript runtime entry point
 browser:isValidBaggage	not-applicable JavaScript runtime entry point
 browser:isValidTraceparent	not-applicable JavaScript runtime entry point
 browser:isValidTracestate	not-applicable JavaScript runtime entry point
+browser:isVisibleCheckId	not-applicable JavaScript runtime entry point
 browser:isXaaDcrClientSecretExpired	not-applicable JavaScript runtime entry point
 browser:judgeDecisionAnswer	not-applicable JavaScript runtime entry point
 browser:legacyTaskToObservation	not-applicable JavaScript runtime entry point
@@ -1964,9 +1987,14 @@ browser:validateModelSelection	not-applicable JavaScript runtime entry point
 browser:validateTaskOverrides	not-applicable JavaScript runtime entry point
 browser:verifyDigest	not-applicable JavaScript runtime entry point
 browser:verifySkillMarkdown	not-applicable JavaScript runtime entry point
+browser:visibleCheckIds	not-applicable JavaScript runtime entry point
+browser:visibleMcpAppsCheckIds	not-applicable JavaScript runtime entry point
+browser:visibleMcpCheckIds	not-applicable JavaScript runtime entry point
+browser:visibleMcpTasksCheckIds	not-applicable JavaScript runtime entry point
 browser:withDirectoryFlowDefaults	not-applicable JavaScript runtime entry point
 browser:withSkillsExtensionCapability	not-applicable JavaScript runtime entry point
 browser:withXaaEnterprisePolicy	not-applicable JavaScript runtime entry point
+browser:withoutHiddenCheckIds	not-applicable JavaScript runtime entry point
 browser:withoutXaaEnterprisePolicy	not-applicable JavaScript runtime entry point
 contract:ASSERTION_KINDS	not-applicable undocumented
 contract:ASSERTION_STAGE	app-internal
