@@ -68,11 +68,13 @@ export function appendRecentMcpjamAgentSession(
   const existing = loadRecentMcpjamAgentSessions().filter(
     (s) => s.id !== entry.id
   );
-  // Cap per project so one busy project can't evict another's recent chat.
-  const perProject = new Map<string | undefined, number>();
+  // Cap per project, and eval chats apart from the rest, so neither another
+  // project nor a run of eval chats can evict the chat the pill offers.
+  const perBucket = new Map<string, number>();
   const next = [entry, ...existing].filter((s) => {
-    const count = perProject.get(s.projectId) ?? 0;
-    perProject.set(s.projectId, count + 1);
+    const bucket = `${s.projectId ?? ""}|${s.id.startsWith("eval-")}`;
+    const count = perBucket.get(bucket) ?? 0;
+    perBucket.set(bucket, count + 1);
     return count < MAX_ENTRIES;
   });
   try {

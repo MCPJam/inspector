@@ -105,6 +105,27 @@ describe("McpjamAgentHero recent chat", () => {
     expect(screen.queryByText("Eval chat")).toBeNull();
   });
 
+  it("keeps this project's chat after many newer eval chats", () => {
+    appendRecentMcpjamAgentSession({
+      id: "chat-a",
+      title: "Project A chat",
+      ts: 1,
+      projectId: "project-a",
+    });
+    for (let i = 0; i < 20; i++) {
+      appendRecentMcpjamAgentSession({
+        id: `eval-suite-${i}`,
+        title: `Eval chat ${i}`,
+        ts: 2 + i,
+        projectId: "project-a",
+      });
+    }
+
+    renderHero("project-a");
+
+    expect(screen.getByText("Project A chat")).toBeTruthy();
+  });
+
   it("keeps the project on stored entries", () => {
     appendRecentMcpjamAgentSession({
       id: "chat-a",
