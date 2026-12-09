@@ -142,6 +142,55 @@ function createHtmlFailureResult(
 }
 
 describe("OAuth conformance human formatter", () => {
+  it.each([true, false])(
+    "separates the unscored S091 failure from the verdict when passed is %s",
+    (passed) => {
+      const result = createPassingResult({ passed });
+      result.steps.push({
+        step: "oauth_authorization_response_single_code",
+        title: "OAuth Check: One Authorization Code",
+        summary:
+          "Check that the OAuth callback does not repeat the code parameter.",
+        status: "failed",
+        durationMs: 0,
+        logs: [],
+        httpAttempts: [],
+        error: {
+          message:
+            "The authorization response included the code parameter more than once.",
+        },
+      });
+      if (!passed) {
+        result.steps.push({
+          step: "verify_list_tools",
+          title: "List Tools",
+          summary: "Verify that the authenticated client can list tools.",
+          status: "failed",
+          durationMs: 0,
+          logs: [],
+          httpAttempts: [],
+        });
+      }
+
+      const output = formatOAuthConformanceHuman(result);
+      const [verdict, unscored] = output.split("\nUnscored failures\n");
+
+      expect(verdict).toContain(
+        `OAuth conformance: ${passed ? "PASSED" : "FAILED"}`,
+      );
+      expect(verdict).not.toContain("oauth_authorization_response_single_code");
+      if (passed) {
+        expect(verdict).not.toContain("\nFailure\n");
+      } else {
+        expect(verdict).toContain("\nFailure\nStep: verify_list_tools");
+      }
+      expect(unscored).toContain("Step: oauth_authorization_response_single_code");
+      expect(unscored).toContain(
+        "Error: The authorization response included the code parameter more than once.",
+      );
+    },
+  );
+
   it("renders a compact summary for HTML failures without dumping the full body", () => {
     const result = createHtmlFailureResult();
 

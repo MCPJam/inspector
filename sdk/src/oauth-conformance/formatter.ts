@@ -158,7 +158,15 @@ function summarizeBody(
 }
 
 function findFailureStep(result: ConformanceResult): StepResult | undefined {
-  return result.steps.find((step) => step.status === "failed");
+  return result.steps.find(
+    (step) => step.status === "failed" && !PENDING_OAUTH_CHECK_IDS.has(step.step),
+  );
+}
+
+function findUnscoredFailures(result: ConformanceResult): StepResult[] {
+  return result.steps.filter(
+    (step) => step.status === "failed" && PENDING_OAUTH_CHECK_IDS.has(step.step),
+  );
 }
 
 function deriveHint(
@@ -295,6 +303,14 @@ export function formatOAuthConformanceHuman(
     lines.push("", "Failure", ...failureLines);
   }
 
+  const unscoredFailures = findUnscoredFailures(result);
+  if (unscoredFailures.length > 0) {
+    lines.push("", "Unscored failures");
+    for (const step of unscoredFailures) {
+      lines.push("", ...formatFailureLines(step));
+    }
+  }
+
   const verificationLines = formatVerification(result);
   if (verificationLines.length > 0) {
     lines.push("", "Verification", ...verificationLines);
@@ -355,14 +371,7 @@ export function formatOAuthConformanceSuiteHuman(
   }
 
   const unscoredFailures = result.results.flatMap((flow) =>
-    flow.outcome === "passed"
-      ? flow.steps
-          .filter(
-            (step) =>
-              step.status === "failed" && PENDING_OAUTH_CHECK_IDS.has(step.step),
-          )
-          .map((step) => ({ label: flow.label, step }))
-      : [],
+    findUnscoredFailures(flow).map((step) => ({ label: flow.label, step })),
   );
   if (unscoredFailures.length > 0) {
     lines.push("", "Unscored failures");
