@@ -450,12 +450,14 @@ export function useSuiteRunPreflight({
   environments = [],
   planned,
   editableModels,
+  hostSelections,
 }: {
   projectId: string;
   suite: EvalSuite;
   cases: readonly EvalCase[];
   environments?: readonly PreflightEnvironment[];
   editableModels?: boolean;
+  hostSelections?: Readonly<Record<string, PreflightSelection>>;
   /** What the sheet will launch, when it plans cells of its own. */
   planned?: {
     environmentIds: readonly string[];
@@ -502,7 +504,7 @@ export function useSuiteRunPreflight({
   // organization model and MCPJam's model of the same id are told apart.
   const hostsWithSelections = hostsForPreflight(
     hosts,
-    environment.hostModelSelections,
+    { ...environment.hostModelSelections, ...hostSelections },
   );
   const targets = preflightTargets({
     suite,

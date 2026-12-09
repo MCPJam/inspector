@@ -73,7 +73,7 @@ type ReviewEnvironment = Pick<
   | "skillSelection"
   | "secretSelection"
   | "computerEnvironmentId"
->;
+> & Partial<Pick<ProjectEnvironmentView, "revision">>;
 export type SuiteRunReviewProps = {
   projectId?: string | null;
   suite: EvalSuite;
@@ -211,6 +211,7 @@ export function SuiteRunReviewContent({
   matrix,
 }: SuiteRunReviewProps & {
   matrix?: {
+    needsModelChoice?: boolean;
     targets?: CaseLaunchTarget[];
     count: number;
     fieldBlocked?: boolean;
@@ -308,6 +309,7 @@ export function SuiteRunReviewContent({
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
   const launchBlocked =
     Boolean(disabledReason) ||
+    matrix?.needsModelChoice === true ||
     Boolean(matrix?.fieldBlocked) ||
     unavailableRunAccounts.length > 0 ||
     hasBlockingPreflight(scopedPreflight);
@@ -682,6 +684,13 @@ export function SuiteRunReviewContent({
               Checking organization models…
             </p>
           )}
+          {!starting && !disabledReason && !scopedPreflight?.orgModelsLoading &&
+            matrix?.needsModelChoice &&
+            !scopedPreflight?.orgConfigProblems?.includes(ORG_PROVIDER_SETUP_REQUIRED) && (
+              <p role="status" className="text-sm text-foreground">
+                Choose an organization model for the flagged clients.
+              </p>
+            )}
           <Button
             className="w-full"
             disabled={

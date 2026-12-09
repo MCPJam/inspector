@@ -5,11 +5,13 @@ import {
 } from "@mcpjam/sdk/browser";
 import { z } from "zod";
 import type { ModelSelection } from "@/components/environment-composer/environment-stack";
+import type { RunModelSelection } from "./suite-run-inherited-model";
 
 const draftSchema = z.record(
   z.string(),
   z.object({
     includeClientDefaults: z.boolean(),
+    inheritedReplacementKey: z.string().optional(),
     explicitTargets: z.array(z.object({
       modelId: z.string(),
       selection: z.custom<SavedModel>(isModelSelection).optional(),
@@ -32,7 +34,7 @@ export function useSuiteRunModelDraft(
       return null;
     }
   });
-  const selections = { ...defaults };
+  const selections: Record<string, RunModelSelection> = { ...defaults };
   for (const [id, model] of Object.entries(draft ?? {})) {
     if (availableHostIds && !availableHostIds.has(id)) continue;
     if (model === null) delete selections[id];

@@ -152,8 +152,6 @@ export function JudgeModelPicker({
           className={cn(
             "h-8 justify-between gap-2 px-3 text-sm font-normal",
             variant === "pill" && "rounded-full",
-            isOrgKeysDisallowedRow(currentModel) &&
-              "h-auto min-h-8 py-1.5 text-left whitespace-normal",
             className,
           )}
         >
@@ -166,7 +164,7 @@ export function JudgeModelPicker({
             />
           ) : null}
           {isOrgKeysDisallowedRow(currentModel) ? (
-            <OrgKeysDisallowedTriggerLabel model={currentModel} wrap />
+            <OrgKeysDisallowedTriggerLabel />
           ) : currentModel === NO_JUDGE_MODEL ? (
             <span
               className="min-w-0 truncate text-muted-foreground"

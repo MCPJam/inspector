@@ -13,6 +13,8 @@ import {
   suiteRunClients,
 } from "../suite-run-matrix";
 import type { EvalSuite, EvalCase } from "../../evals/types";
+import { replaceRunModelSelection } from "../suite-run-inherited-model";
+import type { ModelSelection as SavedModelSelection } from "@mcpjam/sdk/browser";
 import type { ModelDefinition } from "@/shared/types";
 const {
   ensure,
@@ -45,7 +47,7 @@ const {
   projectEnvironments: { value: [] as unknown[] | undefined },
   groups: { value: [] as unknown[] },
   projectDefault: { value: null as { id?: string } | null | undefined },
-  availableModels: { value: [] as ModelDefinition[], pending: false },
+  availableModels: { value: [] as ModelDefinition[], pending: false, strict: false },
   orgConfig: { strict: false },
 }));
 // Where each harness client runs; each test sets Start's reason.
@@ -96,6 +98,8 @@ vi.mock("@/hooks/use-available-models", () => ({
   useAvailableModels: () => ({
     availableModels: availableModels.value,
     pending: availableModels.pending,
+    requireOrgKeys: availableModels.strict,
+    modelSelectionsSupported: availableModels.strict,
   }),
 }));
 vi.mock("@/hooks/use-hosted-org-model-config", async (original) => ({
@@ -262,6 +266,49 @@ it("keeps inherited models and preserves server scope for a new model", () => {
 });
 
 describe("reasoning effort in the run matrix", () => {
+  it("derives each inherited environment independently and reuses an explicit target", () => {
+    const rows = [
+      { environmentId: "first", revision: 2, hostId: "claude", serverAttachmentId: "group-a" },
+      { environmentId: "second", revision: 7, hostId: "claude", serverAttachmentId: "group-b" },
+      { environmentId: "saved", revision: 1, hostId: "claude", modelId: "sonnet", serverAttachmentId: "group-c" },
+    ];
+    const configured = { ...suite, environmentIds: rows.map((row) => row.environmentId) };
+    const selections = seedRunMatrix(configured, rows);
+    const modelId = "openai/gpt-5";
+    const selection: SavedModelSelection = {
+      modelId,
+      source: "org",
+      connectionRef: { kind: "orgProvider", id: "test-connection" },
+      fallback: { provider: "none", model: "none" },
+    };
+    const plan = planRunMatrix(configured, rows, selections, {
+      lossless: true,
+      modelSelections: true,
+      inheritedOverrides: { claude: { modelId, selection } },
+    });
+    expect(plan.map((cell) => cell.derive ?? cell.environmentId)).toEqual([
+      { sourceEnvironmentId: "first", expectedRevision: 2, overrides: { hostId: "claude", modelId, modelSelection: selection } },
+      { sourceEnvironmentId: "second", expectedRevision: 7, overrides: { hostId: "claude", modelId, modelSelection: selection } },
+      "saved",
+    ]);
+    expect(planRunMatrix(configured, rows, selections).map((cell) => cell.environmentId))
+      .toEqual(["first", "second", "saved"]);
+    const sharedTargetRows = rows.map((row) =>
+      row.environmentId === "saved" ? { ...row, modelId, modelSelection: selection } : row,
+    );
+    const { claude } = seedRunMatrix(configured, sharedTargetRows);
+    const manual = replaceRunModelSelection(
+      claude,
+      { ...claude, includeClientDefaults: false },
+      { previousKey: null, target: { modelId, selection } },
+    );
+    expect(
+      planRunMatrix(configured, sharedTargetRows, { claude: manual }, {
+        lossless: true,
+        modelSelections: true,
+      }).map((cell) => cell.derive ?? cell.environmentId),
+    ).toEqual(["saved", plan[0].derive, plan[1].derive]);
+  });
   const selectionWith = (effort?: string) => ({
     modelId: "sonnet",
     source: "hosted" as const,
@@ -762,6 +809,7 @@ beforeEach(() => {
   projectDefault.value = null;
   availableModels.value = [];
   availableModels.pending = false;
+  availableModels.strict = false;
   orgConfig.strict = false;
 });
 
@@ -800,6 +848,58 @@ it("waits for organization models before showing provider recovery for a tools-l
   );
   expect(screen.getByText(/Ask an organization admin to add one\./)).toBeVisible();
   expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+});
+
+it("shows model-choice guidance only after reading the client successfully", () => {
+  availableModels.strict = true;
+  orgConfig.strict = true;
+  capabilities.value = { ephemeralEnvironmentLaunch: true, environmentDerivation: true };
+  const model: ModelDefinition = {
+    id: "gpt-5",
+    name: "GPT-5",
+    provider: "openai",
+    orgProvider: { id: "connection", providerKey: "openai" },
+  };
+  availableModels.value = [model];
+  let host: object | null | undefined;
+  useQueries.mockImplementation((queries: Record<string, unknown>) =>
+    "claude" in queries ? { claude: host } : {},
+  );
+  const review = () => (
+    <SuiteRunReview
+      projectId="project"
+      suite={suite}
+      cases={cases}
+      environments={[{ ...environments[0], modelId: undefined, revision: 1 }]}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+    />
+  );
+  const { rerender } = render(review());
+  expect(screen.getByText("Loading clients and models…")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+
+  host = new Error("Host read failed");
+  rerender(review());
+  expect(screen.getByText(/Couldn't load client settings for Claude/)).toBeVisible();
+  expect(screen.queryByText(/Choose an organization model for/)).not.toBeInTheDocument();
+
+  host = null;
+  rerender(review());
+  expect(screen.getByText("A selected client is no longer available. Choose another client.")).toBeVisible();
+  expect(screen.queryByText(/Choose an organization model for/)).not.toBeInTheDocument();
+
+  host = { config: { modelId: "anthropic/claude-haiku-5.5" } };
+  rerender(review());
+  expect(screen.queryByText(/Choose an organization model for/)).not.toBeInTheDocument();
+  expect(sessionStorage.length).toBe(0);
+
+  availableModels.value = [model, { ...model, id: "gpt-5-mini", name: "GPT-5 mini" }];
+  rerender(review());
+  expect(screen.getByText("Choose an organization model for the flagged clients.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+  expect(sessionStorage.length).toBe(0);
 });
 
 it("launches saved pairings without a temporary-environment flag or capability probe", async () => {

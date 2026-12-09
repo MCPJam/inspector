@@ -9,7 +9,7 @@ import {
   type ModelSelectorRowEfforts,
 } from "@/components/chat-v2/chat-input/model-selector";
 import { ProviderLogo } from "@/components/chat-v2/chat-input/model/provider-logo";
-import { isOrgKeysDisallowedRow } from "@/components/chat-v2/shared/available-models";
+import { isOrgKeysDisallowedRow, orgKeysDisallowedRow } from "@/components/chat-v2/shared/available-models";
 import { compactModelLabel } from "@/components/chat-v2/shared/model-helpers";
 import { reasoningEffortLabel } from "@/components/effort/effort-control";
 import {
@@ -23,7 +23,7 @@ import type { HarnessModelTarget } from "@/lib/harness-model-locks";
 import { modelTarget } from "@/lib/model-target";
 import {
   evalModelRows,
-  pickedModelTarget,
+  orgSelectionTarget,
   resolveEvalModelChoice,
 } from "@/lib/org-keys-model-target";
 import {
@@ -51,6 +51,12 @@ export function sharedEffortHarness(
   return [...ids][0] as Harness | undefined;
 }
 
+export type EvalModelEdit = {
+  /** Null when editing Client default. */
+  previousKey: string | null;
+  target?: ModelTarget;
+};
+
 export function EvalModelChoices({
   inModal,
   value,
@@ -58,6 +64,9 @@ export function EvalModelChoices({
   disabled,
   testId,
   defaultModelId,
+  inheritedModel,
+  inheritedOverride,
+  inheritedUnavailable,
   availableModels: catalogModels,
   harnessTargets,
   effortEditable = true,
@@ -85,10 +94,14 @@ export function EvalModelChoices({
   onAddProvider: (() => void) | null;
   inModal?: boolean;
   value: ModelSelection;
-  onChange: (value: ModelSelection) => void;
+  onChange: (value: ModelSelection, edit?: EvalModelEdit) => void;
   disabled: boolean;
   testId: string;
   defaultModelId?: string;
+  /** The run's resolved inherited row, or null when it needs a choice. */
+  inheritedModel?: ModelDefinition | null;
+  inheritedOverride?: boolean;
+  inheritedUnavailable?: boolean;
   availableModels: ModelDefinition[];
   /**
    * The client(s) the picked models run on (`null`/`undefined` = emulated or
@@ -111,8 +124,7 @@ export function EvalModelChoices({
   const selectionsSupported = useModelSelectionsSupported();
   // A saved selection names its source and connection. Under the policy only
   // that exact row is the target, so a hosted target never borrows an org row
-  // that lists the same id. The warning names the model from the catalog,
-  // since the menu would otherwise mark that org row as picked.
+  // that lists the same id.
   const resolveModel = (
     id: string,
     saved = true,
@@ -128,10 +140,14 @@ export function EvalModelChoices({
       ? [
           {
             key: "default",
-            model: resolveModel(
-              defaultModelId ?? "Client default",
-              defaultModelId !== undefined,
-            ),
+            model: inheritedUnavailable
+              ? { id: "Client default", name: "Client default", provider: "unknown" as const }
+              : inheritedModel === null
+              ? orgKeysDisallowedRow({ id: "Client default", name: "Client default", provider: "unknown" })
+              : inheritedModel ?? resolveModel(
+                defaultModelId ?? "Client default",
+                defaultModelId !== undefined,
+              ),
             inherited: true,
             target: undefined as ModelTarget | undefined,
           },
@@ -144,13 +160,21 @@ export function EvalModelChoices({
       target: target as ModelTarget | undefined,
     })),
   ];
-  const emit = (next: ModelSelection, picked?: ModelDefinition) =>
-    onChange(
-      syncExplicitTargets(next, {
-        models: availableModels,
-        ...(picked ? { picked } : {}),
-      }),
-    );
+  const pickTarget = (model: ModelDefinition): ModelTarget =>
+    (requireOrgKeys ? orgSelectionTarget(model, "evalTarget") : undefined) ??
+    { modelId: String(model.id) };
+  const emit = (
+    next: ModelSelection,
+    picked?: ModelDefinition,
+    edit?: EvalModelEdit,
+  ) => {
+    const selection = syncExplicitTargets(next, {
+      models: availableModels,
+      picked,
+    });
+    if (edit) onChange(selection, edit);
+    else onChange(selection);
+  };
   // Replace (or, with no model, remove) one choice; the default row becomes
   // an explicit target when a model is picked on it.
   const changeChoice = (
@@ -161,14 +185,14 @@ export function EvalModelChoices({
     const remaining = targets.filter(
       (target) => inherited || modelTargetKey(target) !== key,
     );
+    const target = model ? pickTarget(model) : undefined;
     emit(
       {
         includeClientDefaults: inherited ? false : value.includeClientDefaults,
-        explicitTargets: model
-          ? [...remaining, pickedModelTarget(model, requireOrgKeys)]
-          : remaining,
+        explicitTargets: target ? [...remaining, target] : remaining,
       },
       model,
+      { previousKey: inherited ? null : key, target },
     );
   };
   // An effort a sibling target of the model already runs is not applied:
@@ -180,12 +204,16 @@ export function EvalModelChoices({
       targets.some((target) => modelTargetKey(target) === nextKey)
     )
       return;
-    emit({
-      ...value,
-      explicitTargets: targets.map((target) =>
-        modelTargetKey(target) === key ? next : target,
-      ),
-    });
+    emit(
+      {
+        ...value,
+        explicitTargets: targets.map((target) =>
+          modelTargetKey(target) === key ? next : target,
+        ),
+      },
+      undefined,
+      { previousKey: key, target: next },
+    );
   };
   const effortsOn =
     effortEditable && selectionsSupported && effortHarness !== "mixed";
@@ -260,6 +288,10 @@ export function EvalModelChoices({
     <div data-testid={testId} className="space-y-1">
       {choices.map(({ key, model, inherited, target }) => {
         const effort = selectionReasoningEffort(target?.selection);
+        const disallowed = isOrgKeysDisallowedRow(model);
+        const removeLabel = disallowed
+          ? "Remove unavailable model"
+          : `Remove ${model.name} model`;
         return (
           <div key={key} className="flex min-w-0 items-start">
             <ModelSelector
@@ -294,6 +326,7 @@ export function EvalModelChoices({
                       explicitTargets: [...targets, next],
                     },
                     row,
+                    { previousKey: inherited ? null : key, target: next },
                   );
                 } else {
                   replaceTarget(key, next);
@@ -307,9 +340,9 @@ export function EvalModelChoices({
                   disabled={disabled}
                   className="h-auto min-h-8 min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal whitespace-normal"
                 >
-                  {isOrgKeysDisallowedRow(model) ? (
+                  {disallowed ? (
                     <>
-                      <OrgKeysDisallowedTriggerLabel model={model} wrap />
+                      <OrgKeysDisallowedTriggerLabel />
                       {/* Tells apart two targets of one model. */}
                       {effort ? (
                         <span className="shrink-0 text-muted-foreground">
@@ -326,6 +359,11 @@ export function EvalModelChoices({
                       />
                       <span className="min-w-0 flex-1 break-words">
                         {compactModelLabel(model.name)}
+                        {inherited && inheritedOverride && (
+                          <span className="block text-xs text-muted-foreground">
+                            For this run. The client’s model is blocked by your organization’s policy.
+                          </span>
+                        )}
                         {effort ? (
                           <span className="text-muted-foreground">
                             {" "}
@@ -346,8 +384,8 @@ export function EvalModelChoices({
                 size="icon"
                 disabled={disabled}
                 className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                aria-label={`Remove ${model.name} model`}
-                title={`Remove ${model.name} model`}
+                aria-label={removeLabel}
+                title={removeLabel}
                 onClick={() => changeChoice(key, inherited)}
               >
                 <X className="size-3.5" />
@@ -377,7 +415,7 @@ export function EvalModelChoices({
               ...value,
               explicitTargets: [
                 ...targets,
-                pickedModelTarget(model, requireOrgKeys),
+                pickTarget(model),
               ],
             },
             model,
