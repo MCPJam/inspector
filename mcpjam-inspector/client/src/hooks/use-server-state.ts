@@ -74,6 +74,7 @@ import {
   readStoredOAuthConfig,
   OAUTH_PENDING_STORAGE_KEY,
 } from "@/lib/oauth/mcp-oauth";
+import { mayExchangeTokensOnBackend } from "@/lib/oauth/token-exchange-route";
 import {
   buildOAuthRequest,
   selectStoredResourceUrl,
@@ -1222,7 +1223,7 @@ export function useServerState({
       registerScopeStepUpHostBridge({
         resolveCredentialBinding: async (server, connectionId) => {
           if (!connectionId) return { kind: "none" };
-          if (!HOSTED_MODE && !server.hasClientSecret)
+          if (!mayExchangeTokensOnBackend(server))
             return { kind: "owned", credentialId: connectionId };
           const target = resolveScopeStepUpTarget(server.name);
           if (!target) {
@@ -1242,7 +1243,7 @@ export function useServerState({
             : { kind: "shared", credentialId: connectionId };
         },
         hasExistingGrant: async (server) => {
-          if (!HOSTED_MODE && !server.hasClientSecret) return false;
+          if (!mayExchangeTokensOnBackend(server)) return false;
           const target = resolveScopeStepUpTarget(server.name);
           if (!target) return false;
           const rows = await listOAuthConnections(
@@ -1252,7 +1253,7 @@ export function useServerState({
           return rows.shared || rows.connections.length > 0;
         },
         prepareRedirect: (server, connectionIntent, continuationId) => {
-          if (!HOSTED_MODE && !server.hasClientSecret) return;
+          if (!mayExchangeTokensOnBackend(server)) return;
           if (effectiveActiveProjectIdRef.current !== effectiveActiveProjectId) {
             throw new Error(
               "The project changed before sign-in. Try again from the original project.",
@@ -4457,7 +4458,7 @@ export function useServerState({
             suppressSuccessToast: options?.suppressSuccessToast,
           });
           const requiresProjectBinding =
-            ((HOSTED_MODE || oauthOptions.hasClientSecret) &&
+            (mayExchangeTokensOnBackend(oauthOptions) &&
               isAuthenticated &&
               !useLocalFallback) ||
             (oauthOptions.hasClientSecret && !oauthOptions.clientSecret);
@@ -5824,7 +5825,7 @@ export function useServerState({
           suppressErrorToast: suppressErrors,
           suppressSuccessToast: options?.suppressSuccessToast,
         });
-        if (!prepared && (HOSTED_MODE || server.hasClientSecret)) {
+        if (!prepared && mayExchangeTokensOnBackend(server)) {
           throw new Error(OAUTH_PROJECT_BINDING_ERROR_MESSAGE);
         }
       };

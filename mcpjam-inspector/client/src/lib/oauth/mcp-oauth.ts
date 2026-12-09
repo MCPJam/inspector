@@ -57,6 +57,12 @@ import {
   type ImportHostedOAuthTokensRequest,
 } from "@/lib/apis/hosted-oauth-import-tokens-api";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
+import {
+  planTokenExchange,
+  readPinnedSavedSecretTarget,
+  readSavedClientSecret,
+  type TokenExchangePlan,
+} from "./token-exchange-route";
 import { captureServerDetailModalOAuthResume } from "@/lib/server-detail-modal-resume";
 import { captureCurrentReturnPath } from "@/lib/app-navigation";
 import {
@@ -205,7 +211,8 @@ interface OAuthRoutingConfig {
 
 interface StoredOAuthFlowSession {
   version: 1;
-  usesSavedClientSecret?: boolean;
+  /** Set for a saved-secret flow: who redeems its code (never the secret). */
+  tokenExchange?: TokenExchangePlan;
   protocolVersion: OAuthProtocolVersion;
   registrationStrategy: OAuthRegistrationStrategy;
   /**
@@ -1810,25 +1817,14 @@ async function createHostedOAuthSessionIfNeeded(input: {
   usesSavedClientSecret?: boolean;
   shouldContinue?: () => boolean;
 }): Promise<string | undefined> {
-  if (!HOSTED_MODE && !input.usesSavedClientSecret) {
-    return undefined;
-  }
-
+  if (input.usesSavedClientSecret) readPinnedSavedSecretTarget(input);
   const pendingMarker = readHostedOAuthPendingMarker();
   if (
     !pendingMarker?.projectId ||
     !pendingMarker.serverId ||
-    (input.usesSavedClientSecret
-      ? pendingMarker.surface !== "project" ||
-        pendingMarker.serverName !== input.serverName ||
-        pendingMarker.serverUrl !== input.serverUrl
-      : !matchesHostedOAuthServerIdentity(pendingMarker, input))
+    (!input.usesSavedClientSecret &&
+      !matchesHostedOAuthServerIdentity(pendingMarker, input))
   ) {
-    if (input.usesSavedClientSecret) {
-      throw new Error(
-        "Could not load the saved OAuth settings. Reopen the project and try again."
-      );
-    }
     return undefined;
   }
 
@@ -2942,23 +2938,35 @@ export async function initiateOAuth(
             | { issuer?: unknown }
             | undefined
         );
-        await createHostedOAuthSessionIfNeeded({
+        const tokenExchange = await planTokenExchange({
+          usesSavedSecret: usesSavedClientSecret,
           serverName: options.serverName,
           serverUrl: options.serverUrl,
-          redirectUrl: provider.redirectUrl,
-          state: getState(),
-          authorizationUrl: redirectedAuthorizationUrl,
-          configuredResourceUrl: oauthResourceUrl,
-          protocolVersion,
-          usesSavedClientSecret,
-          shouldContinue: control?.shouldContinue,
+          tokenEndpoint:
+            getState().authorizationServerMetadata?.token_endpoint ??
+            getState().authorizationServerUrl ??
+            options.serverUrl,
         });
+        assertCurrent();
+        if (tokenExchange.route === "backend") {
+          await createHostedOAuthSessionIfNeeded({
+            serverName: options.serverName,
+            serverUrl: options.serverUrl,
+            redirectUrl: provider.redirectUrl,
+            state: getState(),
+            authorizationUrl: redirectedAuthorizationUrl,
+            configuredResourceUrl: oauthResourceUrl,
+            protocolVersion,
+            usesSavedClientSecret,
+            shouldContinue: control?.shouldContinue,
+          });
+        }
         assertCurrent();
         await persistOAuthStateArtifacts(provider, getState());
         assertCurrent();
         saveOAuthFlowSession(options.serverName, {
           version: 1,
-          ...(usesSavedClientSecret ? { usesSavedClientSecret: true } : {}),
+          ...(tokenExchange.savedSecretTarget ? { tokenExchange } : {}),
           protocolVersion,
           registrationStrategy,
           allowPathScopedIssuer: options.allowPathScopedIssuer,
@@ -3653,20 +3661,13 @@ export async function handleOAuthCallback(
     const storedClientInfo = readStoredClientInformation(serverName);
     const customClientId = storedClientInfo.client_id;
 
-    const provider = createMCPOAuthProvider({
-      serverName,
-      serverUrl,
-      clientId: customClientId,
-      oauthConfig,
-      assertProjectAccess: options.assertProjectAccess,
-    });
     const fetchFn = createOAuthFetchInterceptor(oauthConfig, undefined);
     const requestExecutor = createOAuthRequestExecutor(fetchFn, serverUrl);
     const storedSession = loadOAuthFlowSession(serverName);
     previousTrace = loadOAuthTraceFromSession(serverName);
     clearOAuthTraceSession(serverName);
 
-    if (storedSession?.usesSavedClientSecret) {
+    if (storedSession?.tokenExchange?.route === "backend") {
       throw new Error(
         "Could not restore OAuth sign-in. Return to the server and reconnect."
       );
@@ -3692,6 +3693,19 @@ export async function handleOAuthCallback(
         localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
         return { success: false, error: security.error, serverName };
       }
+      // A browser exchange with the project's saved secret reads it now, for
+      // this exchange only, after the callback has proven it is this flow's.
+      const savedSecretTarget = storedSession.tokenExchange?.savedSecretTarget;
+      const provider = createMCPOAuthProvider({
+        serverName,
+        serverUrl,
+        clientId: customClientId,
+        ...(savedSecretTarget
+          ? { clientSecret: await readSavedClientSecret(savedSecretTarget) }
+          : {}),
+        oauthConfig,
+        assertProjectAccess: options.assertProjectAccess,
+      });
       let state = cloneFlowState(storedSession.state);
       // Applied AFTER the trace merge below: the flow-state trace carries its
       // own `received_authorization_code` step, which would overwrite anything
