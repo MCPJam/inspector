@@ -235,10 +235,52 @@ export type PlatformMockRun = {
 
 export type PlatformMockRunClosed = { runId: string; projectId: string; closed: true };
 
-/** The caller's own run sign-in for a mock had its access token expired; the sign-in goes on. */
+/** A sign-in to a mock had its access token expired; the sign-in and its refresh token go on. */
 export type PlatformMockSignInExpired = {
   projectId: string;
   mockId: string;
   signInId: string;
   expired: true;
+};
+
+/** One sign-in to a mock: who signed in, as which identity, from which client. */
+export type PlatformMockSignIn = {
+  id: string;
+  /** The caller's own sign-in. */
+  mine: boolean;
+  /** The sign-in MCPJam's hosted runs, Playground and hosted clients use. */
+  runSignIn: boolean;
+  /** The MCPJam member who signed in. */
+  person: { name: string };
+  /** The identity they chose on the consent page: a test identity or the Test user. */
+  identity: { name?: string; email?: string; subject: string };
+  /** The real-server account live calls use; absent when the mock makes none. */
+  realAccount?: { name: string; state: "ok" | "needs-reconnect" | "removed" };
+  client: { id: string; name?: string };
+  scopes: string[];
+  createdAt: number;
+  lastUsedAt?: number;
+  /** The last time MCPJam refused this sign-in: the OAuth error, and the fault that caused it, if any. */
+  lastRefusal?: { at: number; error: string; fault?: string };
+  /** Set once the sign-in ended; ended sign-ins stay listed for 30 days. */
+  endedAt?: number;
+  endedReason?: string;
+};
+
+/** A mock's sign-ins the caller can see: their own, or everyone's for an editor of the mock. */
+export type PlatformMockSignIns = {
+  projectId: string;
+  mockId: string;
+  /** The caller can end and expire other people's sign-ins. */
+  canEndOthers: boolean;
+  /** Newest first, the caller's run sign-in first among their own. */
+  signIns: PlatformMockSignIn[];
+};
+
+/** A sign-in to a mock was ended; its client has to sign in again. Ending one already ended answers the same. */
+export type PlatformMockSignInEnded = {
+  projectId: string;
+  mockId: string;
+  signInId: string;
+  ended: true;
 };
