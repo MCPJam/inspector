@@ -14,6 +14,8 @@ export function matchesReleaseBotToken(header: string | null, hash?: string) {
 }
 
 interface SlackMessage {
+  thread_ts?: string;
+  reactions?: { name: string; users?: string[] }[];
   user?: string;
   ts?: string;
   text?: string;
@@ -58,28 +60,93 @@ async function slack(
   return res.json();
 }
 
-function actionFromMessage(text: string, botUser: string): DispatchRequest | null {
-  const mention = "<@" + botUser + "> ";
-  if (!text.startsWith(mention)) return null;
-  const command = text.slice(mention.length).trim().toLowerCase();
-  const match =
-    /^(start release|retry release|promote mcp)( skip verification)?$/.exec(
-      command
-    );
-  if (!match) return null;
-  const promote = match[1] === "promote mcp";
-  if (promote && match[2]) return null;
+function dispatchInputs(
+  action: DispatchRequest["action"],
+  skip = false
+): DispatchRequest {
   return {
-    action: promote
-      ? "none"
-      : match[1] === "start release"
-        ? "start"
-        : "publish",
-    deploy_backend_prod: !promote,
-    deploy_webapp: !promote,
-    deploy_mcp_production: promote,
-    skip_verify: Boolean(match[2])
+    action,
+    deploy_backend_prod: action !== "none",
+    deploy_webapp: action !== "none",
+    deploy_mcp_production: action === "none",
+    skip_verify: skip
   };
+}
+
+// Match the whole request. A quoted, conditional or negated imperative must
+// never become an immediate release just because it contains the same verb.
+function directReleaseRequest(text: string, botUser: string) {
+  const mention = "<@" + botUser + ">";
+  if (!text.startsWith(mention)) return null;
+  const request = text
+    .slice(mention.length)
+    .trim()
+    .toLowerCase()
+    .replace(/’/g, "'")
+    .replace(/^[,:]\s*/, "")
+    .replace(/[.!?]+$/, "")
+    .replace(/^(?:let'?s|let us|can you|could you|would you)\s+/, "")
+    .replace(/^please\s+/, "")
+    .replace(/(?:,? please| now)$/, "");
+  const qualification = request.match(
+    /(?:,? (?:and )?skip verification| without verification| with verification)$/
+  );
+  const skip = Boolean(
+    qualification && qualification[0] !== " with verification"
+  );
+  const action = qualification
+    ? request.slice(0, qualification.index)
+    : request;
+  if (
+    /^(?:start|kick off|cut) (?:(?:a|the|our) )?(?:new |next )?release$/.test(
+      action
+    )
+  )
+    return dispatchInputs("start", skip);
+  if (
+    /^(?:retry|rerun|re-run) (?:the |that |this )?(?:failed )?release$/.test(
+      action
+    )
+  )
+    return dispatchInputs("publish", skip);
+  if (
+    !skip &&
+    /^promote (?:the )?mcp(?: server)?(?: to (?:prod|production))?$/.test(
+      action
+    )
+  )
+    return dispatchInputs("none");
+  return null;
+}
+
+// Osprey interprets other wording in context. The operator's reaction binds
+// that interpretation to one visible operation and the specific source message.
+function approvedProposal(text: string, channel: string, ts: string) {
+  const [sentence, reference, ...rest] = text
+    .trim()
+    .split("\n")
+    .filter(Boolean);
+  // Slack wraps plain URLs in angle brackets when it returns message text.
+  const url = reference?.replace(/^<([^<>|]+)(?:\|[^<>]+)?>$/, "$1");
+  const link = url?.match(
+    /^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/([A-Za-z0-9]+)\/p(\d+)$/
+  );
+  if (rest.length || link?.[1] !== channel || link[2] !== ts.replace(".", ""))
+    return null;
+  switch (sentence.replace(":white_check_mark:", "✅")) {
+    case "React with ✅ to start a new release with verification.":
+      return dispatchInputs("start");
+    case "React with ✅ to retry the release with verification.":
+      return dispatchInputs("publish");
+    case "React with ✅ to promote MCP to production.":
+      return dispatchInputs("none");
+    case "React with ✅ to start a new release and skip verification.":
+      return dispatchInputs("start", true);
+    case "React with ✅ to retry the release and skip verification.":
+      return dispatchInputs("publish", true);
+    default:
+      return null;
+  }
 }
 
 type Authorization =
@@ -90,7 +157,8 @@ export async function authorizeReleaseMessage(
   ts: unknown,
   settings: BotSettings,
   available: (action: DispatchRequest["action"]) => Promise<boolean>,
-  callSlack = slack
+  callSlack = slack,
+  proposalTs?: string
 ): Promise<Authorization> {
   if (typeof ts !== "string" || !/^\d{10}\.\d{6}$/.test(ts))
     return {
@@ -127,12 +195,50 @@ export async function authorizeReleaseMessage(
       error:
         "An original message from a release operator in the configured channel is required."
     };
-  const inputs = actionFromMessage(m.text ?? "", settings.botUser);
+  let inputs = directReleaseRequest(m.text ?? "", settings.botUser);
+  if (proposalTs !== undefined) {
+    if (
+      inputs ||
+      !m.text?.includes("<@" + settings.botUser + ">") ||
+      !/^\d{10}\.\d{6}$/.test(proposalTs) ||
+      proposalTs <= ts ||
+      Number(proposalTs) > Date.now() / 1000
+    )
+      return { status: 403, error: "Invalid release proposal." };
+    const query = new URLSearchParams({
+      channel: settings.channel,
+      timestamp: proposalTs,
+      full: "true"
+    });
+    const reply = await callSlack("reactions.get", settings.slackToken, query);
+    const proposal = reply.message;
+    const operator = m.user;
+    if (
+      !reply.ok ||
+      reply.type !== "message" ||
+      reply.channel !== settings.channel ||
+      !proposal ||
+      proposal.ts !== proposalTs ||
+      proposal.thread_ts !== (m.thread_ts ?? ts) ||
+      proposal.edited ||
+      proposal.user !== settings.botUser ||
+      !proposal.bot_id ||
+      !proposal.reactions?.some(
+        (r) => r.name === "white_check_mark" && r.users?.includes(operator)
+      )
+    )
+      return {
+        status: 403,
+        error:
+          "Waiting for the requesting operator to approve Osprey's proposal."
+      };
+    inputs = approvedProposal(proposal.text ?? "", settings.channel, ts);
+  }
   if (!inputs)
     return {
       status: 403,
       error:
-        "The original message must mention the release bot and name one release command."
+        "No verified release action. Clarify the intent in the thread or offer a specific release action for approval."
     };
   if (!(await available(inputs.action)))
     return {

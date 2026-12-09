@@ -56,9 +56,17 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
-  if (!body || Object.keys(body).length !== 1 || typeof body.ts !== "string")
+  if (
+    !body ||
+    Object.keys(body).some((k) => k !== "ts" && k !== "proposalTs") ||
+    (body.proposalTs !== undefined && typeof body.proposalTs !== "string") ||
+    typeof body.ts !== "string"
+  )
     return Response.json(
-      { error: "Send only the original Slack message timestamp." },
+      {
+        error:
+          "Send the original Slack timestamp and optionally the approved proposal timestamp."
+      },
       { status: 400 }
     );
   const auth = await authorizeReleaseMessage(
@@ -66,7 +74,9 @@ export async function POST(request: Request) {
     config,
     async (action) =>
       action === "none" ||
-      action === releaseAction((await readReleaseCard()).status)
+      action === releaseAction((await readReleaseCard()).status),
+    undefined,
+    body.proposalTs
   ).catch(() => ({
     status: 503,
     error:
@@ -77,6 +87,7 @@ export async function POST(request: Request) {
   return performReleaseDispatch(auth.inputs, "Release bot", {
     slack_user: auth.user,
     slack_channel: config.channel,
-    slack_ts: body.ts
+    slack_ts: body.ts,
+    slack_proposal_ts: body.proposalTs
   });
 }

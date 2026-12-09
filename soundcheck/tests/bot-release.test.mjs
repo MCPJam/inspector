@@ -7,7 +7,7 @@ import {
 } from "../src/lib/bot-release.ts";
 
 const settings = {
-  channel: "private-channel",
+  channel: "C123",
   botUser: "U123",
   operators: ["U456"],
   slackToken: "synthetic"
@@ -110,4 +110,97 @@ test("denies unauthorized, edited, stale, ambiguous and out-of-state requests be
     (await authorizeReleaseMessage(ts, settings, async () => true, slack))
       .inputs
   );
+});
+
+for (const [request, action] of [
+  ["lets start a new release?", "start"],
+  ["Let’s kick off the next release, please!", "start"],
+  ["could you please retry the failed release?", "publish"],
+  ["promote the MCP server to production please", "none"]
+]) {
+  test("understands a direct Slack request: " + request, async () => {
+    const result = await authorizeReleaseMessage(
+      ts,
+      settings,
+      async () => true,
+      fixture("<@U123> " + request)
+    );
+    assert.equal(result.inputs.action, action);
+    assert.equal(result.inputs.skip_verify, false);
+  });
+}
+
+for (const text of [
+  "don't start a release",
+  "did the release start?",
+  "if CI is green, start release",
+  "start release tomorrow",
+  "start release and then promote MCP",
+  "what happens if I say start release?",
+  "please start a release without verification with verification"
+]) {
+  test("does not dispatch: " + text, async () => {
+    const response = await authorizeReleaseMessage(
+      ts,
+      settings,
+      () => assert.fail(),
+      fixture("<@U123> " + text)
+    );
+    assert.equal(response.status, 403);
+  });
+}
+
+test("a free-form request can authorize exactly the proposal its operator approved", async () => {
+  const proposalTs = ts.replace(".000001", ".000002");
+  const original = fixture("<@U123> ship the next one when you're ready");
+  const proposal = {
+    ts: proposalTs,
+    user: settings.botUser,
+    bot_id: "B123",
+    thread_ts: ts,
+    reactions: [{ name: "white_check_mark", users: ["U456"] }],
+    text:
+      "React with ✅ to start a new release with verification.\n<https://team.slack.com/archives/" +
+      settings.channel +
+      "/p" +
+      ts.replace(".", "") +
+      ">"
+  };
+  const submit = (overrides = {}, item = {}) =>
+    authorizeReleaseMessage(
+      ts,
+      settings,
+      async () => true,
+      async (method, token, params) =>
+        params.get("timestamp") === proposalTs
+          ? {
+              ok: true,
+              type: "message",
+              channel: settings.channel,
+              message: { ...proposal, ...overrides },
+              ...item
+            }
+          : original(method, token, params),
+      proposalTs
+    );
+  for (const invalid of [
+    { reactions: [] },
+    { reactions: [{ name: "white_check_mark", users: ["someone-else"] }] },
+    { thread_ts: "wrong" },
+    { user: "other" },
+    { edited: {} },
+    { text: proposal.text.replace(ts.replace(".", ""), "123") },
+    { text: proposal.text.replace("start", "do not start") }
+  ]) {
+    assert.equal((await submit(invalid)).status, 403);
+  }
+  assert.equal((await submit({}, { channel: "other" })).status, 403);
+  assert.deepEqual((await submit()).inputs, {
+    action: "start",
+    deploy_backend_prod: true,
+    deploy_webapp: true,
+    deploy_mcp_production: false,
+    skip_verify: false
+  });
+  assert.equal((await submit()).status, 409);
 });
