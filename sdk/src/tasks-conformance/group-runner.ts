@@ -70,8 +70,14 @@ import {
   serverConfigForAnswers,
   taskInputAnswersFor,
 } from "./input-required-result.js";
+import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
+import {
+  CREATED_TASK_READABLE_ID,
+  createdTaskReadableResult,
+  readCreatedTask,
+} from "./created-task-readable.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
@@ -312,6 +318,14 @@ export class TaskGroupRunner extends TaskOperations {
             }
           }
 
+          // tasks.md:300: the first tasks/get for a new task, sent before
+          // any other request can give the server time to store it.
+          const createdTaskRead =
+            selected.has(CREATED_TASK_READABLE_ID) &&
+            wire === "extension" &&
+            createdTaskId
+              ? await readCreatedTask(manager, serverId, createdTaskId, sent, received)
+              : undefined;
           this.config.signal?.throwIfAborted();
           if (selected.has("tasks-result-type-discipline")) {
             const stepStartedAt = Date.now();
@@ -747,6 +761,20 @@ export class TaskGroupRunner extends TaskOperations {
             );
           };
 
+          if (selected.has(CREATED_TASK_READABLE_ID)) {
+            checks.push(
+              createdTaskReadableResult({
+                wire,
+                toolName: probeTool?.name,
+                creationResult,
+                createdTaskId,
+                read: createdTaskRead,
+                serverConfig: this.config.serverConfig,
+                noTask,
+              })
+            );
+          }
+
           const context = {
             operations: this,
             legacyCreatedTask:
@@ -882,15 +910,17 @@ export class TaskGroupRunner extends TaskOperations {
       // could not run — `incomplete`, not `failed`. Each one is reported, so
       // the run names what it was asked rather than one stand-in check.
       const results: MCPTasksCheckResult[] = isAuthorizationRefusal(error)
-        ? [...selected].map((id) =>
-            couldNotRun(
-              id,
-              AUTHORIZATION_REQUIRED_MESSAGE,
-              loginRequiredDetails(
-                error,
-                credentialsFromServerConfig(this.config.serverConfig)
+        ? [...selected].map(
+            (id) =>
+              notApplicableOnPinnedVersion(id, this.config.serverConfig) ??
+              couldNotRun(
+                id,
+                AUTHORIZATION_REQUIRED_MESSAGE,
+                loginRequiredDetails(
+                  error,
+                  credentialsFromServerConfig(this.config.serverConfig)
+                )
               )
-            )
           )
         : [...selected].map((id) =>
             failed(

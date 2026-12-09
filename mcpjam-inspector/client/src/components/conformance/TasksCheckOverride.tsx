@@ -19,6 +19,8 @@ import type {
 const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
   "tasks-result-type-discipline":
     "Choose a tool that creates a task when Tasks support is declared.",
+  "tasks-created-task-readable":
+    "Choose a tool that creates a task. The task is read once, right after it is created.",
   "tasks-ttl-shape":
     "Choose a task whose lifetime and timestamps can be inspected.",
   "tasks-ttl-integer-shape":

@@ -434,6 +434,11 @@ export const TASKS_CHECK_CATALOG = {
     description:
       'A task-eligible tools/call returns either a normal tool result or a flat CreateTaskResult with resultType "task" and a server-generated taskId.',
   },
+  "tasks-created-task-readable": {
+    title: "Created Task Is Readable Right Away",
+    description:
+      "The server returns a new task only once tasks/get can read it. A tasks/get sent right after the task is created gets the task.",
+  },
   "tasks-undeclared-creation-refused": {
     title: "Undeclared Task Creation Refused",
     description:

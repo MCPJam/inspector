@@ -208,6 +208,12 @@ export interface ExtensionTasksMisbehavior {
   /** Serve a fabricated task for an unknown id instead of `-32602`. */
   answerUnknownTaskId?: boolean;
   /**
+   * Answer the FIRST `tasks/get` for each task with this JSON-RPC code, as a
+   * server does when it returns `CreateTaskResult` before the task is stored
+   * (`-32602` violates tasks.md:300). Later reads are answered normally.
+   */
+  firstGetErrorCode?: number;
+  /**
    * HTTP status of every `-32021` this fixture sends. 2026-07-28
    * basic/index.mdx:393 makes it `400 Bad Request` (the default); anything
    * else is the violation.
@@ -599,6 +605,7 @@ export async function serveExtensionTasksFixture(
 
   const received: ReceivedRequest[] = [];
   const store = new Map<string, TaskEntry>();
+  const refusedFirstGet = new Set<string>();
   const order: string[] = [];
   const reservedIds = [...(options.taskIds ?? [])];
   let idCounter = 0;
@@ -872,6 +879,16 @@ export async function serveExtensionTasksFixture(
         // `-32602` on an unknown id is a MUST for `tasks/get` (tasks.md:794),
         // so this one is not configurable.
         const entry = requireTask(params?.taskId);
+        if (
+          misbehavior.firstGetErrorCode !== undefined &&
+          !refusedFirstGet.has(entry.taskId)
+        ) {
+          refusedFirstGet.add(entry.taskId);
+          throw new JsonRpcFailure(
+            misbehavior.firstGetErrorCode,
+            `Unknown task: ${entry.taskId}`
+          );
+        }
         advanceIfDue(entry);
         entry.pollsOnPhase += 1;
         return {

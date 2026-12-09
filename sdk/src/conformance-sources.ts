@@ -269,6 +269,9 @@ export const TASKS_CHECK_SOURCES = {
     legacy: `${LEGACY_TASKS_SPEC}#creating-tasks`,
     modern: `${TASKS_EXTENSION_SPEC}#polymorphic-results`,
   },
+  "tasks-created-task-readable": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-creation`,
+  },
   "tasks-undeclared-creation-refused": {
     modern: `${TASKS_EXTENSION_SPEC}#task-creation`,
   },

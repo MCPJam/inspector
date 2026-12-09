@@ -82,6 +82,7 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
 > = {
   creation: [
     "tasks-result-type-discipline",
+    "tasks-created-task-readable",
     "tasks-undeclared-creation-refused",
   ],
   lifecycle: [

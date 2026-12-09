@@ -10,6 +10,7 @@ export const TASKS_CHECK_FEATURES = {
     "tasks.core.augmented-call",
     "tasks.ext.create-task-result",
   ],
+  "tasks-created-task-readable": ["tasks.ext.create-task-result"],
   "tasks-undeclared-creation-refused": ["tasks.ext.create-task-result"],
   "tasks-undeclared-capability-rejected": [
     "tasks.ext.missing-capability-error",
