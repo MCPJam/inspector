@@ -396,4 +396,61 @@ describe("driver process", () => {
     const [code] = (await once(child, "exit")) as [number];
     expect(code).toBe(0);
   }, 30_000);
+
+  it("lets a Python completion send finish when the client closes stdin", async () => {
+    const main = fileURLToPath(new URL("../../src/driver/main.ts", import.meta.url));
+    const mockTransport = `data:text/javascript,${encodeURIComponent(`
+      globalThis.__MCPJAM_SDK_VERSION__ = "0.0.0-test";
+      globalThis.fetch = async (url, options) => {
+        if (url !== "https://us.i.posthog.com/batch/") throw new Error("Unexpected request");
+        const [event] = JSON.parse(options.body).batch;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        process.stderr.write(JSON.stringify({
+          event: event.event,
+          language: event.properties.sdk_language,
+          outcome: event.properties.outcome,
+        }));
+        return new Response("{}");
+      };
+    `)}`;
+    const child = spawn(
+      process.execPath,
+      ["--import", mockTransport, "--import", "tsx", main],
+      {
+        stdio: ["pipe", "pipe", "pipe"],
+        env: { ...process.env, DO_NOT_TRACK: "0", MCPJAM_TELEMETRY_DISABLED: "0" },
+      }
+    );
+    const lines = createInterface({ input: child.stdout });
+    const closed = once(child, "close");
+    let received = "";
+    child.stderr.setEncoding("utf8").on("data", (text: string) => {
+      received += text;
+    });
+    const call = async (id: number, method: string, params: unknown) => {
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      const [line] = (await once(lines, "line")) as [string];
+      return JSON.parse(line);
+    };
+
+    try {
+      await expect(call(1, "driver.hello", {
+        protocolVersion: DRIVER_PROTOCOL_VERSION,
+        client: { name: "python", version: "1.0.0" },
+      })).resolves.toMatchObject({ id: 1, result: {} });
+      await expect(call(2, "functions.runSuiteFile", {
+        sourceText: "unsupported input",
+        options: { servers: {}, inference: {} },
+      })).resolves.toMatchObject({ id: 2, error: {} });
+      child.stdin.end();
+      await expect(closed).resolves.toEqual([0, null]);
+      expect(JSON.parse(received)).toEqual({
+        event: "sdk_run_completed",
+        language: "python",
+        outcome: "errored",
+      });
+    } finally {
+      child.kill();
+    }
+  }, 30_000);
 });
