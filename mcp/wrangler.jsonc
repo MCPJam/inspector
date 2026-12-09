@@ -96,6 +96,7 @@
         // PLATFORM_API_URL because one is a request target and the other is a
         // browser URL; they agree today and must be free to diverge.
         "MCPJAM_APP_ORIGIN": "https://staging.mcpjam.com",
+        "MCPJAM_ANALYTICS_ENVIRONMENT": "staging",
         "MCPJAM_GUEST_JWKS_URL": "https://staging.mcpjam.com/api/web/guest-jwks",
         "MCPJAM_GUEST_MINT_URL": "https://staging.mcpjam.com/api/web/guest-token",
         // Signed-in only, like production. Staging is the first to flip to
@@ -148,6 +149,7 @@
         // PLATFORM_API_URL because one is a request target and the other is a
         // browser URL; they agree today and must be free to diverge.
         "MCPJAM_APP_ORIGIN": "https://app.mcpjam.com",
+        "MCPJAM_ANALYTICS_ENVIRONMENT": "prod",
         "MCPJAM_GUEST_JWKS_URL": "https://app.mcpjam.com/api/web/guest-jwks",
         "MCPJAM_GUEST_MINT_URL": "https://app.mcpjam.com/api/web/guest-token",
         // Signed-in only. See `dev` above.

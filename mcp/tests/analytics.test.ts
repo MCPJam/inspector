@@ -44,6 +44,7 @@ function makeEnv(withKey = true): Env {
     PLATFORM_API_URL: "https://app.example.test/api/v1",
     MCPJAM_APP_ORIGIN: "https://app.example.test",
     MCPJAM_GUEST_ACCESS: "off",
+    MCPJAM_ANALYTICS_ENVIRONMENT: "prod",
     ...(withKey ? { POSTHOG_PROJECT_KEY: KEY } : {}),
   } as Env;
 }
@@ -118,11 +119,11 @@ const INITIALIZE = {
 };
 
 describe("worker usage events", () => {
-  it("counts an agent identifying itself, and still serves the request", async () => {
+  it.each(["prod", "staging"] as const)("labels first contact from %s and still serves the request", async (environment) => {
     const { captured, ctx, settle } = harness();
     const response = await worker.fetch(
       mcpRequest("initialize", INITIALIZE, await authkitToken()),
-      makeEnv(),
+      { ...makeEnv(), MCPJAM_ANALYTICS_ENVIRONMENT: environment },
       ctx
     );
     expect(response.status).toBe(200);
@@ -138,6 +139,7 @@ describe("worker usage events", () => {
         protocol_version: "2025-06-18",
         is_guest: false,
         source: "mcp_worker",
+        environment,
       },
     });
     expect(JSON.stringify(captured[0])).not.toContain("2.1.3");
@@ -227,6 +229,20 @@ describe("worker usage events", () => {
       makeEnv(false),
       ctx
     );
+    await settle();
+    expect(captured).toEqual([]);
+  });
+
+  it("sends nothing without a deployment label", async () => {
+    const { captured, ctx, settle } = harness();
+    const env = makeEnv();
+    delete env.MCPJAM_ANALYTICS_ENVIRONMENT;
+    const response = await worker.fetch(
+      mcpRequest("initialize", INITIALIZE, await authkitToken()),
+      env,
+      ctx
+    );
+    expect(response.status).toBe(200);
     await settle();
     expect(captured).toEqual([]);
   });
