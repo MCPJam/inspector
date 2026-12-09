@@ -51,7 +51,14 @@ describe("AuthUpperArea", () => {
   it("puts Sign in and Create account rightmost when signed out", () => {
     render(<AuthUpperArea />);
     const names = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(names.slice(-3)).toEqual(["Star", "Sign in", "Create account"]);
+    expect(names.slice(-2)).toEqual(["Sign in", "Create account"]);
+  });
+
+  it("puts Ask rightmost when signed in", () => {
+    authState.user = { id: "user_1" };
+    render(<AuthUpperArea />);
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(names.at(-1)).toBe("Ask");
   });
 
   it("keeps guest actions visible and wraps them in a narrow header", () => {
