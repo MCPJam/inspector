@@ -26,9 +26,9 @@ icon: "circle-check"
 ## Before you start
 
 - **GitHub Actions**: Enable GitHub Actions for your repository.
-- **Server endpoint**: Health and conformance workflows require a publicly reachable HTTP or HTTPS MCP endpoint; GitHub-hosted runners cannot reach `localhost` or private-network hosts.
+- **Server endpoint**: Health and conformance workflows connect to an HTTP or HTTPS MCP endpoint. GitHub-hosted runners cannot reach your local machine’s `localhost` or private-network hosts—either target a publicly reachable endpoint or [start the server inside the CI job](#localhost-only-server).
   - Use HTTPS whenever a workflow sends a bearer token or credential header.
-- **Secrets on fork PRs**: GitHub withholds repository secrets from fork and Dependabot pull requests, so workflows that read `MCP_SERVER_TOKEN` or `MCPJAM_API_KEY` guard the job with an `if:` condition.
+- **Secrets on fork PRs**: GitHub withholds repository secrets from fork and Dependabot pull requests, so workflows that read `MCP_SERVER_TOKEN`, `MCP_REFRESH_TOKEN`, or `MCPJAM_API_KEY` guard the job with an `if:` condition.
 
 ## Check server health
 
@@ -49,7 +49,7 @@ jobs:
       - name: Check the MCP server
         env:
           MCP_SERVER_URL: https://mcp.example.com/mcp
-        run: npx -y @mcpjam/cli@latest server doctor --url "$MCP_SERVER_URL" --format json
+        run: npx -y @mcpjam/cli@7.1.0 server doctor --url "$MCP_SERVER_URL" --format json
 ```
 
 <span id="check-protocol-conformance" style={{ scrollMarginTop: "10rem" }} />
@@ -70,9 +70,12 @@ To skip manual editing, open a Conformance run in MCPJam and click **Run in CI/C
 
 To set it up by hand, save this as `.github/workflows/mcpjam-conformance.yml` and replace the example URL with your server’s HTTP or HTTPS endpoint. The CLI runs on your GitHub Actions runner and does not require an MCPJam API key.
 
-- **Suites**: Repeat `--suite` for each suite you want to run (`protocol`, `apps`, `tasks`).
+- **Suites**: Repeat `--suite` for the suites your server supports:
+  - `protocol`: applies to every MCP server.
+  - `apps`: add `--suite apps` only if your server exposes MCP Apps (`_meta.ui`).
+  - `tasks`: add `--suite tasks` only if your server declares the `tasks` capability.
   - Add `--protocol-version` (for example, `--protocol-version "2025-11-25"`) to pin a specific MCP protocol revision.
-- **OAuth servers**: Interactive OAuth logins expire and cannot refresh in CI; for headless OAuth or refresh-token setups, see the [CLI authentication examples](/cli/ci#authentication).
+- **OAuth servers**: Interactive OAuth logins expire and cannot refresh in CI; use the [OAuth refresh-token workflow](#oauth-server-refresh-token) below, or see [CLI authentication examples](/cli/ci#authentication) for headless auto-consent OAuth.
 
 ```yaml .github/workflows/mcpjam-conformance.yml
 name: MCPJam conformance
@@ -90,17 +93,17 @@ jobs:
         env:
           MCP_SERVER_URL: https://mcp.example.com/mcp
         run: >-
-          npx -y @mcpjam/cli@latest conformance run
+          npx -y @mcpjam/cli@7.1.0 conformance run
           --url "$MCP_SERVER_URL"
           --suite protocol
-          --suite apps
-          --suite tasks
           --format human
 ```
 
+Add `--suite apps` or `--suite tasks` to the `run` command only if your server supports MCP Apps or Tasks.
+
 ### Authenticated server
 
-For a server that requires a static credential, add a repository secret named `MCP_SERVER_TOKEN` under **Settings** → **Secrets and variables** → **Actions**, then use this workflow. It skips fork and Dependabot pull requests and pins `@mcpjam/cli` and `actions/setup-node` because the job handles a secret.
+For a server that requires a static credential, add a repository secret named `MCP_SERVER_TOKEN` under **Settings** → **Secrets and variables** → **Actions**, then use this workflow. It skips fork and Dependabot pull requests, fails fast when `MCP_SERVER_TOKEN` is missing, and pins `@mcpjam/cli` and `actions/setup-node` because the job handles a secret.
 
 - **Bearer token**: Pass `--access-token "$MCP_SERVER_TOKEN"` (shown below).
 - **API key or cookie header**: Replace `--access-token "$MCP_SERVER_TOKEN"` with `--header "X-API-Key: $MCP_SERVER_TOKEN"` or `--header "Cookie: $MCP_SERVER_TOKEN"`.
@@ -125,14 +128,147 @@ jobs:
           # Save the server's token as the MCP_SERVER_TOKEN repository secret.
           MCP_SERVER_URL: https://mcp.example.com/mcp
           MCP_SERVER_TOKEN: ${{ secrets.MCP_SERVER_TOKEN }}
+        run: |-
+          if [ -z "$MCP_SERVER_TOKEN" ]; then
+            echo "::error::Couldn't run conformance. Add MCP_SERVER_TOKEN to GitHub Actions secrets."
+            exit 1
+          fi
+          npx -y @mcpjam/cli@7.1.0 conformance run --url "$MCP_SERVER_URL" --suite protocol --access-token "$MCP_SERVER_TOKEN" --format human
+```
+
+### OAuth server (refresh token)
+
+When your server uses OAuth 2.1 with an interactive login or consent page, headless OAuth (`--auth-mode headless`) cannot complete in CI. Instead, obtain a refresh token once locally and let the CLI exchange it on each run:
+
+1. Run `npx -y @mcpjam/cli@7.1.0 oauth login --url https://mcp.example.com/mcp --format json` locally and complete the sign-in flow.
+2. Under **Settings** → **Secrets and variables** → **Actions**, save `.credentials.refreshToken` as `MCP_REFRESH_TOKEN` and `.credentials.clientId` as `MCP_CLIENT_ID`. If your OAuth client is confidential, also save its secret as `MCP_CLIENT_SECRET`.
+3. Save this workflow as `.github/workflows/mcpjam-conformance.yml`:
+
+```yaml .github/workflows/mcpjam-conformance.yml
+name: MCPJam conformance (OAuth)
+on: pull_request
+permissions: {}
+
+jobs:
+  mcp-conformance:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Run MCPJam conformance
+        env:
+          MCP_SERVER_URL: https://mcp.example.com/mcp
+          MCP_REFRESH_TOKEN: ${{ secrets.MCP_REFRESH_TOKEN }}
+          MCP_CLIENT_ID: ${{ secrets.MCP_CLIENT_ID }}
+          MCP_CLIENT_SECRET: ${{ secrets.MCP_CLIENT_SECRET }}
+        run: |-
+          if [ -z "$MCP_REFRESH_TOKEN" ] || [ -z "$MCP_CLIENT_ID" ]; then
+            echo "::error::Couldn't run conformance. Add MCP_REFRESH_TOKEN and MCP_CLIENT_ID to GitHub Actions secrets."
+            exit 1
+          fi
+          extra_args=()
+          if [ -n "${MCP_CLIENT_SECRET:-}" ]; then
+            extra_args+=(--client-secret "$MCP_CLIENT_SECRET")
+          fi
+          npx -y @mcpjam/cli@7.1.0 conformance run \
+            --url "$MCP_SERVER_URL" \
+            --suite protocol \
+            --refresh-token "$MCP_REFRESH_TOKEN" \
+            --client-id "$MCP_CLIENT_ID" \
+            "${extra_args[@]}" \
+            --format human
+```
+
+### Localhost-only server
+
+If your MCP server is not deployed publicly, check out the repository, build and start the server inside the runner job, wait until it answers `initialize`, and point the CLI at `http://localhost:<port>/mcp`. Replace `npm run build`, `npm start`, and `http://localhost:3001/mcp` with your server’s commands and URL.
+
+```yaml .github/workflows/mcpjam-conformance.yml
+name: MCPJam checks (local server)
+on: pull_request
+permissions:
+  contents: read
+
+jobs:
+  mcp-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MCP_SERVER_URL: http://localhost:3001/mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Start the MCP server
+        run: |
+          nohup npm start > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf "$MCP_SERVER_URL" \
+              -H 'content-type: application/json' \
+              -H 'accept: application/json, text/event-stream' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' > /dev/null; then
+              echo "Server is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::MCP server did not start in time"
+          cat server.log
+          exit 1
+      - name: Check server health
+        run: npx -y @mcpjam/cli@7.1.0 server doctor --url "$MCP_SERVER_URL" --format json
+      - name: Run MCPJam conformance
         run: >-
           npx -y @mcpjam/cli@7.1.0 conformance run
           --url "$MCP_SERVER_URL"
           --suite protocol
-          --suite apps
-          --suite tasks
-          --access-token "$MCP_SERVER_TOKEN"
           --format human
+      - name: Print server log
+        if: always()
+        run: cat server.log
+```
+
+### Conformance exit codes
+
+`conformance run` uses four exit codes:
+
+- **`0`**: All applicable checks passed.
+- **`1`**: One or more checks failed (spec violation).
+- **`2`**: Usage or argument error.
+- **`3` (`incomplete`)**: At least one applicable check could not be established, even when **0 checks failed**.
+
+Remote HTTPS servers commonly exit `3` with 0 failures—for example, when `localhost-host-rebinding-rejected` cannot establish conformance against a public host, or when the server returns HTTP `401` due to missing credentials. GitHub Actions treats any non-zero exit code as a red check.
+
+To fail CI only on spec violations (exit `1`) while surfacing incomplete runs (exit `3`) as a warning, run `server doctor` first so connectivity and auth errors still fail the job, then handle exit `3` in the conformance step:
+
+```yaml
+      - name: Check server health
+        env:
+          MCP_SERVER_URL: https://mcp.example.com/mcp
+        run: npx -y @mcpjam/cli@7.1.0 server doctor --url "$MCP_SERVER_URL" --format json
+      - name: Run MCPJam conformance
+        env:
+          MCP_SERVER_URL: https://mcp.example.com/mcp
+        run: |
+          set +e
+          npx -y @mcpjam/cli@7.1.0 conformance run \
+            --url "$MCP_SERVER_URL" \
+            --suite protocol \
+            --format human
+          code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::Conformance run was incomplete (exit 3) with 0 failures; inspect skipped checks above."
+            exit 0
+          fi
+          exit "$code"
 ```
 
 ## Test MCP tool responses
@@ -210,7 +346,9 @@ To configure it by hand:
 1. Sign in to [MCPJam](https://app.mcpjam.com) and [create and run an eval suite](/evaluate/run-your-first-eval).
 2. Open [API Keys](https://app.mcpjam.com/settings/api-keys) and click **Create API key**. Select the organization that owns your suite, then copy the key.
 3. In your GitHub repository, open **Settings** → **Secrets and variables** → **Actions**, click **New repository secret**, and save the key as `MCPJAM_API_KEY`.
-4. Save this as `.github/workflows/mcpjam-evals.yml` and replace `project` and `suite` with your own names or IDs (IDs survive renames).
+4. Save this as `.github/workflows/mcpjam-evals.yml` and replace `project` and `suite` with your own names or IDs (IDs survive renames):
+   - **From the MCPJam UI**: Open your eval suite and click **Run in CI/CD** to copy the workflow with both IDs pre-filled, or read them from the page URL (`https://app.mcpjam.com/evals/suite/<suiteId>?project=<projectId>`).
+   - **From the CLI**: With `MCPJAM_API_KEY` set, run `npx -y @mcpjam/cli@7.1.0 cloud projects list` for project IDs and `npx -y @mcpjam/cli@7.1.0 cloud eval list --project <projectId>` for suite IDs.
 
 ```yaml .github/workflows/mcpjam-evals.yml
 name: MCPJam hosted evals
