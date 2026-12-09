@@ -117,7 +117,9 @@ function Reveal({ open, children }: { open: boolean; children: React.ReactNode }
         open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
       )}
     >
-      <div className="min-h-0 overflow-hidden">{children}</div>
+      <div className="min-h-0 overflow-hidden" inert={!open}>
+        {children}
+      </div>
     </div>
   );
 }

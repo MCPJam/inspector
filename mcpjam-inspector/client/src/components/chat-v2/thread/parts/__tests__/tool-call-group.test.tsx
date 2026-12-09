@@ -53,12 +53,13 @@ it("opens to each call and then to a call's payloads", () => {
   expect(screen.queryByText("Searched issues")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: /Used 2 tools/ }));
+  expect(screen.getByText(/"q": "login"/).closest("[inert]")).not.toBeNull();
   const row = screen.getByRole("button", { name: /Searched issues/ });
   expect(screen.getByRole("button", { name: /Read ENG-412/ })).toBeDisabled();
 
   fireEvent.click(row);
   expect(row).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByText(/"q": "login"/)).toBeInTheDocument();
+  expect(screen.getByText(/"q": "login"/).closest("[inert]")).toBeNull();
 });
 
 it("renders nothing without calls", () => {
