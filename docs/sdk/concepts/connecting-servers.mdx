@@ -234,6 +234,52 @@ console.log(result); // 8
 expect(result).toBe(8);
 ```
 
+### Verify authorization separately from discovery
+
+A public tool list does not prove that the caller can execute those tools. A hosted server may permit anonymous discovery while enforcing authorization on each protected call. For example, [Cloudbrowser's MCP setup guide](https://cloudbrowser.tv/docs/mcp) documents an expiring bearer token and a read-only `browsers:read` scope for capability discovery. You can check this behavior without starting a browser, visiting a website, or running a model.
+
+Create a temporary token with **only** `browsers:read` and load it from your secret manager as `CLOUDBROWSER_API_TOKEN`. Use a fresh manager for each authentication state and pin the documented protocol revision:
+
+```typescript
+import { MCPClientManager } from "@mcpjam/sdk";
+
+async function check(accessToken?: string) {
+  const manager = new MCPClientManager();
+  const config = {
+    url: "https://cloudbrowser.tv/mcp",
+    supportedProtocolVersions: ["2025-11-25"],
+    ...(accessToken ? { accessToken } : {}),
+  };
+
+  try {
+    await manager.connectToServer("browser", config);
+    const { tools } = await manager.listTools("browser");
+    const listed = tools.some((t) => t.name === "cloudbrowser_get_capabilities");
+    try {
+      const result = await manager.executeTool(
+        "browser", "cloudbrowser_get_capabilities", {},
+      );
+      const data = result.structuredContent;
+      const valid = !result.isError && data !== null &&
+        typeof data === "object" && "availableBrowserTypes" in data &&
+        Array.isArray(data.availableBrowserTypes);
+      return { listed, call: valid ? "success" : "unexpected result" };
+    } catch (error) {
+      return { listed, call: error instanceof Error ? error.name : "rejected" };
+    }
+  } finally {
+    await manager.disconnectServer("browser");
+  }
+}
+
+const token = process.env.CLOUDBROWSER_API_TOKEN;
+if (!token) throw new Error("Set the temporary read-only token first");
+console.log("Anonymous:", await check());
+console.log("Authorized:", await check(token));
+```
+
+With the provider's current production endpoint and `@mcpjam/sdk` 12.3.0, anonymous listing succeeded but the protected call threw `SdkHttpError` (HTTP 401). The scoped token allowed the same read-only call. After revoking it, a new manager still listed the tool but the protected call returned HTTP 401 again. Revoke your test token when finished; keep both the credential and actual tool result out of shared logs. Check [mid-session sign-in](/inspector/lazy-authentication) for how interactive hosts respond to authorization challenges. This example uses a static bearer token, not an OAuth sign-in flow.
+
 ## Integration with HostRunner
 
 The most common pattern is connecting servers, then creating a `HostRunner` with their tools:
