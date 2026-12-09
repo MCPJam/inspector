@@ -316,6 +316,26 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
   },
+  "modern-missing-envelope-status-400": {
+    title: "Missing _meta Fields Get HTTP 400",
+    description:
+      "A request that lacks a required _meta field is refused with HTTP 400 Bad Request.",
+  },
+  "modern-missing-client-capabilities-rejected": {
+    title: "Missing Client Capabilities Rejected",
+    description:
+      "A request with no client capabilities in its _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-meta-rejected": {
+    title: "Missing _meta Rejected",
+    description:
+      "A request with no _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-protocol-version-rejected": {
+    title: "Missing Protocol Version In _meta Rejected",
+    description:
+      "A request with no protocol version in its _meta is refused with the Invalid params error (-32602).",
+  },
   "modern-header-names-case-insensitive": {
     title: "Header Names Are Case-Insensitive",
     description:
