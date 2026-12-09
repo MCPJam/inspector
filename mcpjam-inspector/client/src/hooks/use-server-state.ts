@@ -690,6 +690,11 @@ interface UseServerStateParams {
    * applied when the call site also supplies the `serverId`.
    */
   activeHostConfig?: HostConfigDtoV2;
+  /**
+   * The selected client's id. Unlike `activeHostConfig.id`, which names one
+   * saved revision of the config, it stays the same when the client is edited.
+   */
+  activeHostId?: string;
   requestSignIn?: (returnPath?: string) => void | Promise<void>;
   logger: LoggerLike;
 }
@@ -940,6 +945,7 @@ export function useServerState({
   activeProjectServersFlat,
   activeMcpProfile,
   activeHostConfig,
+  activeHostId,
   requestSignIn,
   logger,
 }: UseServerStateParams) {
@@ -2943,6 +2949,9 @@ export function useServerState({
     Map<string, McpProtocolVersion | undefined>
   >(new Map());
   const lastRevalidatedHostIdRef = useRef<string | undefined>(undefined);
+  const lastRevalidatedHostPinRef = useRef<McpProtocolVersion | undefined>(
+    undefined,
+  );
   useEffect(() => {
     const rawHostPin = activeMcpProfile?.mcpProtocolVersion;
     const hostPin: McpProtocolVersion | undefined =
@@ -2950,9 +2959,20 @@ export function useServerState({
         ? rawHostPin
         : undefined;
     // Only a client switch, not a pin edit, may negotiate past the pin.
-    const clientSwitched =
-      lastRevalidatedHostIdRef.current !== activeHostConfig?.id;
-    lastRevalidatedHostIdRef.current = activeHostConfig?.id;
+    const clientSwitched = lastRevalidatedHostIdRef.current !== activeHostId;
+    lastRevalidatedHostIdRef.current = activeHostId;
+    // A pin edit is a new selection, so a pin the server turned down earlier
+    // no longer exempts it: picking that pin again must report the refusal.
+    const pinEdited =
+      !clientSwitched && lastRevalidatedHostPinRef.current !== hostPin;
+    lastRevalidatedHostPinRef.current = hostPin;
+    if (pinEdited) {
+      for (const [name, server] of Object.entries(appState.servers)) {
+        if (server.unsupportedHostProtocolPin) {
+          dispatch({ type: "PROTOCOL_PIN_UNSUPPORTED", name, pin: undefined });
+        }
+      }
+    }
 
     const observed = new Set<string>();
     for (const [name, server] of Object.entries(appState.servers)) {
@@ -3064,6 +3084,7 @@ export function useServerState({
     appState.servers,
     activeMcpProfile?.mcpProtocolVersion,
     activeHostConfig,
+    activeHostId,
     dispatch,
     guardedReconnectServer,
     isStaleOp,

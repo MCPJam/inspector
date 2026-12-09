@@ -269,7 +269,7 @@ export type AppAction =
   | {
       type: "PROTOCOL_PIN_UNSUPPORTED";
       name: string;
-      pin: McpProtocolVersion;
+      pin: McpProtocolVersion | undefined;
     }
   | { type: "REMOVE_SERVER"; name: string }
   | { type: "SYNC_AGENT_STATUS"; servers: AgentServerInfo[] }

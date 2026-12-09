@@ -171,11 +171,17 @@ function buildHostConfig(overrides?: HostOverrides): any {
   };
 }
 
+type RevalidationProps = {
+  profile: Profile;
+  hostConfig: any;
+  hostId?: string;
+};
+
 function renderRevalidationHook(
   dispatch: (action: AppAction) => void,
-  initial: { profile: Profile; hostConfig: any }
+  initial: RevalidationProps,
+  appState: AppState = buildConnectedAppState()
 ) {
-  const appState = buildConnectedAppState();
   const state = { ...initial };
   const logger = {
     info: vi.fn(),
@@ -198,14 +204,16 @@ function renderRevalidationHook(
       activeProjectServersFlat: undefined,
       activeMcpProfile: state.profile as any,
       activeHostConfig: state.hostConfig,
+      activeHostId: state.hostId,
       logger,
     })
   );
   return {
     ...hook,
-    rerender: (next: { profile: Profile; hostConfig: any }) => {
+    rerender: (next: RevalidationProps) => {
       state.profile = next.profile;
       state.hostConfig = next.hostConfig;
+      state.hostId = next.hostId;
       hook.rerender();
     },
   };
@@ -455,13 +463,15 @@ describe("useServerState mcpProtocolVersion re-validation", () => {
     const dispatch = vi.fn();
     const { rerender } = renderRevalidationHook(dispatch, {
       profile: undefined,
-      hostConfig: { ...buildHostConfig(), id: "host-opencode" },
+      hostConfig: { ...buildHostConfig(), id: "config-opencode" },
+      hostId: "host-opencode",
     });
     await flushAsyncWork(5);
 
     rerender({
       profile: { mcpProtocolVersion: "2025-06-18" },
-      hostConfig: { ...buildHostConfig(), id: "host-codex-cli" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli" },
+      hostId: "host-codex-cli",
     });
 
     await waitFor(() => {
@@ -499,13 +509,16 @@ describe("useServerState mcpProtocolVersion re-validation", () => {
     const dispatch = vi.fn();
     const { rerender } = renderRevalidationHook(dispatch, {
       profile: undefined,
-      hostConfig: { ...buildHostConfig(), id: "host-codex-cli" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-1" },
+      hostId: "host-codex-cli",
     });
     await flushAsyncWork(5);
 
+    // Saving the pin stores a new config revision under the same client.
     rerender({
       profile: { mcpProtocolVersion: "2025-06-18" },
-      hostConfig: { ...buildHostConfig(), id: "host-codex-cli" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-2" },
+      hostId: "host-codex-cli",
     });
 
     await waitFor(() => {
@@ -517,6 +530,45 @@ describe("useServerState mcpProtocolVersion re-validation", () => {
       );
     });
     expect(reconnectServerMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a turned-down pin once the client's pin is edited", async () => {
+    const appState = buildConnectedAppState();
+    appState.servers["demo-server"] = {
+      ...appState.servers["demo-server"],
+      unsupportedHostProtocolPin: "2025-06-18",
+    };
+    const codexCli = {
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-1" },
+      hostId: "host-codex-cli",
+    };
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(
+      dispatch,
+      { profile: { mcpProtocolVersion: "2025-06-18" }, ...codexCli },
+      appState
+    );
+    await flushAsyncWork(5);
+
+    // An ordinary re-render under the same selection keeps the exemption.
+    rerender({ profile: { mcpProtocolVersion: "2025-06-18" }, ...codexCli });
+    await flushAsyncWork(5);
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "PROTOCOL_PIN_UNSUPPORTED" })
+    );
+
+    rerender({
+      profile: undefined,
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-2" },
+      hostId: "host-codex-cli",
+    });
+    await flushAsyncWork(5);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "PROTOCOL_PIN_UNSUPPORTED",
+      name: "demo-server",
+      pin: undefined,
+    });
   });
 });
 
