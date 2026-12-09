@@ -375,6 +375,7 @@ const PLAIN_TOOLS = [
   "launch_swarm_run",
   "stop_swarm_run",
   "resume_swarm_run",
+  "request_swarm_run_judge",
   "list_swarms",
   "get_swarm",
   "create_swarm",
@@ -767,6 +768,7 @@ describe("platform tool registration", () => {
       "launch_swarm_run",
       "stop_swarm_run",
       "resume_swarm_run",
+      "request_swarm_run_judge",
       "list_swarms",
       "get_swarm",
       "create_swarm",
@@ -1945,7 +1947,11 @@ describe("swarm run launch tools", () => {
       readOnlyHint: true,
       openWorldHint: false,
     });
-    for (const name of ["launch_swarm_run", "resume_swarm_run"]) {
+    for (const name of [
+      "launch_swarm_run",
+      "resume_swarm_run",
+      "request_swarm_run_judge",
+    ]) {
       expect(registered(name).config.description, name).toContain(
         "COSTS MONEY",
       );
