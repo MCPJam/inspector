@@ -1,11 +1,6 @@
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
 import { getConformanceAuthCodeDynamicRegistrationMetadata } from "../../oauth/client-identity.js";
 import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
-import {
-  buildInitializeRequestBody,
-  buildStatelessVerifyRequestBody,
-  resolveInitializeProtocolVersion,
-} from "../../oauth/state-machines/shared/initialize.js";
 import { resolveRequestedScopeValue } from "../../oauth/state-machines/shared/challenges.js";
 import type {
   NormalizedOAuthConformanceConfig,
@@ -19,13 +14,13 @@ type OAuthNegativeCheckStep = Extract<
   | "oauth_dcr_http_redirect_uri"
   | "oauth_invalid_client"
   | "oauth_invalid_authorize_redirect"
-  | "oauth_invalid_token"
   | "oauth_invalid_redirect"
 >;
 
 export interface OAuthNegativeCheckOutcome {
   step: OAuthNegativeCheckStep;
   status: StepResult["status"];
+  skipReason?: StepResult["skipReason"];
   durationMs: number;
   error?: StepResult["error"];
 }
@@ -83,63 +78,6 @@ function buildTokenRequestHeaders(
     ...(config.customHeaders ?? {}),
   };
 }
-
-function buildInvalidTokenMcpRequest(
-  input: OAuthNegativeCheckInput,
-): {
-  method: string;
-  url: string;
-  headers: Record<string, string>;
-  body: Record<string, unknown>;
-} {
-  const headers: Record<string, string> = {
-    ...(input.config.customHeaders ?? {}),
-    Authorization: "Bearer invalid-access-token",
-    "Content-Type": "application/json",
-    Accept: "application/json, text/event-stream",
-  };
-
-  if (input.config.protocolVersion !== "2025-03-26") {
-    headers["MCP-Protocol-Version"] = input.config.protocolVersion;
-  }
-
-  // 2026-07-28 has no initialize handshake: the authenticated probe is a
-  // stateless `tools/list` carrying the protocol-version `_meta` envelope and
-  // the `Mcp-Method` header (mirrors the debug-oauth-2026-07-28 machine). An
-  // `initialize` body would be rejected by a spec-compliant modern server, so
-  // the invalid-token check would misread that rejection.
-  if (input.config.protocolVersion === "2026-07-28") {
-    headers["Mcp-Method"] = "tools/list";
-    return {
-      method: "POST",
-      url: input.config.serverUrl,
-      headers,
-      body: buildStatelessVerifyRequestBody({
-        protocolVersion: input.config.protocolVersion,
-        authMode: input.config.auth.mode,
-        clientName: "MCPJam SDK OAuth Conformance",
-        clientVersion: "1.0.0",
-        id: 999,
-      }),
-    };
-  }
-
-  return {
-    method: "POST",
-    url: input.config.serverUrl,
-    headers,
-    body: buildInitializeRequestBody({
-      protocolVersion: resolveInitializeProtocolVersion(
-        input.config.protocolVersion,
-      ),
-      authMode: input.config.auth.mode,
-      clientName: "MCPJam SDK OAuth Conformance",
-      clientVersion: "1.0.0",
-      id: 999,
-    }),
-  };
-}
-
 function buildJsonRequestHeaders(
   config: NormalizedOAuthConformanceConfig,
 ): Record<string, string> {
@@ -437,22 +375,42 @@ export async function runInvalidClientCheck(
     );
   }
 
-  if (!responseLooksRejected(response)) {
+  const { status, body } = response;
+  const errorCode: unknown = body?.error;
+  const hasAccessToken = body?.access_token !== undefined;
+  const outcome = {
+    step: "oauth_invalid_client" as const,
+    durationMs: Date.now() - startedAt,
+  };
+  if (!hasAccessToken && (status === 400 || status === 401) && errorCode === "invalid_client") {
+    return { ...outcome, status: "passed" };
+  }
+
+  // The code from the successful flow has already been redeemed. A token
+  // endpoint may reject that grant before it ever checks the client ID.
+  if (
+    !hasAccessToken &&
+    status >= 400 && status < 500 &&
+    typeof errorCode === "string" && errorCode.trim() && errorCode !== "invalid_client"
+  ) {
     return {
-      step: "oauth_invalid_client",
-      status: "failed",
-      durationMs: Date.now() - startedAt,
+      ...outcome,
+      status: "skipped",
+      skipReason: "could-not-run",
       error: {
-        message: "Authorization server accepted a token request with an invalid client_id",
-        details: response.body,
+        message: `The token endpoint returned HTTP ${status} with ${errorCode}. Client ID validation could not be verified.`,
       },
     };
   }
 
   return {
-    step: "oauth_invalid_client",
-    status: "passed",
-    durationMs: Date.now() - startedAt,
+    ...outcome,
+    status: "failed",
+    error: {
+      message: hasAccessToken
+        ? "The token endpoint returned an access token for an unknown client ID."
+        : `The token endpoint returned HTTP ${status}. Expected HTTP 400 or 401 with an invalid_client error.`,
+    },
   };
 }
 
@@ -632,49 +590,6 @@ export async function runInvalidAuthorizeRedirectCheck(
     },
   };
 }
-
-export async function runInvalidTokenCheck(
-  input: OAuthNegativeCheckInput,
-): Promise<OAuthNegativeCheckOutcome> {
-  const startedAt = Date.now();
-  const request = buildInvalidTokenMcpRequest(input);
-  let response: Awaited<ReturnType<TrackedRequestFn>>;
-
-  try {
-    response = await input.trackedRequest(request);
-  } catch (error) {
-    return buildTransportFailure(
-      "oauth_invalid_token",
-      startedAt,
-      request,
-      error,
-      "Authenticated MCP request failed",
-    );
-  }
-
-  if (response.status === 401) {
-    return {
-      step: "oauth_invalid_token",
-      status: "passed",
-      durationMs: Date.now() - startedAt,
-    };
-  }
-
-  return {
-    step: "oauth_invalid_token",
-    status: "failed",
-    durationMs: Date.now() - startedAt,
-    error: {
-      message: `MCP server accepted or mishandled an invalid bearer token (expected HTTP 401, received ${response.status})`,
-      details: {
-        response: response.body,
-        status: response.status,
-        statusText: response.statusText,
-      },
-    },
-  };
-}
-
 export async function runInvalidRedirectCheck(
   input: OAuthNegativeCheckInput,
 ): Promise<OAuthNegativeCheckOutcome> {

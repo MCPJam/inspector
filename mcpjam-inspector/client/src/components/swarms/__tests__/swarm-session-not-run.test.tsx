@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   describeLaunchFailures,
@@ -15,6 +15,21 @@ import type { RunLaunchFailures } from "@/lib/swarm-api";
 
 const swarm = { sourceType: "swarm" as const, messageCount: 0 };
 const IDENTITY_400 = "Persona turn failed: 400 invalid identity";
+const CODE_ONLY_FAILURES = [
+  {
+    code: "spend_budget_reached",
+    guidance: "Ask an owner or admin to raise it.",
+  },
+  {
+    code: "native_harness_trial_exhausted",
+    guidance: "Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+  },
+  {
+    code: "persona_approval_unavailable",
+    guidance:
+      "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
+  },
+];
 
 describe("threadNeverRan", () => {
   it("reads a list row's resolved flag first", () => {
@@ -62,6 +77,16 @@ describe("threadNeverRan", () => {
 });
 
 describe("SwarmSessionNotRun", () => {
+  it.each(CODE_ONLY_FAILURES)(
+    "shows recovery for $code alone",
+    ({ code, guidance }) => {
+      render(<SwarmSessionNotRun status="failed" errorCode={code} />);
+      expect(screen.getByTestId("swarm-session-not-run-reason")).toHaveTextContent(
+        guidance,
+      );
+    },
+  );
+
   it("says the session never ran and shows the recorded reason", () => {
     render(
       <SwarmSessionNotRun
@@ -76,9 +101,11 @@ describe("SwarmSessionNotRun", () => {
     expect(screen.getByTestId("swarm-session-not-run")).toHaveTextContent(
       "nothing about the server was tested",
     );
-    expect(
-      screen.getByTestId("swarm-session-not-run-reason"),
-    ).toHaveTextContent(/invalid identity/i);
+    const reason = screen.getByTestId("swarm-session-not-run-reason");
+    expect(reason).toHaveTextContent("Couldn't complete the session");
+    expect(reason).not.toHaveTextContent(IDENTITY_400);
+    fireEvent.click(within(reason).getByRole("button", { name: "Show details" }));
+    expect(reason).toHaveTextContent(IDENTITY_400);
   });
 
   it("titles a session stopped by held credits as a wait, not an empty balance", () => {
@@ -128,6 +155,14 @@ describe("describeLaunchFailures", () => {
     reasons,
   });
 
+  it.each(CODE_ONLY_FAILURES)("summarizes $code alone", ({ code, guidance }) => {
+    expect(
+      describeLaunchFailures([
+        run("a", 1, [{ errorCode: code, errorMessage: null, count: 1 }]),
+      ]),
+    ).toContain(guidance);
+  });
+
   it("is null when no session was refused", () => {
     expect(describeLaunchFailures(undefined)).toBeNull();
     expect(describeLaunchFailures([])).toBeNull();
@@ -142,7 +177,7 @@ describe("describeLaunchFailures", () => {
         { errorCode: "session_failed", errorMessage: IDENTITY_400, count: 1 },
       ]),
     ]);
-    expect(reason).toMatch(/invalid identity/i);
+    expect(reason).toBe("Try running the session again.");
     expect(reason).not.toMatch(/sessions that didn't run/);
   });
 
@@ -157,8 +192,22 @@ describe("describeLaunchFailures", () => {
         },
       ]),
     ]);
-    expect(reason).toMatch(/invalid identity/i);
+    expect(reason).toMatch(/Try running the session again\./);
     expect(reason).toMatch(/\(2 of the 3 sessions that didn't run\)$/);
+  });
+
+  it("counts reasons that render the same sentence together", () => {
+    const reason = describeLaunchFailures([
+      run("a", 3, [
+        { errorCode: "session_failed", errorMessage: IDENTITY_400, count: 2 },
+        {
+          errorCode: "execution_failed",
+          errorMessage: "Handshake rejected",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(reason).toBe("Try running the session again.");
   });
 
   it("is null when no attempt recorded a usable reason", () => {

@@ -1,0 +1,354 @@
+/**
+ * The trace of a web client turn: the reply comes from the vendor's own saved
+ * conversation, the tool calls from the wire (the forwarding endpoint's
+ * ledger), joined as tightly as the vendor allows.
+ *
+ *  - `tool-use-id`: the conversation and the wire carry the same tool use id
+ *    (claude.ai stamps `_meta["claudecode/toolUseId"]` on every call).
+ *  - `time-only`: no id to join on (ChatGPT sends none), so the call is paired
+ *    with the conversation's next unpaired call of the same tool, in order.
+ *    The pairing is labeled so nobody reads it as a proven one.
+ *  - `wire-only`: the server received a call the conversation never shows.
+ *  - `narration-only`: the conversation shows a call no request carried.
+ *  - `client-tool`: the vendor's own tool (claude.ai's `ToolSearch`) or
+ *    another connector's, which never comes through MCPJam: shown, not graded.
+ *
+ * The ledger holds hashes only. Each call's real arguments and result come
+ * from the turn's own call channel (`turn-calls.ts`), joined by ledger entry
+ * id, or by tool use id when the ledger is on another replica, or else by
+ * tool and in order, as `time-only`.
+ */
+import type { ModelMessage } from "ai";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
+import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
+import { harnessToolOutputError, toToolResultOutput } from "../../utils/harness/tool-result-output.js";
+import { isRecord } from "./forwarding-wire.js";
+import type { TurnCall, TurnCallOutcome } from "./turn-calls.js";
+import type { LedgerEntry } from "./tool-call-ledger.js";
+import type { HarnessPolicyBlockRecord } from "../../utils/harness/harness-proxy-policy-enforcement.js";
+import type {
+  ConversationToolCall,
+  SavedConversation,
+} from "../../utils/harness/real-ui/page-module.js";
+
+export type WebToolCallMatch =
+  | "tool-use-id"
+  | "time-only"
+  | "wire-only"
+  | "narration-only"
+  | "client-tool";
+
+export type WebToolCall = {
+  toolName: string;
+  match: WebToolCallMatch;
+  toolUseId?: string;
+  ledgerEntryId?: string;
+  /** The id the run's tool policy refused a call under, when the vendor gave it none. */
+  policyBlockId?: string;
+  serverId?: string;
+  state?: LedgerEntry["state"];
+  forwardedAt?: string;
+  settledAt?: string;
+  /** When the vendor's saved conversation says it made the call, for a call no request carried. */
+  at?: string;
+  /** The arguments MCPJam forwarded, raw. */
+  input?: unknown;
+  /** The server's answer, raw, once it came back. */
+  outcome?: TurnCallOutcome;
+  /** Read back from the shared sink, redacted: shown and counted, never argument-graded. */
+  inexactArguments?: true;
+};
+
+/** Joins the wire's calls to the conversation's, as described above. */
+export function matchWebToolCalls(args: {
+  wire: readonly LedgerEntry[];
+  conversation: readonly ConversationToolCall[];
+  serverOfConnector: (connectorId: string) => string | undefined;
+  /** The calls the run's tool policy refused, which never reach the wire. */
+  blocked?: readonly Pick<
+    HarnessPolicyBlockRecord,
+    "toolName" | "toolCallId"
+  >[];
+}): WebToolCall[] {
+  const byTime = (a: { at?: string }, b: { at?: string }) =>
+    (a.at ?? "").localeCompare(b.at ?? "");
+  const narrated = args.conversation.filter((call) => !call.clientTool).sort(byTime);
+  const paired = new Set<ConversationToolCall>();
+  const calls: WebToolCall[] = [];
+  const wire = [...args.wire].sort((a, b) => a.forwardedAt.localeCompare(b.forwardedAt));
+  for (const entry of wire) {
+    const byId = entry.toolUseId
+      ? narrated.find((call) => !paired.has(call) && call.toolUseId === entry.toolUseId)
+      : undefined;
+    const byOrder = byId
+      ? undefined
+      : narrated.find(
+          (call) => !paired.has(call) && !call.toolUseId && call.toolName === entry.toolName,
+        );
+    const partner = byId ?? byOrder;
+    if (partner) paired.add(partner);
+    calls.push({
+      toolName: entry.toolName,
+      match: byId ? "tool-use-id" : byOrder ? "time-only" : "wire-only",
+      ...(entry.toolUseId ? { toolUseId: entry.toolUseId } : {}),
+      ledgerEntryId: entry.id,
+      ...(args.serverOfConnector(entry.connectorId)
+        ? { serverId: args.serverOfConnector(entry.connectorId) }
+        : {}),
+      state: entry.state,
+      forwardedAt: entry.forwardedAt,
+      ...(entry.settledAt ? { settledAt: entry.settledAt } : {}),
+    });
+  }
+  // A refused call that carries no id (ChatGPT's) takes the one its refusal
+  // was recorded under, by tool and in order, so the grade leaves it out by
+  // that id as it does a refused call that carries the vendor's own.
+  const refusedAs = new Map<ConversationToolCall, string>();
+  for (const block of args.blocked ?? []) {
+    if (
+      !block.toolCallId ||
+      narrated.some((call) => call.toolUseId === block.toolCallId)
+    )
+      continue;
+    const partner = narrated.find(
+      (call) =>
+        !paired.has(call) &&
+        !refusedAs.has(call) &&
+        !call.toolUseId &&
+        call.toolName === block.toolName,
+    );
+    if (partner) refusedAs.set(partner, block.toolCallId);
+  }
+  for (const call of narrated) {
+    if (paired.has(call)) continue;
+    const policyBlockId = refusedAs.get(call);
+    calls.push({
+      toolName: call.toolName,
+      match: "narration-only",
+      ...(call.toolUseId ? { toolUseId: call.toolUseId } : {}),
+      ...(policyBlockId ? { policyBlockId } : {}),
+    });
+  }
+  for (const call of args.conversation.filter((each) => each.clientTool)) {
+    calls.push({
+      toolName: call.toolName,
+      match: "client-tool",
+      ...(call.toolUseId ? { toolUseId: call.toolUseId } : {}),
+      ...(call.at ? { at: call.at } : {}),
+    });
+  }
+  return calls;
+}
+
+/**
+ * Gives each call its raw arguments and answer from the turn's channel. A
+ * call the ledger here never saw, forwarded on another replica, joins by its
+ * tool use id. With none to join on (ChatGPT sends none), it pairs with the
+ * conversation's next unpaired call of the same tool, in order, as
+ * `matchWebToolCalls` pairs the ledger's; failing that, it is added as
+ * `wire-only`.
+ */
+export function withTurnCalls(calls: readonly WebToolCall[], turnCalls: readonly TurnCall[]): WebToolCall[] {
+  const unused = new Set(turnCalls);
+  const take = (found: TurnCall | undefined) => (found && unused.delete(found) ? found : undefined);
+  const joined = calls.map((call) => {
+    const raw =
+      take(turnCalls.find((each) => call.ledgerEntryId !== undefined && each.ledgerEntryId === call.ledgerEntryId)) ??
+      (call.match === "client-tool"
+        ? undefined
+        : take(turnCalls.find((each) => call.toolUseId !== undefined && each.toolUseId === call.toolUseId)));
+    return raw ? fromTurnCall(raw, call) : call;
+  });
+  for (const raw of [...unused]) {
+    const index = joined.findIndex(
+      (call) =>
+        call.match === "narration-only" && !call.toolUseId && !call.policyBlockId && call.toolName === raw.toolName,
+    );
+    const partner = joined[index];
+    if (!partner) continue;
+    unused.delete(raw);
+    joined[index] = fromTurnCall(raw, { ...partner, match: "time-only" });
+  }
+  return [...joined, ...[...unused].map((raw) => fromTurnCall(raw, { toolName: raw.toolName, match: "wire-only" }))];
+}
+
+function fromTurnCall(raw: TurnCall, call: WebToolCall): WebToolCall {
+  return {
+    ...call,
+    ...(call.match === "narration-only" ? { match: "wire-only" as const } : {}),
+    ledgerEntryId: raw.ledgerEntryId,
+    ...(raw.toolUseId && !call.toolUseId ? { toolUseId: raw.toolUseId } : {}),
+    ...(raw.serverId && !call.serverId ? { serverId: raw.serverId } : {}),
+    input: raw.arguments,
+    ...(raw.outcome ? { outcome: raw.outcome } : {}),
+    ...(raw.inexactArguments ? { inexactArguments: true as const } : {}),
+  };
+}
+
+/**
+ * A call's id in the stream and the transcript alike. One with no id of its
+ * own is named within its turn: the transcript keeps every turn's calls, and
+ * two turns' first calls must not share a name.
+ */
+export const webToolCallId = (call: WebToolCall, index: number, turnId: string) =>
+  call.toolUseId ??
+  call.ledgerEntryId ??
+  call.policyBlockId ??
+  `web-call-${turnId}-${index}`;
+
+/** The text parts of an MCP tool result, as a tool that failed (`isError`) reports why. */
+function resultText(result: unknown): string | undefined {
+  if (!isRecord(result) || !Array.isArray(result.content)) return undefined;
+  const text = result.content
+    .flatMap((part) => (isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : []))
+    .join("\n")
+    .trim();
+  return text || undefined;
+}
+
+/** What a failed call's card says: the server's own words when it gave any. */
+export function webCallErrorText(outcome: TurnCallOutcome): string {
+  const rpc = outcome.error;
+  if (rpc && typeof rpc === "object" && "message" in rpc && typeof rpc.message === "string") return rpc.message;
+  return (
+    harnessToolOutputError(outcome.result) ??
+    resultText(outcome.result) ??
+    "The server returned an error with no message. Check Logs for the response."
+  );
+}
+
+/**
+ * The assistant's turn as the transcript stores it: its calls with their
+ * real arguments, the answers that came back, then the reply. Where each
+ * call came from stays beside it, so a reader can tell a call proven by id
+ * from one paired by time.
+ */
+export function webTurnMessages(
+  conversation: SavedConversation,
+  calls: readonly WebToolCall[],
+  turnId: string,
+): ModelMessage[] {
+  const reply: ModelMessage = { role: "assistant", content: [{ type: "text", text: conversation.replyText }] };
+  if (calls.length === 0) return [reply];
+  const ids = calls.map((call, index) => webToolCallId(call, index, turnId));
+  const answered = calls.flatMap((call, index) => (call.outcome ? [{ call, id: ids[index]!, outcome: call.outcome }] : []));
+  // Where the call came from, and its server. A reopened chat takes a
+  // result's options in place of its call's, so the result repeats them.
+  const origin = (call: WebToolCall) =>
+    mergeMcpToolOriginMetadata(
+      {
+        mcpjam: {
+          webClientMatch: call.match,
+          ...(call.ledgerEntryId ? { ledgerEntryId: call.ledgerEntryId } : {}),
+          ...(call.inexactArguments ? { inexactArguments: true } : {}),
+        },
+      },
+      call.serverId,
+    );
+  // A reopened card shows the server's own result (`result`), as the live
+  // one did, rather than the model's `{ type: "json" }` copy, as native
+  // forwarding's transcript does.
+  const presented = (call: WebToolCall, outcome: TurnCallOutcome) => {
+    const base = origin(call);
+    if (outcome.isError) return { providerOptions: base };
+    return { result: outcome.result, providerOptions: { ...base, mcpjam: { ...base?.mcpjam, resultPresentation: true } } };
+  };
+  return [
+    {
+      role: "assistant",
+      content: calls.map((call, index) => ({
+        type: "tool-call" as const,
+        toolCallId: ids[index]!,
+        toolName: call.toolName,
+        input: call.input ?? {},
+        providerExecuted: true,
+        providerOptions: origin(call),
+      })),
+    },
+    ...(answered.length > 0
+      ? [
+          {
+            role: "tool" as const,
+            content: answered.map(({ call, id, outcome }) => ({
+              type: "tool-result" as const,
+              toolCallId: id,
+              toolName: call.toolName,
+              output: outcome.isError
+                ? { type: "error-text" as const, value: webCallErrorText(outcome) }
+                : toToolResultOutput(outcome.result, false),
+              ...presented(call, outcome),
+            })),
+          } as ModelMessage,
+        ]
+      : []),
+    reply,
+  ];
+}
+
+/**
+ * One step span for the turn and one tool span per call. A turn whose page
+ * stopped (`failed`) keeps the calls that reached the server on an errored
+ * step.
+ */
+export function webTurnSpans(args: {
+  calls: readonly WebToolCall[];
+  turnId: string;
+  startedAt: number;
+  endedAt: number;
+  promptIndex: number;
+  modelId: string;
+  failed?: boolean;
+}): EvalTraceSpan[] {
+  const offset = (iso: string | undefined, fallback: number) =>
+    iso ? Math.max(0, Date.parse(iso) - args.startedAt) : fallback;
+  const total = args.endedAt - args.startedAt;
+  // The turn's, not one call's: while any call is unsettled, a call the wire
+  // never showed may simply not have been seen yet.
+  const evidenceStatus = args.calls.some((call) => call.state === "forwarded")
+    ? "incomplete"
+    : "complete";
+  const step: EvalTraceSpan = {
+    id: "web-step-0",
+    name: "Web client turn",
+    category: "step",
+    startMs: 0,
+    endMs: total,
+    promptIndex: args.promptIndex,
+    stepIndex: 0,
+    status: args.failed ? "error" : "ok",
+    modelId: args.modelId,
+  };
+  return [
+    step,
+    ...args.calls.map((call, index): EvalTraceSpan => {
+      const onWire = call.match !== "narration-only" && call.match !== "client-tool";
+      // A call from another replica has no ledger state here, only its answer.
+      const failed = call.state
+        ? call.state === "error" || call.state === "lost"
+        : call.outcome?.isError === true;
+      // The client's own tool has no request to time, only the moment the
+      // vendor saved for it: a point in the turn, not a bar across it.
+      const clientTool = call.match === "client-tool";
+      const startMs = Math.min(total, offset(clientTool ? call.at : call.forwardedAt, 0));
+      return {
+        id: `web-tool-${index}`,
+        parentId: step.id,
+        name: call.toolName,
+        category: "tool",
+        startMs,
+        endMs: clientTool ? startMs : Math.max(startMs, offset(call.settledAt, total)),
+        promptIndex: args.promptIndex,
+        stepIndex: 0,
+        status: failed ? "error" : "ok",
+        toolCallId: webToolCallId(call, index, args.turnId),
+        toolName: call.toolName,
+        toolOrigin: clientTool ? "native" : "mcp",
+        ...(call.serverId ? { serverId: call.serverId } : {}),
+        outputSource: onWire ? (call.match === "wire-only" ? "reconstructed" : "evidence") : "narration",
+        wireCorroborated: onWire,
+        ...(call.ledgerEntryId ? { evidenceRequestId: call.ledgerEntryId } : {}),
+        evidenceStatus,
+      };
+    }),
+  ];
+}

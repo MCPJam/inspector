@@ -10,6 +10,11 @@ import { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { appRoot } from "./app-root";
 import LoadingScreen from "./components/LoadingScreen";
+import CaniuseLoadingScreen from "./components/CaniuseLoadingScreen";
+import {
+  isCaniuseLandingHost,
+  isCaniuseSitePage,
+} from "./lib/vanity-landing-hosts";
 import { Button } from "@mcpjam/design-system/button";
 // Bundled rather than fetched from Google Fonts, which would send every
 // visitor's IP address to Google before any consent.
@@ -167,8 +172,20 @@ if (electronMcpReturnUrl) {
   // Keep the callback card in its own root while the real app hydrates below
   // it. The onboarding overlay dismisses that card only after its equivalent
   // connection surface is mounted, avoiding a modal -> loader -> modal flash.
-  appRoot.render(<LoadingScreen />);
-  void import("./app-bootstrap").catch((error: unknown) => {
+  appRoot.render(
+    isCaniuseLandingHost(window.location.hostname) ? (
+      <CaniuseLoadingScreen />
+    ) : (
+      <LoadingScreen />
+    ),
+  );
+  const bootstrap = isCaniuseSitePage(
+    window.location.hostname,
+    window.location.pathname,
+  )
+    ? import("./caniuse-bootstrap")
+    : import("./app-bootstrap");
+  void bootstrap.catch((error: unknown) => {
     console.error("MCPJam app bootstrap failed", error);
     dismissOAuthBootScreen();
     appRoot.render(

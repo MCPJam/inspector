@@ -19,6 +19,7 @@ import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.
 
 const {
   environmentQueryMock,
+  anyUnattendedLocalHarnessMock,
   runEvalsWithManagerMock,
   prepareEvalRunMock,
   runEvalTestCaseWithManagerMock,
@@ -28,10 +29,17 @@ const {
   managerConfigsMock,
   disconnectAllServersMock,
   delegatedBearer,
+  backgroundBearer,
 } = vi.hoisted(() => ({
   // Set by a test to stand in for the delegated JWT an `sk_` key exchanges to.
   delegatedBearer: { value: undefined as string | undefined },
+  // Set by a test to stand in for the token a hosted run refreshes to.
+  backgroundBearer: {
+    refresh: undefined as (() => Promise<string>) | undefined,
+    lastArgs: undefined as unknown[] | undefined,
+  },
   environmentQueryMock: vi.fn(),
+  anyUnattendedLocalHarnessMock: vi.fn(async () => false),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
   runEvalTestCaseWithManagerMock: vi.fn(),
@@ -40,6 +48,11 @@ const {
   generateNegativeEvalTestsWithManagerMock: vi.fn(),
   managerConfigsMock: vi.fn(),
   disconnectAllServersMock: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("../../../utils/harness/local/run-resources.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../utils/harness/local/run-resources.js")>(),
+  anyUnattendedLocalHarness: anyUnattendedLocalHarnessMock,
 }));
 
 vi.mock("@mcpjam/sdk", async () => {
@@ -51,6 +64,8 @@ vi.mock("@mcpjam/sdk", async () => {
       managerConfigsMock(configs);
       return {
         disconnectAllServers: disconnectAllServersMock,
+        setElicitationCallback: vi.fn(),
+        setMrtrInputCollector: vi.fn(),
       };
     }),
   };
@@ -65,6 +80,15 @@ vi.mock("../../../utils/v1-convex-token.js", async () => {
     getConvexBearerForRequest: async (
       ...args: Parameters<typeof actual.getConvexBearerForRequest>
     ) => delegatedBearer.value ?? actual.getConvexBearerForRequest(...args),
+    getBackgroundRunBearerForRequest: async (
+      ...args: Parameters<typeof actual.getBackgroundRunBearerForRequest>
+    ) => {
+      backgroundBearer.lastArgs = args;
+      return (
+        backgroundBearer.refresh ??
+        actual.getBackgroundRunBearerForRequest(...args)
+      );
+    },
   };
 });
 
@@ -95,6 +119,17 @@ vi.mock("../../../services/evals/compat-runtime.js", () => ({
 // …and the read client it takes. There is no Convex in this suite, so the real
 // one throws "CONVEX_URL is not set" before the route reaches anything it is
 // actually asserting.
+// Replies are read from Convex before connect; there is none in this suite.
+vi.mock("../../../services/evals/input-answers.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../services/evals/input-answers.js")
+  >("../../../services/evals/input-answers.js");
+  return {
+    ...actual,
+    inputAnswerResolverFor: async () =>
+      actual.createInputAnswerResolver({ answers: [] }),
+  };
+});
 vi.mock("../../../services/evals/route-helpers.js", async () => {
   const actual = await vi.importActual<
     typeof import("../../../services/evals/route-helpers.js")
@@ -342,6 +377,7 @@ describe("web routes — evals", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    anyUnattendedLocalHarnessMock.mockReset().mockResolvedValue(false);
     testGuestKeyDir = mkdtempSync(path.join(os.tmpdir(), "evals-guest-test-"));
     process.env.GUEST_JWT_KEY_DIR = testGuestKeyDir;
     initGuestTokenSecret();
@@ -351,7 +387,10 @@ describe("web routes — evals", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     delegatedBearer.value = undefined;
+    backgroundBearer.refresh = undefined;
+    backgroundBearer.lastArgs = undefined;
     if (testGuestKeyDir) {
       rmSync(testGuestKeyDir, { recursive: true, force: true });
       testGuestKeyDir = null;
@@ -542,6 +581,74 @@ describe("web routes — evals", () => {
         "io.modelcontextprotocol/enterprise-managed-authorization"
       ],
     ).toBeDefined();
+  });
+
+  it("gives a hosted run a token that keeps refreshing after the request ends", async () => {
+    // The browser's access token lives minutes; a run that kept it lost its
+    // heartbeat partway through ("Worker heartbeat lost").
+    backgroundBearer.refresh = vi.fn(async () => "refreshed-jwt");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "service-token");
+    let executed!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      executed = resolve;
+    });
+    prepareEvalRunMock.mockResolvedValueOnce({
+      suiteId: "suite-1",
+      runId: "run-1",
+      caseUpsert: { committed: [], failed: [] },
+      recorder: { finalize: vi.fn() },
+      execute: vi.fn(() => finished),
+    });
+
+    const { app, token } = createEvalsTestApp();
+    await postJson(app, "/api/web/evals/run", runSuiteBody, token);
+
+    const bearer = prepareEvalRunMock.mock.calls.at(-1)?.[1]
+      ?.convexAuthToken as { current(): string; stop(): void };
+    expect(typeof bearer).toBe("object");
+    expect(backgroundBearer.lastArgs?.[2]).toMatchObject({
+      requireFreshSessionOnUse: true,
+      retryWhenSessionListUnavailable: true,
+    });
+    await vi.waitFor(() => expect(bearer.current()).toBe("refreshed-jwt"));
+    expect(backgroundBearer.refresh).toHaveBeenCalled();
+
+    // The run's end stops the refresh. A short wait on the call count passes
+    // even when the route never calls stop.
+    const stop = vi.spyOn(bearer, "stop");
+    executed();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  });
+
+  it("carries a frozen run's mode to the run start, and refuses an unknown one", async () => {
+    prepareEvalRunMock.mockResolvedValueOnce({
+      suiteId: "suite-1",
+      runId: "run-1",
+      caseUpsert: { committed: [], failed: [] },
+      recorder: { finalize: vi.fn() },
+      execute: vi.fn().mockResolvedValue(undefined),
+    });
+    const { app, token } = createEvalsTestApp();
+    const frozen = await postJson(
+      app,
+      "/api/web/evals/run",
+      { ...runSuiteBody, mode: "frozen" },
+      token,
+    );
+    expect(frozen.status).toBe(202);
+    expect(prepareEvalRunMock.mock.calls[0]?.[1]).toMatchObject({
+      mode: "frozen",
+    });
+    await flushPromises();
+
+    const unknown = await postJson(
+      app,
+      "/api/web/evals/run",
+      { ...runSuiteBody, mode: "replay" },
+      token,
+    );
+    expect(unknown.status).toBe(400);
+    expect(prepareEvalRunMock).toHaveBeenCalledTimes(1);
   });
 
   it("launches an environment with zero servers using the same preflight", async () => {
@@ -914,7 +1021,8 @@ describe("web routes — evals", () => {
       servers: [{ serverId: "env-srv", name: "billing" }],
     };
 
-    it("streams on the environment's servers as its client, whatever the body sent", async () => {
+    it.each([false, true])("streams on the environment's own servers (hosted retry: %s)", async (retry) => {
+      anyUnattendedLocalHarnessMock.mockResolvedValue(retry);
       environmentQueryMock.mockResolvedValueOnce(resolvedEnvironment);
       streamEvalTestCaseWithManagerMock.mockResolvedValueOnce(
         new ReadableStream<Uint8Array>({
@@ -933,6 +1041,9 @@ describe("web routes — evals", () => {
           testCaseId: "test-case-1",
           environmentId: "env-1",
           idempotencyKey: "click-1234567",
+          ...(retry && {
+            retryTarget: { hostId: "host-env", modelId: "openai/gpt-5", venue: "hosted" },
+          }),
         },
         token,
       );
@@ -943,8 +1054,10 @@ describe("web routes — evals", () => {
           projectId: "project-1",
           environmentId: "env-1",
           serverSource: "environment_only",
+          ...(retry && { runtimeVenue: "hosted" }),
         },
       );
+      if (retry) expect(anyUnattendedLocalHarnessMock).not.toHaveBeenCalled();
       // Connected as the environment's client…
       expect(loadSuiteHostConfigMock).toHaveBeenCalledWith(
         expect.anything(),
@@ -957,7 +1070,9 @@ describe("web routes — evals", () => {
         expect.objectContaining({
           environmentId: "env-1",
           idempotencyKey: "click-1234567",
-          resolvedEnvironment,
+          resolvedEnvironment: retry
+            ? { ...resolvedEnvironment, runtimeVenue: "hosted" }
+            : resolvedEnvironment,
           serverIds: ["env-srv"],
           serverNames: ["billing"],
         }),

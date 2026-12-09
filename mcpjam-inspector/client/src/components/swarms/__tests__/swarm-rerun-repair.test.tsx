@@ -84,10 +84,39 @@ const goal: RerunGoal = {
   ],
 };
 
+/** A goal of `swarmRuns:planSwarmLaunch`, as Run again would launch it. */
+function planned(overrides: Record<string, unknown> = {}) {
+  return {
+    goalId: "journey-old",
+    originalGoalId: "journey-old",
+    sourceRunId: "run-old",
+    name: "Legacy swarm",
+    updatedAt: 1,
+    hostIds: ["host-old"],
+    environmentIds: [],
+    config: {},
+    sessionsPerTarget: 1,
+    targetCount: 1,
+    sessionCount: 1,
+    modelProblems: goal.problems,
+    ...overrides,
+  };
+}
+
+const plan = (...goals: ReturnType<typeof planned>[]) => ({
+  swarmId: null,
+  sourceSwarmRunId: "sr_1",
+  goals,
+  problems: [],
+  sessionTotal: goals.length,
+});
+
+const RERUN = { swarmRunId: "sr_1", journeyRefIds: ["journey-old"] };
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.models = [];
-  mocks.query.mockResolvedValue([goal]);
+  mocks.query.mockResolvedValue(plan(planned()));
   mocks.resolve.mockResolvedValue({ environmentIds: ["env-org"], skipped: [] });
 });
 
@@ -95,11 +124,12 @@ it("checks every goal before allowing any launch and cancels without saving", as
   const { result } = renderHook(() => useSwarmRerunRepair("project"));
   let prepared: Promise<string[] | null>;
   await act(async () => {
-    prepared = result.current.prepare(["run-old", "run-other"]);
+    prepared = result.current.prepare(RERUN);
   });
+  // The plan Run again launches, so the dialog checks exactly what launches.
   expect(mocks.query).toHaveBeenCalledWith(expect.anything(), {
     projectId: "project",
-    runIds: ["run-old", "run-other"],
+    source: { kind: "swarmRun", swarmRunId: "sr_1" },
   });
   render(result.current.dialog);
   expect(screen.getByText("Hosted Haiku")).toBeTruthy();
@@ -111,14 +141,14 @@ it("checks every goal before allowing any launch and cancels without saving", as
 
 it("saves only an explicit pick and rechecks the persisted configuration", async () => {
   mocks.query
-    .mockResolvedValueOnce([goal])
-    .mockResolvedValueOnce([
-      { ...goal, journeyRefId: "journey-repaired", problems: [] },
-    ]);
+    .mockResolvedValueOnce(plan(planned()))
+    .mockResolvedValueOnce(
+      plan(planned({ goalId: "journey-repaired", modelProblems: [] })),
+    );
   const { result } = renderHook(() => useSwarmRerunRepair("project"));
   let prepared: Promise<string[] | null>;
   await act(async () => {
-    prepared = result.current.prepare(["run-old"]);
+    prepared = result.current.prepare(RERUN);
   });
   render(result.current.dialog);
   expect(
@@ -138,11 +168,30 @@ it("saves only an explicit pick and rechecks the persisted configuration", async
 });
 
 it("leaves already qualifying swarms on the normal launch path", async () => {
-  mocks.query.mockResolvedValue([{ ...goal, problems: [] }]);
+  mocks.query.mockResolvedValue(plan(planned({ modelProblems: [] })));
   const { result } = renderHook(() => useSwarmRerunRepair("project"));
-  expect(await result.current.prepare(["run-old"])).toEqual(["journey-old"]);
+  expect(await result.current.prepare(RERUN)).toEqual(["journey-old"]);
   expect(mocks.mutation).not.toHaveBeenCalled();
   expect(result.current.dialog).toBeNull();
+});
+
+it("leaves a blocked goal that never got a run to the launch, which refuses it", async () => {
+  // A replacement is saved against the goal's run, and this goal has none.
+  mocks.query.mockResolvedValue(plan(planned({ sourceRunId: null })));
+  const { result } = renderHook(() => useSwarmRerunRepair("project"));
+  expect(await result.current.prepare(RERUN)).toEqual(["journey-old"]);
+  expect(result.current.dialog).toBeNull();
+});
+
+it("plans nothing for a swarm run from before swarm run ids", async () => {
+  const { result } = renderHook(() => useSwarmRerunRepair("project"));
+  expect(
+    await result.current.prepare({
+      swarmRunId: null,
+      journeyRefIds: ["journey-a", "journey-b"],
+    }),
+  ).toEqual(["journey-a", "journey-b"]);
+  expect(mocks.query).not.toHaveBeenCalled();
 });
 
 it("keeps the repair open after a rejected save", async () => {

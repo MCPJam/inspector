@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const RUN_RESULT_PAGES_FEATURE_FLAG = "evaluate-run-result-pages";
 

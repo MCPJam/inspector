@@ -13,6 +13,9 @@ import {
   fundingChangeOf,
   launchJourneyRun,
   LaunchJourneyRunError,
+  launchSwarmRun,
+  LaunchSwarmRunError,
+  resumeSwarmRun,
   generateSwarmPersonaBatch,
   SwarmGenerateError,
 } from "@/lib/swarm-api";
@@ -87,41 +90,6 @@ describe("launchJourneyRun", () => {
       projectId: "proj-1",
       launchKey: "lk-abc",
     });
-  });
-
-  it("puts the per-run iterations override on the wire", async () => {
-    // The whole chain — confirm step, launchJourney, this function, the REST
-    // route, the backend validator — is spread across two repos and four
-    // hops, and a field dropped at any of them fails silently: the run just
-    // uses the journey's own fan-out. Assert the body, not the call.
-    authFetchMock.mockResolvedValue(jsonResponse(202, { runId: "run-3" }));
-
-    await launchJourneyRun({
-      journeyId: "journey-1",
-      projectId: "proj-1",
-      launchKey: "lk-iter",
-      sessionsPerTarget: 2,
-    });
-
-    expect(JSON.parse(authFetchMock.mock.calls[0]![1].body)).toEqual({
-      projectId: "proj-1",
-      launchKey: "lk-iter",
-      sessionsPerTarget: 2,
-    });
-  });
-
-  it("omits the override when the caller did not choose one", async () => {
-    authFetchMock.mockResolvedValue(jsonResponse(202, { runId: "run-4" }));
-
-    await launchJourneyRun({
-      journeyId: "journey-1",
-      projectId: "proj-1",
-      launchKey: "lk-plain",
-    });
-
-    expect(
-      JSON.parse(authFetchMock.mock.calls[0]![1].body)
-    ).not.toHaveProperty("sessionsPerTarget");
   });
 
   it("url-encodes the journeyId path segment", async () => {
@@ -537,10 +505,9 @@ describe("launchJourneyRun — MCPJam limit", () => {
     expect(state.surface).toBe("swarm");
   });
 
-  it("opens the dialog again when the same wave is launched again", async () => {
-    // The create flow and Run again keep a failed launch's wave id and retry
-    // under it. A launch failure is the user's own action, so it is never
-    // deduped by wave: the dialog is the only answer the button gives.
+  it("opens the dialog again when the same goal is launched again", async () => {
+    // A launch failure is the user's own action, so it is never deduped: the
+    // dialog is the only answer the button gives.
     authFetchMock.mockResolvedValue(
       jsonResponse(429, {
         ok: false,
@@ -555,7 +522,7 @@ describe("launchJourneyRun — MCPJam limit", () => {
         await launchJourneyRun({
           projectId: "proj-1",
           journeyId: "goal-1",
-          swarmRunGroupId: "wave-relaunch",
+          launchKey: "lk-relaunch",
         });
       } catch (e) {
         return e as LaunchJourneyRunError;
@@ -697,25 +664,6 @@ describe("generateSwarmPersonaBatch — sign-in refusal", () => {
 });
 
 describe("launchJourneyRun — sponsored conversations", () => {
-  it("sends expectedSponsored when supplied, including zero, and omits it otherwise", async () => {
-    authFetchMock.mockResolvedValue(jsonResponse(202, { runId: "run-1" }));
-
-    await launchJourneyRun({
-      journeyId: "j",
-      projectId: "p",
-      launchKey: "lk",
-      expectedSponsored: 0,
-    });
-    await launchJourneyRun({ journeyId: "j", projectId: "p", launchKey: "lk" });
-
-    expect(JSON.parse(authFetchMock.mock.calls[0]![1].body)).toMatchObject({
-      expectedSponsored: 0,
-    });
-    expect(JSON.parse(authFetchMock.mock.calls[1]![1].body)).not.toHaveProperty(
-      "expectedSponsored",
-    );
-  });
-
   it("returns the funding the backend reports, and ignores a malformed one", async () => {
     authFetchMock.mockResolvedValueOnce(
       jsonResponse(202, {
@@ -763,7 +711,6 @@ describe("launchJourneyRun — sponsored conversations", () => {
       journeyId: "j",
       projectId: "p",
       launchKey: "lk",
-      expectedSponsored: 5,
     }).catch((e) => e);
 
     expect(error).toBeInstanceOf(LaunchJourneyRunError);
@@ -849,5 +796,166 @@ describe("fetchSwarmFundingPreview", () => {
   it("throws on a failed request so callers can launch as before", async () => {
     authFetchMock.mockResolvedValue(jsonResponse(500, {}));
     await expect(fetchSwarmFundingPreview("p", [])).rejects.toThrow(/500/);
+  });
+});
+
+describe("launchSwarmRun", () => {
+  const launch = {
+    swarmRunId: "sr_next",
+    swarmId: null,
+    sourceSwarmRunId: "sr_wave",
+    state: "launching",
+    createdAt: 1,
+    goals: [{ goalId: "g1", launchKey: "k1", status: "started", runId: "r1" }],
+  };
+
+  it("POSTs the launch to the swarm-runs route and returns the launch it started", async () => {
+    authFetchMock.mockResolvedValue(
+      jsonResponse(202, { swarmRunId: "sr_next", launch }),
+    );
+
+    const reply = await launchSwarmRun({
+      projectId: "proj-1",
+      swarmRun: "sr_wave",
+      idempotencyKey: "key-1",
+    });
+
+    expect(reply).toEqual({ swarmRunId: "sr_next", launch });
+    const [url, init] = authFetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/web/swarm/swarm-runs");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      projectId: "proj-1",
+      swarmRun: "sr_wave",
+      idempotencyKey: "key-1",
+    });
+  });
+
+  it("throws a refusal with its backend code and the launch record it carries", async () => {
+    authFetchMock.mockResolvedValue(
+      jsonResponse(409, {
+        code: "CONFLICT",
+        message:
+          "Sponsored conversations changed while you were reviewing this launch.",
+        details: {
+          code: "swarm_funding_changed",
+          expectedSponsored: 2,
+          actualSponsored: 1,
+          totalConversations: 4,
+        },
+        launch: { ...launch, state: "stopped" },
+      }),
+    );
+
+    const error = await launchSwarmRun({
+      projectId: "proj-1",
+      swarmRun: "sr_wave",
+      idempotencyKey: "key-1",
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(LaunchSwarmRunError);
+    // A launch refusal like any other, so the funding reader takes it too.
+    expect(error).toBeInstanceOf(LaunchJourneyRunError);
+    expect(fundingChangeOf(error)).toEqual({
+      expectedSponsored: 2,
+      actualSponsored: 1,
+      totalConversations: 4,
+    });
+    expect((error as LaunchSwarmRunError).launch?.state).toBe("stopped");
+  });
+
+  it("refuses a 2xx that names no swarm run", async () => {
+    authFetchMock.mockResolvedValue(jsonResponse(202, { launch }));
+    await expect(
+      launchSwarmRun({ projectId: "p", swarmRun: "s", idempotencyKey: "k" }),
+    ).rejects.toThrow(
+      "The swarm run launched, but MCPJam couldn't open it. Find it in this swarm's runs.",
+    );
+  });
+});
+
+describe("resumeSwarmRun", () => {
+  const launch = {
+    swarmRunId: "sr_wave",
+    swarmId: null,
+    sourceSwarmRunId: null,
+    state: "launching",
+    createdAt: 1,
+    goals: [{ goalId: "g1", launchKey: "k1", status: "pending" }],
+  };
+
+  it("POSTs the project to the swarm run's resume route and returns the launch", async () => {
+    authFetchMock.mockResolvedValue(
+      jsonResponse(202, { swarmRunId: "sr_wave", launch }),
+    );
+
+    const reply = await resumeSwarmRun({
+      projectId: "proj-1",
+      swarmRunId: "sr_wave",
+    });
+
+    expect(reply).toEqual({ swarmRunId: "sr_wave", launch });
+    const [url, init] = authFetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/web/swarm/swarm-runs/sr_wave/resume");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ projectId: "proj-1" });
+  });
+
+  it("encodes the swarm run id into the path", async () => {
+    authFetchMock.mockResolvedValue(
+      jsonResponse(202, { swarmRunId: "sr/odd id", launch }),
+    );
+    await resumeSwarmRun({ projectId: "p", swarmRunId: "sr/odd id" });
+    expect(authFetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/web/swarm/swarm-runs/sr%2Fodd%20id/resume",
+    );
+  });
+
+  it.each([403, 409, 422, 429, 503])(
+    "throws the refusal's own message for a %s, through the launch refusal parser",
+    async (status) => {
+      authFetchMock.mockResolvedValue(
+        jsonResponse(status, { message: "A sentence to show." }),
+      );
+      const error = await resumeSwarmRun({
+        projectId: "p",
+        swarmRunId: "sr_wave",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(LaunchSwarmRunError);
+      expect((error as LaunchSwarmRunError).status).toBe(status);
+      expect((error as LaunchSwarmRunError).message).toBe("A sentence to show.");
+    },
+  );
+
+  it("falls back to a next step when the refusal has no message", async () => {
+    authFetchMock.mockResolvedValue(jsonResponse(503, {}));
+    await expect(
+      resumeSwarmRun({ projectId: "p", swarmRunId: "sr_wave" }),
+    ).rejects.toThrow("Couldn't resume the launch. Try again.");
+  });
+
+  it("raises the usage limit dialog for a limit, as Run again does", async () => {
+    authFetchMock.mockResolvedValue(
+      jsonResponse(429, {
+        code: "user_rate_limit",
+        message: "Daily MCPJam model limit reached. Use BYOK or try again tomorrow.",
+      }),
+    );
+    const error = await resumeSwarmRun({
+      projectId: "p",
+      swarmRunId: "sr_wave",
+    }).catch((caught: unknown) => caught);
+    expect((error as LaunchSwarmRunError).limitDialogRaised).toBe(true);
+    useMCPJamLimitDialogStore.getState().close();
+  });
+
+  it("refuses a 2xx that names no swarm run", async () => {
+    authFetchMock.mockResolvedValue(jsonResponse(202, { launch }));
+    await expect(
+      resumeSwarmRun({ projectId: "p", swarmRunId: "sr_wave" }),
+    ).rejects.toThrow(
+      "The launch resumed, but MCPJam couldn't read where it got to. Reload the page to see it.",
+    );
   });
 });

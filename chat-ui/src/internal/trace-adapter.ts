@@ -23,6 +23,10 @@ import { getToolServerId } from "./tool-server";
 import type { TraceDisplayMode } from "./trace-display";
 import { detectUIType, getUIResourceUri, UIType } from "./widget-detection";
 import {
+  traceToolOriginMetadata,
+  traceToolOriginServerId,
+} from "./trace-tool-origin";
+import {
   readToolResultMeta,
   readToolResultServerId,
 } from "./tool-result-utils";
@@ -225,6 +229,9 @@ export interface AdaptedTraceResult {
 }
 
 type ToolResultDisplay = "sibling-text" | "attached-to-tool" | "tool-card";
+type ToolResultDisplayPolicy =
+  | ToolResultDisplay
+  | ((toolCallId: string) => ToolResultDisplay);
 type TraceDisplayAttachment =
   | { kind: "text"; text: string; mode: "markdown" }
   | {
@@ -391,6 +398,70 @@ function getToolInput(part: TraceContentPart): Record<string, unknown> {
   return isRecord(input) ? input : {};
 }
 
+function isInternalScreenshotPart(
+  part: TraceContentPart,
+  internalScreenshotToolCallIds: ReadonlySet<string>,
+): boolean {
+  if (
+    (part.type !== "tool-call" && part.type !== "tool-result") ||
+    getToolName(part) !== "computer" ||
+    typeof part.toolCallId !== "string" ||
+    !internalScreenshotToolCallIds.has(part.toolCallId)
+  ) {
+    return false;
+  }
+
+  // An orphan result has no paired call to tell us which computer action ran.
+  const input = getToolInput(part);
+  return (
+    input.action === "screenshot" &&
+    Object.keys(input).length === 1
+  );
+}
+
+function getUnambiguousInternalScreenshotToolCallIds(
+  messages: TraceSourceMessage[],
+  internalScreenshotToolCallIds: ReadonlySet<string>,
+): Set<string> {
+  const toolCallIdCounts = new Map<string, number>();
+  const externalToolResultIds = new Set<string>();
+
+  for (const message of messages) {
+    for (const part of normalizeMessageContent(message)) {
+      const { toolCallId } = part;
+      if (
+        typeof toolCallId !== "string" ||
+        !internalScreenshotToolCallIds.has(toolCallId)
+      ) {
+        continue;
+      }
+
+      if (part.type === "tool-call") {
+        toolCallIdCounts.set(
+          toolCallId,
+          (toolCallIdCounts.get(toolCallId) ?? 0) + 1,
+        );
+      }
+
+      if (
+        part.type === "tool-result" &&
+        ((typeof part.serverId === "string" && part.serverId.length > 0) ||
+          !!readToolResultServerId(getToolResultPayload(part)))
+      ) {
+        externalToolResultIds.add(toolCallId);
+      }
+    }
+  }
+
+  return new Set(
+    [...internalScreenshotToolCallIds].filter(
+      (toolCallId) =>
+        (toolCallIdCounts.get(toolCallId) ?? 0) <= 1 &&
+        !externalToolResultIds.has(toolCallId),
+    ),
+  );
+}
+
 function getToolResultPayload(part: TraceContentPart): unknown {
   if (part.output !== undefined) {
     const unwrappedOutput = unwrapTraceToolOutput(part.output);
@@ -518,6 +589,7 @@ function shouldAttemptWidgetReplay(params: {
   toolServerMap: ToolServerMap;
   connectedServerIds: Set<string>;
   widgetSnapshotMap: Map<string, TraceWidgetSnapshot>;
+  originServerId?: string;
 }) {
   const snapshot = params.widgetSnapshotMap.get(params.toolCallId);
   const streamedToolMetadata = readToolResultMeta(params.rawToolOutput);
@@ -532,7 +604,8 @@ function shouldAttemptWidgetReplay(params: {
   const effectiveServerId =
     snapshot?.serverId ??
     getToolServerId(params.toolName, params.toolServerMap) ??
-    readToolResultServerId(params.rawToolOutput);
+    readToolResultServerId(params.rawToolOutput) ??
+    params.originServerId;
   const effectiveResourceUri =
     snapshot?.resourceUri ??
     getUIResourceUri(effectiveUiType, effectiveToolMetadata);
@@ -636,7 +709,7 @@ function buildToolParts(params: {
   toolServerMap: ToolServerMap;
   connectedServerIds: Set<string>;
   toolRenderOverrides: Record<string, ToolRenderOverride>;
-  toolResultDisplay: ToolResultDisplay;
+  toolResultDisplay: ToolResultDisplayPolicy;
 }): UIMessage["parts"] {
   const toolName = getToolName(params.toolCall);
   const toolInput = getToolInput(params.toolCall);
@@ -644,6 +717,9 @@ function buildToolParts(params: {
     params.toolCall.toolCallId ??
     params.matchedResult?.toolCallId ??
     buildSyntheticToolCallId(params.messageIndex, params.partIndex, toolName);
+  const toolResultDisplay = typeof params.toolResultDisplay === "function"
+    ? params.toolResultDisplay(toolCallId)
+    : params.toolResultDisplay;
   const rawToolOutput = getToolResultPayload(
     params.matchedResult ?? params.toolCall,
   );
@@ -656,6 +732,10 @@ function buildToolParts(params: {
   const effectiveToolMeta =
     snapshot?.toolMetadata ?? liveToolMetadata ?? streamedToolMeta;
   const widgetUiType = detectUIType(effectiveToolMeta, rawToolOutput);
+  const originServerId = traceToolOriginServerId(
+    params.toolCall,
+    params.matchedResult,
+  );
   const canReplayWidget =
     !isError &&
     !!params.matchedResult &&
@@ -667,6 +747,7 @@ function buildToolParts(params: {
       toolServerMap: params.toolServerMap,
       connectedServerIds: params.connectedServerIds,
       widgetSnapshotMap: params.widgetSnapshotMap,
+      originServerId,
     });
 
   let adaptedOutput = rawToolOutput;
@@ -694,7 +775,7 @@ function buildToolParts(params: {
   }
 
   const traceDisplayAttachment =
-    params.toolResultDisplay !== "tool-card" && !isError && params.matchedResult
+    toolResultDisplay !== "tool-card" && !isError && params.matchedResult
       ? getTraceDisplayAttachment({
           displayedOutput,
           adaptedOutput,
@@ -732,16 +813,17 @@ function buildToolParts(params: {
           input: toolInput,
         };
   if (
-    params.toolResultDisplay === "attached-to-tool" &&
+    toolResultDisplay === "attached-to-tool" &&
     traceDisplayAttachment
   ) {
     toolPart.traceDisplayText = traceDisplayAttachment.text;
     toolPart.traceDisplayMode = traceDisplayAttachment.mode;
   }
+  Object.assign(toolPart, traceToolOriginMetadata(originServerId));
   parts.push(toolPart);
 
   if (isError) {
-    if (params.toolResultDisplay !== "tool-card") {
+    if (toolResultDisplay !== "tool-card") {
       parts.push({
         type: "text",
         text: `Tool error: ${errorText}`,
@@ -755,8 +837,8 @@ function buildToolParts(params: {
   }
 
   if (
-    params.toolResultDisplay === "attached-to-tool" ||
-    params.toolResultDisplay === "tool-card"
+    toolResultDisplay === "attached-to-tool" ||
+    toolResultDisplay === "tool-card"
   ) {
     return parts;
   }
@@ -801,7 +883,8 @@ function buildAssistantMessage(params: {
   toolServerMap: ToolServerMap;
   connectedServerIds: Set<string>;
   toolRenderOverrides: Record<string, ToolRenderOverride>;
-  toolResultDisplay: ToolResultDisplay;
+  toolResultDisplay: ToolResultDisplayPolicy;
+  internalScreenshotToolCallIds?: ReadonlySet<string>;
 }): { message: AdaptedUiMessage; extraMessages: AdaptedUiMessage[] } {
   const assistantParts = normalizeMessageContent(params.message);
   const toolResultEntries = params.toolMessages.flatMap(
@@ -832,6 +915,14 @@ function buildAssistantMessage(params: {
         toolCallId,
         !part.toolCallId,
       );
+      if (
+        params.internalScreenshotToolCallIds &&
+        isInternalScreenshotPart(part, params.internalScreenshotToolCallIds) &&
+        matchedResultEntry &&
+        !getToolErrorText(matchedResultEntry.part)
+      ) {
+        return;
+      }
       if (matchedResultEntry) {
         focusSourceIndices.add(matchedResultEntry.messageIndex);
       }
@@ -862,8 +953,18 @@ function buildAssistantMessage(params: {
     }
   });
 
-  const extraMessages = getRemainingResults(resultBuckets).map(
-    (entry, orphanIndex) => {
+  const remainingResults = getRemainingResults(resultBuckets);
+  const extraMessages = remainingResults
+    .filter(
+      (entry) =>
+        !params.internalScreenshotToolCallIds ||
+        !isInternalScreenshotPart(
+          entry.part,
+          params.internalScreenshotToolCallIds,
+        ) ||
+        !!getToolErrorText(entry.part),
+    )
+    .map((entry, orphanIndex) => {
       const toolName = getToolName(entry.part);
       const toolCallId =
         entry.part.toolCallId ??
@@ -906,8 +1007,7 @@ function buildAssistantMessage(params: {
         },
         focusSourceIndices: [entry.messageIndex],
       } satisfies AdaptedUiMessage;
-    },
-  );
+    });
 
   return {
     message: {
@@ -956,11 +1056,19 @@ function buildOrphanToolMessages(params: {
   toolServerMap: ToolServerMap;
   connectedServerIds: Set<string>;
   toolRenderOverrides: Record<string, ToolRenderOverride>;
-  toolResultDisplay: ToolResultDisplay;
+  toolResultDisplay: ToolResultDisplayPolicy;
+  internalScreenshotToolCallIds?: ReadonlySet<string>;
 }) {
   return params.toolMessages.flatMap((message, messageOffset) =>
     normalizeMessageContent(message).flatMap((part, partIndex) => {
       if (part.type !== "tool-result") return [];
+      if (
+        params.internalScreenshotToolCallIds &&
+        isInternalScreenshotPart(part, params.internalScreenshotToolCallIds) &&
+        !getToolErrorText(part)
+      ) {
+        return [];
+      }
       const toolName = getToolName(part);
       const toolCallId =
         part.toolCallId ??
@@ -1013,9 +1121,16 @@ export function adaptTraceToUiMessages(params: {
   toolsMetadata?: Record<string, Record<string, any>>;
   toolServerMap?: ToolServerMap;
   connectedServerIds?: string[];
-  toolResultDisplay?: ToolResultDisplay;
+  toolResultDisplay?: ToolResultDisplayPolicy;
+  internalScreenshotToolCallIds?: ReadonlySet<string>;
 }): AdaptedTraceResult {
   const { messages, widgetSnapshots } = resolveTraceMessages(params.trace);
+  const internalScreenshotToolCallIds = params.internalScreenshotToolCallIds
+    ? getUnambiguousInternalScreenshotToolCallIds(
+        messages,
+        params.internalScreenshotToolCallIds,
+      )
+    : undefined;
   const widgetSnapshotMap = new Map(
     widgetSnapshots.map((snapshot) => [snapshot.toolCallId, snapshot]),
   );
@@ -1074,8 +1189,14 @@ export function adaptTraceToUiMessages(params: {
         connectedServerIds,
         toolRenderOverrides,
         toolResultDisplay,
+        internalScreenshotToolCallIds,
       });
-      recordUiMessage(adaptedAssistant.message);
+      if (
+        internalScreenshotToolCallIds === undefined ||
+        adaptedAssistant.message.message.parts.length > 0
+      ) {
+        recordUiMessage(adaptedAssistant.message);
+      }
       adaptedAssistant.extraMessages.forEach((entry) => recordUiMessage(entry));
       index = nextIndex - 1;
       continue;
@@ -1098,6 +1219,7 @@ export function adaptTraceToUiMessages(params: {
         connectedServerIds,
         toolRenderOverrides,
         toolResultDisplay,
+        internalScreenshotToolCallIds,
       }).forEach((entry) => recordUiMessage(entry));
       index = nextIndex - 1;
     }

@@ -146,7 +146,6 @@ describe("adapter-http harness proxy-token (validate-when-present)", () => {
     expect(received).toEqual([
       {
         serverId: "test-server",
-        toolCallId: "call-1",
         requiredScope: "bench:write",
         resourceMetadataUrl:
           "https://bench.example/.well-known/oauth-protected-resource",
@@ -201,7 +200,6 @@ describe("adapter-http harness proxy-token (validate-when-present)", () => {
     expect(received).toEqual([
       {
         serverId: "test-server",
-        toolCallId: "7",
         requiredScope: "bench:write",
         resourceMetadataUrl: undefined,
         errorDescription: undefined,

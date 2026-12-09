@@ -17,6 +17,7 @@ import {
 import {
   BrowserStepFilmstrip,
   browserStepKey,
+  recordingCaption,
   stepAtVideoOffset,
   summarizeRecording,
 } from "../browser-step-replay";
@@ -642,5 +643,28 @@ describe("summarizeRecording", () => {
     expect(
       summarizeRecording({ source: "hosted", durationMs: 3_725_000 })[0]!.label,
     ).toBe("1:02:05");
+  });
+});
+
+describe("a web client's video of the vendor's window", () => {
+  it("says it shows the web client's window, with its numbers", async () => {
+    const { evalTraceVideoMetaZ } = await import("@/shared/eval-trace");
+    const meta = { source: "vendor" as const, durationMs: 65_000, distinctFrames: 310, truncated: false };
+    expect(evalTraceVideoMetaZ.safeParse(meta).success).toBe(true);
+
+    render(
+      <BrowserStepFilmstrip steps={[]} videoUrl="https://example.test/run.mp4" videoMeta={meta} />,
+    );
+
+    expect(screen.getByText("screen recording of the web client's window in this run")).toBeTruthy();
+    expect(screen.getByTestId("browser-replay-video-meta").textContent).toContain("1:05");
+    expect(screen.queryByTestId("browser-replay-truncated-badge")).toBeNull();
+  });
+
+  it("keeps the App caption for the other recorders", () => {
+    expect(recordingCaption({ source: "hosted" })).toBe(
+      "screen recording of the app interactions in this run",
+    );
+    expect(recordingCaption(null)).toBe("screen recording of the app interactions in this run");
   });
 });

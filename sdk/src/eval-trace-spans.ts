@@ -7,7 +7,9 @@ import type {
   OnStepFinishEvent,
 } from "ai";
 import type { EvalTraceSpanInput } from "./eval-reporting-types.js";
+import type { McpCallSpanFields } from "./mcp-client-manager/mcp-call-fields.js";
 import { isToolPolicyBlockResult } from "./contract/tool-policy.js";
+import { isCallToolResultError } from "./eval-tool-execution.js";
 import {
   extractReportedProviderCost,
   normalizeModelUsage,
@@ -69,6 +71,18 @@ type ToolMeta = {
   messageStartIndex?: number;
   messageEndIndex?: number;
   status?: SpanStatus;
+  /** How the MCP call was made and why it failed. */
+  fields?: McpCallSpanFields;
+};
+
+/** A finished tool call, as `createEvalSpanIntegration` reports it. */
+export type EvalToolCallOutcome = {
+  toolName: string;
+  toolCallId: string;
+  /** Epoch ms the call started. */
+  startedAt: number;
+  result?: unknown;
+  error?: unknown;
 };
 
 function genSpanId(): string {
@@ -223,13 +237,16 @@ export function createEvalSpanIntegration(options: {
    * from the caller's model config — the AI SDK step event does not expose it.
    */
   provider?: string;
+  /** The MCP call fields for a finished tool call, spread onto its span. */
+  describeCall?: (call: EvalToolCallOutcome) => McpCallSpanFields;
 }): Telemetry & {
   getSpans: () => EvalTraceSpanInput[];
   finalizeFailure: (errorLabel?: string) => void;
 } {
-  const { rel, serverIdByTool, provider } = options;
+  const { rel, serverIdByTool, provider, describeCall } = options;
   const sink = createEvalSpanSink(rel);
   let currentStepNumber: number | undefined;
+  const toolStartedAt = new Map<string, number>();
 
   return {
     onStepStart(event: OnStepStartEvent) {
@@ -241,6 +258,7 @@ export function createEvalSpanIntegration(options: {
 
     onToolExecutionStart(event: ToolExecutionStartEvent) {
       const toolName = event.toolCall.toolName;
+      toolStartedAt.set(event.toolCall.toolCallId, Date.now());
       sink.onToolStart(
         event.toolCall.toolCallId,
         toolName,
@@ -251,7 +269,9 @@ export function createEvalSpanIntegration(options: {
     },
 
     onToolExecutionEnd(event: ToolExecutionEndEvent) {
-      const succeeded = event.toolOutput.type === "tool-result";
+      const { toolCallId, toolName } = event.toolCall;
+      const startedAt = toolStartedAt.get(toolCallId) ?? Date.now();
+      toolStartedAt.delete(toolCallId);
       // A policy refusal is not an executed call: no MCP request was made, so
       // it gets no tool span and cannot read as a tool error — the rule the
       // hosted trace capture applies to the same marker.
@@ -262,8 +282,18 @@ export function createEvalSpanIntegration(options: {
         sink.discardTool(event.toolCall.toolCallId);
         return;
       }
-      sink.onToolEnd(event.toolCall.toolCallId, {
+      // A result with `isError: true` is a call the tool ran and reported as
+      // failed, so its span fails too, as the hosted trace capture records it.
+      const succeeded =
+        event.toolOutput.type === "tool-result" &&
+        !isCallToolResultError(event.toolOutput.output);
+      const outcome =
+        event.toolOutput.type === "tool-result"
+          ? { result: event.toolOutput.output }
+          : { error: event.toolOutput.error };
+      sink.onToolEnd(toolCallId, {
         status: succeeded ? "ok" : "error",
+        fields: describeCall?.({ toolName, toolCallId, startedAt, ...outcome }),
       });
     },
 
@@ -371,6 +401,9 @@ export function createEvalSpanSink(rel: () => number): EvalSpanSink {
     }
     if (meta.status) {
       span.status = meta.status;
+    }
+    if (meta.fields) {
+      Object.assign(span, meta.fields);
     }
   }
 

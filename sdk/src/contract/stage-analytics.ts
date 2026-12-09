@@ -159,7 +159,7 @@ export const evalStageAnalyticsMaterializationStateSchema = z.enum(
  *
  *   - `lifecycle`      — the trial never produced a comparable observation:
  *     not terminal, skipped, cancelled, timed out, setup-failed, execution
- *     failed, or the evaluator itself errored.
+ *     failed, left its recording, or the evaluator itself errored.
  *   - `integrity`      — a chain or a measurement was missing, unverified or
  *     rejected at the write boundary. NOT a passing observation. Never coerced.
  *   - `version`        — produced by an analyzer or schema version this reader
@@ -226,6 +226,10 @@ export const evalStageCoverageDetailSchema = z
     setupFailed: countSchema.optional(),
     timedOut: countSchema.optional(),
     executionFailed: countSchema.optional(),
+    // Failed after leaving its recording: the journey changed, so it is the
+    // case to update, not a server failure. Its own key so it is never read
+    // as `executionFailed`. Optional, so rows written before it still parse.
+    leftRecording: countSchema.optional(),
     evaluatorError: countSchema.optional(),
     // chain integrity
     chainMissing: countSchema.optional(),

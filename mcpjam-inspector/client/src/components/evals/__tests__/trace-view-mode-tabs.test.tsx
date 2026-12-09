@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { TraceViewModeTabs } from "../trace-view-mode-tabs";
 
 describe("TraceViewModeTabs", () => {
@@ -133,6 +134,69 @@ describe("TraceViewModeTabs", () => {
 });
 
 describe("TraceViewModeTabs — the Scorecard tab", () => {
+  it("uses the larger outlined style for full iteration result pages", () => {
+    render(
+      <TraceViewModeTabs
+        mode="chat"
+        onModeChange={() => {}}
+        showToolsTab
+        showScorecardTab
+        scorecardActive
+        appearance="result"
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Scorecard" })).toHaveClass(
+      "min-h-12",
+      "text-base",
+      "bg-muted/50",
+      "border-border",
+    );
+    expect(screen.getByRole("button", { name: "Chat" })).toHaveClass(
+      "min-h-12",
+      "text-base",
+    );
+    expect(screen.getByRole("button", { name: "Chat" })).not.toHaveClass(
+      "bg-muted/50",
+    );
+  });
+
+  it("exposes pressed state in a labeled group and supports keyboard selection", async () => {
+    const user = userEvent.setup();
+    const onModeChange = vi.fn();
+    const props = {
+      mode: "chat" as const,
+      onModeChange,
+      showToolsTab: true,
+      showStepsTab: true,
+      showScorecardTab: true,
+      scorecardActive: true,
+      showBrowserTab: true,
+      appearance: "result" as const,
+    };
+    const view = render(<TraceViewModeTabs {...props} />);
+    const group = screen.getByRole("group", { name: "Iteration result views" });
+    const scorecard = within(group).getByRole("button", { name: "Scorecard" });
+    const chat = within(group).getByRole("button", { name: "Chat" });
+
+    expect(group).toHaveClass("overflow-x-auto", "shrink-0");
+    expect(scorecard).toHaveAttribute("aria-pressed", "true");
+    for (const button of within(group).getAllByRole("button")) {
+      expect(button).toHaveClass("shrink-0");
+      expect(button.textContent?.trim()).not.toBe("");
+      if (button !== scorecard) {
+        expect(button).toHaveAttribute("aria-pressed", "false");
+      }
+    }
+    expect(chat).toHaveClass("focus-visible:ring-2");
+    chat.focus();
+    await user.keyboard("{Enter}");
+    expect(onModeChange).toHaveBeenCalledWith("chat");
+
+    view.rerender(<TraceViewModeTabs {...props} scorecardActive={false} />);
+    expect(chat).toHaveAttribute("aria-pressed", "true");
+    expect(scorecard).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("stays absent unless the surface offers one", () => {
     render(
       <TraceViewModeTabs
@@ -204,4 +268,21 @@ it("does not highlight Chat while the Scorecard tab is selected", () => {
   expect(screen.getByRole("button", { name: "Chat" })).not.toHaveClass(
     "bg-accent",
   );
+});
+
+it("wraps default-layout segment tabs without shrinking labels", () => {
+  const { container } = render(
+    <TraceViewModeTabs
+      mode="tools"
+      onModeChange={vi.fn()}
+      showToolsTab
+      showStepsTab
+      showScorecardTab
+      appearance="segment"
+    />,
+  );
+  expect(container.firstElementChild).toHaveClass("flex-wrap");
+  for (const button of screen.getAllByRole("button")) {
+    expect(button).toHaveClass("shrink-0");
+  }
 });

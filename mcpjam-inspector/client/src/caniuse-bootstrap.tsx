@@ -1,0 +1,72 @@
+// The caniuse.dev pages are public and fetch only public endpoints, so they
+// boot without the app's auth, Convex and project providers.
+import { StrictMode } from "react";
+import { createBrowserRouter, useParams, useRouteError } from "react-router";
+// The DOM provider, so `setSearchParams(..., { flushSync })` commits inside
+// the input event and controlled search inputs keep their caret.
+import { RouterProvider } from "react-router/dom";
+import { appRoot } from "./app-root";
+import { initSentry } from "./lib/sentry";
+import { reportCaught } from "./lib/error-reporting";
+import { ErrorBoundary } from "./components/ui/error-boundary";
+import { CaniuseComparePage } from "./components/hosts/comparison/CaniuseComparePage";
+import { CaniuseCapabilityPage } from "./components/hosts/comparison/CaniuseCapabilityPage";
+import CaniuseLoadingScreen from "./components/CaniuseLoadingScreen";
+
+initSentry();
+
+function CapabilityRoute() {
+  const { capabilitySlug } = useParams();
+  return <CaniuseCapabilityPage capabilitySlug={capabilitySlug} />;
+}
+
+// The data router catches render errors itself; hand them to the
+// ErrorBoundary below so it reports them and shows its fallback.
+function RethrowRouteError(): never {
+  throw useRouteError();
+}
+
+const router = createBrowserRouter([
+  {
+    errorElement: <RethrowRouteError />,
+    children: [
+      { path: "/", element: <CaniuseComparePage /> },
+      { path: "/capabilities/:capabilitySlug?", element: <CapabilityRoute /> },
+      {
+        // Any other page belongs to the full app, which a full page load boots.
+        path: "*",
+        loader: ({ request }) => {
+          window.location.assign(request.url);
+          return new Promise<never>(() => {});
+        },
+        element: <CaniuseLoadingScreen />,
+      },
+    ],
+  },
+]);
+
+appRoot.render(
+  <StrictMode>
+    <ErrorBoundary name="caniuse">
+      <RouterProvider router={router} />
+    </ErrorBoundary>
+  </StrictMode>,
+);
+
+// Analytics starts after the page renders so it never delays first paint.
+void Promise.all([
+  import("posthog-js"),
+  import("./lib/PosthogUtils"),
+  import("./lib/posthog-bundled-extensions"),
+  import("./lib/server-feature-flags"),
+])
+  .then(async ([{ default: posthog }, utils, extensions, flags]) => {
+    const [, serverFlags] = await Promise.all([
+      extensions.preloadPosthogBundledExtensions(),
+      flags.loadBootstrapFeatureFlags(),
+    ]);
+    posthog.init(utils.getPostHogKey(), utils.getPostHogOptions(serverFlags));
+  })
+  .catch((error: unknown) =>
+    reportCaught(error, { source: "caniuse_analytics_bootstrap" }),
+  );

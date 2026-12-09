@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { allGatingScorersPassed, definitionHash } from "@mcpjam/sdk/contract";
 import { buildHostedScoreContract } from "../score-rows.js";
 import {
@@ -138,6 +138,36 @@ describe("rubric-check rows", () => {
     expect(fallback.evaluationConfig.hash).toBe(jev.evaluationConfig.hash);
   });
 
+  test("a yes/no question that passes on No keeps the backend's P(pass)", () => {
+    // The backend scores it as 1 - P(yes); the row must not flip it back.
+    const { scores } = contract({
+      ...verdict,
+      questions: [
+        {
+          key: "q:invented-result",
+          kind: "boolean",
+          label: "Presents a result no tool returned",
+          contentDigest: "d-invented",
+          passThreshold: 0.5,
+          status: "scored",
+          value: 0.9,
+          passed: true,
+          probability: 0.1,
+          rationale: "No · P(yes) 0.10",
+          evidence: ["decided by Jev"],
+        },
+      ],
+    });
+    expect(scores).toEqual([
+      expect.objectContaining({
+        scorerId: "judge:rubricChecks:q:invented-result",
+        status: "scored",
+        value: 0.9,
+        passed: true,
+      }),
+    ]);
+  });
+
   test("an unanswered question is an error row, never a zero", () => {
     const polite = contract(verdict).scores.find(
       (row) => row.scorerId === "judge:rubricChecks:c:polite",
@@ -193,16 +223,6 @@ describe("rubric-check rows", () => {
 });
 
 describe("the judge second pass forwards the verdict on the goal channel", () => {
-  const ENV_KEY = "MCPJAM_GRADING_ENGINE_MODE";
-  const originalEnv = process.env[ENV_KEY];
-  beforeEach(() => {
-    process.env[ENV_KEY] = "dual_write";
-  });
-  afterEach(() => {
-    if (originalEnv === undefined) delete process.env[ENV_KEY];
-    else process.env[ENV_KEY] = originalEnv;
-  });
-
   function run(metadata: Record<string, unknown>): JudgeSecondPassRunRow {
     return {
       runId: "run1",

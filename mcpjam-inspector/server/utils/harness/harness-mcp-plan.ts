@@ -36,6 +36,7 @@ export const HARNESS_MCP_PLAN_REASONS = [
   "no host id",
   "no servers selected",
   "account routing",
+  "MCP request limits",
   "forwarding not admitted; configured route retained",
 ] as const;
 export type HarnessMcpPlanReason = (typeof HARNESS_MCP_PLAN_REASONS)[number];
@@ -60,6 +61,13 @@ export type HarnessMcpPlanFacts = {
   evalIterationId?: string;
   journeyRunId?: string;
   localExecution: boolean;
+  /** A Swarm launch paces this turn's MCP traffic, which only MCPJam's client does. */
+  mcpTrafficLimited?: boolean;
+  /**
+   * The adapter declares `mcpNativeDelivery: "web-connector"`: the vendor's
+   * own app dials MCPJam's forwarding endpoint through a connector.
+   */
+  webConnector?: boolean;
   /** The capability check, run once and only for a forwarding candidate. */
   admit: () => HarnessForwardingAdmission;
 };
@@ -75,6 +83,12 @@ export type HarnessMcpPlan = {
   gaps: string[];
   reasons: HarnessMcpPlanReason[];
 };
+
+export function configuredHarnessMcpDelivery(
+  dispatch: Pick<AgentLoopDispatch, "mcpClient">,
+): HarnessMcpPlan["delivery"] {
+  return dispatch.mcpClient === "mcpjam" ? "host-tools" : "mcp-endpoint";
+}
 
 /** Hosted chat turns only: scenarios, evals, journeys and local runs never forward. */
 export function hostedForwardingSurface(facts: {
@@ -93,9 +107,33 @@ export function hostedForwardingSurface(facts: {
   );
 }
 
+/**
+ * A web client's own route, on every surface. The exclusion list above exists
+ * because a CLI runtime that is not forwarded still has MCPJam's proxy to fall
+ * back to; a website has no such route, so its vendor's MCP client always
+ * reaches the servers through the forwarding endpoint, which gates, records
+ * and forwards each call. Admission is not asked: there is nothing to bridge.
+ *
+ * So none of the planner's reasons applies to it, the forwarding flag,
+ * enrollment, the plane and an empty server list included: with no servers
+ * there is simply nothing to forward. Its off switch is `web-clients-enabled`,
+ * which the forwarding endpoint checks on every request to a connector, not
+ * `HARNESS_NATIVE_FORWARDING`.
+ */
+const WEB_CONNECTOR_PLAN: HarnessMcpPlan = {
+  upstream: "harness",
+  delivery: "mcp-endpoint",
+  forwardingKind: "pass-through",
+  surface: true,
+  candidate: true,
+  gaps: [],
+  reasons: [],
+};
+
 export function resolveHarnessMcpPlan(
   facts: HarnessMcpPlanFacts,
 ): HarnessMcpPlan {
+  if (facts.webConnector) return { ...WEB_CONNECTOR_PLAN, gaps: [], reasons: [] };
   const configuredHarnessClient = facts.dispatch.mcpClient === "harness";
   const reasons: HarnessMcpPlanReason[] = [];
   const refuse = (blocked: boolean, reason: HarnessMcpPlanReason) => {
@@ -113,6 +151,7 @@ export function resolveHarnessMcpPlan(
   const surface = reasons.length === 0;
   refuse(facts.selectedServerCount === 0, "no servers selected");
   refuse(!configuredHarnessClient && facts.accountRouting, "account routing");
+  refuse(!!facts.mcpTrafficLimited, "MCP request limits");
   const candidate = reasons.length === 0;
   // Decided once, before anything is dispatched: a turn never moves to
   // another route after a call has gone out.
@@ -132,10 +171,9 @@ export function resolveHarnessMcpPlan(
         : undefined;
   return {
     upstream: forwardingKind === "pass-through" ? "harness" : "mcpjam",
-    delivery:
-      forwardingKind !== undefined || configuredHarnessClient
-        ? "mcp-endpoint"
-        : "host-tools",
+    delivery: forwardingKind !== undefined
+      ? "mcp-endpoint"
+      : configuredHarnessMcpDelivery(facts.dispatch),
     ...(forwardingKind !== undefined ? { forwardingKind } : {}),
     surface,
     candidate,

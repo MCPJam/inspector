@@ -191,6 +191,9 @@ export const EVAL_TRIAL_EXCLUSION_REASONS = [
   "timedOut",
   "executionFailed",
   "evaluatorError",
+  // The iteration failed after the run left its recorded script (KES-1125):
+  // the journey changed, so the failure says nothing comparable about the server.
+  "leftRecording",
 ] as const;
 export type EvalTrialExclusionReason =
   (typeof EVAL_TRIAL_EXCLUSION_REASONS)[number];
@@ -225,6 +228,7 @@ export const evalTrialExclusionsSchema = z
     timedOut: trialCountSchema.optional(),
     executionFailed: trialCountSchema.optional(),
     evaluatorError: trialCountSchema.optional(),
+    leftRecording: trialCountSchema.optional(),
   })
   .strict();
 export type EvalTrialExclusions = z.infer<typeof evalTrialExclusionsSchema>;

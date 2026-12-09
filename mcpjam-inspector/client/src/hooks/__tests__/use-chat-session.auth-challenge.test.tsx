@@ -35,6 +35,7 @@ const mockState = vi.hoisted(() => ({
   chatOnData: null as ((part: unknown) => void) | null,
   transportOptions: [] as Array<{ body?: () => unknown }>,
   chatStatus: "ready" as string,
+  stoppedRef: { current: null as string | null },
   messages: [] as unknown[],
   convexMutation: vi.fn(async () => ({ ok: true })),
   setMessages: vi.fn(),
@@ -87,6 +88,11 @@ const orchestrator = vi.hoisted(() => ({
   hasAuthChallengeAwaitingCallback: vi.fn(() => false),
 }));
 vi.mock("@/state/oauth-orchestrator", () => orchestrator);
+
+vi.mock("../use-harness-approval-stop", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../use-harness-approval-stop")>()),
+  useStoppedTurnSendBlock: () => ({ reason: mockState.stoppedRef.current, currentReason: mockState.stoppedRef }),
+}));
 
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: false }));
 vi.mock("@/lib/guest-session", async (importOriginal) => ({
@@ -254,6 +260,7 @@ describe("useChatSession mid-session sign-in", () => {
     mockState.chatOnData = null;
     mockState.transportOptions = [];
     mockState.chatStatus = "ready";
+    mockState.stoppedRef.current = null;
     mockState.idCounter = 0;
     mockState.messages = [];
     server.connectionStatus = "connected";
@@ -647,6 +654,18 @@ describe("useChatSession mid-session sign-in", () => {
     });
     return hook;
   }
+  it("keeps the OAuth operation unclaimed until the restored native chat can send", async () => {
+    mockState.stoppedRef.current = "Checking whether this chat can continue.";
+    const hook = await readyResume();
+    expect(readPendingChatScopeStepUp({ continuationId: "cont-1" })?.phase).toBe("ready");
+    mockState.stoppedRef.current = "The previous action is uncertain.";
+    hook.rerender();
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
+    mockState.stoppedRef.current = null;
+    hook.rerender();
+    await waitFor(() => expect(mockState.sendMessage).toHaveBeenCalledTimes(1));
+  });
+
   it("resumes once and cleans up only after the tool result arrives", async () => {
     mockState.sendMessage.mockImplementation(async () => {
       mockState.messages = [
@@ -674,7 +693,7 @@ describe("useChatSession mid-session sign-in", () => {
     expect(mockState.sendMessage).toHaveBeenCalledTimes(1);
     expect(mockState.sendMessage).toHaveBeenCalledWith(undefined, {
       body: {
-        scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1" },
+        scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1", serverId: "orders" },
       },
     });
   });
@@ -983,7 +1002,7 @@ describe("useChatSession mid-session sign-in", () => {
     await waitFor(() =>
       expect(mockState.sendMessage).toHaveBeenCalledWith(undefined, {
         body: {
-          scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1" },
+          scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1", serverId: "orders" },
         },
       }),
     );

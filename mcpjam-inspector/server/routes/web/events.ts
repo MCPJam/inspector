@@ -17,20 +17,16 @@
  * (authorize → connect → request → disconnect), exactly like tasks.
  *
  * The other three talk to the inbox Worker with the ADMIN token, so each
- * first proves the caller is a member of the project NOW (C7), through a
- * Convex read made with the caller's own bearer — the inspector never takes
- * a project id's word for it. `simulate` and `slot-state` additionally check
- * that the subscription belongs to that project, and `simulate` that the
- * caller OWNS it: a simulated event runs the subscription's triggers, which
- * act with the owner's credentials. A viewer token is the only credential
- * that ever leaves here, and it is scoped to one inbox, read-only, and valid
- * for at most ten minutes.
+ * first checks the caller's Events access through Convex (C7). Slot state
+ * requires a visible subscription and simulation requires ownership.
  */
 
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { makeFunctionReference } from "convex/server";
 import { z } from "zod";
 import type {
+  EventsAccess,
   EventsListResponse,
   EventsPollResponse,
   EventsSlotStateResponse,
@@ -40,6 +36,7 @@ import type {
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { InboxBackpressureError } from "@mcpjam/sdk/events";
 import {
+  createManualHostedConnection,
   handleRoute,
   projectServerSchema,
   readJsonBody,
@@ -59,27 +56,61 @@ import {
 } from "../../services/events/config.js";
 import { HttpInboxClient } from "../../services/events/inbox-client.js";
 import { classifyEventsRouteError } from "../../services/events/route-errors.js";
+import { streamEventCatalogChanges } from "../../services/events/catalog-changes.js";
 import {
   issueViewerToken,
   MIN_VIEWER_KEY_LENGTH,
 } from "../../services/events/viewer-token.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
-import { translateConvexReadError } from "../v1/convex-read-errors.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
+import {
+  classifyConvexReadError,
+  translateConvexReadError,
+} from "../v1/convex-read-errors.js";
 
 // ---------------------------------------------------------------------------
 // Seams (tests replace these)
 // ---------------------------------------------------------------------------
+
+const eventsAccessResult = z
+  .discriminatedUnion("scope", [
+    z.object({ scope: z.literal("project") }),
+    z.object({
+      scope: z.literal("own"),
+      logicalSubscriptionIds: z.array(z.string()),
+    }),
+  ])
+  .nullable();
+const eventsAccessQuery = makeFunctionReference<
+  "query",
+  { projectId: string },
+  EventsAccess | null
+>("eventSubscriptions:access");
+
+type SlotSubscription = Pick<
+  EventSubscriptionRow,
+  "projectId" | "inboxId" | "slotId"
+>;
+const slotSubscriptionQuery = makeFunctionReference<
+  "query",
+  { subscriptionId: string },
+  SlotSubscription | null
+>("eventSubscriptions:get");
+const authorizeSimulationQuery = makeFunctionReference<
+  "query",
+  { subscriptionId: string }
+>("eventSubscriptions:authorizeSimulation");
 
 export interface WebEventsDeps {
   backend: () => Pick<EventsBackendClient, "ensureInbox" | "getSubscription">;
   inbox: (
     inboxId: string,
   ) => Pick<HttpInboxClient, "getViewerEpoch" | "simulate" | "slotState">;
-  /** `projects:getProjectCapabilities` with the caller's bearer. */
-  projectAccess: (
+  eventsAccess: (c: Context, projectId: string) => Promise<EventsAccess | null>;
+  slotSubscription: (
     c: Context,
-    projectId: string,
-  ) => Promise<ProjectAccessRow | null>;
+    subscriptionId: string,
+  ) => Promise<SlotSubscription | null>;
   /**
    * `eventSubscriptions:authorizeSimulation` with the caller's bearer: throws
    * unless the caller owns the subscription. Convex resolves the caller, so
@@ -89,38 +120,23 @@ export interface WebEventsDeps {
   now: () => number;
 }
 
-interface ProjectAccessRow {
-  projectId?: string;
-  role?: string;
-  projectRole?: string | null;
-  isProjectAdmin?: boolean;
-}
-
 const defaultDeps: WebEventsDeps = {
   backend: () => new EventsBackendClient(),
   inbox: (inboxId) => new HttpInboxClient({ inboxId }),
-  projectAccess: async (c, projectId) => {
+  eventsAccess: async (c, projectId) => {
     const client = createConvexClient(await getConvexBearerForRequest(c));
-    try {
-      return (await client.query(
-        "projects:getProjectCapabilities" as never,
-        { projectId } as never,
-      )) as ProjectAccessRow | null;
-    } catch (error) {
-      throw translateConvexReadError(error, {
-        scope: "web.events.membership",
-        notFoundMessage: "Project not found",
-        redactedIsRefusal: true,
-      });
-    }
+    return eventsAccessResult.parse(
+      await client.query(eventsAccessQuery, { projectId }),
+    );
+  },
+  slotSubscription: async (c, subscriptionId) => {
+    const client = createConvexClient(await getConvexBearerForRequest(c));
+    return await client.query(slotSubscriptionQuery, { subscriptionId });
   },
   authorizeSimulation: async (c, subscriptionId) => {
     const client = createConvexClient(await getConvexBearerForRequest(c));
     try {
-      await client.query(
-        "eventSubscriptions:authorizeSimulation" as never,
-        { subscriptionId } as never,
-      );
+      await client.query(authorizeSimulationQuery, { subscriptionId });
     } catch (error) {
       throw simulationRefusal(error);
     }
@@ -131,12 +147,12 @@ const defaultDeps: WebEventsDeps = {
 /**
  * How `authorizeSimulation` refusing becomes an answer. The owner refusal is a
  * 403 with the backend's reason, not the neutral 404 the shared translator
- * gives a coded `FORBIDDEN`: the caller has already proved membership and can
- * see this subscription, so "not found" would only mislead.
+ * gives a coded `FORBIDDEN`: a project member can see the subscription.
  */
 export function simulationRefusal(error: unknown): WebRouteError {
   const data = (error as { data?: unknown } | null)?.data as
     { code?: unknown; message?: unknown } | undefined;
+  if (data?.code === "NOT_FOUND") return subscriptionNotFound();
   if (data && typeof data === "object" && data.code === "FORBIDDEN") {
     return new WebRouteError(
       403,
@@ -166,38 +182,22 @@ export function setWebEventsDepsForTests(
 // Helpers
 // ---------------------------------------------------------------------------
 
-const ORG_ROLE_RANK: Record<string, number> = {
-  guest: 0,
-  member: 1,
-  admin: 2,
-  owner: 3,
-};
-
-/**
- * C7 "member now": an organization member (or higher), or a holder of a
- * project grant. A guest with no grant is refused, as is a caller the read
- * does not recognize at all.
- */
-async function assertProjectMember(
+async function requireEventsAccess(
   c: Context,
   projectId: string,
-): Promise<void> {
-  const row = await deps.projectAccess(c, projectId);
-  if (!row) {
-    throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Project not found");
+): Promise<EventsAccess> {
+  try {
+    const access = await deps.eventsAccess(c, projectId);
+    if (access) return access;
+  } catch (error) {
+    if (classifyConvexReadError(error).kind === "upstream") {
+      reportRouteFailure("[web.events.access] access query failed", error, {
+        source: "web.events.access",
+        hop: "mcpjam_internal",
+      });
+    }
   }
-  const rank = ORG_ROLE_RANK[row.role ?? ""] ?? 0;
-  const granted =
-    row.isProjectAdmin === true ||
-    row.projectRole === "admin" ||
-    row.projectRole === "editor";
-  if (rank < ORG_ROLE_RANK.member! && !granted) {
-    throw new WebRouteError(
-      403,
-      ErrorCode.FORBIDDEN,
-      "Only project members can read this project's events.",
-    );
-  }
+  throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Project not found");
 }
 
 function requireEventsPlane(): void {
@@ -217,12 +217,38 @@ async function projectSubscription(
 ): Promise<EventSubscriptionRow> {
   const row = await deps.backend().getSubscription(subscriptionId);
   if (!row || String(row.projectId) !== projectId) {
-    throw new WebRouteError(
-      404,
-      ErrorCode.EVENTS_NOT_FOUND,
-      "Subscription not found",
-    );
+    throw subscriptionNotFound();
   }
+  return row;
+}
+
+function subscriptionNotFound(): WebRouteError {
+  return new WebRouteError(
+    404,
+    ErrorCode.EVENTS_NOT_FOUND,
+    "Subscription not found",
+  );
+}
+
+async function visibleSlotSubscription(
+  c: Context,
+  projectId: string,
+  subscriptionId: string,
+) {
+  let row: SlotSubscription | null;
+  try {
+    row = await deps.slotSubscription(c, subscriptionId);
+  } catch (error) {
+    const refusal = translateConvexReadError(error, {
+      scope: "web.events.slot-state",
+      redactedIsRefusal: true,
+    });
+    if ([401, 403, 404].includes(refusal.status)) {
+      throw subscriptionNotFound();
+    }
+    throw refusal;
+  }
+  if (!row || String(row.projectId) !== projectId) throw subscriptionNotFound();
   return row;
 }
 
@@ -245,7 +271,7 @@ function decodeJwtSub(bearer: string): string | undefined {
 
 /**
  * Who the viewer token is for (the inbox keys consumer checkpoints on it).
- * Always a VERIFIED identity: the gateway's, or — once the membership read
+ * Always a VERIFIED identity: the gateway's, or — once the Events access read
  * above has accepted the bearer — the bearer's own subject.
  */
 async function viewerUserId(c: Context): Promise<string> {
@@ -274,10 +300,12 @@ function supportView(
 } {
   const support = manager.getEventsSupport(serverId);
   const captured = manager.getCapturedEventsCapability(serverId);
+  const protocolVersion = manager.getNegotiatedProtocolVersion?.(serverId) ?? captured?.protocolVersion;
   return {
     support: {
       handshakeObserved: support.handshakeObserved,
       declared: support.declared,
+      ...(support.beta ? { beta: true } : {}),
       listChanged: support.listChanged,
       ...(support.capability ? { capability: support.capability } : {}),
       ...(support.source ? { source: support.source } : {}),
@@ -285,9 +313,7 @@ function supportView(
     ...(captured?.rawCapabilities
       ? { rawCapabilities: captured.rawCapabilities }
       : {}),
-    ...(captured?.protocolVersion
-      ? { protocolVersion: captured.protocolVersion }
-      : {}),
+    ...(protocolVersion ? { protocolVersion } : {}),
   };
 }
 
@@ -372,6 +398,12 @@ const slotStateSchema = z.object({
 
 const events = new Hono();
 
+events.post("/catalog-changes", async (c) => {
+  const rawBody = await readJsonBody<Record<string, unknown>>(c);
+  const { manager, body } = await createManualHostedConnection(c, rawBody, projectServerSchema);
+  return streamEventCatalogChanges(c, manager, body.serverId, () => manager.disconnectAllServers());
+});
+
 events.post("/list", async (c) =>
   withEphemeralConnection(c, eventsListSchema, async (manager, body) =>
     mapEventsErrors("events/list", async () => {
@@ -442,7 +474,7 @@ events.post("/viewer-token", async (c) =>
         "The events feed is not configured on this deployment.",
       );
     }
-    await assertProjectMember(c, body.projectId);
+    const access = await requireEventsAccess(c, body.projectId);
     const userId = await viewerUserId(c);
     const { inboxId } = await deps.backend().ensureInbox(body.projectId);
     // The token must carry the inbox's CURRENT epoch; a bumped epoch revokes
@@ -454,6 +486,7 @@ events.post("/viewer-token", async (c) =>
       userId,
       epoch,
       nowMs: deps.now(),
+      access,
     });
     const origin = getEventsInboxUrl();
     const response: EventsViewerTokenResponse = {
@@ -472,7 +505,7 @@ events.post("/simulate", async (c) =>
   handleRoute(c, async () => {
     const body = parseWithSchema(simulateSchema, await readJsonBody(c));
     requireEventsPlane();
-    await assertProjectMember(c, body.projectId);
+    await requireEventsAccess(c, body.projectId);
     const row = await projectSubscription(body.projectId, body.subscriptionId);
     await deps.authorizeSimulation(c, String(row._id));
     if (row.desiredState === "removed") {
@@ -511,8 +544,12 @@ events.post("/slot-state", async (c) =>
   handleRoute(c, async () => {
     const body = parseWithSchema(slotStateSchema, await readJsonBody(c));
     requireEventsPlane();
-    await assertProjectMember(c, body.projectId);
-    const row = await projectSubscription(body.projectId, body.subscriptionId);
+    await requireEventsAccess(c, body.projectId);
+    const row = await visibleSlotSubscription(
+      c,
+      body.projectId,
+      body.subscriptionId,
+    );
     if (!row.inboxId || !row.slotId) {
       throw new WebRouteError(
         404,

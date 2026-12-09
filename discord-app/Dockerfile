@@ -1,23 +1,12 @@
 FROM node:24-alpine
-# The base image's npm bundles dependencies that are behind their upstream
-# security fixes: npm 11.21.0 carries the patched tar and ip-address, and the
-# pinned overlays cover the two packages no npm release has caught up on.
-# Same rationale as mcpjam-inspector/Dockerfile — delete once the node:24
-# image bundles an npm whose own copies have caught up. The first command
-# fails the build once the base npm reaches the pin, so that moment cannot
-# pass unnoticed.
-RUN node -e 'const d="/usr/local/lib/node_modules/npm",v=require(d+"/package.json").version;if(require(d+"/node_modules/semver").gte(v,"11.21.0")){console.error("base npm "+v+" is at or past the npm@11.21.0 pin: re-evaluate the npm pin and the brace-expansion/undici overlays");process.exit(1)}' \
-  && npm install -g npm@11.21.0 --no-audit --no-fund \
-  && cd /tmp \
-  && npm pack brace-expansion@5.0.12 undici@6.29.0 --loglevel=error \
-  && tar -xzf brace-expansion-5.0.12.tgz \
-  && rm -rf /usr/local/lib/node_modules/npm/node_modules/brace-expansion \
-  && mv package /usr/local/lib/node_modules/npm/node_modules/brace-expansion \
-  && tar -xzf undici-6.29.0.tgz \
-  && rm -rf /usr/local/lib/node_modules/npm/node_modules/undici \
-  && mv package /usr/local/lib/node_modules/npm/node_modules/undici \
-  && rm /tmp/brace-expansion-5.0.12.tgz /tmp/undici-6.29.0.tgz \
-  && npm cache clean --force
+# node:24-alpine is a floating tag. Since Node 24.23.0 it ships npm 11.21.3,
+# whose bundled copies have caught up: the tar and ip-address fixes the old
+# npm@11.21.0 pin was for, plus brace-expansion 5.0.12 and undici 6.29.1 (the
+# old overlays installed 5.0.12 and 6.29.0). So this image no longer pins npm
+# or overlays anything; mcpjam-inspector/Dockerfile still does, because its
+# NODE_VERSION pin ships an older npm. The check fails the build if the tag
+# ever resolves to an npm older than 11.21.2, the first with those copies.
+RUN node -e 'const d="/usr/local/lib/node_modules/npm",v=require(d+"/package.json").version;if(require(d+"/node_modules/semver").lt(v,"11.21.2")){console.error("base npm "+v+" is older than 11.21.2, the first npm that bundles patched brace-expansion and undici: pin a newer npm in this step");process.exit(1)}'
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY sdk/package.json sdk/
@@ -36,6 +25,7 @@ COPY surface-core/package.json surface-core/
 COPY discord-app/package.json discord-app/
 COPY evaluators/package.json ./evaluators/package.json
 COPY vitest/package.json ./vitest/package.json
+COPY python/package.json ./python/package.json
 
 RUN npm ci --legacy-peer-deps --workspace @mcpjam/discord-app --include-workspace-root --omit=dev
 COPY surface-core surface-core

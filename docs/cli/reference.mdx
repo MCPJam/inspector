@@ -477,7 +477,7 @@ mode will dial a link-local or cloud-metadata address.
 | `--log-filter-tool <name>` | No | `--log-probe-tool` | Tool the log level advice calls instead of `--log-probe-tool`. It must write logs and be safe to call |
 | `--log-filter-args <json>` | No | `{}` | Arguments for `--log-filter-tool`, as a JSON object |
 | `--log-filter-level <level>` | No | `warning` | Log level the advice asks `--log-filter-tool` for |
-| `--input-required-tool <name>` | No | | Tool that asks the client for input and is safe to call. Lets the 2026-07-28 undeclared capability check run |
+| `--input-required-tool <name>` | No | | Tool that asks the client for input and is safe to call. Lets the 2026-07-28 checks that need a tool asking for input run (undeclared capability, input request kinds, server asks inside its answer, input request keys are unique) |
 | `--input-required-args <json>` | No | `{}` | Arguments for `--input-required-tool`, as a JSON object |
 | `--reporter <reporter>` | No | | `json-summary` or `junit-xml` CI report output |
 
@@ -2382,9 +2382,11 @@ iterations. Ten cases, nine always passing and one always failing, passes a 90%
 suite-wide bar and fails a 0.9 per-case one, so dividing a percentage by 100
 moves the bar for every suite with more than one case.
 
-The iteration flags differ the same way: `--min-iterations` RAISES a case's own
-count and `--iterations` REPLACES it, so a case configured for 7 runs 7 times
-under a floor of 3 and 3 times under a default of 3.
+The iteration flags differ the same way: `--min-iterations` is a floor that
+RAISES a case's own count, and `--iterations` is a default that applies only to
+cases that set no count of their own. A case set to 2 runs 3 times under a
+minimum of 3, and 2 times under a default of 3. A case set to 7 runs 7 times
+under either rule.
 
 Passing both flags of a pair is a usage error. The CLI and MCP read the suite's
 criterion first and refuse iteration fields that the suite does not use.

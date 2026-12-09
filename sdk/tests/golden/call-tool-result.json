@@ -1,0 +1,275 @@
+{
+  "source": "isCallToolResult in sdk/src/mcp-client-manager/result-guards.ts",
+  "cases": [
+    {
+      "name": "text content",
+      "input": {
+        "content": [
+          {
+            "type": "text",
+            "text": "hi"
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "empty content",
+      "input": {
+        "content": []
+      },
+      "output": true
+    },
+    {
+      "name": "error result",
+      "input": {
+        "content": [
+          {
+            "type": "text",
+            "text": "boom"
+          }
+        ],
+        "isError": true
+      },
+      "output": true
+    },
+    {
+      "name": "structured content",
+      "input": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{}"
+          }
+        ],
+        "structuredContent": {
+          "a": 1
+        }
+      },
+      "output": true
+    },
+    {
+      "name": "image",
+      "input": {
+        "content": [
+          {
+            "type": "image",
+            "data": "aGk=",
+            "mimeType": "image/png"
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "audio without a mime type",
+      "input": {
+        "content": [
+          {
+            "type": "audio",
+            "data": "aGk="
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "embedded text resource",
+      "input": {
+        "content": [
+          {
+            "type": "resource",
+            "resource": {
+              "uri": "memo://a",
+              "text": "a"
+            }
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "embedded blob resource",
+      "input": {
+        "content": [
+          {
+            "type": "resource",
+            "resource": {
+              "uri": "memo://a",
+              "blob": "YQ=="
+            }
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "embedded resource with only _meta",
+      "input": {
+        "content": [
+          {
+            "type": "resource",
+            "resource": {
+              "uri": "memo://a",
+              "_meta": {}
+            }
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "embedded resource without a uri",
+      "input": {
+        "content": [
+          {
+            "type": "resource",
+            "resource": {
+              "text": "a"
+            }
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "embedded resource as an array",
+      "input": {
+        "content": [
+          {
+            "type": "resource",
+            "resource": [
+              "memo://a"
+            ]
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "minimal resource link",
+      "input": {
+        "content": [
+          {
+            "type": "resource_link",
+            "uri": "memo://a"
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "resource link with a numeric name",
+      "input": {
+        "content": [
+          {
+            "type": "resource_link",
+            "uri": "memo://a",
+            "name": 3
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "resource link with a null description",
+      "input": {
+        "content": [
+          {
+            "type": "resource_link",
+            "uri": "memo://a",
+            "description": null
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "resource link with array _meta",
+      "input": {
+        "content": [
+          {
+            "type": "resource_link",
+            "uri": "memo://a",
+            "_meta": []
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "resource link with string _meta",
+      "input": {
+        "content": [
+          {
+            "type": "resource_link",
+            "uri": "memo://a",
+            "_meta": "x"
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "unknown block type",
+      "input": {
+        "content": [
+          {
+            "type": "video",
+            "url": "x"
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "block that isn't an object",
+      "input": {
+        "content": [
+          "hi"
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "content that isn't a list",
+      "input": {
+        "content": {
+          "type": "text",
+          "text": "hi"
+        }
+      },
+      "output": false
+    },
+    {
+      "name": "task envelope",
+      "input": {
+        "task": {
+          "taskId": "t1",
+          "status": "working"
+        }
+      },
+      "output": false
+    },
+    {
+      "name": "null",
+      "input": null,
+      "output": false
+    },
+    {
+      "name": "a list",
+      "input": [
+        {
+          "type": "text",
+          "text": "hi"
+        }
+      ],
+      "output": false
+    },
+    {
+      "name": "a string",
+      "input": "hi",
+      "output": false
+    }
+  ]
+}

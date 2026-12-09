@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { JsonEditorEdit } from "./json-editor-edit";
 import { JsonTreeView } from "./json-tree-view";
+import type { JsonSearchMatch } from "./types";
 
 interface JsonEditorViewProps {
   value: unknown;
@@ -8,6 +9,7 @@ interface JsonEditorViewProps {
   height?: string | number;
   maxHeight?: string | number;
   showLineNumbers?: boolean;
+  searchMatches?: ReadonlyArray<JsonSearchMatch>;
   collapseStringsAfterLength?: number;
   wrapLongLinesInView?: boolean;
   collapsible?: boolean;
@@ -22,6 +24,7 @@ export function JsonEditorView({
   height,
   maxHeight,
   showLineNumbers = true,
+  searchMatches,
   collapseStringsAfterLength,
   wrapLongLinesInView = true,
   collapsible = false,
@@ -65,6 +68,7 @@ export function JsonEditorView({
       height={height ?? "100%"}
       maxHeight={maxHeight}
       showLineNumbers={showLineNumbers}
+      searchMatches={searchMatches}
       collapseStringsAfterLength={collapseStringsAfterLength}
       wrapLongLinesInView={wrapLongLinesInView}
     />

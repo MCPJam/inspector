@@ -369,6 +369,14 @@ export const DECISION_SUMMARY_FALLBACK_NEXT_ACTION =
   "inspect the case trace; no failure category was recorded";
 
 /**
+ * The action for a `left_recording` iteration: it failed after the run met a
+ * question or approval its recorded script didn't cover, so the case, not the
+ * server, is what to look at first.
+ */
+export const DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION =
+  "the run left its recording before it failed; find where in the case trace, then record the case again or add the reply or approval rule it was missing";
+
+/**
  * The action when the recorded verdict and the measured chain DISAGREE.
  *
  * A narrower, and therefore more useful, statement than the fallback above:
@@ -407,7 +415,7 @@ export const DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION =
  *
  * Derived from the schema's inferred type rather than hand-listed, so the map
  * below is total over what the CONTRACT declares. A hand list would let the
- * schema gain a fifteenth key while this file still compiled, printing the new
+ * schema gain a new key while this file still compiled, printing the new
  * wire spelling raw at the one reader that renders it.
  */
 export type EvalStageCoverageDetailKey = keyof EvalStageCoverageDetail;
@@ -416,7 +424,7 @@ export type EvalStageCoverageDetailKey = keyof EvalStageCoverageDetail;
  * The FINE-GRAINED reason a trial was excluded from a run's analytics.
  *
  * The coarse six (`EvalStageExclusions`) answer "which denominator lost this
- * trial"; these fourteen answer "and what actually happened to it", which is
+ * trial"; these fifteen answer "and what actually happened to it", which is
  * the difference between two operator actions. `chainUnverified` — a stored
  * derivation that did not validate — and `chainVersionAhead` — a producer
  * newer than this reader — both land in the coarse `integrity`/`version`
@@ -438,6 +446,8 @@ export const EXCLUDED_TRIAL_DETAIL_LABELS = Object.freeze({
   setupFailed: "its environment was never prepared, so the test never began",
   timedOut: "timed out",
   executionFailed: "failed to execute",
+  leftRecording:
+    "left the recording: the journey changed; update the recording",
   evaluatorError:
     "the evaluator itself failed, so it says nothing about the server",
   // chain integrity — the derivation could not be believed
@@ -605,6 +615,7 @@ export const SWARM_FINDING_BASIS_LABELS = Object.freeze({
 } satisfies Record<SwarmFindingBasis, string>);
 /** What was recorded, in the words a reader of the wave would use. */
 export const SWARM_FINDING_SIGNAL_LABELS = Object.freeze({
+  approvalUnanswered: "No one could approve a tool call",
   outputTruncated: "Reply cut off",
   hallucinatedTool: "Called a tool that does not exist",
   toolErrored: "A tool errored",

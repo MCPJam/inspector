@@ -6,6 +6,7 @@
  * directory's severity, and how far the evidence still holds. An unsure model
  * answer reads as a likely flag, never as a blocker.
  */
+import { ReadinessFixPrompt } from "./ReadinessFixPrompt";
 import type { ReactNode } from "react";
 import type { PlacedFinding } from "@mcpjam/sdk/browser";
 import { Badge } from "@mcpjam/design-system/badge";
@@ -121,6 +122,7 @@ export function CheckResult({ entry }: { entry: PlacedFinding }) {
       </p>
       {detail ? <p className="mt-1">{detail}</p> : null}
       <EvidenceNote entry={entry} />
+      <ReadinessFixPrompt entry={entry} />
     </li>
   );
 }

@@ -1,177 +1,94 @@
 ---
 title: "Projects"
-description: "Group your MCP servers into projects, with the ability to share them with your team"
+description: "Create, switch, share, and manage Inspector projects."
 icon: "folder"
 ---
 
-Each project saves its own set of MCP servers. Switch between projects with one click, connect multiple servers in each, and share any project with teammates so everyone works with the same configuration.
+A project groups a team's MCP servers, eval suites, and sessions in one place. Start with one shared project when the same team uses the same setup; split when ownership or environment configuration differs—for example, Payments—Development, Payments—Staging, and Support—Development. See [Plan your project structure](#plan-your-project-structure) for a quick guide.
 
-## Key Features
+## Create a project
 
-- **Multiple Servers** - Connect to several MCP servers within a single project
-- **Save Your Setup** - Store all your server configurations in one place
-- **Share Instantly** - Invite team members via email to access the same project
-- **Real-Time Sync** - Changes update automatically for all project members
-- **Switch Contexts** - Jump between different project setups with one click
+1. Open the organization and project switcher at the top of the sidebar.
 
-## Getting Started
+   <Frame caption="The green outline marks the closed organization and project switcher; the yellow arrow points to its chevron.">
+     <img src="/images/inspector/projects/v1/project-switcher-closed.png" alt="Inspector sidebar with the closed organization and project switcher showing the seeded organization and Default project." />
+   </Frame>
 
-The combined org and project switcher sits at the top of the sidebar. The trigger shows your active **organization** in bold on the first line and the active **project** beneath it.
+2. Select **Create project**.
+3. Enter a name, choose an organization, and select **Create**. Inspector opens the new project.
 
-1. **Click the switcher** at the top of the sidebar to open the context menu
-2. **Create a project** - Click **Create project** at the bottom of the list, give it a name, and choose which organization it belongs to
-3. **Add your servers** - Configure your MCP servers in the Connect tab
-4. **Auto-connect** - The **Auto-connect** switch in the Connect tab header (on by default) connects every project server for you in the Playground and debugger tabs. It is a personal setting for your browser. Anyone can flip it, and it does not change the project
-5. **Share with your team** - Click the share button and invite collaborators
+<Frame caption="Green outlines mark the project name and organization fields. The yellow arrow points to Create.">
+  <img src="/images/inspector/projects/v1/create-project-dialog.png" alt="Create project dialog with a name field, organization selector, and Create button." />
+</Frame>
 
-<Info>
-When you switch projects, all servers disconnect automatically to give you a clean slate.
-</Info>
+## Add servers and try them
 
-## Switching Organizations
+Open **Connect** and select **Add Server** to add an MCP server to the project. See [Connect to servers](/inspector/connecting-servers), then use the [Playground](/inspector/playground) to try it.
 
-Opening the switcher lands on the **projects view** for your active organization. The organization name appears as a header row at the top of the list.
+## Switch projects
 
-- **Drill into the org list**: click the organization header row to replace the projects view with a list of all your organizations. Click any row to switch to that organization; the URL updates to a project in the new org and the sidebar reloads with its projects.
-- **Back**: click the **Organizations** back header to return to the projects view without switching.
-- **New organization**: appears at the bottom of the org list when you can create another.
-- Organization settings are accessed through **Settings › Organization**, not from the switcher.
+Open the same switcher and select a project. To switch organizations, select the organization heading, then choose an organization.
 
-If you were invited to a paid-seat organization but the seat hasn't been paid for yet, that organization appears greyed out in the list with a **Seat not paid yet** tooltip. You cannot open it until the org owner completes payment for your seat.
+<Frame caption="The green outline marks the project rows and Create project action. The yellow arrow points to the selected project.">
+  <img src="/images/inspector/projects/v1/project-switcher.png" alt="Organization and project switcher with projects listed and the Create project action." />
+</Frame>
 
-<Info>
-After completing an OAuth flow, you are returned to the organization you were in when the flow started, so you never land on the wrong organization after authenticating.
-</Info>
+<span id="sharing-projects" />
+## Share a project
 
-## Creating and deleting projects
+To invite or manage members, sign in and use an account with permission to manage this project's members.
 
-### Creating a project
+1. Open the project's settings from the switcher.
+2. Under **Project**, select **Members & sharing**.
+3. Enter a teammate's email and select **Invite**.
 
-Click **Create project** at the bottom of the switcher's projects view. A dialog opens with:
+Invitees sign in with the email address you invited. Once signed in, the project appears in their project list. Use **Members & sharing** to change roles or remove members when those actions are available to your account. Members share the project's server configuration; **Auto-connect** stays personal to each browser.
 
-- **Name**: prefilled with a free name (e.g. "Project 3"). Edit it before confirming.
-- **Organization**: a dropdown to choose which organization the project belongs to. Organizations where you don't have permission to create projects, or where your seat is still pending, are not shown.
+<Frame caption="Green outlines mark the invite email field and Invite button. The yellow arrow points to Invite.">
+  <img src="/images/inspector/projects/v1/share-project.png" alt="Members & Sharing settings with an email invite field, role selector, Invite button, and access list." />
+</Frame>
 
-Click **Create** (or press Enter) to create the project and switch to it automatically.
+<Accordion title="Saved credentials and server changes">
 
-### Deleting a project
+- **Saved values**
+  - Stdio environment variables and custom HTTP headers are encrypted and masked in the server editor.
+  - Use the eye control to reveal a value; saving without revealing or editing a section retains its existing value.
+- **Destination changes**
+  - Changing an HTTP server's origin (scheme, host, or port) clears saved credentials; changing only its path does not.
+  - Changing a stdio command or its arguments clears saved environment variables. Inspector warns before clearing values; review the warning before saving.
+- **Authentication changes**
+  - Reveal the relevant saved header rows first. The editor blocks an auth change that would overwrite hidden headers.
+- **Destination history**
+  - Records who changed a server's destination and whether credentials were cleared.
 
-Hover over any project row in the switcher to reveal the **trash icon**. Clicking it opens a confirmation dialog showing the project name. Click **Delete** to confirm. This removes the project and all its servers permanently.
+</Accordion>
 
-<Warning>
-Deleting a project is irreversible. All servers, sessions, and eval suites in the project are removed.
-</Warning>
+## Plan your project structure
 
-## Credits
+- **Start shared.** Keep one project's servers, evals, and sessions together when the same team owns the same setup.
+- **Split by team when ownership differs.** Separate projects when teams manage different server sets, evals, or membership.
+- **Split by environment when configuration differs.** Separate development, staging, or production when endpoints, credentials, or test work differ; avoid empty projects for every possibility.
+- **Example.** `Payments—Development` and `Payments—Staging` separate endpoint and test work for the same team. `Support—Development` separates Support's owners and server/eval set. Add a shared project only when both teams need the same useful server/eval setup.
 
-A **See credits** row in the sidebar footer shows your organization's credit usage. Clicking it opens the organization billing page where you can see the full breakdown, your plan, and reset timing. The row is only visible when you are signed in and belong to an organization. When your credit balance drops to 10% or below, the meter turns red and a **Low credits** label appears next to it.
+<Frame caption="Example project boundaries follow team ownership and environment setup. Member roles are suggestions; the access note below describes Inspector behavior.">
+  <img className="block dark:hidden" src="/images/inspector/projects/v1/projects-team-setup-light.svg" alt="Example project structure: Payments Development and Staging are separate because endpoints and test work differ; Support Development is separate because ownership and server/eval sets differ. Example members are assigned Admin and Editor roles." width="760" />
+  <img className="hidden dark:block" src="/images/inspector/projects/v1/projects-team-setup-dark.svg" alt="Example project structure: Payments Development and Staging are separate because endpoints and test work differ; Support Development is separate because ownership and server/eval sets differ. Example members are assigned Admin and Editor roles." width="760" />
+</Frame>
 
-<iframe
-  className="w-full aspect-video rounded-xl"
-  src="https://www.youtube.com/embed/p27gp_OuyMA"
-  title="Projects demo"
-  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-  allowFullScreen
-></iframe>
+<Accordion title="Project access in Inspector">
 
-## Leaving an organization
+- **Organization Owners/Admins** can access every project.
+- **Organization members** can access organization-wide projects; non-admin members need an explicit grant for private projects.
+- **Guests** need an explicit grant for either visibility setting.
+- **Project Admins** can manage members and settings; Editors can edit servers.
+- Project names alone do not restrict access.
 
-If you are a member (not an owner or admin) of an organization, you will see an **Access restricted** screen when you open the organization settings. From that screen you can leave the organization:
+</Accordion>
 
-1. Click **Leave organization** below the "Go to Servers" button.
-2. Confirm in the dialog that appears.
+## Update or delete a project
 
-You will lose access to the organization immediately and be redirected to the Servers page. To rejoin, you need to be re-invited by an admin or owner.
-
-<Note>
-Owners cannot leave an organization. Transfer ownership or delete the organization instead.
-</Note>
-## Sharing Projects
-
-Project sharing lets your entire team work with the same servers. Set up your project once, invite your team by email, and everyone gets access to the same servers with the same configurations instantly.
-
-### What Gets Shared
-
-Members get access to every server in the project with the same configuration. Per-server overrides (headers, timeout, protocol version) set from the Servers tab apply across every host in the project. Auto-connect is not shared: each member decides for their own browser whether servers connect automatically.
-
-<Note>
-For security, authorization headers and OAuth tokens are never shared. Each team member authenticates with their own credentials when connecting to servers that require authentication.
-</Note>
-
-## Secret storage for env vars and headers
-
-When you save a server that has **environment variables** (stdio) or **custom HTTP headers**, those values are stored as encrypted secrets. The next time you open the server's edit form, each row shows its name with the value masked behind a fixed placeholder.
-
-### Viewing a saved value
-
-Click the **eye icon** on a row to reveal that row's value. The eye toggles the value back to masked when you click it again. Only the row you click is uncovered. Other rows stay masked.
-
-When you first expand the Environment Variables or Connection overrides section on a saved server, the inspector fetches the variable and header names so each row can show which keys are configured. No values are fetched at that point; a value only travels to the browser when you click its eye.
+Open project settings from the switcher. Choose **General** to change the name, description, or icon. To remove the project, use **Delete project** in **Danger zone** and confirm.
 
 <Warning>
-If you want to change the **authentication type** (for example, switching from Bearer Token to a different method) on an HTTP server that has hidden headers, you must reveal the relevant header rows first. Saving an auth change without revealing will show a validation error to prevent accidentally overwriting hidden headers.
+Deleting a project permanently removes its servers, sessions, and eval suites. This action cannot be undone.
 </Warning>
-
-### How updates work
-
-- **Env vars**: Any edit to the env vars section (add, remove, or change a value) replaces the stored secret with the new set of values on save.
-- **Custom headers**: Any edit to headers or the authentication type replaces the stored headers secret on save.
-- If you save without revealing or editing a secret section, the existing stored secret is left unchanged.
-
-### Changing a server's destination
-
-Two edits cause the backend to clear a server's stored credentials: changing an HTTP server's **origin**, or changing a stdio server's **command**.
-
-**HTTP servers: origin changes**
-
-Editing the path portion of a server's URL (for example, `/mcp` to `/mcp/v2`) keeps all saved credentials intact.
-
-Changing the **origin** (the scheme, host, or port) clears every credential saved against that server: request headers, environment variables, the bearer token, and any OAuth access token, refresh token, and client secret. The edit form warns you before this happens and names both the old and new origin. You must check the acknowledgement box before Save becomes available.
-
-**Stdio servers: command changes**
-
-Changing the **command** (or its arguments) on a stdio server that has stored environment variables clears those variables. The edit form warns you before this happens and shows both the old and new invocation. You must check the acknowledgement box before Save becomes available.
-
-**Both cases**
-
-The warning applies to credentials that other project members may have added and that you may not be able to see. After the save, each member who had credentials saved for that server needs to re-enter them.
-
-### Destination history
-
-The server detail panel includes a **Destination history** section that shows every time the server's destination was changed, who made the change, and whether saved credentials were cleared as a result. This covers HTTP origin changes, stdio command swaps, and switches between transport types. It is visible to all project members regardless of plan, so anyone whose credentials were removed can see what happened and who made the edit.
-
-### Real-Time Sync
-
-Changes sync instantly between all project members. New servers and configuration changes update automatically for everyone.
-
-### How to Share a Project
-
-1. **Sign in** - Sharing requires authentication
-2. **Click the member avatars** in the header (or the share button)
-3. **Enter an email address** of the person you want to invite
-4. **Click "Invite"** to send the invitation
-
-Once they sign in with that email address, the shared project will appear in their project list.
-
-### Managing Members
-
-If you created the project, you can remove any member by clicking the X next to their name.
-
-If you're not the creator, you can leave the project at any time. The creator can also remove you from the project.
-
-## Project Settings
-
-Open **Project Settings** (gear icon in the header) to manage project-level configuration.
-
-### Default host config
-
-The **Default Host Config** section sets the seed configuration applied to new scenarios, eval suites, and direct chat tabs when they are created. It controls the default model, system prompt, temperature, tool approval, connection settings, capabilities, and host context for anything new in the project.
-
-Editing the default host config does **not** change existing scenarios or eval suites. Each owns its own config once created.
-
-The editor is only visible when you are signed in and have a saved project. Members without manage permissions see the editor in read-only mode.
-
-## What's Next
-
-- **[Servers](/inspector/connecting-servers)** - Configure MCP servers to add to your projects
-- **[Playground](/inspector/playground)** - Chat with the servers in your project across frontier models

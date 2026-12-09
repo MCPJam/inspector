@@ -6,22 +6,36 @@
  * other-run list. Compare is a picker ({@link EvaluateRunCompare}) that then
  * uses the existing `compareToRunId` route / RunDiffView.
  */
+import { EvalsRunInCi } from "@/components/ci-cd/evals-run-in-ci";
 import {
   createContext,
   useContext,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
+import { UncertainWritesLine } from "./uncertain-writes-notice";
+import { uncertainWriteToolNames } from "@/shared/eval-uncertain-writes";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
 import { launchRuns } from "./run-results-matrix-model";
+import {
+  NO_QUEUE,
+  concurrencyLimitLine,
+  queueCountsLabel,
+  runConcurrencyLimit,
+  runQueueCounts,
+  sumQueueCounts,
+  type QueueCounts,
+} from "./run-queue-model";
 import { RunServerGroups } from "./run-server-groups";
 import { cancellableRunIds, runClientIdentity } from "../evals/helpers";
 import {
   ArrowUpRight,
   Copy,
+  FileText,
   Loader2,
   Play,
   Square,
@@ -30,6 +44,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -44,10 +60,13 @@ import type {
   EvalSuiteRunListItem,
 } from "../evals/types";
 import { EvaluateRunCompare } from "./evaluate-run-compare";
+import { ReviewView } from "../review/review-view";
+import { RunPageTabs } from "../review/run-page-tabs";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { resolveHostLogo } from "@/lib/host-logo";
 import { modelsFromRun } from "./run-launch-context";
-import { RunAccountFacts } from "./run-account-facts";
+import { RunAccountFacts, launchAccounts } from "./run-account-facts";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
 import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preferences-provider";
 import {
@@ -117,9 +136,13 @@ export function EvaluateRunPage({
   onCancelRun,
   cancellingRunId = null,
   onExport,
+  onShareReport,
   iterations,
   launchReview,
   suiteName,
+  view,
+  onViewChange,
+  ciTarget,
   children,
 }: {
   run: EvalSuiteRun;
@@ -137,15 +160,26 @@ export function EvaluateRunPage({
   onCancelRun?: (runIds: readonly string[]) => void;
   cancellingRunId?: string | null;
   onExport?: () => void;
+  onShareReport?: (trigger: HTMLButtonElement | null) => void;
   /** Used to recover the model when the list projection omitted effectiveModelId. */
   iterations?: readonly EvalIteration[];
   launchReview?: Omit<SuiteRunReviewProps, "onClose">;
   /** Names the run in the heading. Omitted where the suite is not in scope. */
   suiteName?: string;
+  /** The selected tab, from the URL. Absent means Results. */
+  view?: "review";
+  /** Switches the tab by changing the URL. Without it the tab row is hidden. */
+  onViewChange?: (view: "review" | undefined) => void;
+  /** Offers Run in CI/CD for this suite. Absent outside a project. */
+  ciTarget?: { projectId: string; suiteId: string };
   children: ReactNode;
 }) {
+  const reviewTab =
+    useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
   const [comparing, setComparing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const runActionsTrigger = useRef<HTMLButtonElement>(null);
+  const openingShareReport = useRef(false);
   useEffect(() => {
     setReviewing(false);
   }, [run._id]);
@@ -157,6 +191,13 @@ export function EvaluateRunPage({
     relatedRuns ?? otherRuns,
   );
   const scope = runScopeSummary(targets, iterations);
+  const targetIds = new Set<string>(targets.map((target) => target._id));
+  const uncertainWrites = uncertainWriteToolNames(
+    iterations?.filter((row) => row.suiteRunId && targetIds.has(row.suiteRunId)),
+  );
+  // Read off the selected run's full snapshot: list rows for the other
+  // clients do not carry it, and every run of a Run all froze the same limit.
+  const concurrencyLimit = runConcurrencyLimit(run);
   const cancellableIds = cancellableRunIds(targets);
   const canCancel = Boolean(onCancelRun) && cancellableIds.length > 0;
   // Spinner only. The DISABLED state is the wider `cancellingRunId !== null`:
@@ -167,7 +208,8 @@ export function EvaluateRunPage({
     useState<EvaluateRunPageHeaderActions | null>(null);
   const [, setHeaderVerdict] = useState<HeaderVerdict | null>(null);
   const canCompare = otherRuns.length >= 1;
-  const accountsEnabled = useEvalAccountSelectionEnabled();
+  const showRanAs =
+    useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
 
   return (
     <HeaderActionsContext.Provider value={setHeaderActions}>
@@ -194,6 +236,14 @@ export function EvaluateRunPage({
                   iterations={iterations}
                 />
               </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                {showRanAs ? <RunAccountFacts runs={targets} /> : null}
+                <RunServerGroups
+                  targets={targets}
+                  hostNamesById={hostNamesById}
+                  lead={showRanAs ? "on" : undefined}
+                />
+              </div>
               {scope ? (
                 <p
                   className="text-[12.5px] text-muted-foreground"
@@ -202,11 +252,15 @@ export function EvaluateRunPage({
                   {scope}
                 </p>
               ) : null}
-              <RunServerGroups
-                targets={targets}
-                hostNamesById={hostNamesById}
-              />
-              {accountsEnabled ? <RunAccountFacts runs={targets} /> : null}
+              {concurrencyLimit !== null ? (
+                <p
+                  className="text-[12.5px] text-muted-foreground"
+                  data-testid="evaluate-run-concurrency"
+                >
+                  {concurrencyLimitLine(concurrencyLimit, targets.length)}
+                </p>
+              ) : null}
+              <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               {SHOW_EXPORT_REPORT && onExport && (
@@ -222,7 +276,7 @@ export function EvaluateRunPage({
               )}
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 disabled={!canCompare}
                 title={
@@ -236,6 +290,32 @@ export function EvaluateRunPage({
                 <TrendingUp className="size-3.5" aria-hidden />
                 Compare runs
               </Button>
+              <ProjectLinkShareButton
+                target={{
+                  projectId: run.projectId ?? launchReview?.projectId,
+                  resourceType: "eval run",
+                  resourceName: [
+                    suiteName,
+                    run.runNumber
+                      ? `Run #${run.runNumber}`
+                      : `Run ${formatRunId(run._id)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  path: buildEvaluatePath({
+                    type: "run-detail",
+                    suiteId: run.suiteId,
+                    runId: run._id,
+                  }),
+                }}
+              />
+              {ciTarget ? (
+                <EvalsRunInCi
+                  projectId={ciTarget.projectId}
+                  suiteId={ciTarget.suiteId}
+                  testId="evaluate-run-ci"
+                />
+              ) : null}
               {canCancel ? (
                 // The primary slot, not a button beside it: while the run is
                 // going, stopping it is the only action of that weight — and
@@ -270,11 +350,13 @@ export function EvaluateRunPage({
                   Run again
                 </Button>
               ) : null}
-              {(headerActions?.onImprove ||
+              {(onShareReport ||
+                headerActions?.onImprove ||
                 headerActions?.onOpenFailingTrace) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
+                      ref={runActionsTrigger}
                       variant="ghost"
                       size="icon"
                       className="size-8"
@@ -283,8 +365,25 @@ export function EvaluateRunPage({
                       <MoreHorizontal className="size-4" aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {headerActions.onImprove && (
+                  <DropdownMenuContent
+                    align="end"
+                    onCloseAutoFocus={(event) => {
+                      if (!openingShareReport.current) return;
+                      openingShareReport.current = false;
+                      event.preventDefault();
+                      onShareReport?.(runActionsTrigger.current);
+                    }}
+                  >
+                    {onShareReport && (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          openingShareReport.current = true;
+                        }}
+                      >
+                        <FileText aria-hidden /> Share report
+                      </DropdownMenuItem>
+                    )}
+                    {headerActions?.onImprove && (
                       <DropdownMenuItem
                         onSelect={headerActions.onImprove}
                         data-testid="run-verdict-improve"
@@ -292,7 +391,7 @@ export function EvaluateRunPage({
                         <Copy aria-hidden /> Prompt to improve
                       </DropdownMenuItem>
                     )}
-                    {headerActions.onOpenFailingTrace && (
+                    {headerActions?.onOpenFailingTrace && (
                       <DropdownMenuItem
                         onSelect={headerActions.onOpenFailingTrace}
                         data-testid="run-verdict-open-trace"
@@ -320,12 +419,31 @@ export function EvaluateRunPage({
                 onCancel={() => setComparing(false)}
               />
             ) : (
-              children
+              <>
+                {reviewTab ? (
+                  <RunPageTabs
+                    value={view === "review" ? "review" : "results"}
+                    onChange={(tab) =>
+                      onViewChange?.(tab === "review" ? "review" : undefined)
+                    }
+                  />
+                ) : null}
+                {reviewTab && view === "review" ? (
+                  <ReviewView
+                    runId={run._id}
+                    projectId={run.projectId}
+                    serverNames={run.configSnapshot?.environment?.servers}
+                  />
+                ) : (
+                  children
+                )}
+              </>
             )}
           </div>
           {reviewing && launchReview && (
             <SuiteRunReview
               {...launchReview}
+              uncertainWrites={uncertainWrites}
               onClose={() => setReviewing(false)}
             />
           )}
@@ -394,6 +512,8 @@ type PairingMark = {
   label: string;
   client: string;
   hostStyle?: string;
+  /** This run's running and queued cases; none once it has stopped. */
+  queue: QueueCounts;
 };
 
 function pairingModel(
@@ -431,6 +551,9 @@ function groupPairingsByDecision(
       label: `${client} · ${model}`,
       client,
       hostStyle: runClientIdentity(target).hostStyle,
+      queue: IN_FLIGHT_STATUSES.has(target.status)
+        ? runQueueCounts(target, iterations ?? [])
+        : NO_QUEUE,
     };
     const bucket = buckets.get(decision.tone);
     if (!bucket) {
@@ -514,15 +637,20 @@ function RunPairingDecisions({
             pairingPillClass(group.tone),
           )}
         >
-          <span data-testid="run-header-pairing-decision">
-            {pairingPillLabel(group.word, group.tone)}
+          <span data-testid="run-header-pairing-decision" role="status">
+            {/* Counted in cases across the Run all while any case runs or waits. */}
+            {queueCountsLabel(
+              sumQueueCounts(group.marks.map((mark) => mark.queue)),
+            ) ?? pairingPillLabel(group.word, group.tone)}
           </span>
           <span className="flex items-center -space-x-1.5">
             {group.marks.map((mark) => (
               <Tooltip key={mark.key}>
                 <TooltipTrigger asChild>
                   <span
-                    aria-label={mark.label}
+                    aria-label={[mark.label, queueCountsLabel(mark.queue)]
+                      .filter(Boolean)
+                      .join(", ")}
                     tabIndex={0}
                     className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-background"
                   >
@@ -538,6 +666,11 @@ function RunPairingDecisions({
                 </TooltipTrigger>
                 <TooltipContent variant="muted" aria-hidden="true">
                   {mark.label}
+                  {queueCountsLabel(mark.queue) ? (
+                    <span className="block">
+                      {queueCountsLabel(mark.queue)}
+                    </span>
+                  ) : null}
                 </TooltipContent>
               </Tooltip>
             ))}

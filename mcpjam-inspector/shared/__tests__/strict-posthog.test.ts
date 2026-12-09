@@ -4,6 +4,7 @@ import {
   telemetryRouteTemplate,
 } from "../strict-posthog";
 import { applyEventPolicy } from "../../server/routes/relay-privacy";
+import { relayPromptId } from "../../server/routes/relay-event-metadata";
 import {
   CONSERVATIVE_TELEMETRY_POLICY,
   FULL_TELEMETRY_POLICY,
@@ -31,6 +32,106 @@ const product = {
 };
 
 describe("strict PostHog reconstruction", () => {
+  it.each(["not_now", "superseded"])("joins Auto OAuth %s events across policies without forwarding caller data", (decisionValue) => {
+    const promptId = "00112233445566778899aabbccddeeff";
+    const properties = {
+      location: "auto_oauth_authorization_dialog",
+      prompt_id: promptId,
+      server_name: secret,
+      server_url: secret,
+    };
+    const shown = {
+      ...product,
+      event: "server_auto_oauth_prompt_shown",
+      properties,
+    };
+    const resolved = {
+      ...product,
+      event: "server_auto_oauth_prompt_resolved",
+      properties: { ...properties, decision: decisionValue },
+    };
+    const impression = applyEventPolicy(
+      shown,
+      CONSERVATIVE_TELEMETRY_POLICY,
+      null,
+    );
+    const decision = applyEventPolicy(resolved, FULL_TELEMETRY_POLICY, null);
+    const forwardedId = relayPromptId(promptId);
+
+    expect(forwardedId).toMatch(/^[0-9a-f]{32}$/);
+    expect(forwardedId).not.toBe(promptId);
+    expect(impression).toMatchObject({
+      event: shown.event,
+      properties: { location: properties.location, prompt_id: forwardedId },
+    });
+    expect(decision).toMatchObject({
+      event: resolved.event,
+      properties: { prompt_id: forwardedId, decision: decisionValue },
+    });
+    expect(JSON.stringify([impression, decision])).not.toContain("SENTINEL");
+    expect(
+      applyEventPolicy(
+        { ...shown, properties: { ...properties, prompt_id: secret } },
+        CONSERVATIVE_TELEMETRY_POLICY,
+        null,
+      ),
+    ).toBeNull();
+    expect(
+      applyEventPolicy(
+        { ...resolved, properties: { ...properties, decision: secret } },
+        FULL_TELEMETRY_POLICY,
+        null,
+      ),
+    ).toBeNull();
+  });
+
+  it.each([CONSERVATIVE_TELEMETRY_POLICY, FULL_TELEMETRY_POLICY])(
+    "forwards only the allowed webhook receiver fields under $content policy",
+    (policy) => {
+      const event = {
+        ...product,
+        event: "local_webhook_receiver_failed",
+        properties: {
+          ...product.properties,
+          receiver_kind: "custom",
+          failure_category: "callback_tls_error",
+          callback_url: secret,
+          server_id: secret,
+        },
+      };
+      const result = applyEventPolicy(event, policy, null);
+      expect(result).toEqual({
+        event: "local_webhook_receiver_failed",
+        timestamp: expect.any(String),
+        uuid: expect.any(String),
+        properties: {
+          token: expect.stringMatching(/^phc_/),
+          app_version: expect.any(String),
+          distinct_id: "strict",
+          $process_person_profile: false,
+          $geoip_disable: true,
+          receiver_kind: "custom",
+          failure_category: "callback_tls_error",
+        },
+      });
+      expect(
+        applyEventPolicy({
+          ...event,
+          properties: { ...event.properties, failure_category: secret },
+        }, policy, null),
+      ).toBeNull();
+      expect(
+        applyEventPolicy({
+          ...event,
+          event: "local_webhook_receiver_selected",
+        }, policy, null),
+      ).toMatchObject({
+        event: "local_webhook_receiver_selected",
+        properties: { receiver_kind: "custom" },
+      });
+    },
+  );
+
   it.each(["hosted", "self_hosted"])("retains closed launch-health outcomes through the strict relay for %s", (deployment) => {
     const event = {
       ...product,
@@ -197,6 +298,58 @@ describe("strict PostHog reconstruction", () => {
         "full",
       ),
     ).toBeNull();
+  });
+});
+
+describe("strict startup events", () => {
+  it("counts a startup that has no actor yet, with closed fields only", () => {
+    const result = rebuildStrictPostHogEvent({
+      event: "app_startup_blocked",
+      properties: {
+        location: "app",
+        platform: "win",
+        deployment: "self_hosted",
+        stage: "app_load/session_refresh_failed",
+        trigger: "failure",
+        elapsed_ms: 21_400,
+        user_agent: secret,
+      },
+    });
+    expect(result).toEqual({
+      event: "app_startup_blocked",
+      properties: expect.objectContaining({
+        distinct_id: "strict",
+        $process_person_profile: false,
+        location: "app",
+        platform: "win",
+        deployment: "self_hosted",
+        stage: "app_load/session_refresh_failed",
+        trigger: "failure",
+        elapsed_ms: 21_400,
+      }),
+    });
+    expect(JSON.stringify(result)).not.toContain("SENTINEL");
+  });
+
+  it("drops a stage or trigger outside the catalog", () => {
+    const result = rebuildStrictPostHogEvent({
+      event: "app_startup_blocked",
+      properties: { stage: secret, trigger: secret, elapsed_ms: -1 },
+    });
+    expect(result?.properties).not.toHaveProperty("stage");
+    expect(result?.properties).not.toHaveProperty("trigger");
+    expect(result?.properties).not.toHaveProperty("elapsed_ms");
+  });
+
+  it("forwards app_startup_started", () => {
+    const result = rebuildStrictPostHogEvent({
+      event: "app_startup_started",
+      properties: { location: "app", platform: "web", deployment: "hosted" },
+    });
+    expect(result?.properties).toMatchObject({
+      platform: "web",
+      deployment: "hosted",
+    });
   });
 });
 

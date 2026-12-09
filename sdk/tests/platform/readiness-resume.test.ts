@@ -81,18 +81,10 @@ describe("resume_readiness_run", () => {
     });
   });
 
-  it("is available under either gate a run can start under", () => {
-    // A server's run starts under `conformance`, a submission's under
-    // `directory-readiness`; the backend checks which one this run needs.
-    expect(isOperationAvailable("resume_readiness_run", {})).toBe(false);
-    expect(
-      isOperationAvailable("resume_readiness_run", { conformance: true })
-    ).toBe(true);
-    expect(
-      isOperationAvailable("resume_readiness_run", {
-        "directory-readiness": true,
-      })
-    ).toBe(true);
+  it("is listed for everyone: only a submission's run is gated", () => {
+    // A server's readiness run has no rollout gate. The backend refuses
+    // resuming a submission's run where directory readiness is off.
+    expect(isOperationAvailable("resume_readiness_run", {})).toBe(true);
   });
 });
 

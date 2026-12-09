@@ -1,4 +1,5 @@
 import type { ModelMessage } from "ai";
+import { TOOL_POLICY_BLOCK_MARKER } from "../src/contract/tool-policy";
 import {
   appendDedupedModelMessages,
   createEvalSpanIntegration,
@@ -71,6 +72,84 @@ describe("patchEvalSpansMessageRangesFromSteps", () => {
     ]);
     expect(step?.messageStartIndex).toBe(9);
     expect(step?.messageEndIndex).toBe(10);
+  });
+});
+
+describe("tool span status", () => {
+  /** One call through AI SDK 7's tool-execution hooks; returns its tool spans. */
+  function recordToolCall(toolOutput: Record<string, unknown>) {
+    const integration = createEvalSpanIntegration({ rel: () => 0 });
+    const toolCall = {
+      type: "tool-call",
+      toolCallId: "call-1",
+      toolName: "get_issue",
+      input: {},
+    };
+    const event = { callId: "call", messages: [], toolCall, toolContext: {} };
+    integration.onStepStart?.({ stepNumber: 0, modelId: "gpt-4o" } as never);
+    integration.onToolExecutionStart?.(event as never);
+    integration.onToolExecutionEnd?.({
+      ...event,
+      toolExecutionMs: 1,
+      toolOutput: {
+        toolCallId: "call-1",
+        toolName: "get_issue",
+        input: {},
+        ...toolOutput,
+      },
+    } as never);
+    return integration.getSpans().filter((span) => span.category === "tool");
+  }
+
+  const toolResult = (output: unknown) => ({ type: "tool-result", output });
+
+  it("records a result with isError: true as a failed tool span", () => {
+    const spans = recordToolCall(
+      toolResult({
+        isError: true,
+        content: [{ type: "text", text: "No issue with that key" }],
+      })
+    );
+
+    expect(spans).toEqual([
+      expect.objectContaining({ toolCallId: "call-1", status: "error" }),
+    ]);
+  });
+
+  it.each([
+    { label: "a result", output: { content: [{ type: "text", text: "ok" }] } },
+    { label: "isError: false", output: { isError: false, content: [] } },
+  ])("keeps $label ok", ({ output }) => {
+    expect(recordToolCall(toolResult(output))).toEqual([
+      expect.objectContaining({ toolCallId: "call-1", status: "ok" }),
+    ]);
+  });
+
+  it("records a tool that threw as failed", () => {
+    const spans = recordToolCall({
+      type: "tool-error",
+      error: new Error("connection closed"),
+    });
+
+    expect(spans).toEqual([expect.objectContaining({ status: "error" })]);
+  });
+
+  it.each([
+    { label: "a policy-blocked call", extra: {} },
+    {
+      label: "a policy block that also says isError",
+      extra: { isError: true },
+    },
+  ])("records no span for $label", ({ extra }) => {
+    const spans = recordToolCall(
+      toolResult({
+        content: [{ type: "text", text: "Call blocked by tool policy" }],
+        [TOOL_POLICY_BLOCK_MARKER]: true,
+        ...extra,
+      })
+    );
+
+    expect(spans).toEqual([]);
   });
 });
 

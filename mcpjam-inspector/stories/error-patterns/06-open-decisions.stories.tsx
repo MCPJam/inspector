@@ -1,5 +1,6 @@
 import * as React from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Alert } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
 import { ErrorCard, severityStyles } from "@/components/ui/error-card";
@@ -69,46 +70,42 @@ function InlineMessage({
   const isFilled = treatment === "filled";
 
   return (
-    <div
+    <Alert
+      layout={isFilled ? "default" : "detailed"}
+      tone={isFilled ? undefined : severity}
       className={cn(
-        "rounded-md border p-3 text-sm",
-        isFilled
-          ? styles.container
-          : // Mirrors the real ErrorCard root: neutral ground, neutral border,
-            // coloured left rule only.
-            ["border-l-2 border-border bg-muted/40 dark:bg-muted/20", styles.accent],
+        "rounded-md p-3 text-sm",
+        isFilled && styles.container,
       )}
     >
-      <div className="flex items-start gap-2.5">
-        <Icon className={cn("mt-0.5 size-4 shrink-0", styles.iconClass)} />
-        <div className="min-w-0 flex-1">
-          <p className={cn("font-medium", !isFilled && "text-foreground")}>
-            {title}
-          </p>
-          {body ? (
-            <div
-              className={cn(
-                "mt-1",
-                // Matches SwarmProductionNotice, the one real user of the
-                // filled treatment: the heading takes the tint colour, the
-                // body is `text-foreground/80`.
-                isFilled ? "text-foreground/80" : "text-muted-foreground",
-              )}
-            >
-              {body}
-            </div>
-          ) : null}
-          {cta ? (
-            // Outline, not the terracotta primary, so the message keeps one
-            // colour. `text-foreground` is explicit because outline sets no
-            // text colour, so in a filled panel the label would take the tint.
-            <Button size="sm" variant="outline" className="mt-3 text-foreground">
-              {cta}
-            </Button>
-          ) : null}
-        </div>
+      <Icon data-slot="alert-icon" />
+      <div className="col-start-2 min-w-0">
+        <p className={cn("font-medium", !isFilled && "text-foreground")}>
+          {title}
+        </p>
+        {body ? (
+          <div
+            className={cn(
+              "mt-1",
+              // Matches SwarmProductionNotice, the one real user of the
+              // filled treatment: the heading takes the tint colour, the
+              // body is `text-foreground/80`.
+              isFilled ? "text-foreground/80" : "text-muted-foreground",
+            )}
+          >
+            {body}
+          </div>
+        ) : null}
+        {cta ? (
+          // Outline, not the terracotta primary, so the message keeps one
+          // colour. `text-foreground` is explicit because outline sets no
+          // text colour, so in a filled panel the label would take the tint.
+          <Button size="sm" variant="outline" className="mt-3 text-foreground">
+            {cta}
+          </Button>
+        ) : null}
       </div>
-    </div>
+    </Alert>
   );
 }
 
@@ -320,11 +317,10 @@ export const TreatmentComparison: Story = {
           The system already has two treatments, and they are not interchangeable
         </p>
         <p className="mt-1 text-muted-foreground">
-          `severityStyles` returns both an `accent` (a left-rule colour) and a
-          `container` (a tinted fill with coloured text). The real ErrorCard
-          uses `accent` on a neutral panel, so its title is `text-foreground`
-          and only the hairline and icon carry colour. `SwarmProductionNotice`
-          is the only thing using `container`.
+          The real ErrorCard uses the detailed design-system Alert on a neutral
+          panel, so its title is `text-foreground` and only the hairline and icon
+          carry colour. `SwarmProductionNotice` uses a tinted fill with coloured
+          text from `severityStyles().container`.
         </p>
       </div>
 

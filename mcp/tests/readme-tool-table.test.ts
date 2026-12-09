@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { operationFeature } from "@mcpjam/sdk/platform";
 import {
   PLATFORM_CATALOG_OPERATIONS,
   PLATFORM_TOOL_WIDGET_VIEWS,
@@ -55,9 +56,11 @@ function tableRows(): Array<{
 describe("README tool table", () => {
   const rows = tableRows();
   const documented = rows.map((row) => row.name);
+  // Released tools only: a beta's tools are listed to the organizations that
+  // have it, and public docs don't name a beta.
   const catalog = PLATFORM_CATALOG_OPERATIONS.map(
     (operation) => operation.name
-  );
+  ).filter((name) => operationFeature(name) === null);
 
   it("parses rows at all — a broken regex would pass everything else", () => {
     expect(rows.length).toBeGreaterThan(10);

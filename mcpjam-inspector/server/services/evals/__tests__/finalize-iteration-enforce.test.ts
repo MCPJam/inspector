@@ -30,9 +30,6 @@ import { logger } from "../../../utils/logger.js";
 // pipeline said" come apart.
 // =============================================================================
 
-const ENV_KEY = "MCPJAM_GRADING_ENGINE_MODE";
-const originalEnv = process.env[ENV_KEY];
-
 const usageZero = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
 const messages: ModelMessage[] = [{ role: "user", content: "hi" }];
 
@@ -76,10 +73,36 @@ function build(over: Record<string, unknown> = {}) {
 }
 
 afterEach(() => {
-  if (originalEnv === undefined) delete process.env[ENV_KEY];
-  else process.env[ENV_KEY] = originalEnv;
   resetShadowMismatchStateForTests();
   vi.restoreAllMocks();
+});
+
+describe("the status after a run left its recording", () => {
+  const recording = {
+    offRecording: 1,
+    interactFailed: false,
+    effort: { questions: 0, approvals: 1, clicks: 0, decisionMs: 0 },
+  };
+
+  test("follows the final verdict: a gating row that fails what the matchers passed ends it left_recording", () => {
+    const params = build({
+      passed: true,
+      predicateResults: [{ predicate: failingPredicate, passed: false }],
+      recording,
+    });
+    expect(params.passed).toBe(false);
+    expect(params.status).toBe("left_recording");
+  });
+
+  test("stays completed when the final verdict passes", () => {
+    const params = build({
+      passed: true,
+      predicateResults: [{ predicate: passingPredicate, passed: true }],
+      recording,
+    });
+    expect(params.passed).toBe(true);
+    expect(params.status).toBe("completed");
+  });
 });
 
 // One entry per shape the derivation has to get right. `reportedPassed` is what

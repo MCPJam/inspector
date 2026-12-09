@@ -8,6 +8,9 @@ interface CopyableCodeBlockProps {
   code: string;
   copyLabel: string;
   className?: string;
+  codeClassName?: string;
+  preClassName?: string;
+  maxHeight?: string;
   toolbarLabel?: string;
   actions?: ReactNode;
   onCopySuccess?: () => void;
@@ -21,6 +24,9 @@ export function CopyableCodeBlock({
   code,
   copyLabel,
   className,
+  codeClassName,
+  preClassName,
+  maxHeight,
   toolbarLabel,
   actions,
   onCopySuccess,
@@ -74,24 +80,30 @@ export function CopyableCodeBlock({
         </div>
       ) : null}
       <div
-        className={cn("relative", fillHeight && "flex min-h-0 flex-1 flex-col")}
+        className={cn(
+          !toolbarLabel && "flex items-start gap-2",
+          fillHeight && "flex min-h-0 flex-1",
+          fillHeight && toolbarLabel && "flex-col",
+        )}
       >
         <pre
           className={cn(
-            "overflow-auto px-4 py-3.5 text-left font-mono text-[11px] leading-relaxed text-foreground sm:text-xs",
-            fillHeight ? "min-h-0 flex-1" : "max-h-[min(420px,55vh)]",
-            toolbarLabel ? "pr-4" : "pr-12",
+            "min-w-0 flex-1 overflow-auto py-3.5 text-left font-mono text-[11px] leading-relaxed text-foreground sm:text-xs",
+            fillHeight ? "min-h-0" : "max-h-[min(420px,55vh)]",
+            toolbarLabel ? "px-4" : "pl-4 pr-1",
+            preClassName,
           )}
+          style={maxHeight ? { maxHeight } : undefined}
           tabIndex={0}
         >
-          <code>{code}</code>
+          <code className={codeClassName}>{code}</code>
         </pre>
         {!toolbarLabel ? (
           <button
             type="button"
             onClick={handleCopy}
             aria-label={copyLabel}
-            className="absolute right-2 top-2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="mr-2 mt-2 shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             {copied ? (
               <Check className="h-4 w-4 text-success" />
