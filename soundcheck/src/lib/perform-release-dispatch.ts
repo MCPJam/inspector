@@ -12,7 +12,7 @@ const ACTION_WORKFLOW: Record<DispatchRequest["action"], string | null> = {
 export async function performReleaseDispatch(
   parsed: DispatchRequest,
   requestedBy: string,
-  actor: { email: string } | { slack_user: string; slack_channel: string; slack_ts: string; slack_proposal_ts?: string }
+  actor: { email: string } | { slack_user: string; slack_channel: string; slack_ts: string }
 ) {
   const releaseWorkflow = ACTION_WORKFLOW[parsed.action];
   const runsMcp = parsed.deploy_mcp_production;

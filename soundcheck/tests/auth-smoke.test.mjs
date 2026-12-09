@@ -57,7 +57,7 @@ before(async () => {
       ...appEnv(port),
       GITHUB_PAT: "synthetic-dispatch-token",
       RELEASE_BOT_TOKEN_SHA256: createHash("sha256").update(botToken).digest("hex"),
-      RELEASE_BOT_SLACK_CHANNEL: "C123",
+      RELEASE_BOT_SLACK_CHANNEL: "fixture-channel",
       RELEASE_BOT_SLACK_USER: "fixture-bot",
       RELEASE_BOT_SLACK_OPERATORS: "fixture-operator",
       RELEASE_BOT_SLACK_VERIFIER_TOKEN: "fixture-verifier"
@@ -124,24 +124,13 @@ for (const method of ["GET", "POST"]) {
 
 test("verified promotion reaches the fixed workflow once", async () => {
   const ts = (Math.floor(Date.now() / 1000) - 1) + ".000001";
-  const submit = () => fetch(origin + "/api/release/bot", { method: "POST",
+  const submit = (action) => fetch(origin + "/api/release/bot", { method: "POST",
     headers: { authorization: "Bearer " + botToken, "content-type": "application/json" },
-    body: JSON.stringify({ ts })
+    body: JSON.stringify({ ts, action })
   });
-  const first = await submit();
+  assert.equal((await submit()).status, 400);
+  const first = await submit("promote");
   assert.equal(first.status, 200, output);
   assert.match((await first.json()).message, /deploy-mcp-prod.yml dispatched/);
-  assert.equal((await submit()).status, 409);
-});
-
-test("an approved free-form request uses the same protected dispatch route", async () => {
-  const seconds = Math.floor(Date.now() / 1000) - 1;
-  const body = { ts: seconds + ".000011", proposalTs: seconds + ".000012" };
-  const response = await fetch(origin + "/api/release/bot", {
-    method: "POST",
-    headers: { authorization: "Bearer " + botToken, "content-type": "application/json" },
-    body: JSON.stringify(body)
-  });
-  assert.equal(response.status, 200, output);
-  assert.match((await response.json()).message, /deploy-mcp-prod.yml dispatched/);
+  assert.equal((await submit("promote")).status, 409);
 });

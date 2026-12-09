@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import {
   authorizeReleaseMessage,
-  matchesReleaseBotToken
+  matchesReleaseBotToken,
+  parseBotDispatch
 } from "../src/lib/bot-release.ts";
 
 const settings = {
@@ -45,162 +46,176 @@ test("requires the bot bearer credential even when the route is public", () => {
   assert.equal(matchesReleaseBotToken("Bearer " + token, undefined), false);
 });
 
-for (const [command, action, skip] of [
-  ["start release", "start", false],
-  ["retry release", "publish", false],
-  ["promote mcp", "none", false],
-  ["retry release skip verification", "publish", true],
-  ["start release skip verification", "start", true]
-]) {
-  test("maps the verified Slack command: " + command, async () => {
-    const slack = fixture("<@U123> " + command);
-    const [first, second] = await Promise.all(
-      [1, 2].map(() =>
-        authorizeReleaseMessage(ts, settings, async (a) => a === action, slack)
-      )
-    );
-    assert.deepEqual(first, {
-      user: "U456",
-      inputs: {
-        action,
-        deploy_backend_prod: action !== "none",
-        deploy_webapp: action !== "none",
-        deploy_mcp_production: action === "none",
-        skip_verify: skip
-      }
-    });
-    assert.equal(second.status, 409);
-  });
-}
+const parentTs = Math.floor(Date.now() / 1000) - 60 + ".000002";
+const dispatch = (action = "start") => parseBotDispatch({ ts, action });
 
-test("denies unauthorized, edited, stale, ambiguous and out-of-state requests before claiming", async () => {
-  for (const args of [
-    ["<@U999> start release"],
-    ["please quote <@U123> start release"],
-    ["<@U123> promote mcp skip verification"],
-    ["<@U123> start release", { edited: {} }],
-    ["<@U123> start release", { bot_id: "B1" }],
-    ["<@U123> start release", { user: "U000" }],
-    ["<@U123> start release", { ts: "wrong" }],
-    ["<@U123> start release", {}, { channel: "other" }]
+test("maps each bot action to fixed dashboard inputs", () => {
+  for (const [action, workflow] of [
+    ["start", "start"],
+    ["retry", "publish"],
+    ["promote", "none"]
   ]) {
-    const mock = fixture(...args);
+    for (const skipVerification of action === "promote"
+      ? [false]
+      : [false, true]) {
+      assert.deepEqual(parseBotDispatch({ ts, action, skipVerification }), {
+        ts,
+        inputs: {
+          action: workflow,
+          deploy_backend_prod: action !== "promote",
+          deploy_webapp: action !== "promote",
+          deploy_mcp_production: action === "promote",
+          skip_verify: skipVerification
+        }
+      });
+    }
+    assert.equal(dispatch(action).inputs.skip_verify, false);
+  }
+});
+
+test("rejects missing or unsupported actions, flags, timestamps and workflow inputs", () => {
+  for (const body of [
+    null,
+    [],
+    {},
+    { ts },
+    { action: "start" },
+    { ts: "yesterday", action: "start" },
+    { ts, action: "release.yml" },
+    { ts, action: "promote", skipVerification: true },
+    { ts, action: "retry", skipVerification: "true" },
+    { ts, action: "start", ref: "other" }
+  ]) {
+    assert.equal(parseBotDispatch(body), null);
+  }
+});
+
+test("accepts the bot's structured choice for an addressed operator message and claims it once", async () => {
+  const slack = fixture(
+    "The patch is on main now. Let's give it another go, <@U123>."
+  );
+  const results = await Promise.all(
+    ["retry", "start"].map((action) =>
+      authorizeReleaseMessage(
+        dispatch(action),
+        settings,
+        async () => true,
+        slack
+      )
+    )
+  );
+  assert.deepEqual(results[0], {
+    user: "U456",
+    inputs: dispatch("retry").inputs
+  });
+  assert.equal(results[1].status, 409);
+});
+
+test("rejects unauthorized, edited or stale messages before checking availability or claiming", async () => {
+  for (const args of [
+    ["just a channel message"],
+    ["<@U999> hello"],
+    ["<@U123>", { edited: {} }],
+    ["<@U123>", { bot_id: "B1" }],
+    ["<@U123>", { app_id: "A1" }],
+    ["<@U123>", { subtype: "bot_message" }],
+    ["<@U123>", { user: "U000" }],
+    ["<@U123>", { ts: "wrong" }],
+    ["<@U123>", {}, { channel: "other" }],
+    ["<@U123>", {}, { ok: false }]
+  ]) {
     const result = await authorizeReleaseMessage(
-      ts,
+      dispatch(),
       settings,
-      () => assert.fail("unauthorized"),
-      mock
+      () => assert.fail(),
+      fixture(...args)
     );
     assert.equal(result.status, 403);
   }
-  const denied = await authorizeReleaseMessage(
-    "1000000000.000001",
-    settings,
-    () => assert.fail(),
-    () => assert.fail()
-  );
-  assert.equal(denied.status, 403);
-  const slack = fixture("<@U123> start release");
+  for (const seconds of [-610, 30]) {
+    const messageTs = Math.floor(Date.now() / 1000) + seconds + ".000001";
+    const result = await authorizeReleaseMessage(
+      parseBotDispatch({ ts: messageTs, action: "retry" }),
+      settings,
+      () => assert.fail(),
+      () => assert.fail()
+    );
+    assert.equal(result.status, 403);
+  }
+});
+
+test("an unavailable action leaves the message unclaimed", async () => {
+  const slack = fixture("<@U123> Please ship the changes.");
   assert.equal(
-    (await authorizeReleaseMessage(ts, settings, async () => false, slack))
-      .status,
+    (
+      await authorizeReleaseMessage(
+        dispatch(),
+        settings,
+        async () => false,
+        slack
+      )
+    ).status,
     409
   );
   assert.ok(
-    (await authorizeReleaseMessage(ts, settings, async () => true, slack))
-      .inputs
+    (
+      await authorizeReleaseMessage(
+        dispatch(),
+        settings,
+        async (action) => action === "start",
+        slack
+      )
+    ).inputs
   );
 });
 
-for (const [request, action] of [
-  ["lets start a new release?", "start"],
-  ["Let’s kick off the next release, please!", "start"],
-  ["could you please retry the failed release?", "publish"],
-  ["promote the MCP server to production please", "none"]
-]) {
-  test("understands a direct Slack request: " + request, async () => {
-    const result = await authorizeReleaseMessage(
-      ts,
-      settings,
-      async () => true,
-      fixture("<@U123> " + request)
-    );
-    assert.equal(result.inputs.action, action);
-    assert.equal(result.inputs.skip_verify, false);
-  });
-}
-
-for (const text of [
-  "don't start a release",
-  "did the release start?",
-  "if CI is green, start release",
-  "start release tomorrow",
-  "start release and then promote MCP",
-  "what happens if I say start release?",
-  "please start a release without verification with verification"
-]) {
-  test("does not dispatch: " + text, async () => {
-    const response = await authorizeReleaseMessage(
-      ts,
-      settings,
-      () => assert.fail(),
-      fixture("<@U123> " + text)
-    );
-    assert.equal(response.status, 403);
-  });
-}
-
-test("a free-form request can authorize exactly the proposal its operator approved", async () => {
-  const proposalTs = ts.replace(".000001", ".000002");
-  const original = fixture("<@U123> ship the next one when you're ready");
-  const proposal = {
-    ts: proposalTs,
-    user: settings.botUser,
-    bot_id: "B123",
-    thread_ts: ts,
-    reactions: [{ name: "white_check_mark", users: ["U456"] }],
-    text:
-      "React with ✅ to start a new release with verification.\n<https://team.slack.com/archives/" +
-      settings.channel +
-      "/p" +
-      ts.replace(".", "") +
-      ">"
+test("a human reply can address Osprey through its thread", async () => {
+  const operatorRoot = {
+    ts: parentTs,
+    user: "U456",
+    text: "Can you look at this, <@U123>?"
   };
-  const submit = (overrides = {}, item = {}) =>
-    authorizeReleaseMessage(
-      ts,
+  const botRoot = { ts: parentTs, user: "U123", bot_id: "B123" };
+  async function fromThread(root, parentItem = {}) {
+    const reply = fixture("Yes, the staged MCP server.", {
+      thread_ts: parentTs
+    });
+    return authorizeReleaseMessage(
+      dispatch("promote"),
       settings,
       async () => true,
-      async (method, token, params) =>
-        params.get("timestamp") === proposalTs
-          ? {
-              ok: true,
-              type: "message",
-              channel: settings.channel,
-              message: { ...proposal, ...overrides },
-              ...item
-            }
-          : original(method, token, params),
-      proposalTs
+      (method, token, params) => {
+        if (
+          method === "reactions.get" &&
+          params.get("timestamp") === parentTs
+        ) {
+          assert.equal(params.get("channel"), settings.channel);
+          return Promise.resolve({
+            ok: true,
+            type: "message",
+            channel: settings.channel,
+            message: root,
+            ...parentItem
+          });
+        }
+        return reply(method, token, params);
+      }
     );
-  for (const invalid of [
-    { reactions: [] },
-    { reactions: [{ name: "white_check_mark", users: ["someone-else"] }] },
-    { thread_ts: "wrong" },
-    { user: "other" },
-    { edited: {} },
-    { text: proposal.text.replace(ts.replace(".", ""), "123") },
-    { text: proposal.text.replace("start", "do not start") }
-  ]) {
-    assert.equal((await submit(invalid)).status, 403);
   }
-  assert.equal((await submit({}, { channel: "other" })).status, 403);
-  assert.deepEqual((await submit()).inputs, {
-    action: "start",
-    deploy_backend_prod: true,
-    deploy_webapp: true,
-    deploy_mcp_production: false,
-    skip_verify: false
-  });
-  assert.equal((await submit()).status, 409);
+  for (const root of [operatorRoot, botRoot])
+    assert.deepEqual(
+      (await fromThread(root)).inputs,
+      dispatch("promote").inputs
+    );
+  for (const root of [
+    { ...operatorRoot, text: "unrelated" },
+    { ...operatorRoot, user: "other" },
+    { ...operatorRoot, edited: {} },
+    { ...operatorRoot, bot_id: "other" },
+    { ...botRoot, user: "other" },
+    { ...botRoot, ts: ts },
+    undefined
+  ])
+    assert.equal((await fromThread(root)).status, 403);
+  assert.equal((await fromThread(botRoot, { channel: "other" })).status, 403);
 });

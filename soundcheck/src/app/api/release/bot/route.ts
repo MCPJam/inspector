@@ -1,5 +1,6 @@
 import {
   matchesReleaseBotToken,
+  parseBotDispatch,
   authorizeReleaseMessage
 } from "@/lib/bot-release";
 import { performReleaseDispatch } from "@/lib/perform-release-dispatch";
@@ -56,27 +57,21 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
-  if (
-    !body ||
-    Object.keys(body).some((k) => k !== "ts" && k !== "proposalTs") ||
-    (body.proposalTs !== undefined && typeof body.proposalTs !== "string") ||
-    typeof body.ts !== "string"
-  )
+  const dispatch = parseBotDispatch(body);
+  if (!dispatch)
     return Response.json(
       {
         error:
-          "Send the original Slack timestamp and optionally the approved proposal timestamp."
+          "Expected an original Slack timestamp, a release action and optional skipVerification."
       },
       { status: 400 }
     );
   const auth = await authorizeReleaseMessage(
-    body.ts,
+    dispatch,
     config,
     async (action) =>
       action === "none" ||
-      action === releaseAction((await readReleaseCard()).status),
-    undefined,
-    body.proposalTs
+      action === releaseAction((await readReleaseCard()).status)
   ).catch(() => ({
     status: 503,
     error:
@@ -87,7 +82,6 @@ export async function POST(request: Request) {
   return performReleaseDispatch(auth.inputs, "Release bot", {
     slack_user: auth.user,
     slack_channel: config.channel,
-    slack_ts: body.ts,
-    slack_proposal_ts: body.proposalTs
+    slack_ts: dispatch.ts
   });
 }
