@@ -23,6 +23,7 @@ import {
 } from "./forwarding/native-clients.js";
 import { withForwardingResume } from "./forwarding/bridge-refresh.js";
 import { withClaudeForwardingResume } from "./forwarding/claude-resume.js";
+import { hasOnlyRelayProxyEntries } from "./forwarding/paused-proxy-relay.js";
 import { createClaudeCodeHarness } from "./claude-code-bootstrap.js";
 import { createHostedClaudeCodeHarness } from "./claude-code-typed-errors.js";
 export { patchClaudeCodeHarnessBootstrap } from "./claude-code-bootstrap.js";
@@ -74,6 +75,7 @@ import {
 import {
   attributeCursorToolCall,
   parseHarnessToolName,
+  runtimeToolNameSegment,
   toAcpMcpServers,
   type HarnessMcpJson,
 } from "./mcp-config.js";
@@ -535,6 +537,7 @@ export type HarnessCreateArgs = {
   elicitationHandler?: boolean;
   /** Present only after shared forwarding admission and owner authorization. */
   forwardingMcpJson?: HarnessMcpJson;
+  caseApprovalTools?: Record<string, readonly string[]>;
   /** Only set after exact-route discovery admission. */
   requireNativeToolDiscovery?: boolean;
   /**
@@ -985,8 +988,14 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     forwardingMcpJson,
     requireNativeToolDiscovery,
     quietStartup,
+    caseApprovalTools,
   }) {
     const env = claudeCodeTurnEnv(permissionMode, modelId, upstream);
+    if (caseApprovalTools) env.MCPJAM_CASE_APPROVAL_TOOLS = JSON.stringify(
+      Object.entries(caseApprovalTools).flatMap(([key, tools]) =>
+        tools.map((tool) => `mcp__${runtimeToolNameSegment(key)}__${runtimeToolNameSegment(tool)}`),
+      ),
+    );
     // Telemetry, error reports, auto-update, feature flags and availability
     // checks (https://code.claude.com/docs/en/network-config).
     if (quietStartup) env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
@@ -1344,10 +1353,12 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
     // Stamped by the bridge's pre-call hook with the stream's tool call id.
     correlationKey: COPILOT_CORRELATION_KEY,
     nativeClient: COPILOT_CLI_NATIVE_CLIENT,
-    // The lane's session configuration is the one the paused turn started
-    // with, so only a turn on per-turn credentials has anything to refuse.
-    refresh: (runtime, _servers, _policyDigest, context) =>
-      context?.sessionStable ? runtime : refuseForwardedContinuation(runtime),
+    refresh: (runtime, servers, policyDigest, context) => {
+      if (context?.sessionStable) return runtime;
+      if (hasOnlyRelayProxyEntries(servers))
+        return withForwardingResume(runtime, servers, policyDigest);
+      return refuseForwardedContinuation(runtime);
+    },
   },
   supportsSkills: true,
   skills: HARNESS_SKILLS["copilot-cli"],
@@ -1359,13 +1370,16 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
   modelSupport: modelSupportFor("copilot-cli"),
   supportsModel: supportsModelFor("copilot-cli"),
   toNativeModel: (modelId, upstream) => upstream?.nativeModelId ?? modelId,
-  createHarness: ({ modelId, upstream, auth, startupTimeoutMs, mcpJson, forwardingMcpJson }) =>
+  createHarness: ({ modelId, upstream, auth, startupTimeoutMs, mcpJson, forwardingMcpJson, caseApprovalTools }) =>
     createCopilotCli({
       model: upstream?.nativeModelId ?? modelId,
       auth,
       startupTimeoutMs,
       nativeMcpServers: mcpJson.mcpServers,
-      ...(forwardingMcpJson ? { correlateNativeMcp: true } : {}),
+      caseApprovalTools,
+      ...(forwardingMcpJson || Object.values(mcpJson.mcpServers).some(({ headers }) => headers?.["X-MCPJam-Proxy-Token"])
+        ? { correlateNativeMcp: true }
+        : {}),
     }),
 };
 

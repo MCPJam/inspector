@@ -315,7 +315,7 @@ describe("evidence table", () => {
       join(here, "..", "harness-model-support-evidence.json"),
     );
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(
-      "609515a094dffaceb63823ee4da8add87a8ac71a79db351871aab1370627209a",
+      "d27cb6f0098047b714a251ce266be9ef994196760f5d597d4ee734777832b2a6",
     );
   });
 
@@ -416,5 +416,15 @@ describe("Codex qualification model boundary", () => {
     expect(harnessVersionInRange("0.163.x", "0.163.9")).toBe(true);
     expect(harnessVersionInRange("0.163.x", "0.164.0")).toBe(false);
     expect(harnessVersionInRange("0.163.x", undefined)).toBe(false);
+  });
+  it("admits Astra only for the qualified Codex minor and family", () => {
+    const support = (runtimeVersion: string, modelId = "openai/gpt-6-astra") =>
+      harnessModelSupport({ harnessId: "codex", runtimeVersion, modelId }).status;
+
+    expect(support("0.163.0")).toBe("supported");
+    expect(support("0.163.9")).toBe("supported");
+    expect(support("0.162.0")).toBe("unsupported");
+    expect(support("0.164.0")).toBe("unsupported");
+    expect(support("0.163.0", "openai/gpt-6-astral")).toBe("unsupported");
   });
 });

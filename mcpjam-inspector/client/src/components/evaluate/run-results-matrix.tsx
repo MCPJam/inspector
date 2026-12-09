@@ -167,6 +167,7 @@ export function RunResultsMatrix({
   onFilterChange,
   onEditCase,
   onEditEvaluator,
+  onEditJudge,
   caseResultHref,
   onOpenCaseResult,
   viewMemoryRunId,
@@ -186,6 +187,7 @@ export function RunResultsMatrix({
   onFilterChange?: (filters: { search: string; status: string }) => void;
   onEditCase?: (testCaseId: string) => void;
   onEditEvaluator?: (testCaseId: string) => void;
+  onEditJudge?: () => void;
   /** When set, each cell is a link to its test case page instead of a drawer. */
   caseResultHref?: (caseKey: string, target: MatrixTarget | null) => string;
   onOpenCaseResult?: (caseKey: string, target: MatrixTarget | null) => void;
@@ -577,6 +579,7 @@ export function RunResultsMatrix({
               )}
               chain={chains?.get(selectedIteration._id)}
               onBack={() => setSelectedIterationId(null)}
+              onEditJudge={onEditJudge}
               onEditEvaluator={
                 onEditEvaluator && selectedRow.testCaseId
                   ? () => {
@@ -670,6 +673,7 @@ function IterationDrawer({
   chain,
   onBack,
   onEditEvaluator,
+  onEditJudge,
 }: {
   iteration: EvalIteration;
   iterationNumber: number;
@@ -680,6 +684,7 @@ function IterationDrawer({
   chain?: EvalRunDecisionChain;
   onBack: () => void;
   onEditEvaluator?: () => void;
+  onEditJudge?: () => void;
 }) {
   const result = computeIterationResult(iteration);
 
@@ -729,6 +734,7 @@ function IterationDrawer({
           diagnostic={diagnostic}
           chain={chain}
           onEditEvaluator={onEditEvaluator}
+          onEditJudge={onEditJudge}
         />
       </EvalInspectBody>
     </>
