@@ -48,6 +48,21 @@ export function thoughtLabel(seconds: number | undefined) {
   return seconds < 1 ? "Thought for a moment" : `Thought for ${seconds}s`;
 }
 
+/** A breathing brand dot and a shimmering "Thinking", with seconds if known. */
+export function ThinkingLabel({ seconds }: { seconds?: number }) {
+  return (
+    <>
+      <span
+        className="chat-breathe h-1.5 w-1.5 rounded-full bg-primary"
+        aria-hidden
+      />
+      <span className="reasoning-shimmer-text chat-shimmer-brand tabular-nums">
+        Thinking{seconds !== undefined && ` ${seconds}s`}
+      </span>
+    </>
+  );
+}
+
 function LiveStep({ step }: { step: ReasoningStep | undefined }) {
   if (!step) return null;
   return (
@@ -130,15 +145,9 @@ export function ReasoningBlock({
         className="group inline-flex items-center gap-1.5 rounded-md py-0.5 text-muted-foreground transition-colors enabled:hover:text-foreground disabled:cursor-default"
       >
         {streaming ? (
-          <>
-            <span
-              className="chat-breathe h-1.5 w-1.5 rounded-full bg-primary"
-              aria-hidden
-            />
-            <span className="reasoning-shimmer-text chat-shimmer-brand tabular-nums">
-              Thinking{startedAt !== undefined && ` ${elapsed}s`}
-            </span>
-          </>
+          <ThinkingLabel
+            seconds={startedAt === undefined ? undefined : elapsed}
+          />
         ) : (
           <span key="done" className="chat-text-swap">
             {thoughtLabel(seconds)}

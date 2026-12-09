@@ -35,7 +35,10 @@ describe("toolGroupLabel", () => {
 
   it("counts calls and failures once settled", () => {
     expect(toolGroupLabel(calls)).toBe("Used 2 tools");
-    expect(toolGroupLabel([calls[0]])).toBe("Used 1 tool");
+    expect(toolGroupLabel([calls[0]])).toBe("Searched issues");
+    expect(toolGroupLabel([{ ...calls[0], status: "error" }])).toBe(
+      "Searched issues, failed",
+    );
     expect(toolGroupLabel([calls[0], { ...calls[1], status: "error" }])).toBe(
       "Used 2 tools, 1 failed",
     );

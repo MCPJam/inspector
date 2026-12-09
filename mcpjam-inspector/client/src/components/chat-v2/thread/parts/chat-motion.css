@@ -69,9 +69,9 @@
 }
 
 /* Live work carries the brand colour: the shimmer band on a live label, a
-   ring pulsing out from the mark of a running tool, a hairline sweeping
-   under a running group, and the dot breathing beside "Thinking". The done
-   and failed states keep their status colours. */
+   faint ring pulsing out from the mark of a running tool, and the dot
+   breathing beside "Thinking". The done and failed states keep their status
+   colours. */
 .reasoning-shimmer-text.chat-shimmer-brand,
 .dark .reasoning-shimmer-text.chat-shimmer-brand {
   --reasoning-shimmer-band: var(--primary);
@@ -85,26 +85,12 @@
 
 @keyframes chat-mark-live {
   from {
-    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 22%, transparent);
   }
 
   70%,
   to {
-    box-shadow: 0 0 0 5px color-mix(in oklch, var(--primary) 0%, transparent);
-  }
-}
-
-.chat-progress-sweep {
-  animation: chat-progress-sweep 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@keyframes chat-progress-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(300%);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 0%, transparent);
   }
 }
 
@@ -129,9 +115,5 @@
   .chat-mark-live,
   .chat-breathe {
     animation: none;
-  }
-
-  .chat-progress-sweep {
-    display: none;
   }
 }

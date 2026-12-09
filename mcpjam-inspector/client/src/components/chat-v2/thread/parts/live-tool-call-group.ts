@@ -1,0 +1,138 @@
+import type { UIMessage } from "@ai-sdk/react";
+import {
+  BookOpen,
+  FileText,
+  List,
+  Pencil,
+  Play,
+  Search,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+import { detectUIType } from "@/lib/mcp-ui/mcp-apps-utils";
+import { readToolResultMeta } from "@/lib/tool-result-utils";
+import { ASK_USER_TOOL_NAME } from "@/lib/webmcp/ask-user-store";
+import {
+  describeHarnessToolStep,
+  isHarnessActivityToolName,
+} from "../harness-tool-steps";
+import { getToolInfo, isDynamicTool, isToolPart } from "../thread-helpers";
+import type { ToolCallGroupItem, ToolCallStatus } from "./tool-call-group";
+
+type MessagePart = UIMessage["parts"][number];
+type ToolPartLike = Parameters<typeof getToolInfo>[0];
+
+export type TranscriptSegment =
+  | { kind: "part"; part: MessagePart; index: number }
+  | { kind: "tools"; calls: ToolCallGroupItem[]; index: number };
+
+const ICONS: [RegExp, LucideIcon][] = [
+  [/search|find|query|grep|glob/, Search],
+  [/doc|guide|help/, BookOpen],
+  [/list|browse/, List],
+  [/read|get|fetch|view|open|show/, FileText],
+  [/run|exec|bash|eval|test|call|invoke/, Play],
+  [/create|update|write|edit|set|add|delete|remove|save/, Pencil],
+];
+
+function toolIcon(toolName: string): LucideIcon {
+  const name = toolName.toLowerCase();
+  return ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? Wrench;
+}
+
+/** `search_mcp_docs` or `searchMcpDocs` as "Search mcp docs". */
+function humanizeToolName(toolName: string): string {
+  const words = toolName
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s_\-.]+/)
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : toolName;
+}
+
+function toolStatus(state: string | undefined, errorText?: string) {
+  if (state === "output-error" || errorText) return "error";
+  return (state === "output-available" ? "done" : "running") as ToolCallStatus;
+}
+
+/**
+ * A tool call the compact group can stand in for: no approval, question or
+ * App widget, which each need their own card.
+ */
+function asGroupableTool(
+  part: MessagePart,
+  toolsMetadata: Record<string, Record<string, unknown>>,
+): ToolPartLike | null {
+  if (!isToolPart(part) && !isDynamicTool(part)) return null;
+  const tool = part as ToolPartLike;
+  const info = getToolInfo(tool);
+  if ("approval" in tool && tool.approval) return null;
+  if (info.toolState?.startsWith("approval")) return null;
+  if (info.toolState === "output-denied") return null;
+  if (info.toolName === ASK_USER_TOOL_NAME) return null;
+  const metadata =
+    toolsMetadata[info.toolName] ?? readToolResultMeta(info.rawOutput);
+  return detectUIType(metadata, info.rawOutput) ? null : tool;
+}
+
+export function toToolCallGroupItem(part: ToolPartLike): ToolCallGroupItem {
+  const info = getToolInfo(part);
+  const step = isHarnessActivityToolName(info.toolName)
+    ? describeHarnessToolStep(info.toolName, info.input)
+    : undefined;
+  return {
+    id: info.toolCallId ?? info.toolName,
+    toolName: info.toolName,
+    summary: step
+      ? [step.verb, step.detail].filter(Boolean).join(" ")
+      : humanizeToolName(info.toolName),
+    status: toolStatus(info.toolState, info.errorText),
+    icon: toolIcon(info.toolName),
+    input: info.input,
+    output: info.output,
+    errorText: info.errorText,
+  };
+}
+
+/** Folds each run of plain tool calls in a step into one group segment. */
+export function segmentStepParts(
+  parts: MessagePart[],
+  toolsMetadata: Record<string, Record<string, unknown>>,
+): TranscriptSegment[] {
+  const segments: TranscriptSegment[] = [];
+  parts.forEach((part, index) => {
+    const tool = asGroupableTool(part, toolsMetadata);
+    const last = segments.at(-1);
+    if (!tool) {
+      segments.push({ kind: "part", part, index });
+    } else if (last?.kind === "tools") {
+      last.calls.push(toToolCallGroupItem(tool));
+    } else {
+      segments.push({
+        kind: "tools",
+        calls: [toToolCallGroupItem(tool)],
+        index,
+      });
+    }
+  });
+  return segments;
+}
+
+/**
+ * Whether the turn's last part already shows it is working (text or
+ * reasoning streaming, a tool running), so a separate "Thinking" line would
+ * repeat it.
+ */
+export function lastPartShowsProgress(parts: MessagePart[]): boolean {
+  const last = parts.filter((part) => part.type !== "step-start").at(-1);
+  if (!last) return false;
+  if (last.type === "text" || last.type === "reasoning") {
+    return last.state === "streaming";
+  }
+  if (isToolPart(last) || isDynamicTool(last)) {
+    const info = getToolInfo(last as ToolPartLike);
+    return toolStatus(info.toolState, info.errorText) === "running";
+  }
+  return false;
+}

@@ -16,11 +16,15 @@ for a call that renders an MCP App, or for errors that block the turn (use an
 ErrorCard).
 
 While a call runs, the row names it, its label shimmers in the brand colour,
-its mark pulses a primary ring, and a primary hairline sweeps under the row. When the turn
+and its mark pulses a faint primary ring. When the turn
 settles, the label swaps to the count and the time. A failed call is counted
 in the label and opens to its error.
 
 <Canvas of={Stories.Live} />
+
+Ask MCPJam folds each run of plain tool calls in a turn into one group. Calls
+that need approval, ask the user a question or render an MCP App keep their
+own card.
 
 In light and dark:
 

@@ -1,11 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useRef, useState } from "react";
-import { Button } from "@mcpjam/design-system/button";
 import {
   ToolCallGroup,
   type ToolCallGroupItem,
 } from "@/components/chat-v2/thread/parts/tool-call-group";
 import { ThemePair } from "../_support/theme-pair";
+import { useLoopingFrames } from "../_support/use-looping-frames";
 import { TOOL_CALLS } from "./fixtures";
 
 /**
@@ -64,39 +63,35 @@ export const WithFailure: Story = {
   },
 };
 
-function LiveReplay() {
-  const [calls, setCalls] = useState<ToolCallGroupItem[]>(TOOL_CALLS);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const replay = () => {
-    timers.current.forEach(clearTimeout);
-    timers.current = TOOL_CALLS.flatMap((call, index) => [
-      setTimeout(
-        () =>
-          setCalls([
-            ...TOOL_CALLS.slice(0, index),
-            { ...call, status: "running", durationMs: undefined },
-          ]),
-        index * 1100,
-      ),
-    ]);
-    timers.current.push(
-      setTimeout(() => setCalls(TOOL_CALLS), TOOL_CALLS.length * 1100),
-    );
-  };
-  return (
-    <div className="flex flex-col items-start gap-3">
-      <Button size="sm" variant="outline" onClick={replay}>
-        Replay
-      </Button>
-      <div className="w-full">
-        <ToolCallGroup calls={calls} />
-      </div>
-    </div>
-  );
+const LIVE_FRAMES: (readonly [number, ToolCallGroupItem[]])[] = [
+  ...TOOL_CALLS.map(
+    (call, index) =>
+      [
+        1100,
+        [
+          ...TOOL_CALLS.slice(0, index),
+          { ...call, status: "running", durationMs: undefined },
+        ],
+      ] as const,
+  ),
+  [2600, TOOL_CALLS],
+];
+
+function LiveLoop() {
+  const { frame } = useLoopingFrames(LIVE_FRAMES);
+  return <ToolCallGroup calls={frame} />;
 }
 
-/** Replays a turn: each call runs in turn, then the row settles. */
-export const Live: Story = { render: () => <LiveReplay /> };
+/** A turn on a loop, light and dark: each call runs, then the row settles. */
+export const Live: Story = {
+  globals: { theme: "light" },
+  parameters: { layout: "fullscreen", chromatic: { disableSnapshot: true } },
+  render: () => (
+    <ThemePair className="[&>*:not(p)]:max-w-md">
+      <LiveLoop />
+    </ThemePair>
+  ),
+};
 
 /** Light and dark, closed and open. */
 export const LightAndDark: Story = {

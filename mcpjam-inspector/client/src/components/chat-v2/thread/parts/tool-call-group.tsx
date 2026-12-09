@@ -43,6 +43,9 @@ export function toolGroupLabel(calls: ToolCallGroupItem[]) {
   const running = calls.find((call) => call.status === "running");
   if (running) return running.summary;
   const failed = calls.filter((call) => call.status === "error").length;
+  if (calls.length === 1) {
+    return failed ? `${calls[0].summary}, failed` : calls[0].summary;
+  }
   const used = `Used ${calls.length} ${calls.length === 1 ? "tool" : "tools"}`;
   return failed ? `${used}, ${failed} failed` : used;
 }
@@ -214,16 +217,8 @@ export function ToolCallGroup({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm"
+        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm"
       >
-        {running && (
-          <span
-            className="pointer-events-none absolute inset-x-3 bottom-0 h-px overflow-hidden"
-            aria-hidden
-          >
-            <span className="chat-progress-sweep block h-full w-1/3 bg-gradient-to-r from-transparent via-primary to-transparent" />
-          </span>
-        )}
         <ToolMarks calls={calls} />
         <span className="min-w-0 flex-1 truncate">
           <span

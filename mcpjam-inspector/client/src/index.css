@@ -540,44 +540,6 @@
   }
 }
 
-.mcpjam-mark-indicator {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.25rem;
-  min-height: 1.25rem;
-}
-
-.mcpjam-mark-indicator__dot {
-  display: inline-block;
-  height: 0.4375rem;
-  width: 0.4375rem;
-  border-radius: 9999px;
-  animation: mcpjam-mark-dot-wave 1.25s ease-in-out infinite;
-  transform-origin: center center;
-  will-change: transform, opacity;
-}
-
-.mcpjam-mark-indicator__dot--1 {
-  animation-delay: 0ms;
-}
-
-.mcpjam-mark-indicator__dot--2 {
-  animation-delay: 160ms;
-}
-
-.mcpjam-mark-indicator__dot--3 {
-  animation-delay: 320ms;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mcpjam-mark-indicator__dot {
-    animation: thinking-dot-pulse 1.5s ease-in-out infinite;
-    opacity: 1;
-    transform: none;
-  }
-}
-
 /* n8n thinking indicator — MCPJam's three-dot bounce wave recolored to n8n's
    coral brand red (#FF6D5A, the n8n logo fill). Shares the
    `mcpjam-mark-dot-wave` keyframes and reduced-motion fallback. */

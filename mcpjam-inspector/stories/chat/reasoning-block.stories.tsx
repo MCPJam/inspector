@@ -1,12 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useRef, useState } from "react";
-import { Button } from "@mcpjam/design-system/button";
-import {
-  ReasoningBlock,
-  type ReasoningBlockProps,
-} from "@/components/chat-v2/thread/parts/reasoning-block";
+import { ReasoningBlock } from "@/components/chat-v2/thread/parts/reasoning-block";
 import { MCPJamMarkIndicator } from "@/lib/client-styles/indicators/mcpjam-mark";
 import { ThemePair } from "../_support/theme-pair";
+import { useLoopingFrames } from "../_support/use-looping-frames";
 import { REASONING } from "./fixtures";
 
 /**
@@ -46,74 +42,76 @@ export const Thinking: Story = {
 };
 
 /**
- * Waiting: before any reasoning arrives, only the breathing dot and the
- * count show. This is the state that can stand in for the three-dot loader.
+ * Waiting: before any reasoning arrives, only the breathing dot and the label
+ * show. MCPJam's thinking indicator renders exactly this.
  */
 export const Waiting: Story = {
   args: { text: "", state: "streaming", durationMs: undefined },
-  render: (args) => <ReasoningBlock {...args} startedAt={Date.now() - 2000} />,
-};
-
-/** Today's three-dot loader beside the waiting state that could replace it. */
-export const ReplacesDots: Story = {
-  globals: { theme: "light" },
-  parameters: { layout: "fullscreen" },
-  render: () => (
-    <ThemePair className="[&>*:not(p)]:max-w-md">
-      <MCPJamMarkIndicator />
-      <ReasoningBlock text="" state="streaming" startedAt={Date.now() - 2000} />
-    </ThemePair>
-  ),
 };
 
 const STEPS = REASONING.split(/\n\s*\n/);
-const STEP_MS = 1800;
+const WAIT_MS = 1500;
+const STEP_MS = 1600;
+const ANSWER =
+  "Your server answers the first call, then stalls because each request opens a new database pool. Reuse one pool and the timeouts stop.";
 
-function LiveReplay() {
-  const [props, setProps] = useState<ReasoningBlockProps>({
-    text: REASONING,
-    state: "done",
-    durationMs: STEPS.length * STEP_MS,
-  });
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const replay = () => {
-    timers.current.forEach(clearTimeout);
-    const startedAt = Date.now();
-    timers.current = STEPS.map((_, index) =>
-      setTimeout(
-        () =>
-          setProps({
-            text: STEPS.slice(0, index + 1).join("\n\n"),
-            state: "streaming",
-            startedAt,
-          }),
-        index * STEP_MS,
-      ),
-    );
-    timers.current.push(
-      setTimeout(
-        () =>
-          setProps({
-            text: REASONING,
-            state: "done",
-            durationMs: Date.now() - startedAt,
-          }),
-        STEPS.length * STEP_MS,
-      ),
-    );
-  };
+type Phase =
+  | { kind: "waiting" }
+  | { kind: "thinking"; text: string }
+  | { kind: "done"; answer: boolean };
+
+const PHASES: (readonly [number, Phase])[] = [
+  [WAIT_MS, { kind: "waiting" }],
+  ...STEPS.map(
+    (_, index) =>
+      [
+        STEP_MS,
+        { kind: "thinking", text: STEPS.slice(0, index + 1).join("\n\n") },
+      ] as const,
+  ),
+  [700, { kind: "done", answer: false }],
+  [4000, { kind: "done", answer: true }],
+];
+
+function ReplyLoop() {
+  const { frame, loopStartedAt } = useLoopingFrames(PHASES);
   return (
-    <div className="flex flex-col items-start gap-3">
-      <Button size="sm" variant="outline" onClick={replay}>
-        Replay
-      </Button>
-      <ReasoningBlock {...props} />
+    <div className="flex flex-col gap-3 text-sm">
+      <p className="self-end rounded-2xl bg-muted px-3 py-2">
+        Why does my server time out?
+      </p>
+      {frame.kind === "waiting" ? (
+        <MCPJamMarkIndicator />
+      ) : (
+        <ReasoningBlock
+          text={frame.kind === "thinking" ? frame.text : REASONING}
+          state={frame.kind === "thinking" ? "streaming" : "done"}
+          startedAt={loopStartedAt + WAIT_MS}
+          durationMs={
+            frame.kind === "done" ? STEPS.length * STEP_MS : undefined
+          }
+        />
+      )}
+      {frame.kind === "done" && frame.answer && (
+        <p className="chat-text-swap leading-6">{ANSWER}</p>
+      )}
     </div>
   );
 }
 
-/** Replays a reply: thinks through three steps, then folds. */
-export const Live: Story = { render: () => <LiveReplay /> };
+/**
+ * A reply end to end, light and dark: the thinking indicator, reasoning
+ * streaming under a live count, the fold to "Thought for Ns", then the answer.
+ */
+export const ThinkingToAnswer: Story = {
+  globals: { theme: "light" },
+  parameters: { layout: "fullscreen", chromatic: { disableSnapshot: true } },
+  render: () => (
+    <ThemePair className="[&>*:not(p)]:max-w-md">
+      <ReplyLoop />
+    </ThemePair>
+  ),
+};
 
 /** Light and dark: thinking, done and opened. */
 export const LightAndDark: Story = {

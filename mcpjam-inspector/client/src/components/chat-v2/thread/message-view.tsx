@@ -13,6 +13,11 @@ import { UserMessageBubble } from "./user-message-bubble";
 import { UserContextCard } from "./user-context-card";
 import { getUserContextBlocks } from "@/shared/user-context-message";
 import { PartSwitch } from "./part-switch";
+import { ToolCallGroup } from "./parts/tool-call-group";
+import {
+  lastPartShowsProgress,
+  segmentStepParts,
+} from "./parts/live-tool-call-group";
 import { ChatAuthChallengeCards } from "@/components/auth-challenge/ChatAuthChallengeCards";
 import type { RecorderProps } from "./recorder-types";
 import { ModelDefinition } from "@/shared/types";
@@ -618,6 +623,11 @@ function MessageViewImpl({
   }
 
   const steps = groupAssistantPartsIntoSteps(message.parts ?? []);
+  // Ask MCPJam folds plain tool calls into one row; diagnostic surfaces keep
+  // the full card per call.
+  const groupsTools = scenarioHostStyle === "mcpjam" && minimalMode;
+  const showsMcpjamFooter =
+    mcpjamFooterActive && !lastPartShowsProgress(message.parts ?? []);
   // Only offer copy when there is text to copy — a tool-call-only turn would
   // put an empty string on the clipboard.
   const hasAssistantText = (message.parts ?? []).some(
@@ -669,50 +679,64 @@ function MessageViewImpl({
         <div className="space-y-6 text-sm leading-6">
           {steps.map((stepParts, sIdx) => (
             <div key={getStepKey(stepParts, sIdx)} className="space-y-3">
-              {stepParts.map((part, pIdx) => (
-                <PartSwitch
-                  key={getPartKey(part, sIdx, pIdx)}
-                  part={part}
-                  role={role}
-                  chatSessionId={chatSessionId}
-                  onSendFollowUp={onSendFollowUp}
-                  toolsMetadata={toolsMetadata}
-                  toolServerMap={toolServerMap}
-                  onWidgetStateChange={onWidgetStateChange}
-                  onModelContextUpdate={onModelContextUpdate}
-                  onAppToolInvocationChange={onAppToolInvocationChange}
-                  pipWidgetId={pipWidgetId}
-                  fullscreenWidgetId={fullscreenWidgetId}
-                  onRequestPip={onRequestPip}
-                  onExitPip={onExitPip}
-                  onRequestFullscreen={onRequestFullscreen}
-                  onExitFullscreen={onExitFullscreen}
-                  onRequestTeardown={onRequestTeardown}
-                  tornDownWidgetIds={tornDownWidgetIds}
-                  displayMode={displayMode}
-                  onDisplayModeChange={onDisplayModeChange}
-                  onToolApprovalResponse={onToolApprovalResponse}
-                  onForwardingToolApprovalResponse={
-                    onForwardingToolApprovalResponse
-                  }
-                  messageParts={message.parts}
-                  toolRenderOverrides={toolRenderOverrides}
-                  showInlineEdit={showInlineEdit}
-                  minimalMode={minimalMode}
-                  interactive={interactive}
-                  widgetPolicy={widgetPolicy}
-                  reasoningDisplayMode={reasoningDisplayMode}
-                  mcpToolResultImageRendering={mcpToolResultImageRendering}
-                  {...recorder}
-                />
-              ))}
+              {(groupsTools
+                ? segmentStepParts(stepParts, toolsMetadata)
+                : stepParts.map((part, index) => ({
+                    kind: "part" as const,
+                    part,
+                    index,
+                  }))
+              ).map((segment) =>
+                segment.kind === "tools" ? (
+                  <ToolCallGroup
+                    key={`tools-${segment.calls[0].id}`}
+                    calls={segment.calls}
+                  />
+                ) : (
+                  <PartSwitch
+                    key={getPartKey(segment.part, sIdx, segment.index)}
+                    part={segment.part}
+                    role={role}
+                    chatSessionId={chatSessionId}
+                    onSendFollowUp={onSendFollowUp}
+                    toolsMetadata={toolsMetadata}
+                    toolServerMap={toolServerMap}
+                    onWidgetStateChange={onWidgetStateChange}
+                    onModelContextUpdate={onModelContextUpdate}
+                    onAppToolInvocationChange={onAppToolInvocationChange}
+                    pipWidgetId={pipWidgetId}
+                    fullscreenWidgetId={fullscreenWidgetId}
+                    onRequestPip={onRequestPip}
+                    onExitPip={onExitPip}
+                    onRequestFullscreen={onRequestFullscreen}
+                    onExitFullscreen={onExitFullscreen}
+                    onRequestTeardown={onRequestTeardown}
+                    tornDownWidgetIds={tornDownWidgetIds}
+                    displayMode={displayMode}
+                    onDisplayModeChange={onDisplayModeChange}
+                    onToolApprovalResponse={onToolApprovalResponse}
+                    onForwardingToolApprovalResponse={
+                      onForwardingToolApprovalResponse
+                    }
+                    messageParts={message.parts}
+                    toolRenderOverrides={toolRenderOverrides}
+                    showInlineEdit={showInlineEdit}
+                    minimalMode={minimalMode}
+                    interactive={interactive}
+                    widgetPolicy={widgetPolicy}
+                    reasoningDisplayMode={reasoningDisplayMode}
+                    mcpToolResultImageRendering={mcpToolResultImageRendering}
+                    {...recorder}
+                  />
+                ),
+              )}
             </div>
           ))}
         </div>
         {interactive !== false ? (
           <ChatAuthChallengeCards toolCallIds={messageToolCallIds(message)} />
         ) : null}
-        {mcpjamFooterActive ? (
+        {showsMcpjamFooter ? (
           <div data-testid="mcpjam-message-footer" className="pt-4">
             <MCPJamMarkIndicator />
           </div>

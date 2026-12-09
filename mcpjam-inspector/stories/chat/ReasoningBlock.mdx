@@ -17,17 +17,15 @@ While the model thinks, the label shimmers and counts seconds, and the latest
 step blurs in underneath. When it finishes, the block folds to "Thought for
 7s". Opening it lists each step on a rail, titled when the model titled it.
 
-<Canvas of={Stories.Live} />
-
 Live states use the brand colour: the primary dot breathes beside the label
-and the shimmer band is primary. Done and failed states keep their status
-colours.
+and the shimmer band is primary.
 
-Before the first reasoning token, only the dot and the count show. That
-waiting state can stand in for the three-dot loader, and it turns into the
-reasoning block when reasoning arrives:
+Before the first reasoning token, only the dot and "Thinking" show. MCPJam's
+thinking indicator is this waiting state, so when reasoning arrives the same
+line starts counting instead of a loader being swapped out. A reply end to
+end, in light and dark:
 
-<Canvas of={Stories.ReplacesDots} />
+<Canvas of={Stories.ThinkingToAnswer} />
 
 In light and dark:
 
@@ -37,7 +35,7 @@ In light and dark:
 
 **Do**
 
-- Start the count when the first reasoning token arrives.
+- Start the count when reasoning starts streaming.
 - Keep it folded once done; the answer below is what the reader came for.
 
 **Don't**
