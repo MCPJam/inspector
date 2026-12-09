@@ -1398,16 +1398,22 @@ export function useServerState({
     return activeProject?.servers || {};
   }, [activeProject]);
 
+  const failedProjectAccess = projectOAuthFailure
+    ? checkProjectOAuthAccess(projectOAuthFailure.context, {
+        loading: isAuthLoading,
+        userId: currentUserId,
+        projectIds: oauthProjectIds,
+      })
+    : null;
+
   // The callback route can hydrate a different project first. Publish only
   // after the return route has selected the saved server's project and loaded
   // its authoritative server rows.
   const applyProjectOAuthFailure = useCallback(() => {
-    if (!projectOAuthFailure || readOAuthCallbackAttempt() || isLoadingProjects)
-      return;
+    if (!projectOAuthFailure || oauthCallbackAttempt || isLoadingProjects) return;
     const { context, oauthTrace } = projectOAuthFailure;
-    const access = checkProjectOAuthAccess(context, oauthAccessRef.current);
-    if (access === "wait") return;
-    if (access !== "allow") {
+    if (failedProjectAccess === "wait") return;
+    if (failedProjectAccess !== "allow") {
       setProjectOAuthFailure(null);
       return;
     }
@@ -1434,14 +1440,12 @@ export function useServerState({
     }
   }, [
     activeProjectServersFlat,
-    currentUserId,
     dispatch,
     effectiveActiveProjectId,
     effectiveServers,
-    isAuthLoading,
+    failedProjectAccess,
     isLoadingProjects,
     oauthCallbackAttempt,
-    oauthProjectIds,
     projectOAuthFailure,
   ]);
 

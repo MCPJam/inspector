@@ -15,7 +15,7 @@ export function savedClientSecretCheckError(
   if (error instanceof WebApiError) {
     if (
       error.code === "not_server_creator" ||
-      LEGACY_CREATOR_ONLY_SECRET_ERROR.test(error.code)
+      LEGACY_CREATOR_ONLY_SECRET_ERROR.test(error.code ?? "")
     ) {
       return new Error(
         "Only the user who added this server can use its saved secret in OAuth checks. Enter test client credentials to continue.",
