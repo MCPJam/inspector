@@ -102,6 +102,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   // Every request carries the required _meta fields, so no one row owns them.
   "modern-missing-client-capabilities-rejected": "excluded",
   "modern-missing-meta-rejected": "excluded",
+  "modern-missing-protocol-version-rejected": "excluded",
   "modern-header-names-case-insensitive": [
     "transport-behavior.method-name-headers",
   ],

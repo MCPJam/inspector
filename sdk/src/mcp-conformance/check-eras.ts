@@ -163,6 +163,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-missing-version-header-rejected": ["modern"],
   "modern-missing-client-capabilities-rejected": ["modern"],
   "modern-missing-meta-rejected": ["modern"],
+  "modern-missing-protocol-version-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
   "modern-undeclared-capability-error": ["modern"],
   "modern-input-requests-known-kinds": ["modern"],

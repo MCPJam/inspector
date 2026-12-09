@@ -326,6 +326,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A request with no _meta is refused with the Invalid params error (-32602).",
   },
+  "modern-missing-protocol-version-rejected": {
+    title: "Missing Protocol Version In _meta Rejected",
+    description:
+      "A request with no protocol version in its _meta is refused with the Invalid params error (-32602).",
+  },
   "modern-header-names-case-insensitive": {
     title: "Header Names Are Case-Insensitive",
     description:
