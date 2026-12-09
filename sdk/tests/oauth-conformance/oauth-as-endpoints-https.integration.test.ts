@@ -1,0 +1,157 @@
+import {
+  startFakeOAuthMcpServer,
+  startFakePlainMcpServer,
+  type FakeMcpServer,
+} from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
+import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
+import { toConformanceReport } from "../../src/conformance-reporting.js";
+import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
+
+const CHECK = "oauth_as_endpoints_https";
+const METADATA = "/.well-known/oauth-authorization-server";
+
+async function runCheck(server: FakeMcpServer, fetchFn?: typeof fetch) {
+  try {
+    const result = await new OAuthConformanceTest({
+      serverUrl: server.serverUrl,
+      protocolVersion: "2025-11-25",
+      registrationStrategy: "dcr",
+      auth: { mode: "headless" },
+      verification: { profile: { enabled: false } },
+      oauthConformanceChecks: true,
+      fetchFn,
+    }).run();
+    return {
+      step: result.steps.find((step) => step.step === CHECK),
+      result,
+    };
+  } finally {
+    await server.close();
+  }
+}
+
+function expectDiscoveryBeforeRegistration(server: FakeMcpServer) {
+  const metadata = server.requests
+    .map(({ method, path, authorization }, index) => ({
+      method,
+      path,
+      authorization,
+      index,
+    }))
+    .filter(({ path }) => path === METADATA);
+  expect(metadata).toEqual([
+    {
+      method: "GET",
+      path: METADATA,
+      authorization: undefined,
+      index: expect.any(Number),
+    },
+  ]);
+  expect(metadata[0]?.index).toBeLessThan(
+    server.requests.findIndex(({ path }) => path === "/register")
+  );
+}
+
+describe("S573: authorization server endpoints use HTTPS", () => {
+  it("P1: passes when the metadata and endpoints use HTTPS", async () => {
+    const certificate = mintTestCertificate();
+    const server = await startFakeOAuthMcpServer({ https: certificate });
+
+    const { step } = await runCheck(server, trustingFetch(certificate));
+    expect(step).toMatchObject({
+      status: "passed",
+      httpAttempts: [],
+    });
+    expectDiscoveryBeforeRegistration(server);
+  });
+
+  it("F1: fails when the authorization server advertises HTTP URLs", async () => {
+    const certificate = mintTestCertificate();
+    const authorizationServer = await startFakeOAuthMcpServer();
+    try {
+      const resource = await startFakeOAuthMcpServer({
+        https: certificate,
+        protectedResourceMetadata: {
+          authorization_servers: [authorizationServer.origin],
+        },
+      });
+
+      const { step, result } = await runCheck(
+        resource,
+        trustingFetch(certificate)
+      );
+      expect(step).toMatchObject({
+        status: "failed",
+        error: {
+          message: expect.stringMatching(/HTTPS.*metadata URL.*token_endpoint/),
+        },
+        httpAttempts: [],
+      });
+      expectDiscoveryBeforeRegistration(authorizationServer);
+      const report = toConformanceReport(result);
+      expect(
+        report.groups[0]?.cases.find(({ id }) => id === CHECK)
+      ).toMatchObject({
+        status: "failed",
+        pending: true,
+      });
+      expect(report.score?.pending).toBe(1);
+    } finally {
+      await authorizationServer.close();
+    }
+  });
+
+  it("fails for an unused HTTP endpoint even when sign-in fails later", async () => {
+    const certificate = mintTestCertificate();
+    const server = await startFakeOAuthMcpServer({
+      https: certificate,
+      authorizationServerMetadata: {
+        jwks_uri: "http://127.0.0.1/keys",
+        mtls_endpoint_aliases: {
+          token_endpoint: "http://127.0.0.1/mtls-token",
+        },
+      },
+      tokenFailure: {},
+    });
+    const { step, result } = await runCheck(server, trustingFetch(certificate));
+
+    expect(step).toMatchObject({
+      status: "failed",
+      error: {
+        message:
+          "These authorization server URLs must use HTTPS: jwks_uri, mtls_endpoint_aliases.token_endpoint.",
+      },
+      httpAttempts: [],
+    });
+    expect(
+      result.steps.find(({ step }) => step === "token_request")?.status
+    ).toBe("failed");
+    expect(
+      server.requests.some(
+        ({ path }) => path === "/keys" || path === "/mtls-token"
+      )
+    ).toBe(false);
+  });
+
+  it("S1: skips when the MCP server has no authorization server", async () => {
+    const server = await startFakePlainMcpServer();
+
+    const { step } = await runCheck(server);
+    expect(step).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+      httpAttempts: [],
+    });
+    expect(
+      server.requests.map(({ method, path, authorization }) => [
+        method,
+        path,
+        authorization,
+      ])
+    ).toEqual([
+      ["POST", "/mcp", undefined],
+      ["GET", "/.well-known/oauth-protected-resource/mcp", undefined],
+      ["GET", "/.well-known/oauth-protected-resource", undefined],
+    ]);
+  });
+});

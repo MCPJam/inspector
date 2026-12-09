@@ -16,6 +16,7 @@ import { deepJsonSafe } from "./json-safe.js";
 import { readinessAdvisoryFields } from "./conformance-report-advisories.js";
 import { redactForTelemetry } from "./telemetry-redaction.js";
 import type { ConformanceProfileStamp } from "./conformance-profile.js";
+import { OAUTH_PENDING_CHECK_IDS } from "./oauth-conformance/types.js";
 import type {
   MCPConformanceResult,
   MCPConformanceSuiteResult,
@@ -726,8 +727,8 @@ function createOAuthReport(
   options?: OAuthReportOptions
 ): ConformanceReport {
   const unscoredCheckIds = scorableOAuthIds(options?.oauthUnscoredCheckIds);
-  const unscoredIds = new Set(unscoredCheckIds);
-  const filtered = unscoredIds.size > 0;
+  const unscoredIds = new Set([...unscoredCheckIds, ...OAUTH_PENDING_CHECK_IDS]);
+  const filtered = unscoredCheckIds.length > 0;
   const scoreOptions = { unscoredCheckIds };
   if ("results" in result) {
     const scores = result.results.map((entry) =>
