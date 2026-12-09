@@ -23,6 +23,12 @@
 import type { Command } from "commander";
 import { foldSwarmRunId, goalIdOf } from "./goals.js";
 import { registerSwarmRunLaunchCommands } from "./swarm-run-launch.js";
+import {
+  addGoalLineageOptions,
+  goalLineageCreateInput,
+  goalLineageUpdateInput,
+  type GoalLineageFlags,
+} from "./goal-lineage-options.js";
 import { usageError } from "../lib/output.js";
 import {
   archiveGoalOperation,
@@ -142,6 +148,7 @@ function goalGroundingArgs(options: GroundingOptions & { goalCount?: string }) {
 }
 
 type ProjectOptions = PlatformOptions & { project?: string };
+type GoalWriteOptions = ProjectOptions & GoalLineageFlags;
 
 /**
  * The two execution knobs, on the commands that take them.
@@ -418,8 +425,7 @@ export function registerSwarmAuthoringCommands(
   bindOperation(
     addConfigOptions(
       addProjectOption(
-        goals
-          .command("create")
+        addGoalLineageOptions(goals.command("create"), "create")
           .description(
             "Author a goal: a persona, a task, and the environments to pursue it against. Creating does NOT run it — `goals run` does, and that is the call that spends."
           )
@@ -441,7 +447,7 @@ export function registerSwarmAuthoringCommands(
     ),
     createGoalOperation,
     (
-      options: ProjectOptions & {
+      options: GoalWriteOptions & {
         goal: string;
         persona: string;
         name?: string;
@@ -467,6 +473,7 @@ export function registerSwarmAuthoringCommands(
       ...(options.environment?.length
         ? { environmentIds: options.environment }
         : {}),
+      ...goalLineageCreateInput(options),
       ...(options.idempotencyKey !== undefined
         ? { idempotencyKey: options.idempotencyKey }
         : {}),
@@ -476,8 +483,7 @@ export function registerSwarmAuthoringCommands(
   bindOperation(
     addConfigOptions(
       addProjectOption(
-        goals
-          .command("update")
+        addGoalLineageOptions(goals.command("update"), "update")
           .description(
             "Edit a goal. --iterations and --max-turns must be given together (they are one config upstream). A run already in flight keeps the config it launched with."
           )
@@ -499,7 +505,7 @@ export function registerSwarmAuthoringCommands(
     ),
     updateGoalOperation,
     (
-      options: ProjectOptions & {
+      options: GoalWriteOptions & {
         goalId?: string;
         journey?: string;
         name?: string;
@@ -534,6 +540,7 @@ export function registerSwarmAuthoringCommands(
         goalId: goalIdOf(options),
         ...(options.name !== undefined ? { name: options.name } : {}),
         ...(options.goal !== undefined ? { goal: options.goal } : {}),
+        ...goalLineageUpdateInput(options),
         ...(options.clearEnvironments
           ? { environmentIds: null }
           : options.environment?.length

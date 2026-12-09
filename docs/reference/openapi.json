@@ -26160,6 +26160,22 @@
           "updatedAt"
         ],
         "properties": {
+          "judgeNote": {
+            "type": "string",
+            "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming. Present when set."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalSource"
+            },
+            "maxItems": 10,
+            "description": "Where the goal came from, up to 10. Present when set."
+          },
+          "possibleGap": {
+            "type": "boolean",
+            "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it. Present when set."
+          },
           "id": {
             "type": "string"
           },
@@ -26212,6 +26228,48 @@
           "updatedAt": {
             "type": "number",
             "description": "Epoch milliseconds."
+          }
+        }
+      },
+      "GoalSource": {
+        "type": "object",
+        "description": "A page a goal came from.",
+        "required": ["url"],
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "An http or https link, at most 2048 characters after trimming. The scheme may be in any letter case. Surrounding whitespace is trimmed before both checks, and the trimmed link is stored."
+          },
+          "title": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "1–200 characters after trimming. Surrounding whitespace is trimmed, and the trimmed title is stored."
+          }
+        }
+      },
+      "FrozenGoal": {
+        "type": "object",
+        "description": "A goal as a run launched it. Runs launched before the lineage fields existed return `goal` alone.",
+        "required": ["goal"],
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "judgeNote": {
+            "type": "string",
+            "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalSource"
+            },
+            "maxItems": 10
+          },
+          "possibleGap": {
+            "type": "boolean",
+            "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it."
           }
         }
       },
@@ -26314,6 +26372,23 @@
         "required": ["goal", "personaId", "iterations", "maxTurns"],
         "additionalProperties": false,
         "properties": {
+          "judgeNote": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming. A longer note is refused, not cut."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalSource"
+            },
+            "maxItems": 10,
+            "description": "Where the goal came from, up to 10."
+          },
+          "possibleGap": {
+            "type": "boolean",
+            "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it."
+          },
           "name": {
             "type": "string",
             "maxLength": 200
@@ -26375,6 +26450,44 @@
         "additionalProperties": false,
         "minProperties": 1,
         "properties": {
+          "judgeNote": {
+            "description": "Text only the judge reads: an expected answer, or what counts as a good outcome when the server cannot do the task. The simulated user never sees it. 1–2000 characters after trimming. `null` clears the note.",
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "description": "Where the goal came from, up to 10. `null` clears them.",
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GoalSource"
+                },
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "possibleGap": {
+            "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it. `null` clears it.",
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": "string",
             "maxLength": 200
@@ -27099,6 +27212,14 @@
           "createdAt"
         ],
         "properties": {
+          "frozenGoal": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FrozenGoal"
+              }
+            ],
+            "description": "The goal as this run launched it; a later edit to the goal does not change it. Present on the DETAIL response only."
+          },
           "cancelRequested": {
             "type": "boolean",
             "description": "A durable Stop request exists, including while status is still running. Optional for older servers."
