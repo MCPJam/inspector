@@ -65,8 +65,9 @@ export function AgentSidePanelTrigger() {
 
   if (!isPlatformAgentEnabled()) return null;
 
+  const flying = morph !== null && morph !== "idle";
   return (
-    <Tooltip>
+    <Tooltip open={flying ? false : undefined}>
       <TooltipTrigger asChild>
         <Button
           type="button"
@@ -80,7 +81,7 @@ export function AgentSidePanelTrigger() {
             "gap-1.5 px-2.5",
             // In the docked layout the button becomes the panel's title row
             // while the panel is open.
-            morph !== null && morph !== "idle" && "invisible overflow-hidden",
+            flying && "invisible overflow-hidden",
             morph === "idle" && isOpen && "hidden",
           )}
         >

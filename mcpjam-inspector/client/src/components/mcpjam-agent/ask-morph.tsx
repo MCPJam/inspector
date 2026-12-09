@@ -185,8 +185,10 @@ export function AskMorphLayer({
       ];
       if (!opening) fade.reverse();
       // The header button collapses as the dock grows, so its neighbours
-      // slide over with the header instead of jumping when it hides.
+      // slide over with the header instead of jumping when it hides. The
+      // keyframes hide it too, since the chrome button transitions visibility.
       const slot: Keyframe = {
+        visibility: "hidden",
         width: `${start.rect.width}px`,
         minWidth: "0px",
         marginLeft: "0px",
@@ -195,6 +197,7 @@ export function AskMorphLayer({
         borderWidth: "1px",
       };
       const gone: Keyframe = {
+        visibility: "hidden",
         width: "0px",
         minWidth: "0px",
         marginLeft: `${-start.gap}px`,
