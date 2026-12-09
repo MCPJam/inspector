@@ -299,10 +299,16 @@ export async function prepareManagedConnections(args: {
       : undefined;
   const inputHostId = isHostAuthoritative ? hostRuntimeConfig?.hostId : hostId;
   const harnessInputModes = harnessElicitationModes(effectiveClientCapabilities);
+  const harnessAdapter = resolvedExecution.harness
+    ? getHarnessAdapter(resolvedExecution.harness)
+    : undefined;
   const harnessInput =
     elicitationBridge &&
-    resolvedExecution.harness &&
-    qualifiedForwardingRuntime(getHarnessAdapter(resolvedExecution.harness))?.ownedInput === true &&
+    harnessAdapter &&
+    // MCPJam runs a host-executed harness's tools on this turn's manager, so a
+    // form one of them asks for can only be answered here (OpenCode).
+    (qualifiedForwardingRuntime(harnessAdapter)?.ownedInput === true ||
+      harnessAdapter.mcpDelivery === "mcpjam") &&
     rawBody.hostedHarnessInputVersion === HOSTED_HARNESS_INPUT_VERSION &&
     (turnRail === "hosted" || turnRail === "org") &&
     typeof inputHostId === "string" &&

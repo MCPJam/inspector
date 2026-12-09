@@ -20,6 +20,7 @@ import { CompareLaneWorkspace } from "@/components/host-workspace/CompareLaneWor
 import { OwnedModelAppPortsProvider } from "@/components/host-workspace/OwnedModelApp";
 import { useCompareLaneModelApps } from "@/components/host-workspace/use-compare-lane-model-apps";
 import type { LocalPlaygroundElicitationEvent } from "@/shared/local-playground-elicitation";
+import { ElicitationRequestDialog } from "@/components/elicitation/ElicitationRequestDialog";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import {
   useThreadAppWorkspace,
@@ -631,6 +632,9 @@ export function MultiModelPlaygroundCard({
     loadChatSession,
     selectedModel,
     consumeTurnAborted,
+    pendingElicitations,
+    respondToElicitation,
+    elicitationResponding,
   } = useChatSession({
     onLocalElicitationEvent,
     pickedModelSelection: selection,
@@ -1552,6 +1556,15 @@ export function MultiModelPlaygroundCard({
           </div>
         </CompareLaneWorkspace>
       </div>
+      {/* A column's server can ask its user for input; the lead pane's dialog only shows the lead session's requests. */}
+      <ElicitationRequestDialog
+        key={pendingElicitations[0]?.rendezvousId ?? "none"}
+        request={pendingElicitations[0] ?? null}
+        onRespond={async (answer) => {
+          await respondToElicitation(answer);
+        }}
+        loading={elicitationResponding}
+      />
     </div>
   );
 

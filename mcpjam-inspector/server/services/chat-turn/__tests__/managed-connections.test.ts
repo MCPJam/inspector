@@ -189,6 +189,12 @@ describe("managed connection ownership", () => {
       rail: "hosted" as const,
     },
     {
+      harness: "opencode" as const,
+      expected: true,
+      resolved: false,
+      rail: "hosted" as const,
+    },
+    {
       harness: "cursor" as const,
       expected: false,
       resolved: false,
@@ -270,7 +276,7 @@ describe("managed connection ownership", () => {
     },
   );
 
-  it("installs owned input and MRTR collector for hosted Claude Code even without native forwarding", async () => {
+  it.each(["claude-code", "opencode"] as const)("installs owned input and MRTR collector for hosted %s even without native forwarding", async (harness) => {
     vi.stubEnv("HARNESS_NATIVE_FORWARDING", "false");
     m.authorize.mockClear();
     const resources = new TurnResources((error) => {
@@ -289,7 +295,7 @@ describe("managed connection ownership", () => {
           turnRail: "hosted",
           hostId: "host",
           isHostAuthoritative: false,
-          resolvedExecution: { ...setup.resolvedExecution, harness: "claude-code" },
+          resolvedExecution: { ...setup.resolvedExecution, harness },
         },
         onOAuthServerUrls: () => {},
       });
