@@ -463,18 +463,21 @@ describe("a harness turn under the approval policy", () => {
       output: refusedCallResult(),
       notDispatched: true,
       isError: true,
+      refusalSpan: expect.objectContaining({ toolCallId: "cmd", clientDenial: "refused" }),
     }));
     expect(onConversationComplete.mock.calls[0]?.[1]?.spans).toContainEqual(
       expect.objectContaining({ toolCallId: "cmd", clientDenial: "refused" }),
     );
   });
 
-  it("attributes the saved native MCP tool span to the persona's denial", async () => {
+  it("sends the recorded persona refusal with the live native MCP tool result", async () => {
     agentConstruction.streamNativeEcho = true;
     const approve = vi.fn(async () => "denied" as const);
+    const onToolResult = vi.fn();
     const onConversationComplete = vi.fn();
     await withNativeMcpApprovalDriver(approve, () => evalTurn({
       ...SWARM,
+      onToolResult,
       onConversationComplete,
     }));
     expect(approve).toHaveBeenCalledWith(expect.objectContaining({
@@ -485,8 +488,13 @@ describe("a harness turn under the approval policy", () => {
       approved: false,
       reason: PERSONA_APPROVAL_DENIAL,
     });
+    expect(onToolResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      toolCallId: "cmd",
+      isError: true,
+      refusalSpan: expect.objectContaining({ toolCallId: "cmd", clientRefused: true, status: "error" }),
+    }));
     expect(onConversationComplete.mock.calls[0]?.[1]?.spans).toContainEqual(
-      expect.objectContaining({ toolCallId: "cmd", clientRefused: true, status: "error" }),
+      onToolResult.mock.calls[0]?.[0]?.refusalSpan,
     );
   });
 

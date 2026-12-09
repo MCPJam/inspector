@@ -73,6 +73,11 @@ export interface FakeOAuthMcpServerOptions {
    */
   authorizationResponseIss?: boolean;
   https?: Pick<ServerOptions, "cert" | "key">;
+  /**
+   * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
+   * Omitted by default: the challenge names only `resource_metadata`.
+   */
+  challengeScope?: string;
 }
 
 /** Shallow merge where an explicit `null` removes the key. */
@@ -242,7 +247,11 @@ export async function startFakeOAuthMcpServer(
               error: "missing_token",
             },
             {
-              "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+              "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"${
+                options.challengeScope
+                  ? `, scope="${options.challengeScope}"`
+                  : ""
+              }`,
             }
           );
           return;
