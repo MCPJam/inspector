@@ -266,11 +266,15 @@ export function webError(
     hop,
     responseHeaders,
     captured,
+    cause,
     ...restExtras
   } =
     (extras ?? {}) as Record<string, unknown> & {
       normalized?: NormalizedError;
       effectiveOrigin?: ErrorOrigin;
+      // The error behind a returned response, for the request log's
+      // `errorClass`. Rides on `webErrorMeta` only, like `hop`.
+      cause?: Error;
       // Telemetry, like `hop`: whether the route's capture decision sent this
       // failure to Sentry. Rides on `webErrorMeta` only.
       captured?: boolean;
@@ -314,6 +318,7 @@ export function webError(
       // that must stay impossible.
       ...(hop ? { hop } : {}),
       ...(typeof captured === "boolean" ? { captured } : {}),
+      ...(cause ? { cause } : {}),
     });
   }
   // A hosted 500 INTERNAL_ERROR answers with a generic sentence and the
@@ -392,6 +397,9 @@ export function webErrorFromRoute(
       ...(typeof routeError.captured === "boolean"
         ? { captured: routeError.captured }
         : {}),
+      // `mapRuntimeError` links the original throw as `cause`; its class says
+      // more than `WebRouteError` does.
+      cause: routeError.cause instanceof Error ? routeError.cause : routeError,
     }
   );
 }

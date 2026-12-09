@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const checkout = fileURLToPath(new URL("../../", import.meta.url));
@@ -14,7 +14,14 @@ for (const name of ["sdk", "cli"]) {
 
 const require = createRequire(join(checkout, "cli/package.json"));
 const sdk = realpathSync(require.resolve("@mcpjam/sdk/platform"));
-if (!sdk.startsWith(realpathSync(join(checkout, "sdk")) + "/")) {
+// realpathSync returns backslash paths on Windows, so a "/" prefix check never matches there.
+const sdkRelative = relative(realpathSync(join(checkout, "sdk")), sdk);
+if (
+  !sdkRelative ||
+  sdkRelative === ".." ||
+  sdkRelative.startsWith(`..${sep}`) ||
+  isAbsolute(sdkRelative)
+) {
   throw new Error("The CLI resolves an SDK outside the selected worktree.");
 }
 // The Inspector launcher prepared the SDK before this build starts.

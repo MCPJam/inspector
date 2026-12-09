@@ -384,7 +384,7 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
         // "the user's hop" — see the field docs in `log-events.ts`.
         ...(webErrorMeta?.hop ? { hop: webErrorMeta.hop } : {}),
       },
-      { error: thrown instanceof Error ? thrown : undefined },
+      { error: thrown instanceof Error ? thrown : webErrorMeta?.cause },
     );
   } else if (effectiveStatus >= 400) {
     // 4xx: a declared client outcome, deliberately NOT `http.request.failed`

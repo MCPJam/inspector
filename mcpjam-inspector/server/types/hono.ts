@@ -51,6 +51,12 @@ declare module "hono" {
        * decision was recorded, which the backstop treats as not captured.
        */
       captured?: boolean;
+      /**
+       * The error behind a returned response. The request log passes it to
+       * `http.request.failed` so the row's `errorClass` names what threw
+       * instead of `UnknownError`.
+       */
+      cause?: Error;
     };
     /**
      * Set when a failure on this request was sent to Sentry by a

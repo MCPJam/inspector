@@ -27,6 +27,8 @@ vi.mock("../../utils/logger.js", () => ({
 
 import { requestLogContextMiddleware } from "../request-log-context.js";
 import { logger } from "../../utils/logger.js";
+import { mapRuntimeError, webErrorFromRoute } from "../../routes/web/errors.js";
+import { buildStrictLogRow } from "../../../shared/strict-log.js";
 
 function createTestApp() {
   const app = new Hono();
@@ -587,6 +589,32 @@ describe("requestLogContextMiddleware", () => {
     const payload = failed[0][2] as any;
     expect(payload.errorCode).toBe("unhandled_exception");
     expect(payload.errorMessage).toBe("ECONNRESET talking to upstream");
+  });
+
+  // A handler that catches and RETURNS a mapped 500 (`handleRoute`, the evals
+  // run route) leaves `thrown` empty, so the row used to read
+  // `errorClass: UnknownError` with nothing saying what threw.
+  it("names the class of a returned 500's cause", async () => {
+    const app = new Hono();
+    app.use("/api/*", requestLogContextMiddleware);
+    const cause = new TypeError("Cannot read properties of undefined");
+    app.post("/api/web/evals/run", (c) =>
+      webErrorFromRoute(c, mapRuntimeError(cause)),
+    );
+
+    const res = await app.request("/api/web/evals/run", { method: "POST" });
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty("cause");
+
+    const failed = vi
+      .mocked(logger.event)
+      .mock.calls.filter(([name]) => name === "http.request.failed");
+    expect(failed).toHaveLength(1);
+    const [, context, payload, options] = failed[0] as any[];
+    expect(options.error).toBe(cause);
+    expect(
+      buildStrictLogRow("http.request.failed", context, payload, options.error),
+    ).toMatchObject({ errorClass: "TypeError", errorCode: "INTERNAL_ERROR" });
   });
 
   it("caps a huge error message at 500 chars", async () => {
