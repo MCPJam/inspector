@@ -1,9 +1,13 @@
-import { ChevronRight } from "lucide-react";
+import { Button } from "@mcpjam/design-system/button";
+import { ChevronRight, CircleAlert } from "lucide-react";
 import type { ComponentProps } from "react";
 import type { HostThemeMode } from "@/lib/client-styles";
 import { resolveHostLogoByName } from "@/lib/host-logo";
 import { runClientLogo } from "../evals/helpers";
-import { resultCounts, type RunResultsMatrixData } from "./run-results-matrix-model";
+import {
+  resultCounts,
+  type RunResultsMatrixData,
+} from "./run-results-matrix-model";
 import type { MatrixTarget } from "./run-result-pages/result-page-links";
 
 export type RunCaseLinkProps = (
@@ -44,25 +48,27 @@ export function RunReviewQueue({
   return (
     <aside
       aria-label="Needs review"
-      className="min-w-0 rounded-lg border bg-card p-3 text-card-foreground"
+      className="min-w-0 rounded-lg border bg-card text-card-foreground"
     >
-      <h3 className="text-sm font-semibold">Needs review</h3>
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        {failed} failed {failed === 1 ? "iteration" : "iterations"}
-      </p>
-      <ul className="mt-3 max-h-72 divide-y overflow-y-auto rounded-md border">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2">
+        <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden />
+        <h3 className="text-sm font-semibold">Needs review</h3>
+        <p className="text-xs tabular-nums text-foreground">
+          {failed} failed {failed === 1 ? "iteration" : "iterations"}
+        </p>
+      </div>
+      <ul className="max-h-40 divide-y overflow-y-auto px-3">
         {cases.map(({ row, failures }) => (
-          <li key={row.key}>
-            <h4 className="break-words px-2.5 py-2 text-xs font-semibold">
+          <li
+            key={row.key}
+            className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2"
+          >
+            <h4 className="min-w-0 flex-[1_1_9rem] text-sm font-medium [overflow-wrap:anywhere]">
               {row.title}
             </h4>
-            <ul>
+            <ul className="flex min-w-0 max-w-full flex-wrap gap-1.5">
               {failures.map(({ target, failed }) => {
-                const props = {
-                  "aria-label": `Review ${row.title} on ${target.client} · ${target.model}`,
-                  className:
-                    "flex w-full min-w-0 items-center gap-2 border-t px-2.5 py-2 text-left text-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                };
+                const label = `${target.client} · ${target.model}`;
                 const content = (
                   <>
                     <img
@@ -73,11 +79,10 @@ export function RunReviewQueue({
                       alt=""
                       className="size-4 shrink-0 object-contain"
                     />
-                    <span className="min-w-0 flex-1 break-words">
-                      <span className="block font-medium">{target.client}</span>
-                      <span className="block text-muted-foreground">{target.model}</span>
+                    <span className="min-w-0 truncate" title={label}>
+                      {label}
                     </span>
-                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                    <span className="shrink-0 border-l pl-1.5 tabular-nums">
                       {failed} failed
                     </span>
                     <ChevronRight
@@ -87,20 +92,26 @@ export function RunReviewQueue({
                   </>
                 );
                 return (
-                  <li key={target.key}>
-                    {caseLinkProps ? (
-                      <a {...props} {...caseLinkProps(row.key, target)}>
-                        {content}
-                      </a>
-                    ) : (
-                      <button
-                        {...props}
-                        type="button"
-                        onClick={() => onInspectCase(row.key, target)}
-                      >
-                        {content}
-                      </button>
-                    )}
+                  <li key={target.key} className="max-w-full">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="max-w-full justify-start shadow-none focus-visible:ring-inset"
+                      aria-label={`Review ${row.title} on ${label}`}
+                      asChild={Boolean(caseLinkProps)}
+                      {...(!caseLinkProps
+                        ? {
+                            type: "button",
+                            onClick: () => onInspectCase(row.key, target),
+                          }
+                        : {})}
+                    >
+                      {caseLinkProps ? (
+                        <a {...caseLinkProps(row.key, target)}>{content}</a>
+                      ) : (
+                        content
+                      )}
+                    </Button>
                   </li>
                 );
               })}

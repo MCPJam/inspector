@@ -318,11 +318,18 @@ export function RunResultsMatrix({
 
   return (
     <section
-      className="grid min-w-0 items-start gap-4 px-5 py-5 xl:has-[>aside]:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)]"
+      className="flex min-w-0 flex-col gap-3 px-5 py-5"
       aria-label="Test case results"
       data-testid="run-results-matrix"
     >
-      <div className="col-span-full flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <RunReviewQueue
+        rows={rows}
+        targets={data.targets}
+        caseLinkProps={caseLinkProps}
+        onInspectCase={inspectCase}
+        theme={theme}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex items-center gap-4">
           <h3 className="text-lg font-semibold tracking-tight">
             <span className="tabular-nums">{data.rows.length}</span>{" "}
@@ -393,13 +400,6 @@ export function RunResultsMatrix({
           )}
         </div>
       </div>
-      <RunReviewQueue
-        rows={rows}
-        targets={data.targets}
-        caseLinkProps={caseLinkProps}
-        onInspectCase={inspectCase}
-        theme={theme}
-      />
       <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
         <table
           className="w-full table-fixed border-collapse text-left text-xs"

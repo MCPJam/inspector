@@ -92,6 +92,11 @@ describe("run results matrix", () => {
     };
     const { rerender } = render(<RunResultsMatrix {...props} />);
     const review = screen.getByRole("complementary", { name: "Needs review" });
+    expect(
+      review.compareDocumentPosition(screen.getByRole("table")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(review).getByRole("heading", { name: "Refund order" })).toBeVisible();
     expect(within(review).getAllByRole("link")).toHaveLength(2);
     const entry = within(review).getByRole("link", { name: /Review Refund order on Claude/ });
     const cell = screen.getByRole("link", { name: /Open Refund order on Claude/ });
