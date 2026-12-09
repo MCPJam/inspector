@@ -23,12 +23,12 @@ export interface ReasoningStep {
   body: string;
 }
 
-const HEADING = /^\*\*(.+?)\*\*\s*\n?/;
+const HEADING = /^\*\*([^*\n]+)\*\*[ \t]*(?:\n|$)/;
 const ROW_STAGGER_MS = 50;
 
 /**
  * Splits reasoning into steps at blank lines. A paragraph that opens with a
- * bold line, the way OpenAI and Anthropic summaries title each thought,
+ * line that is all bold, the way OpenAI and Anthropic summaries title each thought,
  * becomes that step's title.
  */
 export function splitReasoningSteps(text: string): ReasoningStep[] {

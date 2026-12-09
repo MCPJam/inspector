@@ -17,6 +17,12 @@ describe("splitReasoningSteps", () => {
       { body: "Plain step." },
     ]);
   });
+
+  it("keeps inline bold as body text", () => {
+    expect(splitReasoningSteps("**Safari** drops the cookie.")).toEqual([
+      { body: "**Safari** drops the cookie." },
+    ]);
+  });
 });
 
 it("labels finished thinking", () => {
