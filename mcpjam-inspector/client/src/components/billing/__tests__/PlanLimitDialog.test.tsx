@@ -217,7 +217,7 @@ describe("PlanLimitDialog", () => {
     expect(description).not.toHaveTextContent(/reset at/i);
   });
 
-  it("reports one rich impression, even when the dialog rerenders", () => {
+  it("reports the wall before its priced interval when the catalog is already loaded", () => {
     openEvalLimit();
     const view = render(<PlanLimitDialog />);
 
@@ -226,6 +226,10 @@ describe("PlanLimitDialog", () => {
     const impressions = trackMock.mock.calls.filter(
       ([event]) => event === "plan_limit_dialog_shown",
     );
+    const wallEvents = trackMock.mock.calls
+      .map(([event]) => event)
+      .filter((event) => event === "plan_limit_dialog_shown" || event === "billing_interval_shown");
+    expect(wallEvents).toEqual(["plan_limit_dialog_shown", "billing_interval_shown"]);
     expect(impressions).toHaveLength(1);
     expect(impressions[0]?.[1]).toEqual(
       expect.objectContaining({
