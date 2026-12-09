@@ -15,6 +15,8 @@ export interface RecentMcpjamAgentSession {
   title: string;
   /** Unix ms of last interaction. */
   ts: number;
+  /** Project the chat belongs to. Missing on entries written before projects were recorded. */
+  projectId?: string;
 }
 
 function isWindowAvailable(): boolean {
@@ -32,7 +34,10 @@ function safeParse(raw: string | null): RecentMcpjamAgentSession[] {
         entry !== null &&
         typeof (entry as RecentMcpjamAgentSession).id === "string" &&
         typeof (entry as RecentMcpjamAgentSession).title === "string" &&
-        typeof (entry as RecentMcpjamAgentSession).ts === "number"
+        typeof (entry as RecentMcpjamAgentSession).ts === "number" &&
+        ["string", "undefined"].includes(
+          typeof (entry as RecentMcpjamAgentSession).projectId
+        )
     );
   } catch {
     return [];
