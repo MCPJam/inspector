@@ -1229,6 +1229,16 @@
     "spendNotice": false
   },
   {
+    "name": "get_tool_errors",
+    "annotations": {
+      "title": "Get the tool errors of an MCPJam run",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
     "name": "plan_swarm_run",
     "annotations": {
       "title": "Plan an MCPJam swarm run",

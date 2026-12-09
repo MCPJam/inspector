@@ -2735,6 +2735,7 @@ describe("operation catalog consistency", () => {
     cancel_goal_run: { run: "r" },
     get_swarm_run: { swarmRun: "sr" },
     list_swarm_run_sessions: { swarmRun: "sr" },
+    get_tool_errors: { swarmRun: "sr" },
     plan_swarm_run: { swarmRun: "sr" },
     launch_swarm_run: { swarmRun: "sr" },
     stop_swarm_run: { swarmRun: "sr" },

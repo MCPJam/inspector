@@ -3555,6 +3555,7 @@ platform:getSwarmOperation	app-internal
 platform:getSwarmOverviewOperation	app-internal
 platform:getSwarmRunInsightsOperation	app-internal
 platform:getSwarmRunOperation	app-internal
+platform:getToolErrorsOperation	app-internal
 platform:getTraceDestinationOperation	app-internal
 platform:getUserTestingInsightsOperation	not-applicable undocumented
 platform:getUserTestingMetricsOperation	not-applicable undocumented
@@ -3637,6 +3638,7 @@ platform:listTraceDestinationBackfillsOperation	app-internal
 platform:listTraceDestinationsOperation	app-internal
 platform:listUserTestingFindingsOperation	not-applicable undocumented
 platform:listUserTestingSessionsOperation	not-applicable undocumented
+platform:mergeToolErrorPages	app-internal
 platform:nameEnvironmentOperation	app-internal
 platform:noPermalink	not-applicable undocumented
 platform:observeChatSessionBrowserOperation	app-internal
