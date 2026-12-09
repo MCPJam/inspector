@@ -27,10 +27,10 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { ArrowLeft, MessageCircle, X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
-import { CHROME_PANEL_RADIUS, CHROME_PANEL_TOP } from "@/lib/app-chrome-frame";
+import { CHROME_PANEL_RADIUS } from "@/lib/app-chrome-frame";
 import {
   useEvalAgentScopes,
   newEvalChat,
@@ -45,11 +45,6 @@ import {
 } from "@/stores/agent-panel/agent-panel-store";
 import { track } from "@/lib/analytics";
 import { writePendingAgentPrompt } from "@/lib/mcpjam-agent/pending-prompt";
-import {
-  AskMorphLayer,
-  readAskDockTop,
-  useAskMorph,
-} from "@/components/mcpjam-agent/ask-morph";
 
 interface AgentSidePanelProps {
   projectId: string | null;
@@ -95,7 +90,6 @@ export function AgentSidePanel({
   const setOpen = useAgentPanelStore((s) => s.setOpen);
   const setWidth = useAgentPanelStore((s) => s.setWidth);
   const setActiveSession = useAgentPanelStore((s) => s.setActiveSession);
-  const flying = useAskMorph((s) => s.phase !== "idle");
 
   // Only honor the persisted session pointer when it was stored under the
   // currently active project. Cross-tab sync or a fresh reload landing on a
@@ -208,12 +202,7 @@ export function AgentSidePanel({
   ]);
 
   const header = (
-    <div
-      className={cn(
-        "flex items-center justify-between px-3 py-2",
-        flying && "invisible",
-      )}
-    >
+    <div className="flex items-center justify-between px-3 py-2">
       <div className="flex min-w-0 items-center gap-1">
         {!evalScope && activeSessionId && (
           <Button
@@ -227,13 +216,7 @@ export function AgentSidePanel({
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
           </Button>
         )}
-        <p className="flex min-w-0 items-center gap-1.5 px-px text-sm font-semibold">
-          <MessageCircle
-            className="h-4 w-4 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
-          <span className="truncate">Ask MCPJam</span>
-        </p>
+        <p className="truncate px-1 text-sm font-semibold">Ask MCPJam</p>
       </div>
       <Button
         type="button"
@@ -295,11 +278,6 @@ function InlineSidePanelShell({
   children,
 }: InlineSidePanelShellProps) {
   const draggingRef = useRef(false);
-  const dockRef = useRef<HTMLElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const [dockTop] = useState(readAskDockTop);
-  const flying = useAskMorph((s) => s.phase !== "idle");
-  const docked = !describeScreen && !overlay;
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -334,25 +312,12 @@ function InlineSidePanelShell({
     // Keep the panel mounted even when closed so an in-flight stream isn't
     // canceled by toggling the trigger. `display: none` is enough to drop it
     // out of the flex layout without unmounting `useChat`.
-    display: isOpen || flying ? undefined : "none",
-    // Docked beside the working panel, the card starts where that panel
-    // starts and shares its top radius, so the two read as one frame.
-    // An overlay moves its top edge instead of padding down, so the header
-    // above it stays clickable.
-    ...(describeScreen
-      ? {}
-      : overlay
-        ? { top: `var(${CHROME_PANEL_TOP}, 0px)` }
-        : {
-            paddingTop:
-              dockTop === "header" ? "8px" : `var(${CHROME_PANEL_TOP}, 0px)`,
-          }),
+    display: isOpen ? undefined : "none",
   };
   const cardRadius = `var(${CHROME_PANEL_RADIUS}, 0px)`;
 
   return (
     <aside
-      ref={dockRef}
       data-slot="agent-side-panel"
       data-agent-dock="side"
       aria-label="Ask MCPJam"
@@ -362,7 +327,6 @@ function InlineSidePanelShell({
           ? "border-l border-border/40 bg-background"
           : !overlay && "bg-sidebar px-2",
         overlay ? "absolute inset-y-0 right-0 z-30" : "relative",
-        flying && "overflow-hidden",
       )}
       style={style}
     >
@@ -390,29 +354,20 @@ function InlineSidePanelShell({
         children
       ) : (
         <div
-          ref={cardRef}
           data-slot="agent-side-panel-card"
           className={cn(
             "flex min-h-0 flex-1 flex-col overflow-hidden bg-background shadow-chrome-panel",
+            "animate-in fade-in slide-in-from-right-4 duration-300 ease-out motion-reduce:animate-none",
             overlay && "border-l border-t border-border/60",
-            flying && "shrink-0 self-end",
           )}
           style={{
             borderTopLeftRadius: cardRadius,
             borderTopRightRadius: cardRadius,
-            ...(flying ? { width: `${width - 16}px` } : {}),
           }}
         >
           {children}
         </div>
       )}
-      <AskMorphLayer
-        enabled={docked}
-        dockRef={dockRef}
-        cardRef={cardRef}
-        width={width}
-        gutter={8}
-      />
     </aside>
   );
 }

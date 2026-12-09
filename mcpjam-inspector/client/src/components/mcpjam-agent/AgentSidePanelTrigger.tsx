@@ -19,10 +19,6 @@ import { useActiveTab } from "@/lib/app-navigation";
 import { useAgentPanelStore } from "@/stores/agent-panel/agent-panel-store";
 import { track } from "@/lib/analytics";
 import { isPlatformAgentEnabled } from "@/lib/runtime-config";
-import {
-  registerAskTrigger,
-  useAskMorph,
-} from "@/components/mcpjam-agent/ask-morph";
 
 const SHORTCUT_LABEL =
   typeof navigator !== "undefined" &&
@@ -35,7 +31,6 @@ export function AgentSidePanelTrigger() {
   const toggle = useAgentPanelStore((s) => s.toggle);
   const activeTab = useActiveTab();
   const describeScope = useDescribeSurface((s) => s.scope);
-  const morph = useAskMorph((s) => (s.enabled ? s.phase : null));
 
   const onClick = useCallback(() => {
     const next = !isOpen;
@@ -65,35 +60,39 @@ export function AgentSidePanelTrigger() {
 
   if (!isPlatformAgentEnabled()) return null;
 
-  const flying = morph !== null && morph !== "idle";
+  // While chat is open the panel's close button takes over, so Ask fades out
+  // and collapses, letting the actions beside it slide into the corner.
   return (
-    <Tooltip open={flying ? false : undefined}>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="chrome"
-          size="sm"
-          aria-label="Ask MCPJam"
-          aria-pressed={isOpen}
-          onClick={onClick}
-          ref={registerAskTrigger}
-          className={cn(
-            "gap-1.5 px-2.5",
-            // In the docked layout the button becomes the panel's title row
-            // while the panel is open.
-            flying && "invisible overflow-hidden",
-            morph === "idle" && isOpen && "hidden",
-          )}
-        >
-          <MessageCircle className="h-4 w-4" aria-hidden data-chrome-icon />
-          <span>Ask</span>
-        </Button>
-      </TooltipTrigger>
-      {!flying && (
-        <TooltipContent side="bottom">
-          Ask MCPJam ({SHORTCUT_LABEL})
-        </TooltipContent>
+    <div
+      data-slot="ask-trigger-slot"
+      inert={isOpen}
+      className={cn(
+        "grid transition-[grid-template-columns,opacity,margin] duration-300 ease-out motion-reduce:transition-none",
+        isOpen ? "-ml-2 grid-cols-[0fr] opacity-0" : "grid-cols-[1fr]",
       )}
-    </Tooltip>
+    >
+      <div className="min-w-0 overflow-hidden">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="chrome"
+              size="sm"
+              aria-label="Ask MCPJam"
+              onClick={onClick}
+              className="gap-1.5 px-2.5"
+            >
+              <MessageCircle className="h-4 w-4" aria-hidden data-chrome-icon />
+              <span>Ask</span>
+            </Button>
+          </TooltipTrigger>
+          {!isOpen && (
+            <TooltipContent side="bottom">
+              Ask MCPJam ({SHORTCUT_LABEL})
+            </TooltipContent>
+          )}
+        </Tooltip>
+      </div>
+    </div>
   );
 }

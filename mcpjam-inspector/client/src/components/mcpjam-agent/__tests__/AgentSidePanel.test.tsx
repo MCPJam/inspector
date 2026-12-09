@@ -166,13 +166,12 @@ it("docks the general chat as a card that lines up with the working panel", () =
   const panel = container.querySelector('[data-slot="agent-side-panel"]')!;
   expect(panel).toHaveClass("relative", "bg-sidebar");
   expect(panel).not.toHaveClass("border-l");
-  expect(panel).toHaveStyle({ paddingTop: "var(--app-chrome-panel-top, 0px)" });
   expect(
     container.querySelector('[data-slot="agent-side-panel-card"]'),
   ).toHaveStyle({ borderTopLeftRadius: "var(--app-chrome-panel-radius, 0px)" });
 });
 
-it("starts the overlay below the header so the header stays clickable", () => {
+it("overlays the working panel from its right edge", () => {
   narrow = true;
   useAgentPanelStore.setState({ activeSessionId: null, activeSessionProjectId: null });
   const { container } = render(
@@ -181,8 +180,7 @@ it("starts the overlay below the header so the header stays clickable", () => {
   const panel = container.querySelector<HTMLElement>('[data-slot="agent-side-panel"]')!;
   expect(panel).toHaveClass("absolute", "right-0");
   expect(panel).not.toHaveClass("pr-2");
-  expect(panel.style.top).toBe("var(--app-chrome-panel-top, 0px)");
-  expect(panel.style.paddingTop).toBe("");
+  expect(panel).toHaveClass("inset-y-0");
 });
 
 it("opens a fresh eval chat when the eval chat is on its case editor", () => {
