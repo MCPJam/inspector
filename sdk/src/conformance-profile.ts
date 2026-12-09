@@ -52,6 +52,11 @@ import {
 
 export const CONFORMANCE_CHECKER_VERSION = readSdkVersion();
 
+/** OAuth has no versioned profile yet; these checks run without affecting scores. */
+export const PENDING_OAUTH_CHECK_IDS: ReadonlySet<string> = new Set([
+  "oauth_authorization_response_single_state",
+]);
+
 /**
  * Profiles are per-SUITE, because the suites have independent inventories and
  * independent reasons to move. Pooling them under one id would make a tasks

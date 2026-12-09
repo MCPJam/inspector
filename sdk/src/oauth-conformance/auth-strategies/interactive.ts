@@ -9,6 +9,7 @@ export interface InteractiveAuthorizationSession {
     expectedState?: string;
     timeoutMs: number;
     signal?: AbortSignal;
+    recordCallbackStateCount?: (count: number) => void;
     openUrl?: (url: string) => Promise<void>;
   }): Promise<AuthorizationCodeResult>;
   stop(): Promise<void>;
@@ -315,11 +316,13 @@ export async function createInteractiveAuthorizationSession(options?: {
   let pendingReject: ((error: unknown) => void) | undefined;
   let timeoutHandle: NodeJS.Timeout | undefined;
   let activeExpectedState: string | undefined;
+  let recordActiveCallbackStateCount: ((count: number) => void) | undefined;
 
   const clearPending = (): void => {
     pendingResolve = undefined;
     pendingReject = undefined;
     activeExpectedState = undefined;
+    recordActiveCallbackStateCount = undefined;
   };
 
   const failPending = (error: unknown): void => {
@@ -341,6 +344,16 @@ export async function createInteractiveAuthorizationSession(options?: {
       res.statusCode = 404;
       res.end("Not found");
       return;
+    }
+
+    const stateValues = requestUrl.searchParams.getAll("state");
+    if (
+      pendingResolve &&
+      (activeExpectedState === undefined ||
+        stateValues.length === 0 ||
+        stateValues.includes(activeExpectedState))
+    ) {
+      recordActiveCallbackStateCount?.(stateValues.length);
     }
 
     const oauthError = requestUrl.searchParams.get("error");
@@ -448,6 +461,7 @@ export async function createInteractiveAuthorizationSession(options?: {
       expectedState,
       timeoutMs,
       signal,
+      recordCallbackStateCount,
       openUrl = openUrlInBrowser,
     }) {
       if (pendingResolve || pendingReject) {
@@ -455,6 +469,7 @@ export async function createInteractiveAuthorizationSession(options?: {
       }
       signal?.throwIfAborted();
       activeExpectedState = expectedState;
+      recordActiveCallbackStateCount = recordCallbackStateCount;
 
       const codePromise = new Promise<AuthorizationCodeResult>(
         (resolve, reject) => {

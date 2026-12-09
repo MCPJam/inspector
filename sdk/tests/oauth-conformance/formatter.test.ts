@@ -142,6 +142,57 @@ function createHtmlFailureResult(
 }
 
 describe("OAuth conformance human formatter", () => {
+  it.each([true, false])(
+    "separates the unscored S092 failure from the verdict when passed is %s",
+    (passed) => {
+      const result = createPassingResult({ passed });
+      result.steps.push({
+        step: "oauth_authorization_response_single_state",
+        title: "OAuth Check: One State Parameter",
+        summary:
+          "Check that the OAuth callback does not repeat the state parameter.",
+        status: "failed",
+        durationMs: 0,
+        logs: [],
+        httpAttempts: [],
+        error: {
+          message:
+            "The authorization response included the state parameter more than once.",
+        },
+      });
+      if (!passed) {
+        result.steps.push({
+          step: "verify_list_tools",
+          title: "List Tools",
+          summary: "Verify that the authenticated client can list tools.",
+          status: "failed",
+          durationMs: 0,
+          logs: [],
+          httpAttempts: [],
+        });
+      }
+
+      const output = formatOAuthConformanceHuman(result);
+      const [verdict, unscored] = output.split("\nUnscored failures\n");
+
+      expect(verdict).toContain(
+        `OAuth conformance: ${passed ? "PASSED" : "FAILED"}`,
+      );
+      expect(verdict).not.toContain("oauth_authorization_response_single_state");
+      if (passed) {
+        expect(verdict).not.toContain("\nFailure\n");
+      } else {
+        expect(verdict).toContain("\nFailure\nStep: verify_list_tools");
+      }
+      expect(unscored).toContain(
+        "Step: oauth_authorization_response_single_state",
+      );
+      expect(unscored).toContain(
+        "Error: The authorization response included the state parameter more than once.",
+      );
+    },
+  );
+
   it("renders a compact summary for HTML failures without dumping the full body", () => {
     const result = createHtmlFailureResult();
 
@@ -356,6 +407,45 @@ describe("OAuth conformance suite human formatter", () => {
     expect(output).toContain("OAuth conformance suite: INCOMPLETE");
     expect(output).toContain("INC  flow-2");
     expect(output).not.toContain("suite: FAILED");
+  });
+
+  it("shows the unscored S092 failure without marking the flow failed", () => {
+    const flow = createPassingResult();
+    flow.steps.push({
+      step: "oauth_authorization_response_single_state",
+      title: "OAuth Check: One State Parameter",
+      summary:
+        "Check that the OAuth callback does not repeat the state parameter.",
+      status: "failed",
+      durationMs: 0,
+      logs: [],
+      httpAttempts: [],
+      error: {
+        message:
+          "The authorization response included the state parameter more than once.",
+      },
+    });
+    const output = formatOAuthConformanceSuiteHuman({
+      name: "My OAuth Suite",
+      serverUrl: flow.serverUrl,
+      passed: true,
+      results: [
+        { ...createPassingResult(), label: "flow-clean" },
+        { ...flow, label: "flow-duplicate" },
+      ],
+      summary: "2/2 flows passed",
+      durationMs: 240,
+    });
+
+    expect(output).toContain("OAuth conformance suite: PASSED");
+    expect(output).toContain("PASS flow-duplicate");
+    expect(output).toContain("Unscored failures\n\n[flow-duplicate]");
+    expect(output).toContain("Step: oauth_authorization_response_single_state");
+    expect(output).toContain(
+      "Error: The authorization response included the state parameter more than once.",
+    );
+    expect(output).not.toContain("Failure details");
+    expect(output).not.toContain("[flow-clean]");
   });
 
   it("shows verification details for flows that fail only post-auth verification", () => {

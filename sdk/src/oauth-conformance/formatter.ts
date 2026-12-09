@@ -1,3 +1,4 @@
+import { PENDING_OAUTH_CHECK_IDS } from "../conformance-profile.js";
 import type {
   ConformanceResult,
   OAuthConformanceSuiteResult,
@@ -157,7 +158,15 @@ function summarizeBody(
 }
 
 function findFailureStep(result: ConformanceResult): StepResult | undefined {
-  return result.steps.find((step) => step.status === "failed");
+  return result.steps.find(
+    (step) => step.status === "failed" && !PENDING_OAUTH_CHECK_IDS.has(step.step),
+  );
+}
+
+function findUnscoredFailures(result: ConformanceResult): StepResult[] {
+  return result.steps.filter(
+    (step) => step.status === "failed" && PENDING_OAUTH_CHECK_IDS.has(step.step),
+  );
 }
 
 function deriveHint(
@@ -200,8 +209,7 @@ function countStatuses(result: ConformanceResult): string {
   ].join(", ");
 }
 
-function formatFailureLines(result: ConformanceResult): string[] {
-  const failure = findFailureStep(result);
+function formatFailureLines(failure: StepResult | undefined): string[] {
   if (!failure) {
     return [];
   }
@@ -290,9 +298,17 @@ export function formatOAuthConformanceHuman(
     `Steps: ${countStatuses(result)}`,
   ];
 
-  const failureLines = formatFailureLines(result);
+  const failureLines = formatFailureLines(findFailureStep(result));
   if (failureLines.length > 0) {
     lines.push("", "Failure", ...failureLines);
+  }
+
+  const unscoredFailures = findUnscoredFailures(result);
+  if (unscoredFailures.length > 0) {
+    lines.push("", "Unscored failures");
+    for (const step of unscoredFailures) {
+      lines.push("", ...formatFailureLines(step));
+    }
   }
 
   const verificationLines = formatVerification(result);
@@ -340,7 +356,7 @@ export function formatOAuthConformanceSuiteHuman(
   if (failures.length > 0) {
     lines.push("", "Failure details");
     for (const failure of failures) {
-      const stepLines = formatFailureLines(failure);
+      const stepLines = formatFailureLines(findFailureStep(failure));
       const verificationLines = formatVerification(failure);
       const detailLines =
         stepLines.length > 0 && verificationLines.length > 0
@@ -351,6 +367,16 @@ export function formatOAuthConformanceSuiteHuman(
               ? ["Verification", ...verificationLines]
               : [`Summary: ${failure.summary}`];
       lines.push("", `[${failure.label}]`, ...detailLines);
+    }
+  }
+
+  const unscoredFailures = result.results.flatMap((flow) =>
+    findUnscoredFailures(flow).map((step) => ({ label: flow.label, step })),
+  );
+  if (unscoredFailures.length > 0) {
+    lines.push("", "Unscored failures");
+    for (const { label, step } of unscoredFailures) {
+      lines.push("", `[${label}]`, ...formatFailureLines(step));
     }
   }
 

@@ -15,6 +15,7 @@ export interface HeadlessAuthorizationInput {
   authorizationUrl: string;
   redirectUrl: string;
   expectedState?: string;
+  recordCallbackStateCount?: (count: number) => void;
   request: TrackedRequestFn;
 }
 
@@ -22,6 +23,7 @@ export async function completeHeadlessAuthorization({
   authorizationUrl,
   redirectUrl,
   expectedState,
+  recordCallbackStateCount,
   request,
 }: HeadlessAuthorizationInput): Promise<AuthorizationCodeResult> {
   let currentUrl = authorizationUrl;
@@ -47,6 +49,9 @@ export async function completeHeadlessAuthorization({
       const nextUrl = new URL(location, currentUrl).toString();
       if (isRedirectToCallback(nextUrl, redirectUrl)) {
         const callbackUrl = new URL(nextUrl);
+        recordCallbackStateCount?.(
+          callbackUrl.searchParams.getAll("state").length,
+        );
         const code = callbackUrl.searchParams.get("code");
         const returnedState = callbackUrl.searchParams.get("state") ?? undefined;
 
