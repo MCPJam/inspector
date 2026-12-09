@@ -1,5 +1,4 @@
 ---
-"@mcpjam/mcp": minor
 "@mcpjam/inspector": minor
 ---
 
