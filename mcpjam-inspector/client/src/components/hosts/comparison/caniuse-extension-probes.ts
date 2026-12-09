@@ -142,19 +142,28 @@ export interface ExtensionProbeEvidence {
 }
 
 /**
+ * How long the prober keeps a run readable (`RUN_TTL_MS` in its
+ * `probe-runs.ts`). After that `GET /runs/:code` answers 404, so an older
+ * result keeps its level and date but drops the link.
+ */
+export const PROBE_RUN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
  * What a tested cell shows beside its chip. `null` for an untested cell:
  * there is no version or date to show without a run.
  */
 export function extensionProbeEvidence(
   result: ExtensionProbeResult | undefined,
+  now = Date.now(),
 ): ExtensionProbeEvidence | null {
   if (!result || result.level === "untested") return null;
   const testedAt = Date.parse(result.testedAt);
+  const runLive = Number.isFinite(testedAt) && now - testedAt < PROBE_RUN_TTL_MS;
   return {
     level: extensionSupportLevel(result),
     clientVersion: result.client?.version || null,
     testedOn: formatVerifiedAt(Number.isFinite(testedAt) ? testedAt : undefined),
-    runUrl: result.runUrl,
+    runUrl: runLive ? result.runUrl : null,
     notes: extensionProbeNotes(result),
   };
 }

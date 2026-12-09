@@ -150,9 +150,7 @@ export function ExtensionProbeRunList({
               >
                 Probe run <ArrowUpRight aria-hidden className="size-3" />
               </a>
-            ) : (
-              <span className="text-muted-foreground">No run filed</span>
-            )}
+            ) : null}
           </li>
       ))}
     </ul>

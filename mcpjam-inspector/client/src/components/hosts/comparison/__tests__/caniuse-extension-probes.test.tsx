@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import {
   bundledHostCompatCatalog,
@@ -20,6 +20,7 @@ import {
   CANIUSE_EXTENSION_FIELDS,
   extensionProbeEvidence,
   extensionSupportLevel,
+  PROBE_RUN_TTL_MS,
   readExtensionProbe,
 } from "../caniuse-extension-probes";
 import {
@@ -181,6 +182,12 @@ describe("support derivations with probe results", () => {
 });
 
 describe("ExtensionProbeCell", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-09T00:00:00.000Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it("shows an untested cell as the chip alone", () => {
     render(<ExtensionProbeCell field={TASKS} subject={claude} />);
     expect(screen.getByText("Not yet tested").closest("[data-support-level]"))
@@ -217,5 +224,21 @@ describe("ExtensionProbeCell", () => {
 
   it("has no evidence for an untested result record", () => {
     expect(extensionProbeEvidence(result({ level: "untested" }))).toBeNull();
+  });
+
+  it("drops the run link once the prober has expired the run", () => {
+    const testedAt = Date.parse("2026-12-08T12:00:00.000Z");
+    const live = extensionProbeEvidence(result({}), testedAt + PROBE_RUN_TTL_MS - 1);
+    const expired = extensionProbeEvidence(result({}), testedAt + PROBE_RUN_TTL_MS);
+    expect(live?.runUrl).toBe("https://prober.mcpjam.com/runs/abc");
+    expect(expired?.runUrl).toBeNull();
+    expect(expired?.testedOn).toBe(live?.testedOn);
+  });
+
+  it("shows an expired run's date as text", () => {
+    vi.setSystemTime(new Date("2026-12-20T00:00:00.000Z"));
+    render(<ExtensionProbeCell field={TASKS} subject={withResults(claude, [result({})])} />);
+    expect(screen.getByText("v0.1.0 · 2026-12-08")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });
