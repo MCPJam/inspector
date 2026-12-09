@@ -776,7 +776,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(await screen.findByText(message)).toBeVisible();
-    expect(screen.getByText("Couldn't start grading")).toBeVisible();
+    expect(screen.getByText("Not started")).toBeVisible();
     expect(picker).toBeVisible();
     expect(picker).toHaveTextContent(/sonnet/i);
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
@@ -816,7 +816,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     rerender(card());
     expect(screen.getByText("1/1 meet goal (advisory)")).toBeVisible();
     expect(screen.queryByText(message)).not.toBeInTheDocument();
-    expect(screen.queryByText("Couldn't start grading")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not started")).not.toBeInTheDocument();
   });
 
   it("requires a new run rather than offering to regrade a finalized required judge", () => {
