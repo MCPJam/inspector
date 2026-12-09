@@ -56,7 +56,7 @@ export declare function attestationVerifyArgs(path: string, options: { repo: str
 export declare function verifyAttestation(
   path: string,
   options: { repo: string; workflow: string },
-  retry?: { attempts?: number; backoffMs?: number },
+  retry?: { attempts?: number; backoffMs?: number; rateLimitDeadline?: number },
 ): Promise<string | null>;
 
 export declare function missingEvidence(input: {

@@ -388,7 +388,7 @@ jobs:
     needs: preflight
     if: ${{ fromJSON(needs.preflight.outputs.build_inspector_artifacts) }}
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    timeout-minutes: 80
     permissions:
       contents: read
       attestations: read
@@ -425,6 +425,8 @@ jobs:
         env:
           INSPECTOR_VERSION: ${{ needs.preflight.outputs.inspector_version }}
           GH_TOKEN: ${{ github.token }}
+          # The repository shares an hourly quota with the other jobs.
+          MCPJAM_ATTESTATION_RATE_LIMIT_WAIT_MS: "3660000"
         run: node scripts/check-local-harness-release.mjs --version "$INSPECTOR_VERSION" --assets --verify-attestations
 
   # The release contract (`runtime-contract.json`) needs conformance evidence
