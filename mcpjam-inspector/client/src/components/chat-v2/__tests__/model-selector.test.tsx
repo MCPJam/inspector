@@ -1384,6 +1384,39 @@ describe("ModelSelector — organization requires its own keys", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("hides the saved hosted model name in both compare picker states", async () => {
+    const user = userEvent.setup();
+    const otherOrgModel = {
+      ...orgModel,
+      id: "claude-opus-4-5",
+      name: "Claude Opus 4.5",
+    };
+    render(
+      <ModelSelector
+        harnessScope="not-client-run"
+        currentModel={savedHosted}
+        availableModels={[savedHosted, orgModel, otherOrgModel]}
+        onModelChange={vi.fn()}
+        requireOrgKeys
+        enableMultiModel
+        multiModelEnabled
+        selectedModels={[savedHosted, orgModel]}
+        onSelectedModelsChange={vi.fn()}
+        onMultiModelEnabledChange={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByTestId("model-selector-trigger");
+    expect(trigger).toHaveTextContent("Choose an organization model");
+    expect(trigger).not.toHaveTextContent(savedHosted.name);
+
+    await user.click(trigger);
+    expect(
+      screen.getByRole("button", { name: "Choose an organization model" }),
+    ).toBeVisible();
+    expect(screen.queryByText(savedHosted.name)).not.toBeInTheDocument();
+  });
+
   it("shows an allowed organization model on the trigger as usual", () => {
     render(
       <ModelSelector

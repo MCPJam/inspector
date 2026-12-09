@@ -1087,31 +1087,37 @@ export function ModelSelector({
                   size="sm"
                   disabled={disabled || isLoading}
                   className={cn(
-                    "h-8 rounded-full px-2 text-xs transition-colors hover:bg-muted/80 @max-2xl/toolbar:max-w-none @max-2xl/toolbar:w-8 @max-2xl/toolbar:px-0",
+                    "h-8 gap-1 rounded-full px-2 text-xs transition-colors hover:bg-muted/80 @max-2xl/toolbar:max-w-none @max-2xl/toolbar:w-8 @max-2xl/toolbar:px-0",
                     isComparingModels
                       ? // Narrow: one stacked logo per pick, so the trigger
                         // grows to fit them instead of one logo's width.
-                        "max-w-[360px] gap-1 @max-2xl/toolbar:w-auto @max-2xl/toolbar:px-1.5"
-                      : "max-w-[180px] gap-1",
+                        "max-w-[360px] @max-2xl/toolbar:w-auto @max-2xl/toolbar:px-1.5"
+                      : !disallowedNotice && "max-w-[180px]",
                   )}
                   data-testid="model-selector-trigger"
                   aria-label={disallowedNotice}
                 >
                   {isComparingModels ? (
                     <span className="flex min-w-0 items-center gap-1 overflow-hidden @max-2xl/toolbar:hidden">
-                      {triggerEntries.map(({ key, model, detail }, index) => (
+                    {triggerEntries.map(({ key, model, detail }, index) => {
+                      const disallowed = isOrgKeysDisallowedRow(model);
+                      return (
                         <span
                           key={key}
                           data-testid="model-selector-trigger-chip"
                           className={cn(
-                            "inline-flex h-5 min-w-0 max-w-[112px] items-center gap-1 rounded-full border px-1.5 text-[10px] font-medium",
+                            "inline-flex h-5 min-w-0 items-center gap-1 rounded-full border px-1.5 text-[10px] font-medium",
+                            !disallowed && "max-w-[112px]",
                             index === 0
                               ? "border-primary/25 text-foreground"
                               : "border-border/50 text-muted-foreground",
                           )}
                         >
-                          {isOrgKeysDisallowedRow(model) ? (
-                            <TriangleAlert className="size-3 shrink-0 text-warning" aria-hidden />
+                          {disallowed ? (
+                            <TriangleAlert
+                              className="size-3 shrink-0 text-warning"
+                              aria-hidden
+                            />
                           ) : (
                             <ProviderLogo
                               provider={model.provider}
@@ -1120,7 +1126,7 @@ export function ModelSelector({
                             />
                           )}
                           <span className="truncate">
-                            {isOrgKeysDisallowedRow(model)
+                            {disallowed
                               ? ORG_MODEL_PICKER_PLACEHOLDER
                               : compactModelLabel(model.name)}
                           </span>
@@ -1130,7 +1136,8 @@ export function ModelSelector({
                             </span>
                           ) : null}
                         </span>
-                      ))}
+                      );
+                    })}
                     </span>
                   ) : (
                     <>
@@ -1231,6 +1238,7 @@ export function ModelSelector({
                       }))
                     ).map(({ key: entryKey, model, label }, index) => {
                       const isLead = index === 0;
+                      const disallowed = isOrgKeysDisallowedRow(model);
                       return (
                         <button
                           key={entryKey}
@@ -1247,12 +1255,21 @@ export function ModelSelector({
                               : handlePromoteLeadModel(model)
                           }
                         >
-                          <ProviderLogo
-                            provider={model.provider}
-                            customProviderName={model.customProviderName}
-                            className="size-3"
-                          />
-                          <span className="truncate">{label}</span>
+                          {disallowed ? (
+                            <TriangleAlert
+                              className="size-3 shrink-0 text-warning"
+                              aria-hidden
+                            />
+                          ) : (
+                            <ProviderLogo
+                              provider={model.provider}
+                              customProviderName={model.customProviderName}
+                              className="size-3"
+                            />
+                          )}
+                          <span className="truncate">
+                            {disallowed ? ORG_MODEL_PICKER_PLACEHOLDER : label}
+                          </span>
                           {pickedCount > 1 ? (
                             <span
                               role="button"
