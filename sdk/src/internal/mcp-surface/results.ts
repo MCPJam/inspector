@@ -362,9 +362,20 @@ export function toolSuccess(
   permalinks: PlatformPermalink[] = []
 ) {
   payload = compactInsightsForModel(payload);
-  const header = permalinks.length
-    ? `${formatPermalinkLines(permalinks)}\n\n`
-    : "";
+  // A credit-stopped run's one step and resume call lead as well, for the
+  // same reason: a run with many diagnostics would cut them off below.
+  const { creditRecovery, resume } = payload as Partial<CreditRefusal>;
+  const creditHint =
+    creditRecovery && resume
+      ? creditRefusalHint({ creditRecovery, resume }, "")
+      : undefined;
+  const header = [
+    permalinks.length ? formatPermalinkLines(permalinks) : undefined,
+    creditHint,
+  ]
+    .filter((part): part is string => part !== undefined)
+    .map((part) => `${part}\n\n`)
+    .join("");
   let text = `${header}${JSON.stringify(payload, null, 2)}`;
   if (text.length > MODEL_TEXT_CAP) {
     text = `${text.slice(0, MODEL_TEXT_CAP)}\n…[truncated ${

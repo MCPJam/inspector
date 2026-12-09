@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { getFunctionName } from "convex/server";
 
 // Covers the v1 WRITE surface: tools/call + prompts/get schema validation,
 // the async eval-run POST (mocked prepare/execute seam), the eval read
@@ -160,7 +161,10 @@ const SUITE_DOC = {
 function mockConvexQueries(
   handlers: Record<string, (args: any) => unknown> = {}
 ): void {
-  convexQueryMock.mockImplementation(async (fn: string, args: any) => {
+  convexQueryMock.mockImplementation(async (ref: unknown, args: any) => {
+    // Typed reads pass a function reference rather than its name.
+    const fn =
+      typeof ref === "string" ? ref : getFunctionName(ref as never);
     if (Object.prototype.hasOwnProperty.call(handlers, fn)) {
       return handlers[fn]!(args);
     }
@@ -1147,6 +1151,122 @@ describe("v1 write routes", () => {
               namedHostId: "hostaxxxxxxxxxxxxxxxxxxxxxxxxxxx",
             },
           );
+        });
+
+        it("connects the servers a default-host source ran on", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+              configSnapshot: {
+                environment: {
+                  servers: ["echo"],
+                  serverBindings: [
+                    { serverName: "echo", projectServerId: "s_echo" },
+                  ],
+                },
+              },
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: [],
+              serverNames: [],
+              source: "none",
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(202);
+          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+            serverIds: ["s_echo"],
+            serverNames: ["echo"],
+          });
+        });
+
+        it("plans accounts for only the cases the resume runs", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+            }),
+            "testSuites:getTestSuiteRunResumeSelection": () => ({
+              caseIds: ["case_b"],
+              totalCaseCount: 2,
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_alpha"],
+              serverNames: ["alpha"],
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(202);
+          const planCall = convexQueryMock.mock.calls.find(
+            ([ref]) =>
+              typeof ref !== "string" &&
+              getFunctionName(ref as never).endsWith("getEvalRunAccountPlan"),
+          );
+          expect(planCall?.[1]).toMatchObject({
+            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+            caseIds: ["case_b"],
+          });
+        });
+
+        it("returns a keyed retry's run even after its source is deleted", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuiteRun": () => {
+              throw new Error("Test suite run not found or unauthorized");
+            },
+            "testSuites:findSuiteRunByIdempotencyKey": () => ({
+              runId: "run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_alpha"],
+              serverNames: ["alpha"],
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+              idempotencyKey: "resume-retry-1",
+            },
+          );
+
+          expect(res.status).toBe(202);
+          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+            resumeFromRunId: SOURCE_RUN_ID,
+            idempotencyKey: "resume-retry-1",
+          });
         });
 
         it("refuses a host run whose host was swapped for an environment", async () => {
