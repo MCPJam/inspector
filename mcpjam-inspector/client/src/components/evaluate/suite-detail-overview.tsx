@@ -316,6 +316,7 @@ export function SuiteDetailOverview({
     <ProjectLinkShareButton
       target={{
         projectId,
+        resourceType: "eval suite",
         resourceName: suite.name,
         path: buildEvaluatePath({ type: "suite-overview", suiteId: suite._id }),
       }}

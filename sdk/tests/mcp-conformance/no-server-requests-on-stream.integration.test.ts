@@ -83,7 +83,7 @@ async function run(
     protocolVersion?: string;
     others?: MCPCheckId[];
   } = {}
-): Promise<{ check: MCPCheckResult; sent: Sent[] }> {
+): Promise<{ check: MCPCheckResult; sent: Sent[]; checks: MCPCheckResult[] }> {
   const handler = createFixtureHandler();
   const sent: Sent[] = [];
   const heldOnce = new Set<string>();
@@ -172,7 +172,7 @@ async function run(
   }).run();
   const check = result.checks.find((entry) => entry.id === ID);
   if (!check) throw new Error(`check ${ID} not found`);
-  return { check, sent };
+  return { check, sent, checks: result.checks };
 }
 
 describe("S233: no independent server requests on an SSE answer stream", () => {
@@ -356,15 +356,21 @@ describe("S233: no independent server requests on an SSE answer stream", () => {
     ]);
   }, 15_000);
 
-  it("fails a request read off a subscriptions/listen stream that then breaks", async () => {
-    const { check } = await run({
+  it("leaves a request on the subscriptions/listen stream to S493", async () => {
+    const { check, checks } = await run({
       capabilities: { tools: { listChanged: true } },
       breakAfter: ["subscriptions/listen"],
       before: { "subscriptions/listen": [ELICIT] },
-      others: ["modern-subscription-filter-and-tagging"],
+      others: ["modern-no-requests-on-listen-stream"],
     });
-    expect(verdict(check)).toBe("failed");
-    expect(check.details?.serverRequests).toEqual([
+    // One request costs one point: S493 owns the listen stream.
+    expect(verdict(check)).not.toBe("failed");
+    expect(check.details?.serverRequests ?? []).toEqual([]);
+    const listen = checks.find(
+      (entry) => entry.id === "modern-no-requests-on-listen-stream"
+    );
+    expect(listen?.status).toBe("failed");
+    expect(listen?.details?.serverRequests).toEqual([
       {
         method: "elicitation/create",
         id: "srv-1",
@@ -464,18 +470,13 @@ describe("withRecordedServerRequestsOnStream", () => {
     return recorder.observations;
   }
 
-  it("fails a request on the subscriptions/listen stream", () => {
+  it("leaves a request on the subscriptions/listen stream to S493", () => {
     const [check] = withRecordedServerRequestsOnStream(
       [own],
       listen([ELICIT]),
       VERSION
     );
-    expect(check!.status).toBe("failed");
-    expect(check!.details).toMatchObject({
-      serverRequests: [
-        { method: "elicitation/create", id: ELICIT.id, answering: "subscriptions/listen" },
-      ],
-    });
+    expect(check).toBe(own);
   });
 
   it("keeps the JSON-only skip when only the listen stream was SSE", () => {

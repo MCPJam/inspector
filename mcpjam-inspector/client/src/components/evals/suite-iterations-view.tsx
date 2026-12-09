@@ -1091,7 +1091,7 @@ export function SuiteIterationsView({
       // colleague saved first is the outcome the precondition exists to
       // prevent, not one to implement on its refusal.
       toast.error(
-        "This suite changed since you opened it. Your edits are still here — review them against the new values and save again.",
+        "This suite changed since you opened it. Your edits are still here. Review them against the new values and save again.",
       );
       // No rebase here on purpose. `suite` is still the document we already
       // had — the one the server just told us is stale — so rebasing onto it
@@ -1993,6 +1993,7 @@ export function SuiteIterationsView({
           <ProjectLinkShareButton
             target={{
               projectId: selectedRunDetails.projectId ?? projectId,
+              resourceType: "eval run",
               resourceName: `${suite.name} · Run #${selectedRunDetails.runNumber}`,
               path: buildEvaluatePath({
                 type: "run-detail",
@@ -2191,6 +2192,7 @@ export function SuiteIterationsView({
               <ProjectLinkShareButton
                 target={{
                   projectId,
+                  resourceType: "eval suite",
                   resourceName: suite.name,
                   path: buildEvaluatePath({
                     type: "suite-overview",
@@ -3325,7 +3327,7 @@ export function SuiteIterationsView({
               <BudgetSettingRow
                 settingKey="toolCallTimeoutMs"
                 label="Per-tool-call timeout"
-                hint="How long one MCP request may take. A host-pinned per-server override still wins over this."
+                hint="Applies to each tool call when set. A per-server client override takes priority, and the turn timeout can end the call sooner."
                 unit="seconds"
                 unitMs={1_000}
                 bounds={EXECUTION_BUDGET_DRAFT_BOUNDS.toolCallTimeoutMs}
@@ -3535,7 +3537,7 @@ export function SuiteIterationsView({
                       <p className="text-[11px] text-amber-700 dark:text-amber-400">
                         {suiteScenarioMigrationCount} scenario assertion
                         {suiteScenarioMigrationCount === 1 ? "" : "s"} in
-                        defaults — migrate per case in Steps.
+                        defaults. Migrate per case in Steps.
                       </p>
                     ) : null
                   }
