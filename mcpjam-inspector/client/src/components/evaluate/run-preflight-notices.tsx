@@ -17,7 +17,7 @@ const JUDGE_INPUT_LABEL = {
   negative: "the expectation that no tool is called",
   toolCall: "a required tool call",
   criteria: "the suite’s rubric criteria",
-  customJudges: "the suite’s custom judges",
+  customJudges: "a judge under “Judges you write”",
   rubricQuestions: "the suite’s rubric questions",
   instructions: "the suite’s rubric instructions",
 } satisfies Record<
