@@ -190,6 +190,27 @@ describe("runnableSelection", () => {
       )?.tasks,
     ).toEqual(["tasks-update-ack-shape"]);
   });
+  it("picks the check that replaced a saved retired advice", () => {
+    const saved = JSON.parse(
+      '{"protocol":["ping"],"protocolAdvice":["readiness-protocol-version-header-required","readiness-server-identity"]}',
+    );
+    const selection = runnableSelection(saved, "auto");
+    expect(selection?.protocol).toEqual([
+      "ping",
+      "modern-missing-version-header-rejected",
+    ]);
+    expect(selection?.protocolAdvice).toEqual(["readiness-server-identity"]);
+    // An empty protocol list leaves the suite out, so the advice adds nothing.
+    expect(
+      runnableSelection(
+        JSON.parse(
+          '{"protocol":[],"protocolAdvice":["readiness-protocol-version-header-required"]}',
+        ),
+        "auto",
+      )?.protocol,
+    ).toEqual([]);
+  });
+
   it("drops ids this build does not know", () => {
     const selection = runnableSelection(
       {

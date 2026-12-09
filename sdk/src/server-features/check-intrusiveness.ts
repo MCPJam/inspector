@@ -147,6 +147,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "progress-only-while-in-progress": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
+  "modern-missing-version-header-rejected": "side-effecting",
   "modern-header-names-case-insensitive": "side-effecting",
   // Calls the tool the user names for it.
   "modern-undeclared-capability-error": "side-effecting",
