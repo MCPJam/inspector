@@ -5577,8 +5577,6 @@ export function useChatSession(
   stopRef.current = stop;
   const statusRef = useRef(status);
   statusRef.current = status;
-  // An inline form's answer (a Codex turn) is applied when this turn's open
-  // tool call, whose id is the form's invocation, gets its output.
   const hostedProjectIdRef = useRef(hostedProjectId);
   hostedProjectIdRef.current = hostedProjectId;
   const browserProjectIdRef = useRef(

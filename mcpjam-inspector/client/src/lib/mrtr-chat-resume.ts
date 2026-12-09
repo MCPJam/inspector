@@ -45,6 +45,7 @@ interface ToolPartLike {
   toolName?: unknown;
   state?: unknown;
   errorText?: unknown;
+  output?: unknown;
 }
 
 function isToolPart(part: unknown): part is ToolPartLike {
@@ -156,6 +157,17 @@ function codedError(code: string): Error {
   return Object.assign(new Error(code), { code });
 }
 
+/** An MCP error result (`isError: true`) can still reach `output-available`. */
+function toolResultError(output: unknown): unknown {
+  const result = output as
+    | { isError?: unknown; content?: { text?: unknown }[] }
+    | null
+    | undefined;
+  if (typeof result !== "object" || result?.isError !== true) return undefined;
+  const text = Array.isArray(result.content) ? result.content[0]?.text : "";
+  return streamError(new Error(typeof text === "string" ? text : ""));
+}
+
 /** A failed turn or tool call streams its error code as the error's text. */
 function streamError(error: unknown): unknown {
   return error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message)
@@ -258,7 +270,8 @@ export function createInlineFormOutcomes() {
     if (!pending.size) return;
     for (const part of toolCalls(messages)) {
       if (typeof part.toolCallId !== "string") continue;
-      if (part.state === "output-available") settle(part.toolCallId);
+      if (part.state === "output-available")
+        settle(part.toolCallId, toolResultError(part.output));
       else if (part.state === "output-error")
         settle(part.toolCallId, streamError(new Error(String(part.errorText))));
     }

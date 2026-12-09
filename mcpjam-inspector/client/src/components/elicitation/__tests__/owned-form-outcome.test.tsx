@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   post: vi.fn(),
   track: vi.fn(),
   operation: undefined as Record<string, unknown> | undefined,
+  lookup: undefined as Promise<unknown> | undefined,
 }));
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
@@ -23,7 +24,10 @@ vi.mock("convex/react", () => ({
 vi.mock("@/lib/apis/web/base", () => ({ webPost: state.post }));
 vi.mock("@/lib/analytics", () => ({ track: state.track }));
 vi.mock("../use-legacy-form-operation", () => ({
-  useLegacyFormOperation: () => state.operation,
+  useLegacyFormOperation: () => ({
+    operation: state.operation,
+    resolveOperation: () => state.lookup ?? Promise.resolve(state.operation),
+  }),
 }));
 import { OwnedPluginFormHost } from "../OwnedPluginFormHost";
 import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
@@ -62,6 +66,7 @@ describe("owned form response outcome", () => {
       .mockResolvedValue({ ok: true, storageId: "owned-receipt" });
     state.track.mockClear();
     state.operation = undefined;
+    state.lookup = undefined;
   });
   afterEach(() => {
     cleanup();
@@ -174,6 +179,31 @@ describe("owned form response outcome", () => {
             host_profile: "codex",
             outcome: "success",
           }),
+        ]),
+      );
+    });
+
+    it("sends an answer only once its operation is known, then waits for it", async () => {
+      const chat = codexChat();
+      let found!: (operation: unknown) => void;
+      state.lookup = new Promise((resolve) => (found = resolve));
+      const loaded = state.operation;
+      state.operation = undefined;
+      render(<OwnedPluginFormHost projectId="project" workspaceId="workspace" />);
+      fireEvent.change(await screen.findByLabelText(/note/i), {
+        target: { value: "hello" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Accept", exact: true }));
+      await settled();
+      expect(state.mutate).not.toHaveBeenCalled();
+      found(loaded);
+      await waitFor(() => expect(state.mutate).toHaveBeenCalled());
+      await settled();
+      expect(outcomes()).toEqual([]);
+      chat.observe(toolCall("output-available", { output: {} }) as never);
+      await waitFor(() =>
+        expect(outcomes()).toEqual([
+          expect.objectContaining({ outcome: "success" }),
         ]),
       );
     });

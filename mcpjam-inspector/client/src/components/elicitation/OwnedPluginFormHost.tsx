@@ -359,16 +359,17 @@ function OwnedRequest({
       setResolved(true);
     }
   };
-  const operation = useLegacyFormOperation(projectId, workspaceId, request);
+  const { operation, resolveOperation } = useLegacyFormOperation(
+    projectId,
+    workspaceId,
+    request,
+  );
   const respond = (answer: HostedElicitationAnswer) => {
     if (pendingAnswer.current) return pendingAnswer.current;
     setSubmitting(true);
-    // Waited for before sending, so an answer applied right away still
-    // counts. A decline or cancel counts once delivered.
-    const applied =
-      answer.action === "accept"
-        ? legacyFormAnswerApplied(operation)
-        : undefined;
+    // An accept waits for its owner before sending, so an answer applied right
+    // away still counts. A decline or cancel counts once delivered.
+    let applied: Promise<unknown> | undefined;
     const pending = observeExtensionOperation(
       {
         operation: "form_response",
@@ -376,7 +377,11 @@ function OwnedRequest({
         choice: formChoice(answer.action),
         applied: () => applied,
       },
-      () => sendResponse(answer),
+      async () => {
+        if (answer.action === "accept")
+          applied = legacyFormAnswerApplied(await resolveOperation());
+        await sendResponse(answer);
+      },
     );
     pendingAnswer.current = pending;
     const settled = () => {

@@ -210,6 +210,18 @@ describe("createInlineFormOutcomes", () => {
     await expect(errored).resolves.toMatchObject({
       code: "CONTINUATION_DENIED",
     });
+    const refused = outcomes.track("call-1", [call("input-available")]);
+    outcomes.observe([
+      call("output-available", {
+        output: {
+          isError: true,
+          content: [{ type: "text", text: "PLUGIN_TOOL_FAILED" }],
+        },
+      }),
+    ]);
+    await expect(refused).resolves.toMatchObject({
+      code: "PLUGIN_TOOL_FAILED",
+    });
     const failed = outcomes.track("call-1", [call("input-available")]);
     const stream = new Error("fetch failed");
     outcomes.fail(stream);
