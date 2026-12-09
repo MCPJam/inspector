@@ -164,13 +164,12 @@ export async function runTokenAudienceCheck(
       ? { ...outcome, rotatedRefreshToken: body.refresh_token }
       : outcome;
   if (!restore.ok || typeof body?.access_token !== "string") return rotated;
-  // An opaque token is kept; a readable one must name this server only.
-  const audience = readTokenAudience(body.access_token);
+  // Only the other server's audience is refused: an authorization server may
+  // name this server by an alias, and the old access token may be revoked.
   if (
-    audience &&
-    (audience.some((value) => value === FOREIGN_RESOURCE) ||
-      (ownResource !== undefined &&
-        !audience.some((value) => value === ownResource)))
+    readTokenAudience(body.access_token)?.some(
+      (value) => value === FOREIGN_RESOURCE
+    )
   ) {
     return rotated;
   }

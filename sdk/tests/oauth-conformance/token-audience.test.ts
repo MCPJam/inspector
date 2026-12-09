@@ -347,16 +347,14 @@ describe("runTokenAudienceCheck", () => {
       expect(outcome.restoredTokens).toBeUndefined();
     });
 
-    it("never keeps a restored token that doesn't name this server", async () => {
+    it("keeps a restored token that names this server by an alias", async () => {
+      const alias = jwt({ aud: "https://alias.example/mcp" });
       const request = vi
         .fn<TrackedRequestFn>()
         .mockResolvedValueOnce(probeAnswer)
-        .mockResolvedValueOnce(
-          answer({ access_token: jwt({ aud: "https://third.invalid/mcp" }) })
-        );
+        .mockResolvedValueOnce(answer({ access_token: alias }));
       const { outcome } = await check({}, "2025-11-25", request);
-      expect(outcome.rotatedRefreshToken).toBe("probe-rotated");
-      expect(outcome.restoredTokens).toBeUndefined();
+      expect(outcome.restoredTokens?.accessToken).toBe(alias);
     });
 
     it("never keeps a restored token issued for the other server", async () => {
