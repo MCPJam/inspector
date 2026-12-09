@@ -4,14 +4,18 @@ import {
   savePendingDirectScopeStepUpReplay,
 } from "@/lib/scope-step-up-replay";
 import { CHAT_AUTH_RECOVERY_MESSAGE } from "@/lib/chat-auth-recovery";
+import { saveRequest } from "@/lib/request-storage";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ToolsTab } from "../ToolsTab";
 import {
+  connectAuthChallenge,
   registerAuthChallengeHostProfile,
+  settleSignInCallback,
   useAuthChallengeCardStore,
 } from "@/lib/auth-challenge-lifecycle";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import type { TasksSupport } from "@/lib/apis/mcp-tasks-api";
 
 // Mock posthog
 vi.mock("posthog-js/react", () => ({
@@ -193,29 +197,50 @@ function signal(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function runTool(name: string, readOnlyHint = true) {
+async function runTool(
+  name: string,
+  readOnlyHint = true,
+  toolServer = server,
+  orderId?: string,
+) {
   mockListTools.mockResolvedValue({
     tools: [
       {
         name,
-        inputSchema: { type: "object", properties: {} },
+        inputSchema: {
+          type: "object",
+          properties: orderId
+            ? {
+                orderId: { type: "string" },
+                status: { type: "string", default: "closed" },
+              }
+            : {},
+          ...(orderId ? { required: ["orderId"] } : {}),
+        },
         annotations: { readOnlyHint },
       },
     ],
   });
-  render(
+  const view = render(
     <ToolsTab
       serverConfig={serverConfig}
       serverName="orders"
-      server={server}
+      server={toolServer}
     />,
   );
   await waitFor(() => expect(screen.getByText(name)).toBeInTheDocument());
   fireEvent.click(screen.getByText(name));
+  if (orderId) {
+    fireEvent.change(await screen.findByPlaceholderText("Enter orderId"), {
+      target: { value: orderId },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "skip" }));
+  }
   await waitFor(() =>
     expect(screen.getByRole("button", { name: /^run/i })).toBeInTheDocument(),
   );
   fireEvent.click(screen.getByRole("button", { name: /^run/i }));
+  return view;
 }
 
 describe("ToolsTab mid-session sign-in", () => {
@@ -249,6 +274,7 @@ describe("ToolsTab mid-session sign-in", () => {
     expect(card).toHaveTextContent(
       "orders (https://orders.example) needs you to sign in to use list_orders.",
     );
+    expect(card).toHaveTextContent("It runs again after you sign in.");
     // fireEvent dispatches an untrusted event, like a script would.
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() =>
@@ -258,6 +284,336 @@ describe("ToolsTab mid-session sign-in", () => {
     );
     expect(initiateOAuthMock).not.toHaveBeenCalled();
     expect(sessionStorage.getItem("mcp-scope-step-up-replay-v1")).toBeNull();
+  });
+
+  it.each(["before", "after"] as const)("restores a saved-secret tool form without replaying its write when sign-in settles %s mount", async (settles) => {
+    const savedServer = { ...server, hasClientSecret: true };
+    initiateOAuthMock.mockImplementationOnce(async (options) => {
+      await options.onAuthorizationRedirect?.({ state: "member-sign-in" });
+      return { success: true };
+    });
+    mockExecuteToolApi
+      .mockResolvedValueOnce({
+        error: "Sign in required",
+        status: 401,
+        authChallenge: signal(),
+      })
+      .mockResolvedValueOnce({
+        status: "completed",
+        result: { content: [{ type: "text", text: "order-updated" }] },
+      });
+    const view = await runTool("update_order", false, savedServer, "order-123");
+    expect(await screen.findByTestId("auth-challenge-card")).toHaveTextContent(
+      "After you sign in, select Run to try again.",
+    );
+    const [card] = Object.values(useAuthChallengeCardStore.getState().cards);
+    await act(async () => {
+      expect(
+        await connectAuthChallenge(card, savedServer, { isTrusted: true }),
+      ).toEqual({ kind: "started" });
+    });
+    view.unmount();
+    const settle = () =>
+      settleSignInCallback(savedServer.name, {
+        state: "member-sign-in",
+        credentialId: "member-credential",
+      });
+    if (settles === "before") await settle();
+    const toolList: { tools: unknown[] } =
+      await mockListTools.mock.results[0].value;
+    const deferredTools = Promise.withResolvers<typeof toolList>();
+    mockListTools.mockReturnValueOnce(deferredTools.promise);
+    render(
+      <ToolsTab
+        serverConfig={serverConfig}
+        serverName="orders"
+        server={savedServer}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+    if (settles === "after") {
+      await act(async () => {
+        await settle();
+      });
+    }
+    await act(async () => deferredTools.resolve(toolList));
+    expect(await screen.findByDisplayValue("order-123")).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "skip" })).toBeChecked();
+    expect(sessionStorage.getItem("mcp-scope-step-up-replay-v1")).toBeNull();
+    expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    await waitFor(() => expect(mockExecuteToolApi).toHaveBeenCalledTimes(2));
+    expect(mockExecuteToolApi.mock.lastCall?.slice(0, 3)).toEqual([
+      "orders",
+      "update_order",
+      { orderId: "order-123" },
+    ]);
+  });
+
+  it("keeps a restored call synchronous after switching from a task server", async () => {
+    const capabilities: TasksSupport = {
+      wire: "extension",
+      toolCalls: true,
+      list: false,
+      cancel: false,
+      update: false,
+      inlineResult: false,
+    };
+    mockGetTaskCapabilities
+      .mockResolvedValueOnce(capabilities)
+      .mockResolvedValueOnce({ ...capabilities, wire: "legacy" });
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "update_order",
+          inputSchema: { type: "object" },
+          execution: { taskSupport: "optional" },
+        },
+      ],
+    });
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
+    const previousServer = { ...server, name: "previous" };
+    const view = render(
+      <ToolsTab
+        serverConfig={serverConfig}
+        serverName="previous"
+        server={previousServer}
+      />,
+    );
+    await screen.findByText("update_order");
+    savePendingDirectScopeStepUpReplay({
+      operation: {
+        resourceUrl: "https://orders.example/mcp",
+        method: "tools/call",
+        operation: "update_order",
+      },
+      descriptor: {
+        kind: "tool",
+        surface: "tools",
+        serverName: "orders",
+        toolName: "update_order",
+        parameters: {},
+        restoreOnly: true,
+      },
+    });
+    markPendingDirectScopeStepUpReplayReady("orders");
+
+    await act(async () => {
+      view.rerender(
+        <ToolsTab
+          serverConfig={serverConfig}
+          serverName="orders"
+          server={{ ...server, hasClientSecret: true }}
+        />,
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(mockExecuteToolApi).toHaveBeenCalledExactlyOnceWith(
+      "orders",
+      "update_order",
+      {},
+      undefined,
+      undefined,
+    );
+  });
+
+  it.each([
+    {
+      wire: "legacy",
+      taskSupport: "optional",
+      taskOptions: { ttl: 10_000 },
+      retry: true,
+    },
+    { wire: "legacy", taskSupport: "required", taskOptions: { ttl: 10_000 } },
+    { wire: "extension", taskSupport: "optional", allowTaskResult: false },
+  ] satisfies Array<{
+    wire: TasksSupport["wire"];
+    taskSupport: "required" | "optional";
+    taskOptions?: { ttl?: number };
+    allowTaskResult?: boolean;
+    retry?: boolean;
+  }>)("restores saved $wire task settings for a tool with $taskSupport task support", async ({
+    wire,
+    taskSupport,
+    taskOptions,
+    allowTaskResult,
+    retry,
+  }) => {
+    savePendingDirectScopeStepUpReplay({
+      operation: {
+        resourceUrl: "https://orders.example/mcp",
+        method: "tools/call",
+        operation: "update_order",
+      },
+      descriptor: {
+        kind: "tool",
+        surface: "tools",
+        serverName: "orders",
+        toolName: "update_order",
+        parameters: { orderId: "order-123" },
+        restoreOnly: true,
+        taskOptions,
+        allowTaskResult,
+      },
+    });
+    markPendingDirectScopeStepUpReplayReady("orders");
+    mockListTools.mockResolvedValue({
+      tools: [
+        {
+          name: "update_order",
+          inputSchema: {
+            type: "object",
+            properties: { orderId: { type: "string" } },
+            required: ["orderId"],
+          },
+          execution: { taskSupport },
+        },
+        { name: "get_order", inputSchema: { type: "object" } },
+      ],
+    });
+    const deferredCapabilities = Promise.withResolvers<TasksSupport>();
+    if (retry) {
+      mockGetTaskCapabilities.mockRejectedValueOnce(new Error("offline"));
+    }
+    mockGetTaskCapabilities.mockReturnValueOnce(deferredCapabilities.promise);
+    mockExecuteToolApi.mockResolvedValue({
+      status: "completed",
+      result: { content: [] },
+    });
+    await act(async () => {
+      render(
+        <ToolsTab
+          serverConfig={serverConfig}
+          serverName="orders"
+          server={{ ...server, hasClientSecret: true }}
+        />,
+      );
+    });
+
+    const run = screen.getByRole("button", { name: "Run" });
+    const save = screen.getByTitle("Save request");
+    expect(run).toBeDisabled();
+    expect(save).toBeDisabled();
+    if (retry) {
+      expect(run).toHaveAttribute(
+        "title",
+        "Couldn't verify task support. Refresh to try again.",
+      );
+      fireEvent.keyDown(document.body, { key: "Enter" });
+      expect(mockExecuteToolApi).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTitle("Refresh tools"));
+      expect(run).toBeDisabled();
+      expect(save).toBeDisabled();
+    }
+    await act(async () => {
+      deferredCapabilities.resolve({
+        wire,
+        toolCalls: true,
+        list: false,
+        cancel: false,
+        update: false,
+        inlineResult: false,
+      });
+    });
+    expect(mockExecuteToolApi).not.toHaveBeenCalled();
+    expect(run).toBeEnabled();
+    expect(save).toBeEnabled();
+    fireEvent.click(run);
+    expect(mockExecuteToolApi).toHaveBeenLastCalledWith(
+      "orders",
+      "update_order",
+      { orderId: "order-123" },
+      taskOptions,
+      allowTaskResult,
+    );
+    if (retry) {
+      fireEvent.click(save);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(saveRequest).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ parameters: { orderId: "order-123" } }),
+      );
+    }
+    if (taskSupport === "required") {
+      fireEvent.click(screen.getByTitle("Show full tool list"));
+      fireEvent.click(await screen.findByText("get_order"));
+      fireEvent.click(screen.getByRole("button", { name: "Run" }));
+      expect(mockExecuteToolApi).toHaveBeenLastCalledWith(
+        "orders",
+        "get_order",
+        {},
+        undefined,
+        undefined,
+      );
+    }
+  });
+
+  it("can load the saved tool from a later page after expanding the list", async () => {
+    savePendingDirectScopeStepUpReplay({
+      operation: {
+        resourceUrl: "https://orders.example/mcp",
+        method: "tools/call",
+        operation: "update_order",
+      },
+      descriptor: {
+        kind: "tool",
+        surface: "tools",
+        serverName: "orders",
+        toolName: "update_order",
+        parameters: {},
+        restoreOnly: true,
+      },
+    });
+    markPendingDirectScopeStepUpReplayReady("orders");
+    mockListTools.mockResolvedValueOnce({
+      tools: [{ name: "get_order", inputSchema: { type: "object" } }],
+      nextCursor: "page-2",
+    });
+    await act(async () => {
+      render(<ToolsTab serverConfig={serverConfig} serverName="orders" />);
+    });
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run).toBeDisabled();
+    const observer = vi.mocked(IntersectionObserver);
+    const before = observer.mock.calls.length;
+    fireEvent.click(screen.getByTitle("Show full tool list"));
+    expect(observer.mock.calls.length).toBeGreaterThan(before);
+
+    mockListTools.mockResolvedValueOnce({
+      tools: [{ name: "update_order", inputSchema: { type: "object" } }],
+    });
+    await act(async () => {
+      const [intersect] = observer.mock.lastCall ?? [];
+      const instance = observer.mock.results.at(-1)?.value;
+      if (!intersect || !instance) throw new Error("Missing page observer");
+      const bounds = document.body.getBoundingClientRect();
+      intersect(
+        [{
+          boundingClientRect: bounds,
+          intersectionRatio: 1,
+          intersectionRect: bounds,
+          isIntersecting: true,
+          rootBounds: null,
+          target: document.body,
+          time: 0,
+        }],
+        instance,
+      );
+    });
+    expect(mockListTools).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: "page-2" }),
+    );
+    fireEvent.click(screen.getByText("update_order"));
+    expect(run).toBeEnabled();
+    expect(mockExecuteToolApi).not.toHaveBeenCalled();
   });
 
   it("shows only the card for a hosted sign-in refusal, not a 403 error panel", async () => {

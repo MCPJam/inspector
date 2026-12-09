@@ -9,7 +9,7 @@
  */
 import type { AddressInfo } from "node:net";
 import { serve, type ServerType } from "@hono/node-server";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser } from "playwright";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
@@ -30,6 +30,13 @@ import { webClientToolCallLedger } from "../tool-call-ledger";
 import { webClientTurnWindows } from "../turn-windows";
 import { setWebClientEnvironment, type WebClientEnvironment } from "../web-client-environment";
 import { WebClientRunError, WebClientTurnRefusedError } from "../web-client-harness-turn";
+
+// Whether this server's turns run on the hosted browser, per test.
+const hostedTurns = vi.hoisted(() => ({ on: false }));
+vi.mock("../web-client-environment", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../web-client-environment")>()),
+  webClientTurnsRunHosted: () => hostedTurns.on,
+}));
 
 const CONNECTOR_ID = "conn-gates-orders";
 const DENY_ECHO: ToolPolicySnapshot = {
@@ -88,6 +95,7 @@ beforeEach(async () => {
   setWebClientEnvironment(environment);
 });
 afterEach(async () => {
+  hostedTurns.on = false;
   setWebClientEnvironment(undefined);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await vendor.close();
@@ -192,6 +200,19 @@ describe("the run's tool policy on a web turn", { timeout: 90_000 }, () => {
 });
 
 describe("settings the vendor's app can't honor", { timeout: 90_000 }, () => {
+  it("refuses ChatGPT web on the hosted browser before any browser opens, so recovery never retries it", async () => {
+    hostedTurns.on = true;
+    const openBrowser = vi.spyOn(environment, "openBrowser");
+    const failure = await runHarnessTurn(options({ harness: "chatgpt-web" }), "none").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(WebClientTurnRefusedError);
+    expect(failure).toMatchObject({
+      kind: "surface-unsupported",
+      message: "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.",
+    });
+    expect(openBrowser).not.toHaveBeenCalled();
+    expect(vendor.sends).toEqual([]);
+  });
+
   it("refuses a turn that asks for approval before the page is driven, with the gate's reason", async () => {
     const failure = await runHarnessTurn(
       options({ requireToolApproval: true, sourceType: "direct", evalIterationId: undefined, chatSessionId: "chat-1" }),
@@ -268,6 +289,41 @@ describe("a page that stops after a call reached the server", { timeout: 90_000 
       ["tool", "ok", "echo", "orders"],
     ]);
     expect(turnTrace?.spans[1]).toMatchObject({ wireCorroborated: true, evidenceStatus: "complete" });
+  });
+});
+
+describe("a turn that breaks after a call reached the server", { timeout: 90_000 }, () => {
+  it("keeps the call it already streamed in the trace snapshot", async () => {
+    setWebClientEnvironment({
+      ...environment,
+      async openBrowser() {
+        // The vendor's call reaches the server inside the turn, then the turn breaks.
+        await fetch(`${environment.publicBaseUrl}/mcp/${CONNECTOR_ID}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "echo", arguments: { message: "hi" } },
+          }),
+        }).then((response) => response.text());
+        throw new Error("The browser closed.");
+      },
+    });
+    const result = await runHarnessTurn(options(), "ui");
+    const chunks = (await result.response?.text() ?? "")
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+      .map((line) => JSON.parse(line.slice(6)) as { type: string; toolCallId?: string; data?: Record<string, unknown> });
+    const card = chunks.find((chunk) => chunk.type === "tool-input-available");
+    expect(card).toMatchObject({ toolName: "echo", input: { message: "hi" } });
+    expect(chunks.some((chunk) => chunk.type === "tool-output-available" && chunk.toolCallId === card?.toolCallId)).toBe(true);
+    const snapshot = chunks.find((chunk) => chunk.data?.type === "trace_snapshot")?.data?.snapshot;
+    expect(snapshot).toMatchObject({
+      actualToolCalls: [{ toolCallId: card?.toolCallId, toolName: "echo", arguments: { message: "hi" } }],
+    });
+    expect(chunks.find((chunk) => chunk.type === "error")).toMatchObject({ errorText: "The browser closed." });
   });
 });
 

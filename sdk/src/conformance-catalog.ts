@@ -43,6 +43,21 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Ping",
     description: "Server responds to ping requests.",
   },
+  "meta-key-prefix-format": {
+    title: "Metadata Key Prefix Format",
+    description:
+      "The server uses dot-separated labels followed by a slash for each _meta key prefix.",
+  },
+  "meta-key-prefix-label-edges": {
+    title: "Metadata Prefix Labels",
+    description:
+      "In each _meta key, every part of the prefix separated by dots starts with a letter and ends with a letter or digit.",
+  },
+  "meta-key-prefix-label-chars": {
+    title: "Metadata Prefix Label Characters",
+    description:
+      "Between the first and last characters of each label in a _meta key prefix, the server uses only letters, digits and hyphens.",
+  },
   "logging-set-level": {
     title: "Logging Set Level",
     description: "Server accepts logging/setLevel requests.",
@@ -66,6 +81,15 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
   },
+  "messages-utf8-encoded": {
+    title: "UTF-8 Message Encoding",
+    description: "The server sends every JSON-RPC message in UTF-8.",
+  },
+  "meta-key-name-edges": {
+    title: "Metadata Key Names",
+    description:
+      "The server starts and ends each nonempty name in a _meta key with a letter (A–Z or a–z) or a digit (0–9).",
+  },
   "tools-list": {
     title: "Tools List",
     description: "Server lists tools with name, description, and input schema.",
@@ -84,14 +108,61 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Prompts List",
     description: "Server lists prompts with name and description.",
   },
+  "prompt-embedded-resource-uri-valid": {
+    title: "Prompt Embedded Resource URI Valid",
+    description: "Embedded prompt resources include a valid URI.",
+  },
+  "prompt-embedded-resource-mime-type": {
+    title: "Prompt Embedded Resource MIME Type Present",
+    description: "Each embedded resource has a nonblank MIME type.",
+  },
+  "prompt-embedded-resource-text-or-blob": {
+    title: "Prompt Embedded Resource Text Or Blob",
+    description: "Embedded prompt resources include text or Base64 blob data.",
+  },
+  "prompt-image-data-base64": {
+    title: "Prompt Image Data Base64",
+    description: "Prompt image data uses standard Base64 encoding.",
+  },
+  "prompt-audio-data-base64": {
+    title: "Prompt Audio Data Base64",
+    description: "Prompt audio data uses standard Base64 encoding.",
+  },
+  "prompt-image-mime-type-valid": {
+    title: "Prompt Image MIME Type Valid",
+    description: "Each prompt image has a valid MIME type.",
+  },
+  "prompt-audio-mime-type-valid": {
+    title: "Prompt Audio MIME Type Valid",
+    description: "Each prompt audio block has a valid MIME type.",
+  },
   "resources-list": {
     title: "Resources List",
     description: "Server lists resources with uri and name.",
+  },
+  "resource-uri-valid": {
+    title: "Resource URI Valid",
+    description: "Listed resources include a valid URI.",
+  },
+  "resource-custom-uri-scheme-rfc3986": {
+    title: "Resource URI Scheme",
+    description:
+      "Resource URI schemes and literal resource-template scheme prefixes conform to RFC 3986.",
   },
   "protocol-invalid-method-error": {
     title: "Invalid Method Error",
     description:
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
+  },
+  "error-response-echoes-request-id": {
+    title: "Error Response Echoes Request ID",
+    description:
+      "Server's error response to a readable request carries that request's id, not null or another value.",
+  },
+  "late-cancellation-tolerated": {
+    title: "Late Cancellation Tolerated",
+    description:
+      "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
   },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
@@ -144,7 +215,22 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-result-type-present": {
     title: "Modern Result Type",
     description:
-      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
+      "Every modern result carries the wire member resultType. Tool results the run already got are read too.",
+  },
+  "modern-result-type-known": {
+    title: "Known Result Types",
+    description:
+      "Every modern resultType is a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
+  },
+  "modern-input-required-only-on-mrtr-methods": {
+    title: "Input Required Only On Supported Requests",
+    description:
+      "Only prompts/get, resources/read and tools/call are answered with input_required. Results the run already got are read too.",
+  },
+  "modern-no-server-requests-on-stream": {
+    title: "No Server Requests On Answer Streams",
+    description:
+      "An SSE stream answering a request carries only notifications and the final response, never a request from the server. SSE answers the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     title: "Cacheable Result Hints",
@@ -180,6 +266,41 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-base64-decoded": {
+    title: "Base64 Mcp-Param Header Decoded",
+    description:
+      "A Base64 Mcp-Param header (=?base64?…?=) is decoded before the server compares it with the body, so a correctly encoded value is accepted.",
+  },
+  "modern-param-header-mismatch": {
+    title: "Mcp-Param Header Mismatch",
+    description:
+      "An Mcp-Param header disagreeing with the body argument is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-missing-rejected": {
+    title: "Missing Mcp-Param Header Rejected",
+    description:
+      "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-param-header-not-expected-when-absent": {
+    title: "No Mcp-Param Header for Absent Arguments",
+    description:
+      "The server does not reject a tool call for omitting an Mcp-Param header when its argument is omitted or null.",
+  },
+  "progress-values-increase": {
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
+  },
+  "progress-token-from-active-request": {
+    title: "Progress Token From Active Request",
+    description:
+      "Every progress notification uses a progress token that an open request gave.",
+  },
+  "progress-only-while-in-progress": {
+    title: "Progress Only While In Progress",
+    description:
+      "Progress notifications for a tool call stop once the server answers it.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
@@ -190,6 +311,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A request that omits the required Mcp-Method header is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-missing-version-header-rejected": {
+    title: "Missing MCP-Protocol-Version Header Rejected",
+    description:
+      "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
+  },
   "modern-header-names-case-insensitive": {
     title: "Header Names Are Case-Insensitive",
     description:
@@ -199,6 +325,21 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Undeclared Client Capability",
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
+  },
+  "modern-input-requests-known-kinds": {
+    title: "Input Requests Known Kinds",
+    description:
+      "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
+  },
+  "modern-server-requests-use-mrtr": {
+    title: "Server Asks For Input Inside Its Answer",
+    description:
+      "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
+  "modern-input-request-keys-unique": {
+    title: "Input Request Keys Are Unique",
+    description:
+      "When a tool needs input, each question in the server's input_required answer has its own key, never one used twice.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
@@ -225,6 +366,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
   },
+  "modern-stream-notifications-relate-to-request": {
+    title: "Stream Notifications Belong To The Request",
+    description:
+      "While answering a request over a stream, the server does not send notifications that belong elsewhere: a tool, prompt or resource list change, a resource update, or progress for another request.",
+  },
   "modern-subscription-ack-precedes-notifications": {
     title: "Subscription Acknowledgement Ordering",
     description:
@@ -234,6 +380,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Subscription Filtering And Tagging",
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
+  },
+  "modern-no-requests-on-listen-stream": {
+    title: "No Server Requests On Subscription Streams",
+    description:
+      "A subscriptions/listen stream carries notifications and its closing result, never a request from the server.",
   },
   "wire-schema-valid": {
     title: "Wire Schema Valid",
@@ -360,10 +511,6 @@ export const READINESS_CATALOG = {
     title: "Explicit Session Termination",
     description:
       "A DELETE ends the session or gets 405. A 2026-07-28 server answers stray GET and DELETE with 405.",
-  },
-  "readiness-protocol-version-header-required": {
-    title: "Protocol Version Header Required",
-    description: "A POST without the MCP-Protocol-Version header is rejected.",
   },
   "readiness-server-identity": {
     title: "Server Identity",

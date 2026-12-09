@@ -81,6 +81,7 @@ import { SuiteHeader } from "./suite-header";
 import { SuiteHeroStats } from "./suite-hero-stats";
 import { RunOverview } from "./run-overview";
 import { RunDetailView } from "./run-detail-view";
+import { SavedRunJudgeRecovery } from "./goal-completion-card";
 import { CrossHostDashboard } from "./cross-host/cross-host-dashboard";
 import { shouldShowRunAccuracyHero } from "./run-insight-rail";
 import { RunTestCaseDetailView } from "./run-test-case-detail-view";
@@ -228,6 +229,7 @@ export interface SuiteNavigation {
       compareToRunId?: string;
       comparison?: boolean;
       testCaseId?: string;
+      view?: "review";
     },
   ) => void;
   toTestDetail: (suiteId: string, testId: string, iteration?: string) => void;
@@ -1089,7 +1091,7 @@ export function SuiteIterationsView({
       // colleague saved first is the outcome the precondition exists to
       // prevent, not one to implement on its refusal.
       toast.error(
-        "This suite changed since you opened it. Your edits are still here — review them against the new values and save again.",
+        "This suite changed since you opened it. Your edits are still here. Review them against the new values and save again.",
       );
       // No rebase here on purpose. `suite` is still the document we already
       // had — the one the server just told us is stale — so rebasing onto it
@@ -1675,6 +1677,12 @@ export function SuiteIterationsView({
   const editScripts = editingDisabled
     ? undefined
     : () => navigation.toSuiteEdit(suite._id);
+  const editJudge =
+    !editingDisabled &&
+    capabilitiesReady &&
+    capabilities.permissions?.["suite.configure"] === true
+      ? () => navigation.toSuiteEdit(suite._id, undefined, "evaluators")
+      : undefined;
 
   // ── The three rows that used to vanish ─────────────────────────────────
   //
@@ -1974,6 +1982,7 @@ export function SuiteIterationsView({
   // one — RunDetailPlaygroundActions in the header, or EvaluateRunPage.
   const runDetailView = selectedRunDetails ? (
     <RunDetailView
+      onEditJudge={editJudge}
       selectedRunDetails={selectedRunDetails}
       caseGroupsForSelectedRun={caseGroupsForSelectedRun}
       onCancelRun={foldRunDetail ? onCancelRun : undefined}
@@ -1984,6 +1993,7 @@ export function SuiteIterationsView({
           <ProjectLinkShareButton
             target={{
               projectId: selectedRunDetails.projectId ?? projectId,
+              resourceType: "eval run",
               resourceName: `${suite.name} · Run #${selectedRunDetails.runNumber}`,
               path: buildEvaluatePath({
                 type: "run-detail",
@@ -2182,6 +2192,7 @@ export function SuiteIterationsView({
               <ProjectLinkShareButton
                 target={{
                   projectId,
+                  resourceType: "eval suite",
                   resourceName: suite.name,
                   path: buildEvaluatePath({
                     type: "suite-overview",
@@ -2269,6 +2280,10 @@ export function SuiteIterationsView({
                     suite,
                     environments: projectEnvironments ?? undefined,
                     hostNamesById,
+                    configLocked,
+                    onEditSettings: editingDisabled
+                      ? undefined
+                      : () => navigation.toSuiteEdit(suite._id),
                     disabledReason:
                       evalRunsDisabledReason ??
                       (rerunningSuiteId ? "A run is already starting." : null),
@@ -2329,6 +2344,10 @@ export function SuiteIterationsView({
                     suite,
                     environments: projectEnvironments ?? undefined,
                     hostNamesById,
+                    configLocked,
+                    onEditSettings: editingDisabled
+                      ? undefined
+                      : () => navigation.toSuiteEdit(suite._id),
                     disabledReason:
                       evalRunsDisabledReason ??
                       (rerunningSuiteId ? "A run is already starting." : null),
@@ -2372,6 +2391,7 @@ export function SuiteIterationsView({
                   onCloseCaseChecks={() =>
                     navigation.toTestEdit(suite._id, selectedTestId)
                   }
+                  onEditJudge={editJudge}
                   onOpenSuiteSettings={() =>
                     navigation.toSuiteEdit(
                       suite._id,
@@ -2474,6 +2494,7 @@ export function SuiteIterationsView({
                           : navigation.toTestEdit(suite._id, testCaseId)
                 }
                 onEditScripts={editScripts}
+                onEditJudge={editJudge}
                 onCrumbsChange={onResultCrumbsChange}
               />
             ) : selectedRunId && selectedRunState.isLoading ? (
@@ -2514,6 +2535,11 @@ export function SuiteIterationsView({
               >
                 <EvaluateRunPage
                   suiteName={suite.name}
+                  ciTarget={
+                    projectId
+                      ? { projectId, suiteId: suite._id }
+                      : undefined
+                  }
                   onShareReport={onShareReport}
                   onOpenComparison={() =>
                     navigation.toRunDetail(
@@ -2531,7 +2557,8 @@ export function SuiteIterationsView({
                     environments: projectEnvironments ?? undefined,
                     hostNamesById,
                     onStart: onRerunWithOverride,
-                    onEditSettings: readOnlyConfig
+                    configLocked,
+                    onEditSettings: editingDisabled
                       ? undefined
                       : () => navigation.toSuiteEdit(suite._id),
                     disabledReason:
@@ -2539,6 +2566,10 @@ export function SuiteIterationsView({
                       (rerunningSuiteId ? "A run is already starting." : null),
                   }}
                   run={selectedRunDetails}
+                  view={route.type === "run-detail" ? route.view : undefined}
+                  onViewChange={(view) =>
+                    navigation.toRunDetail(suite._id, selectedRunDetails._id, undefined, { view })
+                  }
                   onCancelRun={onCancelRun}
                   cancellingRunId={cancellingRunId}
                   hostNamesById={hostNamesById}
@@ -2599,6 +2630,21 @@ export function SuiteIterationsView({
                           }
                         : {})}
                       onEditScripts={editScripts}
+                      onEditJudge={editJudge}
+                      renderJudgeRecovery={(run, iterations, label) => (
+                        <SavedRunJudgeRecovery
+                          key={run._id}
+                          run={run}
+                          iterations={iterations}
+                          label={label}
+                          availableModels={availableModels}
+                          currentSuiteJudgeConfig={suite.judgeConfig}
+                          onEditJudge={editJudge}
+                          requireOrgKeys={requireOrgKeys}
+                          onManageOrgProviders={onManageOrgProviders}
+                          onAddProvider={onAddProvider}
+                        />
+                      )}
                       fallbackBody={runDetailView}
                     />
                   ) : (
@@ -3290,7 +3336,7 @@ export function SuiteIterationsView({
               <BudgetSettingRow
                 settingKey="toolCallTimeoutMs"
                 label="Per-tool-call timeout"
-                hint="How long one MCP request may take. A host-pinned per-server override still wins over this."
+                hint="Applies to each tool call when set. A per-server client override takes priority, and the turn timeout can end the call sooner."
                 unit="seconds"
                 unitMs={1_000}
                 bounds={EXECUTION_BUDGET_DRAFT_BOUNDS.toolCallTimeoutMs}
@@ -3500,7 +3546,7 @@ export function SuiteIterationsView({
                       <p className="text-[11px] text-amber-700 dark:text-amber-400">
                         {suiteScenarioMigrationCount} scenario assertion
                         {suiteScenarioMigrationCount === 1 ? "" : "s"} in
-                        defaults — migrate per case in Steps.
+                        defaults. Migrate per case in Steps.
                       </p>
                     ) : null
                   }

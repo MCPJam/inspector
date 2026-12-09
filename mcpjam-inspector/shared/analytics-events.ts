@@ -666,11 +666,13 @@ export const ANALYTICS_EVENTS = {
   ui_tool_native_registration_failed: { source: "client" },
   ui_tool_native_call_completed: { source: "client" },
 
-  // --- Header: "Onboard your agent to MCPJam" popover ---
-  // Props: location ("header"). `onboard_agent_command_copied` adds command
-  // (install | login) and copied (false when the clipboard refused);
-  // `onboard_agent_link_clicked` adds link (reference).
+  // --- Header: "Connect your agent" popover ---
+  // Props: location ("header"). `onboard_agent_setup_copied` adds agent and
+  // copied; `onboard_agent_link_clicked` adds link (setup_guide).
   onboard_agent_opened: { source: "client" },
+  onboard_agent_setup_copied: { source: "client" },
+  // Deprecated compatibility alias for the saved activation funnel. It mirrors
+  // setup-copy outcomes; legacy install/login labels no longer map to the picker.
   onboard_agent_command_copied: { source: "client" },
   onboard_agent_link_clicked: { source: "client" },
 

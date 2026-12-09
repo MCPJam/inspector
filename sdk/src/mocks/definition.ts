@@ -5,8 +5,10 @@
  */
 
 export * from "./definition-types.js";
+export type * from "./auth/types.js";
 export {
   validateMockDefinition,
   type MockIssue,
+  type MockValidationOptions,
   type MockValidationResult,
 } from "./validate-definition.js";
