@@ -530,11 +530,14 @@ function resolveTelemetryDecision(
 function getEnvDisableReason(
   env: NodeJS.ProcessEnv = process.env,
 ): TelemetryDisableReason | null {
-  if (env.DO_NOT_TRACK === "1") {
+  if (env.DO_NOT_TRACK === "1" || env.DO_NOT_TRACK === "true") {
     return "DO_NOT_TRACK";
   }
 
-  if (env.MCPJAM_TELEMETRY_DISABLED === "1") {
+  if (
+    env.MCPJAM_TELEMETRY_DISABLED === "1" ||
+    env.MCPJAM_TELEMETRY_DISABLED === "true"
+  ) {
     return "MCPJAM_TELEMETRY_DISABLED";
   }
 
