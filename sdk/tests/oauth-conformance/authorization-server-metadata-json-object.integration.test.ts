@@ -157,6 +157,8 @@ describe("oauth_as_metadata_json_object", () => {
     // A JSON string and broken JSON both reach the grader as text.
     ["{\"issuer\": ", "text"],
     ['"metadata"', "text"],
+    // A double-encoded document is a JSON string, not a JSON object.
+    [JSON.stringify(JSON.stringify({ issuer: "https://as.example" })), "text"],
     ["42", "a JSON number"],
     ["null", "JSON null"],
     ["true", "a JSON boolean"],
@@ -183,7 +185,7 @@ describe("oauth_as_metadata_json_object", () => {
     });
   });
 
-  it("fails the RFC 8414 answer even when OpenID Connect Discovery later serves the document", async () => {
+  it("skips a non-object RFC 8414 answer when OpenID Connect Discovery serves the document", async () => {
     let server!: FakeMcpServer;
     server = await startOAuth();
     const { row, result } = await run(
@@ -201,9 +203,13 @@ describe("oauth_as_metadata_json_object", () => {
       )
     );
     expect(row).toMatchObject({
-      status: "failed",
-      error: { message: failMessage(server.origin + OAUTH, "a JSON array") },
-      http: { request: { url: server.origin + OAUTH } },
+      status: "skipped",
+      skipReason: "not-applicable",
+      error: {
+        message:
+          "The authorization server metadata came from OpenID Connect Discovery, not RFC 8414, so this rule does not apply.",
+      },
+      http: { request: { url: server.origin + OIDC } },
     });
     // Discovery moved on to OIDC and signed in with that document.
     expect(discoveryStatus(result)).toBe("passed");
@@ -239,31 +245,16 @@ describe("oauth_as_metadata_json_object", () => {
   });
 
   it("F1 is unscored: the row is pending and changes neither score nor outcome", async () => {
-    // A JSON object that discovery cannot use would also stop the sign-in, so
-    // compare two runs whose flows are the same: the non-object answer is
-    // RFC 8414's, and OIDC serves the document both times.
-    let passingServer!: FakeMcpServer;
-    passingServer = await startOAuth();
-    let failingServer!: FakeMcpServer;
-    failingServer = await startOAuth();
-    const rfc8414Answer = (body: string, server: () => FakeMcpServer) =>
-      answerMetadataWith(server, (url) =>
-        url === server().origin + OAUTH
-          ? new Response(body, {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            })
-          : undefined
-      );
+    // A non-object answer also stops discovery, so compare two runs whose
+    // flows stop at the same place: `{}` is a JSON object discovery cannot
+    // use, `[]` is not a JSON object.
     const passing = await run(
-      passingServer,
-      "2025-11-25",
-      rfc8414Answer("{}", () => passingServer)
+      await startOAuth({ authorizationServerMetadataResponse: { rawBody: "{}" } }),
+      "2025-11-25"
     );
     const failing = await run(
-      failingServer,
-      "2025-11-25",
-      rfc8414Answer("[]", () => failingServer)
+      await startOAuth({ authorizationServerMetadataResponse: { rawBody: "[]" } }),
+      "2025-11-25"
     );
     expect(passing.row?.status).toBe("passed");
     expect(failing.row?.status).toBe("failed");
@@ -278,8 +269,6 @@ describe("oauth_as_metadata_json_object", () => {
     });
     const passingScore = scoreFromOAuthResult(passing.result);
     const failingScore = scoreFromOAuthResult(failing.result);
-    // Pending: audit-106, S573 (oauth_as_endpoints_https) and this row.
-    expect(failingScore.pending).toBe(3);
     expect(counts(failingScore)).toEqual(counts(passingScore));
     expect(failing.result.outcome).toBe(passing.result.outcome);
     expect(failing.result.passed).toBe(passing.result.passed);

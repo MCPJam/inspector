@@ -11,9 +11,11 @@
 // extra request. Every RFC 8414 well-known URL that answered HTTP 200 is a
 // successful metadata response, so each one must be a JSON object. Discovery
 // treats a 200 that is not a JSON object as "no document" and tries the next
-// URL; that answer still fails here even when a later URL (RFC 8414 root or
-// OpenID Connect) served the document, because the server answered the
-// RFC 8414 URL with success and a body clients cannot use. The status (S098),
+// URL. When that next URL is OpenID Connect and it serves the document, the
+// server meets MCP's "at least one of" through OpenID Connect and RFC 8414
+// does not bind it: the 200 at the RFC 8414 URL is a catch-all page, not a
+// metadata response, so this skips. Otherwise the answer fails, also when a
+// later RFC 8414 URL served the document. The status (S098),
 // the Content-Type (S099) and the members are other checks' findings, so a
 // JSON object passes whatever its media type or claims. A missing document
 // (every metadata URL 404) is the metadata status check's finding.
@@ -22,6 +24,7 @@ import {
   authorizationServerMetadataUrls,
   mcpAuthorizationServerMetadataForms,
 } from "../../oauth/metadata-candidates.js";
+import { classifyAuthorizationServerMetadataResponse } from "../../oauth/state-machines/shared/authorization-server-discovery.js";
 import type { OAuthProtocolVersion } from "../../oauth/state-machines/types.js";
 import {
   CONFORMANCE_CHECK_METADATA,
@@ -37,6 +40,8 @@ const NO_METADATA =
   "Every authorization server metadata URL returned HTTP 404, so there is no metadata response to check.";
 const OIDC_ONLY =
   "Only OpenID Connect Discovery answered with HTTP 200, not RFC 8414, so this rule does not apply.";
+const OIDC_DOCUMENT =
+  "The authorization server metadata came from OpenID Connect Discovery, not RFC 8414, so this rule does not apply.";
 const COULD_NOT_RUN =
   "Could not read an HTTP 200 authorization server metadata response to check its body. Check the discovery responses and try again.";
 
@@ -44,18 +49,31 @@ function isJsonObject(value: unknown): boolean {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isJsonContentType(headers: Record<string, string> | undefined) {
+  const value =
+    Object.entries(headers ?? {})
+      .find(([name]) => name.toLowerCase() === "content-type")?.[1]
+      ?.toLowerCase() ?? "";
+  return value.includes("application/json") || value.includes("+json");
+}
+
 /**
  * What a recorded 200 body is, when it is not a JSON object; undefined when
  * it is one. The runner parses JSON bodies, and keeps text it could not parse
  * (or did not try to, for a non-JSON Content-Type) as a string.
+ * `parsedAsJson` says the runner already parsed the body as JSON (a JSON
+ * Content-Type), so a string is the final value and is not parsed again: a
+ * double-encoded document (`"{\"issuer\":...}"`) is a JSON string.
  */
 export function describeNonObjectMetadataBody(
-  body: unknown
+  body: unknown,
+  parsedAsJson = false
 ): string | undefined {
   if (isJsonObject(body)) return undefined;
   if (body === undefined) return "empty";
   if (typeof body === "string") {
     if (body.trim() === "") return "empty";
+    if (parsedAsJson) return "text";
     // A JSON object the runner kept as text (leading whitespace under a
     // non-JSON Content-Type) is still a JSON object. A JSON string body also
     // arrives as a string, already unquoted, so "text" claims no more than
@@ -138,11 +156,31 @@ export function gradeAuthorizationServerMetadataJsonObject(
   const notObject = rfc8414
     .map((attempt) => ({
       attempt,
-      what: describeNonObjectMetadataBody(attempt.response?.body),
+      what: describeNonObjectMetadataBody(
+        attempt.response?.body,
+        isJsonContentType(attempt.response?.headers)
+      ),
     }))
     .find(({ what }) => what !== undefined);
+  // The document discovery used, when an OpenID Connect URL served it. Same
+  // test as the content type check (S099).
+  const oidcDocument = answered200.find(({ request, response }) => {
+    if (kindByUrl.get(request.url) !== "oidc" || !response) return false;
+    const outcome = classifyAuthorizationServerMetadataResponse(
+      request.url,
+      response
+    );
+    return (
+      outcome.kind === "document" &&
+      typeof outcome.document.issuer === "string" &&
+      outcome.document.issuer.trim() !== ""
+    );
+  });
 
-  if (notObject) {
+  if (notObject && oidcDocument) {
+    result.http = oidcDocument;
+    result.error = { message: OIDC_DOCUMENT };
+  } else if (notObject) {
     result.status = "failed";
     delete result.skipReason;
     result.http = notObject.attempt;
