@@ -1,6 +1,7 @@
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import { useId, useState } from "react";
 import { useConvex, useConvexAuth, useQuery } from "convex/react";
+import { CircleAlert } from "lucide-react";
 import { useHostList, type HostListItem } from "@/hooks/useClients";
 import { useAvailableModels } from "@/hooks/use-available-models";
 import {
@@ -803,9 +804,18 @@ export function ConfiguredSuiteRunReview(
                         serverGroupError ? serverGroupErrorId : undefined
                       }
                     />
-                    <FieldError id={serverGroupErrorId}>
-                      {serverGroupError}
-                    </FieldError>
+                    {serverGroupError && (
+                      <FieldError
+                        id={serverGroupErrorId}
+                        className="flex items-start gap-1.5 text-xs text-foreground"
+                      >
+                        <CircleAlert
+                          aria-hidden
+                          className="mt-0.5 size-3 shrink-0 text-destructive"
+                        />
+                        {serverGroupError}
+                      </FieldError>
+                    )}
                   </div>
                 ) : null}
                 <EvalTargetMatrix
