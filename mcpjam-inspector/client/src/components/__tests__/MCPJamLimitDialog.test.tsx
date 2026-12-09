@@ -807,6 +807,33 @@ describe("MCPJamLimitDialog", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("binds Compare plans to the organization the recovery names", () => {
+    authState.user = { id: "user-1" };
+    sortedOrganizationsState.push({ _id: "org_other", myRole: "owner" });
+    const url = "https://app.mcpjam.com/organizations/org_refused/plans";
+    useMCPJamLimitDialogStore.setState({
+      isOpen: true,
+      intent: "topup",
+      organizationId: "org_refused",
+      recovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "caller",
+        plan: "pro",
+        url,
+      },
+    });
+    render(<MCPJamLimitDialog />);
+
+    const link = screen.getByRole("link", { name: "Compare plans" });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(
+      screen.queryByRole("button", { name: "Compare plans" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("opens the raise-budget link in a new tab for the caller's budget step", () => {
     authState.user = { id: "user-1" };
     sortedOrganizationsState.push({ _id: "org_paid", myRole: "owner" });

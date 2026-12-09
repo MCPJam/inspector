@@ -93,11 +93,13 @@ function creditRecoveryControl(
     return { kind: "none" };
   }
   switch (recovery.action) {
+    // The link names the refused organization's plans or billing page; the
+    // dialog's own billing org can be a different membership.
     case "upgrade_plan":
-      return { kind: "explore_plans" };
+      return recovery.url
+        ? { kind: "explore_plans", url: recovery.url }
+        : { kind: "explore_plans" };
     case "buy_credits":
-      // The link names the refused organization's billing page; the dialog's
-      // own billing org can be a different membership.
       return recovery.url
         ? { kind: "buy_credits", url: recovery.url }
         : { kind: "buy_credits" };

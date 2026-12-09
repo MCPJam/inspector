@@ -28,7 +28,7 @@ export type CreditRecoveryControl =
       link?: string;
       planName?: string;
     }
-  | { kind: "explore_plans" }
+  | { kind: "explore_plans"; url?: string }
   | { kind: "buy_credits"; url?: string }
   | { kind: "raise_budget"; url: string }
   | { kind: "none" };
@@ -186,7 +186,15 @@ function RecoveryControl({
         />
       );
     case "explore_plans":
-      return <Button onClick={onExplorePlans}>Compare plans</Button>;
+      return control.url ? (
+        <Button asChild>
+          <a href={control.url} target="_blank" rel="noopener noreferrer">
+            Compare plans
+          </a>
+        </Button>
+      ) : (
+        <Button onClick={onExplorePlans}>Compare plans</Button>
+      );
     case "buy_credits":
       return control.url ? (
         <Button asChild>
