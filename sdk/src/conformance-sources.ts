@@ -336,12 +336,17 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#token-handling`,
     modern: `${MODERN_AUTHORIZATION}#token-handling`,
   },
+  oauth_token_audience_rejected: {
+    legacy: `${LEGACY_AUTHORIZATION}#token-audience-binding-and-validation`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#token-audience-binding-and-validation`,
+  },
   oauth_token_validated_before_processing: {
     legacy: `${LEGACY_AUTHORIZATION}#access-token-privilege-restriction`,
     modern: `${MODERN_AUTHORIZATION}/security-considerations#access-token-privilege-restriction`,
   },
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),
+  oauth_authorization_response_single_code: everyEra(`${OAUTH_2_RFC}#section-3.1`),
   oauth_unauthenticated_challenge: {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,

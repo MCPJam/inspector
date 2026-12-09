@@ -40,13 +40,15 @@ export type OAuthConformanceCheckId =
   | typeof OAUTH_TOKEN_VALIDATION_CHECK_ID
   | "oauth_invalid_redirect"
   | "oauth_token_format"
+  | "oauth_authorization_response_single_code"
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
   | "oauth_as_endpoints_https"
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
-  | "oauth_refresh_token_rotation";
+  | "oauth_refresh_token_rotation"
+  | "oauth_token_audience_rejected";
 
 /** A step in a conformance result: either a real flow step or a post-flow check. */
 export type ConformanceStepId = OAuthFlowStep | OAuthConformanceCheckId;
@@ -136,6 +138,12 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "Token responses should include a usable bearer token, token type, and expiration metadata.",
     ],
   },
+  oauth_authorization_response_single_code: {
+    title: "OAuth Check: One Authorization Code",
+    alwaysUnscored: true,
+    summary: "Check that the OAuth callback does not repeat the code parameter.",
+    teachableMoments: [],
+  },
   oauth_unauthenticated_challenge: {
     title: "OAuth Check: Unauthenticated Request Challenge",
     summary:
@@ -184,6 +192,16 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     teachableMoments: [
       "For public clients, authorization servers must rotate refresh tokens (OAuth 2.1 §4.3.1): every refresh returns a new refresh token, so a stolen one stops working once either side uses it.",
       "MCPJam checks that a new refresh token comes back. It doesn't test that the old one stops working, because reusing it can make the server cancel the new one too.",
+    ],
+  },
+  oauth_token_audience_rejected: {
+    title: "OAuth Check: Token For Another Server",
+    alwaysUnscored: true,
+    summary:
+      "Your server rejects an access token that was issued for another server.",
+    teachableMoments: [
+      "MCP servers must check that a token was issued for them. A server that accepts any valid token lets one server replay its users' tokens against another.",
+      "MCPJam refreshes the token with the resource set to another server, reads the token's audience, and sends it to your server. The other server is never contacted.",
     ],
   },
 };
