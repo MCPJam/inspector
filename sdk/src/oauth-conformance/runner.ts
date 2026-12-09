@@ -108,8 +108,15 @@ interface SignInVerification {
   steps: StepResult[];
   /** A verification step failed, which fails the run. */
   failed: boolean;
+  /** The sign-in token's profile, for the refresh check after the checks. */
   profileId?: string;
-  /** Tokens from the profile check's refresh, for the run to keep. */
+}
+
+/** The profile check's refresh, which runs after the checks. */
+interface ProfileRefreshVerification {
+  step: StepResult;
+  failed: boolean;
+  /** The refreshed tokens, for the run to keep. */
   tokens?: Pick<OAuthFlowState, "accessToken" | "refreshToken">;
 }
 
@@ -1238,12 +1245,7 @@ export class OAuthConformanceTest {
           notApplicableReason,
         }).outcome === "passed"
       ) {
-        signInVerification = await this.verifySignIn(
-          signInToken,
-          state,
-          wireVersion
-        );
-        if (signInVerification.tokens) updateState(signInVerification.tokens);
+        signInVerification = await this.verifySignIn(signInToken, wireVersion);
       }
 
       if (
@@ -1597,21 +1599,39 @@ export class OAuthConformanceTest {
     let passed = outcome === "passed";
 
     // ── Post-auth verification ────────────────────────────────────────
-    // It ran right after sign-in. Its steps join the report after the
-    // checks' verdict, so they never change how a check is graded.
+    // It ran right after sign-in. The profile check's refresh runs here, so
+    // the checks above start from the sign-in grant whatever it does. Its
+    // steps join the report after the checks' verdict, so they never change
+    // how a check is graded.
     const verification = signInVerification?.verification;
     const profileId = signInVerification?.profileId;
     if (signInVerification) {
       steps.push(...signInVerification.steps);
-      if (signInVerification.failed) {
+      let verificationFailed = signInVerification.failed;
+      const afterRefresh = profileId
+        ? await this.verifyProfileAfterRefresh(state, profileId, wireVersion)
+        : undefined;
+      if (afterRefresh) {
+        steps.push(afterRefresh.step);
+        verificationFailed ||= afterRefresh.failed;
+        if (afterRefresh.tokens) updateState(afterRefresh.tokens);
+      }
+      if (verificationFailed) {
         passed = false;
         outcome = "failed";
         incompleteReason = undefined;
       }
     }
 
-    let summary = buildSummary(gradingConfig, steps.filter(isScoredOAuthStep), outcome);
-    if (negotiatedVersion && negotiatedVersion !== this.config.protocolVersion) {
+    let summary = buildSummary(
+      gradingConfig,
+      steps.filter(isScoredOAuthStep),
+      outcome
+    );
+    if (
+      negotiatedVersion &&
+      negotiatedVersion !== this.config.protocolVersion
+    ) {
       summary += ` Login began with ${this.config.protocolVersion}. The authenticated server negotiated ${negotiatedVersion}.`;
     } else if (this.deps.resolveAuthenticatedVersion && !negotiatedVersion) {
       summary += " The server's MCP version was not confirmed.";
@@ -1637,38 +1657,22 @@ export class OAuthConformanceTest {
 
   /**
    * Post-auth verification: connects with the sign-in token, lists tools,
-   * runs the OpenAI profile checks when the server has a profile tool, and
-   * calls the configured tool. The run calls it right after sign-in and adds
-   * what it returns to the report after the verdict.
+   * captures the OpenAI profile twice when the server has a profile tool, and
+   * calls the configured tool. Nothing here refreshes the token. The run calls
+   * it right after sign-in and adds what it returns to the report after the
+   * verdict.
    */
   private async verifySignIn(
     accessToken: string,
-    state: OAuthFlowState,
     wireVersion: NormalizedOAuthConformanceConfig["protocolVersion"]
   ): Promise<SignInVerification> {
     const verification: VerificationResult = {};
     const steps: StepResult[] = [];
     let failed = false;
     let profileId: string | undefined;
-    let tokens:
-      Pick<OAuthFlowState, "accessToken" | "refreshToken"> | undefined;
-    const verifyConfig: HttpServerConfig = {
-      url: this.config.serverUrl,
-      accessToken,
-      requestInit: this.config.customHeaders
-        ? { headers: this.config.customHeaders }
-        : undefined,
-      timeout: this.config.verification.timeout ?? 30_000,
-      // Post-auth verification must speak the negotiated wire era. For 2026
-      // the MCP endpoint is stateless (no initialize), so pin the transport;
-      // older OAuth flows keep the legacy default (unset).
-      ...(wireVersion === "2026-07-28"
-        ? { mcpProtocolVersion: "2026-07-28" as const }
-        : {}),
-    };
     try {
       await withEphemeralClient(
-        verifyConfig,
+        this.verificationConfig(accessToken, wireVersion),
         async (manager, serverId) => {
           // List tools
           const listStart = Date.now();
@@ -1757,115 +1761,6 @@ export class OAuthConformanceTest {
                     : {}),
                   intrusiveness: "passive",
                 });
-                if (
-                  state.refreshToken &&
-                  state.authorizationServerUrl &&
-                  state.clientId
-                ) {
-                  const refreshStarted = Date.now();
-                  try {
-                    const refreshed = await refreshAuthorization(
-                      state.authorizationServerUrl,
-                      {
-                        metadata: state.authorizationServerMetadata,
-                        clientInformation: {
-                          client_id: state.clientId,
-                          ...(state.clientSecret
-                            ? { client_secret: state.clientSecret }
-                            : {}),
-                          ...(state.tokenEndpointAuthMethod
-                            ? {
-                                token_endpoint_auth_method:
-                                  state.tokenEndpointAuthMethod,
-                              }
-                            : {}),
-                        },
-                        refreshToken: state.refreshToken,
-                        resource: resolveResourceIndicatorValue({
-                          serverUrl: this.config.serverUrl,
-                          prmResource: state.resourceMetadata?.resource,
-                          resolved: state.resourceIndicator,
-                        }),
-                        // An authorization server that requires one of the
-                        // run's custom headers gets it on discovery and on
-                        // the token exchange; without it here the refresh
-                        // fails and a healthy server is reported as failing
-                        // profile stability. Authorization is excluded —
-                        // `refreshAuthorization` owns that one.
-                        fetchFn: (input, init) => {
-                          const headers = new Headers(init?.headers);
-                          for (const [name, value] of Object.entries(
-                            this.config.customHeaders ?? {}
-                          ))
-                            if (
-                              name.toLowerCase() !== "authorization" &&
-                              !headers.has(name)
-                            )
-                              headers.set(name, value);
-                          return (this.config.fetchFn ?? fetch)(input, {
-                            ...init,
-                            headers,
-                            signal: AbortSignal.timeout(
-                              this.config.verification.timeout ?? 30_000
-                            ),
-                          });
-                        },
-                      }
-                    );
-                    tokens = {
-                      accessToken: refreshed.access_token,
-                      refreshToken:
-                        refreshed.refresh_token ?? state.refreshToken,
-                    };
-                    const refreshedProfile = await withEphemeralClient(
-                      {
-                        ...verifyConfig,
-                        accessToken: refreshed.access_token,
-                      },
-                      (freshManager, freshKey) =>
-                        captureOpenAIProfile(freshManager, freshKey, {
-                          timeoutMs: this.config.verification.timeout,
-                        }),
-                      { signal: this.config.signal },
-                    );
-                    const same = refreshedProfile.profile?.id === profileId;
-                    steps.push({
-                      ...buildStepResult(
-                        "verify_profile_stable_after_refresh",
-                        same ? "passed" : "failed",
-                        Date.now() - refreshStarted,
-                        [],
-                        [],
-                        same
-                          ? undefined
-                          : {
-                              message:
-                                "Profile identity changed or became unavailable after refresh.",
-                            }
-                      ),
-                      intrusiveness: "active",
-                    });
-                    if (!same) {
-                      failed = true;
-                    }
-                  } catch {
-                    steps.push({
-                      ...buildStepResult(
-                        "verify_profile_stable_after_refresh",
-                        "failed",
-                        Date.now() - refreshStarted,
-                        [],
-                        [],
-                        {
-                          message:
-                            "Could not refresh and verify the profile identity.",
-                        }
-                      ),
-                      intrusiveness: "active",
-                    });
-                    failed = true;
-                  }
-                }
               }
             }
           } catch (error) {
@@ -1936,6 +1831,147 @@ export class OAuthConformanceTest {
       );
       failed = true;
     }
-    return { verification, steps, failed, profileId, tokens };
+    return { verification, steps, failed, profileId };
+  }
+
+  /** The MCP connection post-auth verification makes with `accessToken`. */
+  private verificationConfig(
+    accessToken: string,
+    wireVersion: NormalizedOAuthConformanceConfig["protocolVersion"]
+  ): HttpServerConfig {
+    return {
+      url: this.config.serverUrl,
+      accessToken,
+      requestInit: this.config.customHeaders
+        ? { headers: this.config.customHeaders }
+        : undefined,
+      timeout: this.config.verification.timeout ?? 30_000,
+      // Post-auth verification must speak the negotiated wire era. For 2026
+      // the MCP endpoint is stateless (no initialize), so pin the transport;
+      // older OAuth flows keep the legacy default (unset).
+      ...(wireVersion === "2026-07-28"
+        ? { mcpProtocolVersion: "2026-07-28" as const }
+        : {}),
+    };
+  }
+
+  /**
+   * The profile check's last step: refresh the run's grant and check that the
+   * new token returns the same profile. The run calls it after the checks,
+   * with its final tokens, so their refreshes start from the sign-in grant
+   * whatever this one does. Returns the refreshed tokens for the run to keep,
+   * or nothing when the run has no grant to refresh.
+   */
+  private async verifyProfileAfterRefresh(
+    state: OAuthFlowState,
+    profileId: string,
+    wireVersion: NormalizedOAuthConformanceConfig["protocolVersion"]
+  ): Promise<ProfileRefreshVerification | undefined> {
+    if (
+      !state.refreshToken ||
+      !state.authorizationServerUrl ||
+      !state.clientId
+    ) {
+      return undefined;
+    }
+    const refreshStarted = Date.now();
+    let tokens: ProfileRefreshVerification["tokens"];
+    try {
+      const refreshed = await refreshAuthorization(
+        state.authorizationServerUrl,
+        {
+          metadata: state.authorizationServerMetadata,
+          clientInformation: {
+            client_id: state.clientId,
+            ...(state.clientSecret
+              ? { client_secret: state.clientSecret }
+              : {}),
+            ...(state.tokenEndpointAuthMethod
+              ? { token_endpoint_auth_method: state.tokenEndpointAuthMethod }
+              : {}),
+          },
+          refreshToken: state.refreshToken,
+          resource: resolveResourceIndicatorValue({
+            serverUrl: this.config.serverUrl,
+            prmResource: state.resourceMetadata?.resource,
+            resolved: state.resourceIndicator,
+          }),
+          // An authorization server that requires one of the
+          // run's custom headers gets it on discovery and on
+          // the token exchange; without it here the refresh
+          // fails and a healthy server is reported as failing
+          // profile stability. Authorization is excluded —
+          // `refreshAuthorization` owns that one.
+          fetchFn: (input, init) => {
+            const headers = new Headers(init?.headers);
+            for (const [name, value] of Object.entries(
+              this.config.customHeaders ?? {}
+            ))
+              if (name.toLowerCase() !== "authorization" && !headers.has(name))
+                headers.set(name, value);
+            return (this.config.fetchFn ?? fetch)(input, {
+              ...init,
+              headers,
+              signal: AbortSignal.timeout(
+                this.config.verification.timeout ?? 30_000
+              ),
+            });
+          },
+        }
+      );
+      tokens = {
+        accessToken: refreshed.access_token,
+        refreshToken: refreshed.refresh_token ?? state.refreshToken,
+      };
+      const refreshedProfile = await withEphemeralClient(
+        this.verificationConfig(refreshed.access_token, wireVersion),
+        (manager, serverId) =>
+          captureOpenAIProfile(manager, serverId, {
+            timeoutMs: this.config.verification.timeout,
+          }),
+        {
+          signal: this.config.signal,
+          serverId: "__conformance_verify__",
+          timeout: this.config.verification.timeout ?? 30_000,
+        }
+      );
+      const same = refreshedProfile.profile?.id === profileId;
+      return {
+        step: {
+          ...buildStepResult(
+            "verify_profile_stable_after_refresh",
+            same ? "passed" : "failed",
+            Date.now() - refreshStarted,
+            [],
+            [],
+            same
+              ? undefined
+              : {
+                  message:
+                    "Profile identity changed or became unavailable after refresh.",
+                }
+          ),
+          intrusiveness: "active",
+        },
+        failed: !same,
+        tokens,
+      };
+    } catch {
+      return {
+        step: {
+          ...buildStepResult(
+            "verify_profile_stable_after_refresh",
+            "failed",
+            Date.now() - refreshStarted,
+            [],
+            [],
+            { message: "Could not refresh and verify the profile identity." }
+          ),
+          intrusiveness: "active",
+        },
+        failed: true,
+        tokens,
+      };
+    }
   }
 }
