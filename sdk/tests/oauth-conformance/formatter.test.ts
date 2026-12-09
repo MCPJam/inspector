@@ -358,6 +358,45 @@ describe("OAuth conformance suite human formatter", () => {
     expect(output).not.toContain("suite: FAILED");
   });
 
+  it("shows the unscored S091 failure without marking the flow failed", () => {
+    const flow = createPassingResult();
+    flow.steps.push({
+      step: "oauth_authorization_response_single_code",
+      title: "OAuth Check: One Authorization Code",
+      summary:
+        "Check that the OAuth callback does not repeat the code parameter.",
+      status: "failed",
+      durationMs: 0,
+      logs: [],
+      httpAttempts: [],
+      error: {
+        message:
+          "The authorization response included the code parameter more than once.",
+      },
+    });
+    const output = formatOAuthConformanceSuiteHuman({
+      name: "My OAuth Suite",
+      serverUrl: flow.serverUrl,
+      passed: true,
+      results: [
+        { ...createPassingResult(), label: "flow-clean" },
+        { ...flow, label: "flow-duplicate" },
+      ],
+      summary: "2/2 flows passed",
+      durationMs: 240,
+    });
+
+    expect(output).toContain("OAuth conformance suite: PASSED");
+    expect(output).toContain("PASS flow-duplicate");
+    expect(output).toContain("Unscored failures\n\n[flow-duplicate]");
+    expect(output).toContain("Step: oauth_authorization_response_single_code");
+    expect(output).toContain(
+      "Error: The authorization response included the code parameter more than once.",
+    );
+    expect(output).not.toContain("Failure details");
+    expect(output).not.toContain("[flow-clean]");
+  });
+
   it("shows verification details for flows that fail only post-auth verification", () => {
     // Post-auth verification failure: the runner downgrades BOTH `passed` and
     // `outcome`, so the fixture goes through the builder to stay consistent.
