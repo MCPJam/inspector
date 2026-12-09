@@ -28,9 +28,11 @@ export async function drawCaniuseReportCard(
   pagePath = "",
 ) {
   // By status, not position: RESULT_GROUPS order changes as levels are added.
+  // Feature the strongest group that has clients, so an all-beta capability
+  // shows its beta clients beside the 0% rather than an empty panel.
   const groups = groupResults(coverage, coverage.probedRows);
   const group =
-    (["supported", "partial"] as const)
+    (["supported", "partial", "beta"] as const)
       .map((status) => groups.find((entry) => entry.status === status))
       .find((entry) => entry?.clients.length) ??
     groups.find((entry) => entry.status === "unsupported");

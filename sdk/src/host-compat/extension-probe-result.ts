@@ -67,9 +67,43 @@ export type ExtensionProbeResult = {
 };
 
 /**
- * Catalog wire schema for one result. Strict about the fields a reader shows
- * (level, evidence) so a malformed row fails the whole catalog parse and the
- * caller falls back to the bundled snapshot, as for every other catalog key.
+ * Hosts the prober serves run pages from. Its runs live at
+ * `https://<host>/runs/<code>` (`runReadPath` in MCPJam/prober). Add a host
+ * here before the prober moves to it, or its links read as unfiled.
+ */
+export const PROBER_RUN_HOSTS: ReadonlyArray<string> = [
+  "prober.ignaciojimenezrocabado.workers.dev",
+];
+
+/**
+ * `value` when it is an https run page on a prober host, otherwise null. A
+ * catalog row is rendered as a link, so anything else is never trusted as an
+ * href.
+ */
+export function proberRunUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  const onProber =
+    url.protocol === "https:" &&
+    url.port === "" &&
+    url.username === "" &&
+    url.password === "" &&
+    PROBER_RUN_HOSTS.includes(url.hostname) &&
+    /^\/runs\/[^/]+$/.test(url.pathname);
+  return onProber ? url.href : null;
+}
+
+/**
+ * Wire schema for one result.
+ *
+ * - An unknown `level` reads as `untested`, so a newer prober level never
+ *   claims support an older reader can't describe.
+ * - A `runUrl` that isn't a prober run page reads as null: the row stays, the
+ *   link goes.
+ * - An unknown `extension`, a partial row with no deviation, a beta row with
+ *   no flag name, or an unparseable `testedAt` fails this schema. The catalog
+ *   drops such a row rather than the whole catalog (`extensionProbeResults`
+ *   in `catalog-schema.ts`).
  */
 export const extensionProbeResultSchema = z.object({
   extension: z.enum(EXTENSION_KEYS),
@@ -84,11 +118,11 @@ export const extensionProbeResultSchema = z.object({
       note: z.string().optional(),
     })
   ),
-  level: z.enum(EXTENSION_SUPPORT_LEVELS),
+  level: z.enum(EXTENSION_SUPPORT_LEVELS).catch("untested"),
   deviations: z.array(z.string()),
   betaFlag: z.string().nullable(),
   testedAt: z.iso.datetime({ offset: true }),
-  runUrl: z.string().nullable(),
+  runUrl: z.unknown().transform(proberRunUrl),
 }).superRefine((result, ctx) => {
   // A partial or beta chip without its explanation reads as a bare verdict.
   if (
@@ -108,4 +142,18 @@ export const extensionProbeResultSchema = z.object({
       message: "A beta result needs the flag name.",
     });
   }
-}) satisfies z.ZodType<ExtensionProbeResult>;
+}) satisfies z.ZodType<ExtensionProbeResult, unknown>;
+
+/**
+ * A host's results as the catalog carries them: each row that fails
+ * {@link extensionProbeResultSchema} is dropped, so one bad row never sends
+ * every reader back to the bundled snapshot.
+ */
+export const extensionProbeResultsSchema = z
+  .array(z.unknown())
+  .transform((rows) =>
+    rows.flatMap((row) => {
+      const parsed = extensionProbeResultSchema.safeParse(row);
+      return parsed.success ? [parsed.data] : [];
+    })
+  );

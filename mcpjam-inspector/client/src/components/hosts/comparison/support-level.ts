@@ -243,12 +243,21 @@ export function computeVisibleFieldIds(args: {
   searchQuery: string;
 }): Set<string> {
   const q = args.searchQuery.trim().toLowerCase();
+  const fields = args.fields ?? HOST_CONFIG_FIELDS;
+  // A query that is exactly a row's label names that row alone. It is what
+  // `?capability=` restores, so "Events" must not also pull in Event delivery.
+  const exact = new Set(
+    fields
+      .filter(({ label }) => label.trim().toLowerCase() === q)
+      .map(({ id }) => id),
+  );
   const set = new Set<string>();
-  for (const field of args.fields ?? HOST_CONFIG_FIELDS) {
+  for (const field of fields) {
     if (args.divergingOnly && !fieldDiverges(field, args.configs)) continue;
     if (!rowPassesSupportFilter(field, args.configs, args.supportFilter))
       continue;
-    if (!fieldMatchesQuery(field, q)) continue;
+    if (exact.size ? !exact.has(field.id) : !fieldMatchesQuery(field, q))
+      continue;
     set.add(field.id);
   }
   return set;

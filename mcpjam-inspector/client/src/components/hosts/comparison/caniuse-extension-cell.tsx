@@ -47,7 +47,11 @@ export function ExtensionProbeCell({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={`How ${subject.hostName} differs from the spec`}
+                aria-label={
+                  level === "beta"
+                    ? `What ${subject.hostName} needs turned on`
+                    : `How ${subject.hostName} differs from the spec`
+                }
                 className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 <Info className="size-3" />
