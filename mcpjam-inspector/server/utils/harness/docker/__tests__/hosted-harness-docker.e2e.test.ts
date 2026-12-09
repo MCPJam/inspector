@@ -178,7 +178,7 @@ import { imagesSent, startRecordingProxy } from "./recording-proxy";
 import { HARNESS_PINNED_VERSIONS } from "@/shared/harness-model-support";
 
 type Chunk = Record<string, unknown> & { type: string };
-type HarnessId = "claude-code" | "codex";
+type HarnessId = "claude-code" | "codex" | "opencode";
 
 const HARNESSES: Record<
   HarnessId,
@@ -219,6 +219,16 @@ const HARNESSES: Record<
     // runs in its own session and is orphaned until it ends — here as on E2B.
     // Tolerated (not required): a fix makes this a no-op, not a failure.
     cancelOrphansToolCommand: true,
+  },
+  opencode: {
+    modelId: "anthropic/claude-haiku-4.5",
+    provider: "anthropic",
+    mock: "mock-anthropic.mjs",
+    shell: (cmd) => cmd,
+    mcpServerId: "probe",
+    mcpToolName: "echo",
+    vendorProcess: "opencode serve",
+    cancelOrphansToolCommand: false,
   },
 };
 
@@ -269,12 +279,14 @@ print(json.dumps({"port": port, "listening": bool(inodes), "owners": [
 
 async function startMockUpstream(
   script: string,
+  probeSuffix?: string,
 ): Promise<{ url: string; child: ChildProcess }> {
   const child = spawn(process.execPath, [join(CONFORMANCE, script)], {
     env: {
       ...process.env,
       MOCK_PORT: "0",
       MOCK_LATENCY_MS: process.env.MOCK_LATENCY_MS ?? "50",
+      ...(probeSuffix ? { MOCK_PROBE_SUFFIX: probeSuffix } : {}),
     },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -509,7 +521,7 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
       beforeAll(async () => {
         vi.stubEnv("HARNESS_SANDBOX_PROVIDER", "docker");
         vi.stubEnv("COMPUTERS_TERMINAL_TOKEN_SECRET", randomUUID() + randomUUID());
-        upstream = await startMockUpstream(spec.mock);
+        upstream = await startMockUpstream(spec.mock, harness === "opencode" ? "probe__echo" : undefined);
         mocks.upstreamBaseUrl = upstream.url;
         if (harness === "claude-code") {
           mcp = await startProbeMcp(spec.mcpToolName);
@@ -633,7 +645,7 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
         ] as unknown as ModelMessage[];
         const warmManager = control.warm ? new MCPClientManager() : undefined;
         if (warmManager) admitWarmChatManager(warmManager, "org-e2e", false);
-        const manager = warmManager ?? (harness === "codex"
+        const manager = warmManager ?? (harness !== "claude-code"
           ? probeManager(spec.mcpServerId, spec.mcpToolName, probeCalls)
           : {
               getServerConfig: (id: string) => id === spec.mcpServerId ? { url: mocks.mcpUrl } : undefined,
@@ -731,6 +743,25 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
 
       function terminalParts(chunks: Chunk[]) {
         return chunks.filter((c) => TERMINAL.has(c.type));
+      }
+
+      if (harness === "opencode") {
+        it("attributes both model requests of an MCP turn to their Trace steps", async () => {
+          const result = await turn("MCPPROBE", { chat: { id: "opencode-token-steps" } });
+          expect(terminalParts(result.chunks)).toEqual([expect.objectContaining({ type: "finish" })]);
+          expect(probeCalls.n).toBe(1);
+          const snapshot = result.chunks.findLast((chunk) => chunk.type === "data-trace-event" &&
+            (chunk.data as { type?: string }).type === "trace_snapshot");
+          const data = snapshot?.data as { snapshot: { spans: Array<{ category: string; inputTokens?: number; outputTokens?: number }>; usage?: { inputTokens?: number; outputTokens?: number } } } | undefined;
+          const models = data?.snapshot.spans.filter((span) => span.category === "llm");
+          expect(models?.map((span) => [span.inputTokens, span.outputTokens]))
+            .toEqual([[110, 30], [130, 12]]);
+          expect(data?.snapshot.usage).toMatchObject({
+            inputTokens: models?.reduce((sum, span) => sum + (span.inputTokens ?? 0), 0),
+            outputTokens: models?.reduce((sum, span) => sum + (span.outputTokens ?? 0), 0),
+          });
+        }, TURN_TIMEOUT_MS);
+        return;
       }
 
       it(

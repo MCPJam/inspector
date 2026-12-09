@@ -2,9 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { authorizeLocalHarness, readLocalHarnessAuthorization, revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, acknowledgeLocalHarnessAutoApprove } from "../authorization.js";
+import { authorizeLocalHarness, readLocalHarnessAuthorization, readLocalHarnessConsentState, revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, acknowledgeLocalHarnessAutoApprove } from "../authorization.js";
 import { LOCAL_HARNESS_POLICY_VERSION } from "../targets.js";
 import { localHarnessStateRoot } from "../grants.js";
+import {
+  registerLocalHarnessSession,
+  resetLocalHarnessRegistryForTests,
+} from "../session-registry.js";
 
 const onAuthorizationPrepared = vi.hoisted(() => vi.fn());
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -22,7 +26,20 @@ let root: string;
 const binding = { userId: "user", machineId: "machine", projectId: "project", workspaceGrantId: "workspace" };
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "local-authorize-")); vi.stubEnv("HOME", root); });
 afterEach(async () => { onAuthorizationPrepared.mockReset(); vi.useRealTimers(); vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
+afterEach(resetLocalHarnessRegistryForTests);
 describe("durable local authorization", () => {
+  it("distinguishes a revoked Codex authorization from first setup for the verified scope", async () => {
+    const scope = [binding.userId, binding.machineId, binding.projectId, "codex"] as const;
+    expect(await readLocalHarnessConsentState(...scope)).toMatchObject({ authorization: null, revoked: false });
+    await authorizeLocalHarness({ ...binding, harnessId: "codex" });
+    await revokeLocalHarnessAuthorization(binding.userId, binding.projectId);
+    expect(await readLocalHarnessConsentState(...scope)).toMatchObject({ authorization: null, revoked: true });
+    expect(await readLocalHarnessConsentState("other", binding.machineId, binding.projectId, "codex")).toMatchObject({ revoked: false });
+    expect(await readLocalHarnessConsentState(binding.userId, binding.machineId, "other", "codex")).toMatchObject({ revoked: false });
+    expect(await readLocalHarnessConsentState(binding.userId, binding.machineId, binding.projectId)).toMatchObject({ revoked: false });
+    await authorizeLocalHarness({ ...binding, harnessId: "codex" });
+    expect(await readLocalHarnessConsentState(...scope)).toMatchObject({ authorization: { harnessId: "codex" }, revoked: false });
+  });
   it("survives execution credential expiry and is bound to member, project and machine", async () => {
     await authorizeLocalHarness(binding);
     vi.useFakeTimers(); vi.setSystemTime(Date.now() + 30 * 24 * 60 * 60 * 1000);
@@ -36,6 +53,45 @@ describe("durable local authorization", () => {
     await revokeLocalHarnessAuthorization("user", "project");
     expect(await readLocalHarnessAuthorization("user", "machine", "project")).toBeNull();
     expect(await readLocalHarnessAuthorization("user", "machine", "second")).not.toBeNull();
+  });
+  it("stops only the selected account and project's sessions in a shared folder", async () => {
+    const bindings = [
+      binding,
+      { ...binding, userId: "other" },
+      { ...binding, projectId: "second" },
+    ];
+    const stops = await Promise.all(
+      bindings.map(async (sessionBinding, index) => {
+        await authorizeLocalHarness(sessionBinding);
+        const stop = vi.fn(async () => ({ stopped: true }));
+        registerLocalHarnessSession({
+          ...sessionBinding,
+          sessionId: `session_${index}`,
+          runtimeId: "runtime",
+          brokerRunId: null,
+          gateway: null,
+          revokeLease: null,
+          releaseRuntime: null,
+          startedAt: Date.now(),
+          stop,
+        });
+        return stop;
+      }),
+    );
+
+    await revokeLocalHarnessAuthorization(binding.userId, binding.projectId);
+
+    for (const [index, sessionBinding] of bindings.entries()) {
+      expect(stops[index]).toHaveBeenCalledTimes(index === 0 ? 1 : 0);
+      const authorization = await readLocalHarnessAuthorization(
+        sessionBinding.userId,
+        sessionBinding.machineId,
+        sessionBinding.projectId,
+      );
+      expect(authorization?.workspaceGrantId).toBe(
+        index === 0 ? undefined : binding.workspaceGrantId,
+      );
+    }
   });
   it("preserves the saved folder if replacement setup is cancelled before the atomic rename", async () => {
     await authorizeLocalHarness(binding);

@@ -7,8 +7,8 @@ framework's own `harnessV1StreamPartSchema`.
 
 They are recordings, not hand-written mocks, and that distinction is the point:
 a hand-written fixture encodes what we BELIEVE codex sends, and agrees with the
-code for exactly as long as the belief holds. These were captured from Codex 0.149.1, the pin when they were recorded:
-inbound frames, with volatile ids left as recorded.
+code for exactly as long as the belief holds. Unless noted below, these were
+captured from Codex 0.149.1 with volatile IDs left as recorded.
 
 Server REQUESTS (the approval calls) are kept inline rather than filtered out,
 because their position in the stream is part of what the fixture pins: codex
@@ -26,6 +26,7 @@ arrives first — these fixtures pin the order actually observed.
 | `text-and-reasoning.jsonl` | streamed reasoning summary + streamed text, no tools |
 | `shell-write.jsonl` | a second command shape, writing through a nested path |
 | `interrupted.jsonl` | a turn ended by `turn/interrupt` (`status: "interrupted"`) |
+| `hosted-three-requests.jsonl` | Jamroom's three usage reports across two item-based Trace steps on Codex 0.163.0; reduced to ordered item boundaries and token counters, with IDs and content replaced |
 
 There is deliberately **no `fileChange` fixture**. A `fileChange` item comes from
 Codex's `apply_patch`, which is not a function tool the model can be scripted to

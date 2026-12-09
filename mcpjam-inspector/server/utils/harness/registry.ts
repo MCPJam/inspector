@@ -14,6 +14,7 @@ import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
  * adapter is a COMPILE error.
  */
 import type { ForwardingRuntimeContract } from "./forwarding/runtime-contract.js";
+import type { HarnessMcpPlan } from "./harness-mcp-plan.js";
 import {
   CLAUDE_CODE_NATIVE_CLIENT,
   CODEX_NATIVE_CLIENT,
@@ -22,6 +23,7 @@ import {
 } from "./forwarding/native-clients.js";
 import { withForwardingResume } from "./forwarding/bridge-refresh.js";
 import { withClaudeForwardingResume } from "./forwarding/claude-resume.js";
+import { hasOnlyRelayProxyEntries } from "./forwarding/paused-proxy-relay.js";
 import { createClaudeCodeHarness } from "./claude-code-bootstrap.js";
 import { createHostedClaudeCodeHarness } from "./claude-code-typed-errors.js";
 export { patchClaudeCodeHarnessBootstrap } from "./claude-code-bootstrap.js";
@@ -73,6 +75,7 @@ import {
 import {
   attributeCursorToolCall,
   parseHarnessToolName,
+  runtimeToolNameSegment,
   toAcpMcpServers,
   type HarnessMcpJson,
 } from "./mcp-config.js";
@@ -362,6 +365,8 @@ type HarnessRuntimeAdapterBase = {
   liveApprovalRuntime?: boolean;
   /** Pin qualified for a customer API decision after replacing the Inspector worker. */
   durableApiApprovalVersion?: string;
+  /** Pin qualified to deliver a saved host-tool result to the retained native call after replacing the Inspector worker. */
+  durableManagedToolResultVersion?: string;
   /**
    * The adapter applies `HarnessCreateArgs.sandboxPolicy` to its runtime. An
    * adapter without this flag cannot contain an unattended local turn, so the
@@ -532,6 +537,7 @@ export type HarnessCreateArgs = {
   elicitationHandler?: boolean;
   /** Present only after shared forwarding admission and owner authorization. */
   forwardingMcpJson?: HarnessMcpJson;
+  caseApprovalTools?: Record<string, readonly string[]>;
   /** Only set after exact-route discovery admission. */
   requireNativeToolDiscovery?: boolean;
   /**
@@ -982,8 +988,14 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     forwardingMcpJson,
     requireNativeToolDiscovery,
     quietStartup,
+    caseApprovalTools,
   }) {
     const env = claudeCodeTurnEnv(permissionMode, modelId, upstream);
+    if (caseApprovalTools) env.MCPJAM_CASE_APPROVAL_TOOLS = JSON.stringify(
+      Object.entries(caseApprovalTools).flatMap(([key, tools]) =>
+        tools.map((tool) => `mcp__${runtimeToolNameSegment(key)}__${runtimeToolNameSegment(tool)}`),
+      ),
+    );
     // Telemetry, error reports, auto-update, feature flags and availability
     // checks (https://code.claude.com/docs/en/network-config).
     if (quietStartup) env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
@@ -1076,6 +1088,7 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
 const codexAdapter: HarnessRuntimeAdapter = {
   id: "codex",
   durableApiApprovalVersion: "0.163.0",
+  durableManagedToolResultVersion: "0.163.0",
   hostedWarmAgent: "refresh",
   promptImageInput: true,
   // Folded into the runtime fingerprint, so a lane saved under the retired
@@ -1217,6 +1230,9 @@ const cursorAdapter: HarnessRuntimeAdapter = {
   // then resumes on the host's decision — the same pause/resume contract Claude
   // Code offers. Verified on a live cursor-agent during the harness spike.
   supportsNativeToolApproval: true,
+  // Keep the original ACP permission request and loopback MCP routing alive
+  // while a local approval is pending. A new listener has a different config.
+  liveApprovalRuntime: true,
   // "allow-reads" for the same reason as Claude Code, though by a different
   // mechanism. The bridge's `shouldAutoApprove(permissionMode, kind)` lets a
   // call through when the mode is "allow-all", when the ACP tool KIND is one of
@@ -1264,10 +1280,12 @@ const cursorAdapter: HarnessRuntimeAdapter = {
   // The ACP wrapper carries a static builtin catalog (31 tools), so the generic
   // `/v1/harness/:id/builtin-tools` route works with no per-harness edits.
   listBuiltinTools: memoizedBuiltinTools(() => createCursor()),
-  // Auto delegates to the account default; explicit catalog IDs stay explicit.
-  toNativeModel: (modelId) => isRuntimeAccountModel(modelId)
-    ? modelId === "cursor/auto" ? "default" : modelId.slice("cursor/".length)
-    : undefined,
+  // With no model override the ACP bridge uses Cursor's negotiated default.
+  // Explicit catalog IDs still go through session/set_config_option.
+  toNativeModel: (modelId) =>
+    isRuntimeAccountModel(modelId) && modelId !== "cursor/auto"
+      ? modelId.slice("cursor/".length)
+      : undefined,
   // Namespace compatibility is checked here; current account membership is
   // rechecked by the backend before installing the runtime login.
   pinnedRuntimeVersion: harnessPinnedVersion("cursor"),
@@ -1335,10 +1353,12 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
     // Stamped by the bridge's pre-call hook with the stream's tool call id.
     correlationKey: COPILOT_CORRELATION_KEY,
     nativeClient: COPILOT_CLI_NATIVE_CLIENT,
-    // The lane's session configuration is the one the paused turn started
-    // with, so only a turn on per-turn credentials has anything to refuse.
-    refresh: (runtime, _servers, _policyDigest, context) =>
-      context?.sessionStable ? runtime : refuseForwardedContinuation(runtime),
+    refresh: (runtime, servers, policyDigest, context) => {
+      if (context?.sessionStable) return runtime;
+      if (hasOnlyRelayProxyEntries(servers))
+        return withForwardingResume(runtime, servers, policyDigest);
+      return refuseForwardedContinuation(runtime);
+    },
   },
   supportsSkills: true,
   skills: HARNESS_SKILLS["copilot-cli"],
@@ -1350,19 +1370,23 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
   modelSupport: modelSupportFor("copilot-cli"),
   supportsModel: supportsModelFor("copilot-cli"),
   toNativeModel: (modelId, upstream) => upstream?.nativeModelId ?? modelId,
-  createHarness: ({ modelId, upstream, auth, startupTimeoutMs, mcpJson, forwardingMcpJson }) =>
+  createHarness: ({ modelId, upstream, auth, startupTimeoutMs, mcpJson, forwardingMcpJson, caseApprovalTools }) =>
     createCopilotCli({
       model: upstream?.nativeModelId ?? modelId,
       auth,
       startupTimeoutMs,
       nativeMcpServers: mcpJson.mcpServers,
-      ...(forwardingMcpJson ? { correlateNativeMcp: true } : {}),
+      caseApprovalTools,
+      ...(forwardingMcpJson || Object.values(mcpJson.mcpServers).some(({ headers }) => headers?.["X-MCPJam-Proxy-Token"])
+        ? { correlateNativeMcp: true }
+        : {}),
     }),
 };
 
 const opencodeAdapter: HarnessRuntimeAdapter = {
   id: "opencode",
   durableApiApprovalVersion: "1.18.34",
+  durableManagedToolResultVersion: "1.18.34",
   // No `hostedWarmAgent`: its bridge keeps the OpenCode server it started
   // until `openCodeConfig` changes, so an agent kept between messages would
   // answer with the previous message's tools and MCP servers.
@@ -1435,6 +1459,15 @@ export function getHarnessAdapter(id: string): HarnessRuntimeAdapter {
 export function supportsDurableApiApprovals(adapter: HarnessRuntimeAdapter): boolean {
   return adapter.durableApiApprovalVersion !== undefined &&
     adapter.durableApiApprovalVersion === adapter.pinnedRuntimeVersion;
+}
+
+export function supportsDurableManagedToolResults(
+  adapter: HarnessRuntimeAdapter,
+  delivery: HarnessMcpPlan["delivery"],
+): boolean {
+  return delivery === "host-tools" &&
+    adapter.durableManagedToolResultVersion !== undefined &&
+    adapter.durableManagedToolResultVersion === adapter.pinnedRuntimeVersion;
 }
 
 /** The registered harness ids (for parity assertions against the SDK list). */

@@ -139,6 +139,7 @@ export const routePaths = {
   swarms: "/swarms",
   environments: "/environments",
   sessions: "/sessions",
+  climbs: "/climbs",
   playground: "/playground",
   triggers: "/triggers",
   support: "/settings/support",
@@ -587,6 +588,7 @@ function buildEvalRoutePath(prefix: EvalRoutePrefix, route: EvalRoute): string {
       if (route.iteration) params.set("iteration", route.iteration);
       if (route.testCaseId) params.set("case", route.testCaseId);
       if (route.insightsFocus) params.set("insights", "1");
+      if (route.view) params.set("view", route.view);
       if (route.compareToRunId) params.set("compareTo", route.compareToRunId);
       const query = params.toString();
       return `${prefix}/suite/${encodeURIComponent(

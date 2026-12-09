@@ -177,6 +177,12 @@ export interface LazyAuthServerOptions {
    */
   issueRefreshTokens?: boolean;
   /**
+   * `false` answers a refresh with the same refresh token and keeps it valid,
+   * as a server that does not rotate refresh tokens (OAuth 2.1 §4.3.1
+   * requires rotation for public clients). Defaults to `true`.
+   */
+  rotateRefreshTokens?: boolean;
+  /**
    * A scope every request with a token needs, `initialize` included, as a
    * server that checks the scope on every request. A valid token without it
    * gets `insufficientScopeStatus` at connect. Unset by default.
@@ -565,6 +571,7 @@ export async function startLazyAuthServer(
   const accessTokenTtlSeconds = options.accessTokenTtlSeconds ?? 3600;
   const insufficientScopeStatus = options.insufficientScopeStatus ?? 403;
   const issueRefreshTokens = options.issueRefreshTokens ?? true;
+  const rotateRefreshTokens = options.rotateRefreshTokens ?? true;
   const endpointPath = transport === "sse" ? "/sse" : "/mcp";
   const authEnabled = mode !== "none";
 
@@ -1459,6 +1466,8 @@ export async function startLazyAuthServer(
     }
 
     let grant: RefreshGrant;
+    // Set only when a refresh answers with the refresh token it was given.
+    let reusedRefreshToken: string | undefined;
     if (grantType === "authorization_code") {
       const code = form.get("code") ?? "";
       const issued = authorizationCodes.get(code);
@@ -1542,9 +1551,15 @@ export async function startLazyAuthServer(
         );
         return;
       }
-      // Rotation (OAuth 2.1 §4.3.1 for public clients): the old one is spent.
-      refreshTokens.delete(refreshToken);
       grant = { clientId, scopes, resource: previous.resource };
+      if (!rotateRefreshTokens) {
+        // No rotation: the same refresh token comes back and stays valid,
+        // still for the whole original grant.
+        reusedRefreshToken = refreshToken;
+      } else {
+        // Rotation (OAuth 2.1 §4.3.1 for public clients): the old one is spent.
+        refreshTokens.delete(refreshToken);
+      }
     } else {
       tokenError(
         400,
@@ -1559,8 +1574,8 @@ export async function startLazyAuthServer(
       scopes: grant.scopes,
       resource: grant.resource,
     });
-    let refreshToken: string | undefined;
-    if (issueRefreshTokens) {
+    let refreshToken: string | undefined = reusedRefreshToken;
+    if (issueRefreshTokens && !refreshToken) {
       refreshToken = opaqueToken("lrt");
       refreshTokens.set(refreshToken, grant);
     }

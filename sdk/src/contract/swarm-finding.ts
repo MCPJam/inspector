@@ -55,6 +55,7 @@ export const SWARM_FINDING_COVERAGE_NOTES = [
  * that was cut off is never filed under the tool error that preceded it.
  */
 export const SWARM_FINDING_SIGNALS = [
+  "approvalUnanswered",
   "outputTruncated",
   "hallucinatedTool",
   "toolErrored",

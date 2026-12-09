@@ -191,7 +191,7 @@ async function bundleCursorLayerBridge() {
  * binary beside it. Both stay in the vendor pack, where the launcher resolves
  * them (`--mcpjam-vendor-root`); `ws` is compiled in.
  */
-export const OPENCODE_LAYER_BRIDGE_EXTERNALS = ["@opencode-ai/sdk", "@vscode/ripgrep"];
+export const OPENCODE_LAYER_BRIDGE_EXTERNALS = ["@opencode-ai/sdk", "@vscode/ripgrep", "./mcpjam-seed-config.mjs"];
 
 /**
  * OpenCode's bridge and its host-tool MCP entrypoint for the layer: the hosted
@@ -226,7 +226,7 @@ async function bundleOpenCodeLayerBridge() {
       );
     }
   }
-  const files = {};
+  const files = { "mcpjam-seed-config.mjs": file("mcpjam-seed-config.mjs") };
   for (const [name, external] of [["bridge.mjs", OPENCODE_LAYER_BRIDGE_EXTERNALS], ["host-tool-mcp.mjs", []]]) {
     const result = await build({
       stdin: { contents: file(name), resolveDir: inspectorRoot, sourcefile: `opencode-${name}`, loader: "js" },

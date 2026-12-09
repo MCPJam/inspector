@@ -39,14 +39,18 @@ import {
 // Which checks call which tool, and what a run sends, are shared with the
 // hosted executor; this module adds the browser's own storage.
 export {
+  INPUT_REQUEST_KEYS_CHECK,
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
   PROBE_CHECKS,
   PROBE_KEYS,
+  SERVER_REQUESTS_CHECK,
+  STREAM_NOTIFICATIONS_CHECK,
   TASK_ANSWERS_CHECK,
   logLevelOverrideApplies,
   probeInputStatus,
+  promptSelectionInputStatus,
   probeKeyFor,
   probesAfterRun,
   probesApply,

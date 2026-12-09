@@ -19,9 +19,10 @@ function jsonResponse(
   });
 }
 
-function createMcpInitializeResponse(protocolVersion: string): Response {
+function createMcpInitializeResponse(protocolVersion: string, id?: string | number): Response {
   return jsonResponse({
     jsonrpc: "2.0",
+    id,
     result: {
       protocolVersion,
       serverInfo: { name: "mock-server", version: "1.0.0" },
@@ -863,7 +864,10 @@ describe("OAuthConformanceTest", () => {
 
         return jsonResponse({
           access_token: "access-token",
-          refresh_token: "refresh-token",
+          // A public client's refresh gets a new refresh token (rotation).
+          refresh_token: body.includes("grant_type=refresh_token")
+            ? "refresh-token-2"
+            : "refresh-token",
           token_type: "Bearer",
           expires_in: 3600,
         });
@@ -917,7 +921,9 @@ describe("OAuthConformanceTest", () => {
     expect(invalidClient?.skipReason).toBe(
       checkStatus === "skipped" ? "could-not-run" : undefined,
     );
-    expect(tokenBodies).toHaveLength(3);
+    // Sign-in, invalid client, invalid redirect, and the rotation refresh.
+    expect(tokenBodies).toHaveLength(4);
+    expect(statuses.oauth_refresh_token_rotation).toBe("passed");
     expect(statuses.oauth_dcr_http_redirect_uri).toBe("passed");
     expect(statuses.oauth_invalid_client).toBe(checkStatus);
     expect(statuses.oauth_invalid_authorize_redirect).toBe("passed");
@@ -1289,12 +1295,16 @@ describe("OAuthConformanceTest", () => {
       const requestedUrls: string[] = [];
 
       // A server that requires no authorization at all: it serves the
-      // unauthenticated initialize and never challenges.
-      const fetchFn: typeof fetch = jest.fn(async (input) => {
+      // unauthenticated initialize or tools/list and never challenges.
+      const fetchFn: typeof fetch = jest.fn(async (input, init) => {
         const url = String(input);
         requestedUrls.push(url);
         if (url === serverUrl) {
-          return createMcpInitializeResponse("2025-06-18");
+          const { id, method }: { id: string | number; method: string } =
+            JSON.parse(String(init?.body));
+          return method === "tools/list"
+            ? jsonResponse({ jsonrpc: "2.0", id, result: { tools: [], resultType: "complete" } })
+            : createMcpInitializeResponse("2025-06-18", id);
         }
         return new Response(null, { status: 404 });
       }) as unknown as typeof fetch;
@@ -1715,11 +1725,12 @@ describe("OAuthConformanceTest", () => {
       "https://lazy.example.com/.well-known/oauth-protected-resource/mcp";
     const authServerUrl = "https://auth.example.com";
 
-    const fetchFn: typeof fetch = jest.fn(async (input) => {
+    const fetchFn: typeof fetch = jest.fn(async (input, init) => {
       const url = String(input);
       if (url === serverUrl) {
         // Anonymous AND authenticated requests are both served.
-        return createMcpInitializeResponse("2025-11-25");
+        const { id }: { id: string | number } = JSON.parse(String(init?.body));
+        return createMcpInitializeResponse("2025-11-25", id);
       }
       if (url === resourceMetadataUrl) {
         return jsonResponse({

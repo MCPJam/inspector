@@ -731,6 +731,12 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Discards a run's records so a harness can start over. The harness that holds the run calls it; a chat turn does not own one.",
   close_mock_run:
     "Ends a test run and releases its records. Run lifecycle belongs to whoever opened the run.",
+  list_mock_sign_ins:
+    "Lists who signed in to a mock and from which client, for an agent testing a client's sign-in. A climb's page shows the same list in the app.",
+  expire_mock_sign_in:
+    "Expires a sign-in's access token so an agent can check its client refreshes. A chat turn tests no client.",
+  end_mock_sign_in:
+    "Ends a sign-in so its client must sign in again on the consent page. An agent testing a client does this; a chat turn tests no client.",
 
   patch_mock_server:
     "Changes one path of a mock and saves a version. It is an agent-surface edit that reports binding errors by path; chat has no place to show them.",
@@ -749,6 +755,20 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "The forwarding policy is read with the set call below on the agent surfaces; chat does not offer the pair.",
   set_mock_forwarding_policy:
     "Decides whether every mock in a workspace may call its real server, so who can reach those servers. It is gated on the agent catalog behind a person's approval, which chat does not have for this call.",
+
+  // Review and climbs: the app has its own screens, and a coding agent drives them through the API, CLI and MCP.
+  get_review_queue: "The Review tab shows the queue with the session beside it; agents read it on the API, CLI and MCP.",
+  list_session_notes: "The Review tab lists notes next to their sessions; agents read them on the API, CLI and MCP.",
+  add_session_note: "Notes are written in the Review tab; an agent's notes arrive as suggestions through the API, CLI and MCP.",
+  update_session_note: "Notes are edited in the Review tab; an agent edits its own notes through the API, CLI and MCP.",
+  remove_session_note: "Notes are removed in the Review tab; an agent removes its own notes through the API, CLI and MCP.",
+  propose_findings: "Findings are proposed in the Review tab or by a coding agent; a member decides on them in the app.",
+  list_review_findings: "The Review tab lists findings and the project's accepted ones; agents read them on the API, CLI and MCP.",
+  start_climb: "A climb is started from the Climbs page; agents start one on the API, CLI and MCP.",
+  get_climb: "The Climbs page shows a climb and its rounds; agents read it on the API, CLI and MCP.",
+  list_climbs: "The Climbs page lists climbs; agents read them on the API, CLI and MCP.",
+  submit_climb_round: "A round starts a paid eval run on a mock; a coding agent submits it on the API, CLI and MCP, behind an approval.",
+  stop_climb: "A climb is stopped from the Climbs page; agents stop one on the API, CLI and MCP.",
 };
 
 const OPERATIONS_BY_ID = new Map(
