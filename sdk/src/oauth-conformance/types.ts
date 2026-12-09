@@ -22,6 +22,8 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 // (the interactive debugger state machine never enters these states).
 
 export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
+/** S099. Its metadata entry is `alwaysUnscored` until a profile scores it. */
+export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID = "oauth_as_metadata_content_type";
 
 export type OAuthConformanceCheckId =
   | "verify_profile_shape"
@@ -40,6 +42,7 @@ export type OAuthConformanceCheckId =
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
   | "oauth_as_endpoints_https"
+  | typeof OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
   | "oauth_refresh_token_rotation";
@@ -155,6 +158,15 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
     teachableMoments: [
       "Serve authorization server metadata and all advertised authorization server endpoints over HTTPS.",
+    ],
+  },
+  [OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID]: {
+    title: "Authorization Server Metadata Content Type",
+    alwaysUnscored: true,
+    summary:
+      "Check that the authorization server returns its RFC 8414 metadata with Content-Type: application/json.",
+    teachableMoments: [
+      "RFC 8414 §3.2 requires the metadata response to use the application/json content type. Parameters such as charset are allowed.",
     ],
   },
   oauth_stale_session_rejection: {

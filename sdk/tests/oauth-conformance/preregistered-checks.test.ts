@@ -278,11 +278,14 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
         error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
       });
       expect(result.outcome).toBe("failed");
-      // audit-106 is pending, plus S573 when it grades (it is always unscored).
-      const s573 = result.steps.filter(
-        ({ step, status }) => step === "oauth_as_endpoints_https" && status !== "skipped",
+      // audit-106 is pending, plus S573 and S099 when they grade (both are
+      // always unscored; a skipped always-unscored row is left out).
+      const alwaysUnscored = result.steps.filter(
+        ({ step, status }) =>
+          (step === "oauth_as_endpoints_https" || step === "oauth_as_metadata_content_type") &&
+          status !== "skipped",
       ).length;
-      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 1, pending: 1 + s573 });
+      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 1, pending: 1 + alwaysUnscored });
       expect(toConformanceReport(result).groups[0].cases).toContainEqual(
         expect.objectContaining({ id: VALIDATION, status: "failed", pending: true }),
       );
