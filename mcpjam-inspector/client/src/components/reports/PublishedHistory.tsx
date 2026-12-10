@@ -32,7 +32,7 @@ export function PublishedHistory({
         version: latest.version,
       });
     } catch (error) {
-      setFailure(reportWriteFailure("The new draft could not start", error));
+      setFailure(reportWriteFailure("Couldn't start the new draft. Try again.", error));
     } finally {
       setSaving(false);
     }
