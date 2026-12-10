@@ -704,7 +704,7 @@ Your LLM provider rejected the request because you hit a rate limit or quota. Th
 - Switch the host to a different model or provider.
 - Upgrade your plan on the provider's own dashboard.
 
-> **MCPJam account limit vs. provider throttle.** If the session pane shows a billing or credit message instead of this card, the limit is on your MCPJam account, not your provider key. Adding credits or switching to BYOK resolves that case; the steps above do not apply.
+> **MCPJam account limit vs. provider throttle.** If the session pane shows a billing or credit message instead of this card, the limit is on your MCPJam account, not your provider key. Upgrading your plan (Free orgs cannot buy credits directly), adding credits (paid plans), or switching to a personal LLM provider key (for Playground chat) resolves that case; the steps above do not apply.
 
 ### Frontier model sign-in required
 
@@ -734,10 +734,10 @@ not.
 
 **Next steps**
 - **Guest (not signed in)**: Sign in to unlock the signed-in free allowance, wait for the reset time shown in the warning, or add your own API key under **Settings → LLM Providers** for chat.
-- **Free plan (owner)**: The limit dialog shows **Compare plans** to upgrade, and **Learn more about BYOK** to understand how provider keys and MCPJam credits work separately.
-- **Free plan (admin or member)**: The dialog shows a **Request upgrade** link to email an organization owner.
+- **Free plan (owner)**: **Free organizations cannot buy credits directly.** The limit dialog shows **Compare plans** to upgrade, and **Learn more about BYOK** to understand how provider keys and MCPJam credits work separately.
+- **Free plan (admin or member)**: The dialog shows a **Request upgrade** link to email an organization owner (the UI routes upgrade requests to an owner; programmatically, `recovery.actor` still distinguishes billing-capable `caller` owners/admins from `owner_or_admin` members — see the contract below).
 - **Paid plan (owner or admin)**: The dialog shows **Buy credits** to add shared credits to your organization.
-- **Paid plan (member)**: The dialog shows a **Request credits** link to email an organization owner.
+- **Paid plan (member)**: The dialog shows a **Request credits** link to email an organization owner (programmatically, `recovery.actor: "owner_or_admin"` tells clients to route the link to an owner or admin who can buy credits).
 - Add your own API key under **Settings → LLM Providers** for Playground chat (personal Settings BYOK covers Playground chat; for Evals, switch to an organization-configured provider key or run locally with your own key, while MCPJam-billed platform fees and Swarm require MCPJam credits).
 - If your organization uses its own keys for all AI features, model tokens are billed by its providers instead; see [Organization AI key policy](#organization-ai-key-policy).
 
@@ -750,11 +750,40 @@ Two HTTP envelopes return `recovery` depending on which surface refused the requ
    - `429 RATE_LIMITED` with `details: { reason: "spend_budget_reached" }` and `recovery` (`action: "raise_budget"`, `Retry-After` omitted).
    - `403 FORBIDDEN` with `details: { reason: "platform_fee_required" }` and `recovery` (covers out-of-credits `buy_credits`/`upgrade_plan`/`ask_admin`, locked wallet `contact_support`, and transient `holds_committed` with `recovery.action: "wait"` and `recovery.resetAt` 15 seconds ahead).
 
-`recovery` has shape `{ version: 1, reason, action, actor, url?, plan?, resetAt? }`, where `actor` is `"caller" | "owner_or_admin" | "support"` (`"owner_or_admin"` means a non-billing member should forward `recovery.url` to an owner or admin) and `resetAt` is a Unix epoch timestamp in milliseconds (`number`) when present.
+`recovery` has shape `{ version: 1, reason, action, actor, url?, plan?, resetAt? }`:
+- **Detecting callers who cannot self-serve:** Branch on `recovery.actor === "owner_or_admin"` (not `recovery.action === "ask_admin"`). Free members receive `action: "upgrade_plan"` with `actor: "owner_or_admin"`, paid members receive `action: "buy_credits"` with `actor: "owner_or_admin"`, and invoiced/custom-plan members receive `action: "ask_admin"` with `actor: "owner_or_admin"`. In all three cases, forward `recovery.url` (when present) to an organization owner or billing admin (in the web UI, **Request upgrade** / **Request credits** emails an owner).
+- **API `actor` vs. UI dialog on Free plans:** At the API layer, `canManageBilling` grants `actor: "caller"` to both owners and admins (and `"owner_or_admin"` to regular members), while the web UI restricts the self-serve **Upgrade** button on Free plans to owners and shows **Request upgrade** to admins and members.
+- **`resetAt` (optional Unix epoch milliseconds):** Present when the refusal has a known allowance reset window (such as Free daily or paid monthly allowance exhaustion) and omitted when no reset applies or the reset time is unknown (for example `budget_reached`, `wallet_locked`, or `auto_topup_declined`).
+
+Example `recovery` objects for a Free organization out of credits (owner vs. member):
+
+```json
+// Free org owner/admin (can self-serve at the API layer)
+{
+  "version": 1,
+  "reason": "allowance_exhausted",
+  "action": "upgrade_plan",
+  "actor": "caller",
+  "url": "https://app.mcpjam.com/organizations/<orgId>/billing",
+  "plan": "starter",
+  "resetAt": 1797033600000
+}
+
+// Free org member (cannot self-serve; forward url to an owner or admin)
+{
+  "version": 1,
+  "reason": "allowance_exhausted",
+  "action": "upgrade_plan",
+  "actor": "owner_or_admin",
+  "url": "https://app.mcpjam.com/organizations/<orgId>/billing",
+  "plan": "starter",
+  "resetAt": 1797033600000
+}
+```
 
 | Situation | HTTP & surface | `refusalReason` / `recovery.reason` | `recovery.action` | `recovery.actor` | `isRetryable` (hosted) | `Retry-After` & reset time |
 |---|---|---|---|---|---|---|
-| Free plan (owner/admin/member) | `429` hosted, `403` `/api/v1` (`platform_fee_required`) | `allowance_exhausted` / `insufficient_for_request` | `upgrade_plan` | `caller` (owner or admin) or `owner_or_admin` (member; in UI, admins see **Request upgrade** to email an owner) | `false` | `Retry-After` omitted (`retryAfter: 0`); reset time omitted from error prose, available in `recovery.resetAt` |
+| Free plan (cannot buy credits directly) | `429` hosted, `403` `/api/v1` (`platform_fee_required`) | `allowance_exhausted` / `insufficient_for_request` | `upgrade_plan` | `caller` (owner or admin at API layer) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); reset time omitted from error prose, available in `recovery.resetAt` when known |
 | Paid plan out of credits | `429` hosted, `403` `/api/v1` (`platform_fee_required`) | `allowance_exhausted` / `insufficient_for_request` | `buy_credits` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); reset time omitted from error prose, available in `recovery.resetAt` |
 | Organization spend budget reached | `429` hosted, `429` `/api/v1` (`spend_budget_reached`) | `budget_reached` | `raise_budget` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); no reset time |
 | Invoiced / custom plan (no self-serve top-up or upgrade) | `429` hosted, `403` `/api/v1` (`platform_fee_required`) | `allowance_exhausted` / `insufficient_for_request` | `contact_support` (owner/admin) or `ask_admin` (member) | `support` or `owner_or_admin` | `false` | `Retry-After` omitted (`retryAfter: 0`); any reset time in `recovery.resetAt` |
