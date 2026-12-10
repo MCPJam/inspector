@@ -1,6 +1,7 @@
 import type { GroundingReport } from "../../shared/swarm-grounding";
 import { getServiceCredential } from "./service-credential.js";
 import type { Harness } from "@mcpjam/sdk";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type {
   HostConfigMcpProfileV1,
   McpToolResultImageRenderingPolicy,
@@ -829,6 +830,8 @@ export async function reportAttempt(
     chatSessionId?: string;
     errorCode?: string;
     errorMessage?: string;
+    /** A credit refusal's structured step, stored on the attempt. */
+    recovery?: CreditRecovery;
   },
 ): Promise<{ ok: true; applied: boolean; canceled?: boolean }> {
   const data = await postJson<{
@@ -849,6 +852,7 @@ export async function reportAttempt(
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
       ...(args.errorCode ? { errorCode: args.errorCode } : {}),
       ...(args.errorMessage ? { errorMessage: args.errorMessage } : {}),
+      ...(args.recovery ? { recovery: args.recovery } : {}),
     },
     NON_LLM_TIMEOUT_MS,
   );
@@ -1132,6 +1136,8 @@ export async function finalizePendingAttempts(
      * credit-funded conversations too.
      */
     targetId?: string;
+    /** A credit refusal's structured step, stored on each attempt it closes. */
+    recovery?: CreditRecovery;
   },
 ): Promise<void> {
   const data = await postJson<{ ok?: boolean; error?: string }>(
@@ -1145,6 +1151,7 @@ export async function finalizePendingAttempts(
       ...(args.terminalStatus ? { terminalStatus: args.terminalStatus } : {}),
       ...(args.errorCode ? { errorCode: args.errorCode } : {}),
       ...(args.errorMessage ? { errorMessage: args.errorMessage } : {}),
+      ...(args.recovery ? { recovery: args.recovery } : {}),
     },
     NON_LLM_TIMEOUT_MS,
   );

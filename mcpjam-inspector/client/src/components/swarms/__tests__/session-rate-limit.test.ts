@@ -14,6 +14,7 @@ import {
   describeSwarmAttemptFailure,
   providerLabelForModelId,
 } from "../session-rate-limit";
+import { humanizeSwarmAttemptError } from "@/shared/swarm-attempt-error";
 
 describe("providerLabelForModelId", () => {
   it("names a provider the model id actually declares", () => {
@@ -103,8 +104,17 @@ describe("describeSwarmAttemptFailure", () => {
     },
   );
   it("uses calm copy for rerunnable authentication and preserves diagnostics", () => {
-    expect(describeSwarmAttemptFailure("Sign in again.", "xaa_reauth_required", "Anthropic")).toMatchObject({
-      severity: "info", oneLine: "Sign in again.", rawMessage: "Sign in again.", rawCode: "xaa_reauth_required",
+    expect(
+      describeSwarmAttemptFailure(
+        "Sign in again.",
+        "xaa_reauth_required",
+        "Anthropic",
+      ),
+    ).toMatchObject({
+      severity: "info",
+      oneLine: "Sign in again.",
+      rawMessage: "Sign in again.",
+      rawCode: "xaa_reauth_required",
     });
   });
   it.each([
@@ -234,6 +244,297 @@ it.each([
     );
   },
 );
+
+describe("describeSwarmAttemptFailure credit recovery", () => {
+  const BILLING_URL = "https://app.mcpjam.com/billing";
+  const refusal = (action: string, extra: Record<string, unknown> = {}) =>
+    `swarm-agent https://x.convex.site/turn failed (429): ${JSON.stringify({
+      ok: false,
+      code: "user_rate_limit",
+      error: "Out of MCPJam credits.",
+      retryAfter: 0,
+      recovery: {
+        version: 1,
+        reason: "out_of_credits",
+        action,
+        actor: "caller",
+        url: BILLING_URL,
+        ...extra,
+      },
+    })}`;
+
+  it("makes the recovery step the only next step, link included, no wait/BYOK", () => {
+    const result = describeSwarmAttemptFailure(
+      refusal("upgrade_plan", { plan: "pro" }),
+      "user_rate_limit",
+      "Anthropic",
+    );
+    expect(result.nextSteps).toEqual([
+      `Upgrade to Pro to keep going: ${BILLING_URL}`,
+    ]);
+    const steps = result.nextSteps.join(" ");
+    expect(steps).not.toMatch(/Wait|BYOK|own key|try again/i);
+  });
+
+  it("cards a spend budget with the owner's raise-budget step", () => {
+    const budgetUrl = "https://app.mcpjam.com/organizations/org_paid/budget";
+    const step = `Only an organization owner or admin can raise the spend budget. Send them this link: ${budgetUrl}`;
+    const envelope = `swarm-agent https://x.convex.site/turn failed (429): ${JSON.stringify(
+      {
+        ok: false,
+        code: "spend_budget_reached",
+        limitKind: "total",
+        error: `This organization's spend budget is reached. ${step}`,
+        isRetryable: false,
+        retryAfter: 0,
+        details: "Runs using your own API keys are unaffected.",
+        canTopUp: true,
+        walletLocked: false,
+        budgetReached: true,
+        refusalReason: "budget_reached",
+        recovery: {
+          version: 1,
+          reason: "budget_reached",
+          action: "raise_budget",
+          actor: "owner_or_admin",
+          url: budgetUrl,
+        },
+      },
+    )}`;
+    const result = describeSwarmAttemptFailure(
+      envelope,
+      "spend_budget_reached",
+      "Anthropic",
+    );
+    expect(result.title).toBe("Organization spend budget");
+    expect(result.nextSteps).toEqual([step]);
+    expect(result.nextSteps.join(" ")).not.toMatch(/issue|buy credits/i);
+  });
+
+  it("cards a locked wallet with the support step", () => {
+    const envelope = `swarm-agent https://x.convex.site/turn failed (402): ${JSON.stringify(
+      {
+        ok: false,
+        code: "wallet_locked",
+        error: "This organization's MCPJam wallet is locked.",
+        walletLocked: true,
+        refusalReason: "wallet_locked",
+        recovery: {
+          version: 1,
+          reason: "wallet_locked",
+          action: "contact_support",
+          actor: "support",
+        },
+      },
+    )}`;
+    const result = describeSwarmAttemptFailure(
+      envelope,
+      "wallet_locked",
+      "Anthropic",
+    );
+    expect(result.title).toBe("MCPJam credits locked");
+    expect(result.nextSteps).toEqual([
+      "Contact MCPJam support to arrange more credits.",
+    ]);
+  });
+
+  it("gives a locked wallet the support step even when its recovery names a purchase", () => {
+    const envelope = `swarm-agent https://x.convex.site/turn failed (402): ${JSON.stringify(
+      {
+        ok: false,
+        code: "wallet_locked",
+        error: "This organization's MCPJam wallet is locked.",
+        refusalReason: "wallet_locked",
+        recovery: {
+          version: 1,
+          reason: "wallet_locked",
+          action: "upgrade_plan",
+          actor: "caller",
+          plan: "pro",
+        },
+      },
+    )}`;
+    expect(
+      describeSwarmAttemptFailure(envelope, "wallet_locked", "Anthropic")
+        .nextSteps,
+    ).toEqual(["Contact MCPJam support to arrange more credits."]);
+  });
+
+  it("tells a paid account to buy credits, link included", () => {
+    expect(
+      describeSwarmAttemptFailure(
+        refusal("buy_credits"),
+        "user_rate_limit",
+        "Anthropic",
+      ).nextSteps,
+    ).toEqual([`Buy credits to keep going: ${BILLING_URL}`]);
+  });
+});
+
+// The runner stores only the humanized message and code, so a stored hold or
+// declined-card row must still read as one after a live refusal carried a
+// recovery.
+describe("describeSwarmAttemptFailure with the attempt's stored recovery", () => {
+  it("keeps the step's link that the stored sentence dropped", () => {
+    const budgetUrl = "https://app.mcpjam.com/organizations/org_paid/budget";
+    // What the runner reports: the humanized sentence and, beside it, the
+    // structured recovery the attempt row now keeps.
+    const produced = humanizeSwarmAttemptError(
+      `swarm-agent https://x.convex.site/turn failed (429): ${JSON.stringify({
+        ok: false,
+        code: "spend_budget_reached",
+        error: "This organization's spend budget is reached.",
+        refusalReason: "budget_reached",
+        recovery: {
+          version: 1,
+          reason: "budget_reached",
+          action: "raise_budget",
+          actor: "owner_or_admin",
+          url: budgetUrl,
+        },
+      })}`,
+    );
+    const row = { errorMessage: produced.message, recovery: produced.recovery };
+
+    const withRecovery = describeSwarmAttemptFailure(
+      row.errorMessage,
+      "spend_budget_reached",
+      "Anthropic",
+      row.recovery,
+    );
+    const withoutRecovery = describeSwarmAttemptFailure(
+      row.errorMessage,
+      "spend_budget_reached",
+      "Anthropic",
+    );
+
+    expect(withRecovery.nextSteps).toEqual([
+      `Only an organization owner or admin can raise the spend budget. Send them this link: ${budgetUrl}`,
+    ]);
+    expect(withoutRecovery.nextSteps.join(" ")).not.toContain(budgetUrl);
+  });
+});
+
+describe("describeSwarmAttemptFailure stored rows from a refusal with a recovery", () => {
+  const stored = (body: Record<string, unknown>) =>
+    humanizeSwarmAttemptError(
+      `swarm-agent https://x.convex.site/turn failed (429): ${JSON.stringify({
+        ok: false,
+        code: "user_rate_limit",
+        retryAfter: 0,
+        ...body,
+      })}`,
+    ).message;
+
+  it.each([
+    [
+      "hold",
+      {
+        refusalReason: "holds_committed",
+        error:
+          "MCPJam model limit reached for the moment: 3 in-flight request(s) hold the remaining credits and release them as they finish.",
+        recovery: {
+          version: 1,
+          reason: "holds_committed",
+          action: "wait",
+          actor: "caller",
+        },
+      },
+      "Credits temporarily held",
+    ],
+    [
+      "declined card",
+      {
+        refusalReason: "auto_topup_declined",
+        error:
+          "Your card was declined, so auto-reload is paused. Update your payment method to keep going.",
+        recovery: {
+          version: 1,
+          reason: "auto_topup_declined",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      },
+      "Update your declined card",
+    ],
+  ])("recognizes a stored %s row", (_label, body, title) => {
+    expect(
+      describeSwarmAttemptFailure(stored(body), "user_rate_limit", "Anthropic")
+        .title,
+    ).toBe(title);
+  });
+
+  it.each([
+    [
+      "spend budget",
+      "spend_budget_reached",
+      {
+        refusalReason: "budget_reached",
+        error: "This organization's spend budget is reached.",
+        recovery: {
+          version: 1,
+          reason: "budget_reached",
+          action: "raise_budget",
+          actor: "owner_or_admin",
+          url: "https://app.mcpjam.com/organizations/org_paid/budget",
+        },
+      },
+      "Organization spend budget",
+      "Only an organization owner or admin can raise the spend budget. Ask one of them.",
+    ],
+    [
+      "locked wallet",
+      "wallet_locked",
+      {
+        refusalReason: "wallet_locked",
+        error: "This organization's MCPJam wallet is locked.",
+        recovery: {
+          version: 1,
+          reason: "wallet_locked",
+          action: "contact_support",
+          actor: "support",
+        },
+      },
+      "MCPJam credits locked",
+      "Contact MCPJam support to arrange more credits.",
+    ],
+  ])("cards a stored %s row by its code", (_label, code, body, title, step) => {
+    const result = describeSwarmAttemptFailure(
+      stored({ ...body, code }),
+      code,
+      "Anthropic",
+    );
+    expect(result.title).toBe(title);
+    expect(result.nextSteps).toEqual([step]);
+  });
+
+  it.each([["user_rate_limit"], ["spend_cap_exceeded"]])(
+    "keeps the limit headline and no dangling link step on a stored %s row",
+    (code) => {
+      const url = "https://app.mcpjam.com/organizations/org_free/plans";
+      const message = stored({
+        error: `Daily MCPJam model limit reached. Only an organization owner or admin can upgrade to Pro. Send them this link: ${url}`,
+        recovery: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "upgrade_plan",
+          actor: "owner_or_admin",
+          plan: "pro",
+          url,
+        },
+      });
+      expect(message).toBe(
+        "Daily MCPJam model limit reached. Only an organization owner or admin can upgrade to Pro. Ask one of them.",
+      );
+      // A run's other sessions are stored with the whole-run spend-cap code
+      // and the same message, and must get the same limit card.
+      expect(
+        describeSwarmAttemptFailure(message, code, "Anthropic").title,
+      ).toBe(ERROR_CATALOG["provider/mcpjam_limit_daily"].title);
+    },
+  );
+});
 
 describe("describeSwarmAttemptFailure held credits", () => {
   // What the runner stores for a `holds_committed` refusal: the backend's
@@ -422,7 +723,9 @@ describe("describeSwarmAttemptFailure provider_not_allowlisted", () => {
     expect(result.oneLine).toBe(
       "The \"openai\" provider is not enabled on MCPJam's AI Gateway provider allowlist, so MCPJam cannot serve this model right now. Retrying or changing your API key won't help.",
     );
-    expect(result.oneLine).not.toMatch(/Update your Provider Allowlist settings/i);
+    expect(result.oneLine).not.toMatch(
+      /Update your Provider Allowlist settings/i,
+    );
     expect(result.oneLine).not.toMatch(/Your team has restricted access/i);
   });
 
@@ -515,7 +818,7 @@ describe("describeSwarmAttemptFailure organization AI-key refusals", () => {
 
   it("does not blame the AI provider for a throttled server sign-in", () => {
     const stored =
-      'The authorization server for "Asana" rejected MCPJam\'s access request (HTTP 429). Check the server\'s auth settings.';
+      "The authorization server for \"Asana\" rejected MCPJam's access request (HTTP 429). Check the server's auth settings.";
     const card = describeSwarmAttemptFailure(
       stored,
       "xaa_authorization_rejected",
@@ -530,7 +833,9 @@ describe("describeSwarmAttemptFailure organization AI-key refusals", () => {
       /provider|plan|quota|rate limit/i,
     );
     expect(card.nextSteps).toContain("Check the server's auth settings.");
-    expect(card.docsAnchor).not.toBe(ERROR_CATALOG["provider/quota"].docsAnchor);
+    expect(card.docsAnchor).not.toBe(
+      ERROR_CATALOG["provider/quota"].docsAnchor,
+    );
   });
 
   it("offers another run for a transient refusal", () => {

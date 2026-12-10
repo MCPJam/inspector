@@ -158,3 +158,41 @@ it("reads the organization when the notice is raised, as it does the wave, witho
   });
   expect(mocks.stream).toHaveBeenCalledTimes(1);
 });
+
+// The humanized sentence drops the recovery, so the dialog would otherwise
+// offer the plan and BYOK controls an invoiced organization cannot use.
+it("hands the terminal event's recovery to the limit dialog", () => {
+  let emit: (event: SwarmStreamEvent) => void = () => {};
+  mocks.stream.mockImplementation((_id, onEvent) => {
+    emit = onEvent;
+    return new Promise(() => {});
+  });
+  const store = useMCPJamLimitDialogStore;
+  store.setState({
+    authStatus: "signedIn",
+    isOpen: false,
+    notifiedKeys: new Set(),
+    recovery: null,
+  });
+  renderHook(() => useJourneyRunStream("run-invoiced", true));
+  const recovery = {
+    version: 1 as const,
+    reason: "invoiced_org",
+    action: "contact_support" as const,
+    actor: "support" as const,
+  };
+
+  act(() =>
+    emit({
+      runId: "run-invoiced",
+      hostId: "host",
+      sessionIndex: 0,
+      chatSessionId: "blocked",
+      type: "attempt_status",
+      status: "failed",
+      errorMessage: "Monthly credit limit reached.",
+      recovery,
+    }),
+  );
+  expect(store.getState()).toMatchObject({ isOpen: true, recovery });
+});

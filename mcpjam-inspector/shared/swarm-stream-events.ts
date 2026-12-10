@@ -1,3 +1,4 @@
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type { EvalTraceBlobV1 } from "./eval-trace";
 import {
   isLiveBrowserFrame,
@@ -123,6 +124,8 @@ export type SwarmStreamLifecyclePayload =
        * first, ahead of the attempt row landing.
        */
       errorCode?: string;
+      /** The credit refusal's structured step, as the attempt row stores it. */
+      recovery?: CreditRecovery;
     }
   | { type: "run_complete" }
   /**
