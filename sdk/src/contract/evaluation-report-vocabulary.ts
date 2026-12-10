@@ -1,8 +1,9 @@
 /**
- * Evaluation report vocabulary: a report's steps and checkpoints, the enums
- * its document uses and the review values. It imports nothing, so the backend
- * mirrors it whole. The document is `evaluation-report.ts`; the rules across
- * its sections are in `evaluation-report-rules.ts`.
+ * Evaluation report vocabulary: a report's steps, checkpoints and actions, the
+ * enums its document uses and the review values. It imports nothing. The
+ * document is `evaluation-report.ts`, built from the sections in
+ * `evaluation-report-template.ts` and `evaluation-report-extensions.ts`; the
+ * rules across its sections are in `evaluation-report-rules.ts`.
  */
 
 export const EVALUATION_REPORT_CONTRACT_VERSION = 1;
@@ -28,6 +29,18 @@ export const EVALUATION_REPORT_CHECKPOINTS = [
   "inventory_review",
   "goals_review",
   "report_review",
+] as const;
+/**
+ * What `continue_report` does at the step it names: approve a checkpoint,
+ * retry a failed launch, re-draft from the same sessions (the next version
+ * number and a fresh sample), or cancel. `evaluationReportActionAllowed`
+ * says which steps each answers.
+ */
+export const EVALUATION_REPORT_ACTIONS = [
+  "approve",
+  "retry",
+  "redraft",
+  "cancel",
 ] as const;
 /** What a running report waits for before drafting. */
 export const EVALUATION_REPORT_WAITING_FOR = [
@@ -182,6 +195,7 @@ export const EVALUATION_REPORT_UNCLASSIFIED_LABEL = "Other / unclassified";
 export type EvaluationReportStep = (typeof EVALUATION_REPORT_STEPS)[number];
 export type EvaluationReportCheckpoint =
   (typeof EVALUATION_REPORT_CHECKPOINTS)[number];
+export type EvaluationReportAction = (typeof EVALUATION_REPORT_ACTIONS)[number];
 export type EvaluationReportWaitingFor =
   (typeof EVALUATION_REPORT_WAITING_FOR)[number];
 export type EvaluationReportSurface =
@@ -208,6 +222,26 @@ export function isEvaluationReportCheckpoint(
   step: string
 ): step is EvaluationReportCheckpoint {
   return (EVALUATION_REPORT_CHECKPOINTS as readonly string[]).includes(step);
+}
+
+/**
+ * Whether `action` answers a report at `step`. Cancelling works at every step
+ * but `published`, and cancelling a cancelled report changes nothing.
+ */
+export function evaluationReportActionAllowed(
+  action: EvaluationReportAction,
+  step: EvaluationReportStep
+): boolean {
+  switch (action) {
+    case "approve":
+      return isEvaluationReportCheckpoint(step);
+    case "retry":
+      return step === "launching";
+    case "redraft":
+      return step === "report_review" || step === "published";
+    case "cancel":
+      return step !== "published";
+  }
 }
 
 /**

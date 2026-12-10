@@ -2,7 +2,8 @@
  * Rules across an evaluation report's sections, and the values drafting
  * derives from them. Every reference resolves; a session is counted or
  * excluded, never both; the coverage and revision flags match the runs; and
- * the review record agrees with the findings and exclusions.
+ * the review record agrees with the findings and exclusions. A section a
+ * swarm-only draft leaves null skips its rules.
  * `evaluationReportSchema` applies `checkEvaluationReportReferences`, and
  * producers set the derived flags with the helpers here.
  */
@@ -12,6 +13,7 @@ import {
   EVALUATION_REPORT_CHECKPOINTS,
   EVALUATION_REPORT_VERDICT_SAMPLE_SIZE,
 } from "./evaluation-report-vocabulary.js";
+import { issue } from "./evaluation-report-template.js";
 import type { EvaluationReport } from "./evaluation-report.js";
 
 /** Whether a counted session ran one of the feature's goals. */
@@ -43,7 +45,8 @@ export type EvaluationReportPublishBlocker =
 /**
  * What stops checkpoint 3 from publishing this draft: findings with no
  * severity, sampled verdicts with no answer, and too many disagreements.
- * Disagreements block until a new draft passes a fresh sample.
+ * Disagreements block until a new draft passes a fresh sample. A draft with
+ * no review record has no sample to answer.
  */
 export function evaluationReportPublishBlockers(
   report: Pick<EvaluationReport, "findings" | "review">
@@ -54,14 +57,13 @@ export function evaluationReportPublishBlockers(
       blockers.push({ code: "severity_missing", findingId: finding.id });
     }
   }
-  for (const row of report.review.verdictSample) {
+  const sample = report.review?.verdictSample ?? [];
+  for (const row of sample) {
     if (row.agrees === null) {
       blockers.push({ code: "sample_unanswered", runId: row.runId });
     }
   }
-  const disagreements = report.review.verdictSample.filter(
-    (row) => row.agrees === false
-  ).length;
+  const disagreements = sample.filter((row) => row.agrees === false).length;
   if (disagreements >= EVALUATION_REPORT_BLOCKING_DISAGREEMENTS) {
     blockers.push({ code: "sample_disagreements", disagreements });
   }
@@ -69,10 +71,6 @@ export function evaluationReportPublishBlockers(
 }
 
 type Path = (string | number)[];
-
-function issue(ctx: z.RefinementCtx, path: Path, message: string): void {
-  ctx.addIssue({ code: "custom", path, message });
-}
 
 /** Collects IDs, reporting each repeat. */
 function uniqueIds(
@@ -159,6 +157,14 @@ export function checkEvaluationReportReferences(
   );
 
   checkReview(report, ctx, sessionIds);
+  report.findings.forEach((finding, i) => {
+    const setByReviewer = report.review?.severities.some(
+      (row) => row.findingId === finding.id
+    );
+    if (finding.severity === "Critical" && !setByReviewer) {
+      issue(ctx, ["findings", i, "severity"], "Only a reviewer sets Critical");
+    }
+  });
 
   uniqueIds(
     ctx,
@@ -177,6 +183,7 @@ function checkCoverage(
   ctx: z.RefinementCtx,
   caseIds: ReadonlySet<string>
 ): void {
+  if (!report.coverage) return;
   const { sources, features } = report.coverage;
   const sourceIds = uniqueIds(
     ctx,
@@ -209,6 +216,7 @@ function checkRevisions(
   clientIds: ReadonlySet<string>
 ): void {
   const { revisions } = report;
+  if (!revisions) return;
   uniqueIds(
     ctx,
     ["revisions", "clients"],
@@ -235,6 +243,7 @@ function checkReview(
   sessionIds: ReadonlySet<string>
 ): void {
   const { review } = report;
+  if (!review) return;
   const order = review.checkpoints.map((row) => row.checkpoint);
   if (
     order.length < 2 ||
@@ -298,14 +307,6 @@ function checkReview(
     const finding = report.findings.find((f) => f.id === row.findingId);
     if (finding?.severity !== row.severity) {
       issue(ctx, ["review", "severities", i], "Finding has another severity");
-    }
-  });
-  report.findings.forEach((finding, i) => {
-    const setByReviewer = review.severities.some(
-      (row) => row.findingId === finding.id
-    );
-    if (finding.severity === "Critical" && !setByReviewer) {
-      issue(ctx, ["findings", i, "severity"], "Only a reviewer sets Critical");
     }
   });
 }

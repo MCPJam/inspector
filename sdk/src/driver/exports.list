@@ -2028,6 +2028,7 @@ contract:DESCRIPTION_EXPERIMENT_SCHEMA_ID	not-applicable undocumented
 contract:DESCRIPTION_EXPERIMENT_SCHEMA_VERSION	not-applicable undocumented
 contract:DESCRIPTION_EXPERIMENT_VERDICTS	not-applicable undocumented
 contract:EMIT_CANONICAL_ROLE	not-applicable undocumented
+contract:EVALUATION_REPORT_ACTIONS	app-internal
 contract:EVALUATION_REPORT_BLOCKING_DISAGREEMENTS	app-internal
 contract:EVALUATION_REPORT_CHECKPOINTS	app-internal
 contract:EVALUATION_REPORT_CHECK_STATUSES	app-internal
@@ -2505,6 +2506,7 @@ contract:evalVerdictPolicyVersionSchema	not-applicable undocumented
 contract:evaluateSuiteGateEvidence	not-applicable undocumented
 contract:evaluationConfigHash	not-applicable undocumented
 contract:evaluationConfigSnapshotSchema	app-internal
+contract:evaluationReportActionAllowed	app-internal
 contract:evaluationReportFeatureTested	app-internal
 contract:evaluationReportJudgeSchema	app-internal
 contract:evaluationReportLinkSchema	app-internal

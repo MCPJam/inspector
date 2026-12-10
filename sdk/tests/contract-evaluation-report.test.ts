@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  EVALUATION_REPORT_ACTIONS,
   EVALUATION_REPORT_CHECKPOINTS,
   EVALUATION_REPORT_CONTRACT_VERSION,
   EVALUATION_REPORT_STEPS,
   EVALUATION_REPORT_TEMPLATE_SCHEMA_VERSION,
   EVALUATION_REPORT_VERDICT_SAMPLE_SIZE,
+  evaluationReportActionAllowed,
   evaluationReportRunStatus,
   isEvaluationReportCheckpoint,
 } from "../src/contract/evaluation-report-vocabulary.js";
@@ -224,14 +226,7 @@ function acmeNotesReport(): EvaluationReport {
       limitations: [],
       judgeModel: "test-judge-model",
     },
-    rerun: {
-      suitePath: null,
-      setupPrompt: "",
-      environment: "MCPJam hosted",
-      exportContents: "",
-      companionContents: "",
-      writePreparation: "isolate",
-    },
+    rerun: null,
     exclusions: [
       {
         runId: "run-5",
@@ -376,14 +371,88 @@ function acmeNotesReport(): EvaluationReport {
 /** The report at checkpoint 3, before the reviewer answers. */
 function acmeNotesDraft(): EvaluationReport {
   const draft = acmeNotesReport();
-  draft.review.checkpoints.pop();
-  draft.review.verdictSample = draft.review.verdictSample.map((row) => ({
+  const review = present(draft.review);
+  review.checkpoints.pop();
+  review.verdictSample = review.verdictSample.map((row) => ({
     ...row,
     agrees: null,
   }));
-  draft.review.severities = [];
+  review.severities = [];
   draft.findings[1].severity = null;
   return draft;
+}
+
+/**
+ * What a swarm-only draft fills: results per client and goal, and verdicts.
+ * Every section drafting fills later is empty or null.
+ */
+function minimalSwarmDraft(): EvaluationReport {
+  return {
+    schemaVersion: 6,
+    contractVersion: 1,
+    report: {
+      organization: "Acme Notes",
+      serverName: "Acme Notes MCP",
+      serverUrl: "https://mcp.acme-notes.example/mcp",
+      website: "https://acme-notes.example",
+      measured: "",
+      coverage: "",
+      instruments: [],
+      workflowTypes: [],
+      links: [{ kind: "swarm_run", id: "swarm_run_1" }],
+    },
+    clients: [
+      {
+        id: "client-a",
+        name: "Test Client A",
+        icon: "generic",
+        modelLabel: "Test model",
+        model: "test-model",
+        version: null,
+        protocolVersion: null,
+        links: [{ kind: "environment", id: "environment_1" }],
+      },
+    ],
+    tools: [],
+    personas: [],
+    cases: [
+      {
+        id: "goal_1",
+        title: "Create a meeting note",
+        personaId: null,
+        goal: "Create a note for today's stand-up",
+        prompt: null,
+        expectedOutcome: null,
+        forbiddenTools: [],
+        requiresWrite: true,
+        links: [{ kind: "goal", id: "goal_1" }],
+      },
+    ],
+    runs: [
+      { ...run("session_1", "goal_1", "client-a", "pass", judge()), tools: [] },
+    ],
+    findings: [],
+    conformance: [],
+    methodology: {
+      serverAuthentication: [],
+      environment: [],
+      workflow: [],
+      execution: [],
+      clientMode: "",
+      swarmSettings: [],
+      evaluationSettings: [],
+      limitations: [],
+      judgeModel: "test-judge-model",
+    },
+    rerun: null,
+    exclusions: [],
+    coverage: null,
+    toolErrors: null,
+    revisions: null,
+    seeding: { testAccount: "no", sessions: [] },
+    review: null,
+    notes: [],
+  };
 }
 
 function issues(value: unknown): string[] {
@@ -401,9 +470,13 @@ function issuesAfter(change: (report: EvaluationReport) => void): string[] {
   return issues(report);
 }
 
+function present<T>(section: T | null): T {
+  if (section === null) throw new Error("The fixture fills this section.");
+  return section;
+}
+
 function firstToolErrorGroup(report: EvaluationReport) {
-  if (!report.toolErrors) throw new Error("The fixture reads tool errors.");
-  return report.toolErrors.groups[0];
+  return present(report.toolErrors).groups[0];
 }
 
 const at = (path: string) => expect.stringMatching(new RegExp(`^${path}:`));
@@ -413,6 +486,27 @@ describe("evaluation report contract", () => {
     const report = acmeNotesReport();
     expect(evaluationReportSchema.parse(report)).toEqual(report);
     expect(issues(acmeNotesDraft())).toEqual([]);
+  });
+
+  it("accepts a swarm-only draft with only results and verdicts", () => {
+    const draft = minimalSwarmDraft();
+    expect(evaluationReportSchema.parse(draft)).toEqual(draft);
+    expect(evaluationReportPublishBlockers(draft)).toEqual([]);
+  });
+
+  it("keeps the template's re-run section when there is one", () => {
+    const rerun = {
+      suitePath: "evidence/suite.json",
+      setupPrompt: "Create a folder named mcpjam-test.",
+      environment: "MCPJam hosted",
+      exportContents: "",
+      companionContents: "",
+      writePreparation: "isolate" as const,
+    };
+    expect(issuesAfter((r) => (r.rerun = rerun))).toEqual([]);
+    expect(
+      issuesAfter((r) => (r.rerun = { ...rerun, suitePath: "/etc/x.json" }))
+    ).toContainEqual(at("rerun.suitePath"));
   });
 
   it("pins the template schema and the contract version", () => {
@@ -451,9 +545,9 @@ describe("evaluation report contract", () => {
     ).toContainEqual(at("report.serverUrl"));
     expect(
       issuesAfter((r) => {
-        r.report.workflowTypes = [];
+        r.report.workflowTypes = ["Two\nlines"];
       })
-    ).toContainEqual(at("report.workflowTypes"));
+    ).toContainEqual(at("report.workflowTypes.0"));
     expect(
       issuesAfter((r) => {
         r.exclusions[0].reason = "  ";
@@ -496,7 +590,7 @@ describe("evaluation report contract", () => {
           status,
           judgeResult
         );
-        r.review.verdictSample = [];
+        present(r.review).verdictSample = [];
       });
       if (ok) expect(result).toEqual([]);
       else expect(result).toContainEqual(at("runs.0.status"));
@@ -601,13 +695,16 @@ describe("evaluation report contract", () => {
     it("needs a known source for every feature, a hand-added one included", () => {
       expect(
         issuesAfter((r) => {
-          r.coverage.features[1].sourceIds = [];
+          present(r.coverage).features[1].sourceIds = [];
         })
       ).toContainEqual(at("coverage.features.1.sourceIds"));
       expect(
         issuesAfter((r) => {
-          r.coverage.features[0].sourceIds = ["source-missing"];
-          r.coverage.features[0].caseIds = ["case-create", "case-missing"];
+          present(r.coverage).features[0].sourceIds = ["source-missing"];
+          present(r.coverage).features[0].caseIds = [
+            "case-create",
+            "case-missing",
+          ];
         })
       ).toEqual(
         expect.arrayContaining([
@@ -620,8 +717,8 @@ describe("evaluation report contract", () => {
     it("dates a source exactly when it was read", () => {
       expect(
         issuesAfter((r) => {
-          r.coverage.sources[0].readAt = null;
-          r.coverage.sources[1].readAt = T;
+          present(r.coverage).sources[0].readAt = null;
+          present(r.coverage).sources[1].readAt = T;
         })
       ).toEqual(
         expect.arrayContaining([
@@ -634,13 +731,13 @@ describe("evaluation report contract", () => {
     it("marks a feature tested exactly when a counted session ran its goal", () => {
       expect(
         issuesAfter((r) => {
-          r.coverage.features[1].tested = true;
+          present(r.coverage).features[1].tested = true;
         })
       ).toContainEqual(at("coverage.features.1.tested"));
       expect(
         issuesAfter((r) => {
-          r.coverage.features[1].caseIds = ["case-search"];
-          r.coverage.features[1].tested = true;
+          present(r.coverage).features[1].caseIds = ["case-search"];
+          present(r.coverage).features[1].tested = true;
         })
       ).toEqual([]);
       expect(
@@ -655,15 +752,15 @@ describe("evaluation report contract", () => {
   describe("revisions", () => {
     it("flags a change when the turns saw another revision", () => {
       const changed = issuesAfter((r) => {
-        r.revisions.clients[1].seen = [revision(4)];
-        r.revisions.end = revision(4);
+        present(r.revisions).clients[1].seen = [revision(4)];
+        present(r.revisions).end = revision(4);
       });
       expect(changed).toContainEqual(at("revisions.changed"));
       expect(
         issuesAfter((r) => {
-          r.revisions.clients[1].seen = [revision(4)];
-          r.revisions.end = revision(4);
-          r.revisions.changed = true;
+          present(r.revisions).clients[1].seen = [revision(4)];
+          present(r.revisions).end = revision(4);
+          present(r.revisions).changed = true;
         })
       ).toEqual([]);
     });
@@ -671,26 +768,28 @@ describe("evaluation report contract", () => {
     it("keeps the end revision null only when no session captured one", () => {
       expect(
         issuesAfter((r) => {
-          r.revisions.end = null;
+          present(r.revisions).end = null;
         })
       ).toContainEqual(at("revisions.end"));
       expect(
         issuesAfter((r) => {
-          r.revisions.end = revision(9);
+          present(r.revisions).end = revision(9);
         })
       ).toContainEqual(at("revisions.end"));
       expect(
         issuesAfter((r) => {
-          r.revisions.clients = r.revisions.clients.map((row) => ({
-            ...row,
-            seen: [],
-          }));
-          r.revisions.end = null;
+          present(r.revisions).clients = present(r.revisions).clients.map(
+            (row) => ({
+              ...row,
+              seen: [],
+            })
+          );
+          present(r.revisions).end = null;
         })
       ).toEqual([]);
       expect(
         issuesAfter((r) => {
-          r.revisions.clients[0].clientId = "client-missing";
+          present(r.revisions).clients[0].clientId = "client-missing";
         })
       ).toContainEqual(at("revisions.clients.0.clientId"));
     });
@@ -744,7 +843,7 @@ describe("evaluation report contract", () => {
       ] as const) {
         expect(
           issuesAfter((r) => {
-            r.review.checkpoints = order.map((checkpoint) => ({
+            present(r.review).checkpoints = order.map((checkpoint) => ({
               checkpoint,
               approvedBy: reviewer,
               approvedAt: T,
@@ -758,14 +857,14 @@ describe("evaluation report contract", () => {
     it("samples judged, counted sessions, at most ten", () => {
       expect(
         issuesAfter((r) => {
-          r.review.verdictSample = [
+          present(r.review).verdictSample = [
             { runId: "run-3", agrees: null, note: null },
           ];
         })
       ).toContainEqual(at("review.verdictSample.0.runId"));
       expect(
         issuesAfter((r) => {
-          r.review.verdictSample = Array.from(
+          present(r.review).verdictSample = Array.from(
             { length: EVALUATION_REPORT_VERDICT_SAMPLE_SIZE + 1 },
             () => ({ runId: "run-1", agrees: true, note: null })
           );
@@ -776,7 +875,7 @@ describe("evaluation report contract", () => {
     it("matches a reviewer's exclusion to an exclusion with its category", () => {
       expect(
         issuesAfter((r) => {
-          r.review.exclusions = [
+          present(r.review).exclusions = [
             {
               runId: "run-5",
               category: "test_setup",
@@ -789,7 +888,7 @@ describe("evaluation report contract", () => {
       expect(
         issuesAfter((r) => {
           r.exclusions[0].category = "test_setup";
-          r.review.exclusions = [
+          present(r.review).exclusions = [
             {
               runId: "run-5",
               category: "test_setup",
@@ -810,7 +909,7 @@ describe("evaluation report contract", () => {
       expect(
         issuesAfter((r) => {
           r.findings[0].severity = "Critical";
-          r.review.severities.push({
+          present(r.review).severities.push({
             findingId: "finding-1",
             severity: "Critical",
             setBy: reviewer,
@@ -823,6 +922,17 @@ describe("evaluation report contract", () => {
           r.findings[1].severity = "Low";
         })
       ).toContainEqual(at("review.severities.0"));
+    });
+
+    it("still needs a reviewer for Critical when a draft has no review record", () => {
+      const draft = minimalSwarmDraft();
+      draft.findings = [{ ...acmeNotesReport().findings[0], severity: null }];
+      expect(issues(draft)).toEqual([]);
+      expect(evaluationReportPublishBlockers(draft)).toEqual([
+        { code: "severity_missing", findingId: "finding-1" },
+      ]);
+      draft.findings[0].severity = "Critical";
+      expect(issues(draft)).toContainEqual(at("findings.0.severity"));
     });
 
     it("lists what blocks publishing a draft", () => {
@@ -883,5 +993,22 @@ describe("evaluation report contract", () => {
     expect(
       EVALUATION_REPORT_STEPS.filter(isEvaluationReportCheckpoint)
     ).toEqual([...EVALUATION_REPORT_CHECKPOINTS]);
+  });
+
+  it("names the steps each action answers", () => {
+    const answers = Object.fromEntries(
+      EVALUATION_REPORT_ACTIONS.map((action) => [
+        action,
+        EVALUATION_REPORT_STEPS.filter((step) =>
+          evaluationReportActionAllowed(action, step)
+        ),
+      ])
+    );
+    expect(answers).toEqual({
+      approve: [...EVALUATION_REPORT_CHECKPOINTS],
+      retry: ["launching"],
+      redraft: ["report_review", "published"],
+      cancel: EVALUATION_REPORT_STEPS.filter((step) => step !== "published"),
+    });
   });
 });
