@@ -154,7 +154,8 @@ export function DirectoryChecks({
       ? (windowRun.errorMessage ?? "Readiness checks did not finish. Select Retry checks to run them again.")
       : undefined);
   const answered = new Set(view?.answers.map(({ key }) => key));
-  const steps = view && stepsForCheckedPackage(flow, view).map((step) => {
+  const resultSteps = view ? stepsForCheckedPackage(flow, view) : undefined;
+  const steps = resultSteps?.map((step) => {
     const fieldIssues = knownDirectoryFieldIssues(flow, step.fieldIssues, answered);
     return { ...step, fieldIssues, counts: { ...step.counts, toFix: fieldIssues.length } };
   });
