@@ -217,7 +217,7 @@ export function ReportSlot({
   children,
 }: {
   /** Which later view this is, for tests and for the PR that fills it. */
-  slot: "checkpoint-3" | "reader" | "history";
+  slot: "reader" | "history";
   title: string;
   children: ReactNode;
 }) {

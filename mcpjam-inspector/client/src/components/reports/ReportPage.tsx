@@ -16,6 +16,7 @@ import {
 } from "./InventoryCheckpoint";
 import { ReportFrame, type ReportPageProps } from "./ReportFrame";
 import { ReportRuns } from "./ReportRuns";
+import { ReviewCheckpoint } from "./ReviewCheckpoint";
 import { SearchProgress } from "./SearchProgress";
 import {
   useProjectServers,
@@ -60,13 +61,6 @@ function StepCenter({
     case "running":
     case "drafting":
       return <ReportRuns report={report} projectId={projectId} />;
-    case "report_review":
-      // Slot: I4 shows the draft here through <ReportSections>.
-      return (
-        <ReportSlot slot="checkpoint-3" title="The draft">
-          Read this draft with the get_report tool.
-        </ReportSlot>
-      );
     case "published":
       // Slot: I5 puts the reader here: the version picker and <ReportSections>.
       return (
@@ -87,6 +81,9 @@ function ReportBody(props: ReportPageProps) {
   }
   if (props.report.step === "goals_review") {
     return <GoalsCheckpoint key={props.report.reportId} {...props} />;
+  }
+  if (props.report.step === "report_review") {
+    return <ReviewCheckpoint key={props.report.reportId} {...props} />;
   }
   return (
     <ReportFrame

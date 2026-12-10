@@ -22,6 +22,7 @@ import {
 import { Button } from "@mcpjam/design-system/button";
 import { Card } from "@mcpjam/design-system/card";
 import { PreflightNotice } from "@/components/evaluate/preflight-notice";
+import { useSwarmClock } from "@/components/swarms/use-swarm-clock";
 import { ErrorCard } from "@/components/ui/error-card";
 import { cn } from "@/lib/utils";
 import { REPORT_SECTIONS } from "@/shared/evaluation-report-outline";
@@ -190,11 +191,13 @@ function LaunchFailed({
   report,
   projectId,
   people,
+  title = "Check the launch details before trying again.",
   error,
 }: {
   report: ReportView;
   projectId: string;
   people: ReportPeople;
+  title?: string;
   error: string;
 }) {
   const [retrying, setRetrying] = useState(false);
@@ -234,7 +237,7 @@ function LaunchFailed({
           ) : undefined
         }
       >
-        <p className="font-medium text-foreground">Check the launch details before trying again.</p>
+        <p className="font-medium text-foreground">{title}</p>
         <p className="text-muted-foreground">{error}</p>
         <p className="text-muted-foreground">
           {canRetry
@@ -250,6 +253,50 @@ function LaunchFailed({
       ) : null}
     </div>
   );
+}
+
+/** How long a launch can sit with no error before the launcher can try again. */
+export const LAUNCH_STALL_MINUTES = 5;
+
+/**
+ * The launch while it runs, or why it stopped. The launch can stop before it
+ * records the runs or an error, which leaves the report in `launching` with no
+ * error; after a few quiet minutes, trying again finds the runs that already
+ * started by their keys.
+ */
+function Launching({
+  report,
+  projectId,
+  people,
+}: {
+  report: ReportView;
+  projectId: string;
+  people: ReportPeople;
+}) {
+  const stalledAt = report.stepStartedAt + LAUNCH_STALL_MINUTES * 60_000;
+  const now = useSwarmClock(stalledAt);
+  if (report.launch?.error) {
+    return (
+      <LaunchFailed
+        report={report}
+        projectId={projectId}
+        people={people}
+        error={report.launch.error.message}
+      />
+    );
+  }
+  if (now >= stalledAt) {
+    return (
+      <LaunchFailed
+        report={report}
+        projectId={projectId}
+        people={people}
+        title={`The runs haven't started after ${LAUNCH_STALL_MINUTES} minutes`}
+        error="Starting them usually takes under a minute."
+      />
+    );
+  }
+  return <Busy>Starting the swarm and the conformance run.</Busy>;
 }
 
 /** What the report is doing when no checkpoint is open. */
@@ -278,15 +325,8 @@ export function NowCard({
         </Busy>
       );
     case "launching":
-      return report.launch?.error ? (
-        <LaunchFailed
-          report={report}
-          projectId={projectId}
-          people={people}
-          error={report.launch.error.message}
-        />
-      ) : (
-        <Busy>Starting the swarm and the conformance run.</Busy>
+      return (
+        <Launching report={report} projectId={projectId} people={people} />
       );
     case "running":
       return (
@@ -298,16 +338,6 @@ export function NowCard({
     case "drafting":
       return (
         <Busy>Writing the draft. Checkpoint 3 opens when it's ready.</Busy>
-      );
-    case "report_review":
-      // Slot: I4 puts checkpoint 3's card here.
-      return (
-        <ReportSlot
-          slot="checkpoint-3"
-          title="Checkpoint 3 of 3: review the draft"
-        >
-          Review the draft with the continue_report tool.
-        </ReportSlot>
       );
     case "published":
       // Slot: I5 puts the history rail (versions and exports) here.
