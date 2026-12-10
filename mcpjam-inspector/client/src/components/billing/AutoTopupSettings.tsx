@@ -170,7 +170,7 @@ export function AutoTopupSettings({
           {view.paymentIssue === "payment_failed"
             ? "The card payment failed. Review your card and authorize again."
             : view.paymentIssue === "authentication_required"
-              ? "Your bank requires a security check. Open organization billing to confirm the payment."
+              ? "Open organization Billing to check this refill payment."
             : view.paymentIssue === "authentication_expired"
               ? "The payment confirmation window expired. Authorize auto-reload again to resume."
             : view.paymentIssue === "authentication_failed"
