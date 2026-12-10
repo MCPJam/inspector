@@ -36,6 +36,7 @@ import {
   FAILURE_CATEGORY_LABELS,
   NEXT_ACTION_BY_FAILURE_CATEGORY,
   NEXT_ACTION_BY_INFRA_CLASS,
+  DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION,
   deriveStageResults,
   STAGE_ANALYZER_VERSION,
   STAGE_REASON_LABELS,
@@ -1131,7 +1132,7 @@ describe("a trial MCPJam's own infrastructure failed", () => {
     iteration: { status: "failed" },
   });
 
-  const summarize = (infraError?: { class: string }) =>
+  const summarize = (infraError?: { class: string; layer?: string }) =>
     assembleEvalRunDecisionSummary({
       projectId: "project-1",
       run: { id: "run-1", status: "completed", result: "failed" },
@@ -1203,6 +1204,17 @@ describe("a trial MCPJam's own infrastructure failed", () => {
       "rate_limited",
       "sandbox",
     ]);
+  });
+
+  it("tells a signed-out hosted client to sign in, not to replace an API key", () => {
+    // `needs_sign_in` from a hosted web client is filed as `auth` on the
+    // platform layer; only the model layer's `auth` is a rejected key.
+    expect(summarize({ class: "auth", layer: "platform" })).toBe(
+      DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION
+    );
+    expect(summarize({ class: "auth", layer: "model" })).toBe(
+      NEXT_ACTION_BY_INFRA_CLASS.auth
+    );
   });
 
   it("keeps the setup action without an infraError or with a class it does not know", () => {

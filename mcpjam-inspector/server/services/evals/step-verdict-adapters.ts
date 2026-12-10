@@ -91,10 +91,11 @@ export function resolveTurnCheckResultsFromStepExecution(
  *
  * Status per kind:
  *   - any step in `skippedSteps`            → "skipped" (fail-fast halted before it ran)
+ *   - the step in `failedStep`              → "fail" with its error as reason (its engine
+ *                                             call, follow-up turn or saved approval halted the run)
  *   - `assert`                              → from the recorded predicate verdict or DOM result
  *   - `interact`                            → "fail" if in `interactionFailures`, else "ok"
- *   - `prompt` / `toolCall`                 → "fail" with the engine error as reason when it
- *                                             is `failedStep` (its call halted the run), else "ok"
+ *   - `prompt` / `toolCall`                 → "ok"
  *
  * A step where the run left its recording (a question no saved reply fit, a
  * call no approval rule covered) carries those marks as `offRecording`.
@@ -133,6 +134,9 @@ function buildStepVerdicts(
     const base = { stepId: step.id, stepIndex, kind: step.kind } as const;
     const skip = skipped.get(step.id);
     if (skip) return { ...base, status: "skipped", reason: skip.reason };
+    if (state.failedStep?.stepId === step.id) {
+      return { ...base, status: "fail", reason: state.failedStep.error };
+    }
     if (step.kind === "assert") {
       const r = asserts.get(step.id);
       if (r) {
@@ -153,9 +157,6 @@ function buildStepVerdicts(
       return f
         ? { ...base, status: "fail", reason: f.reason }
         : { ...base, status: "ok" };
-    }
-    if (state.failedStep?.stepId === step.id) {
-      return { ...base, status: "fail", reason: state.failedStep.error };
     }
     if (step.kind === "toolCall" && step.approval === "deny") {
       return { ...base, status: "ok", reason: "The saved approval denied the call." };
