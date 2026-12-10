@@ -624,14 +624,6 @@ export function CheckToolField({
     onValidChangeRef.current(valid);
   }, [valid]);
   useEffect(() => () => onValidChangeRef.current(true), []);
-  const field = {
-    tools,
-    probe: effective,
-    onChange: change,
-    onValidChange: setDraftValid,
-    showLevel,
-    forCheck: checkTitle,
-  };
   return (
     <div className="space-y-2">
       {inheritLabel ? (
