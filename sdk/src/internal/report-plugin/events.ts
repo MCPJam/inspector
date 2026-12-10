@@ -1,6 +1,7 @@
 import { McpServer, ProtocolError } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { isPlatformApiError } from "../../platform/errors.js";
+import { DELIVERY_ERROR_CATEGORIES } from "../../mcp-client-manager/events-ext-schemas.js";
 import { isValidWebhookSecret } from "../../mcp-client-manager/events-ext.js";
 import { reportId } from "./read.js";
 
@@ -16,6 +17,20 @@ const subscribe = unsubscribe.extend({
   cursor: z.string().max(512).nullable().optional(),
   maxAgeMs: z.number().int().nonnegative().optional(),
 });
+// Recognize valid event names and delivery modes before enforcing this publisher's catalog.
+const wireScope = z.looseObject({
+  name: z.string().min(1), arguments: scope,
+  delivery: z.looseObject({ mode: z.enum(["webhook", "push", "poll"]) }),
+});
+function validateScope<T>(input: z.infer<typeof wireScope>, schema: z.ZodType<T>): T {
+  if (!type.safeParse(input.name).success)
+    throw new ProtocolError(-32023, "This report event is unavailable.", { kind: "event" });
+  if (input.delivery.mode !== "webhook")
+    throw new ProtocolError(-32026, "This event uses webhook delivery.", { feature: "deliveryMode", value: input.delivery.mode });
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw new ProtocolError(-32602, "The report subscription parameters are invalid.");
+  return parsed.data;
+}
 const subscribed = z.object({
   resultType: z.literal("complete"), id: z.string().min(1), refreshBefore: z.iso.datetime({ offset: true }).nullable(),
   cursor: z.string().nullable(), truncated: z.boolean(),
@@ -43,10 +58,13 @@ function protocolFailure(error: unknown): never {
   if (isPlatformApiError(error)) {
     if (error.status === 401 || error.status === 403) throw new ProtocolError(-32024, "Access to this report subscription was denied.");
     if (error.status === 404) throw new ProtocolError(-32023, "This report or subscription is unavailable.");
-    if (error.status === 429) throw new ProtocolError(-32025, "The report subscription quota was reached.");
-    if (error.status === 422) throw new ProtocolError(-32027, "Webhook verification failed.");
+    if (error.status === 429) throw new ProtocolError(-32025, "The report subscription quota was reached.", { limit: "subscriptions" });
+    if (error.status === 422 || error.details?.code === "CALLBACK_ENDPOINT_ERROR") {
+      const reason = DELIVERY_ERROR_CATEGORIES.find(value => value === error.details?.reason) ?? "challenge_failed";
+      throw new ProtocolError(-32027, "Webhook verification failed.", { reason });
+    }
     if (error.status === 400) throw new ProtocolError(-32602, "The report subscription parameters are invalid.");
-    if (error.status === 503) throw new ProtocolError(-32026, "Webhook delivery is unavailable.");
+    if (error.status === 503) throw new ProtocolError(-32026, "Webhook delivery is unavailable.", { feature: "deliveryMode", value: "webhook" });
   }
   // Errors from the HTTP client can include request details. No callback secret, bearer or URL belongs in the RPC error.
   throw new ProtocolError(-32603, "The report subscription could not be updated. Try again.");
@@ -66,13 +84,13 @@ export function registerReportEvents(server: McpServer, client: () => ReportsEve
       if (params?.cursor !== undefined) throw new ProtocolError(-32602, "This event catalog has no additional pages.");
       return { resultType: "complete", events: catalog };
     });
-  server.server.setRequestHandler("events/subscribe", { params: subscribe, result: subscribed }, async input => {
-    const { arguments: ref, ...rest } = input;
+  server.server.setRequestHandler("events/subscribe", { params: wireScope, result: subscribed }, async input => {
+    const { arguments: ref, ...rest } = validateScope(input, subscribe);
     try { return await (await client()).subscribeReportEvents({ ...rest, ...ref }); }
     catch (error) { return protocolFailure(error); }
   });
-  server.server.setRequestHandler("events/unsubscribe", { params: unsubscribe, result: z.object({ resultType: z.literal("complete") }) }, async input => {
-    const { arguments: ref, ...rest } = input;
+  server.server.setRequestHandler("events/unsubscribe", { params: wireScope, result: z.object({ resultType: z.literal("complete") }) }, async input => {
+    const { arguments: ref, ...rest } = validateScope(input, unsubscribe);
     try { return await (await client()).unsubscribeReportEvents({ ...rest, ...ref }); }
     catch (error) { return protocolFailure(error); }
   });

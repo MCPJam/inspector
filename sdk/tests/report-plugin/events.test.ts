@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { PlatformApiError } from "../../src/platform/errors.js";
 import { registerReportEvents, reportWebhooksAvailable } from "../../src/internal/report-plugin/events.js";
 
 const result = z.looseObject({});
@@ -54,9 +55,19 @@ describe("Reports event publisher", () => {
         expect(api.subscribeReportEvents).toHaveBeenLastCalledWith({ ...ref, name: params.name, delivery: params.delivery, ttlMs: 60000 });
       }
       await expect(client.request({ method: "events/subscribe", params: { ...params, delivery: { ...dest, secret: "invalid" } } }, result)).rejects.toThrow();
-      await expect(client.request({ method: "events/subscribe", params: { ...params, delivery: { ...dest, mode: "poll" } } }, result)).rejects.toThrow();
+      await expect(client.request({ method: "events/subscribe", params: { ...params, delivery: { mode: "poll" } } }, result))
+        .rejects.toMatchObject({ code: -32026, data: { feature: "deliveryMode", value: "poll" } });
+      await expect(client.request({ method: "events/subscribe", params: { ...params, name: "report.missing" } }, result))
+        .rejects.toMatchObject({ code: -32023, data: { kind: "event" } });
       await expect(client.request({ method: "events/poll", params: {} }, result)).rejects.toThrow();
       expect(api.subscribeReportEvents).toHaveBeenCalledTimes(2);
+      for (const [upstream, expected] of [["timeout", "timeout"], ["private-response", "challenge_failed"]]) {
+        api.subscribeReportEvents.mockRejectedValueOnce(new PlatformApiError("private body", "VALIDATION_ERROR", {
+          status: 400, details: { code: "CALLBACK_ENDPOINT_ERROR", reason: upstream },
+        }));
+        await expect(client.request({ method: "events/subscribe", params }, result))
+          .rejects.toMatchObject({ code: -32027, data: { reason: expected } });
+      }
       await client.request({ method: "events/unsubscribe", params: { name: params.name, arguments: ref, delivery: dest } }, result);
       expect(api.unsubscribeReportEvents).toHaveBeenCalledWith({ name: params.name, ...ref, delivery: dest });
     } finally { await client.close(); await server.close(); }
