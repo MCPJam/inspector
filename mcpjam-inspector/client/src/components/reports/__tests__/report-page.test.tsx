@@ -170,8 +170,8 @@ describe("steps without a checkpoint", () => {
   });
 
   it.each([
-    ["running", ["runs"]],
-    ["drafting", ["runs"]],
+    ["running", []],
+    ["drafting", []],
     ["report_review", ["checkpoint-3", "checkpoint-3"]],
     ["published", ["reader", "history"]],
   ] as const)("leaves %s's views to their slots", (step, slots) => {

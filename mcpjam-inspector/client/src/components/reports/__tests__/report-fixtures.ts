@@ -2,7 +2,9 @@
  * Fictional reports for the Reports screens' tests: Acme Notes, its MCP
  * server, two teammates, and one report at each step.
  */
+import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
 import type { RemoteServer } from "@/hooks/useProjects";
+import type { SwarmRunView } from "@/lib/swarm-run-view";
 import type {
   ProjectGoal,
   ProjectPersona,
@@ -191,6 +193,16 @@ export function view(overrides: Partial<ReportView> = {}): ReportView {
   };
 }
 
+/** The launch checkpoint 2 started, once both runs are recorded. */
+export const LAUNCH: NonNullable<ReportView["launch"]> = {
+  launchedBy: "user_ada",
+  swarmRunGroupId: "swarm_run_1",
+  conformanceRunId: "conf_run_1",
+  launchRevisionId: "rev_1",
+  launchedAt: after(620),
+  error: null,
+};
+
 const inventoryApproval = {
   step: "inventory_review" as const,
   approvedBy: "user_ben",
@@ -237,20 +249,122 @@ export const at = {
       approvals: [inventoryApproval, goalsApproval],
       inventory: INVENTORY,
       launch: {
-        launchedBy: "user_ada",
+        ...LAUNCH,
+        conformanceRunId: null,
+        launchRevisionId: null,
         launchedAt: null,
         error: error
           ? { code: "launch_failed", message: error, at: after(610) }
           : null,
       },
     }),
-  later: (step: "running" | "drafting" | "report_review" | "published") =>
+  later: (
+    step: "running" | "drafting" | "report_review" | "published",
+    overrides: Partial<ReportView> = {},
+  ) =>
     view({
       step,
+      stepStartedAt: after(620),
       approvals: [inventoryApproval, goalsApproval],
       inventory: INVENTORY,
+      launch: LAUNCH,
+      ...overrides,
     }),
 };
+
+/** The report's swarm run as its page reads it: 2 goals on 2 clients. */
+export function swarmRun(overrides: Partial<SwarmRunView> = {}): SwarmRunView {
+  const goalRun = (runId: string, goalId: string, goalName: string) => ({
+    runId,
+    goalId,
+    goalName,
+    status: "running",
+    cancelRequested: false,
+    cleanupPending: false,
+    sessionsPerTarget: 2,
+    environmentIds: ["env_claude", "env_chatgpt"],
+    createdAt: after(620),
+    sessions: {
+      total: 4,
+      succeeded: 2,
+      errored: 0,
+      rateLimited: 0,
+      pending: 2,
+    },
+    grading: { status: "pending" as const },
+    goalScore: null,
+  });
+  return {
+    swarmRunId: LAUNCH.swarmRunGroupId,
+    swarmId: "swarm_1",
+    swarmName: "Acme Notes report",
+    createdAt: after(620),
+    state: "running",
+    settled: false,
+    totals: {
+      runs: 2,
+      sessions: {
+        total: 8,
+        succeeded: 4,
+        errored: 1,
+        rateLimited: 0,
+        pending: 3,
+      },
+      grading: {
+        pendingSessions: 1,
+        passedTrials: 3,
+        failedTrials: 1,
+        runsDecided: 0,
+        runsPending: 2,
+        runsNotEstablished: 0,
+        runsIntegrityFailed: 0,
+      },
+      goalScore: { graded: 4, passed: 3, failed: 1, pending: 1 },
+    },
+    runs: [
+      goalRun("run_find", "goal_find", "Find last week's meeting notes"),
+      goalRun(
+        "run_audit",
+        "goal_audit",
+        "List who can see the planning notebook",
+      ),
+    ],
+    launch: null,
+    ...overrides,
+  };
+}
+
+/** The report's conformance run as its page reads it. */
+export function conformanceRun(
+  overrides: Partial<ConformanceRunListItem> = {},
+): ConformanceRunListItem {
+  return {
+    _id: "conf_run_1",
+    projectId: PROJECT_ID,
+    targetKind: "server",
+    targetKey: NOTES_SERVER._id,
+    serverId: NOTES_SERVER._id,
+    source: "report",
+    verification: "mcpjam_verified",
+    status: "completed",
+    outcome: "failed",
+    incompleteReason: null,
+    score: 0.91,
+    applicable: 22,
+    passed: 20,
+    failed: 2,
+    couldNotRun: 0,
+    requestedSuites: ["protocol"],
+    protocolVersion: "2025-11-25",
+    actorLabel: null,
+    ciMetadata: null,
+    createdAt: after(625),
+    completedAt: after(700),
+    durationMs: 75_000,
+    sharingEnabled: false,
+    ...overrides,
+  };
+}
 
 /** The JSON body of an `authFetch` call, by call index. */
 export function postedBody(calls: unknown[][], index = 0): unknown {

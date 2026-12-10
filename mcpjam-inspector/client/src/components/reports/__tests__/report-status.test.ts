@@ -87,17 +87,24 @@ describe("sectionState", () => {
     });
   });
 
-  it("marks run sections as writing while the runs go, without a link", () => {
+  it("links the run sections the runs view draws while the runs go", () => {
     expect(sectionState("running", 2)).toEqual({
+      label: "Writing",
+      tone: "active",
+      onPage: true,
+    });
+    expect(sectionState("running", 3)).toMatchObject({ onPage: false });
+    expect(sectionState("drafting", 1)).toEqual({
       label: "Writing",
       tone: "active",
       onPage: false,
     });
-    expect(sectionState("drafting", 1)).toMatchObject({
-      label: "Writing",
-      tone: "active",
+    expect(sectionState("drafting", 8)).toEqual({
+      label: "Written",
+      tone: "done",
+      onPage: true,
     });
-    expect(sectionState("drafting", 8)).toMatchObject({ label: "Written" });
+    expect(sectionState("drafting", 6)).toMatchObject({ onPage: false });
   });
 
   it("links every section once the document is on the page", () => {
