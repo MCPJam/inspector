@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { App } from "@modelcontextprotocol/ext-apps";
-import type { PlatformReport, PlatformReportPlanningGoals } from "@mcpjam/sdk/platform";
+import type { PlatformReport, PlatformReportPlanningGoals, PlatformReportPreferences } from "@mcpjam/sdk/platform";
 import { Button } from "@mcpjam/design-system/button";
 import { callReport } from "./bridge";
 import { approveReportAction } from "./actions";
@@ -22,9 +22,11 @@ export function Goals({
     [busy, setBusy] = useState(false),
     [account, setAccount] = useState(""),
     [notice, setNotice] = useState("");
+  const [defaults,setDefaults]=useState<PlatformReportPreferences>();
+  useEffect(()=>{let active=true; void callReport<{defaults:PlatformReportPreferences}>(app,"load_report_defaults",{}).then(r=>{if(active)setDefaults(r.defaults);}).catch(()=>{if(active)setNotice("Report defaults are unavailable. Choose the plan settings here.");}); return()=>{active=false;};},[app,report.projectId,report.reportId]);
   const revision = report.planningRevision ?? 0,
     [base, setBase] = useState(revision),
-    scope = draft ?? initialScope(report);
+    scope = draft ?? initialScope(report,defaults,choices);
   const conflict = draft !== null && base !== revision,
     work = scopeWorkload(scope);
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button } from "@mcpjam/design-system/button";
+import { ReportLibrary, DefaultsForm, type Row } from "./library";
 import { ReportDocument } from "./report-document";
 import { ReportRecovery } from "./recovery";
 import { Goals } from "./goals";
@@ -12,7 +12,6 @@ import { callReport, publishFindingTools } from "./bridge.js";
 import "@mcpjam/design-system/tokens.css";
 import "./style.css";
 
-type Row = Pick<PlatformReport, "projectId" | "reportId" | "productName" | "step" | "latestVersion">;
 type Location = { view?: "status" | "workspace" | "library" | "start"; start?: ResearchRequest; report?: Row; version?: number | null; pinnedVersion?: number | null; workload?: {goals:number;clients:number;sessions:number}; planningRevision?:number;
   projects?: { id: string; name: string }[]; projectId?: string; reports?: Row[] };
 const info = { name: "MCPJam Reports", version: "1.0.0" };
@@ -25,10 +24,12 @@ export function ReportsApp() {
   const [webError, setWebError] = useState("");
   const [findingId, setFindingId] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [showDefaults,setShowDefaults]=useState(false);
+  const [defaultsUnavailable,setDefaultsUnavailable]=useState(false);
   const generation = useRef(0);
   const { app, error: connectionError } = useApp({ appInfo: info, capabilities, onAppCreated(created) {
     created.ontoolresult = async result => {
-      generation.current++; setReport(null); setError(""); setBusy(false);
+      generation.current++; setShowDefaults(false); setReport(null); setError(""); setBusy(false);
       if (result.isError) {
         const first = result.content?.find(block => block.type === "text");
         setError(first?.type === "text" ? first.text : "Refresh the report to try again.");
@@ -51,7 +52,7 @@ export function ReportsApp() {
       .finally(() => { if (alive) setBusy(false); });
     return () => { alive = false; };
   }, [app, location.view, row, location.version, refresh]);
-  useEffect(() => { setWebError(""); return report ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick]);
+  useEffect(() => { setWebError(""); return report && location.view==="workspace" ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick, location.view]);
   useEffect(() => {
     if (!row || location.view !== "workspace" || location.version) return;
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -65,13 +66,23 @@ export function ReportsApp() {
   async function openProject(projectId: string) {
     if (!app) return;
     const id = ++generation.current;
-    setError(""); setBusy(true);
+    setError(""); setBusy(true); setFindingId("");
     try {
       const result = await callReport<{ reports: Row[] }>(app, "search_reports", { projectId });
-      if (id === generation.current) setLocation({ view: "library", projectId, reports: result.reports });
+      if (id === generation.current) setLocation(old=>({ view: "library", projects:old.projects, projectId, reports: result.reports }));
     } catch (e) { if (id === generation.current) setError(e instanceof Error ? e.message : "Try opening the project again."); }
     finally { if (id === generation.current) setBusy(false); }
   }
+  useEffect(()=>{
+    if(!app || location.view!=="library" || location.projectId || !location.projects?.length) return;
+    const projects=location.projects;
+    const owner=generation.current;
+    let active=true;
+    void callReport<{defaults:{projectId:string|null}}>(app,"load_report_defaults",{}).then(({defaults})=>{
+      if(active && owner===generation.current && defaults?.projectId && projects.some(p=>p.id===defaults.projectId))void openProject(defaults.projectId);
+    }).catch(()=>{if(active)setDefaultsUnavailable(true);});
+    return()=>{active=false;};
+  },[app,location.view,location.projects,location.projectId]);
   async function expand() {
     if (!app || !row) return;
     try {
@@ -90,14 +101,12 @@ export function ReportsApp() {
       key={location.start?.idempotencyKey ?? location.projectId} app={app} projectId={location.start?.projectId ?? location.projectId ?? ""}
       initial={location.start} onStarted={r => setLocation({view:"workspace",report:r})}
       onClose={() => { const id = location.start?.projectId ?? location.projectId; if (id) void openProject(id); }}/>}
-    {app && location.view === "library" && location.projectId && <Button onClick={() => setLocation({view:"start",projectId:location.projectId})}>New report</Button>}
-    {location.projects?.map(p => <button key={p.id} onClick={() => openProject(p.id)}>{p.name}</button>)}
-    {location.projects?.length === 0 && <p>You don’t have access to a project yet.</p>}
-    {location.reports?.map(r => <button key={r.reportId} onClick={() => setLocation({ view: "workspace", report: r })}>
-      {r.productName} <small>{r.step.replaceAll("_", " ")}</small></button>)}
-    {location.reports?.length === 0 && <p>No reports in this project yet.</p>}
-    {location.view === "workspace" && <button onClick={() => setRefresh(n => n + 1)}>Refresh report</button>}
-    {report && <><p>{report.step.replaceAll("_", " ")}{report.documentVersion && ` · Version ${report.documentVersion}`}</p>
+    {app && location.view === "library" && (showDefaults ? <DefaultsForm app={app} onClose={()=>setShowDefaults(false)}/> : <>
+        <ReportLibrary projects={location.projects} projectId={location.projectId} reports={location.reports} onProject={id=>void openProject(id)}
+          onOpen={r=>setLocation(loc=>({...loc,view:"workspace",report:r,version:undefined}))} onStart={()=>setLocation(loc=>({...loc,view:"start"}))} onDefaults={()=>setShowDefaults(true)}/>
+        {defaultsUnavailable&&<small>Your saved defaults are unavailable. Choose a project to continue.</small>}</>)}
+    {location.view === "workspace" && row && <div className="report-buttons"><button onClick={()=>void openProject(row.projectId)}>Back to reports</button><button onClick={() => setRefresh(n => n + 1)}>Refresh report</button></div>}
+    {location.view==="workspace" && report && <><p>{report.step.replaceAll("_", " ")}{report.documentVersion && ` · Version ${report.documentVersion}`}</p>
       {app && report.step === "inventory_review" && <Inventory key={report.reportId} app={app} report={report} onRefresh={()=>setRefresh(n=>n+1)}/>}
       {app && report.step === "goals_review" && <Goals key={report.reportId} app={app} report={report} onRefresh={()=>setRefresh(n=>n+1)}/>}
       {report.step === "coverage" && <p>Research is underway. The sourced features will appear here for review.</p>}

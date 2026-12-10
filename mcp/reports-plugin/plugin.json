@@ -4,5 +4,5 @@
   "version": "0.2.0",
   "description": "Plan, review, and publish MCP server evaluations with your team.",
   "author": { "name": "MCPJam" },
-  "extensions": { "com.mcpjam": { "displayName": "MCPJam Reports" } }
+  "extensions": { "com.mcpjam": { "displayName": "MCPJam Reports" }, "com.openai": { "onboardingSkill": "./skills/report-setup/SKILL.md" } }
 }

@@ -27,6 +27,14 @@ test("the archive imports and runs in an empty directory with no install or ambi
     readBytes: async (path, limit) => { assert.ok(remote[path].length <= limit); return remote[path]; },
   }, { profile: "openai-compatible" });
   assert.equal(hosted.manifest.name, parsed.manifest.name);
+  for (const bundle of [parsed, hosted]) {
+    assert.equal(bundle.manifest.onboarding?.skillPath, "skills/report-setup/SKILL.md");
+    assert.equal(bundle.skills.length, 2);
+  }
+  for (const name of ["report-setup", "evaluate-server"]) {
+    const path = `skills/${name}/SKILL.md`;
+    assert.deepEqual(remote[path], files[path]);
+  }
   assert.equal(JSON.parse(new TextDecoder().decode(remote["mcp.json"])).mcpServers.reports.url, "https://reports.mcpjam.com/mcp");
   assert.ok(!remote["reports.mjs"]);
   const home = await mkdtemp(path.join(tmpdir(), "reports-package-"));

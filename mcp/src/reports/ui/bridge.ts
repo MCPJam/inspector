@@ -1,7 +1,7 @@
 import type { App } from "@modelcontextprotocol/ext-apps";
 import type { PlatformReport } from "@mcpjam/sdk/platform";
 
-export async function callReport<T>(app: App, name: string, args: Record<string, unknown>): Promise<T> {
+export async function callReport<T>(app: Pick<App,"callServerTool">, name: string, args: Record<string, unknown>): Promise<T> {
   const result = await app.callServerTool({ name, arguments: args });
   if (result.isError || !result.structuredContent) {
     const text = result.content?.find(block => block.type === "text");

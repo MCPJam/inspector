@@ -5,6 +5,7 @@ import type { PlatformReport, PlatformReportReviewInput } from "@mcpjam/sdk/plat
 import { evaluationReportPublishBlockers, type EvaluationReport } from "@mcpjam/sdk/contract";
 import { evaluationReportPrintHtml } from "../../../../mcpjam-inspector/shared/evaluation-report-print";
 import { approveReportAction } from "./actions";
+import { AttachEvidence } from "./attach-evidence";
 import { ReviewFields } from "./review-fields";
 
 export function reviewBlockers(doc: EvaluationReport, review: PlatformReportReviewInput) {
@@ -151,6 +152,7 @@ export function ReportDocument({ app, report, dark, findingId, onSelect, onVersi
               <p>{selected.observed}</p>
               <h4>Recommended fix</h4>
               <p>{selected.fix}</p>
+              <AttachEvidence key={selected.id} app={app} {...ref} findingId={selected.id}/>
             </article>
           )}
         </section>

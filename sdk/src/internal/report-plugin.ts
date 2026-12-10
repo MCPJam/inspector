@@ -1,5 +1,7 @@
 import type { PlatformApiClient } from "../platform/client.js";
 import { reportConsent } from "./report-plugin/consent.js";
+import { registerReportSettings, reportExtensions } from "./report-plugin/settings.js";
+import { registerReportMentions } from "./report-plugin/mentions.js";
 import { registerReportReview } from "./report-plugin/review.js";
 import { registerResearch } from "./report-plugin/research.js";
 import { registerLaunch, reportWorkload } from "./report-plugin/launch.js";
@@ -35,6 +37,7 @@ export function createReportsServer(options: ReportServerOptions) {
   const consent = reportConsent(options.confirmationKey);
   const server = new McpServer({ name: "MCPJam Reports", version: options.version }, {
     jsonSchemaValidator: options.jsonSchemaValidator,
+    capabilities: { extensions: reportExtensions, experimental: reportExtensions },
     ...(consent.verifyState ? { requestState: {verify: consent.verifyState} } : {}),
   });
   const client = () => options.resolveClient(server.server.getClientVersion()?.name);
@@ -59,7 +62,8 @@ export function createReportsServer(options: ReportServerOptions) {
       }
       if (projectId) return reportResult({ view: "library", projectId, reports: await searchReports(c, projectId) }, "Reports in this project");
       const page = await c.listProjects({});
-      return reportResult({ view: "library", projects: page.items.map(({ id, name }) => ({ id, name })) }, "Choose a project to view its reports.");
+      const projects = page.items.map(({ id, name }) => ({ id, name }));
+      return reportResult({ view: "library", projects }, "Choose a project to view its reports.");
     });
   server.registerTool("search_reports", { title: "Find reports", description: "Find evaluation reports within a project you can access.",
     inputSchema: projectRef.extend({ query: z.string().max(120).optional() }), annotations: readOnly },
@@ -89,5 +93,7 @@ export function createReportsServer(options: ReportServerOptions) {
   registerPlanSave(server, client);
   registerLaunch(server, client, consent);
   registerReportReview(server, client, consent);
+  registerReportSettings(server, client);
+  registerReportMentions(server, client);
   return server;
 }
