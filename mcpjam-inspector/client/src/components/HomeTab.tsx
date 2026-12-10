@@ -34,7 +34,13 @@ import {
   writePendingAgentPrompt,
 } from "@/lib/mcpjam-agent/pending-prompt";
 
+import {
+  ProjectLinkShareButton,
+  type ProjectLinkTarget,
+} from "@/components/sharing/project-link-share";
+
 interface HomeTabProps {
+  shareTarget?: ProjectLinkTarget;
   organizationId: string | null;
   projectId: string | null;
   /**
@@ -138,6 +144,7 @@ export function HomeTab({
   organizationId,
   projectId,
   isContextLoading = false,
+  shareTarget,
 }: HomeTabProps) {
   const navigate = useAppNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -370,9 +377,12 @@ export function HomeTab({
         className={`mx-auto flex ${showHome ? "max-w-3xl" : "max-w-5xl"} flex-col gap-4 px-6 py-8 sm:px-8`}
       >
         <header className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-foreground">
-            {greeting}, {firstName}
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-2xl font-semibold tracking-[-0.02em] text-foreground">
+              {greeting}, {firstName}
+            </h1>
+            {shareTarget && <ProjectLinkShareButton target={shareTarget} />}
+          </div>
           {showHome ? (
             <Rise active={handoff.rising}>
               <OrgStatsStrip

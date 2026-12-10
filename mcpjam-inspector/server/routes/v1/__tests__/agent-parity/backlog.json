@@ -120,7 +120,6 @@
   "hostConfigsV2:patchProjectDefaultConnection",
   "hostedBrowser:getAvailability",
   "hosts:getLocalBrowserSettings",
-  "journeyRuns:estimateJourneyRunCredits",
   "journeyRuns:getSwarmSessionMetrics",
   "journeyRuns:listRunningPersonaRefIds",
   "journeyRuns:listSessionsByPersona",

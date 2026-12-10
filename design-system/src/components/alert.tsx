@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../cn";
 
 const alertVariants = cva(
-  "relative w-full rounded-lg border px-4 py-3 text-sm grid has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] grid-cols-[0_1fr] has-[>svg]:gap-x-3 gap-y-0.5 items-start [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current",
+  "relative",
   {
     variants: {
       variant: {
@@ -16,23 +16,46 @@ const alertVariants = cva(
         success: "border-success/40 bg-success/10 text-foreground",
         warning: "border-warning/40 bg-warning/10 text-foreground",
       },
+      layout: {
+        default: "rounded-lg border px-4 py-3 text-sm [&>svg]:text-current",
+        detailed:
+          "rounded-lg border border-l-2 border-border bg-muted/40 p-3 text-xs dark:bg-muted/20",
+        compact: "text-xs",
+      },
+      tone: {
+        info: "[&_[data-slot=alert-icon]]:text-info",
+        warning: "[&_[data-slot=alert-icon]]:text-warning",
+        error: "[&_[data-slot=alert-icon]]:text-destructive",
+      },
     },
+    compoundVariants: [
+      {
+        layout: ["default", "detailed"],
+        class:
+          "grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4 [&>svg]:translate-y-0.5",
+      },
+      { layout: "detailed", tone: "info", class: "border-l-info/60" },
+      { layout: "detailed", tone: "warning", class: "border-l-warning/60" },
+      { layout: "detailed", tone: "error", class: "border-l-destructive/60" },
+    ],
     defaultVariants: {
-      variant: "default",
+      layout: "default",
     },
   },
 );
 
 function Alert({
   className,
-  variant,
+  layout,
+  variant = layout && layout !== "default" ? null : "default",
+  tone,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
   return (
     <div
       data-slot="alert"
       role="alert"
-      className={cn(alertVariants({ variant }), className)}
+      className={cn(alertVariants({ variant, layout, tone }), className)}
       {...props}
     />
   );

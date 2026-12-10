@@ -476,6 +476,8 @@ export function ConformanceRunDetailPage({
             finished={finished}
             serverName={savedServerName}
             settings={serverSettings}
+            suiteKinds={detail.reports.map((report) => report.suiteKind)}
+            protocolVersion={detail.protocolVersion ?? undefined}
             serversLoading={serversLoading}
             onOpenSettings={() => setSettingsOpen(true)}
           />

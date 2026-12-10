@@ -81,7 +81,6 @@ import {
 import type { OAuthTrace } from "@/lib/oauth/oauth-trace";
 import {
   autoOAuthEscalation,
-  confirmAutoOAuthEscalation,
   type AutoEscalationIdentity,
 } from "@/lib/oauth/auto-oauth-escalation";
 import {
@@ -128,6 +127,7 @@ import {
 import { useProjectClientConfigSyncPending } from "./use-project-client-config-sync-pending";
 import { useUIPlaygroundStore } from "@/stores/ui-playground-store";
 import { useServerMutations, type RemoteServer } from "./useProjects";
+import { useServerConnectionOperations } from "./use-server-connection-operations";
 import { indexProjectServersByName } from "@/lib/project-servers-by-name";
 import { writeCliSignInReturnPath } from "@/lib/cli-signin-return-path";
 import {
@@ -1018,32 +1018,25 @@ export function useServerState({
   }
 
   const oauthCallbackHandledRef = useRef(new Set<string>());
-  const opTokenRef = useRef<Map<string, number>>(new Map());
+  const checkWasConnectedRef = useRef(new Map<string, boolean>());
+  const {
+    getOpToken,
+    nextOpToken,
+    isStaleOp,
+    requestAutoOAuthAuthorization,
+    publishDisconnect,
+  } = useServerConnectionOperations(
+    effectiveProjects[effectiveActiveProjectId]?.sharedProjectId ??
+      effectiveActiveProjectId,
+    activeProjectServersFlat,
+    previewedHostIdForToast,
+    checkWasConnectedRef,
+    dispatch,
+  );
   // The op token each project's server was removed at. A connect holding that
   // token deletes the row its in-flight save creates, which the removal missed.
   // A later connect for it clears that: both saves land on one row.
   const removedAtOpTokenRef = useRef(new Map<string, number>());
-  const checkWasConnectedRef = useRef(new Map<string, boolean>());
-  useEffect(
-    () =>
-      serverCheckQueue.onCancel((_projectId, name) => {
-        opTokenRef.current.set(name, (opTokenRef.current.get(name) ?? 0) + 1);
-        const currentScope = tryResolveProjectServer(name);
-        if (currentScope?.projectId === _projectId)
-          dispatch({
-            type: "CONNECT_CANCELLED",
-            name,
-            wasConnected: checkWasConnectedRef.current.get(name) ?? false,
-          });
-      }),
-    [dispatch],
-  );
-  const nextOpToken = (name: string) => {
-    const current = opTokenRef.current.get(name) ?? 0;
-    const next = current + 1;
-    opTokenRef.current.set(name, next);
-    return next;
-  };
 
   const failPendingOAuthConnection = useCallback(
     (errorMessage: string, oauthTrace?: OAuthTrace) => {
@@ -1123,8 +1116,6 @@ export function useServerState({
     },
     [dispatch],
   );
-  const isStaleOp = (name: string, token: number) =>
-    (opTokenRef.current.get(name) ?? 0) !== token;
 
   // Pins the org/project/server the OAuth flow starts from so the callback
   // can write back to the same rows. Written in BOTH hosted and local modes:
@@ -3026,6 +3017,8 @@ export function useServerState({
     activeHostConfig,
     dispatch,
     guardedReconnectServer,
+    isStaleOp,
+    nextOpToken,
     storeInitInfo,
   ]);
 
@@ -4208,9 +4201,9 @@ export function useServerState({
               showConnectionError(errorMessage);
               return;
             }
-            const requestOAuthAuthorization =
-              options?.requestOAuthAuthorization ?? confirmAutoOAuthEscalation;
-            const proceed = await requestOAuthAuthorization(formData.name);
+            const proceed = options?.requestOAuthAuthorization
+              ? await options.requestOAuthAuthorization(formData.name)
+              : await requestAutoOAuthAuthorization(formData.name, token);
             if (isStaleOp(formData.name, token)) return;
             if (!proceed) {
               failWithoutEscalation(
@@ -4626,6 +4619,9 @@ export function useServerState({
       guardedTestConnection,
       updateServerOAuthTrace,
       withProjectConnectionDefaults,
+      isStaleOp,
+      nextOpToken,
+      requestAutoOAuthAuthorization,
     ],
   );
 
@@ -5126,6 +5122,8 @@ export function useServerState({
       withProjectConnectionDefaults,
       convexUpdateServer,
       convex,
+      isStaleOp,
+      nextOpToken,
     ],
   );
 
@@ -5440,17 +5438,6 @@ export function useServerState({
     [appState.servers],
   );
 
-  useEffect(() => {
-    const projectId =
-      activeProject?.sharedProjectId ?? effectiveActiveProjectId;
-    if (!projectId) return;
-    serverCheckQueue.keepProject(projectId);
-  }, [
-    activeProject?.sharedProjectId,
-    effectiveActiveProjectId,
-    previewedHostIdForToast,
-  ]);
-
   // Markers are written under this hook's identity, so App-side cleanup must
   // go through here instead of rebuilding the key from its own ids.
   const clearAutoOAuthEscalation = useCallback(
@@ -5477,12 +5464,13 @@ export function useServerState({
   );
 
   const handleDisconnect = useCallback(
-    async (serverName: string) => {
+    async (serverName: string, options?: { notifyOtherTabs?: boolean }) => {
       checkWasConnectedRef.current.delete(serverName);
       const queuedScope = tryResolveProjectServer(serverName);
       if (queuedScope)
         serverCheckQueue.cancelServer(queuedScope.projectId, serverName);
       nextOpToken(serverName);
+      if (options?.notifyOtherTabs) publishDisconnect(serverName);
       // The op token bump makes an in-flight Auto connect return without
       // clearing its marker; clear it here so the next connect re-prompts.
       clearAutoOAuthEscalation(serverName);
@@ -5505,7 +5493,7 @@ export function useServerState({
         });
       }
     },
-    [clearAutoOAuthEscalation, dispatch, logger],
+    [clearAutoOAuthEscalation, dispatch, logger, nextOpToken, publishDisconnect],
   );
 
   // Runtime-only counterpart to `handleDisconnect`. Just flips the in-memory
@@ -5530,7 +5518,7 @@ export function useServerState({
       }
       dispatch({ type: "DISCONNECT", name: serverName });
     },
-    [clearAutoOAuthEscalation, dispatch],
+    [clearAutoOAuthEscalation, dispatch, nextOpToken],
   );
 
   const cleanupServerLocalArtifacts = useCallback((serverName: string) => {
@@ -5557,7 +5545,7 @@ export function useServerState({
       if (options?.removeFromCloud !== false) {
         removedAtOpTokenRef.current.set(
           `${effectiveActiveProjectIdRef.current}:${serverName}`,
-          opTokenRef.current.get(serverName) ?? 0,
+          getOpToken(serverName),
         );
       }
       await handleDisconnect(serverName);
@@ -5571,6 +5559,7 @@ export function useServerState({
     [
       logger,
       handleDisconnect,
+      getOpToken,
       cleanupServerLocalArtifacts,
       dispatch,
       removeServerFromStateAndCloud,
@@ -6100,7 +6089,7 @@ export function useServerState({
             "reauth",
           );
         }
-        const proceed = await confirmAutoOAuthEscalation(serverName);
+        const proceed = await requestAutoOAuthAuthorization(serverName, token);
         // A newer op superseded this one while the prompt sat open — don't
         // write ITS marker state (that would poison the newer attempt).
         if (isStaleOp(serverName, token)) {
@@ -6413,6 +6402,9 @@ export function useServerState({
       mergeWithProjectHeaders,
       updateServerOAuthTrace,
       withProjectConnectionDefaults,
+      isStaleOp,
+      nextOpToken,
+      requestAutoOAuthAuthorization,
     ],
   );
 

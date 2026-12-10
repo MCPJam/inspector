@@ -36,6 +36,7 @@ import { MCP_APPS_NO_CLAIMS } from "../../host-compat/capabilities.js";
 import { SLACK_FONT_CSS, getSlackStyleVariables } from "./slack-style.js";
 import { CHATGPT_MODEL_CONTEXT_POLICY } from "./chatgpt-model-context-policy.js";
 import { MCPJAM_EVENTS_EXTENSION_ID } from "../events-support.js";
+import { MCPJAM_TRACE_CONTEXT_EXTENSION_ID } from "../trace-context-policy.js";
 import { OPENCODE_TEMPLATE } from "./opencode-template.js";
 
 type HostThemeMode = "light" | "dark";
@@ -499,6 +500,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             push: true,
             webhook: true,
           },
+          // MCPJam's engines send `traceparent` on its tool calls while
+          // MCPJAM_TRACE_CONTEXT_ENABLED is on: it emulates no product.
+          [MCPJAM_TRACE_CONTEXT_EXTENSION_ID]: { toolCalls: true },
         },
         initialize: {
           clientInfo: {
@@ -2286,6 +2290,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
 
       base.mcpProfile = {
         profileVersion: 1,
+        // Goose sends `traceparent` in a tool call's `_meta`.
+        extensions: {
+          [MCPJAM_TRACE_CONTEXT_EXTENSION_ID]: { toolCalls: true },
+        },
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
           clientInfo: { name: "goose-desktop", version: "1.38.0" },
@@ -3260,6 +3268,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       };
       base.mcpProfile = {
         profileVersion: 1,
+        // VS Code sends `traceparent` in a tool call's `_meta`.
+        extensions: {
+          [MCPJAM_TRACE_CONTEXT_EXTENSION_ID]: { toolCalls: true },
+        },
         // Probed 2026-08-24 (VS Code 1.134.0): followed `nextCursor` and
         // fetched page two of tools/list.
         paginationTraversal: "full",

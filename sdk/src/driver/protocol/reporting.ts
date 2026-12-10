@@ -10,12 +10,14 @@ import type {
   MCPJamReportingConfig,
   ReportEvalResultsInput,
 } from "../../eval-reporting-types.js";
+import type { PromptResult } from "../../PromptResult.js";
 import {
   callbackRef,
   handleRef,
   handleResult,
   type Expect,
   type KeysCovered,
+  type PassesThrough,
 } from "./common.js";
 import { matchOptions } from "./functions.js";
 
@@ -216,12 +218,31 @@ type _SuiteConversionKeys = Expect<
   >
 >;
 
-/** Fields a prompt's result may override; the prompt supplies the rest. */
-const promptOverrides = evalResultInput
+/**
+ * Fields a prompt's result may override; the prompt supplies the rest. The
+ * options of `PromptResult.toEvalResult` and of the reporter's prompt calls.
+ */
+export const promptOverrides = evalResultInput
   .omit({ actualToolCalls: true, tokens: true, trace: true })
   .partial()
   .extend({ failOnToolError: z.boolean().optional() })
   .optional();
+
+type PromptOverridesTs = Parameters<PromptResult["toEvalResult"]>[0];
+type _PromptOverrideKeys = Expect<
+  KeysCovered<
+    NonNullable<z.infer<typeof promptOverrides>>,
+    NonNullable<PromptOverridesTs>,
+    never
+  >
+>;
+type _PromptOverridesPass = Expect<
+  PassesThrough<
+    NonNullable<z.infer<typeof promptOverrides>>,
+    NonNullable<PromptOverridesTs>,
+    "widgetSnapshots"
+  >
+>;
 
 const reporterCall = <T extends z.ZodRawShape>(extra: T) => ({
   params: z.object({ self: handleRef, ...extra }).strict(),
@@ -304,4 +325,6 @@ export type ReportingDriftChecks = [
   _ResultKeys,
   _RunConversionKeys,
   _SuiteConversionKeys,
+  _PromptOverrideKeys,
+  _PromptOverridesPass,
 ];

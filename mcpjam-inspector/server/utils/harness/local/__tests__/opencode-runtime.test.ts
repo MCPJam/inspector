@@ -62,6 +62,19 @@ const bridgeOf = async () =>
   (await localOpenCodeBootstrapRecipe()).files.find((file) => file.path.endsWith("/bridge.mjs"))!.content as string;
 
 describe("the OpenCode runtime's definition", () => {
+  it("seeds the local config from pinned dependencies before launching OpenCode", async () => {
+    const bridge = await bridgeOf();
+    const seed = bridge.indexOf("await seedConfig(");
+    expect(seed).toBeGreaterThan(-1);
+    expect(seed).toBeLessThan(bridge.indexOf("const server = await createOpencodeServer("));
+  });
+
+  it("includes cached input in the compiled-local bridge's input total", async () => {
+    const bridge = await bridgeOf();
+    expect(bridge).toContain("total: value.input + cacheRead + value.cache.write");
+    expect(bridge).toContain("noCache: value.input");
+  });
+
   it("names exactly the bootstrap commands and bridge files of the adapter it pins", async () => {
     const recipe = await localOpenCodeBootstrapRecipe();
     expect(recipe.bootstrapDir).toBe(runtime.manifest.adapterBootstrapDir);
@@ -131,6 +144,11 @@ describe("the bridge a local session runs", () => {
     expect(bridge).toContain("command: [process.execPath, `${mcpjamLayerDir}/host-tool-mcp.mjs`],");
     expect(bridge).not.toContain("configureOpenCodePath({\n\tbootstrapDir,");
     expect(patchOpenCodeLocalLaunch(bridge)).toBe(bridge);
+  });
+
+  it("gives only the macOS x64 server a minute to cold-start", async () => {
+    const bridge = await bridgeOf();
+    expect(bridge).toMatch(/createOpencodeServer\(\{\s*hostname: "127\.0\.0\.1",\s*port: 0,\s*timeout: process\.platform === "darwin" && process\.arch === "x64" \? 60_000 : 30_000,/);
   });
 
   it("refuses a bridge whose launch code moved", async () => {

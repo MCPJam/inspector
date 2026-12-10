@@ -276,6 +276,47 @@ describe("harness span metadata", () => {
       openEcho();
       expect(screen.queryByTestId("trace-span-metadata")).toBeNull();
     });
+
+    it("gives the call nothing to open, since its details already say who answered", () => {
+      render(<TraceTimeline recordedSpans={spansWith(sources[0]![1])} transcriptMessages={[]} />);
+      expect(screen.queryByRole("button", { name: /(Expand|Collapse) Tool · echo/ })).toBeNull();
+    });
+  });
+
+  describe("a question a tool call asked", () => {
+    const question = 'Question: "Archive the QA item named kestrel-7731 for good?" -> accept';
+    // A hosted turn: the engine's step, plus the turn's own wrap of the same call,
+    // whose step span the engine never records.
+    const hostedSpans: EvalTraceSpan[] = [
+      { id: "eval-backend-prompt-0-step-0", name: "Step 1", category: "step", promptIndex: 0, stepIndex: 0, startMs: 0, endMs: 900 },
+      { id: "eval-backend-prompt-0-step-0-llm", parentId: "eval-backend-prompt-0-step-0", name: "LLM", category: "llm", promptIndex: 0, stepIndex: 0, startMs: 0, endMs: 400, inputTokens: 120, outputTokens: 30, totalTokens: 150 },
+      { id: "tool-c1", parentId: "prompt-0-step-0", name: "archive_item", category: "tool", promptIndex: 0, stepIndex: 0, toolCallId: "c1", toolName: "archive_item", startMs: 400, endMs: 800 },
+      { id: "ask-c1-0", parentId: "tool-c1", name: question, category: "step", promptIndex: 0, stepIndex: 0, messageStartIndex: 0, messageEndIndex: 1, status: "ok", startMs: 600, endMs: 600 },
+    ];
+    const transcript = [
+      { role: "user" as const, content: "Archive kestrel-7731 please" },
+      { role: "assistant" as const, content: "Archived it." },
+    ];
+
+    it("shows as an open row under the call, labelled with the question", () => {
+      render(<TraceTimeline recordedSpans={hostedSpans} transcriptMessages={transcript} />);
+      expect(screen.getByRole("button", { name: "Collapse Tool · archive_item" })).toBeTruthy();
+      const rows = screen.getAllByTestId("trace-row").map((row) => row.textContent ?? "");
+      const toolRow = rows.findIndex((text) => text.includes("Tool · archive_item"));
+      const questionRow = rows.findIndex((text) => text.includes(question));
+      expect(toolRow).toBeGreaterThanOrEqual(0);
+      expect(questionRow).toBe(toolRow + 1);
+    });
+
+    it("details the question, not the model call of its step", () => {
+      render(<TraceTimeline recordedSpans={hostedSpans} transcriptMessages={transcript} />);
+      const row = screen.getAllByTestId("trace-row").find((el) => el.textContent?.includes(question))!;
+      fireEvent.click(within(row).getByTestId("trace-row-label-button"));
+      const detail = screen.getByTestId("trace-detail-pane");
+      expect(detail.textContent).toContain(question);
+      expect(detail.textContent).not.toContain("Archive kestrel-7731 please");
+      expect(detail.textContent).not.toContain("Archived it.");
+    });
   });
 
   it("omits the error-code line when no mcpErrorCode is present", () => {

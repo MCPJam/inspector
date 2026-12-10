@@ -4,7 +4,7 @@
  * pattern, the status after `v1OnError`, and a middleware's early refusal are
  * the ones production sees.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono, type Context, type Next } from "hono";
 
 const captureMock = vi.fn();
@@ -48,7 +48,14 @@ vi.mock("../logger.js", () => ({
 import { requestLogContextMiddleware } from "../../middleware/request-log-context.js";
 import { v1Error, v1OnError } from "../../routes/v1/envelope.js";
 import { resolveSurface } from "../v1-usage-event.js";
-import { expectTelemetryFields } from "../../../shared/__tests__/explain-telemetry.js";
+import {
+  markChatSendCompleted,
+  recordChatSendIntent,
+} from "../chat-send-telemetry.js";
+import {
+  expectTelemetryFields,
+  explainTelemetry,
+} from "../../../shared/__tests__/explain-telemetry.js";
 
 /** A WorkOS user id in the shape the transport accepts as an actor. */
 const WORKER_USER = "user_01J9ZXQ4M8V2N6P3R5T7W9Y1A3";
@@ -56,6 +63,7 @@ const WORKER_USER = "user_01J9ZXQ4M8V2N6P3R5T7W9Y1A3";
 type Auth = Partial<{
   authMethod: string;
   workosUserId: string;
+  workosApiKeyId: string;
   analyticsUserId: string;
   guestId: string;
   mcpjamOrganizationId: string;
@@ -87,6 +95,15 @@ function createApp(auth: Auth) {
   v1.post("/stream", (c) =>
     c.body("data: hi\n\n", 200, { "content-type": "text/event-stream" }),
   );
+  v1.post("/chat-sessions/messages", async (c) => {
+    const input = await c.req.json();
+    recordChatSendIntent(c, input);
+    if (!input.message)
+      return v1Error(c, "VALIDATION_ERROR", "Message required");
+    if (input.hostId === "needs-input") return c.json({ status: "input" }, 202);
+    markChatSendCompleted(c, "b".repeat(32));
+    return c.json({ status: "done" });
+  });
   v1.onError((e, c) => v1OnError(e, c));
   app.route("/api/v1", v1);
   app.get("/api/web/other", (c) => c.json({ ok: true }));
@@ -258,6 +275,152 @@ describe("api_v1_request_completed", () => {
   it("uses a batching PostHog client", async () => {
     await createApp({ workosUserId: "user_1" }).request("/api/v1/built-in-tools/p/definitions");
     expect(posthogOptions.at(-1)).toMatchObject({ flushAt: 20 });
+  });
+});
+
+describe("chat-send impact telemetry", () => {
+  const org = "a".repeat(32);
+  const sessionId = "b".repeat(32);
+  const idempotencyKey = "caller-content-in-key";
+  const auth = {
+    authMethod: "workos_api_key",
+    workosUserId: WORKER_USER,
+    workosApiKeyId: "synthetic-key-id",
+    mcpjamOrganizationId: org,
+  };
+
+  beforeEach(() => {
+    hosted.value = true;
+    vi.stubEnv("CHAT_SEND_TELEMETRY_SECRET", "synthetic-test-secret-for-chat");
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function send(input: Record<string, unknown>, caller: Auth = auth) {
+    captureMock.mockClear();
+    const response = await createApp(caller).request(
+      "/api/v1/chat-sessions/messages",
+      { method: "POST", body: JSON.stringify(input) },
+    );
+    const event = captured();
+    const sample = {
+      analytics: event.event,
+      actorId: event.distinctId,
+      properties: event.properties,
+    };
+    return { response, sample, props: explainTelemetry(sample).forwarded };
+  }
+
+  it("ties a rejection and a completed response to the same intent, not to pending input", async () => {
+    const input = { sessionId, idempotencyKey };
+    const rejected = await send(input);
+    const pending = await send({
+      ...input,
+      message: "caller-private-message",
+      hostId: "needs-input",
+    });
+    const completed = await send({
+      ...input,
+      idempotencyKey: ` ${idempotencyKey} `,
+      message: "caller-private-message",
+    });
+    expect(rejected.response.status).toBe(400);
+    expect(rejected.props).toMatchObject({
+      chat_turn_phase: "continuation",
+      chat_session_ref: expect.stringMatching(/^cs1_[a-f0-9]{64}$/),
+      chat_turn_ref: expect.stringMatching(/^ct1_[a-f0-9]{64}$/),
+      chat_observed_at_ms: expect.any(Number),
+    });
+    expect(completed.props).toMatchObject({
+      chat_session_ref: rejected.props.chat_session_ref,
+      chat_turn_ref: rejected.props.chat_turn_ref,
+      chat_turn_completed: true,
+    });
+    expect(pending.props.chat_turn_ref).toBe(rejected.props.chat_turn_ref);
+    expect(pending.props).not.toHaveProperty("chat_turn_completed");
+    expect(rejected.props).not.toHaveProperty("chat_turn_completed");
+    expect(JSON.stringify(completed.sample.properties)).not.toMatch(
+      new RegExp(`${sessionId}|${idempotencyKey}|caller-private-message|synthetic-key-id`),
+    );
+  });
+
+  it("scopes session references to the organization and turn references to the key and resource", async () => {
+    const input = { sessionId, idempotencyKey };
+    const { props: base } = await send(input);
+    const { props: otherOrg } = await send(input, {
+      ...auth,
+      mcpjamOrganizationId: "c".repeat(32),
+    });
+    const { props: otherKey } = await send(input, {
+      ...auth,
+      workosApiKeyId: "other-key",
+    });
+    const { props: first } = await send({ projectId: sessionId, idempotencyKey });
+    expect(otherOrg.chat_session_ref).not.toBe(base.chat_session_ref);
+    expect(otherKey.chat_session_ref).toBe(base.chat_session_ref);
+    expect(otherOrg.chat_turn_ref).not.toBe(base.chat_turn_ref);
+    expect(otherKey.chat_turn_ref).not.toBe(base.chat_turn_ref);
+    expect(first.chat_turn_phase).toBe("first");
+    expect(first.chat_turn_ref).toEqual(expect.stringMatching(/^ct1_[a-f0-9]{64}$/));
+    expect(first.chat_turn_ref).not.toBe(base.chat_turn_ref);
+    expect(first).not.toHaveProperty("chat_session_ref");
+
+    const { props: savedFirst } = await send({
+      projectId: sessionId,
+      idempotencyKey,
+      message: "first turn",
+    });
+    expect(savedFirst).toMatchObject({
+      chat_turn_ref: first.chat_turn_ref,
+      chat_session_ref: base.chat_session_ref,
+      chat_turn_completed: true,
+    });
+  });
+
+  it("does not correlate missing secrets, invalid keys or unverified callers", async () => {
+    vi.stubEnv("CHAT_SEND_TELEMETRY_SECRET", "");
+    const noSecret = await send({ sessionId, idempotencyKey });
+    expect(noSecret.props.chat_turn_phase).toBe("continuation");
+    expect(noSecret.props).not.toHaveProperty("chat_turn_ref");
+    expect(noSecret.props).not.toHaveProperty("chat_session_ref");
+
+    vi.stubEnv("CHAT_SEND_TELEMETRY_SECRET", "synthetic-test-secret-for-chat");
+    const noKey = await send({ sessionId, idempotencyKey: " " });
+    expect(noKey.props).not.toHaveProperty("chat_turn_ref");
+    expect(noKey.props).toHaveProperty("chat_session_ref");
+    const unverified = await send(
+      { sessionId, idempotencyKey },
+      { ...auth, authMethod: "authkit_jwt" },
+    );
+    expect(unverified.props).not.toHaveProperty("chat_turn_phase");
+    expect(unverified.props).not.toHaveProperty("chat_turn_ref");
+    const invalidSession = await send({ sessionId: "invalid-id", idempotencyKey });
+    expect(invalidSession.props).not.toHaveProperty("chat_session_ref");
+    expect(invalidSession.props).not.toHaveProperty("chat_turn_ref");
+  });
+
+  it("drops chat fields on other operations and rejects raw IDs and false completions", async () => {
+    const { sample } = await send({ sessionId, idempotencyKey });
+    const wrongRoute = explainTelemetry({
+      ...sample,
+      properties: { ...sample.properties, operation: "POST /api/v1/projects" },
+    }).forwarded;
+    expect(
+      Object.keys(wrongRoute).filter((key) => key.startsWith("chat_")),
+    ).toEqual([]);
+
+    const invalid = explainTelemetry({
+      ...sample,
+      properties: {
+        ...sample.properties,
+        chat_session_ref: sessionId,
+        chat_turn_ref: idempotencyKey,
+        chat_turn_completed: true,
+      },
+    }).forwarded;
+    expect(invalid).not.toHaveProperty("chat_session_ref");
+    expect(invalid).not.toHaveProperty("chat_turn_ref");
+    expect(invalid).not.toHaveProperty("chat_turn_completed");
   });
 });
 

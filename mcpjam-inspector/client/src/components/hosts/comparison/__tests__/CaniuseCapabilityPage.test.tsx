@@ -113,6 +113,15 @@ describe("CaniuseCapabilityPage", () => {
     expect(within(unsupported).getByRole("img", { name: /^Cursor\./ })).toBeVisible();
   });
 
+  it("identifies the standard protocol share as All versions", () => {
+    renderCapability("supported-protocol-versions");
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+
+    expect(screen.getByRole("img", { name: /Protocol versions · All versions/ })).toBeVisible();
+    const x = screen.getByRole<HTMLAnchorElement>("link", { name: "Post to X" });
+    expect(new URL(x.href).searchParams.get("url")).toBe("https://caniuse.dev/capabilities/supported-protocol-versions");
+  });
+
   it("shows Tasks without claiming any published results", () => {
     renderCapability("mcp-tasks");
     expect(

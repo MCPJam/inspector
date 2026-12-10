@@ -19,7 +19,10 @@ const {
   mintXaaMock: vi.fn(),
 }));
 
-vi.mock("../../../utils/mcp-backpressure.js", () => ({ hostedMcpBackpressureFetch: admissionMock }));
+vi.mock("../../../utils/mcp-backpressure.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/mcp-backpressure.js")>()),
+  hostedMcpBackpressureFetch: admissionMock,
+}));
 
 // The authorization-server round trip belongs to local-oauth-refresh's own
 // tests; here it is mocked so these are about the connect path.
@@ -58,7 +61,7 @@ import {
 } from "../auth.js";
 import { ErrorCode, WebRouteError } from "../errors.js";
 import { SAVED_ACCOUNT_UNAVAILABLE } from "../../../utils/oauth-account-sets.js";
-import { parseChallengeHeader } from "@mcpjam/sdk";
+import { parseChallengeHeader, XAA_MCP_EXTENSION } from "@mcpjam/sdk";
 import { __resetPrivateAuthorizationServerMaterialCacheForTests } from "../../../utils/hosted-oauth-refresh.js";
 import { buildHostConnectionPins } from "../../../services/host-connection-pins.js";
 
@@ -86,6 +89,55 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
+  it("prevents a traffic-limited Swarm from connecting over legacy SSE", async () => {
+    const manager = async (httpVariant?: "sse") => {
+      global.fetch = vi.fn(async () =>
+        Response.json({
+          results: {
+            "server-1": {
+              ok: true,
+              role: "member",
+              accessLevel: "project_member",
+              permissions: { chatOnly: false },
+              serverConfig: {
+                transportType: "http",
+                url: "https://fixture.example/sse",
+                httpVariant,
+              },
+            },
+          },
+        }),
+      );
+      return createAuthorizedManager(
+        {}, "bearer", "project", ["server-1"], 1000, undefined, undefined,
+        {
+          lazyConnect: true,
+          swarmMcpTraffic: {
+            swarmRunId: "swarm-run",
+            swarmGeneration: 3,
+            requestsPerMinute: 6,
+          },
+        },
+      );
+    };
+    await expect(manager("sse")).rejects.toThrow("require Streamable HTTP");
+    const result = await manager();
+    // Sixteen slots at six per minute: waiting never eats the 1s call timeout.
+    expect(admissionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        swarmRunId: "swarm-run",
+        swarmGeneration: 3,
+        queueBudgetMs: 160_000,
+      }),
+    );
+    expect(result.authorizedServerConfigs?.["server-1"]).toMatchObject({
+      preferSSE: false,
+      disableSseFallback: true,
+      timeout: 1000,
+      admissionWaitMs: 160_000,
+    });
+  });
+
   it.each([false, true])("marks headers as reproducible only when the effective OAuth token is stored (stored=%s)", async stored => {
     global.fetch = vi.fn(async () => Response.json({results: {"server-1": {
       ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},
@@ -152,6 +204,70 @@ describe("web auth manager batching", () => {
     } else {
       process.env.CONVEX_HTTP_URL = originalConvexHttpUrl;
     }
+  });
+
+  it("preserves XAA augmentation when installing modern elicitation capabilities", async () => {
+    global.fetch = vi.fn(async () =>
+      Response.json({
+        results: {
+          "server-1": {
+            ok: true,
+            role: "member",
+            accessLevel: "project_member",
+            permissions: { chatOnly: false },
+            serverConfig: {
+              transportType: "http",
+              url: "https://fixture.example/mcp",
+              authMethod: "none",
+            },
+          },
+        },
+      }),
+    ) as typeof fetch;
+    mcpClientManagerMock.mockImplementationOnce(function () {
+      return {
+        disconnectAllServers: disconnectAllServersMock,
+        setMrtrInputCollector: vi.fn(),
+      };
+    });
+
+    const declaredCapabilities = {
+      extensions: { "vendor.example/claim": { enabled: true } },
+      elicitation: { form: {} },
+    };
+    await createAuthorizedManager(
+      {},
+      "bearer",
+      "project-1",
+      ["server-1"],
+      10_000,
+      undefined,
+      declaredCapabilities,
+      {
+        lazyConnect: true,
+        xaaPolicy: { idp: "mcpjam" },
+        xaaIssuer: "https://issuer.example",
+        markMrtrUnsupportedWithoutCollector: true,
+        mrtrInputCollectorForServer: () => async () => ({}),
+        modernClientCapabilitiesForServer: () => ({
+          extensions: { "vendor.example/claim": { enabled: true } },
+          elicitation: { form: {}, url: {} },
+        }),
+      },
+    );
+
+    const config = mcpClientManagerMock.mock.calls.at(-1)?.[0]?.["server-1"];
+    expect(config.clientCapabilities?.extensions).toMatchObject({
+      [XAA_MCP_EXTENSION]: {},
+      "vendor.example/claim": { enabled: true },
+    });
+    expect(config.modernClientCapabilities).toMatchObject({
+      extensions: {
+        [XAA_MCP_EXTENSION]: {},
+        "vendor.example/claim": { enabled: true },
+      },
+      elicitation: { form: {}, url: {} },
+    });
   });
 
   it.each([true, false])(
