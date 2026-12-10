@@ -41,6 +41,7 @@ const SUMMARY = {
   stepStartedAt: 1,
   stepAttempt: 0,
   failure: null,
+  latestVersion: null,
   createdBy: "user-1",
   createdAt: 1,
   updatedAt: 1,
@@ -52,6 +53,9 @@ const REPORT: PlatformReport = {
   approvals: [],
   cancellation: null,
   inventory: null,
+  coverageSpend: null,
+  waitingFor: null,
+  runsSettledAt: null,
   selection: null,
   launch: null,
   endRevisionId: null,
@@ -192,6 +196,35 @@ describe("report operations", () => {
     ]);
   });
 
+  it("get_report returns coverage sources, spend and the outstanding run work", async () => {
+    const running: PlatformReport = {
+      ...REPORT,
+      step: "running",
+      sources: [
+        {
+          sourceId: "source-1",
+          url: "https://acme-notes.example/help",
+          title: "Help",
+          status: "read",
+          origin: "website",
+          readAt: 2,
+        },
+      ],
+      coverageSpend: { searches: 1, pageReads: 1, costUsd: 0.02 },
+      waitingFor: ["judge", "analysis"],
+      runsSettledAt: 3,
+      latestVersion: 1,
+    };
+    const { client } = clientWith({
+      [`GET ${BASE}/reports/report-1`]: running,
+    });
+    const result = await getReportOperation.execute(
+      { report: "report-1" },
+      ctx(client)
+    );
+    expect(result.report).toEqual(running);
+  });
+
   it("continue_report sends the step, the action and that checkpoint's edits", async () => {
     const { client, requests } = clientWith({
       [`POST ${BASE}/reports/report-1/continue`]: REPORT,
@@ -217,6 +250,43 @@ describe("report operations", () => {
       },
     ]);
     expect(result.report).toEqual(REPORT);
+  });
+
+  it("continue_report accepts project hosts or environments, exactly one", async () => {
+    const answer = {
+      report: "report-1",
+      step: "goals_review",
+      action: "approve",
+    } as const;
+    const settings = {
+      goalIds: ["goal-1"],
+      sessionsPerGoal: 1,
+      testAccount: true,
+    };
+    const { client, requests } = clientWith({
+      [`POST ${BASE}/reports/report-1/continue`]: REPORT,
+    });
+    const goals = { ...settings, hostIds: ["host-1"] };
+    const input = continueReportOperation.inputSchema.parse({
+      ...answer,
+      goals,
+    });
+    await continueReportOperation.execute(input, ctx(client));
+    expect(requests[0]?.body).toMatchObject({
+      goals: { ...goals, personaIds: [] },
+    });
+    for (const selectors of [
+      {},
+      { hostIds: [] },
+      { hostIds: ["host-1"], environmentIds: ["env-1"] },
+    ]) {
+      expect(
+        continueReportOperation.inputSchema.safeParse({
+          ...answer,
+          goals: { ...settings, ...selectors },
+        }).success
+      ).toBe(false);
+    }
   });
 
   const DRAFT: PlatformReportDraft = {

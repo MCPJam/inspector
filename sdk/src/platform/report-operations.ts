@@ -33,6 +33,7 @@ import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
 import type {
   PlatformReport,
+  PlatformReportClients,
   PlatformReportPdf,
   PlatformReportSummary,
 } from "./report-types.js";
@@ -157,6 +158,19 @@ const draftInput = z.object({
     ),
 });
 
+const reportClients = z.array(text).min(1).max(10);
+const chooseReportClients =
+  "Choose clients with either environmentIds or hostIds, exactly one of the two.";
+
+function hasOneClientSelection(clients: {
+  environmentIds?: string[];
+  hostIds?: string[];
+}): clients is PlatformReportClients {
+  return (
+    (clients.environmentIds !== undefined) !== (clients.hostIds !== undefined)
+  );
+}
+
 const goalsInput = z
   .object({
     personaIds: z
@@ -177,12 +191,15 @@ const goalsInput = z
       .describe(
         "Drafted personas and goals to save and run: send get_report's proposals.drafts back as returned, edited or not, leaving out the ones to drop."
       ),
-    environmentIds: z
-      .array(text)
-      .min(1)
-      .max(10)
+    environmentIds: reportClients
+      .optional()
       .describe(
-        "The clients: 1 to 10 environments, each including the report's server."
+        "Choose 1 to 10 environments that include the report's server. Omit hostIds."
+      ),
+    hostIds: reportClients
+      .optional()
+      .describe(
+        "Choose 1 to 10 project hosts. Each evaluates only the report's server. Omit environmentIds."
       ),
     sessionsPerGoal: z
       .number()
@@ -199,6 +216,7 @@ const goalsInput = z
         "Whether the account connected to the server is a test account. Sessions create prefixed records in it either way."
       ),
   })
+  .refine(hasOneClientSelection, chooseReportClients)
   .refine(({ goalIds, drafts = [] }) => {
     const goals = goalIds.length + drafts.length;
     return goals >= 1 && goals <= MAX_GOALS;
@@ -401,6 +419,8 @@ export const continueReportOperation: PlatformOperation<
     checkContinue(input);
     const { project } = await resolveProjectOrThrow(context, input.project);
     const { step, action, version, inventory, goals, review } = input;
+    if (goals && !hasOneClientSelection(goals))
+      throw operationInputError(chooseReportClients);
     const updated = await context.client.continueReport(
       {
         projectId: project.id,
