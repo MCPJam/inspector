@@ -1,9 +1,14 @@
-import { useState } from "react";
-import { Input } from "@mcpjam/design-system/input";
 import { ScrollArea } from "@mcpjam/design-system/scroll-area";
 import type { SwarmSessionRunGroup } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
-import { formatSwarmAbsoluteTime } from "./journey-run-format";
+import { JourneyHostLogoMark } from "./journey-host-logo";
+import { openingMessagePreview } from "./swarm-session-conversation-row";
+import { SwarmPersonaPill, type SwarmPersonaIdentity } from "./swarm-persona-pill";
+
+const runDate = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 
 export function swarmSessionRunLabel(
   group: SwarmSessionRunGroup,
@@ -11,12 +16,61 @@ export function swarmSessionRunLabel(
   goalLabels?: ReadonlyMap<string, string>,
 ) {
   if (!group.runId) return "Ungrouped sessions";
+  for (const row of group.rows) {
+    const goal = (row.journeyRefId && goalLabels?.get(row.journeyRefId))
+      || row.conversation?.goal.trim();
+    if (goal) return goal;
+  }
+  return runLabels?.get(group.runId)
+    || group.rows.map(openingMessagePreview).find(Boolean)
+    || "Swarm run";
+}
+
+export function SwarmSessionRunSummary({
+  group,
+  personas,
+  hostNames,
+}: {
+  group: SwarmSessionRunGroup;
+  personas: readonly SwarmPersonaIdentity[];
+  hostNames: ReadonlyMap<string, string>;
+}) {
   const row = group.rows[0];
+  const persona = personas.find((item) => item._id === row?.personaRefId);
+  const personaName = persona?.name ?? row?.personaLabel ?? row?.visitorDisplayName;
+  const clients = new Map<string, { label: string; hostStyle?: string }>();
+  for (const session of group.rows) {
+    const label = session.conversation?.clientName || hostNames.get(session.hostId);
+    if (label) clients.set(label, { label, hostStyle: session.conversation?.hostStyle });
+  }
+  const clientNames = [...clients.keys()].join(", ");
+
   return (
-    runLabels?.get(group.runId) ||
-    row?.conversation?.goal.trim() ||
-    (row?.journeyRefId && goalLabels?.get(row.journeyRefId)) ||
-    `Run ${group.runId.slice(-6)}`
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      {group.runId && personaName && <SwarmPersonaPill name={personaName} persona={persona} />}
+      <span>{group.rows.length} {group.rows.length === 1 ? "conversation" : "conversations"}</span>
+      {clients.size > 0 && (
+        <span
+          role="img"
+          aria-label={clientNames}
+          title={clientNames}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-background px-1.5 py-0.5"
+        >
+          {[...clients.values()].slice(0, 3).map(({ label, hostStyle }) => (
+            <JourneyHostLogoMark key={label} label={label} hostStyle={hostStyle} />
+          ))}
+          {clients.size > 3 && <span>+{clients.size - 3}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function SwarmSessionRunTime({ timestamp }: { timestamp: number }) {
+  return (
+    <time className="text-xs text-muted-foreground" dateTime={new Date(timestamp).toISOString()}>
+      {runDate.format(timestamp)}
+    </time>
   );
 }
 
@@ -24,37 +78,24 @@ export function SwarmSessionsRunHistory({
   groups,
   activeGroup,
   labelFor,
+  personas,
+  hostNames,
   onSelect,
 }: {
   groups: SwarmSessionRunGroup[];
   activeGroup?: SwarmSessionRunGroup;
   labelFor: (group: SwarmSessionRunGroup) => string;
+  personas: readonly SwarmPersonaIdentity[];
+  hostNames: ReadonlyMap<string, string>;
   onSelect: (group: SwarmSessionRunGroup) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const search = query.trim().toLowerCase();
-  const results = groups.filter((group) =>
-    labelFor(group).toLowerCase().includes(search),
-  );
-
   return (
     <aside aria-label="Run history" className="flex h-full min-h-0 flex-col bg-card">
-      <div className="space-y-2 border-b px-4 py-3">
+      <div className="border-b px-4 py-3">
         <h2 className="text-sm font-semibold">Run history</h2>
-        <Input
-          aria-label="Search loaded runs"
-          placeholder="Search loaded runs"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
       </div>
       <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
-        {results.length === 0 && (
-          <p className="p-4 text-sm text-muted-foreground">
-            {search ? "No matching runs" : "No runs with sessions"}
-          </p>
-        )}
-        {results.map((group) => {
+        {groups.map((group) => {
           const selected = group === activeGroup;
           return (
             <button
@@ -63,7 +104,7 @@ export function SwarmSessionsRunHistory({
               aria-pressed={selected}
               onClick={() => onSelect(group)}
               className={cn(
-                "flex w-full min-w-0 flex-col gap-1 border-b border-l-2 px-4 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                "flex w-full min-w-0 flex-col items-start gap-1.5 border-b border-l-2 px-4 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                 selected
                   ? "border-l-primary bg-muted"
                   : "border-l-transparent hover:bg-muted/50",
@@ -72,9 +113,8 @@ export function SwarmSessionsRunHistory({
               <span className="line-clamp-2 text-sm font-medium break-words">
                 {labelFor(group)}
               </span>
-              <span className="text-xs text-muted-foreground">
-                {formatSwarmAbsoluteTime(group.latestActivityAt)}
-              </span>
+              <SwarmSessionRunTime timestamp={group.latestActivityAt} />
+              <SwarmSessionRunSummary group={group} personas={personas} hostNames={hostNames} />
             </button>
           );
         })}

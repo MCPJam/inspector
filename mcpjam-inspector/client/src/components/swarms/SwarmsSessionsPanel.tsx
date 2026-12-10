@@ -5,8 +5,9 @@ import {
   type PaginationOptions,
   type PaginationResult,
 } from "convex/server";
-import { ArrowLeft, MessageSquare } from "lucide-react";
+import { ArrowLeft, MessageSquare, Search } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { Input } from "@mcpjam/design-system/input";
 import { ScrollArea } from "@mcpjam/design-system/scroll-area";
 import {
   Select,
@@ -38,7 +39,12 @@ import {
 import { buildSwarmPath } from "@/lib/app-navigation";
 import type { ProjectLinkTarget } from "@/components/sharing/project-link-share";
 import { SwarmSessionConversationRow } from "./swarm-session-conversation-row";
-import { SwarmSessionsRunHistory, swarmSessionRunLabel } from "./swarm-sessions-run-history";
+import {
+  SwarmSessionRunSummary,
+  SwarmSessionRunTime,
+  SwarmSessionsRunHistory,
+  swarmSessionRunLabel,
+} from "./swarm-sessions-run-history";
 import type { SwarmPersonaIdentity } from "./swarm-persona-pill";
 import { cn } from "@/lib/utils";
 
@@ -128,19 +134,24 @@ export function SwarmsSessionsPanel({
   );
 
   const [groupBy, setGroupBy] = useState<SessionsGroupBy>("run");
+  const [runSearch, setRunSearch] = useState("");
   const [hostFilter, setHostFilter] = useState<string | null>(null);
+  const hostNames = useMemo(
+    () => new Map(hosts.map(({ hostId, name }) => [hostId, name])),
+    [hosts],
+  );
   const hostOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const r of allRows) {
       if (r.hostId && !seen.has(r.hostId)) {
         seen.set(
           r.hostId,
-          hosts.find((h) => h.hostId === r.hostId)?.name ?? r.hostId.slice(0, 8)
+          r.conversation?.clientName || hostNames.get(r.hostId) || "Unknown client"
         );
       }
     }
     return Array.from(seen, ([hostId, name]) => ({ hostId, name }));
-  }, [allRows, hosts]);
+  }, [allRows, hostNames]);
   const rows = useMemo(
     () =>
       hostFilter ? allRows.filter((r) => r.hostId === hostFilter) : allRows,
@@ -179,6 +190,7 @@ export function SwarmsSessionsPanel({
     prevInitialThreadRef.current = initialThreadId;
     appliedInitialRef.current = false;
     // Re-resolve each URL target against this run's rows before opening it.
+    setRunSearch("");
     setSelectedThreadId(null);
   }
   useEffect(() => {
@@ -227,14 +239,18 @@ export function SwarmsSessionsPanel({
   const runGroups = useMemo(() => groupSwarmSessionsByRun(rows), [rows]);
   const goalGroups = useMemo(() => groupSwarmSessionsByGoal(rows), [rows]);
   const byRun = groupBy === "run";
+  const labelForRun = (group: (typeof runGroups)[number]) =>
+    swarmSessionRunLabel(group, runLabels, goalLabels);
+  const search = runSearch.trim().toLowerCase();
+  const visibleRuns = search
+    ? runGroups.filter((group) => labelForRun(group).toLowerCase().includes(search))
+    : runGroups;
   const activeRun =
-    runGroups.find((group) => group.runId === selectedRunId) ?? runGroups[0];
+    visibleRuns.find((group) => group.runId === selectedRunId) ?? visibleRuns[0];
   const activeRunMetricIds = useMemo(
     () => (activeRun?.runId ? [activeRun.runId] : undefined),
     [activeRun?.runId],
   );
-  const labelForRun = (group: (typeof runGroups)[number]) =>
-    swarmSessionRunLabel(group, runLabels, goalLabels);
   const canLoadMore =
     status === "CanLoadMore" || status === "LoadingMore";
   const isGrouped = groupBy === "run" || groupBy === "goal";
@@ -243,17 +259,15 @@ export function SwarmsSessionsPanel({
     (rows.length === 0 &&
       (status === "LoadingMore" || (canLoadMore && autoPagingAllowed)));
 
-  const selectedRow = useMemo(
-    () => rows.find((r) => r.id === selectedThreadId) ?? null,
-    [rows, selectedThreadId]
-  );
+  const selectedRow = (byRun ? activeRun?.rows : rows)
+    ?.find((row) => row.id === selectedThreadId);
 
   const renderRow = (row: JourneySessionRow) => (
     <SwarmSessionConversationRow
       key={row.id}
       row={row}
       goalLabel={row.journeyRefId ? goalLabels?.get(row.journeyRefId) : undefined}
-      hostName={hosts.find((host) => host.hostId === row.hostId)?.name}
+      hostName={hostNames.get(row.hostId)}
       persona={personas.find((persona) => persona._id === row.personaRefId)}
       selected={row.id === selectedThreadId}
       onSelect={() => {
@@ -297,23 +311,36 @@ export function SwarmsSessionsPanel({
       className="flex h-full min-h-0 flex-col"
       data-testid="swarms-sessions-panel"
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-3">
-        <div className="mr-auto text-sm font-semibold text-card-foreground">
-          {listCountLabel ??
-            (groupBy === "goal" ? (
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-5">
+        {byRun ? (
+          <div className="relative min-w-40 flex-[1_1_12rem]">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              aria-label="Search loaded runs"
+              placeholder="Search runs"
+              value={runSearch}
+              onChange={(event) => {
+                setRunSearch(event.target.value);
+                setSelectedThreadId(null);
+              }}
+              className="h-9 bg-card pl-9"
+            />
+          </div>
+        ) : (
+          <div className="mr-auto text-sm font-semibold text-card-foreground">
+            {listCountLabel ?? (
               <SwarmSessionsGroupCount
                 groups={goalGroups}
                 canLoadMore={canLoadMore}
                 unit="goal"
               />
-            ) : (
-              <SwarmSessionsGroupCount
-                groups={runGroups}
-                canLoadMore={canLoadMore}
-                unit="run"
-              />
-            ))}
-        </div>
+            )}
+          </div>
+        )}
         <Select
           value={groupBy}
           onValueChange={(value) => {
@@ -402,6 +429,9 @@ export function SwarmsSessionsPanel({
           </Button>
         ) : null}
       </div>
+      {byRun && isLoadingSessions && (
+        <span className="sr-only" role="status">Loading sessions…</span>
+      )}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <div
           className={cn(
@@ -413,9 +443,11 @@ export function SwarmsSessionsPanel({
             <SwarmSessionListSkeleton grouped={isGrouped} />
           ) : byRun ? (
             <SwarmSessionsRunHistory
-              groups={runGroups}
+              groups={visibleRuns}
               activeGroup={activeRun}
               labelFor={labelForRun}
+              personas={personas}
+              hostNames={hostNames}
               onSelect={(group) => {
                 setSelectedRunId(group.runId);
                 setSelectedThreadId(null);
@@ -435,9 +467,13 @@ export function SwarmsSessionsPanel({
         </div>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {byRun && activeRun && !isLoadingSessions && (
-            <h2 className="shrink-0 px-4 pt-3 pb-2 text-base font-semibold break-words">
-              {labelForRun(activeRun)}
-            </h2>
+            <header className="shrink-0 space-y-2 border-b px-4 py-3 sm:px-5">
+              <SwarmSessionRunTime timestamp={activeRun.latestActivityAt} />
+              <h2 className="line-clamp-2 max-w-[68ch] break-words text-lg leading-snug font-semibold tracking-tight">
+                {labelForRun(activeRun)}
+              </h2>
+              <SwarmSessionRunSummary group={activeRun} personas={personas} hostNames={hostNames} />
+            </header>
           )}
           {(!byRun || activeRun?.runId) && (
             <ErrorBoundary fallback={null}>
@@ -486,9 +522,11 @@ export function SwarmsSessionsPanel({
                   <div className="text-center">
                     <MessageSquare className="mx-auto mb-2 h-8 w-8 text-muted-foreground/50" />
                     <p className="text-sm text-muted-foreground">
-                      {rows.length === 0
-                        ? emptyListCopy
-                        : "Select a conversation to view"}
+                      {byRun && search && rows.length > 0
+                        ? "No loaded runs match your search"
+                        : rows.length === 0
+                          ? emptyListCopy
+                          : "Select a conversation to view"}
                     </p>
                     {!filtered && rows.length === 0 ? (
                       <p className="mt-1 text-xs text-muted-foreground/70">

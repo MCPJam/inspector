@@ -467,7 +467,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(screen.queryByText("Loading sessions…")).toBeNull();
 
     rerender(panel("run-1"));
-    expect(screen.getByText("hello")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Conversations" })).getByText("hello")).toBeInTheDocument();
   });
 
   it("shows selected-run metrics on the top-level Sessions tab", () => {
@@ -493,11 +493,20 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     ).toBeInTheDocument();
     expect(within(panel).getByText(/14 sessions in scope/i)).toBeInTheDocument();
     expect(within(panel).queryByText(/653 sessions in scope/i)).toBeNull();
-    expect(within(panel).getByText("hello")).toBeInTheDocument();
-    expect(within(panel).queryByText("another opening message")).toBeNull();
-    fireEvent.click(within(panel).getByRole("button", { name: /Review the other run/ }));
-    expect(within(panel).queryByText("hello")).toBeNull();
-    expect(within(panel).getByText("another opening message")).toBeInTheDocument();
+    const history = within(panel).getByRole("complementary", { name: "Run history" });
+    const conversations = () => within(panel).getByRole("region", { name: "Conversations" });
+    expect(within(history).getByRole("button", { name: /hello/i })).toHaveAttribute("aria-pressed", "true");
+    expect(within(conversations()).getByText("hello")).toBeInTheDocument();
+    expect(within(conversations()).queryByText("another opening message")).toBeNull();
+
+    const search = within(panel).getByRole("searchbox", { name: "Search loaded runs" });
+    fireEvent.change(search, { target: { value: "Review the other run" } });
+    expect(within(history).queryByRole("button", { name: /hello/i })).toBeNull();
+    expect(within(history).getByRole("button", { name: /Review the other run/ })).toHaveAttribute("aria-pressed", "true");
+    expect(within(conversations()).getByText("another opening message")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "Nothing matches" } });
+    expect(within(panel).getByText("No loaded runs match your search")).toBeInTheDocument();
+    expect(within(panel).queryByRole("region", { name: "Conversations" })).toBeNull();
   });
 
   it("opens the specific run named in a run-only deep link", async () => {
@@ -688,7 +697,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
     ).toHaveTextContent("All personas");
 
     // The opening message leads the conversation row.
-    fireEvent.click(within(panel).getByText("hello"));
+    fireEvent.click(within(within(panel).getByRole("region", { name: "Conversations" })).getByText("hello"));
 
     const viewer = await screen.findByTestId("viewer");
     expect(viewer.getAttribute("data-thread-id")).toBe("thread-xyz");
@@ -700,7 +709,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
       "true",
     );
     fireEvent.click(screen.getByRole("button", { name: "Back to conversations" }));
-    expect(within(panel).getByText("hello")).toBeInTheDocument();
+    expect(within(within(panel).getByRole("region", { name: "Conversations" })).getByText("hello")).toBeInTheDocument();
     expect(screen.queryByTestId("viewer")).toBeNull();
   });
 
@@ -711,15 +720,16 @@ describe("SwarmsTab — top-level Journeys view", () => {
 
     // Both hosts' sessions are listed before filtering.
     const panel = await screen.findByTestId("swarms-sessions-panel");
-    expect(within(panel).getByText("hello")).toBeInTheDocument();
-    expect(within(panel).getByText("hola")).toBeInTheDocument();
+    const conversations = () => within(panel).getByRole("region", { name: "Conversations" });
+    expect(within(conversations()).getByText("hello")).toBeInTheDocument();
+    expect(within(conversations()).getByText("hola")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("swarms-sessions-host-filter"));
     fireEvent.click(await screen.findByRole("option", { name: "Host Two" }));
 
     await waitFor(() => {
-      expect(within(panel).queryByText("hello")).toBeNull();
-      expect(within(panel).getByText("hola")).toBeInTheDocument();
+      expect(within(conversations()).queryByText("hello")).toBeNull();
+      expect(within(conversations()).getByText("hola")).toBeInTheDocument();
     });
 
     // Client filtering is client-side: still the project-level query, no new
@@ -735,7 +745,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
     fireEvent.click(screen.getByTestId("swarms-sessions-host-filter"));
     fireEvent.click(await screen.findByRole("option", { name: "All clients" }));
     await waitFor(() => {
-      expect(within(panel).getByText("hello")).toBeInTheDocument();
+      expect(within(conversations()).getByText("hello")).toBeInTheDocument();
     });
   });
 
@@ -754,7 +764,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
     });
 
     const history = screen.getByRole("complementary", { name: "Run history" });
-    fireEvent.change(within(history).getByRole("textbox", { name: "Search loaded runs" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search loaded runs" }), {
       target: { value: "Order support" },
     });
     expect(within(history).getByRole("button", { name: /Order support/ })).toBeVisible();
