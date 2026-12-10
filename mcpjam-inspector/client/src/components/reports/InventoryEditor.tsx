@@ -177,7 +177,7 @@ function AddFeatureForm({
       link: url
         ? undefined
         : link.trim()
-          ? "Enter a web address, such as https://example.com/help."
+          ? "Enter a source link, such as https://example.com/help."
           : "Add a link to a page that describes the feature.",
     };
     setErrors(next);
