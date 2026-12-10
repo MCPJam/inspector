@@ -44,7 +44,7 @@ A secret from an LLM provider (OpenAI, Anthropic, Google, xAI, Groq, Mistral, ..
 
 You don't need one to run inspector probes (Tools, Resources, Prompts, OAuth Debugger, conformance); those only talk to MCP servers.
 
-## Playground BYOK — per-server MCP bearer token (not an MCPJam key)
+## Playground BYOK (not an MCPJam key)
 
 A per-server bearer token for an HTTP MCP server that requires `Authorization: Bearer ...` (distinct from **LLM provider keys** added under **Settings → LLM Providers**, which credit-refusal docs also refer to as BYOK for Playground chat). MCPJam forwards this bearer token to that one server only; it never authenticates you to MCPJam.
 
