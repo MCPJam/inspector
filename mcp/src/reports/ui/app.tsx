@@ -5,10 +5,11 @@ import type { PlatformReport } from "@mcpjam/sdk/platform";
 import { callReport, publishFindingTools } from "./bridge.js";
 import "@mcpjam/design-system/tokens.css";
 import "./style.css";
+import { LibrarySearch } from "./library-search.js";
 
 type Row = Pick<PlatformReport, "projectId" | "reportId" | "productName" | "step" | "latestVersion">;
 type Location = { view?: "status" | "workspace" | "library"; report?: Row; version?: number | null;
-  projects?: { id: string; name: string }[]; projectId?: string; reports?: Row[] };
+  projects?: { id: string; name: string }[]; projectId?: string; query?: string; nextCursor?: string | null; reports?: Row[] };
 const info = { name: "MCPJam Reports", version: "1.0.0" };
 const capabilities = { experimental: {}, availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[] };
 export function ReportsApp() {
@@ -48,13 +49,18 @@ export function ReportsApp() {
     return () => { alive = false; };
   }, [app, location.view, row, location.version, refresh]);
   useEffect(() => { setWebError(""); return report ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick]);
-  async function openProject(projectId: string) {
+  async function openProject(projectId: string, query = "", cursor?: string) {
     if (!app) return;
     const id = ++generation.current;
     setError(""); setBusy(true);
     try {
-      const result = await callReport<{ reports: Row[] }>(app, "search_reports", { projectId });
-      if (id === generation.current) setLocation({ view: "library", projectId, reports: result.reports });
+      const result = await callReport<{ reports: Row[]; nextCursor?: string | null }>(app, "search_reports",
+        { projectId, ...(query ? {query} : {}), ...(cursor ? {cursor} : {}) });
+      if (id === generation.current) setLocation(previous => {
+        const prior = cursor && previous.projectId === projectId && previous.query === query ? previous.reports ?? [] : [];
+        const rows = new Map([...prior, ...result.reports].map(r => [r.reportId, r]));
+        return { view:"library", projects:previous.projects, projectId, query, reports:[...rows.values()], nextCursor:result.nextCursor };
+      });
     } catch (e) { if (id === generation.current) setError(e instanceof Error ? e.message : "Try opening the project again."); }
     finally { if (id === generation.current) setBusy(false); }
   }
@@ -73,12 +79,19 @@ export function ReportsApp() {
     {(error || connectionError) && <p role="alert">{error || connectionError?.message}</p>}
     {busy && <p role="status">Loading report…</p>}
     {location.view === "status" && row && <><p>{row.step.replaceAll("_", " ")}</p><button onClick={expand}>Open full report</button></>}
-    {location.projects?.map(p => <button key={p.id} onClick={() => openProject(p.id)}>{p.name}</button>)}
-    {location.projects?.length === 0 && <p>You don’t have access to a project yet.</p>}
-    {location.reports?.map(r => <button key={r.reportId} onClick={() => setLocation({ view: "workspace", report: r })}>
-      {r.productName} <small>{r.step.replaceAll("_", " ")}</small></button>)}
-    {location.reports?.length === 0 && <p>No reports in this project yet.</p>}
-    {location.view === "workspace" && row && <div className="report-buttons"><button onClick={() => void openProject(row.projectId)}>Back to reports</button><button onClick={() => setRefresh(n => n + 1)}>Refresh report</button></div>}
+    {location.view === "library" && <>
+      {location.projects?.map(p => <button key={p.id} onClick={() => void openProject(p.id)}>{p.name}</button>)}
+      {location.projects?.length === 0 && <p>You don’t have access to a project yet.</p>}
+      {location.projectId && <LibrarySearch key={location.projectId} query={location.query ?? ""} busy={busy}
+        onSearch={query => void openProject(location.projectId ?? "", query)}
+        onMore={location.nextCursor ? () => void openProject(location.projectId ?? "", location.query, location.nextCursor ?? undefined) : undefined}>
+        {location.reports?.map(r => <button key={r.reportId} onClick={() => {
+          generation.current++; setError(""); setBusy(false); setLocation(previous => ({ ...previous, view:"workspace", report:r, version:undefined }));
+        }}>{r.productName} <small>{r.step.replaceAll("_", " ")}</small></button>)}
+        {location.reports?.length === 0 && <p>{location.query ? "No matching reports on this page." : "No reports in this project yet."}</p>}
+      </LibrarySearch>}
+    </>}
+    {location.view === "workspace" && row && <div className="report-buttons"><button onClick={() => void openProject(row.projectId, location.projectId === row.projectId ? location.query : undefined)}>Back to reports</button><button onClick={() => setRefresh(n => n + 1)}>Refresh report</button></div>}
     {report && <><p>{report.step.replaceAll("_", " ")}{report.documentVersion && ` · Version ${report.documentVersion}`}</p>
       {report.document && <section aria-label="Findings"><h2>Findings</h2>
         {report.document.findings.map(f => <button aria-pressed={findingId === f.id} key={f.id} onClick={() => pick(f.id)}>{f.title}</button>)}
