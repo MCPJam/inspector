@@ -132,6 +132,16 @@ describe("buildMrtrChatResumeBody", () => {
 });
 
 describe("createMrtrResumeOutcomes", () => {
+  it("fails a completed round whose call returned an MCP error result", async () => {
+    const outcomes = createMrtrResumeOutcomes();
+    const failed = outcomes.track("call-1", () => new Promise<void>(() => {}));
+    outcomes.settle("call-1", { outcome: "completed", toolError: true });
+    await expect(failed).resolves.toBeInstanceOf(Error);
+    const applied = outcomes.track("call-1", () => new Promise<void>(() => {}));
+    outcomes.settle("call-1", { outcome: "completed" });
+    await expect(applied).resolves.toBeUndefined();
+  });
+
   it("leaves the next round on the same tool call pending when the earlier turn ends", async () => {
     const outcomes = createMrtrResumeOutcomes();
     let endFirst!: () => void;

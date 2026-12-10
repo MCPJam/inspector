@@ -359,7 +359,7 @@ function OwnedRequest({
       setResolved(true);
     }
   };
-  const { operation, resolveOperation } = useLegacyFormOperation(
+  const { operation, resolveTarget } = useLegacyFormOperation(
     projectId,
     workspaceId,
     request,
@@ -379,7 +379,7 @@ function OwnedRequest({
       },
       async () => {
         if (answer.action === "accept") {
-          const owned = await resolveOperation();
+          const owned = await resolveTarget();
           // The request closed during the lookup, which withdrew the answer.
           if (!answerRef.current) throw new DOMException(undefined, "AbortError");
           applied = legacyFormAnswerApplied(owned);

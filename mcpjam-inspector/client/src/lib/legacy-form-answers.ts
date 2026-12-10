@@ -3,8 +3,14 @@ import type { PluginFormOperation } from "@/shared/plugin-form-services";
 /** The operation a legacy (rendezvous) form answer belongs to. */
 export type LegacyFormOperation = Omit<PluginFormOperation, "expiresAt">;
 
-/** When the answer for `operation` is applied, or nothing if it isn't this owner's. */
-type Owner = (operation: LegacyFormOperation) => Promise<unknown> | undefined;
+/** What a legacy form answer applies to: an App or Settings call, or a chat's tool call. */
+export type LegacyFormTarget = {
+  operation?: LegacyFormOperation;
+  toolCallId?: string;
+};
+
+/** When the answer for `target` is applied, or nothing if it isn't this owner's. */
+type Owner = (target: LegacyFormTarget) => Promise<unknown> | undefined;
 const owners = new Set<Owner>();
 
 /**
@@ -21,15 +27,14 @@ export function ownLegacyFormAnswers(owner: Owner): () => void {
 }
 
 /**
- * Settles with nothing once the answer sent for `operation` is applied, else
+ * Settles with nothing once the answer sent for `target` is applied, else
  * with the error that stopped it. Undefined when nothing here runs it.
  */
 export function legacyFormAnswerApplied(
-  operation: LegacyFormOperation | undefined,
+  target: LegacyFormTarget,
 ): Promise<unknown> | undefined {
-  if (!operation) return undefined;
   for (const owner of owners) {
-    const applied = owner(operation);
+    const applied = owner(target);
     if (applied) return applied;
   }
   return undefined;

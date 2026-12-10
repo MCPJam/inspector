@@ -193,12 +193,19 @@ export function createMrtrResumeOutcomes() {
    * `onFinish` before that turn's send resolves, so they belong to the oldest.
    */
   const running: { error?: unknown; aborted: boolean }[] = [];
-  /** The tool call resolved (`outcome`), or asked for its next round. */
-  const settle = (toolCallId: string, outcome?: MrtrContinuationOutcome) =>
+  /** The tool call resolved (`resolved`), or asked for its next round. */
+  const settle = (
+    toolCallId: string,
+    resolved?: { outcome: MrtrContinuationOutcome; toolError?: true },
+  ) =>
     pending.get(toolCallId)?.(
-      !outcome || outcome === "completed"
+      !resolved
         ? undefined
-        : codedError(`CONTINUATION_${outcome.toUpperCase()}`),
+        : resolved.outcome !== "completed"
+          ? codedError(`CONTINUATION_${resolved.outcome.toUpperCase()}`)
+          : resolved.toolError
+            ? new Error("The resumed tool call returned an error result")
+            : undefined,
     );
   return {
     settle,

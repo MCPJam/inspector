@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   post: vi.fn(),
   track: vi.fn(),
   operation: undefined as Record<string, unknown> | undefined,
+  target: {} as Record<string, unknown>,
   lookup: undefined as Promise<unknown> | undefined,
 }));
 vi.mock("convex/react", () => ({
@@ -26,7 +27,7 @@ vi.mock("@/lib/analytics", () => ({ track: state.track }));
 vi.mock("../use-legacy-form-operation", () => ({
   useLegacyFormOperation: () => ({
     operation: state.operation,
-    resolveOperation: () => state.lookup ?? Promise.resolve(state.operation),
+    resolveTarget: () => state.lookup ?? Promise.resolve(state.target),
   }),
 }));
 import { OwnedPluginFormHost } from "../OwnedPluginFormHost";
@@ -66,6 +67,7 @@ describe("owned form response outcome", () => {
       .mockResolvedValue({ ok: true, storageId: "owned-receipt" });
     state.track.mockClear();
     state.operation = undefined;
+    state.target = {};
     state.lookup = undefined;
   });
   afterEach(() => {
@@ -155,14 +157,18 @@ describe("owned form response outcome", () => {
     const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
     let release: (() => void) | undefined;
     beforeEach(() => {
-      state.operation = { ...operation, expiresAt: Date.now() + 60000 };
+      state.target = { operation };
     });
     afterEach(() => release?.());
 
     function codexChat() {
       const chat = createInlineFormOutcomes();
-      release = ownLegacyFormAnswers((op) =>
-        chat.track(op.invocationId, toolCall("input-available") as never),
+      // A chat form's lookup names its tool call, never an App operation.
+      state.target = { toolCallId: "call-1" };
+      release = ownLegacyFormAnswers(({ toolCallId }) =>
+        toolCallId === "call-1"
+          ? chat.track(toolCallId, toolCall("input-available") as never)
+          : undefined,
       );
       return chat;
     }
@@ -187,8 +193,7 @@ describe("owned form response outcome", () => {
       const chat = codexChat();
       let found!: (operation: unknown) => void;
       state.lookup = new Promise((resolve) => (found = resolve));
-      const loaded = state.operation;
-      state.operation = undefined;
+      const loaded = state.target;
       render(<OwnedPluginFormHost projectId="project" workspaceId="workspace" />);
       fireEvent.change(await screen.findByLabelText(/note/i), {
         target: { value: "hello" },
@@ -211,8 +216,7 @@ describe("owned form response outcome", () => {
     it("does not count an answer whose form closed during the lookup", async () => {
       let found!: (operation: unknown) => void;
       state.lookup = new Promise((resolve) => (found = resolve));
-      const loaded = state.operation;
-      state.operation = undefined;
+      const loaded = state.target;
       const view = render(
         <OwnedPluginFormHost projectId="project" workspaceId="workspace" />,
       );

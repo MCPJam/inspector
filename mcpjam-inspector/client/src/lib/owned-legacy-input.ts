@@ -18,8 +18,8 @@ export function watchOwnedLegacyInput(
 ): (error?: unknown) => void {
   if (!operation || signal.aborted) return () => {};
   const answers: ((error?: unknown) => void)[] = [];
-  const release = ownLegacyFormAnswers((answered) =>
-    sameLegacyFormOperation(answered, operation)
+  const release = ownLegacyFormAnswers(({ operation: answered }) =>
+    answered && sameLegacyFormOperation(answered, operation)
       ? new Promise((resolve) => answers.push(resolve))
       : undefined,
   );

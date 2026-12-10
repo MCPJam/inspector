@@ -2551,10 +2551,11 @@ export function useChatSession(
   const [inlineFormOutcomes] = useState(createInlineFormOutcomes);
   useEffect(() => {
     // An inline form's answer (a Codex turn) is applied when the running
-    // turn's open tool call, whose id is the form's invocation, has its output.
-    const release = ownLegacyFormAnswers((operation) =>
-      statusRef.current === "submitted" || statusRef.current === "streaming"
-        ? inlineFormOutcomes.track(operation.invocationId, messagesRef.current)
+    // turn's open tool call that asked for it has its output.
+    const release = ownLegacyFormAnswers(({ toolCallId }) =>
+      toolCallId &&
+      (statusRef.current === "submitted" || statusRef.current === "streaming")
+        ? inlineFormOutcomes.track(toolCallId, messagesRef.current)
         : undefined,
     );
     const answers = ownedMrtrAnswers.current;
@@ -3171,7 +3172,7 @@ export function useChatSession(
           if (event.pluginModelOperation)
             mrtrResumeOutcomes.settle(
               event.pluginModelOperation.toolCallId,
-              event.kind === "resolved" ? event.outcome : undefined,
+              event.kind === "resolved" ? event : undefined,
             );
           if (event.kind === "resolved") {
             store.resolveContinuation(event.continuationId);

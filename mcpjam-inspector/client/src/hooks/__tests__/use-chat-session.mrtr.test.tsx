@@ -475,6 +475,26 @@ describe("useChatSession hosted MRTR", () => {
       await act(async () => finishTurn());
     });
 
+    it("fails when the resumed call returns an MCP error result", async () => {
+      mockState.sendMessage.mockImplementationOnce(
+        () => new Promise<void>(() => {}) as never,
+      );
+      const { applied } = await answerOwnedRound();
+      act(() => {
+        mockState.chatOnData?.(
+          mrtrPart({
+            kind: "resolved",
+            version: 1,
+            continuationId: "cont-1",
+            outcome: "completed",
+            toolError: true,
+            pluginModelOperation: owned.pluginModelOperation,
+          }),
+        );
+      });
+      await expect(applied).resolves.toBeInstanceOf(Error);
+    });
+
     it("is applied when the resumed turn asks for the call's next round", async () => {
       mockState.sendMessage.mockImplementationOnce(
         () => new Promise<void>(() => {}) as never,
@@ -774,10 +794,10 @@ describe("inline form answers", () => {
     mockState.messages = [openToolCallMessage];
     mockState.chatStatus = "streaming";
     const rendered = await renderChatSession();
-    const applied = legacyFormAnswerApplied(operation);
+    const applied = legacyFormAnswerApplied({ toolCallId: operation.invocationId });
     expect(applied).toBeDefined();
     expect(
-      legacyFormAnswerApplied({ ...operation, invocationId: "other" }),
+      legacyFormAnswerApplied({ toolCallId: "other" }),
     ).toBeUndefined();
     let settled = false;
     void applied!.then(() => (settled = true));
@@ -793,14 +813,14 @@ describe("inline form answers", () => {
     rendered.rerender();
     await expect(applied).resolves.toBeUndefined();
     rendered.unmount();
-    expect(legacyFormAnswerApplied(operation)).toBeUndefined();
+    expect(legacyFormAnswerApplied({ toolCallId: operation.invocationId })).toBeUndefined();
   });
 
   it("refuses an answer the turn ends without using", async () => {
     mockState.messages = [openToolCallMessage];
     mockState.chatStatus = "streaming";
     const rendered = await renderChatSession();
-    const applied = legacyFormAnswerApplied(operation);
+    const applied = legacyFormAnswerApplied({ toolCallId: operation.invocationId });
     act(() => {
       mockState.chatOnFinish?.({
         isAbort: false,
@@ -815,7 +835,7 @@ describe("inline form answers", () => {
   it("leaves an answer outside a running turn to other owners", async () => {
     mockState.messages = [openToolCallMessage];
     const rendered = await renderChatSession();
-    expect(legacyFormAnswerApplied(operation)).toBeUndefined();
+    expect(legacyFormAnswerApplied({ toolCallId: operation.invocationId })).toBeUndefined();
     rendered.unmount();
   });
 });
