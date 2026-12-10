@@ -113,7 +113,7 @@ const HTTP_CHALLENGES: Array<
   [
     "http401",
     (o) =>
-      `Bearer error="invalid_token", error_description="Sign in to see your orders", resource_metadata="${prmUrl(o)}", scope="orders:read"`,
+      `Bearer error="invalid_token", error_description="Sign in to see your orders", scope="orders:read", resource_metadata="${prmUrl(o)}"`,
   ],
   ["http401-bare", () => "Bearer"],
   ["http401-noheader", () => null],
@@ -125,12 +125,12 @@ const HTTP_CHALLENGES: Array<
   [
     "http403-noscope",
     (o) =>
-      `Bearer error="invalid_token", error_description="Sign in to see your orders", resource_metadata="${prmUrl(o)}", scope="orders:read"`,
+      `Bearer error="invalid_token", error_description="Sign in to see your orders", scope="orders:read", resource_metadata="${prmUrl(o)}"`,
   ],
 ];
 
 const fullMetaChallenge = (o: string) =>
-  `Bearer resource_metadata="${prmUrl(o)}", error="insufficient_scope", error_description="You need to login to continue"`;
+  `Bearer error="insufficient_scope", error_description="You need to login to continue", resource_metadata="${prmUrl(o)}"`;
 
 /** The `_meta["mcp/www_authenticate"]` of a tokenless `get_my_orders`, per meta mode. */
 const META_CHALLENGES: Array<[LazyAuthMode, (origin: string) => unknown]> = [
@@ -141,7 +141,7 @@ const META_CHALLENGES: Array<[LazyAuthMode, (origin: string) => unknown]> = [
   [
     "meta-no-error-description",
     (o) => [
-      `Bearer resource_metadata="${prmUrl(o)}", error="insufficient_scope"`,
+      `Bearer error="insufficient_scope", resource_metadata="${prmUrl(o)}"`,
     ],
   ],
 ];
@@ -1004,7 +1004,7 @@ describe("legacy HTTP+SSE transport", () => {
     const refused = await callToolAt(sse.messagesUrl, "get_my_orders");
     expect(refused.status).toBe(401);
     expect(refused.headers.get("www-authenticate")).toBe(
-      `Bearer error="invalid_token", error_description="Sign in to see your orders", resource_metadata="${server.resourceMetadataUrl}", scope="orders:read"`
+      `Bearer error="invalid_token", error_description="Sign in to see your orders", scope="orders:read", resource_metadata="${server.resourceMetadataUrl}"`
     );
 
     const accepted = await callToolAt(sse.messagesUrl, "list_products");
@@ -1030,7 +1030,7 @@ describe("legacy HTTP+SSE transport", () => {
     const message = await sse.nextMessage();
     expect(message.result.isError).toBe(true);
     expect(message.result._meta[META_WWW_AUTHENTICATE_KEY]).toEqual([
-      `Bearer resource_metadata="${server.resourceMetadataUrl}", error="insufficient_scope", error_description="You need to login to continue"`,
+      `Bearer error="insufficient_scope", error_description="You need to login to continue", resource_metadata="${server.resourceMetadataUrl}"`,
     ]);
   });
 });
