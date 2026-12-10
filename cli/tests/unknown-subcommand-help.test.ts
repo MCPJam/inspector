@@ -160,6 +160,32 @@ test("the help command still works", async () => {
   assert.match(result.out, /Usage: tool group/);
 });
 
+test("help is a subcommand only where Commander adds one", async () => {
+  // `group` has no action, so Commander gives it an implicit `help` command.
+  const group = await parse(["group", "help", "leaf"]);
+  assert.equal(group.error?.code, "commander.help");
+  assert.match(group.out, /Usage: tool group leaf/);
+
+  // `both` has its own action, so `help` is an excess operand there and
+  // `--help` must not turn it into a valid command.
+  assert.equal(
+    (await parse(["both", "help"])).error?.code,
+    "commander.excessArguments",
+  );
+  const withHelp = await parse(["both", "help", "--help"]);
+  assert.equal(withHelp.out, "");
+  assert.equal(withHelp.error?.code, "commander.unknownCommand");
+});
+
+test("mcpjam cloud projects servers help --help is a usage error", async () => {
+  const run = await runCli(["cloud", "projects", "servers", "help", "--help"]);
+
+  assert.equal(run.exitCode, 2);
+  assert.equal(run.stdout, "");
+  assert.match(run.stderr, /"code":"USAGE_ERROR"/);
+  assert.match(run.stderr, /unknown command 'help'/);
+});
+
 test("mcpjam cloud evalz --help is a usage error, not the cloud help", async () => {
   const run = await runCli(["cloud", "evalz", "--help"]);
 
