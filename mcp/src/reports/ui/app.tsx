@@ -56,11 +56,14 @@ export function ReportsApp() {
     try {
       const result = await callReport<{ reports: Row[]; nextCursor?: string | null }>(app, "search_reports",
         { projectId, ...(query ? {query} : {}), ...(cursor ? {cursor} : {}) });
-      if (id === generation.current) setLocation(previous => {
-        const prior = cursor && previous.projectId === projectId && previous.query === query ? previous.reports ?? [] : [];
+      if (id === generation.current) {
+        setReport(null); setFindingId(""); setWebError("");
+        setLocation(previous => {
+        const prior = cursor && previous.projectId === projectId && (previous.query ?? "") === query ? previous.reports ?? [] : [];
         const rows = new Map([...prior, ...result.reports].map(r => [r.reportId, r]));
         return { view:"library", projects:previous.projects, projectId, query, reports:[...rows.values()], nextCursor:result.nextCursor };
-      });
+        });
+      }
     } catch (e) { if (id === generation.current) setError(e instanceof Error ? e.message : "Try opening the project again."); }
     finally { if (id === generation.current) setBusy(false); }
   }
