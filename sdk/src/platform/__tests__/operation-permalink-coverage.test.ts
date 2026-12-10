@@ -174,6 +174,10 @@ describe("every catalog operation declares a permalink policy", () => {
       "list_chat_sessions",
       "get_chat_session",
       "publish_study",
+      "create_report",
+      "get_report",
+      "list_reports",
+      "continue_report",
     ];
     const byName = new Map(ALL_OPERATIONS.map((op) => [op.name, op]));
     for (const name of mustDerive) {

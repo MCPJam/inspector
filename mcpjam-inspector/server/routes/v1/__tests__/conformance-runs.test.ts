@@ -123,6 +123,7 @@ import {
   EgressResolutionError,
 } from "../../../utils/hosted-egress-guard.js";
 import v1Routes from "../index.js";
+import { startHostedConformanceRun } from "../../shared/conformance-runs.js";
 
 function makeApp(): Hono {
   const app = new Hono();
@@ -761,6 +762,29 @@ describe("v1 persisted conformance runs", () => {
         suiteConfigs: { protocolVersion: "2025-11-25" },
       });
       expect(checkConformanceConnectionMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("starts a caller's own external run ID as given, over an idempotency key", async () => {
+      const receipt = await startHostedConformanceRun({
+        convexToken: "tok",
+        projectId: "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        serverId: "s1",
+        authorized: HTTP_SERVER as never,
+        idempotencyKey: "k1",
+        externalRunId: "report:rep1:conformance",
+        translateError: (error) => error as Error,
+      });
+      expect(receipt).toMatchObject({ runId: "run_1", deduped: false });
+      expect(convexQueryMock).toHaveBeenCalledWith(
+        "conformanceRuns:getRunByExternalRunId",
+        {
+          projectId: "p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          externalRunId: "report:rep1:conformance",
+        },
+      );
+      expect(
+        executePersistedConformanceRunMock.mock.calls[0]![0].externalRunId,
+      ).toBe("report:rep1:conformance");
     });
 
     it("answers a retry with the run its key started, without rereading saved settings", async () => {
