@@ -1,13 +1,14 @@
 /**
- * One report. Checkpoint 1 gets its own view, which keeps its edits until the
- * inventory is approved; every other step shows what the report is doing in
- * the centre and on the right, inside the same frame.
+ * One report. A checkpoint step gets its own view (checkpoint 1 and 2 keep
+ * their edits until they are approved); every other step shows what the
+ * report is doing in the centre and on the right, inside the same frame.
  */
 import { FileText } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useAppNavigate } from "@/lib/app-navigation";
+import { GoalsCheckpoint } from "./GoalsCheckpoint";
 import {
   ApprovedInventory,
   InventoryCheckpoint,
@@ -82,6 +83,9 @@ function StepCenter({ report }: { report: ReportView }) {
 function ReportBody(props: ReportPageProps) {
   if (props.report.step === "inventory_review") {
     return <InventoryCheckpoint key={props.report.reportId} {...props} />;
+  }
+  if (props.report.step === "goals_review") {
+    return <GoalsCheckpoint key={props.report.reportId} {...props} />;
   }
   return (
     <ReportFrame
