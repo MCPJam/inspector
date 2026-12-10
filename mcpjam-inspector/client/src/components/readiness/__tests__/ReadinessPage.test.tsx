@@ -4,7 +4,7 @@
  * flow with MCPJam's results under the answers they read.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -21,6 +21,10 @@ import {
 import type { SubmissionView } from "@/lib/apis/directory-submissions-api";
 import { ReadinessPage, ReadinessRoute } from "../ReadinessPage";
 import { recordedEvent } from "./readiness-fixtures";
+
+function CurrentLocation() {
+  return <output hidden data-testid="current-location">{useLocation().pathname}</output>;
+}
 
 function renderRoute(search = "?view=submissions") {
   return render(
@@ -40,6 +44,12 @@ async function chooseServer(name: string) {
     rows.find(
       (row) => !row.getAttribute("aria-label")?.startsWith("Connect"),
     )!,
+  );
+}
+
+async function openLastResults() {
+  await userEvent.click(
+    await screen.findByRole("button", { name: "View last results" }),
   );
 }
 
@@ -144,7 +154,9 @@ vi.mock("@/hooks/usePluginImportApi", () => {
     useProjectPlugins: (projectId?: string | null) => projectId ? packages : undefined,
     useProjectPlugin: (id?: string) => packages.find(({ pluginId }) => pluginId === id),
     usePluginVersion: (id?: string) =>
-      packages.find(({ versions }) => versions.some(({ pluginVersionId }) => pluginVersionId === id)),
+      packages.flatMap(({ pluginId, servers, versions }) =>
+        versions.map((version) => ({ ...version, pluginId, servers })),
+      ).find(({ pluginVersionId }) => pluginVersionId === id),
   };
 });
 vi.mock("@/hooks/usePluginsEnabled", () => ({
@@ -299,11 +311,31 @@ describe("ReadinessRoute", () => {
     api.startDirectorySubmissionRun.mockRejectedValue(new Error("The server is unreachable."));
     renderRoute("");
 
-    expect(screen.getByRole("heading", { name: "Marketplace readiness" })).toBeVisible();
-    const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
-    expect(within(rail).getAllByRole("button").map((button) => button.textContent))
-      .toEqual(CLAUDE_CONNECTOR_FLOW.steps.map(({ title }) => expect.stringContaining(title)));
-    expect(await screen.findByText("Add a one-liner of 200 characters or fewer.")).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        name: "Bring your server to Claude and ChatGPT",
+      }),
+    ).toBeVisible();
+    await openLastResults();
+    const rail = screen.getByRole("navigation", {
+      name: "Directory portal steps",
+    });
+    expect(
+      within(rail)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(
+      CLAUDE_CONNECTOR_FLOW.steps.map(({ title }) =>
+        expect.stringContaining(title),
+      ),
+    );
+    expect(
+      await screen.findByText("Add a one-liner of 200 characters or fewer."),
+    ).toBeVisible();
+    await userEvent.click(
+      within(rail).getByRole("button", { name: /^Listing/ }),
+    );
+    expect(screen.getByRole("textbox", { name: /One-liner/ })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Run checks again" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The server is unreachable.");
     expect(screen.getByText("Add a one-liner of 200 characters or fewer.")).toBeVisible();
@@ -315,41 +347,103 @@ describe("ReadinessRoute", () => {
     expect(api.createDirectorySubmission).not.toHaveBeenCalled();
   });
 
-  it("previews the portal rail and shows the existing Claude and ChatGPT logos", async () => {
+  it("shows both client examples and keeps the phases and rail off the landing page", async () => {
     renderRoute("");
-    const phases = screen.getByRole("list", { name: "Submission phases" });
-    const steps = within(phases).getAllByRole("listitem");
-    expect(steps.map((step) => step.textContent)).toEqual([
-      "Check",
-      "Prepare (upcoming)",
-      "Submit (upcoming)",
-      "Track (upcoming)",
-    ]);
-    expect(steps[0]).toHaveAttribute("aria-current", "step");
-    expect(within(phases).queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("list", { name: "Submission phases" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("navigation", { name: "Directory portal steps" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "Claude example" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("article", { name: "ChatGPT example" }),
+    ).toBeVisible();
     const directory = screen.getByRole("combobox", { name: "Directory" });
     expect(directory.querySelector("img")).toHaveAttribute("src", "/claude_logo.png");
-    const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
-    expect(within(rail).getByRole("button", { name: "Connection" })).toBeDisabled();
-    expect(screen.getByRole("heading", { name: "Check readiness for Claude" })).toBeVisible();
     await userEvent.click(directory);
     const chatgpt = await screen.findByRole("option", { name: "ChatGPT" });
     expect(chatgpt.querySelector("img")).toHaveAttribute("src", "/openai_logo.png");
     await userEvent.click(chatgpt);
     expect(screen.getByRole("combobox", { name: "Directory" }).querySelector("img")).toHaveAttribute("src", "/openai_logo.png");
-    expect(screen.getByRole("heading", { name: "Check readiness for ChatGPT" })).toBeVisible();
-    expect(screen.getByRole("list", { name: "Submission phases" })).toHaveTextContent("Check");
+    expect(screen.getByRole("button", { name: "Run checks" })).toBeDisabled();
+  });
+
+  it("saves an inline Claude listing edit before rerunning the checks", async () => {
+    const current = submission();
+    const write = Promise.withResolvers<SubmissionView>();
+    api.listServerSubmissions.mockResolvedValue([current]);
+    api.updateDirectorySubmission.mockReturnValue(write.promise);
+    api.startDirectorySubmissionRun.mockResolvedValue({ runId: "run_2" });
+    renderRoute("");
+    await openLastResults();
+    const rail = screen.getByRole("navigation", {
+      name: "Directory portal steps",
+    });
+    await userEvent.click(
+      within(rail).getByRole("button", { name: /^Listing/ }),
+    );
+    await userEvent.type(
+      screen.getByRole("textbox", { name: /One-liner/ }),
+      "Search product docs",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Run checks again" }),
+    );
+    await waitFor(() =>
+      expect(api.updateDirectorySubmission).toHaveBeenCalled(),
+    );
+    expect(api.startDirectorySubmissionRun).not.toHaveBeenCalled();
+    expect(screen.getByText("Running Claude checks")).toBeVisible();
+    await act(async () =>
+      write.resolve({
+        ...current,
+        revision: 3,
+        answers: [
+          ...current.answers,
+          {
+            key: "listing.oneLiner",
+            value: "Search product docs",
+            origin: "set",
+          },
+        ],
+      }),
+    );
+    await waitFor(() =>
+      expect(api.startDirectorySubmissionRun).toHaveBeenCalledTimes(1),
+    );
+    expect(screen.getByRole("textbox", { name: /One-liner/ })).toHaveValue(
+      "Search product docs",
+    );
   });
 
   it("opens the progress panel for the selected directory and returns to portal results", async () => {
     api.listServerSubmissions.mockResolvedValue([submission()]);
     renderRoute("");
+    await openLastResults();
     await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
     const phases = screen.getByRole("list", { name: "Submission phases" });
-    expect(within(phases).getByText("Check").closest("li")).toHaveAttribute("aria-current", "step");
-    expect(screen.getByRole("heading", { name: "Claude submission status" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Back to results" }));
-    expect(screen.getByRole("heading", { name: "Claude check results" })).toBeVisible();
+    expect(within(phases).getByText("Check").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+    expect(
+      screen.getByRole("heading", { name: "Claude submission status" }),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Back to results" }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Claude check results" }),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Back to check setup" }),
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Saved server" }),
+    ).toHaveTextContent("Sample server");
   });
 
   it("saves the selected ready package version before starting ChatGPT checks", async () => {
@@ -388,26 +482,54 @@ describe("ReadinessRoute", () => {
     renderRoute("");
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await openLastResults();
     await screen.findByRole("heading", { name: "ChatGPT check results" });
     const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
     const metadata = within(rail).getByRole("button", { name: /Metadata/ });
     expect(metadata).not.toHaveTextContent("to fix");
     await userEvent.click(metadata);
-    expect(screen.queryByRole("heading", { name: "Fields to fill" })).not.toBeInTheDocument();
-    const submit = within(rail).getByRole("button", { name: /Review and submit|Submit/ });
+    const packageFields = screen.getByRole("region", {
+      name: "Package metadata",
+    });
+    expect(
+      within(packageFields).getByText("Display name", { exact: false }),
+    ).toBeVisible();
+    expect(
+      within(packageFields).queryByRole("textbox"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Fields to fill" }),
+    ).not.toBeInTheDocument();
+    const submit = within(rail).getByRole("button", {
+      name: /Review and submit|Submit/,
+    });
     expect(submit).toHaveTextContent("to fix");
     await userEvent.click(submit);
     expect(screen.getByRole("heading", { name: "Fields to fill" })).toBeVisible();
   });
 
-  it("keeps the displayed ChatGPT comparison when the next package is selected", async () => {
+  it("keeps the results and package link when a run for another package fails to start", async () => {
     const blocker = finding("openai.tools.descriptions", "violated");
+    const passed = finding("openai.policy.checkout-links", "satisfied");
+    const outdated = finding("openai.policy.third-party-apis", "satisfied");
+    const findings = [blocker, passed, outdated];
+    const steps = (packageChanged = false) => placeDirectoryResults({
+      flow: CHATGPT_PLUGIN_FLOW,
+      answers: [],
+      findings,
+      findingFreshness: (finding) => ({
+        staleBecause: [
+          ...(packageChanged ? ["pluginVersionId"] : []),
+          ...(finding === outdated ? ["rules"] : []),
+        ],
+      }),
+    });
     const checked = {
       ...pluginSubmission(),
       resultsRunId: "current_a",
       pluginId: "plugin_one",
       pluginVersionId: "version_7",
-      steps: placeDirectoryResults({ flow: CHATGPT_PLUGIN_FLOW, answers: [], findings: [blocker] }),
+      steps: steps(),
     };
     api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
     api.getDirectorySubmission.mockResolvedValue(checked);
@@ -420,48 +542,112 @@ describe("ReadinessRoute", () => {
     ]);
     const baseline = Promise.withResolvers<{ findings: PlacedFinding["finding"][] }>();
     history.getHostedReadinessReport.mockReturnValue(baseline.promise);
-    renderRoute("");
+    api.updateDirectorySubmission.mockResolvedValue({
+      ...checked, pluginId: "plugin_two", pluginVersionId: "version_b",
+      revision: checked.revision + 1, steps: steps(true),
+    });
+    api.startDirectorySubmissionRun.mockRejectedValue(new Error("Package run unavailable."));
+    render(
+      <MemoryRouter initialEntries={["/readiness"]}>
+        <ReadinessRoute />
+        <CurrentLocation />
+      </MemoryRouter>,
+    );
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await openLastResults();
+    const summary = () => within(screen.getByRole("region", { name: "Readiness result summary" }));
+    expect(summary().getByText("6 to fix (1 blocker)")).toBeVisible();
+    expect(summary().getByText("1 not checked")).toBeVisible();
+    expect(summary().getByText("1 passed")).toBeVisible();
     await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
     expect(screen.getByRole("heading", { name: "1 blocker remaining" })).toBeVisible();
     expect(screen.queryByText("The original run is unavailable for comparison.")).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar", { name: "Original blockers cleared" })).not.toBeInTheDocument();
     baseline.resolve({ findings: [blocker] });
     expect(await screen.findByText("0 new blockers")).toBeVisible();
-    await userEvent.click(screen.getByRole("combobox", { name: "Saved package" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Other QA plugin" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Back to check setup" }),
+    );
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Saved package" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Other QA plugin" }),
+    );
+    await userEvent.click(screen.getByRole("combobox", { name: "Package version" }));
+    await userEvent.click(await screen.findByRole("option", { name: "2.0.0" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run checks" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Package run unavailable.");
+    await openLastResults();
+    const header = screen.getByRole("heading", { name: "ChatGPT check results" }).parentElement;
+    expect(header).toHaveTextContent("QA plugin · 1.2.0");
+    expect(header).not.toHaveTextContent("Other QA plugin");
+    expect(summary().getByText("6 to fix (1 blocker)")).toBeVisible();
+    expect(summary().getByText("1 not checked")).toBeVisible();
+    expect(summary().getByText("1 passed")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /Metadata & Skills/ }));
+    expect(screen.getByRole("button", { name: "View saved package" })).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Progress & status" }),
+    );
     expect(screen.getByText("0 new blockers")).toBeVisible();
     expect(history.getHostedReadinessReport).toHaveBeenCalledExactlyOnceWith(
       "original_a", expect.any(AbortSignal), "proj_1",
     );
+    await userEvent.click(screen.getByRole("button", { name: "Back to results" }));
+    await userEvent.click(screen.getByRole("button", { name: /Metadata & Skills/ }));
+    await userEvent.click(screen.getByRole("button", { name: "View saved package" }));
+    expect(screen.getByTestId("current-location")).toHaveTextContent("/servers/plugins/plugin_one");
   });
 
-  it.each([false, undefined])("shows saved ChatGPT progress when the plugin flag is %s", async (enabled) => {
-    flag.plugins = enabled;
-    const checked = {
-      ...pluginSubmission(),
-      resultsRunId: "current",
-      steps: placeDirectoryResults({
-        flow: CHATGPT_PLUGIN_FLOW,
-        answers: [],
-        findings: [finding("openai.tools.descriptions", "violated")],
-      }),
-    };
-    api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
-    api.getDirectorySubmission.mockResolvedValue(checked);
-    api.listServerSubmissions.mockResolvedValue([checked]);
-    history.listServerReadinessRuns.mockResolvedValue([
-      { id: "current", submissionId: checked.id, status: "completed", pluginVersionId: "version_7", updatedAt: 3 },
-    ]);
-    renderRoute("");
-    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
-    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
-    expect(await screen.findByText("The original run is unavailable for comparison.")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "1 blocker remaining" })).toBeVisible();
-    expect(history.getHostedReadinessReport).not.toHaveBeenCalled();
-  });
+  it.each([false, undefined])(
+    "shows saved ChatGPT progress when the plugin flag is %s",
+    async (enabled) => {
+      flag.plugins = enabled;
+      const checked = {
+        ...pluginSubmission(),
+        resultsRunId: "current",
+        steps: placeDirectoryResults({
+          flow: CHATGPT_PLUGIN_FLOW,
+          answers: [],
+          findings: [finding("openai.tools.descriptions", "violated")],
+        }),
+      };
+      api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
+      api.getDirectorySubmission.mockResolvedValue(checked);
+      api.listServerSubmissions.mockResolvedValue([checked]);
+      history.listServerReadinessRuns.mockResolvedValue([
+        {
+          id: "current",
+          submissionId: checked.id,
+          status: "completed",
+          pluginVersionId: "version_7",
+          updatedAt: 3,
+        },
+      ]);
+      renderRoute("");
+      await userEvent.click(
+        screen.getByRole("combobox", { name: "Directory" }),
+      );
+      await userEvent.click(
+        await screen.findByRole("option", { name: "ChatGPT" }),
+      );
+      await openLastResults();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Progress & status" }),
+      );
+      expect(
+        await screen.findByText(
+          "The original run is unavailable for comparison.",
+        ),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("heading", { name: "1 blocker remaining" }),
+      ).toBeVisible();
+      expect(history.getHostedReadinessReport).not.toHaveBeenCalled();
+    },
+  );
 
   it("shows the dated manual status for each directory on the same server", async () => {
     const claude = submission();
@@ -476,6 +662,7 @@ describe("ReadinessRoute", () => {
           }),
     ]);
     renderRoute("");
+    await openLastResults();
     expect(await screen.findByText(/Approved · Recorded Oct 29, 2026/)).toBeVisible();
     expect(await screen.findByText(/In review · Recorded Nov 1, 2026/)).toBeVisible();
     expect(api.listSubmissionEvents).toHaveBeenCalledWith(
@@ -484,6 +671,24 @@ describe("ReadinessRoute", () => {
     expect(api.listSubmissionEvents).toHaveBeenCalledWith(
       { projectId: "proj_1", submissionId: chatgpt.id }, "status", expect.any(AbortSignal),
     );
+  });
+
+  it("records status on a saved server before its first check", async () => {
+    api.recordSubmissionEvent.mockResolvedValue(
+      recordedEvent({ kind: "status", state: "in-review" }),
+    );
+    renderRoute("");
+    const status = await screen.findByRole("button", { name: "Record status for Claude" });
+    await waitFor(() => expect(status).toBeEnabled());
+    await userEvent.click(status);
+    const dialog = within(screen.getByRole("dialog"));
+    await userEvent.click(dialog.getByRole("button", { name: "Record status" }));
+    expect(await screen.findByRole("button", { name: "Update status for Claude" })).toBeVisible();
+    expect(api.recordSubmissionEvent).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: "sub_1" },
+      expect.objectContaining({ kind: "status", state: "in-review" }),
+    );
+    expect(api.startDirectorySubmissionRun).not.toHaveBeenCalled();
   });
 
   it("keeps the ChatGPT tab when picking the same server or switching to another saved submission", async () => {
