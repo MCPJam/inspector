@@ -32,6 +32,7 @@ type Payment = {
   attemptId: string;
   organizationName: string;
   status: PaymentStatus;
+  paymentDeclined?: boolean;
   amountCents: number;
   credits: number;
   cardLast4: string | null;
@@ -308,8 +309,10 @@ function PaymentPanel({
           role={awaiting ? undefined : "status"}
           className="text-sm text-muted-foreground"
         >
-          {copy?.message ??
-            "Your bank requires an additional security check. Automatic reloads are paused while this payment awaits confirmation. Credits will be added once payment succeeds."}
+          {status === "failed" && payment.paymentDeclined
+            ? "Your card was declined."
+            : (copy?.message ??
+              "Your bank requires an additional security check. Automatic reloads are paused while this payment awaits confirmation. Credits will be added once payment succeeds.")}
           {needsSettings &&
             canManageAutoReload &&
             " To resume auto-reload, review your card and authorize it again."}
