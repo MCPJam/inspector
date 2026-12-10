@@ -92,7 +92,7 @@ export function ReportsApp() {
   const showVersion = (version?:number) => { setFindingId(""); setLocation(loc => ({...loc,version})); };
   return <main aria-busy={busy}>
     <div className="eyebrow">MCPJam Reports</div>
-    <h1>{row?.productName ?? "Evaluation reports"}</h1>
+    {!(location.view==="workspace" && report?.document) && <h1>{row?.productName ?? "Evaluation reports"}</h1>}
     {(error || connectionError) && <p role="alert">{error || connectionError?.message}</p>}
     {busy && <p role="status">Loading report…</p>}
     {location.view === "status" && row && <><p>{row.step.replaceAll("_", " ")}</p>{location.workload&&<p>{location.workload.goals} goals across {location.workload.clients} clients. {location.workload.sessions} planned swarm sessions plus one conformance run.</p>}<button onClick={expand}>Open full report</button></>}

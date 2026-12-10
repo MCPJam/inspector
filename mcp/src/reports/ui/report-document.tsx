@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import type { App } from "@modelcontextprotocol/ext-apps";
 import type { PlatformReport, PlatformReportReviewInput } from "@mcpjam/sdk/platform";
 import { evaluationReportPublishBlockers, type EvaluationReport } from "@mcpjam/sdk/contract";
-import { evaluationReportPrintHtml } from "../../../../mcpjam-inspector/shared/evaluation-report-print";
+import { Report08 } from "./report08";
 import { approveReportAction } from "./actions";
 import { ReviewFields } from "./review-fields";
 
@@ -21,9 +21,6 @@ export function reviewBlockers(doc: EvaluationReport, review: PlatformReportRevi
     },
   });
 }
-const screenStyle = `@media screen { html body {margin:0 auto;padding:1.2rem;max-width:56rem;font:15px/1.55 system-ui,sans-serif;overflow-wrap:anywhere} html body .cover,html body .contents,html body .section {min-height:unset;margin-bottom:1.7rem} html body table{font-size:.88rem} html body h1{font-size:2.1rem} html body h2{font-size:1.45rem} html body h3{font-size:1.08rem} html body h4{font-size:.95rem} html body p{font-size:inherit} }`;
-const darkStyle = `@media screen { html body {background:#181818;color:#f4f4f4} html body h1,html body h2,html body h3,html body h4,html body table,html body .cover{color:inherit} html body .meta,html body .n,html body .ref,html body .facts th{color:#cacaca} }`;
-
 type Props = {
   app: App;
   report: PlatformReport;
@@ -33,7 +30,7 @@ type Props = {
   onVersion: (version?: number) => void;
   onRefresh: () => void;
 };
-export function ReportDocument({ app, report, dark, findingId, onSelect, onVersion, onRefresh }: Props) {
+export function ReportDocument({ app, report, findingId, onSelect, onVersion, onRefresh }: Props) {
   const doc = report.document,
     version = report.documentVersion;
   const meta = report.versions.find((v) => v.version === version);
@@ -42,17 +39,6 @@ export function ReportDocument({ app, report, dark, findingId, onSelect, onVersi
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const [beforePublish, setBeforePublish] = useState(false);
-  const full = useMemo(
-    () =>
-      doc && version && meta
-        ? evaluationReportPrintHtml(doc, {
-            version,
-            publishedAt: meta.publishedAt,
-            fontFaceCss: screenStyle + (dark ? darkStyle : ""),
-          })
-        : "",
-    [doc, version, meta, dark],
-  );
   if (!doc || !version || !meta) return <p>This version has no report document. Refresh to check again.</p>;
   const ref = { projectId: report.projectId, reportId: report.reportId, version };
   const current = version === report.latestVersion;
@@ -60,7 +46,6 @@ export function ReportDocument({ app, report, dark, findingId, onSelect, onVersi
   const canRedraft = current && (canReview || report.step === "published");
   const blockers = reviewBlockers(doc, review);
   const blankReason = review.exclusions?.some((e) => !e.reason.trim());
-  const selected = doc.findings.find((f) => f.id === findingId);
   const doAction = async (action: "publish_report" | "redraft_report" | "export_report_pdf") => {
     setPending(true);
     setError("");
@@ -122,39 +107,7 @@ export function ReportDocument({ app, report, dark, findingId, onSelect, onVersi
           </p>
         )}
       </header>
-      <iframe
-        className="report-pages"
-        title={`${report.productName} evaluation report, version ${version}`}
-        sandbox=""
-        referrerPolicy="no-referrer"
-        srcDoc={full}
-      />
-      {!!doc.findings.length && (
-        <section className="finding-selection" aria-label="Finding evidence">
-          <h2>Inspect a finding</h2>
-          <label>
-            Finding
-            <select value={selected?.id ?? ""} onChange={(e) => onSelect(e.target.value)}>
-              <option value="">Choose a finding</option>
-              {doc.findings.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          {selected && (
-            <article>
-              <h3>{selected.title}</h3>
-              <p>{selected.summary}</p>
-              <h4>Observed</h4>
-              <p>{selected.observed}</p>
-              <h4>Recommended fix</h4>
-              <p>{selected.fix}</p>
-            </article>
-          )}
-        </section>
-      )}
+      <Report08 doc={doc} product={report.productName} version={version} selected={findingId} onSelect={onSelect}/>
       {canReview && (
         <section aria-label="Publication review">
           <h2>Review before publishing</h2>
