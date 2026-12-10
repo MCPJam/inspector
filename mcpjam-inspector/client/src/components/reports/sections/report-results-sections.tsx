@@ -347,8 +347,7 @@ export function SessionAnalysisSection({
   return (
     <>
       <Prose>
-        Every counted session has a behavior, an outcome and a sentiment label.
-        Sessions no label fits are counted as Other / unclassified.
+        Sessions with no matching label appear under Other / unclassified.
       </Prose>
       {report.runs.length > 0 ? (
         <div className="mt-4 overflow-hidden rounded-lg border border-border px-3 py-2">
