@@ -103,9 +103,14 @@ export interface FakeOAuthMcpServerOptions {
    * `"no-redirect"`: `/authorize` answers 200 with a sign-in page and never
    * redirects to the callback, so sign-in cannot finish.
    *
-   * Omitted by default: `/authorize` redirects to the callback.
+   * `"error-redirect"`: `/authorize` redirects to the callback with
+   * `error=access_denied` and no code, as when the user says no. The
+   * callback keeps the request's `state`, and `iss` when
+   * `authorizationResponseIss` is on.
+   *
+   * Omitted by default: `/authorize` redirects to the callback with a code.
    */
-  authorizeFailure?: "no-redirect";
+  authorizeFailure?: "no-redirect" | "error-redirect";
   https?: Pick<ServerOptions, "cert" | "key">;
   /**
    * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
@@ -399,13 +404,17 @@ export async function startFakeOAuthMcpServer(
         }
 
         const callbackUrl = new URL(redirectUri);
-        let code = AUTH_CODE;
-        if (codeLifetimeMs !== undefined) {
-          codesIssued += 1;
-          code = `${AUTH_CODE}-${codesIssued}`;
-          issuedCodes.set(code, Date.now());
+        if (options.authorizeFailure === "error-redirect") {
+          callbackUrl.searchParams.set("error", "access_denied");
+        } else {
+          let code = AUTH_CODE;
+          if (codeLifetimeMs !== undefined) {
+            codesIssued += 1;
+            code = `${AUTH_CODE}-${codesIssued}`;
+            issuedCodes.set(code, Date.now());
+          }
+          callbackUrl.searchParams.set("code", code);
         }
-        callbackUrl.searchParams.set("code", code);
         if (state) {
           callbackUrl.searchParams.set("state", state);
         }
