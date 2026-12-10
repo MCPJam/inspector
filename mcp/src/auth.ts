@@ -243,7 +243,12 @@ export async function verifyBearerToken(
       algorithms: ["RS256"],
       clockTolerance: 5,
     });
-    if (config.requireResourceAudience && (typeof payload.sub !== "string" || !payload.sub || !payload.exp)) {
+    const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (config.requireResourceAudience && (
+      audiences.length !== 1 || audiences[0] !== resourceIdentifier(origin) ||
+      typeof payload.sub !== "string" || !payload.sub.startsWith("user_") ||
+      typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()
+    )) {
       return { ok: false, response: invalidTokenResponse(origin) };
     }
     return { ok: true, verified: { token, payload } };
