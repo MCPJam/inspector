@@ -43,6 +43,8 @@ function makeClient(
   options: {
     runStatus?: string;
     summaryStatus?: number;
+    run?: Record<string, unknown>;
+    iterations?: unknown[];
   } = {}
 ) {
   const fetchMock = vi.fn(async (target: unknown) => {
@@ -62,6 +64,7 @@ function makeClient(
         notes: null,
         createdAt: 1,
         completedAt: 2,
+        ...options.run,
       });
     }
     if (
@@ -80,7 +83,7 @@ function makeClient(
       url.pathname ===
       "/api/v1/projects/project-1/eval-runs/run-1/iterations"
     ) {
-      return Response.json({ items: [] });
+      return Response.json({ items: options.iterations ?? [] });
     }
     return Response.json(
       { error: { code: "NOT_FOUND", message: url.pathname } },
@@ -188,5 +191,96 @@ describe("get_eval_run — decision summary", () => {
     expect(description).toContain("measurementUnit");
     // `notEstablished` must be described as an absence, never as a failure.
     expect(description).toContain("it is not a failure");
+  });
+});
+
+describe("get_eval_run — credit stop", () => {
+  const recovery = {
+    version: 1,
+    reason: "allowance_exhausted",
+    action: "upgrade_plan",
+    actor: "caller",
+    url: "https://app.mcpjam.com/billing",
+  };
+
+  function iterationCalls(fetchMock: ReturnType<typeof vi.fn>): URL[] {
+    return fetchMock.mock.calls
+      .map(([target]) => new URL(String(target)))
+      .filter((url) => url.pathname.endsWith("/iterations"));
+  }
+
+  it("prefers the run's own recovery and lists the backend's selection", async () => {
+    const { client, fetchMock } = makeClient({
+      run: {
+        status: "failed",
+        creditRecovery: recovery,
+        resumeSelection: { caseIds: ["case-2"], totalCaseCount: 2 },
+      },
+      iterations: [
+        { status: "completed", testCaseId: "case-1", title: "echo" },
+        { status: "skipped", testCaseId: "case-2", title: "search" },
+      ],
+    });
+    const result = await getEvalRunOperation.execute(
+      { project: "project-1", runId: "run-1" },
+      { client }
+    );
+    expect(result.creditRecovery).toEqual(recovery);
+    expect(result.resume).toEqual({
+      tool: "run_eval_suite",
+      arguments: {
+        project: "project-1",
+        suite: "suite-1",
+        resumeFromRunId: "run-1",
+        idempotencyKey: "resume:run-1",
+      },
+    });
+    expect(result.incompleteCases).toEqual({
+      cases: [{ testCaseId: "case-2", title: "search" }],
+      truncated: false,
+    });
+    expect(iterationCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it("reads a legacy run's first iterations page once for both the recovery and the cases", async () => {
+    const { client, fetchMock } = makeClient({
+      run: { status: "failed" },
+      iterations: [
+        { status: "completed", testCaseId: "case-1", title: "echo" },
+        {
+          status: "failed",
+          testCaseId: "case-2",
+          title: "search",
+          infraError: {
+            kind: "account_limit",
+            layer: "platform",
+            retryable: false,
+            recovery,
+          },
+        },
+      ],
+    });
+    const result = await getEvalRunOperation.execute(
+      { project: "project-1", runId: "run-1" },
+      { client }
+    );
+    expect(result.creditRecovery).toEqual(recovery);
+    expect(result.resume?.arguments).toMatchObject({ resumeFromRunId: "run-1" });
+    expect(result.incompleteCases).toEqual({
+      cases: [{ testCaseId: "case-2", title: "search" }],
+      truncated: true,
+    });
+    expect(iterationCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it("adds no resume to a run credits did not stop", async () => {
+    const { client } = makeClient();
+    const result = await getEvalRunOperation.execute(
+      { project: "project-1", runId: "run-1" },
+      { client }
+    );
+    expect(result.creditRecovery).toBeUndefined();
+    expect(result.resume).toBeUndefined();
+    expect(result.incompleteCases).toBeUndefined();
   });
 });
