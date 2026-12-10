@@ -261,6 +261,16 @@ function checkReview(
       .filter((run) => run.status === "pass" || run.status === "fail")
       .map((run) => run.id)
   );
+  // Every judged run is sampled when there are fewer than ten, so a review
+  // can't skip the verdict check by sampling nothing.
+  const needed = Math.min(EVALUATION_REPORT_VERDICT_SAMPLE_SIZE, judged.size);
+  if (sample.length < needed) {
+    issue(
+      ctx,
+      ["review", "verdictSample"],
+      `Sample needs ${needed} judged runs`
+    );
+  }
   uniqueIds(
     ctx,
     ["review", "verdictSample"],

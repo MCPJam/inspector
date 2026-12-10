@@ -31,7 +31,7 @@ import type { SwarmLaunchRequest } from "../../services/swarm-launch/request.js"
 export type ReportView = Omit<
   PlatformReport,
   "versions" | "documentVersion" | "document"
->;
+> & { latestVersion?: number | null };
 
 /** An interface as an object type, which Convex takes as arguments. */
 type Plain<T> = { [K in keyof T]: T[K] };
@@ -57,8 +57,10 @@ export type LaunchOutcome =
 /** What the sequence calls, so a test can stand in for each. */
 export interface ReportLaunchPorts {
   continueReport(args: ContinueReportArgs): Promise<ReportView>;
+  readReport(reportId: string): Promise<ReportView>;
   recordLaunch(args: {
     reportId: string;
+    expectedAttempt: number;
     outcome: LaunchOutcome;
   }): Promise<ReportView>;
   /** The server's revision now, or null when none was recorded. Never throws. */
@@ -94,7 +96,37 @@ export async function continueReport(
       code: outcome.error.code,
     });
   }
-  return ports.recordLaunch({ reportId: view.reportId, outcome });
+  const attempt = {
+    reportId: view.reportId,
+    expectedAttempt: view.stepAttempt,
+  };
+  if (outcome.status === "failed")
+    return ports.recordLaunch({ ...attempt, outcome });
+  try {
+    return await ports.recordLaunch({ ...attempt, outcome });
+  } catch (error) {
+    // An interrupted response can follow a successful write. Preserve a
+    // completed, cancelled, or retried launch before recording a failure.
+    const latest = await ports.readReport(view.reportId);
+    if (latest.step !== "launching" || latest.stepAttempt !== view.stepAttempt)
+      return latest;
+    reportRouteFailure("[reports] could not record both runs", error, {
+      source: "reports.record_launch",
+      hop: "mcpjam_internal",
+      context: { reportId: view.reportId, projectId: view.projectId },
+    });
+    return ports.recordLaunch({
+      ...attempt,
+      outcome: {
+        status: "failed",
+        error: {
+          code: "LAUNCH_RECORD_FAILED",
+          message:
+            "Both runs started. Retry the launch to attach those runs to this report.",
+        },
+      },
+    });
+  }
 }
 
 class LaunchFailure extends Error {
@@ -160,13 +192,12 @@ function checkSwarmRun(result: SwarmLaunchResult, runGroupId: string) {
       message: `${SWARM_DID_NOT_START} ${message}`,
     });
   }
-  // A launch none of whose goals started ends `failed`, and its key replays
-  // that record, so trying again cannot start it.
+  // A retry reopens a confirmed empty failed launch under the same group and keys.
   if (result.body.launch.state === "failed") {
     throw new LaunchFailure({
       code: "SWARM_RUN_FAILED",
       message:
-        "None of the swarm run's goals could start, and trying again repeats the same launch. Check the goals and clients, then cancel this report and start a new one.",
+        "None of the swarm run's goals started. Check the goals and clients, then retry the launch.",
     });
   }
   if (result.body.swarmRunId !== runGroupId) {
@@ -197,7 +228,7 @@ function failedTo(what: string, view: ReportView) {
     });
     throw new LaunchFailure({
       code: "INTERNAL_ERROR",
-      message: `${what} Something went wrong on our side. Try again in a minute.`,
+      message: `${what} Try again in a minute.`,
     });
   };
 }

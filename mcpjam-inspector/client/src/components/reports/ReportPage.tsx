@@ -65,7 +65,7 @@ function StepCenter({
       // Slot: I5 puts the reader here: the version picker and <ReportSections>.
       return (
         <ReportSlot slot="reader" title="The published report">
-          The published report can't be read on this page yet.
+          Read the published report with the get_report tool.
         </ReportSlot>
       );
     default:

@@ -78,7 +78,7 @@ export function GoalsCheckpoint(props: ReportPageProps) {
           approveLabel="Approve and start runs"
           approvingLabel="Starting runs"
           blockedReason={blockers[0]}
-          failureTitle="Couldn't approve the personas and goals"
+          failureTitle="Couldn't approve the personas and goals. Check your choices and try again."
           onApprove={async () => {
             const testAccount = draft.testAccount;
             if (!testAccount) return;
