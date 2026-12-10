@@ -252,7 +252,7 @@ export function SwarmPendingLaunchRow({ row }: { row: SwarmLaunchRow }) {
   const labels = {
     queued: "Queued",
     starting: "Starting",
-    failed: "Couldn't start",
+    failed: "Couldn't start this goal. Review the launch details before trying again.",
     not_started: "Not started",
   };
   return (
