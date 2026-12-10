@@ -1,6 +1,6 @@
 /**
- * The reader's backend calls, in one place: a report's versions, one
- * version's frozen document, and exporting a version as a PDF.
+ * The reader's backend reads, in one place: a report's versions and one
+ * version's frozen document.
  *
  * `reports:listVersions` belongs to the drafting PR in the backend and isn't
  * in the backend interface sheet yet. This module is the only place that
@@ -12,12 +12,7 @@ import {
   evaluationReportSchema,
   type EvaluationReport,
 } from "@mcpjam/sdk/contract";
-import {
-  fetchArtifact,
-  registerArtifactUrls,
-  useArtifactQuery,
-} from "@/lib/artifact-urls";
-import { authFetch } from "@/lib/session-token";
+import { fetchArtifact, useArtifactQuery } from "@/lib/artifact-urls";
 
 export type ReportVersion = {
   reportId: string;
@@ -29,7 +24,6 @@ export type ReportVersion = {
   sha256: string | null;
   /** A signed artifact link to the version's JSON. */
   documentUrl: string;
-  /** A signed artifact link to the version's PDF, once it was exported. */
   pdfUrl: string | null;
 };
 
@@ -108,86 +102,4 @@ export function useReportDocument(version: ReportVersion): EvaluationReport {
 /** Forgets a failed read, so the next render reads the version again. */
 export function retryReportDocument(version: ReportVersion): void {
   documents.delete(reportVersionKey(version));
-}
-
-// ── Export ─────────────────────────────────────────────────────────────────
-
-export const REPORT_EXPORT_ROUTE =
-  "/api/v1/projects/:projectId/reports/:reportId/export";
-
-export type ExportedPdf = {
-  reportId: string;
-  version: number;
-  fileName: string;
-  /** A signed artifact link to the stored PDF. */
-  url: string;
-  reused: boolean;
-};
-
-/** An export that failed; the message says why and what to do. */
-export class ReportExportError extends Error {
-  constructor(
-    message: string,
-    /** Whether trying again can help: no answer, or the server failed. */
-    readonly retryable: boolean,
-  ) {
-    super(message);
-    this.name = "ReportExportError";
-  }
-}
-
-async function readJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return undefined;
-  }
-}
-
-function field(body: unknown, key: string): unknown {
-  return typeof body === "object" && body !== null
-    ? (body as Record<string, unknown>)[key]
-    : undefined;
-}
-
-/**
- * Prints a published version to PDF on the Inspector, which stores it on the
- * version, or returns the file an earlier export stored.
- */
-export async function exportReportPdf(
-  projectId: string,
-  version: Pick<ReportVersion, "reportId" | "version">,
-): Promise<ExportedPdf> {
-  const path = REPORT_EXPORT_ROUTE.replace(
-    ":projectId",
-    encodeURIComponent(projectId),
-  ).replace(":reportId", encodeURIComponent(version.reportId));
-  let response: Response;
-  try {
-    response = await authFetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ version: version.version }),
-    });
-  } catch {
-    throw new ReportExportError("Check your connection, then try again.", true);
-  }
-  const body = await readJson(response);
-  const message = field(body, "message");
-  if (!response.ok) {
-    throw new ReportExportError(
-      typeof message === "string" && message.trim()
-        ? message
-        : "The Inspector didn't say why. Try again, and check that it's still running.",
-      response.status >= 500,
-    );
-  }
-  if (typeof field(body, "url") !== "string") {
-    throw new ReportExportError(
-      "The Inspector didn't return the file. Try again.",
-      true,
-    );
-  }
-  registerArtifactUrls(body);
-  return body as ExportedPdf;
 }

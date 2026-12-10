@@ -12,61 +12,31 @@ import {
 } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { useFreshArtifactUrl } from "@/lib/artifact-urls";
-import {
-  ReportExportError,
-  exportReportPdf,
-  reportVersionKey,
-  type ReportVersion,
-} from "./report-version-api";
+import { exportReportPdf, ReportRequestError } from "./report-api";
+import type { ReportVersion } from "./report-version-api";
 
 type ExportState =
   | { kind: "idle" }
   | { kind: "exporting" }
   | { kind: "exported"; url: string }
-  | { kind: "failed"; error: ReportExportError };
+  | { kind: "failed"; error: ReportRequestError };
 
-const IDLE: ExportState = { kind: "idle" };
-
-/** The export of the version on screen; another version starts idle. */
-export function useExportPdf(projectId: string, version: ReportVersion) {
-  const key = reportVersionKey(version);
-  const [held, setHeld] = useState<{ key: string; state: ExportState }>({
-    key,
-    state: IDLE,
-  });
-  const state = held.key === key ? held.state : IDLE;
-  const start = async () => {
-    setHeld({ key, state: { kind: "exporting" } });
+/** The reader keys this control by version so that switching versions resets the action. */
+export function ExportPdf({ projectId, version }: { projectId: string; version: ReportVersion }) {
+  const [state, setState] = useState<ExportState>({ kind: "idle" });
+  const url = useFreshArtifactUrl(version.pdfUrl ?? (state.kind === "exported" ? state.url : null));
+  async function start() {
+    setState({ kind: "exporting" });
     try {
       const pdf = await exportReportPdf(projectId, version);
-      setHeld({ key, state: { kind: "exported", url: pdf.url } });
+      setState({ kind: "exported", url: pdf });
     } catch (error) {
-      setHeld({
-        key,
-        state: {
-          kind: "failed",
-          error:
-            error instanceof ReportExportError
-              ? error
-              : new ReportExportError("Try again.", true),
-        },
+      setState({
+        kind: "failed",
+        error: error instanceof ReportRequestError ? error : new ReportRequestError("Export this version again.", 0),
       });
     }
-  };
-  return { state, start };
-}
-
-export function ExportPdfButton({
-  version,
-  state,
-  onExport,
-}: {
-  version: ReportVersion;
-  state: ExportState;
-  onExport: () => void;
-}) {
-  const stored = state.kind === "exported" ? state.url : version.pdfUrl;
-  const url = useFreshArtifactUrl(stored);
+  }
   if (url) {
     return (
       <Button asChild variant="outline" size="sm">
@@ -79,32 +49,35 @@ export function ExportPdfButton({
   }
   const exporting = state.kind === "exporting";
   return (
-    <Button variant="outline" size="sm" onClick={onExport} disabled={exporting}>
-      <FileDown aria-hidden />
-      {exporting ? "Exporting the PDF" : "Export PDF"}
-    </Button>
+    <>
+      <Button variant="outline" size="sm" onClick={() => void start()} disabled={exporting}>
+        <FileDown aria-hidden />
+        {exporting ? "Exporting the PDF" : "Export PDF"}
+      </Button>
+      {state.kind === "failed" && <ExportPdfFailure error={state.error} onRetry={() => void start()} />}
+    </>
   );
 }
 
-export function ExportPdfFailure({
+function ExportPdfFailure({
   error,
   onRetry,
 }: {
-  error: ReportExportError;
+  error: ReportRequestError;
   onRetry: () => void;
 }) {
   return (
     <Alert
       layout="detailed"
       tone="error"
-      className="mb-8"
+      className="mt-2"
       data-testid="report-export-failure"
     >
       <CircleAlert data-slot="alert-icon" aria-hidden />
       <AlertTitle className="text-sm">Couldn't export the PDF</AlertTitle>
       <AlertDescription className="text-sm text-foreground">
         {error.message}
-        {error.retryable ? (
+        {(error.status === 0 || error.status === 429 || error.status >= 500) ? (
           <Button
             variant="outline"
             size="sm"

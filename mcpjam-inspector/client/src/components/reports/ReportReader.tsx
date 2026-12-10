@@ -1,10 +1,10 @@
 /**
  * A report version as the Reports tab shows it: a version picker over the
  * eleven numbered sections, with each item linking to the run, session or
- * check it came from, and Export PDF on a published version. The report
- * page renders it for the draft at checkpoint 3 and for published versions.
+ * check it came from. The report page renders it for the draft at
+ * checkpoint 3 and for published versions.
  */
-import { Suspense, useState } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { CircleAlert, Info } from "lucide-react";
 import {
   Alert,
@@ -30,7 +30,8 @@ import {
   type ReportVersion,
 } from "./report-version-api";
 import { ReportDocument } from "./sections/ReportDocument";
-import { ExportPdfButton, ExportPdfFailure, useExportPdf } from "./ExportPdf";
+
+import { ExportPdf } from "./ExportPdf";
 
 export function versionLabel(version: ReportVersion): string {
   return version.status === "draft"
@@ -47,22 +48,33 @@ function versionNote(version: ReportVersion): string {
 export function ReportReader({
   reportId,
   projectId,
+  toolbar,
 }: {
   reportId: string;
   projectId: string;
+  /** Actions on the version being read, such as exporting it. */
+  toolbar?: (version: ReportVersion) => ReactNode;
 }) {
   const versions = useReportVersions(reportId);
-  return <ReportReaderView versions={versions} projectId={projectId} />;
+  return (
+    <ReportReaderView
+      versions={versions}
+      projectId={projectId}
+      toolbar={toolbar}
+    />
+  );
 }
 
 /** The picker and the chosen version, from versions already read. */
 export function ReportReaderView({
   versions,
   projectId,
+  toolbar,
 }: {
   /** Newest first; undefined while loading. */
   versions: ReportVersion[] | undefined;
   projectId: string;
+  toolbar?: (version: ReportVersion) => ReactNode;
 }) {
   const [picked, setPicked] = useState<number | null>(null);
   if (versions === undefined) return <Loading />;
@@ -78,37 +90,11 @@ export function ReportReaderView({
   const current =
     versions.find((version) => version.version === picked) ?? latest;
   return (
-    <VersionReader
-      versions={versions}
-      current={current}
-      latest={latest}
-      projectId={projectId}
-      onPick={setPicked}
-    />
-  );
-}
-
-function VersionReader({
-  versions,
-  current,
-  latest,
-  projectId,
-  onPick,
-}: {
-  versions: ReportVersion[];
-  current: ReportVersion;
-  latest: ReportVersion;
-  projectId: string;
-  onPick: (version: number) => void;
-}) {
-  const exported = useExportPdf(projectId, current);
-  const published = current.status === "published";
-  return (
     <div data-testid="report-reader">
       <div className="mb-8 flex flex-wrap items-center gap-3">
         <Select
           value={String(current.version)}
-          onValueChange={(value) => onPick(Number(value))}
+          onValueChange={(value) => setPicked(Number(value))}
         >
           <SelectTrigger aria-label="Version" className="w-auto min-w-40">
             <SelectValue />
@@ -124,22 +110,15 @@ function VersionReader({
         <span className="text-sm text-muted-foreground">
           {versionNote(current)}
         </span>
-        {published ? (
+        {(current.status === "published" || toolbar) && (
           <div className="ml-auto">
-            <ExportPdfButton
-              version={current}
-              state={exported.state}
-              onExport={() => void exported.start()}
-            />
+            {toolbar?.(current)}
+            {current.status === "published" && (
+              <ExportPdf key={reportVersionKey(current)} projectId={projectId} version={current} />
+            )}
           </div>
-        ) : null}
+        )}
       </div>
-      {published && exported.state.kind === "failed" ? (
-        <ExportPdfFailure
-          error={exported.state.error}
-          onRetry={() => void exported.start()}
-        />
-      ) : null}
       {current !== latest ? (
         <Alert layout="detailed" tone="info" className="mb-8">
           <Info data-slot="alert-icon" aria-hidden />
@@ -152,7 +131,7 @@ function VersionReader({
               variant="outline"
               size="sm"
               className="mt-2 w-fit"
-              onClick={() => onPick(latest.version)}
+              onClick={() => setPicked(latest.version)}
             >
               Read version {latest.version}
             </Button>

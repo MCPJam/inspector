@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import type { FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { acmeNotesReport } from "@/shared/__fixtures__/evaluation-report";
 
@@ -17,15 +18,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("convex/browser", async () => {
   const { getFunctionName } = await import("convex/server");
-  const call = (ref: unknown, args: unknown) =>
-    mocks.backend(getFunctionName(ref as never), args);
+  const call = (ref: FunctionReference<"query" | "mutation">, args: unknown) =>
+    mocks.backend(getFunctionName(ref), args);
   return {
     ConvexHttpClient: class {
       setAuth() {}
-      query(ref: unknown, args: unknown) {
+      query(ref: FunctionReference<"query">, args: unknown) {
         return call(ref, args);
       }
-      mutation(ref: unknown, args: unknown) {
+      mutation(ref: FunctionReference<"mutation">, args: unknown) {
         return call(ref, args);
       }
     },
@@ -47,6 +48,7 @@ const PROJECT = "projaxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 const REPORT = "reptaxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 const PATH = `/api/v1/projects/${PROJECT}/reports/${REPORT}/export`;
 const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+const uploadPath = (version: number) => `https://backend.example/web/uploads/blob?purpose=report-pdf&reportId=${REPORT}&version=${version}`;
 const PUBLISHED_AT = 1_765_360_000_000;
 
 type Row = {
@@ -96,19 +98,21 @@ function calls(name: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.CONVEX_URL = "https://convex.example.com";
+  vi.stubEnv("CONVEX_URL", "https://convex.example.com");
+  vi.stubEnv("CONVEX_HTTP_URL", "https://backend.example");
   reportProject = PROJECT;
   versions = [row(1), row(2), row(3, { status: "draft", publishedAt: null })];
-  mocks.backend.mockImplementation(async (name: string, args: any) => {
+  mocks.backend.mockImplementation(async (name: string, args: { reportId: string; version: number; beforeVersion?: number }) => {
     switch (name) {
       case "reports:get":
         return (
           reportProject && { reportId: args.reportId, projectId: reportProject }
         );
       case "reports:listVersions":
-        return versions;
-      case "reports:generatePdfUploadUrl":
-        return "https://upload.example/pdf";
+        return versions
+          .filter((item) => item.version < (args.beforeVersion ?? Infinity))
+          .sort((a, b) => b.version - a.version)
+          .slice(0, 100);
       case "reports:attachPdf":
         return {
           ...row(args.version),
@@ -120,7 +124,7 @@ beforeEach(() => {
   });
   mocks.render.mockResolvedValue(PDF);
   mocks.fetch.mockImplementation(async (url: string) =>
-    url === "https://upload.example/pdf"
+    url.startsWith("https://backend.example/web/uploads/blob?")
       ? json({ storageId: "storage_1" })
       : json(acmeNotesReport()),
   );
@@ -129,6 +133,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("POST /projects/:projectId/reports/:reportId/export", () => {
@@ -152,9 +157,12 @@ describe("POST /projects/:projectId/reports/:reportId/export", () => {
       publishedAt: PUBLISHED_AT,
     });
     const [uploadUrl, upload] = mocks.fetch.mock.calls[1]!;
-    expect(uploadUrl).toBe("https://upload.example/pdf");
+    expect(uploadUrl).toBe(uploadPath(2));
     expect(upload.method).toBe("POST");
-    expect(upload.headers).toEqual({ "content-type": "application/pdf" });
+    expect(upload.headers).toEqual({
+      "Content-Type": "application/pdf", Authorization: "Bearer convex-jwt",
+    });
+    expect(new Uint8Array(await upload.body.arrayBuffer())).toEqual(PDF);
     expect(calls("reports:attachPdf")).toEqual([
       [
         "reports:attachPdf",
@@ -191,7 +199,7 @@ describe("POST /projects/:projectId/reports/:reportId/export", () => {
       "a draft",
       { version: 3 },
       409,
-      "Version 3 is a draft, and only a published version can be exported. Publish it at checkpoint 3, then export it.",
+      "Version 3 is a draft. Publish it at checkpoint 3 before exporting it.",
     ],
     [
       "a version that doesn't exist",
@@ -216,7 +224,7 @@ describe("POST /projects/:projectId/reports/:reportId/export", () => {
     expect(await res.json()).toMatchObject({
       code: "CONFLICT",
       message:
-        "This report has no published version to export. Publish the draft at checkpoint 3, then export it.",
+        "Publish a version at checkpoint 3 before exporting this report.",
     });
   });
 
@@ -242,7 +250,7 @@ describe("POST /projects/:projectId/reports/:reportId/export", () => {
     expect(await res.json()).toMatchObject({
       code: "NOT_FOUND",
       message:
-        "No report with that ID in this project. List the project's reports to find it.",
+        "This report was not found in this project. Check the report ID and try again.",
     });
   });
 
@@ -269,7 +277,7 @@ describe("POST /projects/:projectId/reports/:reportId/export", () => {
     expect(await res.json()).toMatchObject({
       code: "FEATURE_NOT_SUPPORTED",
       message:
-        "This Inspector has no Chromium to print the PDF with. Run npx playwright install chromium where the Inspector runs, then export it again.",
+        "Install Chromium on the Inspector server with npx playwright install chromium, then export the PDF again.",
     });
     expect(calls("reports:attachPdf")).toEqual([]);
   });
@@ -285,7 +293,7 @@ describe("POST /projects/:projectId/reports/:reportId/export", () => {
 
   it("answers a failed upload as a failed export", async () => {
     mocks.fetch.mockImplementation(async (url: string) =>
-      url === "https://upload.example/pdf"
+      url.startsWith("https://backend.example/web/uploads/blob?")
         ? json({ error: "nope" }, 500)
         : json(acmeNotesReport()),
     );
@@ -294,6 +302,46 @@ describe("POST /projects/:projectId/reports/:reportId/export", () => {
 
     expect(res.status).toBe(500);
     expect(calls("reports:attachPdf")).toEqual([]);
+  });
+
+  it("finds an older publication after a full page of drafts", async () => {
+    const ready = row(1, { pdfUrl: "https://storage.example/first.pdf" });
+    versions = [ready, ...Array.from({ length: 100 }, (_, i) => row(i + 2, { status: "draft", publishedAt: null }))];
+    expect(await (await post()).json()).toMatchObject({ version: 1, url: ready.pdfUrl, reused: true });
+    expect(calls("reports:listVersions")).toHaveLength(2);
+  });
+
+  it.each(["upload", "attach"])("reuses a simultaneous export that wins during %s", async (phase) => {
+    const winner = row(2, { pdfUrl: "https://storage.example/winner.pdf" });
+    const initial = mocks.backend.getMockImplementation()!;
+    if (phase === "attach") {
+      mocks.backend.mockImplementation((name, args) => {
+        if (name === "reports:attachPdf") {
+          versions[1] = winner;
+          throw new ConvexError({ code: "CONFLICT", message: "Version already has a PDF." });
+        }
+        return initial(name, args);
+      });
+    } else {
+      mocks.fetch.mockImplementation(async (url: string) => {
+        if (url === uploadPath(2)) {
+          versions[1] = winner;
+          return json({ ok: false, code: "FORBIDDEN", error: "Version already has a PDF." }, 403);
+        }
+        return json(acmeNotesReport());
+      });
+    }
+    expect(await (await post()).json()).toMatchObject({ version: 2, url: winner.pdfUrl, reused: true });
+  });
+
+  it("preserves the upload retry period", async () => {
+    mocks.fetch.mockImplementation(async (url: string) => url === uploadPath(2)
+      ? new Response(JSON.stringify({ code: "RATE_LIMITED", error: "Wait one minute before uploading." }), { status: 429, headers: { "Retry-After": "60" } })
+      : json(acmeNotesReport()));
+    const res = await post();
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(calls("reports:attachPdf")).toHaveLength(0);
   });
 
   it.each([

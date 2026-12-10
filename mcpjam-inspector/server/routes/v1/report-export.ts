@@ -7,14 +7,13 @@
  * Printing needs Chromium on this server. Without it the answer is a 422
  * that says so and how to install it.
  */
-import { Hono, type Context } from "hono";
+import { Hono } from "hono";
 import { z } from "zod";
-import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
+import { parseWithSchema } from "../web/errors.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
-import {
-  REPORT_NOT_FOUND,
-  exportReportPdf,
-} from "../../services/evaluation-report-pdf/export.js";
+import { REPORT_NOT_FOUND } from "./report-versions.js";
+import { readJsonObjectBody } from "./adapter.js";
+import { exportReportPdf } from "../../services/evaluation-report-pdf/export.js";
 import { createConvexClient } from "./convex-client.js";
 import {
   requireConvexIdParam,
@@ -26,20 +25,6 @@ import { v1Resource } from "./envelope.js";
 const exportSchema = z.strictObject({
   version: z.number().int().min(1).optional(),
 });
-
-async function readBody(c: Context): Promise<unknown> {
-  const raw = await c.req.text();
-  if (raw.length === 0) return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    throw new WebRouteError(
-      400,
-      ErrorCode.VALIDATION_ERROR,
-      "Request body must be valid JSON.",
-    );
-  }
-}
 
 const reportExport = new Hono();
 
@@ -54,18 +39,19 @@ reportExport.post(
       scope: "v1.reports.export",
       notFoundMessage: REPORT_NOT_FOUND,
     });
-    const { version } = parseWithSchema(exportSchema, await readBody(c));
-    const convex = createConvexClient(await getConvexBearerForRequest(c));
+    const { version } = parseWithSchema(exportSchema, await readJsonObjectBody(c));
+    const bearer = await getConvexBearerForRequest(c);
+    const convex = createConvexClient(bearer);
     try {
       return v1Resource(
         c,
-        await exportReportPdf(convex, { projectId, reportId, version }),
+        await exportReportPdf(convex, bearer, { projectId, reportId, version }),
       );
     } catch (error) {
       throw translateConvexWriteError(error, {
         resource: "Report",
         fallbackMessage:
-          "Couldn't export the PDF. Try again; if it fails again, read the report to check its latest version.",
+          "The PDF export failed. Export this version again.",
       });
     }
   },
