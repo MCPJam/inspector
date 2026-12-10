@@ -348,8 +348,8 @@ export function NowCard({
           <CircleAlert data-slot="alert-icon" aria-hidden />
           <AlertTitle className="text-sm">The report stopped</AlertTitle>
           <AlertDescription className="text-sm text-foreground">
-            {report.failure?.reason ?? "A step failed after its retries."} Start
-            a new report to try again.
+            {report.failure?.reason && `${report.failure.reason} `}Start a new
+            report to try again.
           </AlertDescription>
         </Alert>
       );
