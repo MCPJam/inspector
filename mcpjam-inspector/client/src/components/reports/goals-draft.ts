@@ -96,6 +96,16 @@ const savedGoal = (goal: ProjectGoal, featureIds: string[]): ReportGoal => ({
   featureIds,
 });
 
+/**
+ * Drafts that share a new persona carry the same name, role and notes, and the
+ * backend saves that persona once; two drafted personas may share a name alone.
+ */
+export const draftPersonaKey = (persona: {
+  name: string;
+  role: string;
+  notes?: string;
+}) => `draft:${[persona.name, persona.role, persona.notes ?? ""].join("\n")}`;
+
 /** The personas the generation step proposed, with their goals. */
 export function proposedPersonas(
   report: Pick<ReportView, "proposals">,
@@ -105,7 +115,7 @@ export function proposedPersonas(
   const personas = new Map<string, ReportPersona>();
   const personaFor = (persona: DraftPersona): ReportPersona | undefined => {
     const key =
-      "personaId" in persona ? persona.personaId : `draft:${persona.name}`;
+      "personaId" in persona ? persona.personaId : draftPersonaKey(persona);
     const existing = personas.get(key);
     if (existing) return existing;
     let created: ReportPersona | undefined;

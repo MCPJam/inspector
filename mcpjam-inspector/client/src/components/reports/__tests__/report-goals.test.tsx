@@ -211,6 +211,19 @@ describe("checkpoint 2", () => {
     expect(screen.queryByTestId("decide-goal-draft:draft_share")).toBeNull();
   });
 
+  it("says why no goals were drafted, and still offers the project's goals", () => {
+    const outcomeReason =
+      "Drafting goals did not run: MCPJam's daily budget for this analysis is used up. Nothing is charged to your account — try again after 00:00 UTC.";
+    show({
+      ...at.goalsReview(),
+      proposals: { goals: [], drafts: [], outcomeReason },
+    });
+    expect(screen.getByTestId("coverage-not-drafted")).toHaveTextContent(
+      `${outcomeReason} You can still choose the project's goals below.`,
+    );
+    expect(screen.getByTestId("choose-project-personas")).toBeInTheDocument();
+  });
+
   it("runs the goals of project personas when goals weren't matched to features", async () => {
     show({ ...at.goalsReview(), proposals: undefined });
     expect(screen.getByTestId("coverage-unmatched")).toHaveTextContent(
