@@ -15,6 +15,7 @@ import {
   inventoryApproved,
 } from "./InventoryCheckpoint";
 import { ReportFrame, type ReportPageProps } from "./ReportFrame";
+import { ReportRuns } from "./ReportRuns";
 import { SearchProgress } from "./SearchProgress";
 import {
   useProjectServers,
@@ -27,7 +28,13 @@ import { NowCard } from "./report-rails";
 import { PERSONAS_SECTION } from "./report-status";
 
 /** What the centre shows for the steps without a checkpoint. */
-function StepCenter({ report }: { report: ReportView }) {
+function StepCenter({
+  report,
+  projectId,
+}: {
+  report: ReportView;
+  projectId: string;
+}) {
   switch (report.step) {
     case "coverage":
       return <SearchProgress report={report} />;
@@ -52,13 +59,7 @@ function StepCenter({ report }: { report: ReportView }) {
     case "launching":
     case "running":
     case "drafting":
-      // Slot: I4 puts the runs and what the report waits for here.
-      return (
-        <ReportSlot slot="runs" title="Swarm and conformance runs">
-          Run progress isn't shown on this page yet. The report moves on by
-          itself when the runs and their analysis finish.
-        </ReportSlot>
-      );
+      return <ReportRuns report={report} projectId={projectId} />;
     case "report_review":
       // Slot: I4 shows the draft here through <ReportSections>.
       return (
@@ -90,7 +91,7 @@ function ReportBody(props: ReportPageProps) {
   return (
     <ReportFrame
       {...props}
-      center={<StepCenter report={props.report} />}
+      center={<StepCenter report={props.report} projectId={props.projectId} />}
       activity={
         <NowCard
           report={props.report}

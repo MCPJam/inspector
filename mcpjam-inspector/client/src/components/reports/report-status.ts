@@ -91,7 +91,15 @@ export type SectionState = {
   onPage: boolean;
 };
 
-const RUN_SECTIONS = [2, 8, 9];
+export const RESULTS_SECTION: ReportSectionNumber = 2;
+export const CONFORMANCE_SECTION: ReportSectionNumber = 8;
+export const REVISION_SECTION: ReportSectionNumber = 9;
+/** The sections the runs view draws from the launch until the draft is ready. */
+const RUN_SECTIONS: number[] = [
+  RESULTS_SECTION,
+  CONFORMANCE_SECTION,
+  REVISION_SECTION,
+];
 
 /** Where each section stands at the report's current step. */
 export function sectionState(
@@ -128,11 +136,10 @@ export function sectionState(
     case "launching":
     case "running":
       if (n === COVERAGE_SECTION || n === PERSONAS_SECTION) return written;
-      return RUN_SECTIONS.includes(n) ? active("Writing", false) : waiting;
+      return RUN_SECTIONS.includes(n) ? active("Writing", true) : waiting;
     case "drafting":
-      return RUN_SECTIONS.includes(n) ||
-        n === COVERAGE_SECTION ||
-        n === PERSONAS_SECTION
+      if (RUN_SECTIONS.includes(n)) return { ...written, onPage: true };
+      return n === COVERAGE_SECTION || n === PERSONAS_SECTION
         ? written
         : active("Writing", false);
     // From here the whole document is on the page, under the anchors the shell draws.

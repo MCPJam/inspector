@@ -1,6 +1,7 @@
 /** Pieces the report page's sections share. */
 import type { ReactNode } from "react";
-import { Check, CircleAlert, Minus } from "lucide-react";
+import { ArrowUpRight, Check, CircleAlert, Minus } from "lucide-react";
+import type { EvaluationReportLink } from "@mcpjam/sdk/contract";
 import {
   Table,
   TableBody,
@@ -16,6 +17,7 @@ import type {
   ReportSurface,
 } from "./report-api";
 import { linkLabel } from "./report-format";
+import { useReportLinkResolver } from "./report-links";
 import { formatWhen } from "./report-status";
 
 export const SURFACES: readonly ReportSurface[] = ["ui", "api", "mcp"];
@@ -107,6 +109,34 @@ export function SourceLink({
   );
 }
 
+/** A link to a run or session in the report's project, opened in the app. */
+export function ProductLink({
+  projectId,
+  link,
+  children,
+}: {
+  projectId: string;
+  link: EvaluationReportLink;
+  children: ReactNode;
+}) {
+  const target = useReportLinkResolver(projectId)(link);
+  if (!target) return null;
+  return (
+    <a
+      href={target.href}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        target.open();
+      }}
+      className="inline-flex w-fit items-center gap-0.5 text-sm font-medium text-foreground underline-offset-4 hover:underline"
+    >
+      {children}
+      <ArrowUpRight className="size-3.5" aria-hidden />
+    </a>
+  );
+}
+
 const SOURCE_STATE: Record<
   ReportSourceStatus,
   { label: string; icon: ReactNode }
@@ -187,7 +217,7 @@ export function ReportSlot({
   children,
 }: {
   /** Which later view this is, for tests and for the PR that fills it. */
-  slot: "runs" | "checkpoint-3" | "reader" | "history";
+  slot: "checkpoint-3" | "reader" | "history";
   title: string;
   children: ReactNode;
 }) {

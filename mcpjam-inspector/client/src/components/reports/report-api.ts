@@ -19,7 +19,9 @@ import {
   type EvaluationReportCoverageOutcome,
   type EvaluationReportStep,
   type EvaluationReportSurface,
+  type EvaluationReportWaitingFor,
 } from "@mcpjam/sdk/contract";
+import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
 import { useHostList } from "@/hooks/useClients";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import {
@@ -28,7 +30,10 @@ import {
   type RemoteServer,
 } from "@/hooks/useProjects";
 import { useTaskOwnerId } from "@/hooks/use-task-owner-id";
+import { useArtifactQuery } from "@/lib/artifact-urls";
 import { authFetch } from "@/lib/session-token";
+import { SWARM_QUERIES } from "@/lib/swarm-api";
+import type { SwarmRunView } from "@/lib/swarm-run-view";
 
 // ── View types ──────────────────────────────────────────────────────────
 
@@ -139,9 +144,23 @@ export type ReportView = ReportSummary & {
   } | null;
   launch: {
     launchedBy: string;
+    /** The swarm run's id, set before it starts: its page on the Swarms tab. */
+    swarmRunGroupId: string;
+    /** Null until the conformance run starts. */
+    conformanceRunId: string | null;
+    /** The server as it was when the runs started; null when it wasn't captured. */
+    launchRevisionId: string | null;
     launchedAt: number | null;
     error: { code: string | null; message: string; at: number } | null;
   } | null;
+  /**
+   * While `running`, what drafting still waits for, as last checked; in
+   * `drafting`, what was still missing at the cut-off. Absent until the
+   * drafting slice of the backend reports it.
+   */
+  waitingFor?: EvaluationReportWaitingFor[] | null;
+  /** When the swarm run ended. */
+  runsSettledAt?: number | null;
   sources?: ReportSource[];
   proposals?: ReportProposals | null;
 };
@@ -291,6 +310,43 @@ export function useReportClients(
           : [];
       });
   }, [hosts, environments]);
+}
+
+const getSwarmRun = makeFunctionReference<
+  "query",
+  { projectId: string; swarmRunId: string },
+  SwarmRunView | null
+>(SWARM_QUERIES.getSwarmRun);
+
+/**
+ * The report's swarm run, live, as its page on the Swarms tab reads it.
+ * `undefined` while loading; `null` when it hasn't started or doesn't exist.
+ */
+export function useReportSwarmRun(
+  projectId: string,
+  swarmRunId: string | null,
+): SwarmRunView | null | undefined {
+  const run = useQuery(
+    getSwarmRun,
+    swarmRunId && shouldQueryProjectId(projectId)
+      ? { projectId, swarmRunId }
+      : "skip",
+  );
+  return swarmRunId ? run : null;
+}
+
+/**
+ * The report's conformance run, live, as its page reads it. `undefined` while
+ * loading; `null` before it starts or when it doesn't exist.
+ */
+export function useReportConformanceRun(
+  runId: string | null,
+): ConformanceRunListItem | null | undefined {
+  const run = useArtifactQuery<ConformanceRunListItem | null>(
+    "conformanceRuns:getRun",
+    runId ? { runId } : "skip",
+  );
+  return runId ? run : null;
 }
 
 // ── Writes, through the Inspector server ────────────────────────────────
