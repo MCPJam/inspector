@@ -1,6 +1,6 @@
 /**
  * Checkpoint 1: the inventory editor in the centre and its approval on the
- * right. The edits stay on this page until the inventory is approved.
+ * right. Reviewers may save the inventory before approving it.
  */
 import { PlanningControls, usePlanningDraft } from "./PlanningControls";
 import { CheckpointCard } from "./CheckpointCard";
@@ -50,8 +50,13 @@ export function InventoryCheckpoint(props: ReportPageProps) {
       {...props}
       center={
         <fieldset disabled={editor.saving || editor.comparing}>
-          <InventoryEditor report={editor.basis} draft={draft}
-            dispatch={(action) => editor.change(inventoryReducer(draft, action))} />
+          <InventoryEditor
+            report={editor.basis}
+            draft={draft}
+            dispatch={(action) =>
+              editor.change(inventoryReducer(draft, action))
+            }
+          />
         </fieldset>
       }
       activity={
@@ -82,21 +87,35 @@ export function InventoryCheckpoint(props: ReportPageProps) {
           ]}
           approveLabel="Approve inventory"
           approvingLabel="Approving"
-          blockedReason={editor.stale || editor.saving || (editor.dirty && report.planningRevision !== undefined)
-            ? "Save and review your changes before approving." : inventoryBlocker(summary)}
+          blockedReason={
+            editor.stale ||
+            editor.saving ||
+            (editor.dirty && report.planningRevision !== undefined)
+              ? "Save and review your changes before approving."
+              : inventoryBlocker(summary)
+          }
           failureTitle="Couldn't approve the inventory. Check the features and try again."
           onApprove={() =>
             continueReport(projectId, report.reportId, {
               step: "inventory_review",
               action: "approve",
-              ...(editor.basis.planning ? { expectedPlanningRevision: editor.revision }
+              ...(editor.basis.planning
+                ? { expectedPlanningRevision: editor.revision }
                 : { inventory: { features: inventoryInput(draft) } }),
             })
           }
         >
-          <PlanningControls {...editor}
-            blocked={summary.pending || summary.noSurface.length ? inventoryBlocker(summary) : undefined}
-            onSave={() => editor.save({ inventory: { features: inventoryInput(draft) } })} />
+          <PlanningControls
+            {...editor}
+            blocked={
+              summary.pending || summary.noSurface.length
+                ? inventoryBlocker(summary)
+                : undefined
+            }
+            onSave={() =>
+              editor.save({ inventory: { features: inventoryInput(draft) } })
+            }
+          />
           <p>
             {countOf(summary.kept.length, "feature")}, {summary.onMcp} on the
             MCP server. Personas and goals are drafted from this list.
