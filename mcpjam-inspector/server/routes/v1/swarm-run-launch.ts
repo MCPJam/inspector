@@ -110,7 +110,7 @@ swarmRunLaunch.on(
  * What a launch needs from the request, resolved before the reply while the
  * request is live: the launch goes on creating runs after it.
  */
-async function launchDeps(
+export async function launchDeps(
   c: Context,
   projectId: string,
 ): Promise<SwarmLaunchDeps> {

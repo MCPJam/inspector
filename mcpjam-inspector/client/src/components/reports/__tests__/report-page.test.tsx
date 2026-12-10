@@ -18,6 +18,7 @@ import {
   postedBody,
   view,
 } from "./report-fixtures";
+import type { ReportSource } from "../report-api";
 
 const data: Record<string, unknown> = {};
 vi.mock("convex/react", () => ({
@@ -99,6 +100,9 @@ describe("ReportPage", () => {
 describe("the coverage search", () => {
   it("shows time used and links as they're read", () => {
     const { rerender } = show(view({ step: "coverage", sources: [] }));
+    expect(
+      screen.getByText(/The search stops at 15 seconds\.$/),
+    ).toBeInTheDocument();
     expect(screen.getByText("5 s of 15 s")).toBeInTheDocument();
     expect(
       screen.getByText("No links yet. They appear here as they're read."),
@@ -112,12 +116,37 @@ describe("the coverage search", () => {
     const progress = within(screen.getByTestId("search-progress"));
     expect(progress.getByText("2 of 3 read")).toBeInTheDocument();
     expect(progress.getByText("Search your notes")).toBeInTheDocument();
-    expect(
-      progress.getByText("Not read, the search stopped"),
-    ).toBeInTheDocument();
+    expect(progress.getByText("Not read")).toBeInTheDocument();
     expect(
       within(screen.getByTestId("step-list")).getByText(/2 pages read so far/),
     ).toBeInTheDocument();
+  });
+
+  it("labels each link read, couldn't read or not read", () => {
+    const unreadable: ReportSource = {
+      sourceId: "src_pricing",
+      url: "https://acme-notes.example/pricing",
+      title: null,
+      status: "unreadable",
+      readAt: null,
+    };
+    show(
+      view({
+        step: "coverage",
+        sources: [SOURCES[0], unreadable, SOURCES[2]],
+      }),
+    );
+    const rows = within(screen.getByTestId("search-progress"))
+      .getAllByRole("row")
+      .slice(1);
+    expect(rows.map((row) => row.dataset.sourceState)).toEqual([
+      "read",
+      "unreadable",
+      "not_read",
+    ]);
+    expect(rows[0]).toHaveTextContent("Read 15:00");
+    expect(rows[1]).toHaveTextContent("Couldn't read");
+    expect(rows[2]).toHaveTextContent("Not read");
   });
 
   it("says it is finishing once the time is up", () => {

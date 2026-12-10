@@ -19,6 +19,7 @@ import {
   type EvaluationReportCoverageOutcome,
   type EvaluationReportExclusionCategory,
   type EvaluationReportSeverity,
+  type EvaluationReportSourceStatus,
   type EvaluationReportStep,
   type EvaluationReportSurface,
   type EvaluationReportWaitingFor,
@@ -44,12 +45,11 @@ export type ReportStep = EvaluationReportStep;
 /** The steps that wait for a person: checkpoints 1 to 3. */
 export type ReportCheckpoint = EvaluationReportCheckpoint;
 export type ReportSurface = EvaluationReportSurface;
-/** Every page read, stopped at a limit, or written by hand. */
+/** Every page read, some pages missed, or the inventory written by hand. */
 export type CoverageOutcome = EvaluationReportCoverageOutcome;
 
-/** The coverage search's limits, as the engineering spec sets them for B3. */
+/** The coverage search's time limit, B3's `COVERAGE_BUDGET_MS`. */
 export const COVERAGE_SECONDS = 15;
-export const COVERAGE_PAGE_LIMIT = 20;
 
 /** A report as `reports:list` returns it. */
 export type ReportSummary = {
@@ -88,9 +88,14 @@ export type ReportFeature = {
   sources: ReportFeatureSource[];
 };
 
-export type ReportSourceStatus = "read" | "failed" | "not_read";
+/**
+ * `unreadable`: the read failed, was refused or came back empty. `not_read`:
+ * never sent, because time ran out, the link was past the read limit or on a
+ * private host, or the spend hold was refused.
+ */
+export type ReportSourceStatus = EvaluationReportSourceStatus;
 
-/** A link the coverage search found; `not_read` means the search stopped first. */
+/** A link the coverage search found, read or tried. */
 export type ReportSource = {
   sourceId: string;
   url: string;
