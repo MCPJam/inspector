@@ -358,7 +358,8 @@ vi.mock("convex/react", () => ({
   },
   useAction: () => vi.fn(),
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
-  usePaginatedQuery: (name: string, args: unknown) => {
+  usePaginatedQuery: (query: string | FunctionReference<"query">, args: unknown) => {
+    const name = typeof query === "string" ? query : getFunctionName(query);
     paginatedCalls.push({ name, args });
     if (
       name === "journeyRuns:listSessionsByJourneyRun" ||
