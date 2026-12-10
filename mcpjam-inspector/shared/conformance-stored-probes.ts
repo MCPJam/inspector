@@ -20,6 +20,7 @@ const STORED_PROBE_KEYS = [
   "serverRequestsProbe",
   "inputRequestKeysProbe",
   "insufficientScopeProbe",
+  "uiToolResultProbe",
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -34,23 +35,41 @@ export type StoredConformanceProbe = Omit<
   inputResponses?: string;
   scope?: string;
 };
+/** Each Tasks check's own tool and input answers, keyed by check id. */
+export type StoredTasksOverrides = Record<
+  string,
+  Pick<StoredConformanceProbe, "toolName" | "arguments" | "inputResponses">
+>;
 export type StoredConformanceProbes = Partial<
   Record<
-    Exclude<keyof ConformanceProbes, "promptOverrides">,
+    Exclude<keyof ConformanceProbes, "promptOverrides" | "tasksOverrides">,
     StoredConformanceProbe
   >
-> & { promptOverrides?: StoredPromptOverrides };
+> & {
+  promptOverrides?: StoredPromptOverrides;
+  tasksOverrides?: StoredTasksOverrides;
+};
 
-// JSON strings preserve tool-defined keys that Convex object fields cannot hold.
+/**
+ * JSON strings preserve tool-defined keys that Convex object fields cannot hold.
+ * `tasksOverrides` is sent only when `newChecks` is true (the
+ * `conformance-new-checks` flag): without it the field is left out, so the
+ * backend keeps what it has and one that does not know the field still saves.
+ */
 export function encodeStoredProbes(
   inputs: ConformanceProbes,
+  newChecks = false,
 ): StoredConformanceProbes {
   const stored: StoredConformanceProbes = {};
   for (const key of STORED_PROBE_KEYS) {
     const probe = inputs[key];
     if (!probe) continue;
     // The backend refuses a blank tool: a scope typed alone stays unsaved.
-    if (key === "insufficientScopeProbe" && !probe.toolName.trim()) continue;
+    if (
+      (key === "insufficientScopeProbe" || key === "uiToolResultProbe") &&
+      !probe.toolName.trim()
+    )
+      continue;
     const { arguments: args, inputResponses, ...fields } = probe;
     stored[key] = {
       ...fields,
@@ -62,10 +81,28 @@ export function encodeStoredProbes(
   }
   // Always sent, so a save with no picks clears the stored ones.
   stored.promptOverrides = encodeStoredPromptOverrides(inputs.promptOverrides);
+  if (!newChecks) return stored;
+  stored.tasksOverrides = {};
+  for (const [checkId, probe] of Object.entries(inputs.tasksOverrides ?? {})) {
+    // The backend refuses a blank tool: a check with no tool chosen yet is
+    // not saved, and reads as "Use suite default" next time.
+    if (!probe?.toolName.trim()) continue;
+    stored.tasksOverrides[checkId] = {
+      toolName: probe.toolName,
+      ...(probe.arguments !== undefined
+        ? { arguments: JSON.stringify(probe.arguments) }
+        : {}),
+      ...(probe.inputResponses !== undefined
+        ? { inputResponses: JSON.stringify(probe.inputResponses) }
+        : {}),
+    };
+  }
   return stored;
 }
+/** Saved `tasksOverrides` are read only when `newChecks` is true. */
 export function decodeStoredProbes(
   stored: StoredConformanceProbes = {},
+  newChecks = false,
 ): ConformanceProbes | Error {
   const inputs: ConformanceProbes = {};
   const parseObject = (text: string): Record<string, unknown> => {
@@ -92,6 +129,24 @@ export function decodeStoredProbes(
     );
     if (Object.keys(promptOverrides).length > 0)
       inputs.promptOverrides = promptOverrides;
+    // A check id this build does not know is kept, so saving does not erase it.
+    const tasksOverrides: Record<string, ConformanceProbe> = {};
+    for (const [checkId, probe] of Object.entries(
+      (newChecks && stored.tasksOverrides) || {},
+    )) {
+      tasksOverrides[checkId] = {
+        toolName: probe.toolName,
+        ...(probe.arguments !== undefined
+          ? { arguments: parseObject(probe.arguments) }
+          : {}),
+        ...(probe.inputResponses !== undefined
+          ? { inputResponses: parseObject(probe.inputResponses) }
+          : {}),
+      };
+    }
+    if (Object.keys(tasksOverrides).length > 0)
+      inputs.tasksOverrides =
+        tasksOverrides as ConformanceProbes["tasksOverrides"];
     return inputs;
   } catch {
     // Report a failed read without exposing input contents or using partial inputs.

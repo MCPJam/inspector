@@ -40,6 +40,7 @@ import {
   getChatSessionOperation,
   getChatSessionTraceOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   summarizeRecordedAppActionsOperation,
   sendChatMessageOperation,
   driveChatSessionBrowserOperation,
@@ -215,6 +216,7 @@ import {
   launchSwarmRunOperation,
   stopSwarmRunOperation,
   resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
   getSwarmOverviewOperation,
@@ -259,6 +261,7 @@ import {
 } from "@mcpjam/sdk/platform";
 import {
   describeSwarmRunLaunch,
+  describeSwarmRunJudge,
   describeSwarmRunResume,
   describeSwarmRunStop,
   swarmRunTarget,
@@ -2099,6 +2102,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   },
   { operation: summarizeRecordedAppActionsOperation, tier: "direct" },
   { operation: proposeEvalCaseOperation, tier: "direct" },
+  { operation: proposeEvalCasesOperation, tier: "direct" },
   {
     operation: runEvalSuiteOperation,
     tier: "gated",
@@ -2649,6 +2653,20 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       confirmSeverity: "spend",
       target: swarmRunTarget,
     },
+  },
+  {
+    operation: requestSwarmRunJudgeOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunJudge,
+      buttonLabel: "Grade them",
+      kind: "generate",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
+    },
+    promptNotes: [
+      "- `request_swarm_run_judge` returns a pending receipt, not grades. Follow progress with `get_swarm_run`, whose grading counts are final once `settled` is true, and send the user to the swarm run page for each session's grade. It grades only sessions without a verdict: one still queued or running is not graded twice, but one whose grade failed is queued again, and billed again, if asked again.",
+    ],
   },
   {
     operation: generatePersonasOperation,
@@ -3205,6 +3223,9 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Exports whole conversations in bulk. Session listings and visitor transcripts are already excluded here for privacy, and a ready export carries bearer download links that would sit in the chat transcript. Available on REST/SDK/CLI/MCP.",
   get_session_export:
     "Its answer holds bearer links to whole transcripts, which would sit in the chat transcript, and session listings and visitor transcripts are already excluded here for privacy. Available on REST/SDK/CLI/MCP.",
+  // Tool errors quote example calls from those same transcripts.
+  get_tool_errors:
+    "Its examples quote arguments and errors from session transcripts, which are excluded here for privacy, and one read takes up to 20 seconds. Available on REST/SDK/CLI/MCP.",
   // Export destinations: bucket credentials and control of where an
   // organization's transcripts land do not belong in a chat turn.
   create_export_destination:

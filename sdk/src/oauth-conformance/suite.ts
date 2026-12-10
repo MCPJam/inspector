@@ -88,6 +88,8 @@ export class OAuthConformanceSuite {
         ...this.config.defaults,
         ...flow,
         serverUrl: this.config.serverUrl,
+        // The suite's flag answer covers every flow it holds.
+        ...(this.config.__newChecks === true ? { __newChecks: true } : {}),
         // The suite already counted this run. Last, so no spread undoes it.
         __suppressTelemetry: true,
       } as OAuthConformanceConfig;

@@ -39,6 +39,7 @@ import {
   writeResult,
 } from "../lib/output.js";
 import { loadOAuthSuiteConfig } from "../lib/config-file.js";
+import { loadNewChecksFlag, newChecksInput } from "../lib/new-checks-flag.js";
 import {
   renderOAuthConformanceResult,
   renderOAuthConformanceSuiteResult,
@@ -425,11 +426,13 @@ export function registerOAuthCommands(program: Command): void {
     .action(async (options, command) => {
       const reporter = parseReporterFormat(options.reporter as string | undefined);
       const format = getOAuthConformanceFormat(command, reporter);
+      await loadNewChecksFlag();
       const config = buildOAuthConformanceConfig(options as OAuthCommandOptions);
       // The CLI counts the run itself, under its own opt-outs.
       const test = new OAuthConformanceTest({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("oauth", "single");
       const result = await test.run();
@@ -531,9 +534,11 @@ export function registerOAuthCommands(program: Command): void {
       }
 
       // The CLI counts the run itself, under its own opt-outs.
+      await loadNewChecksFlag();
       const suite = new OAuthConformanceSuite({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("oauth", "suite");
       const result = await suite.run();

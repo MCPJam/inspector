@@ -29,6 +29,7 @@ import {
   submitOAuthConformanceCode,
 } from "@/lib/apis/mcp-conformance-api";
 import { deriveOAuthProfileFromServer } from "@/components/oauth/utils";
+import { appsRunOptions } from "@/shared/conformance-apps-probe";
 import {
   protocolRunOptions,
   tasksRunOptions,
@@ -169,7 +170,7 @@ export function useConformanceRun({
   const [resolvedProtocolVersion, setResolvedProtocolVersion] =
     useState<McpProtocolVersion>();
   // Read when a run starts; the caller passes it once, before Run.
-  const selectionRef = useShownSelectionRef(selection);
+  const shownRef = useShownSelectionRef(selection);
   // Read when the protocol suite starts, like the selection.
   const probesRef = useRef(probes);
   probesRef.current = probes;
@@ -434,8 +435,13 @@ export function useConformanceRun({
             return;
           }
           if (!message.code) return;
-          const { code, state, iss, codeParameterCount } = message;
-          void handleOAuthCallback(sessionId, { code, state: state ?? undefined, iss, codeParameterCount }, runToken, serverName);
+          const { code, state, iss, codeParameterCount, stateParameterCount } = message;
+          void handleOAuthCallback(
+            sessionId,
+            { code, state: state ?? undefined, iss, codeParameterCount, stateParameterCount },
+            runToken,
+            serverName,
+          );
         },
       });
       const popup = handoff.popup;
@@ -593,9 +599,9 @@ export function useConformanceRun({
     const currentServer = server;
     const httpServerNow = isHttpServer(currentServer);
 
-    const selection = selectionRef.current;
+    const { selection, newChecks } = shownRef.current;
     const probes = probesRef.current ?? {};
-    const selected = runnableSelection(selection, versionPin);
+    const selected = runnableSelection(selection, versionPin, newChecks);
     // Count only a run that starts a suite: protocol and OAuth need HTTP.
     if (
       isSelected(selected?.apps) ||
@@ -645,7 +651,7 @@ export function useConformanceRun({
     if (!isRunActive(runToken, currentServer.name)) return;
     setResolvedProtocolVersion(resolved);
     const pin = resolved ?? versionPin;
-    const picked = runnableSelection(selection, pin);
+    const picked = runnableSelection(selection, pin, newChecks);
     setOAuthUnscored(scorableOAuthIds(picked?.oauthUnscored));
     const promises: Promise<void>[] = [];
     if (httpServerNow) {
@@ -654,7 +660,7 @@ export function useConformanceRun({
           runProtocol(
             runToken,
             currentServer.name,
-            protocolRunOptions(probes, picked, pin),
+            protocolRunOptions(probes, picked, pin, newChecks),
           ),
         );
       } else {
@@ -664,8 +670,7 @@ export function useConformanceRun({
     if (isSelected(picked?.apps)) {
       promises.push(
         runApps(runToken, currentServer.name, {
-          checkIds: picked?.apps,
-          protocolVersion: pin === "auto" ? undefined : pin,
+          ...appsRunOptions(probes.uiToolResultProbe, picked?.apps, pin),
         }),
       );
     } else {
@@ -674,7 +679,7 @@ export function useConformanceRun({
     if (isSelected(picked?.tasks)) {
       promises.push(
         runTasks(runToken, currentServer.name, {
-          ...tasksRunOptions(probes, picked),
+          ...tasksRunOptions(probes, picked, newChecks),
           protocolVersion: pin === "auto" ? undefined : pin,
         }),
       );
