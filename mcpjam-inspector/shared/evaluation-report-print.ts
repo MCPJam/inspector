@@ -326,8 +326,7 @@ export const printSectionTitle = (n: number, title: string) => `${n} ${title}`;
 
 export type PrintOptions = {
   version: number;
-  /** A draft displayed in the App has never been published. */
-  publishedAt: number | null;
+  publishedAt: number;
   /** `@font-face` rules with each font inlined: the page loads nothing. */
   fontFaceCss: string;
   /** The page each section starts on, once a first printing has found it. */
@@ -343,7 +342,7 @@ function cover(report: EvaluationReport, options: PrintOptions): Html {
     <p class="eyebrow">Evaluation report</p>
     <h1>${header.serverName}</h1>
     <p class="mono">${header.serverUrl}</p>
-    <p>Version ${options.version}, ${options.publishedAt === null ? "draft" : `published ${reportDate(options.publishedAt)}`}</p>
+    <p>Version ${options.version}, published ${reportDate(options.publishedAt)}</p>
     <h2>Summary</h2>
     <p class="summary">${keyFindings(report)
       .map((item) => item.text)

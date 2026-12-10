@@ -25,9 +25,7 @@ article { border-inline-start: 3px solid var(--primary); padding-inline-start: 1
 .report-section details { padding-block:.4rem; }
 .report-section summary { cursor:pointer; font-weight:600; }
 
-.report-pages { display:block; width:100%; height:clamp(25rem,70vh,70rem); margin-block:1rem; border:1px solid var(--border); border-radius:.6rem; background:var(--card); }
 .review-row,.approval-note { border:1px solid var(--border); border-radius:.5rem; padding:.8rem 1rem; }
 .review-row p { margin-block:.3rem; }
 .report-reader header label { max-width:20rem; }
-.report-reader article { margin-top:1rem; }
 .report-reader .approval-note { background:var(--muted); }

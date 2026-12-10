@@ -55,12 +55,6 @@ describe("evaluationReportPrintHtml", () => {
     );
   });
 
-  it("labels a draft without inventing a publication date", () => {
-    const html = evaluationReportPrintHtml(acmeNotesReport(), {...OPTIONS, publishedAt: null});
-    expect(text(html)).toContain("Version 2, draft");
-    expect(text(html)).not.toContain("Version 2, published");
-  });
-
   it("prints nothing to click, no internal IDs and no review record", () => {
     const report = acmeNotesReport();
     const html = evaluationReportPrintHtml(report, OPTIONS);
