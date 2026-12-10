@@ -26,6 +26,8 @@ export {
   type MCPCheckEras,
 } from "./check-eras.js";
 
+import { NEW_MCP_CHECK_IDS } from "../conformance-new-check-ids.js";
+
 export const MCP_CHECK_IDS = [
   "server-initialize",
   "ping",
@@ -103,15 +105,18 @@ export const MCP_CHECK_IDS = [
   "modern-param-header-mismatch",
   "modern-param-header-base64-decoded",
   "modern-param-header-missing-rejected",
+  "modern-missing-name-header-error-code",
   "modern-param-header-not-expected-when-absent",
   "progress-values-increase",
   "progress-token-from-active-request",
   "progress-only-while-in-progress",
+  "modern-param-header-mismatch-rejected",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
   // case-insensitivity is an ACCEPTANCE MUST rather than a rejection MUST.
   "modern-missing-method-header-rejected",
+  "modern-missing-name-header-status",
   "modern-missing-version-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
@@ -139,7 +144,13 @@ export const MCP_CHECK_IDS = [
   "wire-schema-valid",
 ] as const;
 
-export type MCPCheckId = (typeof MCP_CHECK_IDS)[number];
+/**
+ * Every protocol check id: the main list, plus the checks behind the
+ * `conformance-new-checks` flag ({@link NEW_MCP_CHECK_IDS}).
+ */
+export type MCPCheckId =
+  | (typeof MCP_CHECK_IDS)[number]
+  | (typeof NEW_MCP_CHECK_IDS)[number];
 
 export type MCPCheckStatus = "passed" | "failed" | "skipped";
 
@@ -187,6 +198,12 @@ export interface MCPConformanceConfig {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
+  /**
+   * @internal set by a host that resolved the `conformance-new-checks` flag
+   * (the CLI, the Inspector). Absent means off: the checks in
+   * `conformance-new-check-ids.ts` are left out and refused by id.
+   */
+  __newChecks?: boolean;
   serverUrl: string;
   accessToken?: string;
   customHeaders?: Record<string, string>;
@@ -278,6 +295,16 @@ export interface MCPConformanceConfig {
    */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /**
+   * Tool for S129 (`modern-missing-name-header-status`), called once with no
+   * `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls` entry.
+   */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe;
+  /**
+   * Tool call for S128 (`modern-missing-name-header-error-code`), sent once
+   * with no `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls`.
+   */
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
+  /**
    * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
    * {@link MCPConformanceConfig.inputRequiredProbe}.
    */
@@ -290,6 +317,16 @@ export interface MCPConformanceConfig {
    * {@link MCPConformanceConfig.inputRequiredProbe}.
    */
   inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
+   * Tool call for S124 (`modern-param-header-mismatch-rejected`), sent once
+   * with one `Mcp-Param-*` header that does not match the body. Its arguments
+   * must give an `x-mcp-header` argument a value. Absent ⇒ the check uses
+   * {@link MCPConformanceConfig.fixtures}' `toolCalls`.
+   */
+  paramHeaderMismatchRejectedProbe?: {
     toolName: string;
     arguments?: Record<string, unknown>;
   };
@@ -351,6 +388,8 @@ export interface NormalizedMCPConformanceConfig {
   customHeaders?: Record<string, string>;
   checkTimeout: number;
   categories: MCPCheckCategory[];
+  /** See {@link MCPConformanceConfig.__newChecks}. */
+  newChecks: boolean;
   checkIds?: MCPCheckId[];
   /**
    * Checks a retired advice id stands for ({@link RETIRED_MCP_READINESS_IDS}).
@@ -387,6 +426,10 @@ export interface NormalizedMCPConformanceConfig {
   absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.missingNameHeaderStatusProbe}. */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.missingNameHeaderErrorCodeProbe}. */
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
   serverRequestsProbe?: {
     toolName: string;
@@ -394,6 +437,11 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.inputRequestKeysProbe}. */
   inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /** See {@link MCPConformanceConfig.paramHeaderMismatchRejectedProbe}. */
+  paramHeaderMismatchRejectedProbe?: {
     toolName: string;
     arguments?: Record<string, unknown>;
   };
@@ -643,6 +691,12 @@ export interface MCPConformanceSuiteConfig {
   name?: string;
   /** @internal set by a host that counts the run itself. See `captureConformanceRun`. */
   __suppressTelemetry?: boolean;
+  /**
+   * @internal set by a host that resolved the `conformance-new-checks` flag
+   * (the CLI, the Inspector). Absent means off: the checks in
+   * `conformance-new-check-ids.ts` are left out and refused by id.
+   */
+  __newChecks?: boolean;
   serverUrl: string;
   defaults?: Partial<Omit<MCPConformanceConfig, "serverUrl">>;
   runs: Array<

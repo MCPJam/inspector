@@ -221,9 +221,10 @@ describe("parity corpus manifest", () => {
     // corpus is immutable v11 evidence, and v12 changed only discovery-stage
     // assertion routing, which no v11 record exercises. The per-record test
     // below proves every row still derives identically under v12; only the
-    // stamped version moves.
+    // stamped version moves. v13 reads `invalidArguments`, which no v11
+    // record carries, so the same holds under it.
     expect(manifest.stageAnalyzerVersion).toBe(11);
-    expect(STAGE_ANALYZER_VERSION).toBe(12);
+    expect(STAGE_ANALYZER_VERSION).toBe(13);
     expect(manifest.origin).toBe("synthetic");
   });
 });
@@ -243,9 +244,10 @@ describe("historical parity: recorded rows are reproduced exactly", () => {
       expect(derivation.failureCategory).toEqual(
         record.recorded.failureCategory
       );
-      // The v11 corpus remains immutable; v12 changes only discovery assertions, absent here.
+      // The v11 corpus remains immutable; v12 changes only discovery
+      // assertions and v13 only spans with `invalidArguments`, both absent here.
       expect(record.recorded.stageAnalyzerVersion).toBe(11);
-      expect(derivation.stageAnalyzerVersion).toBe(12);
+      expect(derivation.stageAnalyzerVersion).toBe(13);
     });
   }
 });
