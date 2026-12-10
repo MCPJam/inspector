@@ -788,7 +788,8 @@ The shared free allowance is exhausted or temporarily paused. This limit applies
 
 **Next steps**
 - Follow the recovery step in the error message and `recovery` object (for example, upgrading from Free to Pro or buying credits on a paid plan; Free organizations cannot buy credits directly).
-- If a reset time applies, check `recovery.resetAt`. Refusals with a concrete recovery step omit the reset time from error prose and omit `Retry-After`; only `wait` refusals include a retry timer.
+- If `recovery.action` is `wait`, wait until the reset time (`Retry-After` / `recovery.resetAt`).
+- If a reset time applies on a refusal with a concrete recovery step, check `recovery.resetAt` — those refusals omit the reset time from error prose and omit `Retry-After`.
 - Add your own API key under **Settings → LLM Providers** for chat.
 
 ### Account suspended
