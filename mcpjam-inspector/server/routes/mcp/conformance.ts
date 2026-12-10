@@ -32,6 +32,10 @@ import {
   schemaByNewChecks,
 } from "../shared/conformance-new-checks";
 import {
+  appsRunFields,
+  appsRunSelection,
+} from "../shared/conformance-apps-tool-call";
+import {
   conformanceInputResponsesSchema,
   conformanceProbeFields,
   oauthInsufficientScopeProbeSchema,
@@ -190,6 +194,8 @@ conformance.post("/protocol", async (c) => {
       logProbe: parsed.data.logProbe,
       loggingCapabilityProbe: parsed.data.loggingCapabilityProbe,
       streamNotificationsProbe: parsed.data.streamNotificationsProbe,
+      missingNameHeaderErrorCodeProbe:
+        parsed.data.missingNameHeaderErrorCodeProbe,
       logLevelFilteringProbe: parsed.data.logLevelFilteringProbe,
       inputRequiredProbe: parsed.data.inputRequiredProbe,
       serverRequestsProbe: parsed.data.serverRequestsProbe,
@@ -225,8 +231,7 @@ const appsSchema = schemaByNewChecks((fields) =>
     ...conformanceDeadlineFields,
     protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
     serverId: z.string().min(1),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: fields.appsCheckIds,
+    ...appsRunFields(fields),
   }),
 );
 
@@ -264,7 +269,7 @@ conformance.post("/apps", async (c) => {
       remainingRunTimeoutMs: parsed.data.remainingRunTimeoutMs,
       ...serverConfig,
       protocolVersion: parsed.data.protocolVersion,
-      ...(parsed.data.checkIds ? { checkIds: parsed.data.checkIds } : {}),
+      ...appsRunSelection(parsed.data),
       newChecks,
     });
     return c.json({ success: true, result });

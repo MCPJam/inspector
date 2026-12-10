@@ -122,6 +122,14 @@ import {
   withoutCustomHeader,
 } from "./param-header-missing.js";
 import { runParamHeaderNotExpectedWhenAbsentCheck } from "./param-header-not-expected-when-absent.js";
+import { runMissingClientCapabilitiesCheck } from "./missing-client-capabilities.js";
+import { runMissingEnvelopeStatusCheck } from "./missing-envelope-status.js";
+import { runMissingProtocolVersionCheck } from "./missing-protocol-version.js";
+import { runMissingMetaCheck } from "./missing-meta.js";
+import {
+  MISSING_NAME_HEADER,
+  runMissingNameHeaderErrorCodeCheck,
+} from "./missing-name-header.js";
 import {
   gradeProgressValues,
   noProgressProbeResult,
@@ -349,6 +357,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-missing-name-header-error-code": {
+    id: "modern-missing-name-header-error-code",
+    category: "protocol",
+    title: "Missing Mcp-Name Header Error Code",
+    description:
+      "The server answers JSON-RPC error -32020 when a tool call arrives without the Mcp-Name header.",
+  },
   "modern-param-header-not-expected-when-absent": {
     id: "modern-param-header-not-expected-when-absent",
     category: "protocol",
@@ -390,6 +405,34 @@ const MODERN_CHECK_METADATA = {
     title: "Missing MCP-Protocol-Version Header Rejected",
     description:
       "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
+  },
+  "modern-missing-envelope-status-400": {
+    id: "modern-missing-envelope-status-400",
+    category: "protocol",
+    title: "Missing _meta Fields Get HTTP 400",
+    description:
+      "A request that lacks a required _meta field is refused with HTTP 400 Bad Request.",
+  },
+  "modern-missing-client-capabilities-rejected": {
+    id: "modern-missing-client-capabilities-rejected",
+    category: "protocol",
+    title: "Missing Client Capabilities Rejected",
+    description:
+      "A request with no client capabilities in its _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-meta-rejected": {
+    id: "modern-missing-meta-rejected",
+    category: "protocol",
+    title: "Missing _meta Rejected",
+    description:
+      "A request with no _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-protocol-version-rejected": {
+    id: "modern-missing-protocol-version-rejected",
+    category: "protocol",
+    title: "Missing Protocol Version In _meta Rejected",
+    description:
+      "A request with no protocol version in its _meta is refused with the Invalid params error (-32602).",
   },
   "modern-header-names-case-insensitive": {
     id: "modern-header-names-case-insensitive",
@@ -823,6 +866,20 @@ async function toolInputSchema(
     return walk.tools.find((entry) => entry.name === toolName)?.inputSchema;
   } catch {
     return undefined;
+  }
+}
+
+/** Whether the run read the whole tools listing. */
+async function toolsListingComplete(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<boolean> {
+  try {
+    const walk = await walkToolsOnce(ctx, state);
+    return walk.termination === "complete" && !walk.malformedPage;
+  } catch {
+    // A listing that could not be read is not a complete one.
+    return false;
   }
 }
 
@@ -3601,6 +3658,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-no-requests-on-listen-stream",
   "modern-param-header-mismatch",
   "modern-param-header-missing-rejected",
+  "modern-missing-name-header-error-code",
   "modern-param-header-not-expected-when-absent",
 ]);
 
@@ -3839,15 +3897,7 @@ async function runModernCheck(
         runParamHeaderMissingCheck(meta, startedAt, {
         fixtures: ctx.config.fixtures.toolCalls,
         inputSchema: (name) => toolInputSchema(ctx, state, name),
-        listingComplete: async () => {
-          try {
-            const walk = await walkToolsOnce(ctx, state);
-            return walk.termination === "complete" && !walk.malformedPage;
-          } catch {
-            // A listing that could not be read is not a complete one.
-            return false;
-          }
-        },
+        listingComplete: () => toolsListingComplete(ctx, state),
         // An operator's custom header must not put back the one left out.
         send: (fixture, paramHeaders, omitted) =>
           modernProbe(withoutCustomHeader(ctx, omitted), {
@@ -3857,6 +3907,37 @@ async function runModernCheck(
             name: fixture.toolName,
             paramHeaders,
           }),
+        })
+      );
+    }
+    case "modern-missing-name-header-error-code": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      // A call the check's timer ended saw no answer, so it is no failure.
+      // The run's own abort still ends the run, and the call is not retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runMissingNameHeaderErrorCodeCheck(meta, startedAt, {
+          hasTools: advertisedCapabilities(discover).tools !== undefined,
+          toolCall:
+            ctx.config.missingNameHeaderErrorCodeProbe ??
+            ctx.config.fixtures.toolCalls[0],
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: () => toolsListingComplete(ctx, state),
+          signal: ctx.config.signal,
+          // An operator's custom header must not put back the one left out.
+          send: (toolCall, paramHeaders) =>
+            modernProbe(withoutCustomHeader(ctx, MISSING_NAME_HEADER), {
+              id: 8128,
+              method: "tools/call",
+              params: {
+                name: toolCall.toolName,
+                arguments: toolCall.arguments ?? {},
+              },
+              name: toolCall.toolName,
+              paramHeaders,
+              omitHeaders: [MISSING_NAME_HEADER],
+            }),
         })
       );
     }
@@ -3904,6 +3985,14 @@ async function runModernCheck(
       return await couldNotRunOnTimeout(MODERN_CHECK_METADATA[id], ctx.config, () =>
         runMissingVersionHeaderCheck(ctx, state)
       );
+    case "modern-missing-envelope-status-400":
+      return await runMissingEnvelopeStatusCheck(MODERN_CHECK_METADATA[id], ctx);
+    case "modern-missing-client-capabilities-rejected":
+      return await runMissingClientCapabilitiesCheck(MODERN_CHECK_METADATA[id], ctx);
+    case "modern-missing-meta-rejected":
+      return await runMissingMetaCheck(MODERN_CHECK_METADATA[id], ctx);
+    case "modern-missing-protocol-version-rejected":
+      return await runMissingProtocolVersionCheck(MODERN_CHECK_METADATA[id], ctx);
     case "modern-header-names-case-insensitive":
       return await runHeaderCaseInsensitivityCheck(ctx);
     case "modern-unsupported-version-error":

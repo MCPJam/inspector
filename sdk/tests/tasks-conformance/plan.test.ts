@@ -259,6 +259,25 @@ describe("group report aggregation", () => {
       mergeTasksConformanceResults([first, second]).discovery
     ).not.toHaveProperty("createdTaskId");
   });
+  it("gives the partial-update check its own task, with its answers", () => {
+    const id = "tasks-partial-update-keeps-unanswered";
+    const inputResponses = { name: { action: "accept" } };
+    const groups = planTasksConformance({
+      newChecks: true,
+      toolName: "job",
+      inputResponses,
+      checkIds: ["tasks-update-ack-shape", id, "tasks-inline-result"],
+    });
+    const own = groups.find((group) => group.checkIds.includes(id));
+    expect(own?.checkIds).toEqual([id]);
+    expect(own?.inputResponses).toEqual(inputResponses);
+    expect(
+      validateTaskOverrides({ [id]: { toolName: "job", inputResponses } })
+    ).toEqual({ [id]: { toolName: "job", inputResponses } });
+    expect(() => planTasksConformance({ checkIds: [id] })).toThrow(
+      `Unknown MCP Tasks check: ${id}`
+    );
+  });
   it("gives the listen check its own task", () => {
     const id = "tasks-listen-no-progress-or-log";
     const groups = planTasksConformance({
