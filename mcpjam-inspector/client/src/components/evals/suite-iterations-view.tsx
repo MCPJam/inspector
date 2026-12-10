@@ -2280,6 +2280,10 @@ export function SuiteIterationsView({
                     suite,
                     environments: projectEnvironments ?? undefined,
                     hostNamesById,
+                    configLocked,
+                    onEditSettings: editingDisabled
+                      ? undefined
+                      : () => navigation.toSuiteEdit(suite._id),
                     disabledReason:
                       evalRunsDisabledReason ??
                       (rerunningSuiteId ? "A run is already starting." : null),
@@ -2340,6 +2344,10 @@ export function SuiteIterationsView({
                     suite,
                     environments: projectEnvironments ?? undefined,
                     hostNamesById,
+                    configLocked,
+                    onEditSettings: editingDisabled
+                      ? undefined
+                      : () => navigation.toSuiteEdit(suite._id),
                     disabledReason:
                       evalRunsDisabledReason ??
                       (rerunningSuiteId ? "A run is already starting." : null),
@@ -2549,7 +2557,8 @@ export function SuiteIterationsView({
                     environments: projectEnvironments ?? undefined,
                     hostNamesById,
                     onStart: onRerunWithOverride,
-                    onEditSettings: readOnlyConfig
+                    configLocked,
+                    onEditSettings: editingDisabled
                       ? undefined
                       : () => navigation.toSuiteEdit(suite._id),
                     disabledReason:
