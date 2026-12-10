@@ -106,6 +106,8 @@ function server(
   options: {
     call?: (seen: Seen, init?: RequestInit) => Response | Promise<Response>;
     capabilities?: unknown;
+    /** The answer to `tools/list`, instead of the whole `TOOLS` list. */
+    list?: (seen: Seen) => Response;
     wall?: number;
   } = {}
 ) {
@@ -129,7 +131,9 @@ function server(
         })
       );
     }
-    if (method === "tools/list") return json(ok(id, { tools: TOOLS }));
+    if (method === "tools/list") {
+      return options.list?.(entry) ?? json(ok(id, { tools: TOOLS }));
+    }
     if (method === "tools/call") {
       return await (options.call ?? conforming)(entry, init);
     }
@@ -316,6 +320,58 @@ describe("S129 a missing Mcp-Name header answers 400 (2026-07-28)", () => {
     expect(check.details).toMatchObject({
       probedTool: REGION,
       missingInput: "toolCallProbe",
+    });
+  });
+
+  it("could not run, and sends no call, when the tools listing cannot be read", async () => {
+    // Without the listing, the Mcp-Param headers a client sends are unknown,
+    // so a 400 could be about them and not about Mcp-Name.
+    const { fetchFn, calls } = server({
+      list: (seen) => refusal(seen, 200, -32603),
+    });
+    const check = await run(fetchFn);
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("tools listing could not be read");
+    expect(calls()).toHaveLength(0);
+  });
+
+  it("still sends the call for a tool a complete listing does not name", async () => {
+    const { fetchFn, calls } = server();
+    const check = await run(fetchFn, {
+      fixtures: { toolCalls: [{ toolName: "hidden" }] },
+    });
+    expect(check.status).toBe("passed");
+    expect(calls()).toHaveLength(1);
+    expect(rpc(calls()[0]).params?.name).toBe("hidden");
+  });
+
+  /** One SSE `message` event, closed by its blank line unless `cut`. */
+  const sse = (seen: Seen, status: number, cut: boolean) =>
+    new Response(
+      `event: message\ndata: ${JSON.stringify({
+        jsonrpc: "2.0",
+        id: rpc(seen).id,
+        error: { code: -32020, message: "mismatch" },
+      })}\n${cut ? "" : "\n"}`,
+      { status, headers: { "Content-Type": "text/event-stream" } }
+    );
+
+  it("could not run when the -32020 SSE event is cut off before its blank line", async () => {
+    // A client never dispatches an event its blank line did not close, so the
+    // refusal was never delivered.
+    const { fetchFn } = server({ call: (seen) => sse(seen, 422, true) });
+    const check = await run(fetchFn);
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("could not be read in full");
+  });
+
+  it("fails on a whole -32020 SSE event at HTTP 422", async () => {
+    const { fetchFn } = server({ call: (seen) => sse(seen, 422, false) });
+    const check = await run(fetchFn);
+    expect(check.status).toBe("failed");
+    expect(check.details).toMatchObject({
+      httpStatus: 422,
+      jsonRpcCode: -32020,
     });
   });
 

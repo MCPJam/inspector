@@ -26,6 +26,7 @@
 import type { MCPCheckResult } from "../types.js";
 import {
   answeredInFrontOfServer,
+  dispatched,
   inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcResult,
@@ -72,6 +73,8 @@ export async function runMissingNameHeaderStatusCheck(
     probe: MissingNameHeaderProbe | undefined;
     /** The tool's `inputSchema` from the run's tool listing, if it has one. */
     inputSchema: (toolName: string) => Promise<unknown>;
+    /** Whether the run read the whole tools listing. */
+    listingComplete: () => Promise<boolean>;
     /**
      * Sends the probe's `tools/call` once with these `Mcp-Param-*` headers and
      * no `Mcp-Name`.
@@ -105,9 +108,21 @@ export async function runMissingNameHeaderStatusCheck(
   try {
     known = await deps.inputSchema(toolName);
   } catch {
-    // The listing could not be read, so the schema is unknown. The call still
-    // goes out with no `Mcp-Param-*` headers, as it would for an unlisted tool.
+    // A cancelled run stops here. Otherwise the schema is unknown.
+    deps.signal?.throwIfAborted();
     known = undefined;
+  }
+  // As in S128: a tool missing from a listing that was not read to the end
+  // may still mirror arguments into `Mcp-Param-*` headers. Without them the
+  // call would lack more than `Mcp-Name`, and a 400 could be about the other
+  // headers, so nothing is sent. A complete listing without the tool means
+  // there are no headers to mirror.
+  if (known === undefined && !(await deps.listingComplete())) {
+    return couldNotRunResult(
+      meta,
+      `The tools listing could not be read to the end, so the Mcp-Param headers a client sends with tools/call ${toolName} are unknown. No tools/call was sent.`,
+      { probedTool: toolName, omittedHeader: MISSING_NAME_HEADER }
+    );
   }
   const request = `tools/call ${toolName} with no ${MISSING_NAME_HEADER} header`;
   let result: RawHttpResult;
@@ -128,7 +143,12 @@ export async function runMissingNameHeaderStatusCheck(
     );
   }
 
-  const error = jsonRpcError(result);
+  // Grade only the SSE events a client dispatches, as S128 does: an event cut
+  // off before its blank line was never delivered. `result` stays the
+  // evidence.
+  const delivered = dispatched(result);
+  const error = jsonRpcError(delivered);
+  const hasResult = jsonRpcResult(delivered) !== undefined;
   const details = {
     probedTool: toolName,
     omittedHeader: MISSING_NAME_HEADER,
@@ -136,6 +156,20 @@ export async function runMissingNameHeaderStatusCheck(
     jsonRpcCode: error?.code,
     jsonRpcMessage: error?.message,
   };
+  // A reply cut off before any delivered JSON-RPC answer shows neither a
+  // refusal nor a served call, at any status.
+  const cutOff =
+    result.bodyError ??
+    (result.sse?.some((event) => !event.terminated)
+      ? "an SSE event ended before its blank line"
+      : undefined);
+  if (cutOff !== undefined && !error && !hasResult) {
+    return couldNotRunResult(
+      meta,
+      `The answer to ${request} could not be read in full (${cutOff}), so how the server answered is unknown.`,
+      details
+    );
+  }
   // A bare 400 is the status the rule names, so the server refused the call
   // itself and only left out the error object, which S128 grades.
   if (answeredInFrontOfServer(result, REFUSAL_STATUS)) {
@@ -148,8 +182,7 @@ export async function runMissingNameHeaderStatusCheck(
   // A JSON-RPC result means the tool ran, whatever the HTTP status. So does a
   // 2xx answer with no error.
   const served =
-    jsonRpcResult(result) !== undefined ||
-    (!error && result.status >= 200 && result.status < 300);
+    hasResult || (!error && result.status >= 200 && result.status < 300);
   if (served) {
     return notApplicableResult(
       meta,

@@ -3122,6 +3122,7 @@ async function runMissingNameHeaderStatus(
         ctx.config.missingNameHeaderStatusProbe ??
         ctx.config.fixtures.toolCalls[0],
       inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
+      listingComplete: () => toolsListingComplete(ctx, state),
       send: (probe, paramHeaders) =>
         modernProbe(bare, {
           id: 8129,
