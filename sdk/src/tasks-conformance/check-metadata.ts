@@ -10,6 +10,13 @@ export const CHECK_METADATA: Record<
     description:
       'A task-eligible tools/call returns either a normal tool result or a flat CreateTaskResult with resultType "task" and a server-generated taskId.',
   },
+  "tasks-created-task-readable": {
+    id: "tasks-created-task-readable",
+    category: "creation",
+    title: "Created Task Is Readable Right Away",
+    description:
+      "The server returns a new task only once tasks/get can read it. A tasks/get sent right after the task is created gets the task.",
+  },
   "tasks-undeclared-creation-refused": {
     id: "tasks-undeclared-creation-refused",
     category: "creation",
@@ -59,6 +66,13 @@ export const CHECK_METADATA: Record<
     description:
       "Each observed task status carries the payload its status requires: `result` on completed, `error` on failed, `inputRequests` on input_required.",
   },
+  "tasks-get-status-valid": {
+    id: "tasks-get-status-valid",
+    category: "lifecycle",
+    title: "Task Read Includes A Valid Status",
+    description:
+      "Every tasks/get answer includes the task's status, and it is one of working, input_required, completed, failed or cancelled.",
+  },
   "tasks-cancel-ack-shape": {
     id: "tasks-cancel-ack-shape",
     category: "lifecycle",
@@ -73,6 +87,34 @@ export const CHECK_METADATA: Record<
     description:
       'tasks/update answering a task\'s input_required is acknowledged with an empty result carrying resultType "complete"; the task is not required to reach a terminal status afterwards.',
   },
+  "tasks-input-requests-complete": {
+    id: "tasks-input-requests-complete",
+    category: "lifecycle",
+    title: "Input Requests Listed While Waiting For Input",
+    description:
+      "A task that is waiting for input lists the requests it is waiting on. An input_required task with no inputRequests, or an empty one, fails.",
+  },
+  "tasks-input-request-key-not-reused": {
+    id: "tasks-input-request-key-not-reused",
+    category: "lifecycle",
+    title: "Answered Input Request Key Not Reused",
+    description:
+      "After the answer to an input request is delivered, the server does not ask a new question under the same key.",
+  },
+  "tasks-input-request-key-one-request": {
+    id: "tasks-input-request-key-one-request",
+    category: "lifecycle",
+    title: "Input Request Key Keeps One Request",
+    description:
+      "While a task waits for input, each key in inputRequests holds the same request on every tasks/get. The server does not use one key for two different requests.",
+  },
+  "tasks-input-request-keys-unique": {
+    id: "tasks-input-request-keys-unique",
+    category: "lifecycle",
+    title: "Input Request Keys Stay Unique For The Whole Task",
+    description:
+      "Each key in a task's inputRequests is used for one request over the task's lifetime. It never holds a different request, and it never comes back after its answer is delivered.",
+  },
   "tasks-ttl-integer-shape": {
     id: "tasks-ttl-integer-shape",
     category: "lifecycle",
@@ -86,5 +128,12 @@ export const CHECK_METADATA: Record<
     title: "Undeclared Capability Error Names What Is Missing",
     description:
       "A -32021 rejection carries error.data.requiredCapabilities naming the capability the client failed to declare.",
+  },
+  "tasks-partial-update-keeps-unanswered": {
+    id: "tasks-partial-update-keeps-unanswered",
+    category: "lifecycle",
+    title: "Partial Answer Keeps Unanswered Requests",
+    description:
+      "After a client answers only some of a task's input requests, the task still lists the unanswered ones in inputRequests while it waits for them.",
   },
 };

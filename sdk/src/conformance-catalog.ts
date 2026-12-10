@@ -164,6 +164,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
   },
+  "protocol-version-header-invalid-rejected": {
+    title: "Invalid Protocol Version Header Rejected",
+    description:
+      "A request with an invalid or unsupported MCP-Protocol-Version header is refused with HTTP 400 Bad Request.",
+  },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
     description:
@@ -181,6 +186,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Notification POST Accepted",
     description:
       "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
+  },
+  "notification-refusal-http-error": {
+    title: "Notification Refusal Uses HTTP Error",
+    description:
+      "A server that cannot accept a notification answers with an HTTP error status like 400, not with HTTP 200 and a JSON-RPC error.",
   },
   "get-stream-or-405": {
     title: "GET Opens SSE Or Returns 405",
@@ -281,6 +291,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-missing-name-header-error-code": {
+    title: "Missing Mcp-Name Header Error Code",
+    description:
+      "The server answers JSON-RPC error -32020 when a tool call arrives without the Mcp-Name header.",
+  },
   "modern-param-header-not-expected-when-absent": {
     title: "No Mcp-Param Header for Absent Arguments",
     description:
@@ -315,6 +330,26 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Missing MCP-Protocol-Version Header Rejected",
     description:
       "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
+  },
+  "modern-missing-envelope-status-400": {
+    title: "Missing _meta Fields Get HTTP 400",
+    description:
+      "A request that lacks a required _meta field is refused with HTTP 400 Bad Request.",
+  },
+  "modern-missing-client-capabilities-rejected": {
+    title: "Missing Client Capabilities Rejected",
+    description:
+      "A request with no client capabilities in its _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-meta-rejected": {
+    title: "Missing _meta Rejected",
+    description:
+      "A request with no _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-protocol-version-rejected": {
+    title: "Missing Protocol Version In _meta Rejected",
+    description:
+      "A request with no protocol version in its _meta is refused with the Invalid params error (-32602).",
   },
   "modern-header-names-case-insensitive": {
     title: "Header Names Are Case-Insensitive",
@@ -425,6 +460,11 @@ export const APPS_CHECK_CATALOG = {
     description:
       "UI resource metadata uses valid csp, permissions, domain, and prefersBorder shapes.",
   },
+  "ui-tool-result-content-present": {
+    title: "UI Tool Result Has Content",
+    description:
+      "A tool that shows a UI still returns at least one content item in its result.",
+  },
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckInfo>;
 
 /** Tasks suite. Keys follow `MCP_TASKS_CHECK_IDS` order. */
@@ -433,6 +473,11 @@ export const TASKS_CHECK_CATALOG = {
     title: "Result Type Discipline",
     description:
       'A task-eligible tools/call returns either a normal tool result or a flat CreateTaskResult with resultType "task" and a server-generated taskId.',
+  },
+  "tasks-created-task-readable": {
+    title: "Created Task Is Readable Right Away",
+    description:
+      "The server returns a new task only once tasks/get can read it. A tasks/get sent right after the task is created gets the task.",
   },
   "tasks-undeclared-creation-refused": {
     title: "Undeclared Task Creation Refused",
@@ -469,6 +514,11 @@ export const TASKS_CHECK_CATALOG = {
     description:
       "Each observed task status carries the payload its status requires: `result` on completed, `error` on failed, `inputRequests` on input_required.",
   },
+  "tasks-get-status-valid": {
+    title: "Task Read Includes A Valid Status",
+    description:
+      "Every tasks/get answer includes the task's status, and it is one of working, input_required, completed, failed or cancelled.",
+  },
   "tasks-cancel-ack-shape": {
     title: "Cancel Acknowledged With An Empty Result",
     description:
@@ -479,6 +529,26 @@ export const TASKS_CHECK_CATALOG = {
     description:
       'tasks/update answering a task\'s input_required is acknowledged with an empty result carrying resultType "complete"; the task is not required to reach a terminal status afterwards.',
   },
+  "tasks-input-requests-complete": {
+    title: "Input Requests Listed While Waiting For Input",
+    description:
+      "A task that is waiting for input lists the requests it is waiting on. An input_required task with no inputRequests, or an empty one, fails.",
+  },
+  "tasks-input-request-key-not-reused": {
+    title: "Answered Input Request Key Not Reused",
+    description:
+      "After the answer to an input request is delivered, the server does not ask a new question under the same key.",
+  },
+  "tasks-input-request-key-one-request": {
+    title: "Input Request Key Keeps One Request",
+    description:
+      "While a task waits for input, each key in inputRequests holds the same request on every tasks/get. The server does not use one key for two different requests.",
+  },
+  "tasks-input-request-keys-unique": {
+    title: "Input Request Keys Stay Unique For The Whole Task",
+    description:
+      "Each key in a task's inputRequests is used for one request over the task's lifetime. It never holds a different request, and it never comes back after its answer is delivered.",
+  },
   "tasks-ttl-integer-shape": {
     title: "TTL And Poll Interval Are Integers",
     description:
@@ -488,6 +558,11 @@ export const TASKS_CHECK_CATALOG = {
     title: "Undeclared Capability Error Names What Is Missing",
     description:
       "A -32021 rejection carries error.data.requiredCapabilities naming the capability the client failed to declare.",
+  },
+  "tasks-partial-update-keeps-unanswered": {
+    title: "Partial Answer Keeps Unanswered Requests",
+    description:
+      "After a client answers only some of a task's input requests, the task still lists the unanswered ones in inputRequests while it waits for them.",
   },
 } as const satisfies Record<MCPTasksCheckId, ConformanceCheckInfo>;
 

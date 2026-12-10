@@ -2,14 +2,20 @@ import { toast as sonnerToast } from "sonner";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useServerState } from "../use-server-state";
-import { writeHostedOAuthPendingMarker } from "@/lib/hosted-oauth-callback";
+import {
+  readHostedOAuthPendingMarker,
+  writeHostedOAuthPendingMarker,
+} from "@/lib/hosted-oauth-callback";
+import { getScopeStepUpHostBridge } from "@/lib/scope-step-up";
 import { requestOnboardingAfterSignIn } from "@/lib/plugin-onboarding-intent";
 import { markFirstRunServerChoiceStarted } from "@/lib/onboarding-state";
 import { FIRST_RUN_OAUTH_CANCELLED_EVENT } from "@/lib/first-run-oauth-return";
 import { getDefaultClientCapabilities } from "@mcpjam/sdk/browser";
 
 const {
+  config,
   mockHandleOAuthCallback,
+  mockHandleLocalOAuthCallback,
   mockListServers,
   mockReconnectServer,
   mockEnsureAuthorizedForReconnect,
@@ -22,7 +28,9 @@ const {
   mockUseDbUserReady,
   isStaleChatAuthCallbackMock,
 } = vi.hoisted(() => ({
+  config: { hostedMode: true },
   mockHandleOAuthCallback: vi.fn(),
+  mockHandleLocalOAuthCallback: vi.fn(),
   mockListServers: vi.fn(),
   mockReconnectServer: vi.fn(),
   mockEnsureAuthorizedForReconnect: vi.fn(),
@@ -53,7 +61,9 @@ vi.mock("@/contexts/db-user-ready-context", () => ({
 }));
 
 vi.mock("@/lib/config", () => ({
-  HOSTED_MODE: true,
+  get HOSTED_MODE() {
+    return config.hostedMode;
+  },
 }));
 
 vi.mock("@/state/mcp-api", () => ({
@@ -78,7 +88,7 @@ vi.mock("@/lib/oauth/mcp-oauth", () => ({
   // constant to this exact value.
   OAUTH_PENDING_STORAGE_KEY: "mcp-oauth-pending",
   completeHostedOAuthCallback: mockHandleOAuthCallback,
-  handleOAuthCallback: mockHandleOAuthCallback,
+  handleOAuthCallback: mockHandleLocalOAuthCallback,
   getStoredTokens: vi.fn(),
   clearOAuthData: vi.fn(),
   clearPendingOAuthAttempt: vi.fn(),
@@ -110,7 +120,9 @@ vi.mock("@/lib/apis/web/context", () => ({
 }));
 
 vi.mock("@/lib/session-token", () => ({
-  authFetch: vi.fn(),
+  authFetch: vi.fn<typeof import("@/lib/session-token").authFetch>(
+    async () => Response.json({}),
+  ),
 }));
 
 vi.mock("@/stores/ui-playground-store", () => ({
@@ -136,6 +148,8 @@ vi.mock("../useProjects", () => ({
 function renderHostedServerState(
   dispatch = vi.fn(),
   options?: {
+    siblingServerFirst?: boolean;
+    localAccountRows?: "unique" | "missing" | "ambiguous";
     projectClientConfig?: {
       version: 1;
       clientCapabilities: Record<string, unknown>;
@@ -143,7 +157,7 @@ function renderHostedServerState(
     };
   },
 ) {
-  return renderHook(() =>
+  return renderHook((effectiveActiveProjectId: string) =>
     useServerState({
       appState: {
         activeProjectId: "ws_1",
@@ -174,6 +188,7 @@ function renderHostedServerState(
         servers: {
           asana: {
             name: "asana",
+            hasClientSecret: options?.localAccountRows !== undefined,
             config: {
               type: "http",
               url: "https://mcp.asana.com/sse",
@@ -207,6 +222,7 @@ function renderHostedServerState(
           servers: {
             asana: {
               name: "asana",
+              hasClientSecret: options?.localAccountRows !== undefined,
               config: {
                 type: "http",
                 url: "https://mcp.asana.com/sse",
@@ -222,24 +238,52 @@ function renderHostedServerState(
           updatedAt: new Date(),
         },
       } as any,
-      effectiveActiveProjectId: "ws_1",
-      activeProjectServersFlat: [{ _id: "srv_asana", name: "asana" }],
+      effectiveActiveProjectId,
+      activeProjectServersFlat: [
+        ...(options?.siblingServerFirst
+          ? [
+              {
+                _id: "srv_other_asana",
+                projectId: "ws_2",
+                name: "asana",
+                transportType: "http" as const,
+                enabled: true,
+              },
+            ]
+          : []),
+        ...(options?.localAccountRows === "missing"
+          ? []
+          : (options?.localAccountRows === "ambiguous"
+              ? ["srv_asana", "srv_duplicate_asana"]
+              : ["srv_asana"]
+            ).map((_id) => ({
+              _id,
+              projectId: "ws_1",
+              name: "asana",
+              transportType: "http" as const,
+              enabled: true,
+              hasClientSecret: options?.localAccountRows !== undefined,
+            }))),
+      ],
       logger: {
         info: vi.fn(),
         warn: vi.fn(),
         error: vi.fn(),
         debug: vi.fn(),
       },
-    }),
+    }), { initialProps: "ws_1" },
   );
 }
 
 describe("useServerState hosted OAuth callback guards", () => {
   beforeEach(() => {
+    config.hostedMode = true;
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState({}, "", "/oauth/callback?code=oauth-code");
     mockHandleOAuthCallback.mockReset();
+    mockHandleLocalOAuthCallback.mockReset();
+    mockHandleLocalOAuthCallback.mockImplementation(mockHandleOAuthCallback);
     mockListServers.mockReset();
     mockReconnectServer.mockReset();
     mockEnsureAuthorizedForReconnect.mockReset();
@@ -263,6 +307,88 @@ describe("useServerState hosted OAuth callback guards", () => {
     });
     readStoredOAuthConfigMock.mockReturnValue({});
   });
+
+  it.each([true, false])(
+    "pins local tool sign-in only for a saved secret (hasClientSecret: %s)",
+    async (hasClientSecret) => {
+      config.hostedMode = false;
+      window.history.replaceState({}, "", "/");
+      const { authFetch } = await import("@/lib/session-token");
+      vi.mocked(authFetch).mockClear();
+      const { result } = renderHostedServerState(vi.fn(), {
+        siblingServerFirst: true,
+      });
+      const server = result.current.activeProject?.servers.asana;
+      if (!server) throw new Error("Missing saved server");
+
+      const candidate = { ...server, hasClientSecret };
+      const bridge = getScopeStepUpHostBridge();
+      await bridge?.resolveCredentialBinding?.(candidate, "existing");
+      await bridge?.hasExistingGrant?.(candidate);
+      bridge?.prepareRedirect?.(candidate, { kind: "add" });
+
+      const marker = readHostedOAuthPendingMarker();
+      if (hasClientSecret) {
+        const lookups = vi.mocked(authFetch).mock.calls.filter(
+          ([url]) => url === "/api/web/oauth/connections",
+        );
+        expect(lookups).toHaveLength(2);
+        for (const [, init] of lookups) {
+          expect(init?.body).toBe(
+            JSON.stringify({ projectId: "ws_1", serverId: "srv_asana" }),
+          );
+        }
+        expect(marker).toMatchObject({
+          surface: "project",
+          projectId: "ws_1",
+          serverId: "srv_asana",
+          serverName: "asana",
+          serverUrl: "https://mcp.asana.com/sse",
+          accessScope: "project_member",
+          connectionIntent: { kind: "add" },
+        });
+      } else {
+        expect(marker).toBeNull();
+      }
+    },
+  );
+
+  it("rejects a saved-secret redirect started before a project switch", () => {
+    config.hostedMode = false;
+    window.history.replaceState({}, "", "/");
+    const { result, rerender } = renderHostedServerState(vi.fn(), {
+      siblingServerFirst: true,
+    });
+    const server = result.current.activeProject?.servers.asana;
+    const prepare = getScopeStepUpHostBridge()?.prepareRedirect;
+    if (!server || !prepare) throw new Error("Missing server or redirect bridge");
+
+    rerender("ws_2");
+
+    expect(() => prepare({ ...server, hasClientSecret: true }, undefined))
+      .toThrow("The project changed before sign-in");
+    expect(readHostedOAuthPendingMarker()).toBeNull();
+  });
+
+  it.each(["missing", "ambiguous"] as const)(
+    "rejects a local Tools redirect when the project server is %s",
+    (localAccountRows) => {
+      config.hostedMode = false;
+      window.history.replaceState({}, "", "/");
+      const { result } = renderHostedServerState(vi.fn(), {
+        siblingServerFirst: true,
+        localAccountRows,
+      });
+      const server = result.current.activeProject?.servers.asana;
+      const prepare = getScopeStepUpHostBridge()?.prepareRedirect;
+      if (!server || !prepare) throw new Error("Missing server or redirect bridge");
+
+      expect(() => prepare(server, { kind: "add" })).toThrow(
+        "Could not load the saved OAuth settings",
+      );
+      expect(readHostedOAuthPendingMarker()).toBeNull();
+    },
+  );
 
   it("keeps the base connection intact when adding an account fails", async () => {
     window.history.replaceState({}, "", "/");
@@ -290,6 +416,72 @@ describe("useServerState hosted OAuth callback guards", () => {
         ["RECONNECT_REQUEST", "CONNECT_FAILURE"].includes(action.type),
       ),
     ).toBe(false);
+  });
+
+  it.each(["unique", "missing", "ambiguous"] as const)(
+    "starts local account sign-in only with a unique active project server (%s)",
+    async (localAccountRows) => {
+      config.hostedMode = false;
+      window.history.replaceState({}, "", "/");
+      const { initiateOAuth } = await import("@/lib/oauth/mcp-oauth");
+      vi.mocked(initiateOAuth).mockClear().mockResolvedValue({ success: false });
+      const { result } = renderHostedServerState(vi.fn(), {
+        siblingServerFirst: true,
+        localAccountRows,
+      });
+
+      await act(async () => {
+        await result.current.handleReconnect("asana", {
+          forceOAuthFlow: true,
+          connectionIntent: { kind: "add" },
+        });
+      });
+
+      if (localAccountRows === "unique") {
+        expect(initiateOAuth).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ hasClientSecret: true }),
+          expect.anything(),
+        );
+        expect(readHostedOAuthPendingMarker()).toMatchObject({
+          projectId: "ws_1",
+          serverId: "srv_asana",
+        });
+      } else {
+        expect(initiateOAuth).not.toHaveBeenCalled();
+        expect(readHostedOAuthPendingMarker()).toBeNull();
+      }
+    },
+  );
+
+  it("stops hosted account sign-in if the project changes during reconnect", async () => {
+    window.history.replaceState({}, "", "/");
+    const { initiateOAuth } = await import("@/lib/oauth/mcp-oauth");
+    const { deleteServer } = await import("@/state/mcp-api");
+    vi.mocked(initiateOAuth).mockClear().mockResolvedValue({ success: false });
+    let finishDisconnect!: () => void;
+    vi.mocked(deleteServer).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishDisconnect = () => resolve({ success: true });
+        }),
+    );
+    const { result, rerender } = renderHostedServerState();
+
+    let reconnect: Promise<unknown>;
+    act(() => {
+      reconnect = result.current.handleReconnect("asana", {
+        forceOAuthFlow: true,
+      });
+    });
+    await waitFor(() => expect(finishDisconnect).toBeTypeOf("function"));
+    rerender("ws_2");
+    await act(async () => {
+      finishDisconnect();
+      await reconnect;
+    });
+
+    expect(initiateOAuth).not.toHaveBeenCalled();
+    expect(readHostedOAuthPendingMarker()).toBeNull();
   });
 
   it("preserves inline toast suppression through a forced OAuth reconnect", async () => {
@@ -357,6 +549,61 @@ describe("useServerState hosted OAuth callback guards", () => {
       expect(sonnerToast.error).not.toHaveBeenCalled();
     },
   );
+
+  it("uses the saved project session and reconnects locally without editing the server", async () => {
+    config.hostedMode = false;
+    window.history.replaceState(
+      {},
+      "",
+      "/oauth/callback?code=oauth-code&state=oauth-state&iss=https://auth.example.com",
+    );
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      initiatingUserId: "user_1",
+      projectId: "ws_1",
+      serverId: "srv_pinned",
+      serverName: "asana",
+      serverUrl: "https://mcp.asana.com/sse",
+      sessionId: "session-1",
+      accessScope: "project_member",
+      returnPath: "/servers",
+    });
+    mockHandleOAuthCallback.mockResolvedValue({
+      success: true,
+      serverName: "asana",
+      serverConfig: { type: "http", url: "https://mcp.asana.com/sse" },
+    });
+    const dispatch = vi.fn();
+
+    renderHostedServerState(dispatch);
+
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "CONNECT_SUCCESS", name: "asana" }),
+      ),
+    );
+    expect(mockHandleOAuthCallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "ws_1",
+        serverId: "srv_pinned",
+        sessionId: "session-1",
+      }),
+      "oauth-code",
+      expect.objectContaining({
+        callbackState: "oauth-state",
+        callbackIss: "https://auth.example.com",
+      }),
+    );
+    expect(mockHandleLocalOAuthCallback).not.toHaveBeenCalled();
+    expect(testConnectionMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "srv_pinned",
+      expect.objectContaining({ projectId: "ws_1" }),
+    );
+    for (const { value } of mockUseServerMutations.mock.results) {
+      expect(value.updateServer).not.toHaveBeenCalled();
+    }
+  });
 
   // A sign-in tied to one login (a lazy sign-in card on a server with 2+
   // logins) only stores the credential. Hosted used to skip the reconnect,

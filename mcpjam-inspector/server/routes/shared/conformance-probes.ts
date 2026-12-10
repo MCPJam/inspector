@@ -21,8 +21,9 @@ const promptArgumentsSchema = z
  * one that asks for input (`inputRequiredProbe`), one whose result the
  * output-schema check grades (`toolCallProbe`, sent to the SDK as
  * `fixtures.toolCalls`), and one that reports progress (`progressProbe`, for
- * S304). The SDK never picks a tool on its own. Both routes accept the same
- * shape.
+ * S304). S128 sends one tool call with no `Mcp-Name` header
+ * (`missingNameHeaderErrorCodeProbe`, else `toolCallProbe`). The SDK never
+ * picks a tool on its own. Both routes accept the same shape.
  */
 const conformanceProbeSchema = z
   .object({
@@ -73,6 +74,8 @@ export const conformanceProbeFields = {
   loggingCapabilityProbe: conformanceProbeSchema.optional(),
   /** S494's tool; absent ⇒ the SDK falls back to `logProbe`. */
   streamNotificationsProbe: conformanceProbeSchema.optional(),
+  /** S128's tool; absent ⇒ the SDK falls back to `toolCallProbe`. */
+  missingNameHeaderErrorCodeProbe: conformanceProbeSchema.optional(),
   /** The log level filtering advice's own tool; absent ⇒ it uses `logProbe`. */
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
@@ -104,6 +107,7 @@ export type ConformanceProbes = Pick<
   | "logProbe"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
+  | "missingNameHeaderErrorCodeProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "serverRequestsProbe"

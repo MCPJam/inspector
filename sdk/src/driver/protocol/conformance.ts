@@ -131,17 +131,19 @@ const mcpOptions = {
  * Not carried: `signal` and `fetchFn` can't cross a process boundary;
  * `__suppressTelemetry` is set by hosts that count the run themselves;
  * `loggingCapabilityProbe`, `streamNotificationsProbe`, `serverRequestsProbe`,
- * `inputRequestKeysProbe`, and `absentParamHeaderProbe` are Inspector inputs.
+ * `inputRequestKeysProbe`, `absentParamHeaderProbe`, and
+ * `missingNameHeaderErrorCodeProbe` are Inspector inputs.
  */
 type JsOnly =
   | "signal"
   | "fetchFn"
-  | "__suppressTelemetry"
+  | "__suppressTelemetry" | "__newChecks"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
   | "serverRequestsProbe"
   | "inputRequestKeysProbe"
-  | "absentParamHeaderProbe";
+  | "absentParamHeaderProbe"
+  | "missingNameHeaderErrorCodeProbe";
 
 export const mcpConformanceConfig = z
   .object({ serverUrl: z.string(), ...mcpOptions })
@@ -172,7 +174,7 @@ type _McpSuiteKeys = Expect<
   KeysCovered<
     z.infer<typeof mcpConformanceSuiteConfig>,
     MCPConformanceSuiteConfig,
-    "__suppressTelemetry"
+    "__suppressTelemetry" | "__newChecks"
   >
 >;
 
@@ -297,7 +299,7 @@ type _OAuthSuiteKeys = Expect<
   KeysCovered<
     z.infer<typeof oauthConformanceSuiteConfig>,
     OAuthConformanceSuiteConfig,
-    "__suppressTelemetry"
+    "__suppressTelemetry" | "__newChecks"
   >
 >;
 
@@ -356,19 +358,20 @@ type _RunKeys = Expect<
   KeysCovered<
     z.infer<typeof runConformanceConfig>,
     RunConformanceConfig,
-    "signal" | "login" | "__suppressTelemetry" | "__telemetryRunSource"
+    "signal" | "login" | "__suppressTelemetry" | "__newChecks" | "__telemetryRunSource"
   >
 >;
 
 /** The apps and tasks options cover the engine's, less the server's own. */
 type SuiteOmitted =
-  "signal" | "__suppressTelemetry" | BaseOmitted | HttpOmitted;
+  "signal" | "__suppressTelemetry" | "__newChecks" | BaseOmitted | HttpOmitted;
 type _RunSuiteKeys = [
   Expect<
     KeysCovered<
       NonNullable<z.infer<typeof runConformanceConfig>["apps"]>,
       NonNullable<RunConformanceConfig["apps"]>,
-      SuiteOmitted
+      // Not carried while its only check is behind the new-checks flag.
+      SuiteOmitted | "fixtures"
     >
   >,
   Expect<
