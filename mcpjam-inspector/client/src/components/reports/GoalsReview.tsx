@@ -74,6 +74,7 @@ function CoverageMap({
     );
   }
   const rows = coverageByFeature(features, runnable);
+  const { outcomeReason } = report.proposals;
   const nameKey = (name: string) => name.trim().toLowerCase();
   const onMcp = new Set(rows.map(({ feature }) => nameKey(feature.name)));
   const offMcp = new Set(
@@ -83,6 +84,14 @@ function CoverageMap({
   ).size;
   return (
     <div className="space-y-2">
+      {outcomeReason ? (
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid="coverage-not-drafted"
+        >
+          {outcomeReason} You can still choose the project's goals below.
+        </p>
+      ) : null}
       {rows.length > 0 ? (
         <div
           className="overflow-x-auto rounded-lg border border-border"
