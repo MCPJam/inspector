@@ -1,11 +1,7 @@
 /** The coverage search while it runs: time used, and links as they are read. */
 import { Progress } from "@mcpjam/design-system/progress";
 import { useSwarmClock } from "@/components/swarms/use-swarm-clock";
-import {
-  COVERAGE_PAGE_LIMIT,
-  COVERAGE_SECONDS,
-  type ReportView,
-} from "./report-api";
+import { COVERAGE_SECONDS, type ReportView } from "./report-api";
 import { linkLabel } from "./report-format";
 import {
   Prose,
@@ -30,8 +26,7 @@ export function SearchProgress({ report }: { report: ReportView }) {
       <Prose>
         MCPJam is searching for {report.productName} and reading{" "}
         {linkLabel(report.website)}, then maps each feature to the UI, the API
-        and the MCP server. The search reads at most {COVERAGE_PAGE_LIMIT} pages
-        and stops at {COVERAGE_SECONDS} seconds.
+        and the MCP server. The search stops at {COVERAGE_SECONDS} seconds.
       </Prose>
       <div className="flex items-center gap-3">
         <Progress
