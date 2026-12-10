@@ -7,6 +7,13 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { readlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "playwright";
+import type { WebClientVendor } from "@/shared/web-clients";
+
+/** Where each vendor's sign-in page is, for a person signing in by hand. */
+export const SIGN_IN_PAGES: Record<WebClientVendor, { url: string; site: string }> = {
+  claude: { url: "https://claude.ai/login", site: "claude.ai" },
+  chatgpt: { url: "https://chatgpt.com/auth/login", site: "chatgpt.com" },
+};
 
 /**
  * Playwright's launch for a turn, minus its automation switch, so the turn can
@@ -104,7 +111,9 @@ function errorCode(error: unknown): unknown {
 /**
  * Opens Playwright's Chromium as a plain browser, with no automation or
  * remote control. Resolves once the browser has started; `closed` settles
- * when the person closes it. Stopping this process stops the browser too.
+ * when the person closes it. With `parent`, stopping that process stops the
+ * browser too and then re-sends the signal to it: only a command line owns
+ * its process that way, so a server passes none.
  */
 export async function openSignInWindow(options: {
   profileDir: string;
@@ -113,29 +122,31 @@ export async function openSignInWindow(options: {
   platform?: NodeJS.Platform;
   spawn?: Spawn;
   parent?: ParentProcess;
-}): Promise<{ closed: Promise<void> }> {
+}): Promise<{ closed: Promise<void>; executablePath: string }> {
   const platform = options.platform ?? process.platform;
   if (platform !== "win32" && (await isProfileInUse(options.profileDir))) {
     throw new Error(PROFILE_IN_USE_MESSAGE);
   }
   const executablePath = options.executablePath ?? (await import("playwright")).chromium.executablePath();
   const spawn: Spawn = options.spawn ?? nodeSpawn;
-  const parent: ParentProcess = options.parent ?? process;
+  const parent = options.parent;
   const child = spawn(executablePath, signInBrowserArgs(options.profileDir, options.url, platform), {
     stdio: "ignore",
   });
 
-  const stopHandlers = STOP_SIGNALS.map((signal) => {
-    const handler = () => {
-      detach();
-      child.kill(signal);
-      parent.kill(parent.pid, signal);
-    };
-    parent.once(signal, handler);
-    return { signal, handler };
-  });
+  const stopHandlers = parent
+    ? STOP_SIGNALS.map((signal) => {
+        const handler = () => {
+          detach();
+          child.kill(signal);
+          parent.kill(parent.pid, signal);
+        };
+        parent.once(signal, handler);
+        return { signal, handler };
+      })
+    : [];
   function detach() {
-    for (const { signal, handler } of stopHandlers) parent.off(signal, handler);
+    for (const { signal, handler } of stopHandlers) parent?.off(signal, handler);
   }
 
   const closed = new Promise<void>((done, reject) => {
@@ -152,5 +163,28 @@ export async function openSignInWindow(options: {
       failed(error);
     });
   });
-  return { closed };
+  return { closed, executablePath };
+}
+
+/**
+ * Brings an open sign-in window to the front. A second Chromium on the same
+ * profile hands its URL to the running one, which raises its window, and
+ * exits; so this resolves once that hand-off has finished.
+ */
+export async function raiseSignInWindow(options: {
+  profileDir: string;
+  url: string;
+  executablePath: string;
+  platform?: NodeJS.Platform;
+  spawn?: Spawn;
+}): Promise<void> {
+  const platform = options.platform ?? process.platform;
+  const spawn: Spawn = options.spawn ?? nodeSpawn;
+  const child = spawn(options.executablePath, signInBrowserArgs(options.profileDir, options.url, platform), {
+    stdio: "ignore",
+  });
+  await new Promise<void>((done, failed) => {
+    child.once("exit", () => done());
+    child.once("error", failed);
+  });
 }

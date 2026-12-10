@@ -21,6 +21,7 @@ import {
   isProfileInUse,
   launchTurnBrowser,
   openSignInWindow,
+  raiseSignInWindow,
   signInBrowserArgs,
 } from "../local-browser-launch";
 
@@ -155,6 +156,33 @@ describe("openSignInWindow", () => {
     } finally {
       await rm(profileDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("openSignInWindow without a parent", () => {
+  it("watches no signals, so a server's own shutdown stays its own", async () => {
+    const child = fakeBrowser();
+    const once = vi.spyOn(process, "once");
+    const opened = openSignInWindow({ ...base, spawn: vi.fn(() => child) });
+    await vi.waitFor(() => expect(child.listenerCount("spawn")).toBe(1));
+    child.emit("spawn");
+    const window = await opened;
+    expect(window.executablePath).toBe("/c");
+    expect(once).not.toHaveBeenCalled();
+    once.mockRestore();
+    child.emit("exit", 0, null);
+    await expect(window.closed).resolves.toBeUndefined();
+  });
+});
+
+describe("raiseSignInWindow", () => {
+  it("relaunches the same browser on the same profile and resolves when the hand-off exits", async () => {
+    const child = fakeBrowser();
+    const spawn = vi.fn(() => child);
+    const raised = raiseSignInWindow({ ...base, spawn });
+    child.emit("exit", 0, null);
+    await expect(raised).resolves.toBeUndefined();
+    expect(spawn).toHaveBeenCalledWith("/c", signInBrowserArgs("/p", "https://x", "linux"), { stdio: "ignore" });
   });
 });
 
