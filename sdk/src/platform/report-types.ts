@@ -250,6 +250,11 @@ export interface PlatformReportDraftInput {
   noMcpTool?: boolean;
 }
 
+/** Select existing environments or ask the report to set up project hosts. */
+export type PlatformReportClients =
+  | { environmentIds: string[]; hostIds?: never }
+  | { hostIds: string[]; environmentIds?: never };
+
 /** Checkpoint 2's approval: the goals to run, the clients and settings. */
 export type PlatformReportGoalsInput = {
   personaIds: string[];
@@ -258,10 +263,7 @@ export type PlatformReportGoalsInput = {
   sessionsPerGoal: number;
   judgeModel?: string;
   testAccount: boolean;
-} & (
-  | { environmentIds: string[]; hostIds?: never }
-  | { hostIds: string[]; environmentIds?: never }
-);
+} & PlatformReportClients;
 
 /** Checkpoint 3's answers, or what a re-draft applies. */
 export interface PlatformReportReviewInput {
