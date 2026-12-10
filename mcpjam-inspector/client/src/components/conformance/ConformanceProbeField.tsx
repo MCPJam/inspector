@@ -97,7 +97,7 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
  */
 const MISSING_NAME_HEADER_COPY: ProbeCopy = {
   label: "Tool to call without the Mcp-Name header",
-  hint: "Pick a tool that is safe to call, since it may run. The call is sent once without the Mcp-Name header, and your server should refuse it.",
+  hint: "Pick a tool that is safe to call. MCPJam calls it once without the Mcp-Name header, and your server must refuse the call.",
   unsetHint: "Pick a tool to run this check.",
 };
 
