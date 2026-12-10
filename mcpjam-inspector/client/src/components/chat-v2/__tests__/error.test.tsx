@@ -619,4 +619,39 @@ describe("ErrorBox billing banner actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
     expect(actions()).toEqual(["request_owner"]);
   });
+
+  it("sends no billing_error_action for banner clicks in a User Testing scenario session", () => {
+    const onTopUp = vi.fn();
+    const onManageOrgProviders = vi.fn();
+    const { rerender } = render(
+      <ErrorBox
+        message="Unavailable"
+        code="platform_free_budget_exhausted"
+        canTopUp
+        onTopUp={onTopUp}
+        creditActionLabel="Compare plans"
+        creditAction="upgrade"
+        isScenarioSession
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use your own API key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+
+    rerender(
+      <ErrorBox
+        message="Restricted"
+        code="free_tier_model_restricted"
+        canTopUp
+        onTopUp={onTopUp}
+        onManageOrgProviders={onManageOrgProviders}
+        isScenarioSession
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    fireEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
+
+    expect(billingAction).not.toHaveBeenCalled();
+    expect(onTopUp).toHaveBeenCalledTimes(2);
+    expect(onManageOrgProviders).toHaveBeenCalledOnce();
+  });
 });

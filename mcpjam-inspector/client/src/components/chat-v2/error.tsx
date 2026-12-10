@@ -78,6 +78,9 @@ interface ErrorBoxProps {
    * organization admin.
    */
   onManageOrgProviders?: () => void;
+  /** True inside a User Testing scenario chat, where `billing_error_shown` is
+   * skipped and the tester is not the paying organization. */
+  isScenarioSession?: boolean;
 }
 
 const parseErrorDetails = (details: string | undefined) => {
@@ -109,6 +112,7 @@ export function ErrorBox({
   retryAfterMs,
   onChangeProtocolVersion,
   onManageOrgProviders,
+  isScenarioSession,
 }: ErrorBoxProps) {
   // Only a mounted `ModelSelector` acts on the providers-tab nonce. Hosted
   // study chats run in minimal mode without one, so there the button would
@@ -123,7 +127,9 @@ export function ErrorBox({
   const reported =
     (errorCode: BillingErrorCode, action: BillingErrorAction, run?: () => void) =>
     () => {
-      trackBillingErrorAction({ errorCode, action, activity: "chat" });
+      if (!isScenarioSession) {
+        trackBillingErrorAction({ errorCode, action, activity: "chat" });
+      }
       run?.();
     };
   if (refusalCode === "account_suspended") {

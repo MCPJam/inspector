@@ -68,6 +68,7 @@ function GuestCreditWall() {
   const dismiss = useMCPJamLimitDialogStore((s) => s.dismiss);
   // Set only when a refusal opened the wall; see `MCPJamLimitDialog`.
   const backendCode = useMCPJamLimitDialogStore((s) => s.backendCode);
+  const refusalSerial = useMCPJamLimitDialogStore((s) => s.refusalSerial);
   // Reading the variant fires the PostHog exposure ($feature_flag_called).
   const rawVariant = useFeatureFlagVariantKey(GUEST_WALL_FLAG);
   const committedVariant = useLockedFlagVariant(
@@ -78,8 +79,23 @@ function GuestCreditWall() {
   // One impression per opening, and only once a variant is committed — reporting
   // the control fallback below early would misattribute a treatment guest.
   const impressionTrackedRef = useRef(false);
+  const refusalShownRef = useRef<number | null>(null);
   useEffect(() => {
-    if (committedVariant === null || impressionTrackedRef.current) return;
+    if (committedVariant === null) return;
+    // Apart from the dialog impression: each refusal that opens or reaches the
+    // wall counts, and the shared helper merges those within 10 s.
+    if (backendCode && refusalShownRef.current !== refusalSerial) {
+      refusalShownRef.current = refusalSerial;
+      trackBillingErrorShown({
+        errorCode: "credits_exhausted",
+        backendCode,
+        limitKind: "credits",
+        display: "dialog",
+        plan: "guest",
+        role: "guest",
+      });
+    }
+    if (impressionTrackedRef.current) return;
     impressionTrackedRef.current = true;
     const isTreatment = committedVariant === "treatment";
     track("plan_limit_dialog_shown", {
@@ -93,17 +109,7 @@ function GuestCreditWall() {
       secondary_action: isTreatment ? "see_plans" : null,
       is_identified: false,
     });
-    if (backendCode) {
-      trackBillingErrorShown({
-        errorCode: "credits_exhausted",
-        backendCode,
-        limitKind: "credits",
-        display: "dialog",
-        plan: "guest",
-        role: "guest",
-      });
-    }
-  }, [backendCode, committedVariant]);
+  }, [backendCode, committedVariant, refusalSerial]);
 
   // Show control until a variant is committed so the guest never sees an empty
   // dialog; the impression above holds until then.

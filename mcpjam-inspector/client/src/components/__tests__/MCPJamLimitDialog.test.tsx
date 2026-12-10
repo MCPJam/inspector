@@ -1146,6 +1146,35 @@ describe("billing_error events", () => {
     expect(billingEvents().map(([name]) => name)).toEqual(["billing_error_shown", "billing_error_shown"]);
     expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(1);
   });
+
+  it("reports a refusal that arrives while the guest wall is already open", () => {
+    useMCPJamLimitDialogStore.setState({ isOpen: true, intent: "guest", backendCode: null });
+    render(<MCPJamLimitDialog />);
+    expect(billingEvents()).toEqual([]);
+
+    act(() => {
+      useMCPJamLimitDialogStore.setState({ authStatus: "guest", outOfCreditsDismissed: false, notifiedKeys: new Set() });
+      useMCPJamLimitDialogStore.getState().notifyLimitHit({ runId: "guest-1", backendCode: "user_rate_limit" });
+    });
+    expect(billingEvents()).toEqual([
+      ["billing_error_shown", expect.objectContaining({ error_code: "credits_exhausted", backend_code: "user_rate_limit", plan: "guest", role: "guest" })],
+    ]);
+    expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(1);
+  });
+
+  it("reports each guest refusal that reaches the open wall after the merge window", () => {
+    useMCPJamLimitDialogStore.setState({ isOpen: true, intent: "guest", backendCode: null });
+    render(<MCPJamLimitDialog />);
+    const refuse = (runId: string) => act(() => {
+      useMCPJamLimitDialogStore.setState({ authStatus: "guest", outOfCreditsDismissed: false, notifiedKeys: new Set() });
+      useMCPJamLimitDialogStore.getState().notifyLimitHit({ runId, backendCode: "user_rate_limit" });
+    });
+    refuse("guest-1");
+    vi.setSystemTime(Date.now() + 11_000);
+    refuse("guest-2");
+    expect(billingEvents().map(([name]) => name)).toEqual(["billing_error_shown", "billing_error_shown"]);
+    expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(1);
+  });
 });
 
 describe("frontier sign-in modal", () => {
