@@ -8,7 +8,7 @@ import {
   storedReportVersionPages,
   type StoredReportVersion,
 } from "../../routes/v1/report-versions.js";
-import { CHROMIUM_INSTALL_HINT } from "../../utils/widget-render-core.js";
+import { CHROMIUM_INSTALL_HINT } from "../../utils/browser-rendering-setup.js";
 import { renderEvaluationReportPdf } from "./render.js";
 import { storeVersionPdf } from "./store.js";
 

@@ -35,7 +35,6 @@ function version(n: number, overrides: Partial<ReportVersion> = {}) {
     sha256: null,
     pdfUrl: null,
     documentUrl: `https://files.example/version-${n}.json`,
-    pdfUrl: null,
     ...overrides,
   } satisfies ReportVersion;
 }
