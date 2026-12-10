@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { SignJWT, generateKeyPair, type CryptoKey } from "jose";
 import {
   resolveMcpResourceIndicator,
+  resolveReportsResourceIndicators,
   verifyAuthKitToken,
   AuthKitVerificationError,
   type AuthKitVerifyDeps,
@@ -190,19 +191,19 @@ describe("verifyAuthKitToken", () => {
   it("maps only the known environment client ids and matches the worker hosts", () => {
     expect(resolveMcpResourceIndicator(PRODUCTION_CLIENT_ID)).toEqual([
       "https://mcp.mcpjam.com/mcp",
-      "https://reports.mcpjam.com/mcp",
     ]);
     expect(resolveMcpResourceIndicator(LEGACY_STAGING_CLIENT_ID)).toEqual([
       "https://mcp-staging.mcpjam.com/mcp",
-      "https://reports-staging.mcpjam.com/mcp",
     ]);
     expect(resolveMcpResourceIndicator(STAGING_CLIENT_ID)).toEqual([
       "http://localhost:8787/mcp",
       "https://mcp-staging.mcpjam.com/mcp",
-      "http://localhost:8789/mcp",
-      "https://reports-staging.mcpjam.com/mcp",
     ]);
     expect(resolveMcpResourceIndicator("client_unknown")).toBeUndefined();
+    expect(resolveReportsResourceIndicators(PRODUCTION_CLIENT_ID)).toEqual(["https://reports.mcpjam.com/mcp"]);
+    expect(resolveReportsResourceIndicators(LEGACY_STAGING_CLIENT_ID)).toEqual(["https://reports-staging.mcpjam.com/mcp"]);
+    expect(resolveReportsResourceIndicators(STAGING_CLIENT_ID)).toEqual(["http://localhost:8789/mcp", "https://reports-staging.mcpjam.com/mcp"]);
+    expect(resolveReportsResourceIndicators(CLIENT_ID)).toEqual([]);
 
     const wrangler = readFileSync(
       new URL("../../../../mcp/wrangler.jsonc", import.meta.url),
@@ -213,7 +214,7 @@ describe("verifyAuthKitToken", () => {
     expect(wrangler).toContain("localhost:8787");
   });
 
-  it.each(["http://localhost:8787/mcp", "https://mcp-staging.mcpjam.com/mcp", "http://localhost:8789/mcp", "https://reports-staging.mcpjam.com/mcp"])(
+  it.each(["http://localhost:8787/mcp", "https://mcp-staging.mcpjam.com/mcp"])(
     "accepts %s only for staging OAuth with explicit opt-in",
     async (aud) => {
       const issuer = "https://deep-vanilla-68-test.authkit.app";
@@ -254,6 +255,12 @@ describe("verifyAuthKitToken", () => {
       ).rejects.toBeInstanceOf(AuthKitVerificationError);
     },
   );
+
+  it("keeps the signed Reports resource outside general background delegation", async () => {
+    const token = await sign(trustedPrivate, { aud: "https://reports-staging.mcpjam.com/mcp", iss: "https://deep-vanilla-68-test.authkit.app" });
+    await expect(verifyAuthKitToken(token, { clientId: STAGING_CLIENT_ID, resolveKey: () => trustedPublic },
+      { allowMcpResourceAudience: true })).rejects.toBeInstanceOf(AuthKitVerificationError);
+  });
 
   it("rejects an expired token", async () => {
     const token = await sign(trustedPrivate, { expSecondsFromNow: -60 });

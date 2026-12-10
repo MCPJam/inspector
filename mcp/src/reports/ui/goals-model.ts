@@ -29,6 +29,9 @@ export function initialScope(report: PlatformReport): PlatformReportPlanningGoal
 export function toggle(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
 }
+export function countNoun(count: number, noun: string) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
 export function scopeWorkload(plan: PlatformReportPlanningGoals) {
   const goals = plan.goalIds.length + (plan.drafts?.length ?? 0),
     clients = (plan.hostIds ?? plan.environmentIds ?? []).length;
