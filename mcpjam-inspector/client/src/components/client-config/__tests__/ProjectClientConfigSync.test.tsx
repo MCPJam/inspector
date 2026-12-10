@@ -76,9 +76,9 @@ describe("ProjectClientConfigSync", () => {
     });
   });
 
-  it("falls back to zeros for a host that declares no insets", async () => {
+  it("leaves insets out for a host that declares none", async () => {
     // Slackbot omits `hostContext.safeAreaInsets` entirely, so a widget there
-    // reads `undefined`. Zeros are the honest emulation of that.
+    // reads `undefined`; four zeros would be a value Slackbot never sends.
     render(
       <PreferencesStoreProvider
         themeMode="light"
@@ -90,9 +90,65 @@ describe("ProjectClientConfigSync", () => {
     );
 
     await waitFor(() => {
+      expect(useHostContextStore.getState().defaultHostContext).toHaveProperty(
+        "locale",
+      );
+    });
+    expect(
+      useHostContextStore.getState().defaultHostContext,
+    ).not.toHaveProperty("safeAreaInsets");
+  });
+
+  it("leaves touch/hover out for a host whose template declares none", async () => {
+    render(
+      <PreferencesStoreProvider
+        themeMode="light"
+        themePreset="default"
+        hostStyle="cursor"
+      >
+        <ProjectClientConfigSync activeProjectId="ws-device-cursor" />
+      </PreferencesStoreProvider>,
+    );
+
+    await waitFor(() => {
+      expect(useHostContextStore.getState().defaultHostContext).toHaveProperty(
+        "locale",
+      );
+    });
+    expect(
+      useHostContextStore.getState().defaultHostContext,
+    ).not.toHaveProperty("deviceCapabilities");
+  });
+
+  it("seeds touch/hover from the template, and changed toggles win", async () => {
+    render(
+      <PreferencesStoreProvider
+        themeMode="light"
+        themePreset="default"
+        hostStyle="claude"
+      >
+        <ProjectClientConfigSync activeProjectId="ws-device-claude" />
+      </PreferencesStoreProvider>,
+    );
+
+    await waitFor(() => {
       expect(useHostContextStore.getState().defaultHostContext).toMatchObject({
-        safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+        deviceCapabilities: { hover: true, touch: false },
       });
+    });
+
+    act(() => {
+      useUIPlaygroundStore.getState().setCapabilities({ touch: true });
+    });
+
+    await waitFor(() => {
+      expect(
+        (
+          useHostContextStore.getState().defaultHostContext as {
+            deviceCapabilities?: unknown;
+          }
+        ).deviceCapabilities,
+      ).toEqual({ hover: true, touch: true });
     });
   });
 

@@ -212,6 +212,14 @@ describe("the session-termination advice", () => {
   });
 });
 
+/**
+ * The lifecycle fixture answers every request as JSON, which the spec allows,
+ * so Functional SSE Streams has no stream to grade (catalog 16.S1).
+ */
+function expectedStatus(id: MCPCheckId): "passed" | "skipped" {
+  return id === "server-sse-streams-functional" ? "skipped" : "passed";
+}
+
 describe("the checks that use the session", () => {
   const USES_SESSION: MCPCheckId[] = [
     "server-sse-streams-functional",
@@ -231,7 +239,7 @@ describe("the checks that use the session", () => {
     expect(log.indexOf(READY)).toBeLessThan(log.indexOf("POST tools/list"));
     expect(count(log, READY)).toBe(1);
     for (const id of USES_SESSION) {
-      expect([id, byId(results, id).status]).toEqual([id, "passed"]);
+      expect([id, byId(results, id).status]).toEqual([id, expectedStatus(id)]);
     }
   });
 
@@ -243,7 +251,7 @@ describe("the checks that use the session", () => {
     );
 
     for (const id of USES_SESSION) {
-      expect([id, byId(results, id).status]).toEqual([id, "passed"]);
+      expect([id, byId(results, id).status]).toEqual([id, expectedStatus(id)]);
     }
   });
 });

@@ -53,9 +53,9 @@ The current runner validates:
 
 1. MCP Apps tools are present.
 2. Tool metadata uses valid `_meta.ui.resourceUri` and `visibility` values.
-3. Tool `inputSchema` is a non-null JSON Schema object.
-4. Listed UI resources use `ui://` URIs and `text/html;profile=mcp-app`.
-5. Referenced UI resources can be fetched with `resources/read`.
+3. Listed UI resources use `ui://` URIs.
+4. Referenced UI resources can be fetched with `resources/read`.
+5. UI resource contents use the MIME type `text/html;profile=mcp-app`.
 6. Resource contents provide exactly one HTML payload via `text` or `blob`.
 7. `_meta.ui.csp`, `permissions`, `domain`, and `prefersBorder` use valid shapes.
 
@@ -141,7 +141,6 @@ Specific check ids:
 
 - `ui-tools-present`
 - `ui-tool-metadata-valid`
-- `ui-tool-input-schema-valid`
 - `ui-listed-resources-valid`
 - `ui-resources-readable`
 - `ui-resource-mime-type-valid`

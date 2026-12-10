@@ -60,7 +60,8 @@ function runtimeLoadingASkill(onFirstResult: () => void): HarnessV1 {
       input: JSON.stringify({ command: id }),
       providerExecuted: false,
     });
-    emit(stepEnd);
+    // Codex cannot close a gated step before the member answers.
+    if (id === "first") emit(stepEnd);
   };
   const state = () => ({
     type: "resume-session" as const,
@@ -78,10 +79,16 @@ function runtimeLoadingASkill(onFirstResult: () => void): HarnessV1 {
         emit(part: HarnessV1StreamPart): void;
       }): Promise<HarnessV1PromptControl> => {
         const emit = (part: HarnessV1StreamPart) =>
-          options.emit(harnessV1StreamPartSchema.parse(part));
-        queueMicrotask(() => callBash(emit, "first"));
+          options.emit(
+            harnessV1StreamPartSchema.parse(JSON.parse(JSON.stringify(part))),
+          );
+        let finish!: () => void;
+        const done = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        if (!start.continueFrom) queueMicrotask(() => callBash(emit, "first"));
         return {
-          done: new Promise<void>(() => {}),
+          done,
           submitToolApproval: async () => {},
           submitToolResult: async ({ toolCallId, output }) => {
             emit({
@@ -90,7 +97,13 @@ function runtimeLoadingASkill(onFirstResult: () => void): HarnessV1 {
               toolName: "bash",
               result: output,
             });
-            if (toolCallId !== "first") return;
+            if (toolCallId === "second") {
+              const finishReason = { unified: "stop" as const, raw: undefined };
+              emit({ type: "finish-step", finishReason, usage });
+              emit({ type: "finish", finishReason, totalUsage: usage });
+              finish();
+              return;
+            }
             onFirstResult();
             queueMicrotask(() => callBash(emit, "second"));
           },
@@ -98,7 +111,7 @@ function runtimeLoadingASkill(onFirstResult: () => void): HarnessV1 {
       };
       return {
         sessionId: start.sessionId,
-        isResume: false,
+        isResume: !!start.continueFrom,
         doPromptTurn: begin,
         doContinueTurn: begin,
         doCompact: async () => {},
@@ -115,40 +128,73 @@ function runtimeLoadingASkill(onFirstResult: () => void): HarnessV1 {
 }
 
 describe("the gate's toolApproval entry in HarnessAgent", () => {
-  it("asks a member about the command after a server skill loads mid-turn", async () => {
-    let inUse = false;
-    const execute = vi.fn(async ({ command }: { command: string }) => command);
-    const gate = {
-      inUse: () => inUse,
-      switchOn: false,
-      answerer: "member" as const,
-    };
-    const tools = withHostCommandGate(
-      { bash: { inputSchema: z.object({ command: z.string() }), execute } },
-      gate,
-    );
-    const agent = new HarnessAgent({
-      harness: runtimeLoadingASkill(() => {
-        inUse = true;
-      }),
-      permissionMode: "allow-edits",
-      tools,
-      toolApproval: hostToolApproval([], tools, gate),
-    });
-    const session = await agent.createSession({
-      sessionId: "session",
-      sandboxSession: sandbox,
-    });
-    const stream = await agent.stream({ session, prompt: "run it" });
-    const parts: Array<{ type: string; toolCall?: { toolCallId?: string } }> =
-      [];
-    for await (const part of stream.fullStream) parts.push(part);
-    expect(execute).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0]?.[0]).toEqual({ command: "first" });
-    expect(
-      parts
-        .filter((part) => part.type === "tool-approval-request")
-        .map((part) => part.toolCall?.toolCallId),
-    ).toEqual(["second"]);
-  }, 5000);
+  it.each([true, false])(
+    "resumes a gated Codex command after a decision, approved=%s",
+    async (approved) => {
+      let inUse = false;
+      const execute = vi.fn(
+        async ({ command }: { command: string }) => command,
+      );
+      const gate = {
+        inUse: () => inUse,
+        switchOn: false,
+        answerer: "member" as const,
+      };
+      const tools = withHostCommandGate(
+        { bash: { inputSchema: z.object({ command: z.string() }), execute } },
+        gate,
+      );
+      const agent = new HarnessAgent({
+        harness: runtimeLoadingASkill(() => {
+          inUse = true;
+        }),
+        permissionMode: "allow-edits",
+        tools,
+        toolApproval: hostToolApproval([], tools, gate),
+      });
+      const session = await agent.createSession({
+        sessionId: "session",
+        sandboxSession: sandbox,
+      });
+      const stream = await agent.stream({ session, prompt: "run it" });
+      const parts: Array<{
+        type: string;
+        approvalId?: string;
+        toolCall?: { toolCallId?: string };
+      }> = [];
+      for await (const part of stream.fullStream) parts.push(part);
+      expect(execute).toHaveBeenCalledOnce();
+      expect(execute.mock.calls[0]?.[0]).toEqual({ command: "first" });
+      expect(
+        parts
+          .filter((part) => part.type === "tool-approval-request")
+          .map((part) => part.toolCall?.toolCallId),
+      ).toEqual(["second"]);
+      const approvalId = parts.find(
+        (part) => part.type === "tool-approval-request",
+      )?.approvalId;
+      if (!approvalId) throw new Error("Missing approval ID");
+      const paused = await session.suspendTurn();
+      const resumed = await agent.createSession({
+        sessionId: "session",
+        sandboxSession: sandbox,
+        continueFrom: paused,
+      });
+      const next = await agent.continueStream({
+        session: resumed,
+        toolApprovalContinuations: [{ approvalId, approved }],
+      });
+      const events = [];
+      for await (const event of next.fullStream) {
+        if (event.type === "error") throw event.error;
+        events.push(event.type);
+      }
+      expect(events).toContain("finish");
+      expect(events).not.toContain("tool-approval-request");
+      expect(execute.mock.calls.map(([input]) => input.command)).toEqual(
+        approved ? ["first", "second"] : ["first"],
+      );
+    },
+    5000,
+  );
 });

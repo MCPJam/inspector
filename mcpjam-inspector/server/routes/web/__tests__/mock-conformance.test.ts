@@ -139,12 +139,12 @@ describe.each([
 
   it("runs the Apps checks against the mock too", async () => {
     const { post, registry } = await loadRoutes(hosted);
-    const response = await post("/apps", { checkIds: ["ui-tools-present", "ui-tool-input-schema-valid"] });
+    const response = await post("/apps", { checkIds: ["ui-tool-metadata-valid"] });
     expect(response.status).toBe(200);
     const { result } = await response.json();
     // The mock has no app, so the suite says so by rule; it reached the mock to say it.
     expect(checksOf(result).map((check) => check.id)).toEqual(
-      expect.arrayContaining(["ui-tools-present", "ui-tool-input-schema-valid"]),
+      expect.arrayContaining(["ui-tool-metadata-valid"]),
     );
     expect(checksOf(result).some((check) => check.status === "failed" && /placeholder|mcpjam\.invalid/.test(JSON.stringify(check)))).toBe(false);
     expect(backend.placeholderRequests).toEqual([]);

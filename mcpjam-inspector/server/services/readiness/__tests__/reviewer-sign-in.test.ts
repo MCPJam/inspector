@@ -136,7 +136,7 @@ describe("rehearseReviewerSignIn", () => {
       kind: "stopped",
       stage: "verification",
       reason: "The page asked for a code sent by email.",
-      needsPerson: true,
+      stopReason: "verification-required",
       evidence: {
         screenshotStatus: "suppressed",
         screenshotNote: "A credential was typed on this page.",
@@ -164,7 +164,7 @@ describe("rehearseReviewerSignIn", () => {
       kind: "stopped",
       stage: "sign-in",
       reason: "The page said the password is incorrect",
-      needsPerson: false,
+      stopReason: "credentials-rejected",
     }));
     const outcome = await sign(deps);
     expect(outcome).toEqual({
@@ -334,7 +334,7 @@ describe("no credential value is written down", () => {
         kind: "stopped",
         stage: "sign-in",
         reason: `The page echoed ${PASSWORD} back`,
-        needsPerson: false,
+        stopReason: "credentials-rejected",
       };
     });
     const outcome = await sign(deps);

@@ -77,6 +77,40 @@ describe("runProtocolConformance (local)", () => {
     expect(result.success).toBe(true);
   });
 
+  it("forwards the selected prompt override in the protocol request", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ success: true, result: {} }),
+    });
+    const options = {
+      protocolVersion: "2025-11-25" as const,
+      promptOverrides: {
+        "prompt-embedded-resource-uri-valid": {
+          promptName: " hello-prompt ",
+          arguments: { name: "Ada" },
+        },
+      },
+    };
+
+    await runProtocolConformance("my-server", options);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/mcp/conformance/protocol",
+      expect.objectContaining({
+        body: JSON.stringify({
+          serverId: "my-server",
+          protocolVersion: "2025-11-25",
+          promptOverrides: {
+            "prompt-embedded-resource-uri-valid": {
+              promptName: " hello-prompt ",
+              arguments: { name: "Ada" },
+            },
+          },
+        }),
+      }),
+    );
+  });
+
   it("throws on error response", async () => {
     fetchMock.mockResolvedValue({
       ok: false,
@@ -128,6 +162,23 @@ describe("runAppsConformance (local)", () => {
 
     expect(result.success).toBe(true);
   });
+});
+
+it("sends the Apps UI tool to the local apps endpoint", async () => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: () => Promise.resolve({ success: true, result: {} }),
+  });
+  const uiToolResultProbe = { toolName: "show_chart", arguments: { range: "week" } };
+
+  await runAppsConformance("my-server", { uiToolResultProbe });
+
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/mcp/conformance/apps",
+    expect.objectContaining({
+      body: JSON.stringify({ serverId: "my-server", uiToolResultProbe }),
+    }),
+  );
 });
 
 describe("startOAuthConformance (local)", () => {

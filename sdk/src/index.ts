@@ -10,6 +10,7 @@ import "./deployment/node-entry.js";
 
 // MCPClientManager from new modular implementation
 export { MCPClientManager } from "./mcp-client-manager/index.js";
+export { markAuthRefreshDeclined } from "./mcp-client-manager/auth-provider-recovery.js";
 
 // Server configuration types
 export type {
@@ -795,6 +796,7 @@ export {
   DIRECTORY_DIAL_CLIENT_INFO,
   DIRECTORY_DIAL_DEFAULTS,
   DIRECTORY_DIAL_PROTOCOL_VERSION,
+  callJsonRpc as callDirectoryJsonRpc,
   dialAppResources,
   dialInitialize,
   dialMcpServer,
@@ -856,6 +858,9 @@ export { probeDirectoryClientSignatures } from "./directory-readiness/reviewer/c
 // What a submission's reader resumes from, and the pack its team receives.
 export * from "./directory-readiness/handoff.js";
 export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
+export { inspectPublishingPlugin } from "./directory-readiness/publishing-pack/manifest.js";
+export { buildPublishingArtifacts, type PublishingPackAssets } from "./directory-readiness/publishing-pack/artifacts.js";
 
 // Claude directory readiness. Pure data and data reasoning only — the runner
 // and the dialing checks are deliberately not re-exported here, so importing
@@ -966,6 +971,26 @@ export type {
 } from "./conformance-score.js";
 // The frozen scored-check manifest a score is computed over, plus the identity
 // stamp that says which questions a given number came from.
+// Checks behind the `conformance-new-checks` flag: the lists, the flag key and
+// the helpers a host uses to hide them.
+export {
+  CONFORMANCE_NEW_CHECKS_FLAG,
+  NEW_CONFORMANCE_CHECK_IDS,
+  NEW_MCP_APPS_CHECK_IDS,
+  NEW_MCP_CHECK_IDS,
+  NEW_MCP_TASKS_CHECK_IDS,
+  NEW_MCP_TASKS_TOOL_CHECK_IDS,
+  NEW_OAUTH_CHECK_IDS,
+  isNewCheckId,
+  isVisibleCheckId,
+  visibleCheckIds,
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
+  withoutHiddenCheckIds,
+} from "./conformance-new-checks.js";
+export type { ConformanceNewCheckSuite } from "./conformance-new-checks.js";
+
 export {
   buildConformanceProfileStamp,
   conformanceProfile,
@@ -1232,6 +1257,36 @@ export type {
   ReportEvalResultsInput,
   ReportEvalResultsOutput,
 } from "./eval-reporting-types.js";
+// How MCPJam's client made each MCP call, and why it failed, for trace spans.
+export { describeMcpCall } from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  DescribeMcpCallInput,
+  McpCallSpanFields,
+} from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  McpCallFacts,
+  McpCallFactsReader,
+  McpCallTarget,
+} from "./mcp-client-manager/mcp-call-target.js";
+// What one tool call cost (user wait, requests, task), for its span.
+export { toolCallSpanFields } from "./mcp-client-manager/tool-call-summary.js";
+export type {
+  ToolCallMeter,
+  ToolCallSummary,
+  ToolCallSummarySpanFields,
+} from "./mcp-client-manager/tool-call-summary.js";
+// Request `_meta` a host attaches to one model tool call, and whether MCPJam's
+// engines send trace context on a host's tool calls. Root entry only.
+export {
+  withToolCallMetadata,
+  toolCallMetadataOf,
+} from "./mcp-client-manager/tool-call-metadata.js";
+export type { ToolCallMetadata } from "./mcp-client-manager/tool-call-metadata.js";
+export {
+  MCPJAM_TRACE_CONTEXT_EXTENSION_ID,
+  resolveHostTraceContext,
+} from "./host-config/trace-context-policy.js";
+export type { TraceContextHost } from "./host-config/trace-context-policy.js";
 
 export {
   finalizePassedForEval,
@@ -1424,6 +1479,8 @@ export {
   RETRYABLE_NODE_ERROR_CODES,
   summarizeBearerChallenge,
   bodyKindFromContentType,
+  CONTEXT_LENGTH_EXCEEDED_MESSAGE,
+  contextLengthCounts,
 } from "./error-describer/index.js";
 export type {
   BearerChallengeSummary,
@@ -1513,6 +1570,7 @@ export {
   READINESS_ERAS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   canRunConformance,
   isHttpServerConfig,
 } from "./mcp-conformance/index.js";
@@ -1556,6 +1614,7 @@ export type {
   MCPAppsCheckResult,
   MCPAppsCheckStatus,
   MCPAppsConformanceConfig,
+  MCPAppsConformanceFixtures,
   MCPAppsConformanceResult,
   MCPAppsConformanceSuiteConfig,
   MCPAppsConformanceSuiteDefaults,
@@ -1564,10 +1623,12 @@ export type {
   MCPAppsReadinessId,
   MCPAppsReadinessWarning,
   MCPAppsResourceReadOutcome,
+  MCPAppsToolCallFixture,
 } from "./apps-conformance/index.js";
 export {
   MCP_APPS_CHECK_CATEGORIES,
   MCP_APPS_CHECK_IDS,
+  MCP_APPS_SELECTABLE_CHECK_IDS,
   MCP_APPS_READINESS_IDS,
 } from "./apps-conformance/index.js";
 
@@ -1655,6 +1716,7 @@ export type {
   OAuthConformanceSuiteDefaults,
   OAuthConformanceSuiteFlow,
   OAuthConformanceSuiteResult,
+  OAuthInsufficientScopeProbe,
   OAuthVerificationConfig,
   StepResult,
   VerificationResult,

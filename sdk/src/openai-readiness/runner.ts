@@ -1031,6 +1031,7 @@ export async function gatherOpenAIReadinessEvidence(
   const appsUiFromDial: OpenAIAppsUiEvidence | undefined =
     dialledApps && dialledApps.listing.complete
       ? {
+          referencedByTools: dialledApps.referencedByTools,
           resources: dialledApps.appResources.map((resource) => ({
             uri: resource.uri,
             mimeType: resource.mimeType,

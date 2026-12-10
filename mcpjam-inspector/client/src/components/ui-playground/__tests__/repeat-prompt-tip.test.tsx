@@ -21,6 +21,9 @@ vi.mock("@/components/announcement-slot", () => ({
   }),
 }));
 vi.mock("@/lib/analytics", () => ({ track: mockTrack }));
+vi.mock("@/components/chat-v2/shared/use-open-session-draft", () => ({
+  useOpenSessionDraft: () => ({ enabled: false, opening: false, open: vi.fn() }),
+}));
 vi.mock("@/components/chat-v2/shared/save-as-test-case-action", () => ({
   SaveAsTestCaseAction: (props: {
     open: boolean;

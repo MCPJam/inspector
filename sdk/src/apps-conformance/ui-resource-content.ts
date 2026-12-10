@@ -100,20 +100,14 @@ export function validateUiMeta(
         `${uri} contents[${contentIndex}] _meta.ui.permissions must be an object`,
       );
     } else {
-      const allowedPermissions = new Set([
+      for (const key of [
         "camera",
         "microphone",
         "geolocation",
         "clipboardWrite",
-      ]);
-      for (const [key, value] of Object.entries(permissions)) {
-        if (!allowedPermissions.has(key)) {
-          violations.push(
-            `${uri} contents[${contentIndex}] _meta.ui.permissions.${key} is not a recognized permission`,
-          );
-          continue;
-        }
-        if (!isPlainObject(value)) {
+      ]) {
+        const value = permissions[key];
+        if (value !== undefined && !isPlainObject(value)) {
           violations.push(
             `${uri} contents[${contentIndex}] _meta.ui.permissions.${key} must be an object`,
           );

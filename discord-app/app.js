@@ -16,6 +16,10 @@ import { config, describeConfigGaps } from "./config.js";
 import { buildInteractionRef, buildMessageRef } from "./context.js";
 import { createDiscordDelivery } from "./delivery.js";
 import { isGoalRunResourceType } from "./goal-run.js";
+import {
+	createRailwayHealthServer,
+	isDiscordGatewayReady,
+} from "./health-server.js";
 import { fetchHistory } from "./history.js";
 import { recordPresence } from "./presence.js";
 import { toDeliverableResult, toReplayContent } from "./turn-result.js";
@@ -54,6 +58,12 @@ const client = new Client({
 	],
 	partials: [Partials.Channel],
 });
+const healthServer = createRailwayHealthServer(() =>
+	isDiscordGatewayReady(client),
+);
+if (process.env.PORT) {
+	healthServer.listen(Number(process.env.PORT));
+}
 
 const claimBackend = createBackendClient({
 	surfaceKind: "discord",

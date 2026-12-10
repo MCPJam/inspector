@@ -55,11 +55,23 @@ export function mountHarnessWorkspace(
                 ((message.role === "user" || message.role === "assistant") &&
                   typeof message.text === "string")),
           )
+          .map((message) =>
+            message.role === "app"
+              ? message
+              : { ...message, text: message.text.slice(0, 8192) },
+          )
       : [];
+    const hasConversationText = messages.some(
+      (message) => message.role !== "app" && message.text.trim().length > 0,
+    );
+    const showLauncherStatusInApp = appOpen && !controlsOnly && !hasConversationText;
+    const launcherStatus = launcherError && (
+      <p role="status" className="px-4 py-2 text-sm text-muted-foreground">{launcherError}</p>
+    );
     container.classList.toggle("dark", presentation.theme === "dark");
     const transcript = (
       <div className="run-conversation">
-        {launcherError && <p role="status" className="px-4 py-2 text-sm text-muted-foreground">{launcherError}</p>}
+        {!showLauncherStatusInApp && launcherStatus}
         {!appOpen && !controlsOnly && (!presentation.sharedWorkspace || appMounted) && (
           <div data-app-host-chrome>
             <button type="button" onClick={() => openApp()}>Show app</button>
@@ -81,11 +93,11 @@ export function mountHarnessWorkspace(
               >
                 {message.role === "user" ? (
                   <UserMessageBubble>
-                    {message.text.slice(0, 8192)}
+                    {message.text}
                   </UserMessageBubble>
                 ) : (
                   <p className="whitespace-pre-wrap">
-                    {message.text.slice(0, 8192)}
+                    {message.text}
                   </p>
                 )}
               </div>
@@ -135,6 +147,7 @@ export function mountHarnessWorkspace(
             </div>
           )}
         </div>
+        {showLauncherStatusInApp && launcherStatus}
         <div
           className="run-app-content"
           ref={(element) => {
@@ -161,11 +174,17 @@ export function mountHarnessWorkspace(
                 {...runAppRailViews(presentation.appCatalog, dispatchWorkspaceIntent, !controlsOnly)}
                 appOpen={appOpen && !controlsOnly}
                 appPanel={appPanel}
+                forceAppTakeover={!hasConversationText}
               >
                 {transcript}
               </ClientWorkspace>
             ) : (
-              <RunHostWorkspace transcript={transcript} appPanel={appPanel} appOpen={appOpen && !controlsOnly} />
+              <RunHostWorkspace
+                transcript={transcript}
+                appPanel={appPanel}
+                appOpen={appOpen && !controlsOnly}
+                hasConversationText={hasConversationText}
+              />
             )}
           </HostStyledShell>
         </PreferencesStoreProvider>

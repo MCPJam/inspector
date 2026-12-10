@@ -35,7 +35,11 @@ import {
   volatileAgentAttribution,
   type AgentAttribution,
 } from "./agent-attribution.js";
-import { assertSessionServable } from "../middleware/session-revocation.js";
+import {
+  assertSessionServable,
+  SESSION_CHECK_UNAVAILABLE_REASON,
+} from "../middleware/session-revocation.js";
+import { usableExchangedBearer } from "./org-bound-credential.js";
 import {
   requireServiceCredential,
   WORKOS_API_KEY_FEATURE,
@@ -248,6 +252,14 @@ export async function getConvexBearerForRequest(c: Context): Promise<string> {
   if (!usesDelegatedToken(c)) {
     return assertBearerToken(c);
   }
+  // Reuse the exchanged token while it is valid. A durable continuation
+  // that outlives it mints a token for the same user and organization.
+  const exchanged = getRequestLocal(c, "exchangedConvexBearer");
+  const exchangedBearer = usableExchangedBearer({
+    exchangedBearer: exchanged?.token,
+    exchangedBearerExpiresAt: exchanged?.expiresAt,
+  });
+  if (exchangedBearer) return exchangedBearer;
   const { workosUserId, organizationId } = delegationContext(c);
   return getConvexBearerForDelegation(
     workosUserId,
@@ -293,11 +305,30 @@ export function getConvexBearerThunkForRequest(
   return async () => bearer;
 }
 
+/** A 503 from a stale revocation list, not a revoked or unnamed session. */
+function isSessionListUnavailable(error: unknown): boolean {
+  return (
+    error instanceof WebRouteError &&
+    error.status === 503 &&
+    error.details?.reason === SESSION_CHECK_UNAVAILABLE_REASON
+  );
+}
+
 /** Authorize detached work while the browser token is still valid. */
 export async function getBackgroundRunBearerForRequest(
   c: Context,
   projectId: string,
-  options: { requireFreshSessionOnUse?: boolean; allowOriginalBearerOnMintFailure?: boolean } = {},
+  options: {
+    requireFreshSessionOnUse?: boolean;
+    allowOriginalBearerOnMintFailure?: boolean;
+    /**
+     * Return the renewal closure when the revocation list is stale, instead
+     * of failing setup. The closure still refuses a revoked or unnamed
+     * session, and the caller retries once the list is current. Delegation
+     * failures still fail setup.
+     */
+    retryWhenSessionListUnavailable?: boolean;
+  } = {},
 ): Promise<() => Promise<string>> {
   if (usesDelegatedToken(c) || c.get("guestId")) {
     return getConvexBearerThunkForRequest(c);
@@ -381,7 +412,20 @@ export async function getBackgroundRunBearerForRequest(
   };
   // Fail before creating a durable run if delegation is unavailable. The
   // backend rechecks membership on each mint; the token stays server-side.
-  await getBearer();
+  // A stale revocation list is not that failure: the closure still refuses a
+  // known revocation, and a caller that will retry can keep it. Dropping the
+  // closure would leave a long run on the short browser token after the list
+  // recovers.
+  try {
+    await getBearer();
+  } catch (error) {
+    if (
+      !options.retryWhenSessionListUnavailable ||
+      !isSessionListUnavailable(error)
+    ) {
+      throw error;
+    }
+  }
   return getBearer;
 }
 

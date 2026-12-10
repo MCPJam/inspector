@@ -130,6 +130,14 @@ import {
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -252,6 +260,14 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -408,6 +424,8 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
  * throw: a drifted list should fail the build, not refuse to boot the server.
  */
 export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
+  get_chat_turn_approvals:
+    "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:
     "The requester opens the sign-in link from the Readiness page. A chat tool would put that single-use link in the conversation.",
   // A person in the app reports through the Send feedback form, which shows
@@ -429,6 +447,8 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "The swarm run page's Stop control shows the run being stopped; a chat tool would stop every goal run by id with none of that context.",
   resume_swarm_run:
     "Resuming spends model credits on the goals a stopped launch did not start; a chat tool would start them from an id with none of the run in view.",
+  request_swarm_run_judge:
+    "Grading again spends model credits on every session without a verdict; a chat tool would start those grades from an id with none of the run in view.",
   // Swarms authoring writes that REMOVE or SPEND. The reversible half of
   // authoring (create/update persona, journey, swarm) is advertised above —
   // you can see the result in the tab and undo it. These cannot be undone by
@@ -537,6 +557,8 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Exports whole conversations, and this toolset already keeps transcript reads out for privacy. A ready export's bearer download links would also sit in this chat's transcript. Available on REST/SDK/CLI/MCP.",
   get_session_export:
     "Paired with the request above: its answer carries bearer links to whole transcripts, which would sit in this chat's transcript.",
+  get_tool_errors:
+    "Quotes arguments and errors from session transcripts, which this toolset keeps out for privacy, and one read takes up to 20 seconds. Available on REST/SDK/CLI/MCP.",
   // Export destinations: bucket credentials and control of where an
   // organization's transcripts land do not belong in a chat.
   create_export_destination:
@@ -551,10 +573,12 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Organization bucket configuration is an admin surface, not a chat concern. Available on REST/SDK/CLI.",
   get_export_destination:
     "Paired with the list above: bucket configuration for an admin.",
-  compile_recorded_app_case:
-    "Uses stored goal-run transcripts. Available through the SDK, CLI and platform MCP.",
   summarize_recorded_app_actions:
     "Reads evidence from goal-run sessions outside this chat. Available through the SDK, CLI and platform MCP.",
+  propose_eval_case:
+    "Reads another session's stored transcript and decisions. Use Save as test case in the chat; also available through the SDK, CLI and platform MCP.",
+  propose_eval_cases:
+    "Reads other sessions' stored transcripts and decisions. Available through the SDK, CLI and platform MCP.",
   // Scenarios (user testing).
   publish_study:
     "The User Testing tab owns publishing, with the share link and access mode shown inline — a chat tool would hand back a link with none of that context.",
@@ -713,6 +737,12 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Discards a run's records so a harness can start over. The harness that holds the run calls it; a chat turn does not own one.",
   close_mock_run:
     "Ends a test run and releases its records. Run lifecycle belongs to whoever opened the run.",
+  list_mock_sign_ins:
+    "Lists who signed in to a mock and from which client, for an agent testing a client's sign-in. A climb's page shows the same list in the app.",
+  expire_mock_sign_in:
+    "Expires a sign-in's access token so an agent can check its client refreshes. A chat turn tests no client.",
+  end_mock_sign_in:
+    "Ends a sign-in so its client must sign in again on the consent page. An agent testing a client does this; a chat turn tests no client.",
 
   patch_mock_server:
     "Changes one path of a mock and saves a version. It is an agent-surface edit that reports binding errors by path; chat has no place to show them.",
@@ -731,6 +761,21 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "The forwarding policy is read with the set call below on the agent surfaces; chat does not offer the pair.",
   set_mock_forwarding_policy:
     "Decides whether every mock in a workspace may call its real server, so who can reach those servers. It is gated on the agent catalog behind a person's approval, which chat does not have for this call.",
+
+  // Review and climbs: the app has its own screens, and a coding agent drives them through the API, CLI and MCP.
+  get_review_queue: "The Review tab shows the queue with the session beside it; agents read it on the API, CLI and MCP.",
+  list_session_notes: "The Review tab lists notes next to their sessions; agents read them on the API, CLI and MCP.",
+  add_session_note: "Notes are written in the Review tab; an agent's notes arrive as suggestions through the API, CLI and MCP.",
+  update_session_note: "Notes are edited in the Review tab; an agent edits its own notes through the API, CLI and MCP.",
+  remove_session_note: "Notes are removed in the Review tab; an agent removes its own notes through the API, CLI and MCP.",
+  propose_findings: "Findings are proposed in the Review tab or by a coding agent; a member decides on them in the app.",
+  list_review_findings: "The Review tab lists findings and the project's accepted ones; agents read them on the API, CLI and MCP.",
+  start_climb: "A climb is started from the Climbs page; agents start one on the API, CLI and MCP.",
+  get_climb: "The Climbs page shows a climb and its rounds; agents read it on the API, CLI and MCP.",
+  get_climb_changes: "The Climbs page shows what each round changed and the changes to make in the server; agents read them on the API, CLI and MCP.",
+  list_climbs: "The Climbs page lists climbs; agents read them on the API, CLI and MCP.",
+  submit_climb_round: "A round starts a paid eval run on a mock; a coding agent submits it on the API, CLI and MCP, behind an approval.",
+  stop_climb: "A climb is stopped from the Climbs page; agents stop one on the API, CLI and MCP.",
 };
 
 const OPERATIONS_BY_ID = new Map(

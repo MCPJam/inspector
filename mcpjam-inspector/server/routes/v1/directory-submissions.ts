@@ -238,7 +238,7 @@ function packageOf(
   }
   if (pluginVersionId === undefined) {
     throw refuseRun(
-      "A ChatGPT plugin submission's run grades a stored version of its plugin. Send the version to grade.",
+      "A ChatGPT plugin submission's run grades a stored version of its plugin. Send the version to grade. For a generated ZIP, open this submission’s publishing pack in Inspector and start reviewer sign-in to bind the file, then read the submission for its pluginVersionId.",
     );
   }
   return { submissionMode: "mcp-uploaded-skills", pluginVersionId };

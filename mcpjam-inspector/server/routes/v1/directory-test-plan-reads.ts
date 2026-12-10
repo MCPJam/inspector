@@ -101,7 +101,12 @@ function catalogUnreadable(): WebRouteError {
 }
 
 /** The latest tool list MCPJam stored for the server, or why there is none to use. */
-export async function readServerTools(c: Context, projectId: string, serverId: string): Promise<ServerTools | string> {
+export async function readServerTools(
+  c: Context,
+  projectId: string,
+  serverId: string,
+  discover?: () => Promise<ServerTools | string | null>,
+): Promise<ServerTools | string> {
   const scoped = (more: (target: URL) => void) => (target: URL) => {
     target.searchParams.set("projectId", projectId);
     target.searchParams.set("serverId", serverId);
@@ -116,8 +121,10 @@ export async function readServerTools(c: Context, projectId: string, serverId: s
   // Not found: a server deleted since, which has no tool list to read.
   if (page.status === 404) return none;
   if (page.status !== 200) throw catalogUnreadable();
+  const currentConnection = await discover?.();
+  if (currentConnection !== undefined && currentConnection !== null) return currentConnection;
   const newest = (page.body as { items?: PlatformServerRevisionSummary[] }).items?.[0];
-  if (!newest) return none;
+  if (!newest) return (await discover?.()) ?? none;
   const read = await fetchConvexV1Read(
     c,
     "/v1/project-server-revision",

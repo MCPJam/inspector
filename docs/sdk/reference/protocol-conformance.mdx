@@ -112,7 +112,6 @@ const suite = new MCPConformanceSuite({
       label: "security",
       checkIds: [
         "localhost-host-rebinding-rejected",
-        "localhost-host-valid-accepted",
       ],
     },
   ],
@@ -180,8 +179,7 @@ Check ids:
 - `prompts-list`
 - `resources-list`
 - `protocol-invalid-method-error`: requires the JSON-RPC error `-32601`; on `2026-07-28` it also requires HTTP 404, and `-32601` on any other status fails
-- `localhost-host-rebinding-rejected`: requires HTTP 403 when the run explicitly pins `protocolVersion` to `2025-11-25` or later; accepts any 4xx on earlier pins or when no version is pinned
-- `localhost-host-valid-accepted`
+- `localhost-host-rebinding-rejected`: requires HTTP 403 when the run explicitly pins `protocolVersion` to `2025-11-25` or later; accepts any 4xx on earlier pins or when no version is pinned. On `2026-07-28` the probe is a `server/discover` instead of `initialize`, and it requires HTTP 403. Runs on local and remote servers; a remote server that serves the foreign Origin is reported as could not run, since each server decides which origins it allows. If the same request without Origin also fails, the check is inconclusive
 - `server-sse-polling-session`
 - `server-sse-streams-functional`
 - `notification-post-accepted` (2025 revisions only)
@@ -207,7 +205,7 @@ Check ids:
 
 Each `MCPCheckResult` includes a `skipReason` field whenever `status` is `"skipped"`:
 
-- `"not-applicable"`: the check cannot apply to this server (era-gated check on the wrong protocol version, unadvertised capability, localhost-only requirement against a remote server). These never hold a run back.
+- `"not-applicable"`: the check cannot apply to this server (era-gated check on the wrong protocol version, unadvertised capability). These never hold a run back.
 - `"could-not-run"`: the check applies but was never exercised (broken session, missing `inputRequiredProbe`, subscription stream unavailable). These make the run `incomplete`.
 
 `MCPConformanceSuite.run()` returns an `MCPConformanceSuiteResult`:

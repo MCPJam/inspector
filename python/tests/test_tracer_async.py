@@ -93,7 +93,7 @@ async def test_suite_at_concurrency_5_with_callbacks_arriving_mid_run(fixtures: 
             in_flight -= 1
 
     suite = mcpjam.EvalSuite({"name": "tracer"})
-    await suite.add(mcpjam.EvalTest({"id": "confirms", "name": "confirms", "execute": execute}))
+    suite.add(mcpjam.EvalTest({"id": "confirms", "name": "confirms", "execute": execute}))
     result = await suite.run(runner, {"iterations": 5, "concurrency": 5})
     assert result["aggregate"]["iterations"] == 5
     assert result["aggregate"]["successes"] == 5

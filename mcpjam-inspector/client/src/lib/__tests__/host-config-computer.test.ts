@@ -5,7 +5,6 @@ import {
   computerBackedToolIds,
   detachComputerPatch,
   hostConfigNeedsAccount,
-  sanitizeHostConfigForEvalSuite,
   setComputerWorkdirPatch,
   shouldShowComputerToggle,
   validateComputerWorkdir,
@@ -220,9 +219,6 @@ describe("visibleBuiltInToolCatalog", () => {
     expect(detachComputerPatch(draft, [browser]).builtInToolIds).toEqual([
       "browser",
     ]);
-    expect(
-      sanitizeHostConfigForEvalSuite(draft, [browser]).builtInToolIds,
-    ).toEqual(["browser"]);
   });
   it("returns the catalog unchanged when the computers flag is on", () => {
     expect(
@@ -262,34 +258,6 @@ describe("visibleBuiltInToolCatalog", () => {
         selectedIds: [],
       }),
     ).toBeUndefined();
-  });
-});
-
-describe("sanitizeHostConfigForEvalSuite", () => {
-  it("clears the computer and strips computer-backed ids", () => {
-    const value = emptyHostConfigInputV2({
-      builtInToolIds: ["web_search", "bash"],
-      computer: { kind: "personal", workdir: "/srv" },
-    });
-    const out = sanitizeHostConfigForEvalSuite(value, CATALOG);
-    expect(out.computer).toBeUndefined();
-    expect(out.builtInToolIds).toEqual(["web_search"]);
-  });
-
-  it("clears the computer AND strips known computer-backed ids even before the catalog loads", () => {
-    const value = emptyHostConfigInputV2({
-      builtInToolIds: ["web_search", "bash"],
-      computer: { kind: "personal" },
-    });
-    const out = sanitizeHostConfigForEvalSuite(value, undefined);
-    expect(out.computer).toBeUndefined();
-    // `bash` is stripped via the known floor even with no catalog loaded.
-    expect(out.builtInToolIds).toEqual(["web_search"]);
-  });
-
-  it("returns the same reference when already clean (no spurious dirty state)", () => {
-    const value = emptyHostConfigInputV2({ builtInToolIds: ["web_search"] });
-    expect(sanitizeHostConfigForEvalSuite(value, CATALOG)).toBe(value);
   });
 });
 

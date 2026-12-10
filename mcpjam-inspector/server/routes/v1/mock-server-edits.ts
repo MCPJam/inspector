@@ -20,9 +20,20 @@ import type {
   PlatformMockPatched,
   PlatformMockRefresh,
 } from "@mcpjam/sdk/platform";
+import { signInRefresh } from "../../services/mock/sign-in-apply.js";
+import { anonymousListingJson } from "../../services/mock/sign-in-capture.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { bearerOf, createConvexClient, fn, readMock, readRealServer, saved, staleHead } from "./mock-server-io.js";
-import { assertCallable, discoveryOf, savedTools, translateMockWriteError, validatedDefinition } from "./mock-server-support.js";
+import { assertLiveCallsAllowed } from "./mock-live-calls.js";
+import {
+  assertCallable,
+  discoveryOf,
+  listedToolNames,
+  savedTools,
+  staleAuthTools,
+  translateMockWriteError,
+  validatedDefinition,
+} from "./mock-server-support.js";
 
 export const patchBody = z
   .strictObject({
@@ -67,7 +78,10 @@ export async function patchMock(
     return { result: { ...result, path: applied.path }, status: 200 };
   }
   if (head.headVersion !== expectedVersion) throw staleHead(head.headVersion);
-  assertCallable(validatedDefinition(applied.definition), savedTools(head.discovery?.listingJson));
+  const listing = head.discovery?.listingJson;
+  const { definition, warnings } = validatedDefinition(applied.definition, listedToolNames(head.baseServerId, listing));
+  assertCallable(definition, savedTools(listing));
+  await assertLiveCallsAllowed(c, mockId, definition, head.definitionJson);
   let result: SaveResult;
   try {
     result = await createConvexClient(await bearerOf(c)).mutation(fn.save, {
@@ -79,7 +93,7 @@ export async function patchMock(
     throw translateMockWriteError(error);
   }
   const out = saved({ ...fields, version: result.version, contentHash: result.contentHash }, result);
-  return { result: { ...out, path: applied.path }, status: result.created ? 201 : 200 };
+  return { result: { ...out, path: applied.path, ...(warnings.length > 0 && { warnings }) }, status: result.created ? 201 : 200 };
 }
 
 const FAMILY_KEY: Record<MockFamily, string> = {
@@ -114,6 +128,22 @@ function differences(before: MockListing | undefined, after: MockListing): Platf
   return out;
 }
 
+/** The definition with the refreshed sign-in, or why that does not fit it. */
+function fitSignIn(
+  definition: MockDefinition,
+  auth: NonNullable<MockDefinition["auth"]>,
+  listedTools: string[],
+): { definition: MockDefinition } | { notApplied: string } {
+  try {
+    return { definition: validatedDefinition({ ...definition, auth }, listedTools).definition };
+  } catch (error) {
+    if (!(error instanceof WebRouteError)) throw error;
+    return {
+      notApplied: `The real server's sign-in changes do not fit this definition, so applying keeps auth as saved and saves only the new listing. ${error.message}`,
+    };
+  }
+}
+
 export async function refreshMock(
   c: Context,
   projectId: string,
@@ -125,11 +155,20 @@ export async function refreshMock(
   if (!head.baseServerId) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "This mock has no real server to refresh from. Make a mock of a saved server to refresh it.", { code: "MOCK_NO_BASE" });
   }
-  // As the caller: what they may read of the base is what the preview shows.
-  const live = await readRealServer(c, projectId, head.baseServerId);
   const definition: MockDefinition = JSON.parse(head.definitionJson);
+  // As the caller: what they may read of the base is what the preview shows.
+  // A sign-in copied from the base is read again; a hand-written one is left alone.
+  const live = await readRealServer(c, projectId, head.baseServerId, { signIn: definition.auth?.copiedFrom !== undefined });
+  const signIn = signInRefresh(definition.auth, live.signIn);
+  // The updated section is checked like every save. One that does not fit is
+  // left out, as create leaves out what does not fit, and the listing is still saved.
+  const fit = signIn?.next && fitSignIn(definition, signIn.next, live.tools.map((tool) => tool.name));
+  const notApplied = fit && "notApplied" in fit ? fit.notApplied : undefined;
   const before: MockListing | undefined = head.discovery ? JSON.parse(head.discovery.listingJson) : undefined;
-  const broken = findBindingIssues(definition, live.tools);
+  const broken = [
+    ...findBindingIssues(definition, live.tools),
+    ...staleAuthTools(definition, live.tools),
+  ];
   const preview: PlatformMockRefresh = {
     view: "refresh",
     id: head.mockId,
@@ -143,8 +182,16 @@ export async function refreshMock(
     differences: differences(before, { tools: live.tools, prompts: live.prompts, resources: live.resources, resourceTemplates: live.resourceTemplates }),
     brokenOverrides: broken.slice(0, MAX_NAMES),
     brokenTotal: broken.length,
+    ...(signIn && { signIn: notApplied ? { ...signIn.entry, warning: undefined, notApplied } : signIn.entry }),
   };
   if (!body.apply) return preview;
+  const next = fit && "definition" in fit ? fit.definition : undefined;
+  // A lazy server whose lists could not be read keeps the saved ones; one that now asks on connect has none.
+  const capture = signIn && live.signIn?.asks ? live.signIn : undefined;
+  const listing =
+    capture && (capture.anonymousListing || !capture.facts.answersWithoutToken)
+      ? anonymousListingJson(capture.anonymousListing)
+      : undefined;
   const discoveryJson = discoveryOf(live);
   if (!discoveryJson) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "The real server's listing is too large to save with a version. Nothing was saved.", { code: "MOCK_DISCOVERY_TOO_LARGE" });
@@ -155,8 +202,9 @@ export async function refreshMock(
     result = await createConvexClient(await bearerOf(c)).mutation(fn.save, {
       mockId,
       expectedVersion: body.expectedVersion,
-      patchJson: "{}",
+      ...(next ? { definitionJson: JSON.stringify(next) } : { patchJson: "{}" }),
       discoveryJson,
+      ...(listing && { anonymousListingJson: listing }),
     });
   } catch (error) {
     throw translateMockWriteError(error);

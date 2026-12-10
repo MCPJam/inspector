@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
-import { Header } from "tar";
+import { Header, type HeaderData } from "tar";
 import type { PhaseSandbox } from "../sandbox-phases/exec.js";
 import {
   admittedPath,
@@ -21,7 +21,7 @@ import type { PhaseBoxDeps } from "../sandbox-phases/phase-box.js";
 /** One raw tar entry, as a box's own `tar` (or an attacker) could write it. */
 function tarEntry(
   path: string,
-  type: string,
+  type: NonNullable<HeaderData["type"]>,
   opts: { data?: string | Buffer; mode?: number; linkpath?: string } = {},
 ): Buffer {
   const body =
@@ -37,10 +37,11 @@ function tarEntry(
     gid: 1000,
     ...(opts.linkpath ? { linkpath: opts.linkpath } : {}),
   });
-  header.encode();
-  if (!size || !body) return header.block!;
+  const block = Buffer.alloc(512);
+  header.encode(block);
+  if (!size || !body) return block;
   const pad = Buffer.alloc((512 - (size % 512)) % 512);
-  return Buffer.concat([header.block!, body, pad]);
+  return Buffer.concat([block, body, pad]);
 }
 
 function archive(...entries: Buffer[]): Uint8Array {

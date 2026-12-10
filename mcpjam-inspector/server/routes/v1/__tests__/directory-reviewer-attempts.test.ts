@@ -56,6 +56,8 @@ const RUN = "runxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 const SUBMISSIONS = `/api/v1/projects/${PROJECT}/directory-submissions`;
 const BASE = `${SUBMISSIONS}/${SUBMISSION}/reviewer-attempts`;
 const ONE = `${BASE}/${ATTEMPT_ID}`;
+const RUN_LEASE = { runId: RUN, jobId: "job_1", reused: false };
+const RUN_TARGET = { serverUrl: "https://connector.example.com/mcp", useOAuth: false };
 const PASSWORD_SECRET = "MCPJAM_REVIEWER_ACME_PASSWORD";
 const PASSWORD = "sk-proj-reviewerpasswordsample01";
 
@@ -136,10 +138,11 @@ describe("v1 reviewer attempts", () => {
       "directoryReviewerAttempts:listDirectoryReviewerAttempts": () => [ATTEMPT],
     };
     mutations = {
-      "directoryReviewerAttempts:createDirectoryReviewerAttempt": () => ATTEMPT,
+      "directoryReviewerAttempts:createDirectoryReviewerAttempt": () => ({ ...ATTEMPT, runLease: RUN_LEASE }),
       "directoryReviewerAttempts:resumeDirectoryReviewerAttempt": () => ({
         ...ATTEMPT,
         resumedAt: 99,
+        runLease: RUN_LEASE,
       }),
       "directoryReviewerAttempts:cancelDirectoryReviewerAttempt": () => ({
         ...ATTEMPT,
@@ -201,15 +204,10 @@ describe("v1 reviewer attempts", () => {
           username: "review@example.com",
           loginUrl: "https://auth.example.com/login",
           idempotencyKey: "k1",
+          runTarget: RUN_TARGET,
         },
       ]);
-      const [requested] = calls("claudeReadinessRuns:requestReadinessRun");
-      expect(requested).toMatchObject({
-        submissionId: SUBMISSION,
-        idempotencyKey: `reviewer-attempt:${ATTEMPT_ID}`,
-        includeLlmObservations: false,
-      });
-      expect("reviewerAttemptId" in requested!).toBe(false);
+      expect(calls("claudeReadinessRuns:requestReadinessRun")).toEqual([]);
       expect(executeHostedReadinessRunMock.mock.calls[0]![0]).toMatchObject({
         lease: { runId: RUN, jobId: "job_1" },
         submissionId: SUBMISSION,
@@ -287,8 +285,9 @@ describe("v1 reviewer attempts", () => {
     });
 
     it("on a replay, finds the run the first start began, and starts nothing for an ended attempt", async () => {
-      mutations["directoryReviewerAttempts:createDirectoryReviewerAttempt"] = () => ({ ...ATTEMPT, replayed: true });
-      mutations["claudeReadinessRuns:requestReadinessRun"] = () => ({ runId: RUN, jobId: "job_1", reused: true });
+      mutations["directoryReviewerAttempts:createDirectoryReviewerAttempt"] = () => ({
+        ...ATTEMPT, replayed: true, runLease: { ...RUN_LEASE, reused: true },
+      });
       queries["claudeReadinessRuns:getReadinessRun"] = () => ({ status: "running" });
       const res = await request("POST", BASE, { passwordSecretName: PASSWORD_SECRET, idempotencyKey: "k1" });
       expect(res.status).toBe(201);
@@ -306,15 +305,16 @@ describe("v1 reviewer attempts", () => {
       expect(calls("claudeReadinessRuns:requestReadinessRun")).toEqual([]);
     });
 
-    it("names the attempt it kept open when its run cannot start", async () => {
-      mutations["claudeReadinessRuns:requestReadinessRun"] = refuse({
-        code: "submission_mismatch",
-        message: "This submission is for a different server. Start the run against the submission's server.",
+    it("reports refused capacity without claiming an attempt was created", async () => {
+      mutations["directoryReviewerAttempts:createDirectoryReviewerAttempt"] = refuse({
+        code: "too_many_concurrent_runs",
+        message: "This organization already has 3 readiness runs in flight. Wait for one to finish.",
       });
       const res = await request("POST", BASE, { passwordSecretName: PASSWORD_SECRET });
       expect(res.status).toBe(400);
       const body = (await res.json()) as { details: Record<string, unknown> };
-      expect(body.details.attemptId).toBe(ATTEMPT_ID);
+      expect(body.details).toEqual({ code: "too_many_concurrent_runs" });
+      expect(executeHostedReadinessRunMock).not.toHaveBeenCalled();
     });
   });
 
@@ -379,10 +379,8 @@ describe("v1 reviewer attempts", () => {
       const res = await request("POST", `${ONE}/resume`);
       expect(res.status).toBe(202);
       expect(await res.json()).toMatchObject({ attempt: { id: ATTEMPT_ID }, run: { runId: RUN } });
-      expect(calls("directoryReviewerAttempts:resumeDirectoryReviewerAttempt")).toEqual([{ attemptId: ATTEMPT_ID }]);
-      expect(calls("claudeReadinessRuns:requestReadinessRun")[0]).toMatchObject({
-        idempotencyKey: `reviewer-attempt:${ATTEMPT_ID}:99`,
-      });
+      expect(calls("directoryReviewerAttempts:resumeDirectoryReviewerAttempt")).toEqual([{ attemptId: ATTEMPT_ID, runTarget: RUN_TARGET }]);
+      expect(calls("claudeReadinessRuns:requestReadinessRun")).toEqual([]);
       expect(executeHostedReadinessRunMock.mock.calls[0]![0]).toMatchObject({ reviewerAttemptId: ATTEMPT_ID });
     });
 
@@ -444,15 +442,10 @@ describe("v1 reviewer attempts", () => {
       });
       expect(started.status).toBe(201);
       expect((await request("POST", `${ONE}/resume`)).status).toBe(202);
-      const graded = {
-        readinessKind: "openai",
-        submissionMode: "mcp-uploaded-skills",
-        pluginVersionId: PLUGIN_VERSION,
-      };
-      expect(calls("claudeReadinessRuns:requestReadinessRun")).toEqual([
-        expect.objectContaining(graded),
-        expect.objectContaining(graded),
-      ]);
+      const graded = { runTarget: { ...RUN_TARGET, pluginVersionId: PLUGIN_VERSION } };
+      expect(calls("directoryReviewerAttempts:createDirectoryReviewerAttempt")[0]).toMatchObject(graded);
+      expect(calls("directoryReviewerAttempts:resumeDirectoryReviewerAttempt")[0]).toMatchObject(graded);
+      expect(calls("claudeReadinessRuns:requestReadinessRun")).toEqual([]);
     });
 
     it("refuses one with no saved version before any attempt is created or resumed", async () => {

@@ -65,10 +65,10 @@ function createAppsResult(): MCPAppsConformanceResult {
     target: "node mock-server.js",
     checks: [
       {
-        id: "ui-tools-present",
+        id: "ui-tool-metadata-valid",
         category: "tools",
-        title: "UI Tools Present",
-        description: "At least one UI tool exists.",
+        title: "UI Tool Metadata Valid",
+        description: "UI tool metadata is valid.",
         status: "passed",
         durationMs: 5,
       },

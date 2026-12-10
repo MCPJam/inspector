@@ -206,7 +206,7 @@ evals.post("/run-test-case", async (c) => {
         await runEvalTestCaseWithManager(run.manager, {
           ...data,
           ...run.request,
-          runtimeVenue: await requestRuntimeVenue(data),
+          runtimeVenue: data.retryTarget?.venue ?? (await requestRuntimeVenue(data)),
         }),
       );
     } finally {
@@ -245,7 +245,7 @@ evals.post("/stream-test-case", async (c) => {
         {
           ...data,
           ...run.request,
-          runtimeVenue: await requestRuntimeVenue(data),
+          runtimeVenue: data.retryTarget?.venue ?? (await requestRuntimeVenue(data)),
         },
         {
           // Client disconnect aborts the run (including any awaited task).

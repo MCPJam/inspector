@@ -12,6 +12,7 @@ import { PAPER_FIELD_STYLES } from "./paper-field-styles";
 
 import { useId } from "react";
 import {
+  Bot,
   CheckCircle2,
   Gavel,
   Loader2,
@@ -79,6 +80,11 @@ export const STEP_META: Record<
     label: "Interact",
     Icon: MousePointerClick,
     tint: "text-amber-600 dark:text-amber-400",
+  },
+  agent: {
+    label: "Agent",
+    Icon: Bot,
+    tint: "text-primary",
   },
   assert: {
     // A neutral "ruling" icon — NOT a green check. The check shape + emerald
@@ -650,6 +656,8 @@ export function blankStepOfKind(
         toolName: "",
         action: { kind: "click", target: { testId: "" } },
       };
+    case "agent":
+      return { id: newStepId("agent"), kind: "agent", instruction: "" };
     case "assert":
       return {
         id: newStepId("assert"),

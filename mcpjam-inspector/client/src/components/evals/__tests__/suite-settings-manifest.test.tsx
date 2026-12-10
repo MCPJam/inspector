@@ -539,7 +539,7 @@ describe("eval suite settings manifest — render parity", () => {
     expect(scripts?.getAttribute("data-disabled-reason")).toBeNull();
     expect(
       scripts?.querySelector(
-        'button[aria-label="Remove the Before the run script"]',
+        'button[aria-label="Clear script: Prepare the run"]',
       ),
     ).not.toBeNull();
     expect(

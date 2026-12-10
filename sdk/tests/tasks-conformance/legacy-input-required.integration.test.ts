@@ -106,8 +106,7 @@ async function serveParkedTask(options: {
   questions?: Question[];
   /** For `ask`: how long the task works after the last answer. */
   finishAfterMs?: number;
-  /** `tasks/get` fails once `tasks/result` has been answered. */
-  failGetAfterResult?: boolean;
+  failGet?: "always" | "after-result";
   /** `ttl` on every task read. Absent ⇒ 60 s. `null` is "unlimited". */
   ttl?: unknown;
   /** Omit ttl from the selected replies only. */
@@ -293,7 +292,10 @@ async function serveParkedTask(options: {
           });
           return;
         case "tasks/get":
-          if (options.failGetAfterResult && resultAnswered) {
+          if (
+            options.failGet === "always" ||
+            (options.failGet === "after-result" && resultAnswered)
+          ) {
             reply({ error: { code: -32603, message: "The task store is down" } });
             return;
           }
@@ -562,7 +564,7 @@ describe("2025-11-25: one time limit for the polls, the call and the reads after
   it("reports the error when the task cannot be read after the call", async () => {
     const fixture = await serveParkedTask({
       onResult: "complete",
-      failGetAfterResult: true,
+      failGet: "after-result",
     });
     const result = await run(fixture, { pollTimeoutMs: 1_000 });
 
@@ -934,6 +936,17 @@ describe("tasks that are not parked on the 2025-11-25 wire", () => {
 });
 
 describe("tasks-ttl-shape on the 2025-11-25 wire", () => {
+  it("cannot pass on creation alone when every tasks/get fails", async () => {
+    const fixture = await serveParkedTask({
+      onResult: "hold",
+      failGet: "always",
+    });
+    const result = await run(fixture, { checkIds: ["tasks-ttl-shape"] });
+
+    expect(fixture.methods).toContain("tasks/get");
+    expect(verdict(result, "tasks-ttl-shape")).toEqual(COULD_NOT_RUN);
+  });
+
   // `Task.ttl` is "Actual retention duration from creation in milliseconds,
   // null for unlimited": `ttl: number | null` (2025-11-25 schema.ts:1378).
   it("passes a task whose ttl is null (unlimited)", async () => {

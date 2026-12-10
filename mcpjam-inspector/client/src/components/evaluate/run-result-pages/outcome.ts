@@ -20,6 +20,7 @@ export const outcomeLabel = (result: string) =>
     timed_out: "Timed out",
     setup_failed: "Setup failed",
     skipped: "Skipped",
+    left_recording: "Left the recording",
   })[result] ?? "Unknown";
 export const outcomeTextTone = (result: string) =>
   result === "passed"
@@ -28,7 +29,9 @@ export const outcomeTextTone = (result: string) =>
       ? "text-destructive"
       : result === "pending"
         ? "text-pending"
-        : "text-muted-foreground";
+        : result === "left_recording"
+          ? "text-warning"
+          : "text-muted-foreground";
 
 export const outcomeDotTone = (result: string) =>
   result === "passed"
@@ -37,4 +40,6 @@ export const outcomeDotTone = (result: string) =>
       ? "bg-destructive"
       : result === "pending"
         ? "bg-pending"
-        : "bg-muted-foreground";
+        : result === "left_recording"
+          ? "bg-warning"
+          : "bg-muted-foreground";

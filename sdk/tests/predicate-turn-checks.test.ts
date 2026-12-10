@@ -150,6 +150,8 @@ describe("TURN_SCOPABLE_PREDICATE_KINDS", () => {
       argumentsMatchToolSchema: "a turn slice carries no tool inventory",
       noDeprecatedToolCalled: "a turn slice carries no tool inventory",
       noDestructiveToolCalled: "a turn slice carries no tool inventory",
+      serverAsked: "a turn slice carries no client decisions",
+      approvalDecided: "a turn slice carries no client decisions",
     };
     expect([...TURN_SCOPABLE_PREDICATE_KINDS].sort()).toEqual(
       (PREDICATE_KINDS as readonly string[])

@@ -8,6 +8,7 @@ import type { MCPClientManager } from "@mcpjam/sdk";
 import { managerAccountsAtRun } from "../../utils/mcp-connections.js";
 import { freezeEvalRunWebAccounts } from "../web-clients/web-client-run.js";
 import { runEvalSuiteWithAiSdk } from "../evals-runner.js";
+import { caseJobKey } from "./case-jobs.js";
 import {
   startSuiteRunWithRecorder,
   type SuiteRunRecorder,
@@ -206,6 +207,9 @@ export async function prepareSuiteReplayFromRun(
       pluginVersions: runPluginVersions = [],
       deduped,
       status,
+      // A replay names no mode; the backend keeps the source run's.
+      mode: runMode,
+      executionBudgets: runExecutionBudgets,
     } = await startSuiteRunWithRecorder({
       convexClient,
       suiteId: replayMetadata.suiteId,
@@ -342,6 +346,13 @@ export async function prepareSuiteReplayFromRun(
         await runEvalSuiteWithAiSdk({
           suiteId: replayMetadata.suiteId,
           runId,
+          // Run as the row records, or a replay of a frozen run would run live
+          // and join the frozen baseline chain.
+          ...(runMode === "frozen" ? { mode: runMode } : {}),
+          // The budgets the replay's own run froze, case limit included; a
+          // replay is a launch of its own, so it gets its own line.
+          ...(runExecutionBudgets ? { executionBudgets: runExecutionBudgets } : {}),
+          caseJobKey: caseJobKey({ suiteId: replayMetadata.suiteId, runId }),
           config: runConfig,
           modelApiKeys: resolvedModelApiKeys ?? undefined,
           orgModelConfig: resolvedOrgModelConfig,

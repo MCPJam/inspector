@@ -49,7 +49,11 @@ describe("check ids an older SDK accepted", () => {
     // Multiple POST Streams graded a client rule, so nothing runs in its place.
     const config = normalizeMCPConformanceConfig({
       serverUrl,
-      checkIds: ["ping", "server-accepts-multiple-post-streams"],
+      checkIds: [
+        "ping",
+        "server-accepts-multiple-post-streams",
+        "localhost-host-valid-accepted",
+      ],
     });
     expect(config.checkIds).toEqual(["ping"]);
   });
@@ -82,14 +86,73 @@ describe("check ids an older SDK accepted", () => {
   it("keeps the removed id out of the checks that can run", () => {
     expect(MCP_CHECK_IDS).not.toContain("server-accepts-multiple-post-streams");
     expect(Object.keys(REMOVED_MCP_CHECK_IDS)).toEqual([
+      "localhost-host-valid-accepted",
       "server-accepts-multiple-post-streams",
     ]);
+  });
+
+  it("runs the missing version header check for the retired header advice", () => {
+    const config = normalizeMCPConformanceConfig({
+      serverUrl,
+      checkIds: ["ping"],
+      readinessIds: [
+        "readiness-server-identity",
+        "readiness-protocol-version-header-required",
+      ],
+    });
+    // The picked checks stay as they are; the runner adds the header check.
+    expect(config.checkIds).toEqual(["ping"]);
+    expect(config.retiredAdviceCheckIds).toEqual([
+      "modern-missing-version-header-rejected",
+    ]);
+    expect(config.readinessIds).toEqual(["readiness-server-identity"]);
+  });
+
+  it("keeps every check on when the retired header advice is picked alone", () => {
+    // Narrowing an absent or empty list to the header check would drop the rest.
+    for (const checkIds of [undefined, []]) {
+      const config = normalizeMCPConformanceConfig({
+        serverUrl,
+        checkIds,
+        readinessIds: ["readiness-protocol-version-header-required"],
+      });
+      expect(config.checkIds).toBeUndefined();
+      expect(config.retiredAdviceCheckIds).toEqual([
+        "modern-missing-version-header-rejected",
+      ]);
+      expect(config.readinessIds).toEqual([]);
+    }
+  });
+
+  it("keeps the retired log level fallback next to the retired header advice", () => {
+    const config = normalizeMCPConformanceConfig({
+      serverUrl,
+      checkIds: ["modern-log-level-filtering"],
+      readinessIds: ["readiness-protocol-version-header-required"],
+    });
+    expect(config.checkIds).toEqual(["modern-logs-require-log-level"]);
+    expect(config.retiredAdviceCheckIds).toEqual([
+      "modern-missing-version-header-rejected",
+    ]);
+    expect(config.readinessIds).toEqual(["readiness-log-level-filtering"]);
+  });
+
+  it("adds no check when no retired advice id is picked", () => {
+    const config = normalizeMCPConformanceConfig({
+      serverUrl,
+      checkIds: ["ping"],
+      readinessIds: ["readiness-server-identity"],
+    });
+    expect(config.retiredAdviceCheckIds).toBeUndefined();
   });
 
   it("runs a renamed Tasks check under its current name", () => {
     const config = normalizeMCPTasksConformanceConfig({
       url: serverUrl,
-      checkIds: ["tasks-input-required-update-completes", "tasks-update-ack-shape"],
+      checkIds: [
+        "tasks-input-required-update-completes",
+        "tasks-update-ack-shape",
+      ],
     });
     expect(config.checkIds).toEqual(["tasks-update-ack-shape"]);
   });

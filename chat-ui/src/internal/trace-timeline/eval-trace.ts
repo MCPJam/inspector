@@ -48,18 +48,16 @@ export type TraceSpan = {
   responseId?: string;
   responseTimestamp?: string;
   ttfcMs?: number;
-  // MCP error metadata (tool spans). Negative MCP-layer error code from a
-  // failed tools/call — server JSON-RPC errors (-32602) OR SDK-local transport
-  // failures (-32001 timeout, -32000 connection closed). See mcpErrorCodeLabel.
+  // MCP error metadata (tool spans). The JSON-RPC code a failed tools/call
+  // raised, the server's or MCPJam's client's own; a timeout or a closed
+  // connection has none. See mcpErrorCodeLabel.
   mcpErrorCode?: number;
 };
 
 /**
- * Error-code names. Source of truth = the MCP SDK `ErrorCode` enum
- * (@modelcontextprotocol/sdk). -32700/-32600/-32601/-32602/-32603 are JSON-RPC
- * 2.0 spec standard; -32000/-32001/-32042 are MCP-SDK additions (-32000/-32001
- * are client-side transport conditions, not server faults). Unmapped codes fall
- * back to the raw number, so drift degrades to "show the code".
+ * Error-code names, from the MCP SDK's `ErrorCode` enum: -32700 to -32603 are
+ * JSON-RPC 2.0's own, the rest MCP's. Unmapped codes fall back to the raw
+ * number, so drift degrades to "show the code".
  */
 const MCP_ERROR_CODE_NAMES: Record<number, string> = {
   [-32700]: "Parse error",

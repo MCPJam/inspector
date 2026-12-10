@@ -70,6 +70,8 @@ export const PREDICATE_KIND_LABELS: Record<PredicateKind, string> = {
   widgetRendered: "View rendered",
   widgetRenderLatencyUnder: "View rendered under N ms",
   widgetNoConsoleErrors: "No view console errors",
+  serverAsked: "Server asked…",
+  approvalDecided: "Approval decided…",
   // "Fewer than", not "maximum": the comparator is a strict `<`, so
   // `turnCountUnder: 3` passes at 2 turns and fails at 3. "Maximum 3" would
   // read as inclusive and mislead every author who set it.
@@ -148,6 +150,8 @@ export const PREDICATE_KIND_ORDER: PredicateKind[] = [
   "widgetRendered",
   "widgetRenderLatencyUnder",
   "widgetNoConsoleErrors",
+  "serverAsked",
+  "approvalDecided",
   "noEndingQuestion",
   "toolLatencyUnder",
   "toolResultSizeUnder",
@@ -303,6 +307,10 @@ export function blankPredicate(kind: PredicateKind): Predicate {
       return { type: "widgetRenderLatencyUnder", ms: 3000 };
     case "widgetNoConsoleErrors":
       return { type: "widgetNoConsoleErrors" };
+    case "serverAsked":
+      return { type: "serverAsked", messageContains: "" };
+    case "approvalDecided":
+      return { type: "approvalDecided", toolName: "", decision: "approved" };
     // Observations seed advisory because that is the only role they may
     // carry — the schema refuses a gating one, so a blank that omitted the
     // role would fail the very first save.
@@ -432,6 +440,14 @@ export function formatCriterion(
     case "widgetRendered":
     case "widgetNoConsoleErrors":
       return predicate.toolName ? `${base} (${predicate.toolName})` : base;
+    case "serverAsked":
+      return predicate.messageContains
+        ? `Server asked "${predicate.messageContains}"${predicate.server ? ` (${predicate.server})` : ""}`
+        : base;
+    case "approvalDecided":
+      return predicate.toolName
+        ? `${predicate.toolName} ${predicate.decision === "denied" ? "denied" : "approved"}`
+        : base;
     // `num()` rather than a bare `.toLocaleString()`: this formatter also runs
     // over rows read back from storage, where a payload field can be missing
     // (a corrupted row, a kind written by a newer build). A label is not worth

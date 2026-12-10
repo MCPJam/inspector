@@ -8,6 +8,7 @@
  */
 import { redactForTelemetry, type NormalizedError } from "@mcpjam/sdk/browser";
 import { scriptSlotTitle, type ScriptSlot } from "./code-grading-values";
+import { EVAL_SETUP_CLEANUP_SCRIPTS_LABEL } from "@/shared/eval-suite-settings-manifest";
 
 export type ScriptResult = {
   status: "passed" | "failed" | "timeout" | "error";
@@ -87,16 +88,14 @@ const CONSEQUENCE: Record<ScriptSlot, string> = {
   runCleanup: ". The run's results are unchanged.",
 };
 
+const FIX_SCRIPT = `Fix the script under ${EVAL_SETUP_CLEANUP_SCRIPTS_LABEL} in suite settings.`;
+
 /** The card's title: what couldn't happen, and where to fix it. */
 const TITLE: Record<ScriptSlot, string> = {
-  runSetup:
-    "Couldn't set up this run. Fix the script under Setup and cleanup in suite settings.",
-  iterationSetup:
-    "Couldn't set up this iteration. Fix the script under Setup and cleanup in suite settings.",
-  iterationCleanup:
-    "Couldn't clean up after this iteration. Fix the script under Setup and cleanup in suite settings.",
-  runCleanup:
-    "Couldn't clean up after this run. Fix the script under Setup and cleanup in suite settings.",
+  runSetup: `Couldn't set up this run. ${FIX_SCRIPT}`,
+  iterationSetup: `Couldn't set up this iteration. ${FIX_SCRIPT}`,
+  iterationCleanup: `Couldn't clean up after this iteration. ${FIX_SCRIPT}`,
+  runCleanup: `Couldn't clean up after this run. ${FIX_SCRIPT}`,
 };
 
 /**
@@ -142,7 +141,7 @@ export function scriptFailure(
     error: {
       slug: setup ? "eval/script_setup_failed" : "eval/script_cleanup_failed",
       title: couldntRun ? COULDNT_RUN_TITLE[slot] : TITLE[slot],
-      oneLine: `The ${scriptSlotTitle(slot)} script ${whatHappened(result)}${CONSEQUENCE[slot]}`,
+      oneLine: `The “${scriptSlotTitle(slot)}” script ${whatHappened(result)}${CONSEQUENCE[slot]}`,
       likelyCauses: [],
       nextSteps: [nextStep(setup, couldntRun)],
       docsAnchor: "/evaluate/troubleshooting",

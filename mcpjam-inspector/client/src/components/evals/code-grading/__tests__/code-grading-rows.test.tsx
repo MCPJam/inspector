@@ -74,49 +74,72 @@ function saveArgs(): Record<string, unknown> {
   return JSON.parse(screen.getByTestId("save-args").textContent ?? "{}");
 }
 
-describe("Setup and cleanup, with its flag on", () => {
-  it("adds a script and saves it through the draft", async () => {
+describe("Setup and cleanup scripts, with its flag on", () => {
+  it("shows and saves all four scripts without an add or remove action", async () => {
     const user = userEvent.setup();
     render(<Sheet suite={suiteWith()} />);
-    expect(screen.getAllByRole("button", { name: /^Add script/ })).toHaveLength(
-      4,
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Add script: Before the run" }),
-    );
-    // The field Add script opens takes focus, ready to type into.
     expect(
-      screen.getByRole("textbox", { name: "Before the run script" }),
-    ).toHaveFocus();
-    await user.type(
-      screen.getByRole("textbox", { name: "Before the run script" }),
-      "curl -fsS https://invoices.example.com/test/seed",
+      screen.getByRole("heading", { name: "Setup and cleanup scripts" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Give each test run a fresh starting point with Bash scripts that run in an MCPJam cloud sandbox, never on your machine. For example, create a test account before each iteration and remove it afterward, or set it up once for the whole run. Setup can run for up to 5 minutes and cleanup for up to 2.",
+        { selector: "p" },
+      ),
+    ).toBeVisible();
+
+    const scripts = {
+      runSetup: "echo run-start",
+      iterationSetup: "echo iteration-start",
+      iterationCleanup: "echo iteration-end",
+      runCleanup: "echo run-end",
+    };
+    const fieldScripts = [
+      ["Prepare the run", scripts.runSetup],
+      ["Prepare each iteration", scripts.iterationSetup],
+      ["Clean up each iteration", scripts.iterationCleanup],
+      ["Clean up after the run", scripts.runCleanup],
+    ] as const;
+    const fields = fieldScripts.map(([name, script]) => ({
+      field: screen.getByRole("textbox", { name }),
+      script,
+    }));
+    for (const { field } of fields) {
+      expect(field).toBeVisible();
+      expect(field).toHaveValue("");
+      expect(field).toHaveAttribute("placeholder", expect.stringMatching(/^# /));
+    }
+    expect(
+      new Set(fields.map(({ field }) => field.getAttribute("placeholder"))).size,
+    ).toBe(4);
+    expect(saveArgs()).toEqual({ suiteId: "suite-1" });
+    expect(
+      screen.queryByRole("button", { name: /^(Add script|Clear script)/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: "Prepare each iteration" }),
+    ).toHaveAccessibleDescription(
+      "Runs before the agent starts. If it fails, the iteration is left out of the pass rate.",
     );
-    expect(saveArgs()).toEqual({
-      suiteId: "suite-1",
-      scripts: { runSetup: "curl -fsS https://invoices.example.com/test/seed" },
-    });
+
+    for (const { field, script } of fields) await user.type(field, script);
+    expect(saveArgs()).toEqual({ suiteId: "suite-1", scripts });
   });
 
-  it("keeps an emptied slot open, and an added-then-removed one leaves nothing to save", async () => {
+  it("keeps a cleared slot visible without saving a script for it", async () => {
     const user = userEvent.setup();
     render(<Sheet suite={suiteWith()} />);
-    await user.click(
-      screen.getByRole("button", { name: "Add script: After the run" }),
-    );
-    const field = screen.getByRole("textbox", { name: "After the run script" });
-    await user.type(field, "x");
+    const field = screen.getByRole("textbox", {
+      name: "Clean up after the run",
+    });
+    await user.type(field, "echo done");
     await user.clear(field);
-    expect(screen.getByRole("textbox", { name: "After the run script" })).toBe(
-      field,
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Remove the After the run script" }),
-    );
-    expect(
-      screen.queryByRole("textbox", { name: "After the run script" }),
-    ).toBeNull();
+    expect(field).toBeVisible();
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("");
     expect(saveArgs()).toEqual({ suiteId: "suite-1" });
+    await user.type(field, "   ");
+    expect(saveArgs()).toEqual({ suiteId: "suite-1", scripts: null });
   });
 
   it("sends every script whenever one changes, since the object is replaced", async () => {
@@ -128,21 +151,16 @@ describe("Setup and cleanup, with its flag on", () => {
         })}
       />,
     );
-    await user.type(
-      screen.getByRole("textbox", { name: "Before the run script" }),
-      " --fast",
-    );
+    const setup = screen.getByRole("textbox", { name: "Prepare the run" });
+    await user.type(setup, " --fast");
     expect(saveArgs().scripts).toEqual({
       runSetup: "seed --fast",
       iterationCleanup: "rm -rf out",
     });
-    await user.click(
-      screen.getByRole("button", { name: "Remove the Before the run script" }),
-    );
-    await user.click(
-      screen.getByRole("button", {
-        name: "Remove the After each iteration script",
-      }),
+    await user.clear(setup);
+    expect(saveArgs().scripts).toEqual({ iterationCleanup: "rm -rf out" });
+    await user.clear(
+      screen.getByRole("textbox", { name: "Clean up each iteration" }),
     );
     expect(saveArgs().scripts).toBeNull();
   });
@@ -154,7 +172,7 @@ describe("Setup and cleanup, with its flag on", () => {
       />,
     );
     const field = screen.getByRole("textbox", {
-      name: "Before the run script",
+      name: "Prepare the run",
     });
     expect(field.className).toContain("font-code");
     expect(field.className).toContain("[font-variant-ligatures:none]");
@@ -179,7 +197,7 @@ describe("Setup and cleanup, with its flag on", () => {
   });
 });
 
-describe("Setup and cleanup, with its flag off", () => {
+describe("Setup and cleanup scripts, with its flag off", () => {
   it("shows stored scripts read-only and can still clear them", async () => {
     const user = userEvent.setup();
     render(
@@ -189,9 +207,12 @@ describe("Setup and cleanup, with its flag off", () => {
       />,
     );
     const field = screen.getByRole("textbox", {
-      name: "Before each iteration script",
+      name: "Prepare each iteration",
     });
     expect(field).toHaveAttribute("readonly");
+    expect(
+      screen.queryByRole("textbox", { name: "Prepare the run" }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: /^Add script/ })).toBeNull();
     expect(
       screen.getByText(
@@ -202,10 +223,16 @@ describe("Setup and cleanup, with its flag off", () => {
     expect(saveArgs()).toEqual({ suiteId: "suite-1" });
     await user.click(
       screen.getByRole("button", {
-        name: "Remove the Before each iteration script",
+        name: "Clear script: Prepare each iteration",
       }),
     );
     expect(saveArgs()).toEqual({ suiteId: "suite-1", scripts: null });
+    expect(
+      screen.queryByRole("textbox", { name: "Prepare each iteration" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Prepare each iteration").parentElement,
+    ).toHaveTextContent("Unsaved");
     // Removed, the row stays so the change can be saved or discarded.
     expect(
       document.querySelector('[data-setting-key="scripts"]'),
@@ -231,6 +258,9 @@ describe("Setup and cleanup, with its flag off", () => {
     expect(
       screen.getByText("Not enabled for this organization."),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Prepare the run" }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: /^Add script/ })).toBeNull();
   });
 });

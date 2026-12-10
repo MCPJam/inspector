@@ -36,9 +36,9 @@ describe("Setup failed", () => {
     expect(failure.slot).toBe("iterationSetup");
     expect(failure.error).toMatchObject({
       title:
-        "Couldn't set up this iteration. Fix the script under Setup and cleanup in suite settings.",
+        "Couldn't set up this iteration. Fix the script under Setup and cleanup scripts in suite settings.",
       oneLine:
-        "The Before each iteration script stopped with an error, so the agent didn't run. This iteration is left out of the pass rate.",
+        "The “Prepare each iteration” script stopped with an error, so the agent didn't run. This iteration is left out of the pass rate.",
       nextSteps: ["After you fix the script, run the suite again."],
       severity: "error",
       origin: "user_config",
@@ -59,7 +59,7 @@ describe("Setup failed", () => {
       },
     });
     expect(timedOut[0].error.oneLine).toBe(
-      "The Before each iteration script was stopped at its time limit, so the agent didn't run. This iteration is left out of the pass rate.",
+      "The “Prepare each iteration” script was stopped at its time limit, so the agent didn't run. This iteration is left out of the pass rate.",
     );
     const [noBox] = iterationScriptFailures({
       metadata: {
@@ -152,9 +152,9 @@ describe("the cleanup warning", () => {
     expect(failure.slot).toBe("iterationCleanup");
     expect(failure.error).toMatchObject({
       title:
-        "Couldn't clean up after this iteration. Fix the script under Setup and cleanup in suite settings.",
+        "Couldn't clean up after this iteration. Fix the script under Setup and cleanup scripts in suite settings.",
       oneLine:
-        "The After each iteration script stopped with an error. This iteration's results are unchanged.",
+        "The “Clean up each iteration” script stopped with an error. This iteration's results are unchanged.",
       severity: "warning",
     });
   });
@@ -169,8 +169,8 @@ describe("run script failures", () => {
       },
     });
     expect(failures.map((failure) => failure.error.oneLine)).toEqual([
-      "The Before the run script stopped with an error, so no iteration started.",
-      "The After the run script was stopped at its time limit. The run's results are unchanged.",
+      "The “Prepare the run” script stopped with an error, so no iteration started.",
+      "The “Clean up after the run” script was stopped at its time limit. The run's results are unchanged.",
     ]);
     expect(runScriptFailures({})).toEqual([]);
   });

@@ -249,7 +249,7 @@ describe("a ChatGPT plugin submission's run", () => {
     const res = await request("POST", `${BASE}/${SUBMISSION}/runs`, {});
     expect(res.status).toBe(400);
     expect(((await res.json()) as { message: string }).message).toMatch(
-      /^pluginVersionId: .*Send the version to grade\.$/,
+      /^pluginVersionId: .*Send the version to grade\./,
     );
     expect(convexMutationMock).not.toHaveBeenCalled();
     expect(authorizeServerMock).not.toHaveBeenCalled();

@@ -258,7 +258,10 @@ export async function invokePageToolForChat(
   return textResult(result.errorMessage ?? `"${entry.rawName}" failed.`, true);
 }
 
-/** Fulfill a page call after the user approves it. */
+/**
+ * Fulfill a page call after the user approves it. Resolves `false` when it
+ * didn't take the call: already settled, or no tool to run.
+ */
 export async function fulfillApprovedPageToolCall(options: {
   toolCallId: string;
   alias?: string;
@@ -268,11 +271,11 @@ export async function fulfillApprovedPageToolCall(options: {
     toolCallId: string;
     output: McpToolResult;
   }) => void;
-}): Promise<void> {
-  if (settledPageToolCallIds.has(options.toolCallId)) return;
+}): Promise<boolean> {
+  if (settledPageToolCallIds.has(options.toolCallId)) return false;
   const deferred = deferredPageToolCalls.get(options.toolCallId);
   const alias = deferred?.alias ?? options.alias;
-  if (!alias) return;
+  if (!alias) return false;
   const input = options.input !== undefined ? options.input : deferred?.input;
   markPageToolCallSettled(options.toolCallId);
   deferredPageToolCalls.delete(options.toolCallId);
@@ -322,4 +325,5 @@ export async function fulfillApprovedPageToolCall(options: {
     toolCallId: options.toolCallId,
     output,
   });
+  return true;
 }

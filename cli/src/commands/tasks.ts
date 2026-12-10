@@ -4,7 +4,9 @@ import { Command } from "commander";
 import { reportReadiness, reportScore } from "../lib/conformance-exit-code.js";
 import {
   MCP_TASKS_CHECK_CATEGORIES,
-  MCP_TASKS_CHECK_IDS,
+  NEW_MCP_TASKS_CHECK_IDS,
+  visibleMcpTasksCheckIds,
+  withoutHiddenCheckIds,
   MCP_TASKS_READINESS_IDS,
   MCPTasksConformanceTest,
   REMOVED_MCP_TASKS_CHECK_CATEGORIES,
@@ -30,6 +32,11 @@ import {
 } from "../lib/conformance-output.js";
 import { maybeUploadSingleSuite } from "../lib/conformance-upload.js";
 import { withEphemeralManager } from "../lib/ephemeral.js";
+import {
+  loadNewChecksFlag,
+  newChecksEnabled,
+  newChecksInput,
+} from "../lib/new-checks-flag.js";
 import { parseReporterFormat } from "../lib/reporting.js";
 import { createCliRpcLogCollector } from "../lib/rpc-logs.js";
 import { withRpcLogsIfRequested } from "../lib/rpc-helpers.js";
@@ -75,6 +82,7 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
 > = {
   creation: [
     "tasks-result-type-discipline",
+    "tasks-created-task-readable",
     "tasks-undeclared-creation-refused",
   ],
   lifecycle: [
@@ -87,10 +95,17 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
     // suite's own drift test requires every id to be reachable through one.
     "tasks-invalid-task-id-rejected",
     "tasks-status-payload-shape",
+    "tasks-get-status-valid",
     "tasks-cancel-ack-shape",
     "tasks-update-ack-shape",
+    "tasks-input-requests-complete",
+    "tasks-input-request-key-not-reused",
+    "tasks-input-request-key-one-request",
+    "tasks-input-request-keys-unique",
     "tasks-ttl-integer-shape",
     "tasks-undeclared-capability-names-requirements",
+    "tasks-partial-update-keeps-unanswered",
+    "tasks-listen-no-progress-or-log",
   ],
 };
 
@@ -193,7 +208,11 @@ export function buildTasksConformanceConfig(
     );
     return current;
   });
-  const invalidCheckIds = collectInvalidEntries(checkIds, MCP_TASKS_CHECK_IDS);
+  const newChecks = newChecksEnabled();
+  const invalidCheckIds = collectInvalidEntries(
+    checkIds,
+    visibleMcpTasksCheckIds(newChecks)
+  );
   if (invalidCheckIds.length > 0) {
     throw usageError(
       `Unknown check id${
@@ -224,13 +243,17 @@ export function buildTasksConformanceConfig(
     checkIds && checkIds.length > 0
       ? checkIds
       : categories && categories.length > 0
-      ? Array.from(
-          new Set(
-            categories.flatMap(
-              (category) =>
-                TASKS_CHECK_IDS_BY_CATEGORY[category as MCPTasksCheckCategory]
+      ? withoutHiddenCheckIds(
+          Array.from(
+            new Set(
+              categories.flatMap(
+                (category) =>
+                  TASKS_CHECK_IDS_BY_CATEGORY[category as MCPTasksCheckCategory]
+              )
             )
-          )
+          ),
+          NEW_MCP_TASKS_CHECK_IDS,
+          newChecks
         )
       : undefined;
 
@@ -936,6 +959,7 @@ export function registerTasksCommands(program: Command): void {
       ? createCliRpcLogCollector({ __cli__: target })
       : undefined;
 
+    await loadNewChecksFlag();
     const config: MCPTasksConformanceConfig = {
       ...buildTasksConformanceConfig({
         ...(options as TasksConformanceOptions),
@@ -947,6 +971,7 @@ export function registerTasksCommands(program: Command): void {
     const test = new MCPTasksConformanceTest({
       ...config,
       __suppressTelemetry: true,
+      ...newChecksInput(),
     });
     captureConformanceRunEvent("tasks", "single");
     const result = await test.run();

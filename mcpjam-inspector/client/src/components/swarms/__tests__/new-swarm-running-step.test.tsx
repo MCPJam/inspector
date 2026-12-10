@@ -272,6 +272,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     ];
     await renderPaneAndSelectSession();
     expect(screen.queryByText(/Goal result/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Goal failed")).not.toBeInTheDocument();
     expect(screen.queryByText(/User value chain/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Not established/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Execution:/)).not.toBeInTheDocument();
@@ -280,6 +281,25 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(
       screen.getAllByTestId("new-swarm-running-session")[0],
     ).toHaveAttribute("data-goal-result", "passed");
+  });
+
+  it("shows failed goal text separately from completed execution", async () => {
+    sessionsFixture = [
+      {
+        ...failedSessionFixture,
+        chatSessionId: "synth_run-1_env_env-1_0",
+        verdict: {
+          lifecycle: "ran",
+          verdict: "failed",
+          grading: { state: "settled" },
+        },
+      },
+    ];
+    const [chip, ungradedChip] = await renderPaneAndSelectSession();
+    expect(chip).toHaveTextContent("Run completed: Refund a charge");
+    expect(chip).toHaveTextContent("Goal failed");
+    expect(chip).toHaveAccessibleName(/Watch .* session 1\. Goal failed/);
+    expect(ungradedChip).not.toHaveTextContent("Goal failed");
   });
 
   it("subscribes only to the selected run in a ten-run wave", async () => {
@@ -554,6 +574,28 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     );
     expect(screen.getByTestId("swarm-live-pane-failure")).toHaveTextContent("runner stopped reporting progress");
     expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent("May not have run.");
+  });
+
+  it("shows a retry reason for a sandbox capacity failure without a transcript", () => {
+    render(
+      <SwarmLiveStreamPane
+        selection={{
+          targetKey: "environment:env-1",
+          hostId: "host-1",
+          sessionIndex: 3,
+          chatSessionId: "missing-session",
+        }}
+        stream={{ ...streamState, sessions: {}, cellStatus: {}, connected: false }}
+        convexSession={null}
+        attempt={{ status: "failed", errorCode: "sandbox_at_capacity" }}
+        fallbackTrace={null}
+        runStatus="partial"
+        onOpenCompleted={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("swarm-live-pane-failure")).toHaveTextContent(
+      /at capacity.*try the run again/i,
+    );
   });
 
   it("does not reassure with Done when a completed attempt saved an empty transcript", () => {

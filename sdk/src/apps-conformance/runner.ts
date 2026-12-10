@@ -1,18 +1,14 @@
 import { readUiResources } from "./resource-reads.js";
+import { RpcTranscript, toolsFromRefusedList } from "./refused-tool-list.js";
 import { withAbortSignalFetch } from "../abort-signal.js";
 import { http1Fetch } from "../http1-fetch.js";
 import { captureConformanceRun } from "../telemetry.js";
 import { isAuthorizationRefusal } from "../conformance-authorization.js";
 import { credentialsFromServerConfig } from "../conformance-login.js";
-import {
-  buildOutcomeSummary,
-  decideConformanceOutcome,
-  isUnrunCheck,
-} from "../conformance-outcome.js";
+import { isUnrunCheck } from "../conformance-outcome.js";
 import type { MCPResource } from "../mcp-client-manager/index.js";
 import { withEphemeralClient } from "../operations.js";
 import {
-  MCP_APPS_CHECK_IDS,
   MCP_APPS_CHECK_CATEGORIES,
   type MCPAppsCheckId,
   type MCPAppsCheckResult,
@@ -21,6 +17,7 @@ import {
   type MCPAppsResourceReadOutcome,
   type NormalizedMCPAppsConformanceConfig,
 } from "./types.js";
+import { appsVerdict } from "./unscored.js";
 import { normalizeMCPAppsConformanceConfig } from "./validation.js";
 import {
   blockedSkip,
@@ -35,12 +32,21 @@ import {
   type MCPListedTool,
 } from "./grading.js";
 
+import { visibleMcpAppsCheckIds } from "../conformance-new-checks.js";
+
+import {
+  UI_TOOL_RESULT_CONTENT_CHECK,
+  callUiToolFixtures,
+} from "./ui-tool-result-content.js";
+
 export { APPS_CHECK_METADATA } from "./check-results.js";
 
 function buildCheckSelection(
   config: NormalizedMCPAppsConformanceConfig,
 ): Set<MCPAppsCheckId> {
-  return new Set(config.checkIds ?? MCP_APPS_CHECK_IDS);
+  return new Set(
+    config.checkIds ?? visibleMcpAppsCheckIds(config.newChecks),
+  );
 }
 
 function summarizeChecks(checks: MCPAppsCheckResult[]) {
@@ -61,17 +67,13 @@ function summarizeChecks(checks: MCPAppsCheckResult[]) {
   ) as MCPAppsConformanceResult["categorySummary"];
 }
 
-const buildSummary = buildOutcomeSummary;
-
 function buildConnectionFailureResult(
   config: NormalizedMCPAppsConformanceConfig,
   error: unknown,
   startedAt: number,
 ): MCPAppsConformanceResult {
   const selectedCheckIds = buildCheckSelection(config);
-  const failureCheckId = selectedCheckIds.has("ui-tools-present")
-    ? "ui-tools-present"
-    : selectedCheckIds.values().next().value;
+  const failureCheckId = selectedCheckIds.values().next().value;
   const checks: MCPAppsCheckResult[] = [];
   // Refused for credentials: no check reached the server, so none failed.
   const authorizationRefused = isAuthorizationRefusal(error);
@@ -112,17 +114,11 @@ function buildConnectionFailureResult(
   // shared verdict lands on "failed" — same as the hardcoded value it replaces,
   // but derived rather than asserted. An authorization refusal leaves every
   // check unrun, so the same derivation lands on "incomplete".
-  const verdict = decideConformanceOutcome(checks);
-
+  // New checks are left out of it: see `appsVerdict`.
   return {
-    passed: verdict.outcome === "passed",
-    outcome: verdict.outcome,
-    ...(verdict.incompleteReason
-      ? { incompleteReason: verdict.incompleteReason }
-      : {}),
+    ...appsVerdict(checks),
     target: config.target,
     checks,
-    summary: buildSummary(checks),
     durationMs: Date.now() - startedAt,
     categorySummary: summarizeChecks(checks),
     discovery: {
@@ -163,6 +159,7 @@ export class MCPAppsConformanceTest {
         : serverConfig;
     const startedAt = Date.now();
     const selectedCheckIds = buildCheckSelection(this.config);
+    const transcript = new RpcTranscript(this.config.serverConfig.rpcLogger);
 
     try {
       return await withEphemeralClient(
@@ -171,6 +168,7 @@ export class MCPAppsConformanceTest {
           signal?.throwIfAborted();
           let tools: MCPListedTool[] = [];
           let resources: MCPResource[] = [];
+          let partialToolList = false;
           let toolsError: unknown;
           let resourcesError: unknown;
 
@@ -181,7 +179,13 @@ export class MCPAppsConformanceTest {
             tools = result.tools ?? [];
           } catch (error) {
             signal?.throwIfAborted();
-            toolsError = error;
+            const refusedTools = toolsFromRefusedList(error, transcript);
+            if (refusedTools) {
+              tools = refusedTools.tools;
+              partialToolList = refusedTools.partial;
+            } else {
+              toolsError = error;
+            }
           }
 
           signal?.throwIfAborted();
@@ -217,19 +221,37 @@ export class MCPAppsConformanceTest {
           }
 
           signal?.throwIfAborted();
+          // Only the tools the caller named, and only when the check runs.
+          const uiToolCalls =
+            selectedCheckIds.has(UI_TOOL_RESULT_CONTENT_CHECK) && !toolsError
+              ? await callUiToolFixtures(
+                  manager,
+                  serverId,
+                  this.config.fixtures.toolCalls,
+                  new Set(plan.uiTools.map((tool) => tool.name)),
+                  transcript,
+                  signal
+                )
+              : [];
+
+          signal?.throwIfAborted();
           const { checks, readiness, passedAdvice, discovery } = gradeMCPApps({
             tools,
+            partialToolList,
             toolsError,
             resources,
             resourcesError,
             readOutcomes,
-            checkIds: this.config.checkIds,
+            toolCallFixtures: this.config.fixtures.toolCalls,
+            uiToolCalls,
+            checkIds: [...buildCheckSelection(this.config)],
             credentials: credentialsFromServerConfig(this.config.serverConfig),
           });
 
           // A check that COULD NOT RUN is neither a violation nor a pass: the
           // obligation went untested, so the run is `incomplete`.
-          const verdict = decideConformanceOutcome(checks);
+          // New checks are left out of it: see `appsVerdict`.
+          const verdict = appsVerdict(checks);
           // The negotiated revision, so the score label is data. Only the
           // success path can state one — a failed connection established none.
           // Optional-called: this is best-effort metadata for a LABEL, and a
@@ -239,11 +261,7 @@ export class MCPAppsConformanceTest {
             manager.getInitializationInfo?.(serverId)?.protocolVersion;
 
           return {
-            passed: verdict.outcome === "passed",
-            outcome: verdict.outcome,
-            ...(verdict.incompleteReason
-              ? { incompleteReason: verdict.incompleteReason }
-              : {}),
+            ...verdict,
             target: this.config.target,
             ...(negotiatedProtocolVersion !== undefined
               ? { protocolVersion: negotiatedProtocolVersion }
@@ -251,7 +269,6 @@ export class MCPAppsConformanceTest {
             checks,
             ...(readiness.length > 0 ? { readiness } : {}),
             ...(passedAdvice.length > 0 ? { passedAdvice } : {}),
-            summary: buildSummary(checks),
             durationMs: Date.now() - startedAt,
             categorySummary: summarizeChecks(checks),
             discovery,
@@ -262,7 +279,7 @@ export class MCPAppsConformanceTest {
           clientName: "mcpjam-sdk-apps-conformance",
           timeout: this.config.timeout,
           signal,
-          rpcLogger: this.config.serverConfig.rpcLogger,
+          rpcLogger: transcript.log,
         },
       );
     } catch (error) {

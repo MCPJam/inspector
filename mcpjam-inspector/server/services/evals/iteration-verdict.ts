@@ -27,6 +27,7 @@ import {
   buildIterationTranscript,
   evaluatePredicates,
   extractToolErrors,
+  type IterationTranscript,
   type PredicateResult,
   type ToolErrorRecord,
 } from "@/shared/eval-matching";
@@ -95,6 +96,11 @@ export interface EvalIterationVerdictInput {
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
   pinnedCalls?: readonly PinnedCallRecord[];
+  /**
+   * The questions servers asked and the calls the client decided. Absent
+   * where the runner could not see them, so the decision checks fail closed.
+   */
+  clientDecisions?: IterationTranscript["clientDecisions"];
 
   // ── gates ──
   iterationError: string | undefined;
@@ -162,7 +168,7 @@ export function buildEvalIterationVerdict(
   const evidence = extractTranscriptEvidence(input.trace, input.accountRouting, input.connectionKeys);
   const casePredicateResults = input.effectivePredicates?.length
     ? evaluateWithPinnedResults(
-        buildIterationTranscript({
+        withClientDecisions(buildIterationTranscript({
           trace: input.trace as TranscriptArgs["trace"],
           // `evaluation.toolsCalled` already includes widget calls (merged into
           // the matcher input by the caller).
@@ -187,7 +193,7 @@ export function buildEvalIterationVerdict(
                 ),
               }
             : {}),
-        }),
+        }), input.clientDecisions),
         input.effectivePredicates,
         input.pinnedCalls,
       )
@@ -248,4 +254,11 @@ export function buildEvalIterationVerdict(
       scriptedCheckFailures: input.scriptedCheckFailures,
     },
   };
+}
+
+function withClientDecisions(
+  transcript: IterationTranscript,
+  clientDecisions: IterationTranscript["clientDecisions"],
+): IterationTranscript {
+  return clientDecisions ? { ...transcript, clientDecisions } : transcript;
 }

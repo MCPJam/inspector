@@ -39,7 +39,8 @@ import {
   renderServerWidgetOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
-  compileRecordedAppCaseOperation,
+  proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   summarizeRecordedAppActionsOperation,
   sendChatMessageOperation,
   driveChatSessionBrowserOperation,
@@ -85,6 +86,14 @@ import {
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -162,8 +171,22 @@ import {
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getReviewQueueOperation,
+  listSessionNotesOperation,
+  addSessionNoteOperation,
+  updateSessionNoteOperation,
+  proposeFindingsOperation,
+  listReviewFindingsOperation,
+  startClimbOperation,
+  getClimbOperation,
+  getClimbChangesOperation,
+  listClimbsOperation,
+  submitClimbRoundOperation,
+  stopClimbOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   readServerResourceOperation,
@@ -194,6 +217,7 @@ import {
   launchSwarmRunOperation,
   stopSwarmRunOperation,
   resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
   getSwarmOverviewOperation,
@@ -238,6 +262,7 @@ import {
 } from "@mcpjam/sdk/platform";
 import {
   describeSwarmRunLaunch,
+  describeSwarmRunJudge,
   describeSwarmRunResume,
   describeSwarmRunStop,
   swarmRunTarget,
@@ -1714,6 +1739,14 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: listDirectorySubmissionFindingsOperation, tier: "direct" },
   { operation: getDirectorySubmissionFindingOperation, tier: "direct" },
   { operation: exportDirectorySubmissionOperation, tier: "direct" },
+  { operation: getPublishingPackOperation, tier: "direct" },
+  { operation: generatePublishingPackOperation, tier: "direct" },
+  { operation: updatePublishingPackOperation, tier: "direct" },
+  { operation: verifyPublishingPackVideoOperation, tier: "direct" },
+  { operation: savePublishingPackRevisionOperation, tier: "direct" },
+  { operation: listPublishingPackRevisionsOperation, tier: "direct" },
+  { operation: comparePublishingPackOperation, tier: "direct" },
+  { operation: downloadPublishingPackOperation, tier: "direct" },
   { operation: listDirectorySubmissionEventsOperation, tier: "direct" },
   {
     operation: recordDirectorySubmissionStatusOperation,
@@ -1798,6 +1831,10 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: openMockRunOperation, tier: "direct" },
   { operation: resetMockRunOperation, tier: "direct" },
   { operation: closeMockRunOperation, tier: "direct" },
+  { operation: listMockSignInsOperation, tier: "direct" },
+  // Expire ends only an access token; the next call refreshes it. End is
+  // excluded (see EXCLUDED_FROM_AGENT).
+  { operation: expireMockSignInOperation, tier: "direct" },
   { operation: getMockForwardingPolicyOperation, tier: "direct" },
   {
     // Decides whether every mock in a workspace may call its real server: who
@@ -1812,6 +1849,29 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       buttonLabel: "Change the policy",
       kind: "external",
       confirmSeverity: "external",
+    },
+  },
+  // Review notes and findings and a climb's start and stop are saved, free and reversible.
+  { operation: getReviewQueueOperation, tier: "direct" },
+  { operation: listSessionNotesOperation, tier: "direct" },
+  { operation: addSessionNoteOperation, tier: "direct" },
+  { operation: updateSessionNoteOperation, tier: "direct" },
+  { operation: proposeFindingsOperation, tier: "direct" },
+  { operation: listReviewFindingsOperation, tier: "direct" },
+  { operation: startClimbOperation, tier: "direct" },
+  { operation: getClimbOperation, tier: "direct" },
+  { operation: getClimbChangesOperation, tier: "direct" },
+  { operation: listClimbsOperation, tier: "direct" },
+  { operation: stopClimbOperation, tier: "direct" },
+  {
+    operation: submitClimbRoundOperation,
+    tier: "gated",
+    proposal: {
+      describe: (input) =>
+        `Run a climb round on ${named(input, "mock") ?? "(unnamed)"}: ${named(input, "summary") ?? "(no summary)"}`,
+      buttonLabel: "Run the round",
+      kind: "start",
+      confirmSeverity: "spend",
     },
   },
   // Account metadata only, structurally without a token, like the secrets
@@ -2042,8 +2102,9 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     operation: getChatSessionTraceOperation,
     tier: "direct",
   },
-  { operation: compileRecordedAppCaseOperation, tier: "direct" },
   { operation: summarizeRecordedAppActionsOperation, tier: "direct" },
+  { operation: proposeEvalCaseOperation, tier: "direct" },
+  { operation: proposeEvalCasesOperation, tier: "direct" },
   {
     operation: runEvalSuiteOperation,
     tier: "gated",
@@ -2596,6 +2657,20 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     },
   },
   {
+    operation: requestSwarmRunJudgeOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunJudge,
+      buttonLabel: "Grade them",
+      kind: "generate",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
+    },
+    promptNotes: [
+      "- `request_swarm_run_judge` returns a pending receipt, not grades. Follow progress with `get_swarm_run`, whose grading counts are final once `settled` is true, and send the user to the swarm run page for each session's grade. It grades only sessions without a verdict: one still queued or running is not graded twice, but one whose grade failed is queued again, and billed again, if asked again.",
+    ],
+  },
+  {
     operation: generatePersonasOperation,
     tier: "gated",
     proposal: {
@@ -2913,6 +2988,8 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
  * `AGENT_OP_REGISTRY` with a tier, or add it below with a reason.
  */
 export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
+  get_chat_turn_approvals:
+    "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:
     "The response contains a single-use browser sign-in link for the requester. Create it from Readiness or a direct API or CLI call so it does not enter the agent transcript.",
   // Swarms operations the agent may not even PROPOSE. All three are
@@ -2921,6 +2998,8 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   // deliberate, it does not make a removal recoverable.
   delete_persona:
     "Removes a persona from the roster; the agent proposes authoring, never destruction.",
+  remove_session_note:
+    "Deletes a note, and nothing restores it; the agent can correct its own note with update_session_note instead.",
   delete_directory_submission:
     "Deletes a submission and every answer in it, and nothing here can restore them; the agent proposes authoring, never destruction.",
   // PROJECT SECRET WRITES. The first two are excluded for a reason that is not
@@ -3043,6 +3122,8 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   delete_client:
     "Removes the client identity every environment, journey and eval suite points at, and nothing here can put it back. The edit operations are gated rather than excluded because a preconditioned overwrite names what it replaces and leaves the client standing; a removal does neither.",
   delete_sandbox_image: "Irreversible; image lifecycle is an operator task.",
+  end_mock_sign_in:
+    "Invalidates a sign-in's access and refresh tokens, and an editor can end anyone's. Only that person can undo it, by signing in again on MCPJam's consent page; until then their eval runs and climb rounds on the mock are refused. Available on REST/SDK/CLI/MCP.",
   delete_project_server:
     "Irreversible and cascades into hosts, evals and credentials.",
 
@@ -3144,6 +3225,9 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Exports whole conversations in bulk. Session listings and visitor transcripts are already excluded here for privacy, and a ready export carries bearer download links that would sit in the chat transcript. Available on REST/SDK/CLI/MCP.",
   get_session_export:
     "Its answer holds bearer links to whole transcripts, which would sit in the chat transcript, and session listings and visitor transcripts are already excluded here for privacy. Available on REST/SDK/CLI/MCP.",
+  // Tool errors quote example calls from those same transcripts.
+  get_tool_errors:
+    "Its examples quote arguments and errors from session transcripts, which are excluded here for privacy, and one read takes up to 20 seconds. Available on REST/SDK/CLI/MCP.",
   // Export destinations: bucket credentials and control of where an
   // organization's transcripts land do not belong in a chat turn.
   create_export_destination:

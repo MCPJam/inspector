@@ -32,6 +32,11 @@
 [data-sonner-toaster][data-sonner-theme]
   [data-sonner-toast][data-styled="true"]
   [data-close-button] {
+  position: static;
+  flex: none;
+  align-self: flex-start;
+  margin-inline-end: calc(2 * var(--spacing));
+  transform: none;
   background: var(--popover);
   color: var(--popover-foreground);
   border-color: var(--border);
@@ -419,6 +424,8 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-strong: var(--primary-strong);
+  --color-primary-strong-foreground: var(--primary-strong-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);

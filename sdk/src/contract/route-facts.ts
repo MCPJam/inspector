@@ -370,6 +370,8 @@ export function classifyRouteTrial(
       return "timedOut";
     case "failed":
       return "executionFailed";
+    case "left_recording":
+      return "leftRecording";
     default:
       // A status this contract does not know is an unfinished trial until
       // proven otherwise — the sibling experiment contract files it the same
