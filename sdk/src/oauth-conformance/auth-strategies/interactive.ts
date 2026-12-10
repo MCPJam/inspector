@@ -362,7 +362,7 @@ export async function createInteractiveAuthorizationSession(options?: {
       );
       // Before the checks below: S306 grades iss even if they fail sign-in.
       recordActiveCallbackIss?.(
-        requestUrl.searchParams.get("iss") ?? undefined,
+        requestUrl.searchParams.get("iss") ?? undefined
       );
     }
     if (

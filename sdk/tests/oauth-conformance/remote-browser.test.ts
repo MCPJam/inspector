@@ -211,7 +211,7 @@ describe("createRemoteBrowserAuthorizationController callback iss (S306)", () =>
 
     await expect(authorizePromise).rejects.toThrow(/state mismatch/i);
     expect(recordCallbackIss).toHaveBeenCalledExactlyOnceWith(
-      "https://auth.example",
+      "https://auth.example"
     );
   });
 
@@ -231,7 +231,11 @@ describe("createRemoteBrowserAuthorizationController callback iss (S306)", () =>
       timeoutMs: 5_000,
       recordCallbackIss,
     });
-    controller.deliverCode({ code: "c", state: "abc", ...(iss ? { iss } : {}) });
+    controller.deliverCode({
+      code: "c",
+      state: "abc",
+      ...(iss ? { iss } : {}),
+    });
 
     await expect(authorizePromise).resolves.toEqual({
       code: "c",

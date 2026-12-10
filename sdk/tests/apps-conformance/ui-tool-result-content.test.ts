@@ -119,11 +119,11 @@ describe("ui-tool-result-content-present: grading", () => {
       const check = grade(
         outcomes,
         [{ toolName: UI_TOOL }, { toolName: "other" }],
-        [UI_TOOL, "other"],
+        [UI_TOOL, "other"]
       );
       expect(check.status).toBe("failed");
       expect(check.error?.message).toBe(
-        "Tool other returned an empty content array. A UI tool must still return at least one content item.",
+        "Tool other returned an empty content array. A UI tool must still return at least one content item."
       );
     }
   });
@@ -135,7 +135,7 @@ describe("ui-tool-result-content-present: grading", () => {
         { toolName: UI_TOOL, error: new MCPAuthError("Unauthorized", 401) },
       ],
       [{ toolName: UI_TOOL }, { toolName: "other" }],
-      [UI_TOOL, "other"],
+      [UI_TOOL, "other"]
     );
     expect(verdict(check)).toBe("could-not-run");
     expect(check.details).toMatchObject({ missingInput: "login" });

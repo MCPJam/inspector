@@ -709,8 +709,8 @@ export async function runTransportChecks(
           couldNotRunResult(
             check,
             `The server refused the notification POST with a JSON-RPC error on HTTP ${status}, so it did not accept it and this run could not verify the empty 202 response.`,
-            { status },
-          ),
+            { status }
+          )
         );
       } else if (bodyError !== undefined) {
         results.push(

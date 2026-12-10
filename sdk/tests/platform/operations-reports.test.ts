@@ -364,7 +364,13 @@ describe("report operations", () => {
       ],
     };
     await continueReportOperation.execute(
-      { report: "report-1", step: "published", action: "redraft", version: 2, review },
+      {
+        report: "report-1",
+        step: "published",
+        action: "redraft",
+        version: 2,
+        review,
+      },
       ctx(client)
     );
     await continueReportOperation.execute(

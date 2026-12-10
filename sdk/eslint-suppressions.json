@@ -91,9 +91,6 @@
     }
   },
   "src/oauth-conformance/runner.ts": {
-    "prefer-const": {
-      "count": 1
-    },
     "preserve-caught-error": {
       "count": 1
     }

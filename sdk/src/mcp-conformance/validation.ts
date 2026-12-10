@@ -491,10 +491,10 @@ export function normalizeMCPConformanceConfig(
         ...config.paramHeaderMismatchRejectedProbe,
         arguments: assertFixtureArgumentsContainer(
           config.paramHeaderMismatchRejectedProbe.arguments,
-          "paramHeaderMismatchRejectedProbe",
+          "paramHeaderMismatchRejectedProbe"
         ),
       },
-      "paramHeaderMismatchRejectedProbe",
+      "paramHeaderMismatchRejectedProbe"
     ),
     ...(config.logLevelFilteringProbe
       ? {

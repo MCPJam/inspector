@@ -129,7 +129,10 @@ const NO_MIRRORED_VALUE =
  * other boolean, the next integer, or a fixed string. Keeping the kind means
  * a server that checks the header's type first still reaches the comparison.
  */
-export function mismatchedParamHeaderValue(value: string, type: string): string {
+export function mismatchedParamHeaderValue(
+  value: string,
+  type: string
+): string {
   if (type === "boolean") return value === "true" ? "false" : "true";
   if (type === "integer") {
     const number = Number(value);

@@ -4131,7 +4131,10 @@ async function runModernCheck(
       const meta = MODERN_CHECK_METADATA[id];
       const discover = await discoverOnce(ctx, state);
       if (advertisedCapabilities(discover).tools === undefined) {
-        return notApplicableResult(meta, "Server does not advertise the tools capability");
+        return notApplicableResult(
+          meta,
+          "Server does not advertise the tools capability"
+        );
       }
       const own = ctx.config.paramHeaderMismatchRejectedProbe;
       // A call the check's timer ended saw no refusal and no result, so it is
@@ -4150,7 +4153,10 @@ async function runModernCheck(
             modernProbe(ctx, {
               id: MISMATCH_PROBE_REQUEST_ID,
               method: "tools/call",
-              params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+              params: {
+                name: fixture.toolName,
+                arguments: fixture.arguments ?? {},
+              },
               name: fixture.toolName,
               paramHeaders,
             }),
