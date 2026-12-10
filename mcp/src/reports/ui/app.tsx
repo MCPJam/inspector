@@ -60,6 +60,16 @@ export function ReportsApp() {
     watch(); document.addEventListener("visibilitychange", watch);
     return () => { if (timer !== undefined) clearInterval(timer); document.removeEventListener("visibilitychange", watch); };
   }, [row, location.view, location.version]);
+  useEffect(()=>{
+    if(!app || location.view!=="status" || !row)return;
+    let alive=true;
+    const poll=()=>{if(document.visibilityState!=="hidden") void callReport<Location>(app,"get_report_summary",{
+      projectId:row.projectId,reportId:row.reportId,...(location.version?{version:location.version}:{})}).then(next=>{
+        if(alive)setLocation(old=>({...old,...next,version:old.version}));
+      }).catch(()=>{if(alive)setError("Couldn’t refresh report progress. Reopen the report to reconnect.");});};
+    const timer=setInterval(poll,15000);document.addEventListener("visibilitychange",poll);
+    return()=>{alive=false;clearInterval(timer);document.removeEventListener("visibilitychange",poll);};
+  },[app,location.view,row?.projectId,row?.reportId,location.version]);
   async function openProject(projectId: string) {
     if (!app) return;
     const id = ++generation.current;
